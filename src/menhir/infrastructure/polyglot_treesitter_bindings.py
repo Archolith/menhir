@@ -38,6 +38,7 @@ class FileImports:
     package: str = ""
     file_set: frozenset[str] = frozenset()
     parent_visible: set[Scope] = field(default_factory=set)
+    class_fields: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""

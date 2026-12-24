@@ -15,9 +15,6 @@ from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, Impo
 from menhir.infrastructure.polyglot_treesitter_call_resolve import (
     _CallEdgeWalker,
     _CallResolver,
-    _NO_SCOPE,
-    _file_types,
-    _function_scope,
 )
 from menhir.infrastructure.polyglot_treesitter_core import (
     _SELF_RECEIVERS,
@@ -27,12 +24,21 @@ from menhir.infrastructure.polyglot_treesitter_resolve import (
     PolyglotSymbolIndex,
     build_symbol_index,
 )
+from menhir.infrastructure.polyglot_treesitter_scope import (
+    Binding,
+    Frames,
+    declared_bindings,
+    file_variable_types,
+    lookup,
+    make_binding,
+    opens_scope,
+    resets_scope,
+)
 from menhir.infrastructure.polyglot_treesitter_symbols import _extract_rust_type_name
 from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
     from tree_sitter import Node, Tree
-    from menhir.infrastructure.polyglot_treesitter_call_resolve import _LocalScope
 
 _CRATE_ROOT_DIRS = frozenset({"tests", "examples", "benches", "bin"})
 _USE_LEAF_NODE_TYPES = frozenset({
@@ -757,19 +763,22 @@ class _RustCallResolver(_CallResolver):
         chain: list[str],
         separator: str,
         class_ctx: str,
-        local: _LocalScope,
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
         rust_scope: tuple[str, ...],
         inline_names: tuple[str, ...],
     ) -> str | None:
         if separator == ".":
-            return self._field_call(callee, chain, class_ctx, local, rust_scope)
+            return self._field_call(
+                callee, chain, class_ctx, frames, own_fields, rust_scope
+            )
         if separator == "::" and chain:
             if chain == ["Self"]:
                 return self._own_method(callee, class_ctx)
             if len(chain) > 1 or chain[0] in ("crate", "self", "super"):
                 return self._path_call(callee, chain, rust_scope, inline_names)
             return self._qualified_bound_call(callee, chain[0], rust_scope)
-        return self._bare_call(callee, local, rust_scope)
+        return self._bare_call(callee, frames, rust_scope)
 
     def _lookup_targets(
         self, rust_scope: tuple[str, ...], name: str
@@ -802,26 +811,47 @@ class _RustCallResolver(_CallResolver):
         callee: str,
         chain: list[str],
         class_ctx: str,
-        local: _LocalScope,
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
         rust_scope: tuple[str, ...],
     ) -> str | None:
         last = chain[-1]
         if len(chain) == 1 and last in _SELF_RECEIVERS:
             return self._own_method(callee, class_ctx)
+        if len(chain) == 2 and chain[0] in _SELF_RECEIVERS:
+            field = own_fields.get(chain[1]) if own_fields else None
+            if field is None or not field.type:
+                return None
+            return self._method_of_type_scoped(field.type, callee, rust_scope)
         if len(chain) > 1:
-            typ = local.types.get(last) or self.file_types.get(last) or last
+            binding = lookup(frames, last)
+            typ = (binding.type if binding is not None else "") or (
+                self.file_types.get(last) or last
+            )
             return self._method_of_type_scoped(typ, callee, rust_scope)
-        typ = local.types.get(last) or self.file_types.get(last)
+        binding = lookup(frames, last)
+        if binding is not None:
+            return self._binding_method(binding, callee, rust_scope)
+        typ = self.file_types.get(last)
         if typ:
             return self._method_of_type_scoped(typ, callee, rust_scope)
-        if last in local.params:
-            return None
         targets = self._lookup_targets(rust_scope, last)
         if targets:
             return self._exact(self._qualified_target_symbol(t, callee) for t in targets)
         if last == class_ctx:
             return self._own_method(callee, class_ctx)
         return self._type_methods_scoped(last, callee, rust_scope)
+
+    def _binding_method(
+        self, binding: Binding, callee: str, rust_scope: tuple[str, ...]
+    ) -> str | None:
+        if binding.targets:
+            return self._exact(
+                self._qualified_target_symbol(t, callee) for t in binding.targets
+            )
+        if not binding.type:
+            return None
+        return self._method_of_type_scoped(binding.type, callee, rust_scope)
 
     def _qualified_target_symbol(self, target: ImportTarget, callee: str) -> str:
         if not target.name:
@@ -856,9 +886,12 @@ class _RustCallResolver(_CallResolver):
         return self._exact(paths)
 
     def _bare_call(
-        self, callee: str, local: _LocalScope, rust_scope: tuple[str, ...]
+        self, callee: str, frames: Frames, rust_scope: tuple[str, ...]
     ) -> str | None:
-        if callee in local.params:
+        binding = lookup(frames, callee)
+        if binding is not None:
+            if binding.targets:
+                return self._exact(self._bound_function(t) for t in binding.targets)
             return None
         own = self.index.functions.get(self.rel_path, {}).get(callee)
         targets = self._lookup_targets(rust_scope, callee)
@@ -944,33 +977,84 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         node: Node,
         caller_sym: str = "",
         class_ctx: str = "",
-        local: _LocalScope = _NO_SCOPE,
         rust_scope: tuple[str, ...] = (),
+        frames: Frames = (),
+        own_fields: dict[str, Binding] | None = None,
     ) -> None:
-        if _is_scope_node(node):
-            rust_scope = rust_scope + (_scope_id(node),)
-        if node.type == "impl_item":
-            type_node = node.child_by_field_name("type")
-            if type_node is not None:
-                class_ctx = _extract_rust_type_name(type_node, self.data) or class_ctx
-        if node.type == "function_item":
-            fn_name = _child_text(node, "name", self.data)
-            if fn_name:
-                found = self._caller_symbol(fn_name, class_ctx)
-                if found:
-                    caller_sym = found
-            local = _function_scope(node, self.data, "rust")
+        enclosing = frames[-1] if frames else None
+        frames = self._rust_child_frames(node, frames)
+        rust_scope = self._rust_child_scope(node, rust_scope)
+        class_ctx, own_fields = self._rust_owner_fields(node, class_ctx, own_fields)
+        caller_sym = self._rust_caller_sym(node, caller_sym, class_ctx)
         if caller_sym and node.type == "call_expression":
-            self._record_rust_call(node, caller_sym, class_ctx, local, rust_scope)
+            self._record_rust_call(
+                node, caller_sym, class_ctx, frames, own_fields, rust_scope
+            )
         for child in node.children:
-            self.walk_rust(child, caller_sym, class_ctx, local, rust_scope)
+            self.walk_rust(
+                child, caller_sym, class_ctx, rust_scope, frames, own_fields
+            )
+        self._rust_bind_declared(node, enclosing)
+
+    def _rust_child_frames(self, node: Node, frames: Frames) -> Frames:
+        """The frames in force inside *node*, after its scope and parameter entry."""
+        if resets_scope(node, "rust"):
+            frames = ()
+        if opens_scope(node, "rust"):
+            frames = frames + ({},)
+        return self._enter(node, frames)
+
+    def _rust_child_scope(
+        self, node: Node, rust_scope: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        return rust_scope + (_scope_id(node),) if _is_scope_node(node) else rust_scope
+
+    def _rust_owner_fields(
+        self,
+        node: Node,
+        class_ctx: str,
+        own_fields: dict[str, Binding] | None,
+    ) -> tuple[str, dict[str, Binding] | None]:
+        """The class and own fields an `impl` block gives its children."""
+        if node.type != "impl_item":
+            return class_ctx, own_fields
+        type_node = node.child_by_field_name("type")
+        if type_node is not None:
+            class_ctx = _extract_rust_type_name(type_node, self.data) or class_ctx
+        return class_ctx, self._rust_fields(class_ctx)
+
+    def _rust_caller_sym(self, node: Node, caller_sym: str, class_ctx: str) -> str:
+        """The symbol of the function a `function_item` opens."""
+        if node.type != "function_item":
+            return caller_sym
+        fn_name = _child_text(node, "name", self.data)
+        if not fn_name:
+            return caller_sym
+        return self._caller_symbol(fn_name, class_ctx) or caller_sym
+
+    def _rust_bind_declared(
+        self, node: Node, enclosing: dict[str, Binding] | None
+    ) -> None:
+        """A nested name is visible to the frame its enclosing node opened."""
+        if enclosing is None:
+            return
+        decls = declared_bindings(node, self.data, "rust")
+        if decls:
+            enclosing.update(decls)
+
+    def _rust_fields(self, class_ctx: str) -> dict[str, Binding]:
+        table = self.file_imports.class_fields.get(class_ctx) if class_ctx else None
+        if not table:
+            return {}
+        return {name: make_binding(text, "rust") for name, text in table.items()}
 
     def _record_rust_call(
         self,
         node: Node,
         caller_sym: str,
         class_ctx: str,
-        local: _LocalScope,
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
         rust_scope: tuple[str, ...],
     ) -> None:
         callee, chain, separator = _rust_call_target(node, self.data)
@@ -978,7 +1062,8 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
             return
         inline_names = _inline_module_names(node, self.data)
         target = self.rust_resolver.resolve_rust(
-            callee, chain, separator, class_ctx, local, rust_scope, inline_names
+            callee, chain, separator, class_ctx, frames, own_fields,
+            rust_scope, inline_names,
         )
         if target and target != caller_sym and (caller_sym, target) not in self._seen:
             self._seen.add((caller_sym, target))
@@ -1006,7 +1091,7 @@ def extract_rust_call_edges(
         bound,
         index,
         tuple(sorted(imported_files or ())),
-        _file_types(tree.root_node, data, "rust"),
+        file_variable_types(tree.root_node, data, "rust"),
         file_set,
         frozenset(
             _clean_name(_child_text(child, "name", data))

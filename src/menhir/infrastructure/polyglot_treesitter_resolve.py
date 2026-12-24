@@ -8,15 +8,12 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Iterable
+from typing import Any, Iterable
 from menhir.infrastructure.project_scanner_core import SymbolEntry
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _node_text, lang_for_path,
 )
-
-if TYPE_CHECKING:
-    from tree_sitter import Node
 
 
 @dataclass(frozen=True)
@@ -38,6 +35,8 @@ class PolyglotSymbolIndex:
         default_factory=dict
     )
     static_functions: dict[str, set[str]] = field(default_factory=dict)
+    file_imports: dict[str, FileImports] = field(default_factory=dict)
+    package_files: dict[tuple[str, ...], list[str]] = field(default_factory=dict)
 
 
 def build_symbol_index(
@@ -60,6 +59,8 @@ def build_symbol_index(
         by_name,
         _package_function_index(functions, file_imports),
         _static_function_names(symbols),
+        file_imports if file_imports is not None else {},
+        _package_file_index(file_imports),
     )
 
 
@@ -94,6 +95,20 @@ def _package_function_index(
         table = out.setdefault(key, {})
         for name, sp in functions.get(file, {}).items():
             table.setdefault(name, {})[file] = sp
+    return out
+
+
+def _package_file_index(
+    file_imports: dict[str, FileImports] | None,
+) -> dict[tuple[str, ...], list[str]]:
+    """Package key -> files declaring that package, built once per scan."""
+    if not file_imports:
+        return {}
+    out: dict[tuple[str, ...], list[str]] = {}
+    for file, bound in file_imports.items():
+        key = _package_key(file, bound)
+        if key is not None:
+            out.setdefault(key, []).append(file)
     return out
 
 
@@ -147,21 +162,3 @@ def _decl_name(node: Any, data: bytes) -> str:
         if name:
             return name
     return ""
-
-
-def _decl_type(node: Node, data: bytes) -> tuple[str, str]:
-    """`(name, written type text)` of one declaration node, or `("", "")` when it has no type."""
-    type_node = node.child_by_field_name("type")
-    name_node = (
-        node.child_by_field_name("name")
-        or node.child_by_field_name("pattern")
-        or node.child_by_field_name("declarator")
-    )
-    if type_node is None or name_node is None:
-        # Kotlin: `simple_identifier ':' user_type` children with no field names.
-        ids = [c for c in node.children if c.type == "simple_identifier"]
-        types = [c for c in node.children if c.type in ("user_type", "nullable_type")]
-        if not ids or not types:
-            return "", ""
-        name_node, type_node = ids[0], types[0]
-    return _decl_name(name_node, data), _node_text(type_node, data)

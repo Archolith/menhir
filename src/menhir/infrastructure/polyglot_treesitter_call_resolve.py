@@ -12,27 +12,36 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
     _IMPLICIT_THIS_LANGS,
-    _SELF_RECEIVERS,
     _TS_JS_LANGS,
     _child_text_by_field,
     _first_child_of_types,
     _node_text,
     _parse_tree,
 )
+from menhir.infrastructure.polyglot_treesitter_fields import class_fields_of
 from menhir.infrastructure.polyglot_treesitter_resolve import (
-    _DECL_NODE_TYPES,
     PolyglotSymbolIndex,
-    _decl_type,
-    _type_name,
     _unique,
     build_symbol_index,
+)
+from menhir.infrastructure.polyglot_treesitter_scope import (
+    Binding,
+    Frames,
+    declared_bindings,
+    file_variable_types,
+    hoisted_bindings,
+    lookup,
+    make_binding,
+    opens_scope,
+    parameter_bindings,
+    resets_scope,
 )
 from menhir.infrastructure.polyglot_treesitter_symbols import (
     _extract_c_declarator_name,
@@ -44,224 +53,21 @@ from menhir.infrastructure.project_scanner_core import CallEdge
 if TYPE_CHECKING:
     from tree_sitter import Node
 
-_PARAM_NODE_TYPES = frozenset({
-    "formal_parameter", "parameter_declaration", "parameter",  # Java/C++, Go/C++, Kotlin
-    "required_parameter", "optional_parameter",  # TS/JS
+_FIELD_FRAME_LANGS = _C_CPP_LANGS | {"java", "kotlin"}
+_SEPARATORS = ("::", "->", ".")
+_RECEIVER_SPLIT = re.compile(r"::|->|\.")
+_CLASS_CONTEXT_TYPES = frozenset({
+    "class_declaration", "class", "record_declaration", "object_declaration",
+    "class_specifier", "struct_specifier", "object_literal", "class_body",
+    "function_definition", "method_declaration",
 })
-
-_FUNCTION_NODE_TYPES = frozenset({
-    "function_declaration", "generator_function_declaration", "method_definition",  # TS/JS
-    "function_expression", "arrow_function", "function",  # TS/JS expressions
-    "method_declaration", "constructor_declaration",  # Java, Go
-    "secondary_constructor", "anonymous_function",  # Kotlin
-    "function_definition", "func_literal",  # C/C++, Go closures
-    "lambda_expression", "lambda_literal",  # Java/C++, Kotlin
-    "function_item",  # Rust
+_FUNCTION_CONTEXT_TYPES = frozenset({
+    "function_declaration", "generator_function_declaration", "method_definition",
+    "variable_declarator", "method_declaration", "function_definition",
 })
-
-_GO_TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
-
-
-@dataclass(frozen=True)
-class _LocalScope:
-    """One function's own names: its parameters (shadowing imports) and its declared types."""
-
-    params: frozenset[str]
-    types: dict[str, str]
-    invokable_params: frozenset[str] = frozenset()
-
-
-_NO_SCOPE = _LocalScope(frozenset(), {})
-_NO_CLASS_TYPES: dict[str, str] = {}
-
-
-def _go_type_name(text: str) -> str:
-    """`*hybrid.Searcher` -> `hybrid.Searcher`: Go keeps the type's package qualifier."""
-    raw = text.strip().lstrip("*&").strip()
-    while raw.startswith("[]"):
-        raw = raw[2:].strip()
-    m = _GO_TYPE_NAME.match(raw)
-    return m.group(0) if m else ""
-
-
-def _named_type(node: Node, data: bytes, lang: str) -> tuple[str, str]:
-    """`(declared name, type)` of one declaration node; the type keeps Go's package qualifier."""
-    name, raw = _decl_type(node, data)
-    if not name or not raw:
-        return name, ""
-    return name, (_go_type_name(raw) if lang == "go" else _type_name(raw))
-
-
-def _kotlin_param_name(node: Node, data: bytes) -> str:
-    ident = _first_child_of_types(node, ("simple_identifier",))
-    return _node_text(ident, data).strip() if ident is not None else ""
-
-
-def _kotlin_param_is_invokable(node: Node, data: bytes) -> bool:
-    """A Kotlin parameter can be called when it is a function type or an untyped lambda param."""
-    text = _node_text(node, data)
-    return "->" in text or ":" not in text
-
-
-def _is_kotlin_lambda_param(node: Node) -> bool:
-    return (
-        node.type == "variable_declaration"
-        and node.parent is not None
-        and node.parent.type == "lambda_parameters"
-    )
-
-
-def _record_type(found: dict[str, str], clashes: set[str], name: str, typ: str) -> None:
-    if not name or not typ:
-        return
-    if found.get(name, typ) != typ:
-        clashes.add(name)
-    found[name] = typ
-
-
-def _record_param(
-    node: Node,
-    data: bytes,
-    lang: str,
-    params: set[str],
-    invokable: set[str],
-    types: dict[str, str],
-    clashes: set[str],
-) -> None:
-    name, typ = _named_type(node, data, lang)
-    if lang == "kotlin" and not name:
-        name = _kotlin_param_name(node, data)
-    if name:
-        params.add(name)
-        if lang == "kotlin" and _kotlin_param_is_invokable(node, data):
-            invokable.add(name)
-    _record_type(types, clashes, name, typ)
-
-
-def _function_scope(node: Node, data: bytes, lang: str) -> _LocalScope:
-    """Parameters and declared types of one function body; nested functions are their own."""
-    params: set[str] = set()
-    invokable: set[str] = set()
-    types: dict[str, str] = {}
-    clashes: set[str] = set()
-    stack = list(node.children)
-    while stack:
-        cur = stack.pop()
-        if cur.type in _FUNCTION_NODE_TYPES:
-            continue
-        if cur.type in _PARAM_NODE_TYPES or (
-            lang == "kotlin" and _is_kotlin_lambda_param(cur)
-        ):
-            _record_param(cur, data, lang, params, invokable, types, clashes)
-        elif cur.type in _DECL_NODE_TYPES:
-            name, typ = _named_type(cur, data, lang)
-            _record_type(types, clashes, name, typ)
-        stack.extend(cur.children)
-    for name in clashes:
-        types.pop(name, None)
-    return _LocalScope(frozenset(params), types, frozenset(invokable))
-
-
-def _ts_parameter_property(node: Node) -> bool:
-    """A TS constructor parameter property (`private client: T`, `readonly client: T`)."""
-    return node.type in ("required_parameter", "optional_parameter") and any(
-        child.type in ("accessibility_modifier", "readonly") for child in node.children
-    )
-
-
-def _kotlin_field_parameter(node: Node) -> bool:
-    """A Kotlin primary-constructor `val`/`var` parameter declares a property, not a name."""
-    return node.type == "class_parameter" and any(
-        child.type == "binding_pattern_kind" for child in node.children
-    )
-
-
-def _field_parameter_nodes(node: Node, data: bytes, lang: str) -> list[Node]:
-    """The parameters of *node* that also declare a field of their own class declaration.
-
-    A TS parameter property, a Kotlin primary-constructor `val`/`var` parameter and a Java
-    record component all name a field; another constructor parameter names only its function.
-    Their declared type is visible only inside the class or record declaring them.
-    """
-    if lang == "java" and node.type == "record_declaration":
-        params = node.child_by_field_name("parameters")
-        return [c for c in (params.children if params else ()) if c.type == "formal_parameter"]
-    if lang == "kotlin":
-        return [node] if _kotlin_field_parameter(node) else []
-    if lang in _TS_JS_LANGS and node.type == "method_definition":
-        if _child_text_by_field(node, "name", data) != "constructor":
-            return []
-        params = node.child_by_field_name("parameters")
-        return [c for c in (params.children if params else ()) if _ts_parameter_property(c)]
-    return []
-
-
-def _is_class_node(node: Node, lang: str) -> bool:
-    """Whether *node* opens a declaration whose field-parameters scope over its methods."""
-    if lang in _TS_JS_LANGS:
-        return node.type in ("class_declaration", "class")
-    if lang == "kotlin":
-        return node.type in ("class_declaration", "object_declaration")
-    if lang == "java":
-        return node.type in ("class_declaration", "record_declaration")
-    return False
-
-
-def _add_field_parameters(
-    decls: Iterable[Node],
-    data: bytes,
-    lang: str,
-    types: dict[str, str],
-    clashes: set[str],
-) -> None:
-    for decl in decls:
-        name, typ = _named_type(decl, data, lang)
-        _record_type(types, clashes, name, typ)
-
-
-def _class_field_types(node: Node, data: bytes, lang: str) -> dict[str, str]:
-    """Field-parameter types a class/record declaration makes visible to its own methods.
-
-    A nested class declaration's field-parameters answer to that declaration only, so the
-    walk does not descend into one.
-    """
-    types: dict[str, str] = {}
-    clashes: set[str] = set()
-    _add_field_parameters(_field_parameter_nodes(node, data, lang), data, lang, types, clashes)
-    stack = list(node.children)
-    while stack:
-        cur = stack.pop()
-        if _is_class_node(cur, lang):
-            continue
-        _add_field_parameters(_field_parameter_nodes(cur, data, lang), data, lang, types, clashes)
-        stack.extend(cur.children)
-    for name in clashes:
-        types.pop(name, None)
-    return types
-
-
-def _file_types(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    """Types of fields and top-level declarations: file-wide; parameters and locals are not.
-
-    A field-parameter is scoped to its own class declaration (see `_class_field_types`) and
-    never enters this file-wide map.
-    """
-    types: dict[str, str] = {}
-    clashes: set[str] = set()
-    stack = [root]
-    while stack:
-        cur = stack.pop()
-        if cur.type in _FUNCTION_NODE_TYPES or cur.type in _PARAM_NODE_TYPES:
-            continue
-        if cur.type == "class_parameter":
-            continue  # Kotlin: a constructor parameter is never a file-wide name
-        if cur.type in _DECL_NODE_TYPES:
-            name, typ = _named_type(cur, data, lang)
-            _record_type(types, clashes, name, typ)
-        stack.extend(cur.children)
-    for name in clashes:
-        types.pop(name, None)
-    return types
+# Not `function_declarator`: a prototype's or function type's parameter names stay in its list.
+_C_PARAMETER_TYPES = frozenset({"lambda_expression", "function_definition"})
+_C_DECLARED_TYPES = frozenset({"declaration", "parameter_list", "identifier"})
 
 
 class _CallResolver:
@@ -287,40 +93,42 @@ class _CallResolver:
         self,
         callee: str,
         chain: list[str],
+        op: str,
         class_ctx: str,
         recv_var: str,
-        scope: _LocalScope,
-        class_types: dict[str, str],
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
     ) -> str | None:
         if not chain:
-            return self._bare(callee, class_ctx, scope)
-        if len(chain) > 1:
-            return self._member_chain(callee, chain, scope, class_types)
-        return self._qualified(callee, chain[0], class_ctx, recv_var, scope, class_types)
+            return self._bare(callee, class_ctx, frames)
+        if len(chain) == 1:
+            return self._qualified(callee, chain[0], op, class_ctx, recv_var, frames)
+        return self._member_chain(callee, chain, op, class_ctx, recv_var, frames, own_fields)
 
     # --- bare calls --------------------------------------------------------------------------
 
-    def _param_shadows_bare_call(self, callee: str, scope: _LocalScope) -> bool:
-        """Whether a parameter makes a bare call unresolved.
+    def _hides_bare(self, binding: Binding) -> bool:
+        """Whether a binding of this name makes a bare call unresolved.
 
-        Java keeps methods and variables in separate namespaces; a Kotlin parameter only hides
-        a callable name when it can be invoked itself (a function type or an untyped lambda
-        parameter). Other languages keep the plain shadowing rule.
+        Java keeps methods and variables in separate namespaces; a Kotlin binding only hides
+        a callable name when it can be invoked itself; other languages keep plain shadowing.
         """
         if self.lang == "java":
             return False
         if self.lang == "kotlin":
-            return callee in scope.invokable_params
-        return callee in scope.params
+            return binding.invokable
+        return True
 
-    def _bare(self, callee: str, class_ctx: str, scope: _LocalScope) -> str | None:
-        if self._param_shadows_bare_call(callee, scope):
-            return None  # a parameter shadows any import binding
+    def _bare(self, callee: str, class_ctx: str, frames: Frames) -> str | None:
+        binding = lookup(frames, callee)
+        if binding is not None and self._hides_bare(binding):
+            if binding.targets:
+                return self._exact(self._bare_symbol(target) for target in binding.targets)
+            return None
         if class_ctx and self.lang in _IMPLICIT_THIS_LANGS:
             hit = self._own_method(callee, class_ctx)
             if hit:
                 return hit
-        # A bound name stops the search here, hit or not.
         targets = self.file_imports.targets((), callee)
         if targets:
             return self._exact(self._bare_symbol(target) for target in targets)
@@ -385,40 +193,66 @@ class _CallResolver:
         self,
         callee: str,
         q: str,
+        op: str,
         class_ctx: str,
         recv_var: str,
-        scope: _LocalScope,
-        class_types: dict[str, str],
+        frames: Frames,
     ) -> str | None:
-        # 1. this/self/Go receiver variable: a method of the own class only.
-        if q in _SELF_RECEIVERS or (recv_var and q == recv_var):
+        if q == "this" or (recv_var and q == recv_var and lookup(frames, q) is None):
             return self._own_method(callee, class_ctx)
-        # 2. A declared type: a local/parameter, else an enclosing class field-parameter,
-        #    else a file-wide field; the method (T, f) on T's own definition.
-        typ = scope.types.get(q) or class_types.get(q) or self.file_types.get(q)
-        if typ:
-            hit = self._method_of_type(typ, callee)
-            if hit:
-                return hit
-        if q in scope.params:
-            return None  # a parameter shadows the import binding, hit or not
-        # 3. An imported name: module functions or an item's methods, hit or not.
+        binding = None if op == "::" and self.lang in _C_CPP_LANGS else lookup(frames, q)
+        if binding is not None:
+            return self._binding_method(binding, callee, op)
+        if q in self.file_types:
+            return self._method_of_type(self.file_types[q], callee) if self.file_types[q] else None
         targets = self.file_imports.targets((), q)
         if targets:
             return self._exact(self._qualified_symbol(t, callee) for t in targets)
-        # 4. The own class, else a type name in this file and the imported files.
         if q == class_ctx:
             return self._own_method(callee, class_ctx)
         return self._type_methods(q, callee)
 
+    def _binding_method(self, binding: Binding, callee: str, op: str) -> str | None:
+        """The method a bound receiver names; a bound name stops the search here."""
+        if binding.targets:
+            return self._exact(self._qualified_symbol(t, callee) for t in binding.targets)
+        typ = self._binding_type(binding, op)
+        if not typ:
+            return None
+        return self._method_of_type(typ, callee, binding.file)
+
+    def _binding_type(self, binding: Binding, op: str) -> str | None:
+        """The type a receiver uses; a smart pointer uses its pointee only with `->`."""
+        if binding.pointee:
+            return binding.pointee if op == "->" else None
+        return binding.type
+
     def _member_chain(
-        self, callee: str, chain: list[str], scope: _LocalScope, class_types: dict[str, str]
+        self,
+        callee: str,
+        chain: list[str],
+        op: str,
+        class_ctx: str,
+        recv_var: str,
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
     ) -> str | None:
-        """A receiver of several segments never uses an import binding by its last segment."""
+        """`this.x.m()` / `recv.x.m()` read the own fields only; longer chains keep the old rule."""
+        if len(chain) == 2:
+            owner = chain[0]
+            if owner == "this" or (recv_var and owner == recv_var and lookup(frames, owner) is None):
+                field = own_fields.get(chain[1]) if own_fields else None
+                if field is None:
+                    return None
+                return self._binding_method(field, callee, op)
         last = chain[-1]
-        typ = (
-            scope.types.get(last) or class_types.get(last) or self.file_types.get(last) or last
-        )
+        binding = lookup(frames, last)
+        if binding is not None and binding.type:
+            typ = binding.type
+        elif self.file_types.get(last):
+            typ = self.file_types[last]
+        else:
+            typ = last
         return self._method_of_type(typ, callee)
 
     def _qualified_symbol(self, target: ImportTarget, callee: str) -> str:
@@ -434,22 +268,42 @@ class _CallResolver:
 
     # --- types ---------------------------------------------------------------------------------
 
-    def _method_of_type(self, typ: str, callee: str) -> str | None:
-        """The method (T, f), resolved through T's own import binding when it has one.
+    def _method_of_type(
+        self, typ: str, callee: str, declaring_file: str = ""
+    ) -> str | None:
+        """The method (T, f), through T's own import binding when it has one.
 
-        Go keeps the type's package qualifier (`hybrid.Searcher`) and resolves the package
-        through that package's binding. Otherwise the method must exist exactly once in this
-        file and the imported files.
+        Go keeps the type's package qualifier and resolves the package through the
+        declaring file's binding; an unqualified Go field type is searched in the
+        declaring file's package.
         """
         qualifier = ""
         if self.lang == "go" and "." in typ:
             qualifier, typ = typ.rsplit(".", 1)
-        targets = self.file_imports.targets((), qualifier or typ)
+        imports = self.file_imports
+        if declaring_file:
+            imports = self.index.file_imports.get(declaring_file, imports)
+        targets = imports.targets((), qualifier or typ)
         if targets:
             return self._exact(self._typed_method(t, typ, callee) for t in targets)
         if qualifier:
             return None  # a Go package this file does not import from the repo
+        if declaring_file and self.lang == "go":
+            return self._package_type_methods(typ, callee, declaring_file)
         return self._type_methods(typ, callee)
+
+    def _package_type_methods(self, typ: str, callee: str, declaring_file: str) -> str | None:
+        """A method of a Go type of the declaring file's package."""
+        imports = self.index.file_imports.get(declaring_file)
+        if imports is None or not imports.package:
+            return None
+        key = ("go", os.path.dirname(declaring_file), imports.package)
+        paths = [
+            self.index.methods.get(file, {}).get((typ, callee), "")
+            for file in self.index.package_files.get(key, ())
+            if self._package_file_visible(file)
+        ]
+        return _unique([path for path in paths if path])
 
     def _typed_method(self, target: ImportTarget, typ: str, callee: str) -> str:
         """A method of the imported type: the target records the type's original name."""
@@ -470,26 +324,40 @@ class _CallResolver:
         return distinct[0] if len(distinct) == 1 else None
 
 
-def _chain(text: str, sep: str) -> list[str]:
-    return [part.strip() for part in text.split(sep) if part.strip()]
+def _chain(text: str) -> list[str]:
+    return [part.strip() for part in _RECEIVER_SPLIT.split(text) if part.strip()]
 
 
-def _call_target(node: Node, data: bytes, lang: str) -> tuple[str, list[str]]:
-    """`(callee name, receiver chain)`: the whole receiver chain is kept for non-Rust calls."""
+def _last_separator(raw: str) -> tuple[int, str]:
+    """The rightmost receiver operator of *raw* and its index."""
+    cut, op = -1, ""
+    for sep in _SEPARATORS:
+        index = raw.rfind(sep)
+        if index > cut:
+            cut, op = index, sep
+    return cut, op
+
+
+def _call_target(node: Node, data: bytes, lang: str) -> tuple[str, list[str], str]:
+    """`(callee name, receiver chain, last separator)`: the chain is kept for non-Rust calls."""
     if lang == "java" and node.type == "method_invocation":
         name = _child_text_by_field(node, "name", data)
-        return name, _chain(_child_text_by_field(node, "object", data), ".")
+        return name, _chain(_child_text_by_field(node, "object", data)), "."
     fn_node = node.child_by_field_name("function")
     if fn_node is None and node.children:
         fn_node = node.children[0]
     if fn_node is None:
-        return "", []
+        return "", [], ""
     raw = _node_text(fn_node, data).strip()
-    for sep in ("::", "->", "."):
-        if sep in raw:
-            head, tail = raw.rsplit(sep, 1)
-            return tail.strip(), _chain(head, sep)
-    return raw, []
+    cut, op = _last_separator(raw)
+    if cut < 0:
+        return raw, [], ""
+    head, tail = raw[:cut], raw[cut + len(op):]
+    return tail.strip(), _chain(head), op
+
+
+def _field_binding(binding: Binding, file: str) -> Binding:
+    return replace(binding, file=file) if file else binding
 
 
 class _CallEdgeWalker:
@@ -510,6 +378,8 @@ class _CallEdgeWalker:
         self.tl_lookup = tl_lookup
         self.method_lookup = method_lookup
         self.resolver = resolver
+        self.index = resolver.index
+        self.file_imports = resolver.file_imports
         self.edges: list[CallEdge] = []
         self._seen: set[tuple[str, str]] = set()
 
@@ -519,44 +389,229 @@ class _CallEdgeWalker:
         caller_sym: str = "",
         class_ctx: str = "",
         recv_var: str = "",
-        scope: _LocalScope = _NO_SCOPE,
-        class_types: dict[str, str] = _NO_CLASS_TYPES,
+        frames: Frames = (),
+        own_fields: dict[str, Binding] | None = None,
     ) -> None:
-        class_ctx, recv_var = self._class_context(node, class_ctx, recv_var)
-        if _is_class_node(node, self.lang):
-            class_types = {**class_types, **_class_field_types(node, self.data, self.lang)}
+        enclosing = frames[-1] if frames else None
+        enclosing_sym = caller_sym
+        kind = node.type
+        if resets_scope(node, self.lang):
+            frames = ()
+        if opens_scope(node, self.lang):
+            frames = frames + ({},)
+        class_ctx, recv_var, own_fields, frames = self._class_scope(
+            node, kind, class_ctx, recv_var, own_fields, frames
+        )
+        caller_sym = self._function_scope(node, kind, class_ctx, caller_sym)
+        frames = self._enter(node, frames, caller_sym)
+        if caller_sym and kind in ("call_expression", "method_invocation"):
+            self._record_call(node, caller_sym, class_ctx, recv_var, frames, own_fields)
+        for child in node.named_children:
+            self.walk(child, caller_sym, class_ctx, recv_var, frames, own_fields)
+        decls = self._declared(node, kind)
+        if decls and enclosing is not None:
+            enclosing.update(
+                {
+                    name: self._local_fn_binding(name, binding, enclosing_sym)
+                    for name, binding in decls
+                }
+            )
+
+    def _class_scope(
+        self,
+        node: Node,
+        kind: str,
+        class_ctx: str,
+        recv_var: str,
+        own_fields: dict[str, Binding] | None,
+        frames: Frames,
+    ) -> tuple[str, str, dict[str, Binding] | None, Frames]:
+        """The class context and field frame a class-like node introduces, else unchanged."""
+        if kind not in _CLASS_CONTEXT_TYPES:
+            return class_ctx, recv_var, own_fields, frames
+        class_ctx, recv_var, fields = self._class_context(node, class_ctx, recv_var)
+        if fields is None:
+            return class_ctx, recv_var, own_fields, frames
+        own_fields = fields  # `this.x` never reads an enclosing class; a bare name does, by frame
+        if self.lang in _FIELD_FRAME_LANGS:
+            frames = frames + ({**fields},)
+        return class_ctx, recv_var, own_fields, frames
+
+    def _function_scope(self, node: Node, kind: str, class_ctx: str, caller_sym: str) -> str:
+        """The caller symbol a function-like node names, else the enclosing one."""
+        if kind not in _FUNCTION_CONTEXT_TYPES:
+            return caller_sym
         fn_name, class_ctx = self._function_context(node, class_ctx)
         if fn_name:
-            caller_sym = self._caller_symbol(fn_name, class_ctx) or caller_sym
-        if node.type in _FUNCTION_NODE_TYPES:
-            scope = _function_scope(node, self.data, self.lang)
-        if caller_sym and node.type in ("call_expression", "method_invocation"):
-            self._record_call(node, caller_sym, class_ctx, recv_var, scope, class_types)
-        for child in node.children:
-            self.walk(child, caller_sym, class_ctx, recv_var, scope, class_types)
+            return self._caller_symbol(fn_name, class_ctx) or caller_sym
+        return caller_sym
+
+    def _declared(self, node: Node, kind: str) -> list[tuple[str, Binding]]:
+        """Names *node* declares, skipping the C/C++ dispatch for types it cannot declare."""
+        if self.lang in _C_CPP_LANGS and kind not in _C_DECLARED_TYPES and not kind.endswith("declarator"):
+            return []
+        return declared_bindings(node, self.data, self.lang)
+
+    def _enter(self, node: Node, frames: Frames, caller_sym: str = "") -> Frames:
+        """Bind a node's parameters, hoisted names and local functions into its own frame."""
+        if not frames:
+            return frames
+        frame = frames[-1]
+        kind = node.type
+        if kind in _C_PARAMETER_TYPES or self.lang not in _C_CPP_LANGS:
+            for name, binding in parameter_bindings(node, self.data, self.lang):
+                frame[name] = binding
+        if self.lang in _TS_JS_LANGS:
+            for hoist_node, name, binding in hoisted_bindings(node, self.data, self.lang):
+                hoisted = self._hoisted_binding(hoist_node, name, binding)
+                frame[name] = self._local_fn_binding(name, hoisted, caller_sym)
+        if self.lang == "kotlin" and kind == "function_declaration":
+            parent = node.parent
+            if parent is not None and parent.type not in ("source_file", "class_body"):
+                ident = _first_child_of_types(node, ("simple_identifier",))
+                name = _node_text(ident, self.data).strip() if ident is not None else ""
+                if name:
+                    frame[name] = self._local_fn_binding(name, Binding(local_fn=True), caller_sym)
+        return frames
+
+    def _hoisted_binding(self, node: Node, name: str, binding: Binding) -> Binding:
+        """A JS/TS declarator that is a `require` carries its import targets."""
+        if node.type == "variable_declarator":
+            targets = self.file_imports.targets(("require", str(node.start_byte)), name)
+            if targets:
+                return Binding(targets=frozenset(targets))
+        return binding
+
+    def _local_fn_binding(self, name: str, binding: Binding, enclosing: str) -> Binding:
+        """A locally defined function names this file's symbol of that name, when the file's
+        symbol table holds that definition: never a name nested in a named function or class."""
+        if not binding.local_fn or enclosing or binding.targets:
+            return binding
+        return replace(binding, targets=frozenset({ImportTarget(self.rel_path, name)}))
 
     def _class_context(
         self, node: Node, class_ctx: str, recv_var: str
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, dict[str, Binding] | None]:
+        declared = self._declared_class_name(node)
+        if declared is not None:
+            name = declared or class_ctx
+            return name, recv_var, self._fields_of(name, node)
+        if self._is_anonymous_class(node):
+            return class_ctx, recv_var, self._fields_of("", node)
+        qual_cls = self._c_qualified_class(node)
+        if qual_cls:
+            return qual_cls, recv_var, self._fields_of(qual_cls)
+        receiver = self._go_receiver(node)
+        if receiver is not None:
+            rtype, rname = receiver
+            return rtype, rname, self._fields_of(rtype)
+        return class_ctx, recv_var, None
+
+    def _declared_class_name(self, node: Node) -> str | None:
+        """The written name of a class-like declaration, None when the node declares none."""
         nt, lang, data = node.type, self.lang, self.data
         if lang in _TS_JS_LANGS and nt in ("class_declaration", "class"):
-            return _child_text_by_field(node, "name", data) or class_ctx, recv_var
+            return _child_text_by_field(node, "name", data)
+        if lang == "java" and nt in ("class_declaration", "record_declaration"):
+            return _child_text_by_field(node, "name", data)
         if lang == "kotlin" and nt in ("class_declaration", "object_declaration"):
             ident = _first_child_of_types(node, ("type_identifier", "simple_identifier"))
-            name = _node_text(ident, data).strip() if ident is not None else class_ctx
-            return name, recv_var
-        if lang == "java" and nt in ("class_declaration", "record_declaration"):
-            return _child_text_by_field(node, "name", data) or class_ctx, recv_var
-        if lang in _C_CPP_LANGS and nt == "class_specifier":
-            return _child_text_by_field(node, "name", data) or class_ctx, recv_var
-        if lang == "go" and nt == "method_declaration":
-            recv = node.child_by_field_name("receiver")
-            if recv is not None:
-                return (
-                    _extract_go_receiver_type(recv, data),
-                    _extract_go_receiver_name(recv, data),
-                )
-        return class_ctx, recv_var
+            return _node_text(ident, data).strip() if ident is not None else ""
+        if lang in _C_CPP_LANGS and nt in ("class_specifier", "struct_specifier"):
+            return _child_text_by_field(node, "name", data)
+        return None
+
+    def _is_anonymous_class(self, node: Node) -> bool:
+        """A Kotlin object literal or a Java anonymous class body."""
+        if self.lang == "kotlin":
+            return node.type == "object_literal"
+        if self.lang == "java":
+            parent = node.parent
+            return (
+                node.type == "class_body"
+                and parent is not None
+                and parent.type == "object_creation_expression"
+            )
+        return False
+
+    def _c_qualified_class(self, node: Node) -> str:
+        """The class a C/C++ out-of-line function definition qualifies, else `""`."""
+        if self.lang not in _C_CPP_LANGS or node.type != "function_definition":
+            return ""
+        decl = node.child_by_field_name("declarator")
+        _fn_name, qual_cls = _extract_c_declarator_name(decl, self.data)
+        return qual_cls
+
+    def _go_receiver(self, node: Node) -> tuple[str, str] | None:
+        """`(type, name)` of a Go method declaration's receiver, else None."""
+        if self.lang != "go" or node.type != "method_declaration":
+            return None
+        recv = node.child_by_field_name("receiver")
+        if recv is None:
+            return None
+        rtype = _extract_go_receiver_type(recv, self.data)
+        return rtype, _extract_go_receiver_name(recv, self.data)
+
+    # --- fields ------------------------------------------------------------------------------
+
+    def _fields_of(self, name: str, node: Node | None = None) -> dict[str, Binding] | None:
+        """The field frame of a named class or an anonymous class node."""
+        lang = self.lang
+        if name and lang in _TS_JS_LANGS | {"java", "kotlin"}:
+            table = self.file_imports.class_fields.get(name)
+            if table is not None:
+                return {key: make_binding(text, lang) for key, text in table.items()}
+        if node is not None:
+            table = class_fields_of(node, self.data, lang)
+            if table is not None:
+                return {key: make_binding(text, lang) for key, text in table.items()}
+        if not name:
+            return None
+        if lang in _C_CPP_LANGS:
+            own = self.file_imports.class_fields.get(name)
+            if own is not None:
+                return {key: make_binding(text, lang) for key, text in own.items()}
+            open_tables = [
+                ("", table)
+                for file in sorted(self.file_imports.open_in(()))
+                if (table := self.index.file_imports.get(file)) is not None
+                and name in table.class_fields
+            ]
+            return self._merged_fields(open_tables, name)
+        if lang == "go":
+            own = self.file_imports.class_fields.get(name)
+            if own is not None:
+                return {key: make_binding(text, lang) for key, text in own.items()}
+            package_tables = [
+                (file, table)
+                for file in self._package_files()
+                if (table := self.index.file_imports.get(file)) is not None
+                and name in table.class_fields
+            ]
+            return self._merged_fields(package_tables, name)
+        return None
+
+    def _merged_fields(
+        self, sources: list[tuple[str, FileImports]], name: str
+    ) -> dict[str, Binding] | None:
+        """Fields of one declaring file, or every name unknown when several declare it."""
+        tables = [(file, table.class_fields[name]) for file, table in sources]
+        if not tables:
+            return None
+        if len(tables) == 1:
+            file, fields = tables[0]
+            return {
+                key: _field_binding(make_binding(text, self.lang), file)
+                for key, text in fields.items()
+            }
+        return {key: Binding() for _file, fields in tables for key in fields}
+
+    def _package_files(self) -> list[str]:
+        package = self.file_imports.package
+        if self.lang != "go" or not package:
+            return []
+        key = ("go", os.path.dirname(self.rel_path), package)
+        return list(self.index.package_files.get(key, ()))
 
     def _function_context(self, node: Node, class_ctx: str) -> tuple[str, str]:
         nt, lang, data = node.type, self.lang, self.data
@@ -583,6 +638,7 @@ class _CallEdgeWalker:
         return "", class_ctx
 
     def _caller_symbol(self, fn_name: str, class_ctx: str) -> str:
+        """The symbol a function's calls belong to: its method, else its file symbol of that name."""
         if class_ctx and (self.rel_path, class_ctx, fn_name) in self.method_lookup:
             return self.method_lookup[(self.rel_path, class_ctx, fn_name)]
         return self.tl_lookup.get((self.rel_path, fn_name), "")
@@ -593,16 +649,19 @@ class _CallEdgeWalker:
         caller_sym: str,
         class_ctx: str,
         recv_var: str,
-        scope: _LocalScope,
-        class_types: dict[str, str],
+        frames: Frames,
+        own_fields: dict[str, Binding] | None,
     ) -> None:
-        callee, chain = _call_target(node, self.data, self.lang)
+        callee, chain, op = _call_target(node, self.data, self.lang)
         if not callee:
             return
-        target = self.resolver.resolve(callee, chain, class_ctx, recv_var, scope, class_types)
+        target = self.resolver.resolve(
+            callee, chain, op, class_ctx, recv_var, frames, own_fields
+        )
         if target and target != caller_sym and (caller_sym, target) not in self._seen:
             self._seen.add((caller_sym, target))
             self.edges.append(CallEdge(caller_path=caller_sym, callee_path=target))
+
 
 
 def extract_polyglot_call_edges(
@@ -615,10 +674,7 @@ def extract_polyglot_call_edges(
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
-    """Extract intra-project CallEdges for one non-Rust file using Tree-sitter.
-
-    A call gets an edge only when the language's scoping rules name one definition.
-    """
+    """Extract intra-project CallEdges for one non-Rust file using Tree-sitter."""
     tree, data = _parse_tree(text, lang)
     if tree is None:
         return []
@@ -629,7 +685,7 @@ def extract_polyglot_call_edges(
         file_imports or FileImports(),
         index,
         tuple(sorted(imported_files or ())),
-        _file_types(tree.root_node, data, lang),
+        file_variable_types(tree.root_node, data, lang),
     )
     walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver)
     walker.walk(tree.root_node)

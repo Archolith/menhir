@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from menhir.infrastructure.project_scanner_core import FileEntry, ImportEdge
-from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
+from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget, Scope
+from menhir.infrastructure.polyglot_treesitter_fields import class_field_table
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
@@ -94,13 +95,26 @@ def _collect_ts_import_names(node: Any, data: bytes, names: list[str]) -> None:
         _collect_ts_import_names(ch, data, names)
 
 
-def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Return `(specifier, [(local name, defined name)])`; a defined name of `""` is the module.
+_TS_REQUIRE_TOP_LEVEL = frozenset(("lexical_declaration", "variable_declaration", "export_statement"))
+
+
+def _ts_js_require_scope(declarator: Node) -> Scope:
+    """File scope `()` for a top-level require; a function/block require gets its own key."""
+    node = declarator.parent
+    while node is not None and node.type != "program":
+        if node.type not in _TS_REQUIRE_TOP_LEVEL:
+            return ("require", str(declarator.start_byte))
+        node = node.parent
+    return ()
+
+
+def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[Scope, str, list[tuple[str, str]]]]:
+    """Return `(scope, specifier, [(local name, defined name)])`; `""` defined names the module.
 
     `{a as b}` binds b -> a, `* as ns` binds ns -> the module, a default import binds the local
     name to itself, and `export ... from` binds nothing.
     """
-    out: list[tuple[str, list[tuple[str, str]]]] = []
+    out: list[tuple[Scope, str, list[tuple[str, str]]]] = []
     stack = [tree.root_node]
     while stack:
         node = stack.pop()
@@ -108,13 +122,13 @@ def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[str, list[tup
             src = node.child_by_field_name("source")
             names = _ts_import_clause_bindings(node, data)
             if src is not None and names:
-                out.append((_node_text(src, data).strip().strip("'\""), names))
+                out.append(((), _node_text(src, data).strip().strip("'\""), names))
             continue
         if node.type == "variable_declarator":
             spec = _require_specifier(node, data)
             names = _require_pattern_bindings(node.child_by_field_name("name"), data)
             if spec and names:
-                out.append((spec, names))
+                out.append((_ts_js_require_scope(node), spec, names))
         stack.extend(node.children)
     return out
 
@@ -268,7 +282,8 @@ def _parse_and_index(
             text = read_text_fn(root / fe.rel_path)
         except OSError:
             continue
-        tree, data = _parse_tree(text, lang)
+        parse_lang = "cpp" if lang == "c" and fe.rel_path.lower().endswith(".h") else lang
+        tree, data = _parse_tree(text, parse_lang)
         if tree is None:
             continue
         index.parsed[fe.rel_path] = (lang, tree, data)
@@ -320,6 +335,7 @@ def extract_polyglot_imports(
         bound = FileImports(
             package=index.packages.get(rel_path, ""), file_set=known_files
         )
+        bound.class_fields = class_field_table(tree.root_node, data, lang)
         file_imports[rel_path] = bound
         _bind_file_imports(
             rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module
@@ -359,13 +375,13 @@ def _bind_ts_js(
         tgt = _resolve_ts_js_specifier(rel_path, spec, file_set)
         if tgt:
             add_edge(rel_path, tgt)
-    for spec, names in _collect_ts_js_bindings(tree, data):
+    for scope, spec, names in _collect_ts_js_bindings(tree, data):
         tgt = _resolve_ts_js_specifier(rel_path, spec, file_set)
         for local, defined in names:
             if tgt:
-                bound.bind((), local, ImportTarget(tgt, defined))
+                bound.bind(scope, local, ImportTarget(tgt, defined))
             else:
-                bound.bind_external((), local)
+                bound.bind_external(scope, local)
 
 
 def _bind_jvm(
