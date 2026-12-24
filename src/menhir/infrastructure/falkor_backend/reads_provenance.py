@@ -244,44 +244,9 @@ class ReadsProvenanceMixin:
         self, node_uuid: str, namespace: str | None = None
     ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.withheld_memory import fetch_receipts_row
 
-        query = f"""
-            MATCH (n:Entity {{uuid: $uuid}})
-            WHERE {tenant_scope_cypher("n")}
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-              WHERE {tenant_scope_cypher("epi")}
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-                AND {tenant_scope_cypher("receipt")}
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self._store.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-                **tenant_scope_params(namespace),
-            },
-        )
-        return dict(rows[0]) if rows else None
+        return fetch_receipts_row(self._store, node_uuid, namespace)
 
     def list_pending_derived_rederive(self, limit: int) -> list[dict[str, Any]]:
         """Pending DerivedRederiveRepair nodes, oldest first; deferred items go behind the rest."""

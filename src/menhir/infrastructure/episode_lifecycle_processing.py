@@ -5,7 +5,7 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
@@ -46,6 +46,21 @@ from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_
 
 # Separate ownership evidence from the historical status-display fallback.
 _RECALL_EPISODE_OWNER = f"{effective_memory_namespace_cypher('n')} AS {EPISODE_RECALL_NAMESPACE_FIELD}"
+
+
+# An erased/marked episode's text and error never leave a processing read: only state
+# fields, resolved_episode_uuid and erased_or_marked stay. skip_projection's own
+# processing_error is cleared too, since effective_processing_row copies it over the row's.
+def _hide_erased_row_details(row: dict[str, Any]) -> dict[str, Any]:
+    if not row.get("erased_or_marked"):
+        return row
+    hidden = dict(row)
+    for field in ("name", "content", "summary", "processing_error"):
+        hidden[field] = None
+    projection = hidden.get("skip_projection")
+    if isinstance(projection, Mapping):
+        hidden["skip_projection"] = {**projection, "processing_error": None}
+    return hidden
 
 
 class EpisodeProcessingMixin:
@@ -265,7 +280,8 @@ class EpisodeProcessingMixin:
         )
         if single:
             builder.limit("1")
-        return self._execute(builder.build(), params=params)
+        rows = self._execute(builder.build(), params=params)
+        return [_hide_erased_row_details(row) for row in rows]
 
     def fetch_relevant_pending_episodes(
         self, query: str, limit: int = 3, *, namespace: str | None = None,

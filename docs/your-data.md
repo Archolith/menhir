@@ -108,6 +108,19 @@ memories with no text and says why (`withheld`), and the `memory://scope/...` an
 `memory://type/...` lists leave them out. This covers the whole namespace, even when only one
 memory is being erased. Once the erase finishes, the erased memory is not found.
 
+The same holds for other reads once an erase covers a memory or its namespace (an erase marker on
+the memory, or an unfinished erase in the namespace):
+
+- **Provenance.** `get_provenance` answers `withheld`, never "not found", and names no episodes,
+  evidence or anchor paths. For a memory no erase covers, its episodes leave out the covered ones.
+- **Processing status.** The row keeps its identity and state, with no name, content, summary or
+  error text.
+- **Conflict lists.** Group listings leave covered members out. A lookup by group id keeps a
+  member held only by an unfinished erase, with its id and status, but no name or content.
+- **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
+  the row but leaves out its name and error text.
+- **Todo links.** A todo's inbound links leave covered memories out.
+
 ### Writing the same thing again after an erase
 
 An erase keeps a hash of each retry key it removes, so a late retry cannot bring the text back:
