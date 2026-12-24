@@ -283,11 +283,11 @@ async def test_two_candidates_proposal_names_the_other() -> None:
 
 
 # ---------------------------------------------------------------------------
-# j. stale conflicting role -> EXCLUDE and the new entity's surface p=candidate
+# j. conflicting role and no shared name -> EXCLUDE, nothing suggested
 # ---------------------------------------------------------------------------
 
 
-async def test_stale_conflicting_role_excludes_and_proposes() -> None:
+async def test_conflicting_role_without_a_shared_name_proposes_nothing() -> None:
     hook = MenhirCandidateFilterHook()
     extracted = _person("my brother", "ext-1")
     stale = _person("Carol", "cand-1")
@@ -300,41 +300,133 @@ async def test_stale_conflicting_role_excludes_and_proposes() -> None:
         assert await _filter(hook, extracted, stale) is CandidateFilterDecision.EXCLUDE
         recorder = SurfaceRecorder(match_lookup=match_lookup_for(state))
         recorder.record(extracted, "ext-1")
-        band, reasons, proposed = parse_surface_match(recorder.surfaces_by_uuid()["ext-1"][0])
-        assert band == "low"
-        assert "relation_conflict" in reasons
-        assert proposed == "cand-1"
+        assert "relation_conflict" in state.result_for("ext-1", "cand-1").reasons
+        assert parse_surface_match(recorder.surfaces_by_uuid()["ext-1"][0]) == (None, (), None)
     finally:
         _reset(token)
 
 
 # ---------------------------------------------------------------------------
-# k. every EXCLUDE caused by this filter leaves a p (property over a, b, j)
+# k. an EXCLUDE leaves a p exactly when the pair has evidence of being one person
 # ---------------------------------------------------------------------------
+
+
+async def _exclude_and_propose(
+    extracted: Any, candidate: Any, surfaces: list[str]
+) -> str | None:
+    """Filter one pair, expect EXCLUDE, and return the proposal its new entity records."""
+    state = IdentityMatchState(reader=lambda uuid, ns: surfaces, namespace="default")
+    token = _bind(state)
+    try:
+        decision = await _filter(MenhirCandidateFilterHook(), extracted, candidate)
+        assert decision is CandidateFilterDecision.EXCLUDE
+        recorder = SurfaceRecorder(match_lookup=match_lookup_for(state))
+        recorder.record(extracted, extracted.uuid)
+        return parse_surface_match(recorder.surfaces_by_uuid()[extracted.uuid][0])[2]
+    finally:
+        _reset(token)
 
 
 @pytest.mark.parametrize(
     ("extracted_name", "candidate_name", "surfaces"),
     [
         ("Hansen", "Hanson", []),
-        ("my sister", "Bob", [_surface_json("Bob", role="brother")]),
-        ("my brother", "Carol", [_surface_json("Carol", role="sister")]),
+        ("Land", "Lan", []),
+        ("Ms. Hansen", "Ms. Hanson", []),
+        ("Hansen", "the chair", [_surface_json("Hanson")]),
+        ("mom", "mother", []),
+        ("Mom", "my mother", []),
+        ("mom", "Linda", [_surface_json("Linda", role="mother")]),
+        # Not a name match for the scorer, but the identity gate would let the LLM merge it.
+        ("Dr. Ana Ruiz", "Ana Ruiz Vega", []),
     ],
 )
-async def test_every_identity_exclude_leaves_a_proposal(
+async def test_exclude_with_evidence_leaves_a_proposal(
     extracted_name: str, candidate_name: str, surfaces: list[str]
 ) -> None:
-    hook = MenhirCandidateFilterHook()
-    extracted = _person(extracted_name, "ext-1")
-    candidate = _person(candidate_name, "cand-1")
-    state = IdentityMatchState(reader=lambda uuid, ns: surfaces, namespace="default")
+    proposed = await _exclude_and_propose(
+        _person(extracted_name, "ext-1"), _person(candidate_name, "cand-1"), surfaces
+    )
+    assert proposed == "cand-1"
+
+
+async def test_same_name_split_by_a_relation_conflict_leaves_a_proposal() -> None:
+    """The flag splits a pair the flag-off code merges by name, so it must stay reviewable."""
+    proposed = await _exclude_and_propose(
+        _person("Sam", "ext-1", summary="Sam is the user's sister"),
+        _person("Sam", "cand-1"),
+        [_surface_json("Sam", role="brother")],
+    )
+    assert proposed == "cand-1"
+
+
+@pytest.mark.parametrize(
+    ("extracted_name", "candidate_name", "surfaces"),
+    [
+        ("Priya", "brother", []),
+        ("Priya", "Owen", []),
+        ("brother", "sister", []),
+        ("my sister", "Bob", [_surface_json("Bob", role="brother")]),
+        ("mom", "teacher", []),
+    ],
+)
+async def test_exclude_without_evidence_proposes_nothing(
+    extracted_name: str, candidate_name: str, surfaces: list[str]
+) -> None:
+    proposed = await _exclude_and_propose(
+        _person(extracted_name, "ext-1"), _person(candidate_name, "cand-1"), surfaces
+    )
+    assert proposed is None
+
+
+async def test_unrelated_candidate_does_not_hide_the_near_name() -> None:
+    """With both excluded, the proposal is the near name even when the other sorts first."""
+    state = IdentityMatchState(
+        reader=lambda uuid, ns: [_surface_json("Bob", role="brother")] if uuid == "a" else [],
+        namespace="default",
+    )
     token = _bind(state)
     try:
-        assert await _filter(hook, extracted, candidate) is CandidateFilterDecision.EXCLUDE
+        extracted = _person("Hansen", "ext-1")
+        for candidate in (_person("Bob", "a"), _person("Hanson", "z")):
+            await _filter(MenhirCandidateFilterHook(), extracted, candidate)
         recorder = SurfaceRecorder(match_lookup=match_lookup_for(state))
         recorder.record(extracted, "ext-1")
-        _, _, proposed = parse_surface_match(recorder.surfaces_by_uuid()["ext-1"][0])
-        assert proposed == "cand-1"
+        assert parse_surface_match(recorder.surfaces_by_uuid()["ext-1"][0])[2] == "z"
+    finally:
+        _reset(token)
+
+
+@pytest.mark.parametrize(("candidate_name", "expected"), [("Owen", None), ("Priya Shah", "cand-1")])
+async def test_unreadable_evidence_still_needs_a_similar_name(
+    candidate_name: str, expected: str | None
+) -> None:
+    def _fail(uuid: str, ns: str) -> list[str]:
+        raise RuntimeError("evidence backend down")
+
+    state = IdentityMatchState(reader=_fail, namespace="default")
+    token = _bind(state)
+    try:
+        extracted = _person("Priya", "ext-1")
+        decision = await _filter(
+            MenhirCandidateFilterHook(), extracted, _person(candidate_name, "cand-1")
+        )
+        assert decision is CandidateFilterDecision.INCLUDE
+        recorder = SurfaceRecorder(match_lookup=match_lookup_for(state))
+        recorder.record(extracted, "ext-1")
+        assert parse_surface_match(recorder.surfaces_by_uuid()["ext-1"][0])[2] == expected
+    finally:
+        _reset(token)
+
+
+async def test_bare_role_never_changes_the_band() -> None:
+    """"mom" and "mother" earn a suggestion only: the pair stays separate, not linked."""
+    state = IdentityMatchState(reader=lambda uuid, ns: [], namespace="default")
+    token = _bind(state)
+    try:
+        await _filter(MenhirCandidateFilterHook(), _person("mom", "e"), _person("mother", "c"))
+        result = state.result_for("e", "c")
+        assert (result.band, result.reasons) == ("low", ("name_none", "relation_unknown"))
     finally:
         _reset(token)
 

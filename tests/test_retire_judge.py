@@ -524,3 +524,27 @@ def test_gather_evidence_passes_namespace_and_withholds_secret_straddling_clip()
     texts = [e["text"] for e in cand["evidence"]]
     assert AWS_KEY not in texts[0] and AWS_KEY[:5] not in texts[0]
     assert svc.WITHHELD in texts[0]
+
+
+@pytest.mark.parametrize(("text", "now"), [
+    ("user owns 20 rare coins", True),
+    ("user currently works at Acme", True),
+    ("user is not married", True),
+    ("user's typing speed is 60 wpm", True),
+    ("user has a red car", True),
+    ("user has 20 rare coins", True),
+    ("dad works at Globex", True),
+    ("user owned 20 rare coins", False),
+    ("user won 3 trophies", False),
+    ("user read 20 books", False),
+    ("user has visited 3 countries", False),
+    ("user has won 3 trophies", False),
+    ("user woke up at 7:30 AM", False),
+    ("user always ate 3 eggs", False),
+    ("3 trophies won by user\ntrophies", False),
+    ("I'm a nurse", True),
+    ("user wasn't married", False),
+    ("user no longer owns 20 rare coins", False),
+])
+def test_only_a_memory_about_the_present_can_be_replaced(text, now):
+    assert svc._says_it_is_so_now(text, "dad") is now

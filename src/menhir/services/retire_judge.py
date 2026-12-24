@@ -27,7 +27,7 @@ from menhir.domain.secret_scrub import detect_secrets
 from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
-from menhir.services.replaced_value_match import mark_replaced_value_rows, same_stored_value
+from menhir.services.replaced_value_match import is_current_value, mark_replaced_value_rows
 
 logger = logging.getLogger(__name__)
 
@@ -80,15 +80,35 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
-#: A memory that says what used to be is not out of date.
-_TELLS_THE_PAST_RE = re.compile(r"\b(?:was|were|had|used to|formerly|previously)\b", re.IGNORECASE)
+_PAST_RE = re.compile(
+    r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|(?:has|have) been)\b", re.IGNORECASE)
+#: "has" counts only before a number or an article: "has won 3 trophies" is about the past.
+_PRESENT_RE = re.compile(
+    r"\b(?:(?:is|are|does|do)(?:n[\'\u2019]t)?|I(?: am|['\u2019]m)|(?:has|have) (?:an?|the|no|\d+))\b", re.IGNORECASE)
+
+
+def _says_it_is_so_now(text: str, subject: str) -> bool:
+    """Whether the memory speaks of the present, so a newer value can put it out of date.
+
+    "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
+    asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
+    Anything else counts as history ("I own ..." too, since "I read ..." could be either), which only
+    leaves the memory without this signal.
+    """
+    if _PAST_RE.search(text):
+        return False
+    who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
+    # Within one line: the fields are joined by newlines, and "... by user" + "trophies" is no verb.
+    adverbs = "currently|now|still|also|usually|always|only"
+    verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always)\b)[a-z]+s\b"
+    return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
 
 
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
     old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
     return (old_at is not None and new_at is not None and old_at < new_at
-            and not same_stored_value(row["stale_value"], row["current_value"]))
+            and not is_current_value(row["stale_value"], row["current_value"]))
 
 
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
@@ -97,11 +117,11 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     A row only shows that the memory and the old value share a source, and one message can mention
     many things. There is no question here, hence the empty one.
     """
-    texts = {uuid: text for uuid, text in texts.items() if not _TELLS_THE_PAST_RE.search(text)}
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
         if row["is_replaced_value_memory"] and _was_replaced(row)
+        and _says_it_is_so_now(texts[row["candidate_uuid"]], row["subject_display"])
     ]
 
 
@@ -162,7 +182,7 @@ def nominate(
         }
         # The name can say who the memory is about, and the summary can say more than the content. The
         # name goes last: a yes/no value is read from the words before the topic's first mention.
-        texts[uuid] = " ".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
+        texts[uuid] = "\n".join(dict.fromkeys(str(row[k]) for k in ("content", "summary", "name") if row.get(k)))
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
@@ -217,9 +237,9 @@ def gather_evidence(
         if scalar:
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('current_value')} "
-                f"(valid {scalar.get('current_valid_at')}). This memory's source recorded "
-                f"{scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} "
+                f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
+                f"{scalar.get('stale_span') or scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")

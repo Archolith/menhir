@@ -38,10 +38,9 @@ from menhir.services.typed_scalar_rules_proposal import _CLOCK_SOURCE_RE, _clock
 from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 
 __all__ = [
-    "current_value",
+    "is_current_value",
     "mark_replaced_value_rows",
     "resolve_query_subjects",
-    "same_stored_value",
     "states_changed_value",
     "topic_stems",
     "value_changed",
@@ -117,9 +116,17 @@ def _value(raw: object) -> object:
         return raw
 
 
-def same_stored_value(a: object, b: object) -> bool:
-    """Whether two stored values say the same thing: 1500 and 1500.00, "Nurse" and "nurse"."""
-    return normalize_scalar(_value(a)).lower() == normalize_scalar(_value(b)).lower()
+def is_current_value(stated: str, current: object) -> bool:
+    """Whether a stated value (JSON text) is the View's ``current_value`` (already normalized text).
+
+    1500 and 1500.00 are the same, and so are "Nurse" and "nurse". The version "3.10" is not 3.1: the
+    View's text is never read as JSON, which would turn it into a number.
+    """
+    try:
+        value = json.loads(stated, parse_float=Decimal)
+    except ValueError:
+        value = stated
+    return normalize_scalar(value).lower() == str(current).lower()
 
 
 def _clock_times(text: str) -> set[str | None]:
@@ -282,7 +289,7 @@ def topic_stems(row: Mapping[str, Any]) -> set[str]:
     return stems - _stems(_as_text(_value(row.get("stale_value")))) - _PEOPLE_STEMS
 
 
-def current_value(row: Mapping[str, Any]) -> object:
+def _current_value(row: Mapping[str, Any]) -> object:
     """The View's own value. It is stored as plain text, so only the kinds that are not text are read."""
     raw = row.get("current_value")
     return raw if row.get("value_kind") in ("status", "clock_time", "weekday") else _value(raw)
@@ -291,7 +298,7 @@ def current_value(row: Mapping[str, Any]) -> object:
 def value_changed(row: Mapping[str, Any]) -> bool:
     """Whether the slot's current value differs from the stated one as a value: 1500.00 is 1500."""
     raw = row.get("current_value")
-    return raw is not None and normalize_scalar(_value(row.get("stale_value"))).lower() != str(raw).strip().lower()
+    return raw is not None and not is_current_value(str(row.get("stale_value")), raw)
 
 
 def _known_words(row: Mapping[str, Any]) -> set[str]:
@@ -339,7 +346,7 @@ def states_changed_value(text: str, row: Mapping[str, Any], *, memory_name: str 
         return False
     old, new = (
         _SELF_POSSESSIVE_RE.sub("my", value) if isinstance(value, str) else value
-        for value in (_value(row.get("stale_value")), current_value(row))
+        for value in (_value(row.get("stale_value")), _current_value(row))
     )
     stated = _SELF_POSSESSIVE_RE.sub("my", text)
     if not _states_value(row, old, stated) or _states_value(row, new, stated):

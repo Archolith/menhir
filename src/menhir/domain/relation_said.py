@@ -76,6 +76,15 @@ def parse_relation_said(text: str) -> str | None:
     return None
 
 
+def role_named(text: str) -> str | None:
+    """Return the canonical role a name states, with or without an owner ("my mom", "Mom").
+
+    A bare role does not say whose relation it is, so it is weaker than ``parse_relation_said``:
+    use it to suggest that two entities may be the same, never to link them.
+    """
+    return parse_relation_said(text) or _ROLE_LOOKUP.get(_normalize(text))
+
+
 def _owner_pattern() -> str:
     """Regex alternation of the normalized owners, longest first so "the user's" wins."""
     owners = sorted(_OWNER_SET, key=len, reverse=True)
@@ -320,4 +329,5 @@ __all__ = [
     "find_relations",
     "parse_relation_said",
     "relations_in_noun_phrase",
+    "role_named",
 ]

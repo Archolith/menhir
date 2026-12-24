@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from menhir.domain.relation_said import find_relations, parse_relation_said
+from menhir.domain.relation_said import find_relations, parse_relation_said, role_named
 
 #: Bands, from strongest to weakest.
 BAND_HIGH = "high"
@@ -268,6 +268,30 @@ def score_identity_match(
     return MatchResult(score=total, band=_band(total, relation_class), reasons=tuple(reasons))
 
 
+def has_match_evidence(
+    *,
+    extracted_name: str,
+    candidate_name: str,
+    candidate_surfaces: Sequence[tuple[str, str | None]],
+    result: MatchResult,
+) -> bool:
+    """True when something positive suggests the pair is one person: a similar name or same role.
+
+    Decides only whether a merge may be suggested. It never changes the score or the band, so a
+    bare role ("mom" and "mother") can earn a suggestion here without ever linking a mention.
+    """
+    if RELATION_AGREE in result.reasons:
+        return True
+    names = [candidate_name, *(name for name, _role in candidate_surfaces)]
+    if _name_class(extracted_name, names) in (NAME_EXACT, NAME_ALIAS, NAME_NEAR):
+        return True
+    said = role_named(extracted_name)
+    if said is None:
+        return False
+    roles = {role_named(name) for name in names} | {role for _name, role in candidate_surfaces}
+    return any(role is not None and roles_agree(said, role) for role in roles)
+
+
 __all__ = [
     "BAND_HIGH",
     "BAND_LOW",
@@ -284,6 +308,7 @@ __all__ = [
     "RELATION_MISMATCH",
     "RELATION_UNKNOWN",
     "MatchResult",
+    "has_match_evidence",
     "roles_agree",
     "score_identity_match",
 ]
