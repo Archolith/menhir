@@ -451,8 +451,8 @@ class ProjectScanner:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
-        for src_path, nmap in poly_import_names.items():
-            import_name_map.setdefault(src_path, {}).update(nmap)
+        # `poly_import_names` stays out of the Python `import_name_map`: its values are
+        # (file, original_name) pairs, this map's are target-file sets (#1523).
 
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack)
@@ -491,8 +491,8 @@ class ProjectScanner:
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
             for fe in result.files:
-                file_import_names = import_name_map.get(fe.rel_path, {})
                 if fe.rel_path.endswith(".py"):
+                    file_import_names = import_name_map.get(fe.rel_path, {})
                     result.call_edges.extend(
                         _extract_call_edges(
                             str(root / fe.rel_path), fe.rel_path,
@@ -512,7 +512,7 @@ class ProjectScanner:
                             poly_text,
                             fe.rel_path,
                             poly_lang,
-                            file_import_names,
+                            poly_import_names.get(fe.rel_path, {}),
                             tl_lookup,
                             method_lookup,
                             imported_files=imports_by_src.get(fe.rel_path),

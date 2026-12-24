@@ -9,6 +9,7 @@ from typing import Any
 
 from menhir.infrastructure.structure_queries_core import (
     _command_for,
+    _join_test_commands,
     _runner_by_extension,
     _set_properties,
     _suite_command,
@@ -181,12 +182,18 @@ class StructureReadMixin:
     def query_affected_tests(
         self, project: str, file_paths: list[str] | None = None, max_depth: int = 5
     ) -> dict[str, Any]:
-        """Given changed files (or auto-detect from git), return the minimal test set.
+        """Given changed files, return the minimal test set and the commands that run it.
+
+        A stack that has a changed file but no selected test runs its own full suite
+        (`suite_fallbacks`), so a second stack never hides behind the first (#912).
 
         Returns {
             "changed_files": [...],
             "test_files": [...],
             "test_command": "pytest ...",
+            "test_commands": [...],
+            "suite_fallbacks": [...],
+            "no_runner_files": [...],
         }
         """
         if not file_paths:
@@ -195,8 +202,10 @@ class StructureReadMixin:
             return {
                 "changed_files": [],
                 "test_files": [],
-                "test_command": "\n".join(suites) if suites else "pytest",
+                "test_command": _join_test_commands(suites) if suites else "pytest",
                 "test_commands": suites,
+                "suite_fallbacks": [],
+                "no_runner_files": [],
             }
 
         # Get the full blast radius first
@@ -207,17 +216,47 @@ class StructureReadMixin:
         test_files = sorted({t["test"] for t in radius["affected_tests"]})
 
         # #681: one command per (stack root, runner), run from that root.
-        test_commands = self._test_commands(project, test_files)
-        if test_commands:
-            test_cmd = "\n".join(test_commands)
+        groups = self._test_groups(project, test_files)
+        selected: list[str] = []
+        covered_stacks: set[tuple[str, str]] = set()
+        for (root, runner), tests in sorted(groups.items()):
+            command = _command_for(root, runner, tests)
+            if not command:
+                continue
+            selected.append(command)
+            covered_stacks.add((root, runner))
+
+        # #912: a stack with a changed file but no emitted command runs its own suite.
+        changed_stacks, no_runner_files = self._changed_stacks(
+            project, file_paths, ignore_documents=bool(selected)
+        )
+        fallbacks: list[dict[str, Any]] = []
+        fallback_commands: list[str] = []
+        for (root, runner), paths in sorted(changed_stacks.items()):
+            if (root, runner) in covered_stacks:
+                continue
+            command = _suite_command(root, runner)
+            fallback_commands.append(command)
+            fallbacks.append(
+                {
+                    "stack_root": root,
+                    "runner": runner,
+                    "command": command,
+                    "changed_files": sorted(paths),
+                }
+            )
+
+        test_commands = selected + fallback_commands
+        lines = selected + [
+            f"{command}  # no specific tests found — run full suite"
+            for command in fallback_commands
+        ]
+        if lines:
+            test_cmd = _join_test_commands(lines)
+        elif no_runner_files:
+            test_cmd = "# no test runner known for the changed files"
         else:
-            # No tests selected: the suites of the stacks the changed files belong to.
-            stamps = self._stamps(project, file_paths)
-            suites = self._suite_commands(set(stamps.values()))
-            test_commands = []
-            test_cmd = "\n".join(
-                f"{cmd}  # no specific tests found — run full suite" for cmd in suites
-            ) or "pytest  # no specific tests found — run full suite"
+            test_cmd = "pytest  # no specific tests found — run full suite"
 
         return {
             "changed_files": file_paths,
@@ -233,10 +272,32 @@ class StructureReadMixin:
             "coverage": radius.get("coverage", {}),
             "max_depth": max_depth,
             "depth_truncated": radius.get("depth_truncated", False),
+            "suite_fallbacks": fallbacks,
+            "no_runner_files": sorted(no_runner_files),
         }
 
-    def _stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str]]:
-        """(stack root, runner) the scan stamped on each of *paths*; unstamped paths are absent."""
+    def _test_groups(self, project: str, test_files: list[str]) -> dict[tuple[str, str], list[str]]:
+        """*test_files* grouped by the (stack root, runner) whose command runs them.
+
+        A directory selection (a `conftest.py`) carries no stamp of its own: it takes the
+        stamp of the conftest that selected it, so it runs from the same root as its siblings.
+        """
+        if not test_files:
+            return {}
+        source = {
+            t: (f"{t}conftest.py" if t != "./" else "conftest.py") if t.endswith("/") else t
+            for t in test_files
+        }
+        stamped = self._stamps(project, list(source.values()))
+        groups: dict[tuple[str, str], list[str]] = {}
+        for test in test_files:
+            root, runner = stamped.get(source[test]) or (".", _runner_by_extension(test))
+            if runner:
+                groups.setdefault((root, runner), []).append(test)
+        return groups
+
+    def _path_stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str, str]]:
+        """(stack root, runner, role) the scan stamped on each indexed path in *paths*."""
         if not paths:
             return {}
         rows = self.neo4j.execute(
@@ -245,14 +306,55 @@ class StructureReadMixin:
             MATCH (t:Entity {structure_project: $p, structure_path: tp})
             RETURN t.structure_path AS path,
                    t.structure_stack_root AS stack_root,
-                   t.structure_test_runner AS runner
+                   t.structure_test_runner AS runner,
+                   t.structure_role AS role
             """,
             {"p": project, "paths": sorted(set(paths))},
         )
         return {
-            str(r["path"]): (str(r.get("stack_root") or "."), str(r["runner"]))
+            str(r["path"]): (
+                str(r.get("stack_root") or "."),
+                str(r.get("runner") or ""),
+                str(r.get("role") or ""),
+            )
             for r in rows
-            if r.get("path") and r.get("runner")
+            if r.get("path")
+        }
+
+    def _changed_stacks(
+        self, project: str, file_paths: list[str], *, ignore_documents: bool
+    ) -> tuple[dict[tuple[str, str], list[str]], list[str]]:
+        """Changed files per (stack root, runner), plus the indexed files with no known runner.
+
+        A file with no usable stamp falls back to its extension from the repo root (#912); an
+        empty runner means nothing can be run for it. A document is not evidence that its stack
+        needs a suite when a test was selected: a README takes the nearest stamp.
+        """
+        stacks: dict[tuple[str, str], list[str]] = {}
+        no_runner: list[str] = []
+        indexed = self._path_stamps(project, file_paths) if file_paths else {}
+        for path in sorted(set(file_paths)):
+            stamp = indexed.get(path)
+            role = stamp[2] if stamp else ""
+            if ignore_documents and role == "document":
+                continue
+            if stamp and stamp[1]:
+                stack = (stamp[0], stamp[1])
+            else:
+                stack = (".", _runner_by_extension(path))
+            if not stack[1]:
+                if stamp and role != "document":
+                    no_runner.append(path)
+                continue
+            stacks.setdefault(stack, []).append(path)
+        return stacks, no_runner
+
+    def _stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str]]:
+        """(stack root, runner) the scan stamped on each of *paths*; unstamped paths are absent."""
+        return {
+            path: (root, runner)
+            for path, (root, runner, _role) in self._path_stamps(project, paths).items()
+            if runner
         }
 
     def _project_stamps(self, project: str) -> set[tuple[str, str]]:
@@ -277,18 +379,11 @@ class StructureReadMixin:
         A directory selection (from a `conftest.py`) carries no stamp of its own; it takes the
         stamp of the conftest that selected it, so it runs from the same root as its siblings.
         """
-        if not test_files:
-            return []
-        source = {t: (f"{t}conftest.py" if t != "./" else "conftest.py") if t.endswith("/") else t
-                  for t in test_files}
-        stamped = self._stamps(project, list(source.values()))
-        groups: dict[tuple[str, str], list[str]] = {}
-        for test in test_files:
-            root, runner = stamped.get(source[test]) or (".", _runner_by_extension(test))
-            if not runner:
-                continue
-            groups.setdefault((root, runner), []).append(test)
-        return [_command_for(root, runner, tests) for (root, runner), tests in sorted(groups.items())]
+        groups = self._test_groups(project, test_files)
+        return [
+            _command_for(root, runner, tests)
+            for (root, runner), tests in sorted(groups.items())
+        ]
 
     def resolve_structural_neighbors(self, project: str, file_path: str) -> list[str]:
         """Return the file's UUID plus UUIDs of its imports, importers, and testers."""

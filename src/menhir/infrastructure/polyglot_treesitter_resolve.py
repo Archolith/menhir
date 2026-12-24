@@ -11,40 +11,161 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from menhir.infrastructure.project_scanner import CallEdge
 from menhir.infrastructure.polyglot_treesitter_core import (
-    _TS_JS_LANGS, _C_CPP_LANGS, _SELF_RECEIVERS, _IMPLICIT_THIS_LANGS, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
+    _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, _SELF_RECEIVERS, _IMPLICIT_THIS_LANGS, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
 from menhir.infrastructure.polyglot_treesitter_symbols import (
     _extract_c_declarator_name, _extract_go_receiver_name, _extract_go_receiver_type, _extract_rust_type_name,
 )
+
+_CRATE_ROOT_FILES = frozenset({"mod.rs", "lib.rs", "main.rs", "build.rs"})
+_CRATE_ROOT_DIRS = frozenset({"tests", "examples", "benches", "bin"})
+
+
+def _strip_rust_comments(text: str) -> str:
+    """Drop `//` and `/* */` comments so a use tree can be read as plain text."""
+    out: list[str] = []
+    i = 0
+    while i < len(text):
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+        elif text.startswith("/*", i):
+            i += 2
+            depth = 1
+            while i < len(text) and depth:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def _split_rust_use_items(text: str) -> list[str]:
+    """Split a group's body on its top-level commas; nested groups stay whole."""
+    items: list[str] = []
+    depth = 0
+    cur: list[str] = []
+    for ch in text:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            items.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    items.append("".join(cur))
+    return [item for item in (i.strip() for i in items) if item]
+
+
+def _rust_use_leaves(use_expr: str) -> list[tuple[list[str], str | None]]:
+    """One `(path parts, local name)` per leaf of a `use` declaration (#1524).
+
+    Handles nested groups, newlines and trailing commas, comments, `a as b`, `self` inside
+    a group (the group's prefix itself) and `*` (the prefix, binding no name).
+    """
+    return _expand_rust_use_tree(_strip_rust_comments(use_expr), [])
+
+
+def _expand_rust_use_tree(expr: str, prefix: list[str]) -> list[tuple[list[str], str | None]]:
+    expr = expr.strip()
+    if not expr:
+        return []
+    brace = expr.find("{")
+    if brace >= 0:
+        close = expr.rfind("}")
+        if close < 0:
+            return []  # half-edited source without a closing brace: nothing to expand
+        head = expr[:brace].strip().rstrip(":")
+        inner = expr[brace + 1 : close]
+        base = prefix + [s.strip() for s in head.split("::") if s.strip()] if head else prefix
+        leaves: list[tuple[list[str], str | None]] = []
+        for item in _split_rust_use_items(inner):
+            leaves.extend(_expand_rust_use_tree(item, base))
+        return leaves
+
+    m = re.search(r"\s+as\s+", expr)
+    if m:
+        path_txt, local = expr[: m.start()].strip(), expr[m.end() :].strip() or None
+    else:
+        path_txt, local = expr, None
+    segs = [s.strip() for s in path_txt.split("::") if s.strip()]
+    if segs and segs[-1] == "*":
+        return [(prefix + segs[:-1], None)]
+    if segs == ["self"]:
+        # Inside a group `self` names the group's prefix itself, binding its own name.
+        if not prefix:
+            return []
+        return [(prefix, local or prefix[-1])]
+    if not segs:
+        return []
+    return [(prefix + segs, local or segs[-1])]
+
+
+def _rust_module_dir(path: str, file_set: set[str]) -> list[str]:
+    """Directory segments a Rust file's `self` resolves under.
+
+    A crate root (`lib.rs`, `main.rs`, `mod.rs`, `build.rs`, or a file directly under
+    `tests`/`examples`/`benches`/`bin` when that directory is not itself a module) owns its
+    parent directory; any other file `a/b.rs` is the module `a::b`, so `self` is `a/b`.
+    """
+    parent = os.path.dirname(path)
+    base = os.path.basename(path)
+    is_crate_root = base in _CRATE_ROOT_FILES
+    if not is_crate_root and os.path.basename(parent) in _CRATE_ROOT_DIRS:
+        is_crate_root = (
+            f"{parent}.rs" not in file_set and f"{parent}/mod.rs" not in file_set
+        )
+    if is_crate_root:
+        return parent.split("/") if parent else []
+    return path.removesuffix(".rs").split("/")
+
 
 def _resolve_rust_use(
     importer: str,
     use_expr: str,
     file_set: set[str],
     add_edge: Callable[[str, str, list[str] | None], None],
+    inline_modules: tuple[str, ...] = (),
 ) -> None:
-    # Expand simple brace groups `crate::foo::{a, b}`
-    m = re.match(r"^([A-Za-z0-9_:]+)::\{([^}]+)\}$", use_expr)
-    if m:
-        prefix, inner = m.group(1), m.group(2)
-        items = [x.strip() for x in inner.split(",") if x.strip()]
-    else:
-        prefix, items = use_expr, []
+    for parts, local_name in _rust_use_leaves(use_expr):
+        _resolve_rust_use_leaf(importer, parts, local_name, file_set, add_edge, inline_modules)
 
-    parts = [p for p in prefix.split("::") if p]
+
+def _resolve_rust_use_leaf(
+    importer: str,
+    parts: list[str],
+    local_name: str | None,
+    file_set: set[str],
+    add_edge: Callable[[str, str, list[str] | None], None],
+    inline_modules: tuple[str, ...],
+) -> None:
     if not parts:
         return
+    rest = parts[1:]
     if parts[0] == "crate":
         base_parts = ["src"]
-        rest = parts[1:]
-    elif parts[0] == "self":
-        d = os.path.dirname(importer)
-        base_parts = d.split("/") if d else ["src"]
-        rest = parts[1:]
-    elif parts[0] == "super":
-        d = os.path.dirname(os.path.dirname(importer))
-        base_parts = d.split("/") if d else ["src"]
-        rest = parts[1:]
+    elif parts[0] in ("self", "super"):
+        # Inline `mod x { ... }` bodies are directories under the file's own module dir.
+        base_parts = _rust_module_dir(importer, file_set) + list(inline_modules)
+        supers = 1 if parts[0] == "super" else 0
+        # A leading `self` climbs for each following `super`, same as `super::super`.
+        while rest and rest[0] == "super":
+            supers += 1
+            rest = rest[1:]
+        if supers:
+            if supers >= len(base_parts):
+                return  # climbing above the crate root: no edge
+            base_parts = base_parts[: len(base_parts) - supers]
     else:
         return
 
@@ -52,10 +173,13 @@ def _resolve_rust_use(
     for cut in range(len(rest), 0, -1):
         mod_rel = "/".join(base_parts + rest[:cut])
         for cand in (f"{mod_rel}.rs", f"{mod_rel}/mod.rs"):
-            if cand in file_set and cand != importer:
-                local_names = items if items else ([rest[-1]] if cut < len(rest) else [])
-                add_edge(importer, cand, local_names)
-                return
+            if cand not in file_set:
+                continue
+            if cand == importer:
+                return  # the leaf names our own module: no edge, and no shorter prefix
+            # A leaf that is itself a module file binds no local name; an item inside it does.
+            add_edge(importer, cand, [local_name] if local_name and cut < len(rest) else [])
+            return
 
 
 @dataclass(frozen=True)
@@ -170,7 +294,7 @@ def extract_polyglot_call_edges(
     text: str,
     rel_path: str,
     lang: str,
-    file_import_names: dict[str, str],
+    file_import_names: dict[str, set[str]],
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
     imported_files: set[str] | None = None,
@@ -202,21 +326,64 @@ def extract_polyglot_call_edges(
         callee_name: str, obj_name: str, class_ctx: str, recv_var: str = ""
     ) -> str | None:
         is_self = obj_name in _SELF_RECEIVERS or (bool(recv_var) and obj_name == recv_var)
+
+        def across(cands: list[str]) -> tuple[bool, str]:
+            """(ambiguous, hit) for candidate symbol paths gathered from several files.
+
+            One distinct path resolves; several cannot, and the caller must not guess.
+            """
+            distinct = list(dict.fromkeys(cands))
+            if len(distinct) > 1:
+                return True, ""
+            return False, (distinct[0] if distinct else "")
+
+        def functions_across(targets: set[str], name: str) -> list[str]:
+            return [sp for f in targets if (sp := index.functions.get(f, {}).get(name))]
+
+        def methods_across(targets: set[str], cls: str, name: str) -> list[str]:
+            return [sp for f in targets if (sp := index.methods.get(f, {}).get((cls, name)))]
+
         # 1. Bare call of an explicitly imported symbol (`import { recordEntry } from './ledger'`)
         #    or a Java/Kotlin static import (`import static x.RepositoryUtils.toContainsLike`)
         if not obj_name and callee_name in file_import_names:
-            tgt_file = file_import_names[callee_name]
-            hit = index.functions.get(tgt_file, {}).get(callee_name)
-            hit = hit or _unique(index.methods_by_name.get(tgt_file, {}).get(callee_name, []))
-            if hit:
-                return hit
+            targets = file_import_names[callee_name]
+            if len(targets) == 1:
+                tgt_file = next(iter(targets))
+                hit = index.functions.get(tgt_file, {}).get(callee_name)
+                hit = hit or _unique(index.methods_by_name.get(tgt_file, {}).get(callee_name, []))
+                if hit:
+                    return hit
+            else:
+                # The name names several files (#1523): only a function that is unambiguous
+                # across them resolves. No name-only method fallback, and two different
+                # definitions stop here instead of falling through to a later step.
+                ambiguous, hit = across(functions_across(targets, callee_name))
+                if ambiguous:
+                    return None
+                if hit:
+                    return hit
         # 2. Call qualified by an imported module, package or class (`ledger.recordEntry`,
         #    `cli.CLIError`, `Foo.bar` after `import x.Foo`)
         if obj_name and not is_self and obj_name in file_import_names:
-            tgt_file = file_import_names[obj_name]
-            hit = index.functions.get(tgt_file, {}).get(callee_name)
-            hit = hit or index.methods.get(tgt_file, {}).get((obj_name, callee_name))
-            return hit or _unique(index.methods_by_name.get(tgt_file, {}).get(callee_name, []))
+            targets = file_import_names[obj_name]
+            if len(targets) == 1:
+                tgt_file = next(iter(targets))
+                hit = index.functions.get(tgt_file, {}).get(callee_name)
+                hit = hit or index.methods.get(tgt_file, {}).get((obj_name, callee_name))
+                return hit or _unique(index.methods_by_name.get(tgt_file, {}).get(callee_name, []))
+            # An ambiguous import (#1523): a Java/Kotlin qualified call can only mean the exact
+            # method on that name, never a top-level function; Go names functions only; elsewhere
+            # functions come first, then the exact method.
+            if lang in _JVM_LANGS:
+                ambiguous, hit = across(methods_across(targets, obj_name, callee_name))
+                return None if ambiguous else (hit or None)
+            ambiguous, hit = across(functions_across(targets, callee_name))
+            if ambiguous:
+                return None
+            if hit or lang == "go":
+                return hit or None
+            ambiguous, hit = across(methods_across(targets, obj_name, callee_name))
+            return None if ambiguous else (hit or None)
         # 3. The caller's own class: `this.foo()`, `self.foo()`, Go `s.foo()` on the receiver,
         #    `Own.foo()`, or a bare `foo()` where the language allows an implicit `this`
         if class_ctx and (

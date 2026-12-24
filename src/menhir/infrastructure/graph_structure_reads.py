@@ -545,7 +545,11 @@ class GraphStructureReads:
             "transitively_affected": [...],
             "affected_tests": [...],
             "cross_project_refs": [...],
+            "cross_project_dependents": [...],
         }
+
+        `cross_project_refs` are projects this one calls; `cross_project_dependents` are the
+        projects that call this one, so only those are impacted by the change (#913).
         """
         # Imported lazily: structure_queries is the writer this reader mirrors, and a
         # module-level import would be circular. Reading the caps and _test_selection off the
@@ -662,7 +666,8 @@ class GraphStructureReads:
                 via = "changed" if dist == 0 else "imports"
                 affected_tests.append({"test": target, "covers": covers, "via": via})
 
-        # Cross-project impact: check if any changed file is an endpoint or has CALLS edges
+        # Project-level CALLS edges carry no file, so changed files play no part here:
+        # outgoing is what this project depends on, incoming is who depends on it.
         xref_rows = self._store.execute(
             """
             MATCH (src:Entity {structure_project: $p, structure_role: 'project'})-[r:CALLS]->(tgt:Entity)
@@ -673,6 +678,21 @@ class GraphStructureReads:
         cross_refs = [
             {"target": str(r["target"]), "mechanism": str(r.get("mechanism", ""))}
             for r in xref_rows
+        ]
+        dependent_rows = self._store.execute(
+            """
+            MATCH (dep:Entity {structure_role: 'project'})
+                  -[r:CALLS]->(p:Entity {structure_project: $p, structure_role: 'project'})
+            WHERE dep.structure_project <> $p
+            RETURN DISTINCT dep.structure_project AS project,
+                   coalesce(r.mechanism, '') AS mechanism
+            ORDER BY project, mechanism
+            """,
+            {"p": project},
+        )
+        cross_dependents = [
+            {"project": str(r["project"]), "mechanism": str(r.get("mechanism") or "")}
+            for r in dependent_rows
         ]
 
         # Related memories: semantic memories anchored to impacted files
@@ -780,6 +800,7 @@ class GraphStructureReads:
             "transitively_affected": sorted(transitive),
             "affected_tests": affected_tests,
             "cross_project_refs": cross_refs,
+            "cross_project_dependents": cross_dependents,
             "related_memories": related_memories,
             "related_memories_truncated": related_memories_truncated,
             "open_todos": open_todos,

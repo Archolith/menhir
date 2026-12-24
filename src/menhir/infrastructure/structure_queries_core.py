@@ -72,6 +72,14 @@ def _cd(stack_root: str, body: str) -> str:
     return f"cd {shlex.quote(stack_root.rstrip('/'))} && {body}"
 
 
+def _quoted_task_runner(runner: str) -> str:
+    """Gradle takes the test task as one argument: a task path with a space must be quoted."""
+    for wrapper in ("./gradlew ", "gradle "):
+        if runner.startswith(wrapper):
+            return wrapper + shlex.quote(runner[len(wrapper):])
+    return runner
+
+
 def _command_for(stack_root: str, runner: str, tests: list[str]) -> str:
     """One runnable command: from the stack root, with (shell-quoted) paths relative to it."""
     prefix = "" if stack_root in ("", ".") else stack_root.rstrip("/") + "/"
@@ -82,7 +90,7 @@ def _command_for(stack_root: str, runner: str, tests: list[str]) -> str:
         return path[len(prefix):] if prefix and path.startswith(prefix) else path
 
     if _is_suite_runner(runner):
-        body = runner
+        body = _quoted_task_runner(runner)
     elif runner == "go test":
         # Go selects packages (directories), never files.
         dirs = sorted(
@@ -101,8 +109,23 @@ def _suite_command(stack_root: str, runner: str) -> str:
     elif runner == "npm test --":
         body = "npm test"
     else:
-        body = runner
+        body = _quoted_task_runner(runner)
     return _cd(stack_root, body)
+
+
+def _parenthesised_cd(line: str) -> str:
+    """A bare `cd` line would move the shell for every line after it in the same block."""
+    command, sep, comment = line.partition("  # ")
+    if not command.startswith("cd "):
+        return line
+    return f"({command}){sep}{comment}"
+
+
+def _join_test_commands(lines: list[str]) -> str:
+    """Join command lines into one shell block, keeping each `cd` line's directory change local."""
+    if len(lines) > 1:
+        lines = [_parenthesised_cd(line) for line in lines]
+    return "\n".join(lines)
 
 
 def _normalize_structure_path(path: str) -> str:

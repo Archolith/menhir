@@ -214,3 +214,93 @@ def test_blast_radius_selects_direct_and_helper_importers_only(repo, name, tmp_p
     ]
     assert "tests/test_end_to_end_flow.py" in radius["transitively_affected"]
     assert result["test_command"] == "pytest tests/test_core.py tests/test_helper_user.py"
+
+
+def test_a_cross_project_ref_reads_from_each_project_its_own_way(
+    repo, name, tmp_path
+) -> None:
+    """#913: B's project-level CALLS edge to A is a dependent on A's side, a ref on B's."""
+    a_name = name
+    b_name = f"{name}-b"
+    workspace = tmp_path / "ws"
+    a_root = workspace / a_name
+    b_root = workspace / b_name
+    _base(a_root)
+    _base(b_root)
+    # B sits beside a directory named after A and imports it, so the scanner records the ref.
+    module = a_name.replace(".", "_").replace("-", "_")
+    _write_file(b_root, "app.py", f"import db\nimport {module}\n")
+    try:
+        _write(repo, a_root, a_name)
+        _write(repo, b_root, b_name)
+        assert (".", ".") in _edges(repo, b_name, "CALLS")
+
+        writer = StructureGraphWriter(repo)
+        on_a = writer.query_blast_radius(a_name, ["db.py"])
+        on_b = writer.query_blast_radius(b_name, ["app.py"])
+
+        assert [d["project"] for d in on_a["cross_project_dependents"]] == [b_name]
+        assert on_a["cross_project_refs"] == []
+        assert [r["target"] for r in on_b["cross_project_refs"]] == [a_name]
+        assert on_b["cross_project_dependents"] == []
+    finally:
+        repo.execute(
+            "MATCH (n:Entity {structure_project: $p}) DETACH DELETE n", {"p": b_name}
+        )
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def engine_repo(request, tmp_path):
+    if request.param == "neo4j":
+        yield request.getfixturevalue("test_neo4j_repo")
+        return
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "xref.rdb")
+    try:
+        yield repo
+    finally:
+        repo.close()
+
+
+def _seed_project(engine, project: str) -> None:
+    engine.execute(
+        """CREATE (:Entity {uuid: $uuid, structure_project: $p, name: $p,
+        structure_role: 'project', structure_path: '.'})""",
+        {"uuid": str(uuid.uuid4()), "p": project},
+    )
+    engine.execute(
+        """CREATE (:Entity {uuid: $uuid, structure_project: $p,
+        structure_role: 'file', structure_path: 'db.py'})""",
+        {"uuid": str(uuid.uuid4()), "p": project},
+    )
+
+
+def test_a_cross_project_calls_edge_reads_from_each_side(engine_repo) -> None:
+    """B's project-level CALLS edge to A is a dependent on A's side, a ref on B's."""
+    suffix = uuid.uuid4().hex[:10]
+    a = f"c2-xref-a-{suffix}"
+    b = f"c2-xref-b-{suffix}"
+    try:
+        _seed_project(engine_repo, a)
+        _seed_project(engine_repo, b)
+        engine_repo.execute(
+            """MATCH (bp:Entity {structure_project: $b, structure_role: 'project'}),
+                     (ap:Entity {structure_project: $a, structure_role: 'project'})
+            CREATE (bp)-[:CALLS {mechanism: 'import'}]->(ap)""",
+            {"a": a, "b": b},
+        )
+
+        writer = StructureGraphWriter(engine_repo)
+        on_a = writer.query_blast_radius(a, ["db.py"])
+        on_b = writer.query_blast_radius(b, ["db.py"])
+
+        assert on_a["cross_project_dependents"] == [{"project": b, "mechanism": "import"}]
+        assert on_a["cross_project_refs"] == []
+        assert on_b["cross_project_refs"] == [{"target": a, "mechanism": "import"}]
+        assert on_b["cross_project_dependents"] == []
+    finally:
+        for project in (a, b):
+            engine_repo.execute(
+                "MATCH (n:Entity {structure_project: $p}) DETACH DELETE n", {"p": project}
+            )

@@ -138,27 +138,37 @@ def _extract_go_imports(tree: Any, data: bytes) -> list[tuple[str, str]]:
     return out
 
 
-def _extract_rust_uses(tree: Any, data: bytes) -> list[str]:
-    uses: list[str] = []
+def _extract_rust_uses(tree: Any, data: bytes) -> list[tuple[str, tuple[str, ...]]]:
+    """Return `(use_expression, enclosing_inline_modules)` per Rust use (#1524).
 
-    def walk(node: Any) -> None:
+    `mod x;` declarations stay as a synthetic `self::x` use so a module file links its own
+    children; inline `mod x { ... }` bodies are walked and their names recorded, because
+    `self`/`super` inside them resolve under the inline module's directory.
+    """
+    uses: list[tuple[str, tuple[str, ...]]] = []
+
+    def walk(node: Any, inline: tuple[str, ...]) -> None:
         if node.type == "use_declaration":
             txt = _node_text(node, data).strip()
             txt = re.sub(r"^(?:pub(?:\([^)]*\))?\s+)?use\s+", "", txt).rstrip(";").strip()
             if txt:
-                uses.append(txt)
+                uses.append((txt, inline))
             return
         if node.type == "mod_item":
-            # External module declaration `mod foo;` (no body block)
-            if node.child_by_field_name("body") is None:
-                name = _child_text_by_field(node, "name", data)
+            name = _child_text_by_field(node, "name", data)
+            body = node.child_by_field_name("body")
+            if body is None:
+                # External module declaration `mod foo;`
                 if name:
-                    uses.append(f"self::{name}")
+                    uses.append((f"self::{name}", inline))
+                return
+            if name:
+                walk(body, inline + (name,))
             return
         for ch in node.children:
-            walk(ch)
+            walk(ch, inline)
 
-    walk(tree.root_node)
+    walk(tree.root_node, ())
     return uses
 
 
@@ -166,15 +176,19 @@ def extract_polyglot_imports(
     root: Path,
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
-) -> tuple[list[ImportEdge], dict[str, dict[str, str]]]:
-    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files."""
+) -> tuple[list[ImportEdge], dict[str, dict[str, set[str]]]]:
+    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files.
+
+    The name map is `{file: {local_name: every target file}}`: one Go package, Kotlin package or
+    Java package import binds a local name to all of the package's files (#1523).
+    """
     if not is_treesitter_available():
         return [], {}
 
     file_set = {f.rel_path for f in files}
     edges: list[ImportEdge] = []
     seen_edges: set[tuple[str, str]] = set()
-    import_name_map: dict[str, dict[str, str]] = {}
+    import_name_map: dict[str, dict[str, set[str]]] = {}
 
     # Pre-index JVM files by (package, stem) and Go files by directory
     jvm_by_fqn: dict[str, str] = {}
@@ -218,7 +232,7 @@ def extract_polyglot_imports(
             nmap = import_name_map.setdefault(src, {})
             for nm in local_names:
                 if nm and nm not in ("*", "_", "."):
-                    nmap[nm] = tgt
+                    nmap.setdefault(nm, set()).add(tgt)
 
     for rel_path, (lang, tree, data) in parsed_cache.items():
         if lang in _TS_JS_LANGS:
@@ -270,8 +284,8 @@ def extract_polyglot_imports(
                     add_edge(rel_path, tgt, [alias])
 
         elif lang == "rust":
-            for use_expr in _extract_rust_uses(tree, data):
-                _resolve_rust_use(rel_path, use_expr, file_set, add_edge)
+            for use_expr, inline_modules in _extract_rust_uses(tree, data):
+                _resolve_rust_use(rel_path, use_expr, file_set, add_edge, inline_modules)
 
         elif lang in _C_CPP_LANGS:
             for inc_path in _extract_c_includes(tree, data):

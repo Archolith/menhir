@@ -22,6 +22,7 @@ from menhir.infrastructure.project_scanner import (
 from menhir.infrastructure.structure_queries import (
     StructureGraphWriter,
     _command_for,
+    _suite_command,
     _test_selection,
 )
 
@@ -708,3 +709,178 @@ def test_the_call_cap_counts_distinct_callees_not_call_sites(tmp_path: Path) -> 
     calls = {(c.caller_path, c.callee_path) for c in ProjectScanner().scan(tmp_path).call_edges}
 
     assert ("m.py::f", "m.py::other") in calls
+
+
+# --- #912: per-stack test fallback -----------------------------------------------------------
+
+
+class _StackedGraph(_ScriptedNeo4j):
+    """`_ScriptedNeo4j` plus a per-path (stack_root, runner, role) table for the stamp reads."""
+
+    def __init__(
+        self,
+        script: list[tuple[str, list[dict[str, Any]]]],
+        files: dict[str, tuple[str, str, str]],
+    ) -> None:
+        super().__init__(script)
+        self.files = files
+
+    def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any):
+        wanted = set((params or {}).get("paths") or [])
+        if "UNWIND $paths" in query and "structure_test_runner AS runner" in query:
+            self.calls.append((query, params or {}))
+            return [
+                {"path": path, "stack_root": root, "runner": runner, "role": role}
+                for path, (root, runner, role) in sorted(self.files.items())
+                if path in wanted
+            ]
+        return super().execute(query, params, **_kw)
+
+
+def test_other_changed_stacks_run_their_suite_beside_a_selected_test() -> None:
+    """#912: a Python test is selected; the TS and Go stacks have changed files but no test."""
+    neo = _StackedGraph(
+        _blast_script([("tests/test_app.py", "src/app.py")], {"tests/test_app.py": "test"}, []),
+        {
+            "src/app.py": (".", "pytest", "file"),
+            "tests/test_app.py": (".", "pytest", "test"),
+            "web/src/x.ts": ("web", "npx vitest run", "file"),
+            "svc/a.go": ("svc", "go test", "file"),
+        },
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests(
+        "mono", ["src/app.py", "web/src/x.ts", "svc/a.go"]
+    )
+
+    assert result["test_files"] == ["tests/test_app.py"]
+    assert result["test_commands"] == [
+        "pytest tests/test_app.py",
+        "cd svc && go test ./...",
+        "cd web && npx vitest run",
+    ]
+    assert result["suite_fallbacks"] == [
+        {
+            "stack_root": "svc",
+            "runner": "go test",
+            "command": "cd svc && go test ./...",
+            "changed_files": ["svc/a.go"],
+        },
+        {
+            "stack_root": "web",
+            "runner": "npx vitest run",
+            "command": "cd web && npx vitest run",
+            "changed_files": ["web/src/x.ts"],
+        },
+    ]
+
+
+def test_a_stack_with_a_selected_test_gains_no_suite_fallback() -> None:
+    """#912: the changed file's own stack already emitted a command, so it is covered."""
+    neo = _StackedGraph(
+        _blast_script([("tests/test_app.py", "src/app.py")], {"tests/test_app.py": "test"}, []),
+        {
+            "src/app.py": (".", "pytest", "file"),
+            "tests/test_app.py": (".", "pytest", "test"),
+        },
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests("mono", ["src/app.py"])
+
+    assert result["test_commands"] == ["pytest tests/test_app.py"]
+    assert result["suite_fallbacks"] == []
+
+
+def test_a_readme_does_not_pull_in_its_stacks_suite_beside_a_selected_test() -> None:
+    """#912: a README is stamped with the nearest stack but is no reason to run its suite."""
+    neo = _StackedGraph(
+        _blast_script([("tests/test_app.py", "src/app.py")], {"tests/test_app.py": "test"}, []),
+        {
+            "src/app.py": (".", "pytest", "file"),
+            "tests/test_app.py": (".", "pytest", "test"),
+            "web/README.md": ("web", "npx vitest run", "document"),
+        },
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests(
+        "mono", ["src/app.py", "web/README.md"]
+    )
+
+    assert result["suite_fallbacks"] == []
+    assert result["test_commands"] == ["pytest tests/test_app.py"]
+
+
+def test_a_changed_file_with_no_known_runner_is_reported_and_never_gets_pytest() -> None:
+    """#912: a stray `.ts` has no runner anywhere, so no command is invented for it."""
+    neo = _StackedGraph(
+        _blast_script([], {}, []),
+        {"ui/widget.ts": ("", "", "file")},
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests("mono", ["ui/widget.ts"])
+
+    assert result["no_runner_files"] == ["ui/widget.ts"]
+    assert result["suite_fallbacks"] == []
+    assert result["test_commands"] == []
+    assert result["test_command"] == "# no test runner known for the changed files"
+
+
+def test_a_no_runner_file_beside_a_selected_test_is_reported_without_a_command() -> None:
+    """#912: the indexed-but-runnerless file is named; the selected test still runs."""
+    neo = _StackedGraph(
+        _blast_script([("tests/test_app.py", "src/app.py")], {"tests/test_app.py": "test"}, []),
+        {
+            "src/app.py": (".", "pytest", "file"),
+            "tests/test_app.py": (".", "pytest", "test"),
+            "ui/widget.ts": ("", "", "file"),
+        },
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests(
+        "mono", ["src/app.py", "ui/widget.ts"]
+    )
+
+    assert result["no_runner_files"] == ["ui/widget.ts"]
+    assert result["suite_fallbacks"] == []
+    assert result["test_commands"] == ["pytest tests/test_app.py"]
+    assert result["test_command"] == "pytest tests/test_app.py"
+
+
+def test_joined_cd_commands_are_parenthesised_per_line() -> None:
+    """#912: a bare `cd` line would move the shell for every line after it."""
+    neo = _StackedGraph(
+        _blast_script(
+            [
+                ("api/tests/test_a.py", "api/src/a.py"),
+                ("web/src/a.test.ts", "web/src/a.ts"),
+            ],
+            {"api/tests/test_a.py": "test", "web/src/a.test.ts": "test"},
+            [],
+        ),
+        {
+            "api/src/a.py": ("api", "pytest", "file"),
+            "api/tests/test_a.py": ("api", "pytest", "test"),
+            "web/src/a.ts": ("web", "npx vitest run", "file"),
+            "web/src/a.test.ts": ("web", "npx vitest run", "test"),
+        },
+    )
+    result = StructureGraphWriter(neo4j=neo).query_affected_tests(
+        "mono", ["api/src/a.py", "web/src/a.ts"]
+    )
+
+    assert result["test_commands"] == [
+        "cd api && pytest tests/test_a.py",
+        "cd web && npx vitest run src/a.test.ts",
+    ]
+    assert result["test_command"] == (
+        "(cd api && pytest tests/test_a.py)\n(cd web && npx vitest run src/a.test.ts)"
+    )
+
+
+def test_a_gradle_task_path_with_a_space_is_quoted() -> None:
+    """#912: `:my app:test` is one task argument; an unquoted one splits into two."""
+    assert _command_for("svc", "./gradlew :my app:test", []) == (
+        "cd svc && ./gradlew ':my app:test'"
+    )
+    assert _suite_command(".", "./gradlew :my app:test") == "./gradlew ':my app:test'"
+    assert _suite_command("svc", "./gradlew :my app:test") == (
+        "cd svc && ./gradlew ':my app:test'"
+    )
+    assert _suite_command(".", "./gradlew :a:b:test") == "./gradlew :a:b:test"
+    assert _command_for(".", "./gradlew test", []) == "./gradlew test"
+    assert _suite_command(".", "gradle test") == "gradle test"

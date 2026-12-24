@@ -97,8 +97,10 @@ async def query_structure(
             - "endpoints" — all MCP tools and HTTP routes exposed by the project
             - "dependencies" — external packages the project depends on
             - "cross_refs" — cross-project references (CALLS edges)
-            - "blast_radius" — trace impact of changed files (path = comma-separated file paths)
-            - "affected_tests" — minimal test set for changed files (path = comma-separated file paths)
+            - "blast_radius" — trace impact of changed files, including projects that depend on
+              this one (path = comma-separated file paths)
+            - "affected_tests" — minimal test set for changed files, one command per stack
+              (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
             - "context" — full picture of one file: summary + symbols + imports + tests (requires path)
             - "documents" — documents ingested for the project (path = optional path filter)
@@ -642,8 +644,14 @@ def _format_blast_radius(data: dict, project: str) -> str:
             "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
         )
 
+    dependents = data.get("cross_project_dependents", [])
+    if dependents:
+        lines.append("\nCross-project impact (projects that depend on this one):")
+        for d in dependents:
+            lines.append(f"  <- {d['project']} via {d['mechanism']}")
+
     if data["cross_project_refs"]:
-        lines.append("\nCross-project impact:")
+        lines.append("\nDepends on (not impacted by this change):")
         for r in data["cross_project_refs"]:
             lines.append(f"  -> {r['target']} via {r['mechanism']}")
 
@@ -725,9 +733,14 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
             )
         else:
             lines.append(f"No specific tests found for the changed files.{neg}")
-        lines.append("Recommendation: run full test suite.")
-        lines.append("")
-        lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
+        no_runner = data.get("no_runner_files") or []
+        if data.get("test_commands") or not no_runner:
+            lines.append("Recommendation: run full test suite.")
+            lines.append("")
+            lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
+        if no_runner:
+            lines.append("\nNo test runner known for:")
+            lines.extend(f"  {p}" for p in no_runner)
         if cannot_determine:
             raise McpToolRefusal("\n".join(lines), code="not_indexed")
         return "\n".join(lines)
@@ -760,6 +773,22 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     lines.append(f"\nTests to run ({len(data['test_files'])}):")
     for t in data["test_files"]:
         lines.append(f"  {t}")
+
+    # #912: stacks whose changed files selected no test still need their full suite.
+    fallbacks = data.get("suite_fallbacks") or []
+    if fallbacks:
+        lines.append(
+            "\nNo specific tests selected for these changed files; run the full suite of "
+            "their stack:"
+        )
+        for fb in fallbacks:
+            root = fb.get("stack_root", ".")
+            for path in fb.get("changed_files") or []:
+                lines.append(f"  {path} (stack root: {root})")
+    no_runner = data.get("no_runner_files") or []
+    if no_runner:
+        lines.append("\nNo test runner known for:")
+        lines.extend(f"  {p}" for p in no_runner)
 
     commands = data.get("test_commands") or [data["test_command"]]
     lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")

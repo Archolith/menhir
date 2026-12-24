@@ -356,7 +356,6 @@ static int ext4_write_inode(struct ext4_handle *h) {
     assert ("fs/ext4/inode.c::ext4_write_inode", "fs/ext4/ext4_jbd2.c::ext4_journal_start") in call_pairs
 
 
-
 # --- Precision: counterexamples from real repos (#1077 review A/B) ---------------------------
 # Each test below is a false edge the first version produced on a real repository. The rule they
 # pin: `obj.method()` resolves only when obj's type is known; a method name alone never decides.
@@ -528,6 +527,185 @@ def test_java_static_import_call_resolves(tmp_path: Path) -> None:
     ) in calls
 
 
+# --- Ambiguous local names (#1523) -------------------------------------------------------------
+# A local name can map to several files (a Go package, a Kotlin package, a Java package). The
+# name alone must not pick one of them: the symbol must be identifiable across all of them.
+
+
+def test_go_package_function_in_first_file_resolves(tmp_path: Path) -> None:
+    # `ledger` names both files of the package; only a.go defines RecordEntry, so it resolves.
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.22\n", encoding="utf-8")
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+    (ledger / "a.go").write_text(
+        "package ledger\n\nfunc RecordEntry(cents int) int {\n    return cents\n}\n",
+        encoding="utf-8",
+    )
+    (ledger / "b.go").write_text("package ledger\n\ntype Store struct{}\n", encoding="utf-8")
+    svc = tmp_path / "service"
+    svc.mkdir()
+    (svc / "service.go").write_text(
+        "package service\n\n"
+        'import "example.com/demo/ledger"\n\n'
+        "func Charge(cents int) int {\n"
+        "    return ledger.RecordEntry(cents)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="go-ambig-one")
+
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert ("service/service.go", "ledger/a.go") in imports
+    assert ("service/service.go", "ledger/b.go") in imports
+
+    assert ("service/service.go::Charge", "ledger/a.go::RecordEntry") in _calls(scan)
+
+
+def test_go_package_build_variant_functions_get_no_call_edge(tmp_path: Path) -> None:
+    # Two files of one package define RecordEntry (build variants): neither is the target.
+    (tmp_path / "go.mod").write_text("module example.com/demo\n\ngo 1.22\n", encoding="utf-8")
+    ledger = tmp_path / "ledger"
+    ledger.mkdir()
+    for name, body in (("a_linux.go", "cents"), ("b_darwin.go", "cents + 1")):
+        (ledger / name).write_text(
+            f"package ledger\n\nfunc RecordEntry(cents int) int {{\n    return {body}\n}}\n",
+            encoding="utf-8",
+        )
+    svc = tmp_path / "service"
+    svc.mkdir()
+    (svc / "service.go").write_text(
+        "package service\n\n"
+        'import "example.com/demo/ledger"\n\n'
+        "func Charge(cents int) int {\n"
+        "    return ledger.RecordEntry(cents)\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="go-ambig-two")
+
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert ("service/service.go", "ledger/a_linux.go") in imports
+    assert ("service/service.go", "ledger/b_darwin.go") in imports
+
+    callees = {c for caller, c in _calls(scan) if caller == "service/service.go::Charge"}
+    assert callees == set()
+
+
+def test_kotlin_ambiguous_package_import_resolves_when_one_file_defines_it(
+    tmp_path: Path,
+) -> None:
+    # `import com.x.helper` names the whole package (no file is named helper), so only the one
+    # file defining `helper` can be the target.
+    (tmp_path / "build.gradle.kts").write_text("// gradle\n", encoding="utf-8")
+    kt = tmp_path / "src" / "main" / "kotlin" / "com" / "x"
+    kt.mkdir(parents=True)
+    (kt / "A.kt").write_text("package com.x\n\nfun helper(v: Int): Int = v\n", encoding="utf-8")
+    (kt / "B.kt").write_text("package com.x\n\nfun other(v: Int): Int = v\n", encoding="utf-8")
+    (kt / "Caller.kt").write_text(
+        "package com.y\n\nimport com.x.helper\n\nfun use(v: Int): Int = helper(v)\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="kt-ambig-one")
+
+    caller = "src/main/kotlin/com/x/Caller.kt"
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert (caller, "src/main/kotlin/com/x/A.kt") in imports
+    assert (caller, "src/main/kotlin/com/x/B.kt") in imports
+
+    assert (f"{caller}::use", "src/main/kotlin/com/x/A.kt::helper") in _calls(scan)
+
+
+def test_kotlin_ambiguous_package_import_defined_twice_gets_no_call_edge(
+    tmp_path: Path,
+) -> None:
+    # Both package files define `helper`: the name cannot pick one.
+    (tmp_path / "build.gradle.kts").write_text("// gradle\n", encoding="utf-8")
+    kt = tmp_path / "src" / "main" / "kotlin" / "com" / "x"
+    kt.mkdir(parents=True)
+    for name in ("A.kt", "B.kt"):
+        (kt / name).write_text(
+            "package com.x\n\nfun helper(v: Int): Int = v\n", encoding="utf-8"
+        )
+    (kt / "Caller.kt").write_text(
+        "package com.y\n\nimport com.x.helper\n\nfun use(v: Int): Int = helper(v)\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="kt-ambig-two")
+
+    caller = "src/main/kotlin/com/x/Caller.kt"
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert (caller, "src/main/kotlin/com/x/A.kt") in imports
+    assert (caller, "src/main/kotlin/com/x/B.kt") in imports
+
+    assert not {c for caller_sym, c in _calls(scan) if caller_sym == f"{caller}::use"}
+
+
+def test_kotlin_qualified_call_never_picks_a_top_level_function(tmp_path: Path) -> None:
+    # `Foo.create()` with `import com.x.Foo` where the class lives in AFoo.kt: the sibling
+    # files' top-level `create` functions are not the method being called.
+    (tmp_path / "build.gradle.kts").write_text("// gradle\n", encoding="utf-8")
+    kt = tmp_path / "src" / "main" / "kotlin" / "com" / "x"
+    kt.mkdir(parents=True)
+    (kt / "AFoo.kt").write_text(
+        "package com.x\n\nclass Foo {\n    fun other(): Int = 1\n}\n\nfun create(): Int = 10\n",
+        encoding="utf-8",
+    )
+    (kt / "BHelper.kt").write_text("package com.x\n\nfun create(): Int = 20\n", encoding="utf-8")
+    (kt / "Caller.kt").write_text(
+        "package com.y\n\nimport com.x.Foo\n\n"
+        "class Caller {\n    fun run(): Int = Foo.create()\n}\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="kt-qual-ambig")
+
+    caller = "src/main/kotlin/com/x/Caller.kt"
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert (caller, "src/main/kotlin/com/x/AFoo.kt") in imports
+    assert (caller, "src/main/kotlin/com/x/BHelper.kt") in imports
+
+    callees = {c for caller_sym, c in _calls(scan) if caller_sym == f"{caller}::Caller.run"}
+    assert callees == set()
+
+
+def test_java_qualified_call_never_picks_a_sibling_create_method(tmp_path: Path) -> None:
+    # `Foo.create()` with `import com.x.Foo` where class Foo has no `create`: a same-named
+    # method on another class in the import's files is not the target.
+    (tmp_path / "pom.xml").write_text("<project></project>\n", encoding="utf-8")
+    j = tmp_path / "src" / "main" / "java" / "com" / "x"
+    j.mkdir(parents=True)
+    (j / "AFoo.java").write_text(
+        "package com.x;\n\n"
+        "public class Foo {\n    public int other() { return 1; }\n}\n\n"
+        "class FooHelper {\n    static int create() { return 10; }\n}\n",
+        encoding="utf-8",
+    )
+    (j / "Helper.java").write_text(
+        "package com.x;\n\n"
+        "public class Helper {\n    public static int create() { return 20; }\n}\n",
+        encoding="utf-8",
+    )
+    (j / "Caller.java").write_text(
+        "package com.y;\n\nimport com.x.Foo;\n\n"
+        "public class Caller {\n    public int run() { return Foo.create(); }\n}\n",
+        encoding="utf-8",
+    )
+
+    scan = ProjectScanner().scan(tmp_path, name="java-qual-ambig")
+
+    caller = "src/main/java/com/x/Caller.java"
+    imports = {(e.source_path, e.target_path) for e in scan.imports}
+    assert (caller, "src/main/java/com/x/AFoo.java") in imports
+    assert (caller, "src/main/java/com/x/Helper.java") in imports
+
+    callees = {c for caller_sym, c in _calls(scan) if caller_sym == f"{caller}::Caller.run"}
+    assert callees == set()
+
+
 def _signatures(path: str, source: str) -> dict[str, str]:
     from menhir.infrastructure.polyglot_treesitter import extract_polyglot_symbols, lang_for_path
 
@@ -626,3 +804,250 @@ def test_signature_cap_is_160_characters() -> None:
     params = ", ".join(f"p{i}" for i in range(80))
     sigs = _signatures("a.js", f"function long({params}) {{ return 1; }}\n")
     assert len(sigs["long"]) == 160
+
+
+# --- Rust use groups (#1524) --------------------------------------------------------------
+
+
+def _rust_repo(tmp_path: Path, files: dict[str, str]) -> None:
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8"
+    )
+    for rel, text in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _rust_import_targets(tmp_path: Path, source: str) -> set[str]:
+    scan = ProjectScanner().scan(tmp_path, name="demo-rs")
+    return {e.target_path for e in scan.imports if e.source_path == source}
+
+
+def _rust_import_names(
+    tmp_path: Path, rel_paths: list[str]
+) -> dict[str, dict[str, set[str]]]:
+    from menhir.infrastructure.polyglot_treesitter import extract_polyglot_imports
+    from menhir.infrastructure.project_scanner import FileEntry
+
+    _, names = extract_polyglot_imports(
+        tmp_path, [FileEntry(p) for p in rel_paths], lambda p: p.read_text(encoding="utf-8")
+    )
+    return names
+
+
+def test_rust_use_group_links_every_member(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::{ledger, other};\n\nfn main() {}\n",
+            "src/ledger.rs": "pub fn run() {}\n",
+            "src/other.rs": "pub fn run() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {"src/ledger.rs", "src/other.rs"}
+
+
+def test_rust_use_nested_groups_comments_and_trailing_commas(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": (
+                "use crate::{\n"
+                "    ledger::{record_entry, totals,}, // ledger members\n"
+                "    /* block\n"
+                "       comment */ other,\n"
+                "};\n\n"
+                "fn main() {}\n"
+            ),
+            "src/ledger.rs": "pub fn record_entry() {}\n",
+            "src/ledger/totals.rs": "pub fn sum() {}\n",
+            "src/other.rs": "pub fn run() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {
+        "src/ledger.rs",
+        "src/ledger/totals.rs",
+        "src/other.rs",
+    }
+
+
+def test_rust_use_group_without_a_prefix_uses_each_members_own_root(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/a.rs": "pub fn a() {}\n",
+            "src/ledger/mod.rs": "use {crate::a, self::b};\n",
+            "src/ledger/b.rs": "pub fn b() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/ledger/mod.rs") == {
+        "src/a.rs",
+        "src/ledger/b.rs",
+    }
+
+
+def test_rust_use_alias_binds_the_local_name(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::ledger::record_entry as rec;\n\nfn main() {\n    rec(1);\n}\n",
+            "src/ledger.rs": "pub fn record_entry(cents: i64) -> i64 {\n    cents\n}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {"src/ledger.rs"}
+    names = _rust_import_names(tmp_path, ["src/main.rs", "src/ledger.rs"])
+    assert names["src/main.rs"] == {"rec": {"src/ledger.rs"}}
+
+
+def test_rust_use_self_in_a_group_links_the_module_without_binding_a_name(
+    tmp_path: Path,
+) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::ledger::{self, record_entry};\n\nfn main() {}\n",
+            "src/ledger.rs": "pub fn record_entry() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {"src/ledger.rs"}
+    names = _rust_import_names(tmp_path, ["src/main.rs", "src/ledger.rs"])
+    assert names["src/main.rs"] == {"record_entry": {"src/ledger.rs"}}
+
+
+def test_rust_use_repeated_super_walks_up_one_module_per_super(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/a/b/c.rs": "use super::super::x;\n",
+            "src/a/x.rs": "pub fn f() {}\n",
+            "src/a/b/x.rs": "pub fn g() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/a/b/c.rs") == {"src/a/x.rs"}
+
+
+def test_rust_super_starts_at_the_files_own_module_dir(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/a/b.rs": "use super::c;\n",
+            "src/a/c.rs": "pub fn f() {}\n",
+            "src/c.rs": "pub fn g() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/a/b.rs") == {"src/a/c.rs"}
+
+
+def test_rust_mod_declaration_in_an_integration_test_links_its_module_file(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "tests/it.rs": "mod common;\n\nfn it_works() {}\n",
+            "tests/common/mod.rs": "pub fn helper() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "tests/it.rs") == {"tests/common/mod.rs"}
+
+
+def test_rust_inline_module_super_stays_in_the_files_module_dir(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/ledger.rs": "pub fn record_entry() {}\n\nmod tests {\n    use super::{a, b};\n}\n",
+            "src/a.rs": "pub fn a() {}\n",
+            "src/b.rs": "pub fn b() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/ledger.rs") == set()
+
+
+def test_rust_glob_use_in_an_inline_module_links_nothing(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/ledger.rs": "pub fn record_entry() {}\n\nmod tests {\n    use super::*;\n}\n",
+            "src/a.rs": "pub fn a() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/ledger.rs") == set()
+
+
+def test_rust_unclosed_use_group_does_not_break_the_scan(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::{a, b;\n\nfn main() {}\n",
+            "src/lib.rs": "use crate::ledger;\n",
+            "src/ledger.rs": "pub fn run() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/lib.rs") == {"src/ledger.rs"}
+
+
+def test_rust_use_self_in_a_group_binds_the_prefix_name(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::ledger::Ledger::{self, Kind};\n\nfn main() {}\n",
+            "src/ledger.rs": "pub struct Ledger;\npub enum Kind {\n    A,\n}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {"src/ledger.rs"}
+    names = _rust_import_names(tmp_path, ["src/main.rs", "src/ledger.rs"])
+    assert names["src/main.rs"] == {
+        "Ledger": {"src/ledger.rs"},
+        "Kind": {"src/ledger.rs"},
+    }
+
+
+def test_rust_use_self_alias_in_a_group_binds_the_alias(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/main.rs": "use crate::ledger::Ledger::{self as L, Kind};\n\nfn main() {}\n",
+            "src/ledger.rs": "pub struct Ledger;\npub enum Kind {\n    A,\n}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/main.rs") == {"src/ledger.rs"}
+    names = _rust_import_names(tmp_path, ["src/main.rs", "src/ledger.rs"])
+    assert names["src/main.rs"] == {
+        "L": {"src/ledger.rs"},
+        "Kind": {"src/ledger.rs"},
+    }
+
+
+def test_rust_self_super_walks_up_from_the_files_module_dir(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/a/b.rs": "use self::super::x;\n",
+            "src/a/x.rs": "pub fn g() {}\n",
+            "src/x.rs": "pub fn f() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/a/b.rs") == {"src/a/x.rs"}
+
+
+def test_rust_inline_module_super_use_links_the_files_module_items(tmp_path: Path) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/ledger.rs": "pub fn record_entry() {}\n\nmod tests {\n    use super::helper::f;\n}\n",
+            "src/ledger/helper.rs": "pub fn f() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/ledger.rs") == {"src/ledger/helper.rs"}
+
+
+def test_rust_nested_mod_declaration_in_an_inline_module_links_its_file(
+    tmp_path: Path,
+) -> None:
+    _rust_repo(
+        tmp_path,
+        {
+            "src/ledger.rs": "pub fn record_entry() {}\n\nmod inner {\n    mod x;\n}\n",
+            "src/ledger/inner/x.rs": "pub fn x() {}\n",
+        },
+    )
+    assert _rust_import_targets(tmp_path, "src/ledger.rs") == {"src/ledger/inner/x.rs"}
