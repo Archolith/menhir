@@ -118,6 +118,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _is_independent_clone,
     is_eligible_file,
     _cap_files,
+    _is_data_file,
     _SYMBOL_PER_FILE_CAP,
     _MAX_CALLS_PER_SYMBOL,
     _sym_path,
@@ -190,6 +191,7 @@ __all__ = [
     '_build_import_name_map',
     '_build_signature',
     '_cap_files',
+    '_is_data_file',
     '_classify_file_role',
     '_detect_cross_project_refs',
     '_detect_decorator',
@@ -248,22 +250,22 @@ class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
     def scan(
-        self, root: str | Path, name: str | None = None, *, max_files: int | None = None
+        self, root: str | Path, name: str | None = None, *, max_symbols: int | None = None
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
-        *max_files* lowers the file cap; files dropped by it make the scan partial as usual.
+        *max_symbols* lowers the symbol cap.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
         selection = _SELECTED_FILES.set({})
         try:
-            return self._scan(root, name, max_files)
+            return self._scan(root, name, max_symbols)
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None, max_files: int | None) -> ProjectScanResult:
+    def _scan(self, root: Path, name: str | None, max_symbols: int | None) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -408,8 +410,7 @@ class ProjectScanner:
         files_discovered = len(file_entries)
         file_entries = [f for f in file_entries if is_eligible_file(f.rel_path, f.role)]
         files_eligible = len(file_entries)
-        limit = _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES)
-        file_entries = _cap_files(file_entries, limit, project=project_name)
+        file_entries = _cap_files(file_entries, _MAX_KEY_FILES, project=project_name)
         files_indexed = len(file_entries)
 
         # Build directory entries
@@ -482,7 +483,7 @@ class ProjectScanner:
 
         result.symbols, without_symbols = _extract_within_budget(
             [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
-            extract, _MAX_SYMBOLS,
+            extract, _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
         )
         result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
         if without_symbols:

@@ -260,7 +260,7 @@ _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", 
 # When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
 # answers rather than reporting absence as fact. The upper bound is the 32 MB observation limit a
 # remote client must fit in: menhir encodes to about 3 KB per file (`encode_project` sends fewer
-# files when a denser project is still too large).
+# symbols when a denser project is still too large).
 _MAX_KEY_FILES = 5000
 # Functions and classes cost far more than files: publishing one, with its edges, holds about 22 KB
 # of Neo4j transaction memory, and 36 KB when it replaces an older copy. Menhir itself carried

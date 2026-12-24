@@ -63,6 +63,10 @@ class ProjectWriteMixin:
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
             if self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION:
                 changed_paths = set(scan_mtime_map)
+            # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
+            # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
                 "Incremental diff: project=%s changed=%s deleted=%s",

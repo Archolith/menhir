@@ -116,6 +116,13 @@ def _is_data_file(f: FileEntry) -> bool:
     )
 
 
+def _cap_order(f: FileEntry) -> tuple[int, int, str]:
+    """Which files a cap keeps first: by role, then shallow paths, then name."""
+    role_priority = {"entrypoint": 0, "file": 1, "config": 2, "test": 3}
+    priority = 5 if _is_data_file(f) else role_priority.get(f.role, 4)
+    return (priority, f.rel_path.count("/"), f.rel_path)
+
+
 def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list[FileEntry]:
     """Cap the file list, retaining source ahead of tests and tests ahead of data files.
 
@@ -132,13 +139,7 @@ def _cap_files(files: list[FileEntry], limit: int, *, project: str = "") -> list
     if len(files) <= limit:
         return files
 
-    def sort_key(f: FileEntry) -> tuple[int, int, str]:
-        role_priority = {"entrypoint": 0, "file": 1, "config": 2, "test": 3}
-        depth = f.rel_path.count("/")
-        priority = 5 if _is_data_file(f) else role_priority.get(f.role, 4)
-        return (priority, depth, f.rel_path)
-
-    files.sort(key=sort_key)
+    files.sort(key=_cap_order)
     kept, dropped = files[:limit], files[limit:]
     logger.warning(
         "Structure scan truncated for project=%s: %d eligible, %d indexed, %d dropped "
@@ -161,8 +162,8 @@ def _extract_within_budget(
 ) -> tuple[list[SymbolEntry], set[str]]:
     """Symbols of *files* up to *limit*, source before tests, plus the paths left out.
 
-    Within each group shallow paths come first, the order `_cap_files` uses, so a project that was
-    over the old file cap keeps the functions it already had.
+    The order is the file cap's (`_cap_order`), so a project that was over the old file cap keeps the
+    functions it already had.
 
     A file is taken whole or not at all. The first one that does not fit ends the extraction, and
     every file without its symbols is marked `symbols_truncated`, as one over the per-file cap is.
@@ -170,7 +171,7 @@ def _extract_within_budget(
     found: dict[str, list[SymbolEntry]] = {}
     left_out: set[str] = set()
     total = 0
-    for entry in sorted(files, key=lambda f: (f.role == "test", f.rel_path.count("/"), f.rel_path)):
+    for entry in sorted(files, key=_cap_order):
         if not left_out:
             symbols, entry.symbols_truncated = extract(entry)
             if total + len(symbols) <= limit:

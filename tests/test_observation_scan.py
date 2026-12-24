@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from menhir.infrastructure import project_scanner_core, project_scanner_selectio
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.snapshot import observation, observation_scan
 from menhir.snapshot.observation_scan import ObservationScanError, encode_project, scan_observation
+from menhir.snapshot.protocol import PROVISIONAL_LIMITS
 
 
 def test_filesystem_selection_guards_fixed_reads_and_nested_repos(
@@ -265,10 +267,10 @@ def _dense_project(root: Path) -> None:
         (root / f"test_mod_{index:02d}.py").write_text(f"import mod_{index:02d}\n{body}")
 
 
-def test_an_oversized_project_is_sent_with_fewer_files(
+def test_an_oversized_project_is_sent_with_fewer_symbols(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#1487: the file cap does not bound the bytes, and a refusal would index nothing."""
+    """#1487: the caps do not bound the bytes, and a refusal would index nothing."""
     _dense_project(tmp_path)
     full = len(encode_project(tmp_path))
     monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", full * 3 // 4)
@@ -279,10 +281,25 @@ def test_an_oversized_project_is_sent_with_fewer_files(
     scan = observation.observation_to_scan(
         observation.decode_observation(payload), name="n", root_path="r"
     )
-    assert scan.partial_index
-    assert scan.files_eligible == 8 and 4 <= scan.files_indexed < 8
-    # The scanner's own drop order holds: every source file is kept, only tests are gone.
-    assert sum(f.role != "test" for f in scan.files) == 4
+    # Every file and test link is kept. Tests lose their symbols first.
+    assert not scan.partial_index and scan.files_indexed == 8
+    assert len(scan.test_edges) == 4
+    assert scan.symbols and scan.truncated_symbol_files
+    assert all(path.startswith("test_") for path in scan.truncated_symbol_files)
+
+
+def test_data_files_do_not_count_towards_the_source_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """They are listed but never parsed or sent, and the higher file cap now keeps more of them."""
+    (tmp_path / "main.py").write_text("def f(): pass\n")
+    (tmp_path / "tests" / "fixtures" / "api").mkdir(parents=True)
+    (tmp_path / "tests" / "fixtures" / "api" / "big.json").write_text("[" + "1," * 500 + "1]")
+    monkeypatch.setattr(observation_scan, "PROVISIONAL_LIMITS", replace(PROVISIONAL_LIMITS, max_total_bytes=100))
+    assert scan_observation(tmp_path).files_indexed == 2
+    (tmp_path / "main.py").write_text("x = 1\n" * 50)
+    with pytest.raises(ObservationScanError, match="limits"):
+        scan_observation(tmp_path)
 
 
 def test_a_project_that_cannot_fit_is_refused_by_size(

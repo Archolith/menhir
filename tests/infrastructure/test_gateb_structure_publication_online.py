@@ -698,3 +698,39 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
     assert found["test_files"] == ["tests/pkg0/test_m3.py"]
     assert found["coverage"]["partial_index"] is False
     assert found["coverage"]["files_symbols_truncated"] == _MAX_KEY_FILES - symbols // 13
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
+    """#1487: an unchanged file gains or loses its symbols when the project-wide cap shifts."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(with_symbols: list[str]) -> tuple[set[str], set[str], int]:
+        paths = ["src/a.py", "tests/test_a.py"]
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(ProjectScanResult(
+            name=name, root_path=root, stack="python", description="fixture",
+            files=[FileEntry(rel_path=paths[0], file_mtime=1.0),
+                   FileEntry(rel_path=paths[1], role="test", file_mtime=1.0)],
+            symbols=[SymbolEntry(p, "f", "function", 1, "def f()", "", "") for p in with_symbols],
+            truncated_symbol_files=[p for p in paths if p not in with_symbols],
+            files_discovered=2, files_eligible=2, files_indexed=2,
+            scan_fingerprint=f"shift-{token}", project_id=claim.project_id,
+            identity_generation=claim.generation, scan_generation=token,
+        ), "s", "u")
+        stored = repo.execute(
+            "MATCH (n:Entity {structure_project: $n}) "
+            "RETURN n.structure_path AS path, n.structure_role AS role, n.symbols_truncated AS cut",
+            {"n": name},
+        )
+        coverage = StructureGraphWriter(repo).query_blast_radius(name, [paths[0]])["coverage"]
+        return (
+            {r["path"] for r in stored if r["role"] == "symbol"},
+            {r["path"] for r in stored if r["cut"]},
+            coverage["files_symbols_truncated"],
+        )
+
+    only_source = ({"src/a.py::f"}, {"tests/test_a.py"}, 1)
+    assert publish(["src/a.py"]) == only_source
+    assert publish(["src/a.py", "tests/test_a.py"]) == ({"src/a.py::f", "tests/test_a.py::f"}, set(), 0)
+    assert publish(["src/a.py"]) == only_source

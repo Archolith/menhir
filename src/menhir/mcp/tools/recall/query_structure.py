@@ -417,7 +417,7 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "symbols", {"path": path}
                 )
-                if path and not (result or {}).get("symbols"):
+                if path and not (result or {}).get("symbols") and not (result or {}).get("truncated"):
                     if path.endswith("/"):
                         return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
                     if await _path_indexed(backend, project, path) is False:
@@ -791,15 +791,16 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     return "\n".join(lines)
 
 
+#: An empty symbol list from a capped file must not read as a file that defines nothing.
+_SYMBOLS_LEFT_OUT = "not indexed, because a symbol cap was reached. Read the code for them."
+
+
 def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> str:
     symbols = data.get("symbols", [])
     truncated = data.get("truncated", False)
     scope = path if path else project
     if not symbols and truncated:
-        return (
-            f"The functions and classes in {scope} are not indexed: a symbol cap was reached. "
-            "Read the file. Its imports and tests are indexed."
-        )
+        return f"Symbols in {scope}: {_SYMBOLS_LEFT_OUT}"
     if not symbols:
         return f"No symbols found for {scope}.{neg}"
     lines = [
@@ -841,7 +842,7 @@ def _format_context(data: dict) -> str:
             doc = f"  # {s['doc']}" if s.get("doc") else ""
             lines.append(f"{prefix}{s['sig']}{dec}{doc}  (line {s.get('line', '?')})")
     else:
-        lines.append("  (none)")
+        lines.append(f"  {_SYMBOLS_LEFT_OUT}" if truncated else "  (none)")
     imports = data.get("imports", [])
     if imports:
         lines.append(f"\nImports ({len(imports)}):")

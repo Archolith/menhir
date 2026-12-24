@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from menhir.infrastructure.project_scanner import (
+    SCANNER_SCHEMA_VERSION,
     FileEntry,
     ImportEdge,
     ProjectScanner,
@@ -817,10 +818,13 @@ def test_missing_function_callers_are_said_when_a_symbol_cap_was_reached() -> No
 
 
 def test_a_file_without_indexed_symbols_is_not_reported_as_having_none() -> None:
-    from menhir.mcp.tools.recall.query_structure import _format_symbols
+    from menhir.mcp.tools.recall.query_structure import _format_context, _format_symbols
 
-    assert "not indexed" in _format_symbols({"symbols": [], "truncated": True}, "tests/test_a.py", "p")
+    cut = {"path": "tests/test_a.py", "symbols": [], "truncated": True}
+    assert "symbol cap was reached" in _format_symbols(cut, "tests/test_a.py", "p")
+    assert "symbol cap was reached" in _format_context(cut)
     assert "No symbols found" in _format_symbols({"symbols": [], "truncated": False}, "tests/test_a.py", "p")
+    assert "(none)" in _format_context({**cut, "truncated": False})
 
 
 def test_a_rewritten_file_loses_a_stale_truncation_mark() -> None:
@@ -830,3 +834,23 @@ def test_a_rewritten_file_loses_a_stale_truncation_mark() -> None:
                           now="t", changed_paths={"a.py", "b.py"})
     marks = [p["marks"] for _q, p in neo.calls if "marks" in p]
     assert marks == [[{"path": "a.py", "truncated": False}, {"path": "b.py", "truncated": True}]]
+
+
+def test_an_unchanged_file_is_rewritten_when_the_symbol_cap_takes_or_drops_it(monkeypatch) -> None:
+    """The cap is project-wide, so an edit elsewhere moves the line past files nobody touched."""
+    seen: list[set[str]] = []
+    neo = _Recording()
+    writer = StructureGraphWriter(neo4j=neo)
+    scan = _scan()
+    paths = [f.rel_path for f in scan.files]
+    let_in, pushed_out, still_out = paths[:3]
+    scan.truncated_symbol_files = [pushed_out, still_out]
+    monkeypatch.setattr(writer, "get_file_mtimes", lambda *_a: {f.rel_path: f.file_mtime for f in scan.files})
+    monkeypatch.setattr(writer, "_stored_scanner_schema", lambda *_a: SCANNER_SCHEMA_VERSION)
+    monkeypatch.setattr(writer, "stored_truncated_paths", lambda *_a: {let_in, still_out, "gone.py"})
+    monkeypatch.setattr(writer, "_increment_heat", lambda *_a: pytest.fail("nothing was edited"))
+    monkeypatch.setattr(
+        writer, "_write_symbols", lambda *_a, changed_paths, **_k: (seen.append(changed_paths), (0, 0))[1]
+    )
+    writer.write_project(scan, "s", "u")
+    assert seen == [{let_in, pushed_out}]

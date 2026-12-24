@@ -175,7 +175,7 @@ every current one: 135 s for imports alone at 5,000 files, and under a second no
 to a statement, because one list of 65,000 symbols ran a 384 MB test server out of memory and stopped it.
 
 The file cap is 5,000 because a remote client must fit its scan in a 32 MB upload. A denser project that
-still does not fit is rescanned with fewer files and marked partial. A made-up project of 6,001 files kept
+still does not fit is rescanned with a lower symbol cap, which keeps every file and test link. A made-up project of 6,001 files kept
 all 3,000 source files and 1,999 of 2,700 tests, dropped its 300 data files first, and was marked partial.
 
 ## Limits
