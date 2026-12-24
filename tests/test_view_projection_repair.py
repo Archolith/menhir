@@ -358,3 +358,105 @@ def test_missing_erasure_receipt_identity_fails_closed_and_pass_is_empty_idempot
         "lost_claim": 0,
         "results": [],
     }
+
+
+@pytest.mark.unit
+def test_missing_receipt_identity_message_lists_only_field_names() -> None:
+    store = _Store([_claim(view_key="", subject_uuid="")])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_Scalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    expected = "repair receipt missing required projection identity fields: view_key, subject_uuid"
+    assert store.failed[0][1] == expected
+    assert result["results"][0]["detail"] == expected
+
+
+@pytest.mark.unit
+def test_raising_rebuilder_stores_only_the_exception_type_name() -> None:
+    sentinel = "view-secret-sentinel"
+
+    class _RaisingScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            raise ValueError(f"cannot fold View text {sentinel}")
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_RaisingScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert store.failed == [("op-1\x1fview-1", "ValueError")]
+    assert result["results"][0]["detail"] == "ValueError"
+    assert sentinel not in str(store.failed)
+    assert sentinel not in repr(result)
+
+
+@pytest.mark.unit
+def test_rebuild_reason_keeps_only_a_leading_identifier() -> None:
+    class _ReasonScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            return {"complete": False, "reason": "ValueError: sentinel view text"}
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_ReasonScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert store.failed[0][1] == "ValueError"
+    assert result["results"][0]["detail"] == "ValueError"
+    assert "sentinel" not in str(store.failed)
+
+
+@pytest.mark.unit
+def test_free_text_rebuild_reason_and_error_become_fixed_text() -> None:
+    class _FreeTextScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            if subject_uuid == "subject-2":
+                return {"complete": False, "error": "View row ns/slot holds sentinel text"}
+            return {"complete": False, "reason": "slot busy now"}
+
+    store = _Store([
+        _claim(repair_key="reason", subject_uuid="subject-1"),
+        _claim(repair_key="error", subject_uuid="subject-2"),
+    ])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_FreeTextScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert store.failed == [("reason", "rebuild failed"), ("error", "rebuild failed")]
+    assert [entry["detail"] for entry in result["results"]] == ["rebuild failed", "rebuild failed"]
+    assert "sentinel" not in str(store.failed)
+
+
+@pytest.mark.unit
+def test_rebuild_error_exception_instance_stores_only_its_type_name() -> None:
+    sentinel = "view-secret-sentinel"
+
+    class _ErrorScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            return {"complete": False, "error": ValueError(f"View text {sentinel}")}
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_ErrorScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert store.failed[0][1] == "ValueError"
+    assert sentinel not in str(store.failed)
+    assert sentinel not in repr(result)
+
+
+@pytest.mark.unit
+def test_incomplete_rebuild_detail_keeps_only_the_stale_skipped_field_name() -> None:
+    class _StaleScalar(_Scalar):
+        def rebuild_scalar_state(self, subject_uuid: str, **kwargs: Any) -> dict[str, Any]:
+            return {"complete": False, "stale_skipped": [{"view_key": "sentinel-slot"}]}
+
+    store = _Store([_claim()])
+    service = ViewProjectionRepairService(store, scalar_rebuilder=_StaleScalar())
+
+    result = service.run_pending(owner_id="worker-f")
+
+    assert store.failed[0][1] == "stale_skipped"
+    assert result["results"][0]["detail"] == "stale_skipped"
+    assert "sentinel-slot" not in str(store.failed)

@@ -245,6 +245,28 @@ commands use `_wiring()` (`src/menhir/cli/saga_ops.py:19-33`), which does not ea
 so with a running server the apply fails at its first graph call with a store-busy error type, the
 row is moved back to `NEEDS_REVIEW`, and you can re-run it after stopping the server.
 
+## Views left by an erase before this version
+
+An erase done before this version retired dependent Views but left their text. To blank it:
+
+```bash
+menhir erasure-blank-views             # preview: counts only, writes nothing
+menhir erasure-blank-views --json      # the same counts, plus the View uuids
+menhir erasure-blank-views --apply     # blank the Views and clear the repair receipts
+```
+
+The command covers the Views retired with reason `contributing_evidence_erased` or
+`contributing_namespace_erased`, every older version reachable from them by `SUPERSEDES` links
+that is not current, and View repair receipts that still hold subject names (`view_key`,
+`predicate`, `domain`; not on `scalar_state` or `scalar_history`) or error text (except on claimed
+ones). It prints counts per `view_kind`, the older-version count and the receipt count, never a
+subject, name, key or text. Run the preview first and check the counts. `--apply` is permanent and
+cannot be undone. An older version not linked to an erased View cannot be found.
+
+Exit 0 means done. Exit 1 means something is still left: run the command again. Exit 3 is a
+failure and prints only the exception type name. The command is safe to repeat, so an interrupted
+run is finished by running it again.
+
 ## Default-silo recovery rehearsal (disposable Neo4j Community)
 
 Run from the checkout on a dedicated disposable Linux fixture host, not a shared or
