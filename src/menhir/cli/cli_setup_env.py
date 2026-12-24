@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import sys
 
+from dotenv.variables import Variable, parse_variables
+
+
 def _split_env_line(line: str) -> tuple[str, str, str] | None:
     """Return (prefix, key, value) for ``KEY=value``, ``export KEY=value``, or ``# KEY=value`` lines, else None."""
 
@@ -26,11 +29,22 @@ def _split_env_line(line: str) -> tuple[str, str, str] | None:
     return prefix, key, value
 
 
-def _format_env_value(value: str) -> str:
-    """Format a dotenv value so python-dotenv (interpolate=False) round-trips it verbatim."""
+def _format_env_value(value: str, *, key: str | None = None) -> str:
+    """Format a dotenv value so runtime python-dotenv (interpolate=True) round-trips it verbatim.
+
+    Rejects values containing ``${...}`` interpolation sequences, which python-dotenv expands even
+    inside single quotes and therefore cannot represent literally.
+    """
 
     if not value:
         return ""
+    if any(isinstance(atom, Variable) for atom in parse_variables(value)):
+        target = f" for {key}" if key else ""
+        raise ValueError(
+            f"Cannot write literal '${{...}}' interpolation sequence{target} to .env: "
+            "python-dotenv expands '${...}' at runtime even when quoted. "
+            "Set this variable in the process environment instead, or avoid literal '${...}'."
+        )
     needs_quotes = any(
         ch.isspace() or ch in {"#", '"', "'", "$", "`", "\\", "=", "\r", "\n"} for ch in value
     )

@@ -19,6 +19,7 @@ from menhir.cli.cli_setup_core import (
 from menhir.cli.cli_setup_discovery import (
     is_checkout, _run_git, _git_hooks_path, _is_managed_hooks_path, _claude_settings_path, _claude_hooks_installed,
 )
+from menhir.cli.cli_setup_env import _format_env_value
 from menhir.cli.cli_setup_envwrite import upsert_env_keys, _GENERATED_ENV_HEADER
 from menhir.cli.cli_setup_falkor import _falkor_platform_note
 
@@ -119,6 +120,8 @@ def apply_setup(
             if (backend == "falkor" or explicit_falkor_path)
             else None
         )
+        if explicit_falkor_path and resolved_falkor_path is not None:
+            _format_env_value(str(resolved_falkor_path), key="MENHIR_FALKOR_PATH")
     except ValueError as exc:
         raise SetupError(str(exc)) from exc
 
