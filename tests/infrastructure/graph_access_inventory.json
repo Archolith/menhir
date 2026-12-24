@@ -282,6 +282,9 @@
   "src/menhir/api/production_routes.py": {
     "graphiti": 1
   },
+  "src/menhir/cli/__init__.py": {
+    "construction": 1
+  },
   "src/menhir/cli/artifacts.py": {
     "construction": 2
   },
@@ -964,6 +967,9 @@
   },
   "src/menhir/infrastructure/verifier_repository.py": {
     "query": 9
+  },
+  "src/menhir/infrastructure/view_erase_cleanup.py": {
+    "query": 6
   },
   "src/menhir/infrastructure/view_projection_repair.py": {
     "query": 7

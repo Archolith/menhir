@@ -127,6 +127,43 @@ def erasure_backfill(
         typer.echo(report.render())
 
 
+@app.command("erasure-blank-views")
+def erasure_blank_views(
+    apply: bool = typer.Option(False, "--apply", help="Write changes (default is a preview)"),
+    json_mode: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+) -> None:
+    """Blank the text of Views retired by erasures done before #901.
+
+    Preview by default. Blanking cannot be undone: the text and value properties of a retired
+    View are emptied or dropped, and only its identity, classification and lifecycle stamps are
+    kept. Only Views reachable through outgoing SUPERSEDES edges from a View an erasure retired
+    are found; older versions not linked to an erased View cannot be found.
+    """
+    import json
+
+    try:
+        from menhir.config import MemorySettings
+        from menhir.env_file import load_menhir_env
+        from menhir.infrastructure.graph_backend import open_graph_store
+        from menhir.infrastructure.logging_config import configure_logging
+        from menhir.services.view_erase_cleanup import run_view_erase_cleanup
+
+        load_menhir_env()
+        configure_logging()
+        settings = MemorySettings.from_env()
+        with open_graph_store(settings) as store:
+            report = run_view_erase_cleanup(store, apply=apply)
+    except Exception as exc:
+        typer.echo(type(exc).__name__)
+        raise typer.Exit(3) from exc
+
+    if json_mode:
+        typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+    else:
+        typer.echo(report.render())
+    raise typer.Exit(0 if report.ok else 1)
+
+
 @app.command("saga-preflight")
 def saga_preflight(
     json_mode: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
