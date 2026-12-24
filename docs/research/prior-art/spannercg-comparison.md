@@ -49,7 +49,7 @@ improvements.
 | Unknown receiver | Falls back to a matching name and stores a confidence. The answer text does not show it | No link |
 | Accuracy | Vendor: "compiler-verified" with SCIP. Third party: 59% of Django references resolved without SCIP, 97% with it | Measured on itself: 64.5% of links found, none wrong |
 | Freshness | Local: file watcher, 0.3 to 2 seconds after a save. Shared: as of the last CI sync | Rescan every 30 minutes, or on demand |
-| Scope limit | Census step, then exclude patterns | 2,000 files, tests dropped first (now 5,000, data files first) |
+| Scope limit | Census step, then exclude patterns | 2,000 files, tests dropped first (now 5,000 files, data first, and 20,000 symbols) |
 | Answer size | `explore` stops at 13,000 to 24,000 characters by repository size | `blast_radius` had no limit: median 6,153, largest 54,658 on Menhir (now 20 transitive files and a count) |
 | Local cost | Node 22.16 or later. Omni needs Docker and about 5 GB of free memory (third party) | Python, and Neo4j or FalkorDB |
 

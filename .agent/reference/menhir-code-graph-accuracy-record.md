@@ -120,8 +120,9 @@ Characters in the file, test and function-caller lines of `blast_radius`, over t
 
 ## After the first two fixes
 
-The file cap is now 5,000 and drops data files, then tests, then source. A test list from a partial or
-unverified index says so. `blast_radius` lists the 20 nearest transitive files and counts the rest.
+The file cap is now 5,000 and drops data files, then tests, then source. A separate cap of 20,000 symbols
+decides which files keep their functions, source first. A test list from a partial or unverified index
+says so. `blast_radius` lists the 20 nearest transitive files and counts the rest.
 
 | On Menhir's own repository | Before | After |
 |---|---|---|
@@ -129,21 +130,53 @@ unverified index says so. `blast_radius` lists the 20 nearest transitive files a
 | Source files with the complete test list | 6 | 1,015 |
 | Source files with a short list and no warning | 720 | 0 |
 | Source files where no test exists | 42 | 42 |
-| Median `blast_radius` answer, in characters | 6,559 | 3,661 |
-| 90th percentile | 33,749 | 10,020 |
+| Median `blast_radius` answer, in characters | 6,559 | 3,242 |
+| 90th percentile | 33,749 | 9,481 |
 | Answers over 24,000 | 228 | 9 |
-| Scan time | 26.5 s | 43.0 s |
-| Symbols stored | 18,676 | 42,024 |
-| Call links stored | 17,442 | 42,962 |
-| Import links stored | 6,610 | 12,593 |
+| Symbols stored | 18,676 | 19,945 |
+| Test files with their functions stored | 355 | 400 |
+| Call links stored | 17,442 | 18,793 |
+| Import links stored | 6,610 | 12,592 |
+| Upload from a remote client | 7.3 MB | 8.5 MB |
 
 These answer sizes come from the real formatter with its headings and warnings, so the "before" column is
 slightly larger than the line counts above. The 9 long answers are files that many others import
 directly; direct dependents and tests are still listed in full.
 
-The cap is 5,000 because a remote client must fit its scan in a 32 MB upload. Menhir's own grew from 7.3 MB
-to 16.3 MB, about 5 KB per file. A made-up project of 6,001 files kept all 3,000 source files and 1,999
-of 2,700 tests, dropped its 300 data files first, and was marked partial.
+The scan itself takes about one and a half times as long: 15 s before and 22 s after in one pair of runs
+on the same machine, 20 s and 31 s in another.
+
+1,188 test files keep their imports and test links but not their functions. A function-level caller in one
+of them is not listed, and the answer says how many files that applies to. No file that had its functions
+stored before lost them.
+
+### Why symbols have their own cap
+
+One publication is one transaction, and symbols fill it. Peak transaction memory on Neo4j 5 in CI, with a
+made-up project shaped like Menhir (13 symbols and 13 calls per file):
+
+| Files | Symbols | First publish | Replacing an older copy |
+|---|---|---|---|
+| 2,000 | 18,700 | 419 MB, 14 s | 709 MB, 48 s |
+| 3,280 | 26,000 | 583 MB, 20 s | 965 MB, 91 s |
+| 5,000 | 26,000 | 614 MB, 20 s | 970 MB, 83 s |
+| 3,280 | 42,000 | 914 MB, 30 s | stopped at 200 s |
+
+So 1,720 more files cost about 30 MB, while a symbol costs about 22 KB, or 36 KB when it replaces an old
+one. Without a symbol cap, indexing every test would have doubled what Menhir's own index needs. Neo4j
+allows transactions 70% of its heap by default, so a full 20,000 symbols needs a heap of roughly 1.1 GB
+for the rewrite after a scanner change. That is an estimate from the rows above, not a measurement. The
+old cap needed about 1 GB for Menhir. A server with less keeps its last good index, because the
+transaction rolls back. FalkorDB published 5,000 files and 65,000 symbols in 64 to 119 s, before the
+symbol cap.
+
+Two costs were fixed on the way. The prune of stale import and test links compared every stored link with
+every current one: 135 s for imports alone at 5,000 files, and under a second now. Rows go to Neo4j 2,000
+to a statement, because one list of 65,000 symbols ran a 384 MB test server out of memory and stopped it.
+
+The file cap is 5,000 because a remote client must fit its scan in a 32 MB upload. A denser project that
+still does not fit is rescanned with fewer files and marked partial. A made-up project of 6,001 files kept
+all 3,000 source files and 1,999 of 2,700 tests, dropped its 300 data files first, and was marked partial.
 
 ## Limits
 

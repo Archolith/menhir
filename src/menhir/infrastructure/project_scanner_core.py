@@ -259,20 +259,22 @@ _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", 
 # eligible-file count (menhir: 3,281 in December 2026; the old 2,000 dropped most of its tests).
 # When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
 # answers rather than reporting absence as fact. The upper bound is the 32 MB observation limit a
-# remote client must fit in: menhir encodes to about 5 KB per file, so 5,000 files is about 25 MB.
+# remote client must fit in: menhir encodes to about 3 KB per file (`encode_project` sends fewer
+# files when a denser project is still too large).
 _MAX_KEY_FILES = 5000
-# Functions and classes cost far more than files: publishing one, with its edges, holds about 18 KB
-# of Neo4j transaction memory. This is what 2,000 average files carried under the old file cap, so
-# indexing every test does not ask a server for more memory than before. Past it a file keeps its
-# node, imports and test links but not its symbols, tests first (`_symbol_order`).
-_MAX_SYMBOLS = 26_000
+# Functions and classes cost far more than files: publishing one, with its edges, holds about 22 KB
+# of Neo4j transaction memory, and 36 KB when it replaces an older copy. Menhir itself carried
+# 18,676 under the old file cap, so this indexes every test for about the memory a server already
+# needs. Past it a file keeps its node, imports and test links but not its symbols, tests first
+# (`_extract_within_budget`).
+_MAX_SYMBOLS = 20_000
 _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avoid memory bloat
 
 # Bumped whenever eligibility, priority, or cap semantics change. Folded into the scan
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-# v16 (#1487): the file cap is 5,000 and drops data files before tests; 26,000 symbols per project.
+# v16 (#1487): the file cap is 5,000 and drops data files before tests; 20,000 symbols per project.
 # v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
 # `.config/gcloud/` and others) are omitted, also from local ingest.
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;

@@ -159,7 +159,10 @@ def _extract_within_budget(
     extract: Callable[[FileEntry], tuple[list[SymbolEntry], bool]],
     limit: int,
 ) -> tuple[list[SymbolEntry], set[str]]:
-    """Symbols of *files* up to *limit*, source files before tests, plus the paths left out.
+    """Symbols of *files* up to *limit*, source before tests, plus the paths left out.
+
+    Within each group shallow paths come first, the order `_cap_files` uses, so a project that was
+    over the old file cap keeps the functions it already had.
 
     A file is taken whole or not at all. The first one that does not fit ends the extraction, and
     every file without its symbols is marked `symbols_truncated`, as one over the per-file cap is.
@@ -167,7 +170,7 @@ def _extract_within_budget(
     found: dict[str, list[SymbolEntry]] = {}
     left_out: set[str] = set()
     total = 0
-    for entry in sorted(files, key=lambda f: (f.role == "test", f.rel_path)):
+    for entry in sorted(files, key=lambda f: (f.role == "test", f.rel_path.count("/"), f.rel_path)):
         if not left_out:
             symbols, entry.symbols_truncated = extract(entry)
             if total + len(symbols) <= limit:

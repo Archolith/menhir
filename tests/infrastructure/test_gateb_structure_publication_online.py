@@ -663,8 +663,8 @@ def _large_project(
 @pytest.mark.timeout(600)
 @pytest.mark.parametrize(
     ("graph", "symbols"),
-    # The CI Neo4j has a 384 MB heap; a full symbol load needs about 1 GB (accuracy record).
-    [("neo4j", 2_600), ("falkor", _MAX_SYMBOLS)], indirect=["graph"],
+    # The CI Neo4j has a 384 MB heap; replacing a full symbol load needs about 1.1 GB (accuracy record).
+    [("neo4j", 1_300), ("falkor", _MAX_SYMBOLS)], indirect=["graph"],
 )
 def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols):
     """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""

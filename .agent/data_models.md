@@ -406,7 +406,7 @@ Common distinguishing fields:
 | `scan_fingerprint` | string | Present on project nodes for skip detection |
 | `file_mtime` | float | Unix mtime at last scan time; present on file/entrypoint/config/test nodes. Used for incremental diff — only files whose mtime changed are rewritten on re-scan |
 | `hot_count` | int | Change frequency counter; incremented each time the file appears in `changed_paths` during an incremental write. Surfaces as `[hot:N]` in `query_structure("files")` when non-zero |
-| `symbols_truncated` | bool | Set to `true` on file nodes when the 200-symbol-per-file cap was reached during AST extraction |
+| `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the 20,000-per-project cap. Cleared when a rewritten file is whole again |
 
 Structural entities use the same `Entity` label and several shared fields (`uuid`, `scope`, `source`, `created_at`, `last_accessed`) but are not treated as normal semantic recall results.
 
@@ -417,7 +417,9 @@ mutation and prune. A missing or superseded scan generation refuses before chang
 an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
 5,000-file cap records partial coverage and cannot authorize pruning unseen paths. When it binds,
-data files are dropped first, then tests, then source.
+data files are dropped first, then tests, then source. A project also holds at most 20,000 symbols:
+files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
+the project node's `files_symbols_truncated`.
 Partial scans also preserve unseen symbols from older file rows without timestamps. Skipped
 fingerprint reads and binding refreshes match the claimed project identity, so one project's
 scan cannot refresh another same-name project. Transported scan payloads must include
