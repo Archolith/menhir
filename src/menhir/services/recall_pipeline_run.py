@@ -47,6 +47,7 @@ from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import legacy_scalar_read_scope, optional_recall_namespace, recall_group_ids
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
+from menhir.domain import scalar_view_suppression
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.recall_provenance import derive_recall_provenance
@@ -1516,11 +1517,11 @@ async def _run_recall(
             )
 
     # --- Step 7: current-state View authority suppression (follows the scalar lane) ---
-    # When enabled (default on whenever the scalar state lane is enabled; #568), a current
+    # Off by owner decision (HIDE_REPLACED_MEMORIES, #1672). When on, a current
     # scalar_state View may suppress an older PROVENANCE-LINKED graph fact for an explicit
     # current-state query, only if all six authority gates pass. Failures never break recall
     # (logged, recall proceeds unchanged).
-    if service.scalar_view_authority_enabled and candidate_inputs:
+    if scalar_view_suppression.HIDE_REPLACED_MEMORIES and service.scalar_view_authority_enabled and candidate_inputs:
         _t = perf_counter()
         try:
             # No namespace suppresses against the default silo, where its verdicts came from (#1183).

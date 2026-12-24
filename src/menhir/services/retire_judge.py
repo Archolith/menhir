@@ -23,8 +23,11 @@ from menhir.domain.retire_judge import (
     vote,
 )
 from menhir.domain.secret_scrub import detect_secrets
+from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
+from menhir.domain.temporal import parse_iso8601
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 from menhir.infrastructure.observability import last_provider_quota_exhaustion
+from menhir.services.replaced_value_match import is_current_value, mark_replaced_value_rows
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +80,40 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
+def _was_replaced(row: dict[str, Any]) -> bool:
+    """Whether the current value is a later and a different one, which the lookup does not promise."""
+    old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
+    return (old_at is not None and new_at is not None and old_at < new_at
+            and not is_current_value(row["stale_value"], row["current_value"]))
+
+
+def _memory_text(row: dict[str, Any]) -> str:
+    """All a memory says. The name can say who it is about, and the summary more than the content.
+
+    Longest first: a yes/no value is read from the words before the topic's first mention, and a field
+    that is only the topic ("vegetarian") must not come before the one that says "not" or "was".
+    """
+    fields = dict.fromkeys(str(row[key]) for key in ("content", "summary", "name") if row.get(key))
+    return "\n".join(sorted(fields, key=len, reverse=True))
+
+
+def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
+    """The provenance rows whose memory says nothing but a value that has since been replaced.
+
+    A row only shows that the memory and the old value share a source, and one message can mention
+    many things. There is no question here, hence the empty one. This only nominates: "user won 3
+    trophies" stays true when the count is 5, and the judge, who reads the memory, tells that apart.
+    Every message mentions the user, so the node that stands for them is left out.
+    """
+    own = {self_uuid_for_namespace(namespace), inferred_self_uuid_for_namespace(namespace)}
+    texts = {uuid: text for uuid, text in texts.items() if uuid not in own}
+    rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
+    return [
+        row for row in mark_replaced_value_rows("", rows, texts)
+        if row["is_replaced_value_memory"] and _was_replaced(row)
+    ]
+
+
 def nominate(
     graph: GraphBackend | Execute, namespace: str | None, *, idle_days: int = 90, max_edge_count: int = 3,
     limit: int = 20,
@@ -99,6 +136,7 @@ def nominate(
         scan_cap=SCAN_CAP,
     )
     candidates: dict[str, dict[str, Any]] = {}
+    texts: dict[str, str] = {}
     order: list[str] = []
     seen_pairs: set[str] = set()
     for row in rows:
@@ -131,18 +169,18 @@ def nominate(
             "scalar": None,
             "anchor": None,
         }
+        texts[uuid] = _memory_text(row)
         order.append(uuid)
 
     entity_uuids = [u for u in order if candidates[u]["label"] == "Entity"]
     for i in range(0, len(entity_uuids), _PROVENANCE_CHUNK):
         chunk = entity_uuids[i:i + _PROVENANCE_CHUNK]
-        for prov in backend.suppressible_provenance(namespace=ns, candidate_uuids=chunk):
+        for prov in _replaced_value_rows(backend, ns, {u: texts[u] for u in chunk}):
             cand = candidates.get(str(prov.get("candidate_uuid")))
             if cand is None or cand["scalar"] is not None:
                 continue
-            if prov.get("stale_value") == prov.get("view_value"):
-                continue
-            cand["scalar"] = prov
+            # The judge must see the words that got it listed.
+            cand.update(scalar=prov, content=texts[cand["uuid"]])
             cand["signals"].append("scalar_replaced")
     for i in range(0, len(order), _PROVENANCE_CHUNK):
         # Restricted to the candidates: a namespace-wide read is a top-N window by dirty_at.
@@ -185,11 +223,14 @@ def gather_evidence(
 
         scalar = cand.get("scalar")
         if scalar:
+            said = _clip(_withhold(str(scalar.get("stale_span") or scalar.get("stale_value"))))
+            # A duration's display already carries its unit (27:30).
+            unit = "" if scalar.get("value_kind") == "duration" else scalar.get("unit") or ""
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('view_value')} "
-                f"(valid {scalar.get('view_valid_at')}). This memory's source recorded "
-                f"{scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_display')} {unit} "
+                f"(valid {scalar.get('current_valid_at')}). This memory's source said: "
+                f"{said} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )
         anchor = cand.get("anchor")

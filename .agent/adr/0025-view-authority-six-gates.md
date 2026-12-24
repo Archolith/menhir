@@ -2,7 +2,8 @@
 
 - **Status:** ACCEPTED retrospectively (2026-12-18). Records the owner's six-gate contract for
   View authority in recall and the foundation rule for when a View may lead. Always on while the
-  scalar-state lane is on (#168 freeze). One open point is recorded below.
+  scalar-state lane is on (#168 freeze). **Amended 2026-12-24:** recall no longer hides an older
+  fact; see the amendment below.
 - **Date:** 2026-12-18
 - **Deciders:** ctharvey
 - **Related:** `src/menhir/domain/scalar_view_authority.py`,
@@ -52,6 +53,19 @@ overlap.
 6. **Pure and read-only.** The decision is a pure function; recall never writes because of it
    (ADR 0024).
 
+## Amendment 2026-12-24: replaced memories are shown, not hidden
+
+Owner decision (#1672), which reverses the default kept in #568. `HIDE_REPLACED_MEMORIES` in
+`scalar_view_suppression.py` is off, so decisions 1 to 3 no longer change what recall returns. A
+memory whose value was replaced stays in the results, to be labelled with the newer value and its
+date. Decisions 4 to 6, on when a View may lead, are unchanged.
+
+Two findings led to it. The lookup behind suppression had never matched a value learned from a
+user's message (#1252). Once it did, suppression also dropped memories on questions about something
+else, while the old value still reached the answer through the source messages. The step stays in the
+code, unused, until a reader test of the labels decides whether to delete it. The lookup, the
+question classifier and the subject check stay in use.
+
 ## Considered alternatives
 
 ### Let the newest View always replace older facts
@@ -76,7 +90,7 @@ Rejected: `agent` is the probabilistic perception tier, which may not self-autho
 
 ## Open owner decisions
 
-- **Two tier lists disagree.** Gate 4 uses `GROUNDED_TIERS`, which includes `agent`; the lead
+- **Two tier lists disagree** (moot while suppression is off). Gate 4 uses `GROUNDED_TIERS`, which includes `agent`; the lead
   rule uses `FOUNDATION_TIERS`, which excludes it. So an agent-only View can pass gate 4 and
   suppress an older fact, but cannot lead. Whether suppression should also require a
   foundation, or whether this asymmetry is intended, needs an owner ruling.

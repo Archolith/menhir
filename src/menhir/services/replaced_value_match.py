@@ -17,6 +17,7 @@ from typing import Any
 
 from menhir.domain.identity_match import _KIN_ROLES
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
+from menhir.domain.typed_assertion import normalize_scalar
 from menhir.services.typed_scalar_rules_binding import SELF_TOKENS
 from menhir.services.typed_scalar_rules_grounding import (
     _PAST_STATE_RE,
@@ -36,7 +37,7 @@ from menhir.services.typed_scalar_rules_grounding import (
 from menhir.services.typed_scalar_rules_proposal import _CLOCK_SOURCE_RE, _clock_time_from_source
 from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 
-__all__ = ["mark_replaced_value_rows", "resolve_query_subjects"]
+__all__ = ["is_current_value", "mark_replaced_value_rows", "resolve_query_subjects"]
 
 _FIRST_PERSON_QUERY_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our)\b")
 #: Words that only phrase a statement. Not here: words that change what is said ("not", "wants", "from",
@@ -105,6 +106,19 @@ def _value(raw: object) -> object:
         return json.loads(raw)
     except ValueError:
         return raw
+
+
+def is_current_value(stated: str, current: object) -> bool:
+    """Whether a stated value (JSON text) is the View's ``current_value`` (already normalized text).
+
+    1500 and 1500.00 are the same, and so are "Nurse" and "nurse". The version "3.10" is not 3.1: the
+    View's text is never read as JSON, which would turn it into a number.
+    """
+    try:
+        value = json.loads(stated, parse_float=Decimal)
+    except ValueError:
+        value = stated
+    return normalize_scalar(value).lower() == str(current).lower()
 
 
 def _clock_times(text: str) -> set[str | None]:

@@ -32,7 +32,23 @@ from menhir.domain.scalar_view_authority import (
 from menhir.domain.temporal import TemporalQuery
 from menhir.domain.temporal_intent import classify_temporal_intent
 
-__all__ = ["authority_query_intent", "SuppressionDecision", "SuppressionPlan", "plan_view_suppression"]
+__all__ = [
+    "HIDE_REPLACED_MEMORIES",
+    "SuppressionDecision",
+    "SuppressionPlan",
+    "authority_query_intent",
+    "plan_view_suppression",
+]
+
+#: Whether recall leaves out a memory whose value was replaced when the question asks about now. Off by
+#: owner decision (2026-12-24, #1672), which reverses the default kept in #568: replaced memories are
+#: shown, to be labelled with the newer value and its date. Hiding also dropped memories on questions
+#: about something else, and the old value still reached the answer through the source messages. The
+#: step is kept, unused, until a reader test of the labels decides whether it can be deleted. Before
+#: turning it on, fix what is known to be wrong in it: it ignores the question's topic, it compares with
+#: the last stated value (``view_value``) rather than the View's own (``current_value``), and it reads a
+#: memory's name before its text, which hides the "was" in "user was vegetarian".
+HIDE_REPLACED_MEMORIES = False
 
 
 def authority_query_intent(query_text: str) -> QueryIntent:
