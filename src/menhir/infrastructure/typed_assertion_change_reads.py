@@ -97,7 +97,7 @@ class TypedAssertionChangeReadMixin:
             WITH c, c.assertion_id AS assertion_id
             {scalar_assertion_erasure_gate("c", "assertion_id, c")}
             {scalar_effective_by_cutoff(dialect, assertion="c", bindings="assertion_id, c")}
-            {replaced_value_match_cypher(dialect, carry="assertion_id")}
+            {replaced_value_match_cypher(dialect, carry="assertion_id", only_later=True)}
             RETURN assertion_id, c.episode_uuid AS source_id, {REPLACED_VALUE_FIELDS}
             """,
             params={

@@ -137,11 +137,14 @@ REPLACED_VALUE_FIELDS = """
 """
 
 
-def replaced_value_match_cypher(dialect: CypherDialect, *, carry: str) -> str:
+def replaced_value_match_cypher(dialect: CypherDialect, *, carry: str, only_later: bool = False) -> str:
     """Keep assertion ``c`` only while its slot has one readable current View and one latest setter.
 
     ``carry`` is the caller's own variable, kept beside ``c``. See `suppressible_provenance` for why.
+    ``only_later`` drops a ``c`` that the View itself was built from before the latest setter is looked
+    up, which reads every value stated about the subject.
     """
+    later = "AND current_valid_at <> toString(c.valid_at)" if only_later else ""
     return f"""
             CALL {{
                 WITH c
@@ -164,7 +167,7 @@ def replaced_value_match_cypher(dialect: CypherDialect, *, carry: str) -> str:
             }}
             WITH {carry}, c, view_count, eligible_view_count,
                  current_value, current_display, current_valid_at, current_basis
-            WHERE view_count = 1 AND eligible_view_count = 1
+            WHERE view_count = 1 AND eligible_view_count = 1 {later}
             CALL {{
                 WITH c
                 CALL {{
