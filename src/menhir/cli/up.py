@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import logging
-import shutil
 import subprocess
 import tempfile
 import time
@@ -411,30 +410,17 @@ def _copy_store_for_probe(store_path: Path, destination: Path) -> str | None:
     """Copy the real store to *destination* for the probe; return a problem string on failure.
 
     A failure to copy (a full disk, an unreadable lock file) must not lose the rest of the
-    report, so OSError and ValueError become a problem string. FalkorStoreBusy stays an
+    report, so OSError and ValueError become a problem string. A busy-store error stays an
     exception: a running owner is reported by the real probe, not as a copy failure.
     """
 
-    from menhir.infrastructure.falkor import FalkorLiteRepository, FalkorStoreBusy
+    from menhir.infrastructure.graph_backend import copy_embedded_store
 
     try:
         if not store_path.exists():
             # Nothing to copy: the probe creates a new store at the scratch path.
             return None
-        source = FalkorLiteRepository(store_path)
-        if source.lock_path.exists():
-            with source.frozen_snapshot_copy(destination):
-                pass
-        else:
-            # Every owner creates the lock file before opening the store, so none has it open;
-            # taking the lock here would leave a new file behind.
-            shutil.copyfile(store_path, destination)
-            if source.lock_path.exists():
-                # A server started during the copy, so those bytes may be torn: drop them
-                # and take the snapshot the owner's lock protects.
-                destination.unlink(missing_ok=True)
-                with source.frozen_snapshot_copy(destination):
-                    pass
+        copy_embedded_store(store_path, destination)
     except (OSError, ValueError) as exc:
         return f"copying embedded store {store_path} to a temporary directory for the check failed: {exc}"
     return None
@@ -534,7 +520,6 @@ def _collect_capabilities(
         return collect_runtime_capabilities(settings), None
 
     from menhir.infrastructure import graph_backend
-    from menhir.infrastructure.falkor import FalkorStoreBusy
 
     store_path = graph_backend.resolve_falkor_db_path(settings)
     with tempfile.TemporaryDirectory(prefix="menhir-check-") as scratch:
@@ -543,7 +528,9 @@ def _collect_capabilities(
         if problem is None:
             try:
                 problem = _copy_store_for_probe(store_path, probe_path)
-            except FalkorStoreBusy:
+            except Exception as exc:
+                if not graph_backend.is_store_busy_error(exc):
+                    raise
                 # A running server owns the store: the real probe stops at the same lock and
                 # reports it, without opening the store.
                 return collect_runtime_capabilities(settings), None

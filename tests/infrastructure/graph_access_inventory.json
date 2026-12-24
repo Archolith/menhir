@@ -322,9 +322,6 @@
   "src/menhir/cli/turn_capture.py": {
     "construction": 1
   },
-  "src/menhir/cli/up.py": {
-    "construction": 1
-  },
   "src/menhir/core/bootstrap.py": {
     "construction": 2,
     "graphiti": 1
@@ -677,7 +674,7 @@
     "query": 21
   },
   "src/menhir/infrastructure/graph_backend.py": {
-    "construction": 8,
+    "construction": 9,
     "query": 2
   },
   "src/menhir/infrastructure/graph_operations_prepare.py": {
