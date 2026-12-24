@@ -12,6 +12,7 @@ import pytest
 from menhir.infrastructure.project_scanner import (
     ProjectScanner,
     SCANNER_SCHEMA_VERSION,
+    _MAX_KEY_FILES,
     _cap_files,
     _classify_file_role,
     _detect_test_edges,
@@ -580,6 +581,32 @@ class TestCapPriority:
         assert kept[0].rel_path == "db/schema.sql"
 
 
+    def test_data_files_are_dropped_before_tests(self):
+        """#1487: 328 JSON records under `.agent/` kept their place while 1,193 tests lost theirs."""
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in (
+                ".agent/audit/units/a.json", "tests/data/fixture.jsonl", "a/b/c/rows.csv",
+                "tests/deep/er/test_a.py", "src/pkg/mod.py",
+            )
+        ]
+        kept = _cap_files(files, 2)
+        assert {f.rel_path for f in kept} == {"tests/deep/er/test_a.py", "src/pkg/mod.py"}
+
+    @pytest.mark.parametrize("rel_path", [
+        "apps/web/ui/package.json", "apps/web/ui/package-lock.json", "config.json",
+    ])
+    def test_manifests_and_root_config_are_not_data(self, rel_path):
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in ("tests/test_a.py", rel_path)
+        ]
+        assert _cap_files(files, 1)[0].rel_path == rel_path
+
+    def test_the_cap_leaves_a_menhir_sized_project_whole(self):
+        assert _MAX_KEY_FILES >= 5000
+
+
 @pytest.mark.unit
 class TestCoverageAccounting:
     def test_counts_and_partial_flag_on_full_scan(self, tmp_path):
@@ -770,3 +797,25 @@ class TestRootOnlyArtifactDirs:
 
         assert "src/myproject/logs/writer.py" in indexed
         assert "src/myproject/results/model.py" in indexed
+
+
+def test_the_symbol_cap_keeps_every_test_link(tmp_path: Path, monkeypatch) -> None:
+    """#1487: tests lose their functions first, never their node, imports or test links."""
+    for name in ("alpha", "beta", "gamma"):
+        (tmp_path / f"{name}.py").write_text(f"def {name}_one(): pass\ndef {name}_two(): pass\n")
+        (tmp_path / f"test_{name}.py").write_text(
+            f"from {name} import {name}_one\ndef test_{name}(): {name}_one()\n"
+        )
+    monkeypatch.setattr("menhir.infrastructure.project_scanner._MAX_SYMBOLS", 7)
+
+    scan = ProjectScanner().scan(tmp_path)
+
+    assert len(scan.files) == 6 and not scan.partial_index
+    assert {(e.test_path, e.source_path) for e in scan.test_edges} == {
+        (f"test_{name}.py", f"{name}.py") for name in ("alpha", "beta", "gamma")
+    }
+    assert len(scan.imports) == 3
+    # 6 source symbols, then the first test by path; the choice must not follow walk order.
+    assert {s.file_path for s in scan.symbols} == {"alpha.py", "beta.py", "gamma.py", "test_alpha.py"}
+    assert scan.truncated_symbol_files == ["test_beta.py", "test_gamma.py"]
+    assert {c.caller_path.split("::")[0] for c in scan.call_edges} == {"test_alpha.py"}

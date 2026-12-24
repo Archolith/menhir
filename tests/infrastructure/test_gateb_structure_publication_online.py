@@ -15,7 +15,15 @@ import pytest
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-from menhir.infrastructure.project_scanner import FileEntry, ProjectScanResult
+from menhir.infrastructure.project_scanner import (
+    _MAX_KEY_FILES,
+    _MAX_SYMBOLS,
+    CallEdge,
+    FileEntry,
+    ImportEdge,
+    ProjectScanResult,
+    SymbolEntry,
+)
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
@@ -619,3 +627,110 @@ def test_project_completion_cardinality_failure_rolls_back(graph, monkeypatch, c
             _scan(name, root, claim, "must-rollback", "b.py", token), "s", "u"
         )
     assert _state(repo, name) == before
+
+
+def _large_project(
+    name: str, root: str, claim: IdentityClaim, generation: int, *, files: int, symbols: int
+) -> ProjectScanResult:
+    """Half source, half tests, with menhir's own 13 symbols and 13 calls in each file that has any."""
+    half = files // 2
+    sources = [f"src/pkg{i // 50}/m{i}.py" for i in range(half)]
+    tests = [f"tests/pkg{i // 50}/test_m{i}.py" for i in range(half)]
+    with_symbols = (sources + tests)[:symbols // 13]
+    entries = [FileEntry(rel_path=p, file_mtime=1.0) for p in sources]
+    entries += [FileEntry(rel_path=p, role="test", file_mtime=1.0) for p in tests]
+    return ProjectScanResult(
+        name=name, root_path=root, stack="python", description="fixture", files=entries,
+        symbols=[
+            SymbolEntry(path, f"f{n}", "function", n + 1,
+                        f"def f{n}(value: int, flag: bool = False) -> int",
+                        "Return the value for the caller.", "")
+            for path in with_symbols for n in range(13)
+        ],
+        imports=[ImportEdge(t, s) for t, s in zip(tests, sources, strict=True)]
+        + [ImportEdge(sources[i], sources[(i + k) % half]) for i in range(half) for k in (1, 7, 49)],
+        call_edges=[
+            CallEdge(f"{path}::f{n}", f"{path}::f{(n + 1) % 13}")
+            for path in with_symbols for n in range(13)
+        ],
+        truncated_symbol_files=(sources + tests)[symbols // 13:],
+        files_discovered=files, files_eligible=files, files_indexed=files,
+        scan_fingerprint=f"cap-{generation}", project_id=claim.project_id,
+        identity_generation=claim.generation, scan_generation=generation,
+    )
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize(
+    ("graph", "symbols"),
+    # The CI Neo4j has a 384 MB heap; replacing a full symbol load needs about 1.1 GB (accuracy record).
+    [("neo4j", 1_300), ("falkor", _MAX_SYMBOLS)], indirect=["graph"],
+)
+def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols):
+    """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from tests._falkor_indexes import build_installed_indexes
+
+    repo, adapter, name, root, claim = graph
+    if isinstance(repo, FalkorLiteRepository):
+        build_installed_indexes(repo)
+    else:
+        adapter.bootstrap_phase_one()
+    for schema in (None, 15):  # a first publish, then the rewrite an upgraded server does
+        if schema is not None:
+            repo.execute(
+                "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) "
+                "SET p.scanner_schema = $s", {"n": name, "s": schema},
+            )
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(
+            _large_project(name, root, claim, token, files=_MAX_KEY_FILES, symbols=symbols), "s", "u"
+        )
+    counts = repo.execute(
+        "MATCH (n:Entity {structure_project: $n}) RETURN n.structure_role AS role, count(n) AS c",
+        {"n": name},
+    )
+    found = StructureGraphWriter(repo).query_affected_tests(name, ["src/pkg0/m3.py"])
+
+    by_role = {row["role"]: row["c"] for row in counts}
+    assert by_role["file"] == by_role["test"] == _MAX_KEY_FILES // 2
+    assert by_role["symbol"] == symbols // 13 * 13
+    assert found["test_files"] == ["tests/pkg0/test_m3.py"]
+    assert found["coverage"]["partial_index"] is False
+    assert found["coverage"]["files_symbols_truncated"] == _MAX_KEY_FILES - symbols // 13
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
+    """#1487: an unchanged file gains or loses its symbols when the project-wide cap shifts."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(with_symbols: list[str]) -> tuple[set[str], set[str], int]:
+        paths = ["src/a.py", "tests/test_a.py"]
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(ProjectScanResult(
+            name=name, root_path=root, stack="python", description="fixture",
+            files=[FileEntry(rel_path=paths[0], file_mtime=1.0),
+                   FileEntry(rel_path=paths[1], role="test", file_mtime=1.0)],
+            symbols=[SymbolEntry(p, "f", "function", 1, "def f()", "", "") for p in with_symbols],
+            truncated_symbol_files=[p for p in paths if p not in with_symbols],
+            files_discovered=2, files_eligible=2, files_indexed=2,
+            scan_fingerprint=f"shift-{token}", project_id=claim.project_id,
+            identity_generation=claim.generation, scan_generation=token,
+        ), "s", "u")
+        stored = repo.execute(
+            "MATCH (n:Entity {structure_project: $n}) "
+            "RETURN n.structure_path AS path, n.structure_role AS role, n.symbols_truncated AS cut",
+            {"n": name},
+        )
+        coverage = StructureGraphWriter(repo).query_blast_radius(name, [paths[0]])["coverage"]
+        return (
+            {r["path"] for r in stored if r["role"] == "symbol"},
+            {r["path"] for r in stored if r["cut"]},
+            coverage["files_symbols_truncated"],
+        )
+
+    only_source = ({"src/a.py::f"}, {"tests/test_a.py"}, 1)
+    assert publish(["src/a.py"]) == only_source
+    assert publish(["src/a.py", "tests/test_a.py"]) == ({"src/a.py::f", "tests/test_a.py::f"}, set(), 0)
+    assert publish(["src/a.py"]) == only_source

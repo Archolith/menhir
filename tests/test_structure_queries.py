@@ -1014,6 +1014,26 @@ class TestIncrementalDiffAndHeat:
         assert batch_queries, "File batch MERGE must initialize hot_count"
         assert "hot_count = 0" in batch_queries[0]
 
+    def test_large_batches_are_sent_in_bounded_statements(self, monkeypatch):
+        """#1487: one parameter list for every symbol of a large project exhausts a small heap."""
+        scan = _make_scan()
+        assert len(scan.files) > 1
+        whole, chunked = RecordingNeo4j(), RecordingNeo4j()
+        StructureGraphWriter(neo4j=whole).write_project(scan, session_id="s1", user_id="u1")
+        monkeypatch.setattr(StructureGraphWriter, "_rows_per_statement", 1)
+        StructureGraphWriter(neo4j=chunked).write_project(scan, session_id="s1", user_id="u1")
+
+        def rows(recorded, key):
+            return [params[key] for _, params in recorded.calls if key in params]
+
+        assert all(len(batch) == 1 for key in ("rows", "edges") for batch in rows(chunked, key))
+        for key, fields in (("rows", ("structure_path",)), ("edges", ("source_path", "target_path"))):
+            sent, expected = (
+                [tuple(row[f] for f in fields) for batch in rows(recorded, key) for row in batch]
+                for recorded in (chunked, whole)
+            )
+            assert sent == expected and expected
+
 
 # ---------------------------------------------------------------------------
 # Caller path normalization

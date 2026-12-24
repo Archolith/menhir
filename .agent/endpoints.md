@@ -277,6 +277,9 @@ binds the handle to the authenticated caller. VALIDATED confirms the sealed JSON
 passed schema and digest checks; validation alone does not publish — the
 project key only groups uploads for quotas.
 
+An observation is at most 32 MB. When a client's scan encodes to more, it rescans under a lower
+symbol cap and sends every file, import and test link with fewer functions, tests' first.
+
 `apply_project_observation` takes `upload_id` (operator tier) and applies a
 validated, sealed observation to the structure graph without reading the client
 checkout. It is idempotent per upload: repeating the call returns the stored
@@ -1177,8 +1180,8 @@ Query the structural code graph for project layout, files, imports, tests, and e
 - **`project`** (str, optional): Project name — required for all query types except `projects`.
 - **`path`** (str, optional): File path filter for `files`, `imports`, `tests`, `blast_radius`, `affected_tests`, `symbols`, and `context` queries. For `blast_radius` and `affected_tests`, accepts comma-separated paths.
 - Faster and more context-efficient than globbing/grepping for structural questions.
-- `blast_radius`: traces direct importers, transitive importers, affected tests, and cross-project refs for changed files.
-- `affected_tests`: returns the minimal test set for changed files with a ready-to-run pytest command.
+- `blast_radius`: traces direct importers, transitive importers, affected tests, and cross-project refs for changed files. Lists the 20 nearest transitive importers and counts the rest.
+- `affected_tests`: returns the minimal test set for changed files with a ready-to-run pytest command. Says when the index is partial, so the list may be short.
 - `symbols`: list all classes/functions/methods in a file (exact path), directory prefix (trailing `/`), or whole project.
 - `context`: combined view — file summary + symbols + import graph for one file. Replaces 3 separate queries.
 - `files` output includes `[hot:N]` tag when a file has been modified N times since last full scan.

@@ -417,7 +417,7 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "symbols", {"path": path}
                 )
-                if path and not (result or {}).get("symbols"):
+                if path and not (result or {}).get("symbols") and not (result or {}).get("truncated"):
                     if path.endswith("/"):
                         return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
                     if await _path_indexed(backend, project, path) is False:
@@ -596,6 +596,23 @@ def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
     )
 
 
+#: Downstream files listed before the rest become a count. Every line costs the caller context,
+#: and one file can reach over a thousand others through imports.
+_DOWNSTREAM_SHOWN = 20
+
+
+def _transitive_lines(files: list[str]) -> list[str]:
+    if not files:
+        return []
+    hidden = len(files) - _DOWNSTREAM_SHOWN
+    order = ", nearest first" if hidden > 0 else ""
+    lines = [f"\nTransitively affected ({len(files)}{order}):"]
+    lines.extend(f"  <<- {f}" for f in files[:_DOWNSTREAM_SHOWN])
+    if hidden > 0:
+        lines.append(f"  ... and {hidden} more. To follow a branch, query imports on a file above.")
+    return lines
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
@@ -615,10 +632,7 @@ def _format_blast_radius(data: dict, project: str) -> str:
         for f in data["directly_affected"]:
             lines.append(f"  <- {f}")
 
-    if data["transitively_affected"]:
-        lines.append(f"\nTransitively affected ({len(data['transitively_affected'])}):")
-        for f in data["transitively_affected"]:
-            lines.append(f"  <<- {f}")
+    lines.extend(_transitive_lines(data["transitively_affected"]))
     if data.get("depth_truncated"):
         lines.append(
             f"  DEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
@@ -655,6 +669,13 @@ def _format_blast_radius(data: dict, project: str) -> str:
             lines.append(
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
+
+    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
+    if left_out:
+        lines.append(
+            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
+            "calls from them may not be listed. The file and test lists do include those files."
+        )
 
     memories = data.get("related_memories", [])
     if memories:
@@ -742,6 +763,9 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
             "covering them are not in this list:"
         )
         lines.extend(f"  ? {p}" for p in missing)
+    caveat = _coverage_caveat(data)
+    if caveat:
+        lines.append(f"\n{caveat} Run the full suite before relying on this list.")
     if data.get("depth_truncated"):
         lines.append(
             f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
@@ -752,10 +776,10 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
         lines.append(
             f"\nAlso affected ({len(data['affected_source_files'])} downstream files):"
         )
-        for f in data["affected_source_files"][:20]:
+        for f in data["affected_source_files"][:_DOWNSTREAM_SHOWN]:
             lines.append(f"  <- {f}")
-        if len(data["affected_source_files"]) > 20:
-            lines.append(f"  ... and {len(data['affected_source_files']) - 20} more")
+        if len(data["affected_source_files"]) > _DOWNSTREAM_SHOWN:
+            lines.append(f"  ... and {len(data['affected_source_files']) - _DOWNSTREAM_SHOWN} more")
 
     lines.append(f"\nTests to run ({len(data['test_files'])}):")
     for t in data["test_files"]:
@@ -767,15 +791,21 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     return "\n".join(lines)
 
 
+#: An empty symbol list from a capped file must not read as a file that defines nothing.
+_SYMBOLS_LEFT_OUT = "not indexed, because a symbol cap was reached. Read the code for them."
+
+
 def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> str:
     symbols = data.get("symbols", [])
     truncated = data.get("truncated", False)
     scope = path if path else project
+    if not symbols and truncated:
+        return f"Symbols in {scope}: {_SYMBOLS_LEFT_OUT}"
     if not symbols:
         return f"No symbols found for {scope}.{neg}"
     lines = [
         f"Symbols in {scope} ({len(symbols)})"
-        + (" [TRUNCATED — per-file cap hit]" if truncated else "")
+        + (" [TRUNCATED: a symbol cap was reached]" if truncated else "")
         + ":"
     ]
     for s in symbols:
@@ -812,7 +842,7 @@ def _format_context(data: dict) -> str:
             doc = f"  # {s['doc']}" if s.get("doc") else ""
             lines.append(f"{prefix}{s['sig']}{dec}{doc}  (line {s.get('line', '?')})")
     else:
-        lines.append("  (none)")
+        lines.append(f"  {_SYMBOLS_LEFT_OUT}" if truncated else "  (none)")
     imports = data.get("imports", [])
     if imports:
         lines.append(f"\nImports ({len(imports)}):")

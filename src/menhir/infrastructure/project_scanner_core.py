@@ -255,23 +255,32 @@ _CONFIG_NAMES = {
 
 _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", "manage.py", "cli.py"}
 
-# Runaway guard, not a routine constraint. Sized to sit well above a large real project's
-# eligible-file count (menhir: 845) so it does not bind in normal operation. When it DOES bind,
-# `partial_index` is set and consumers refuse to answer completeness-sensitive queries rather
-# than reporting absence as fact.
-_MAX_KEY_FILES = 2000
+# Runaway guard, not a routine constraint. Sized to sit above a large real project's
+# eligible-file count (menhir: 3,281 in December 2026; the old 2,000 dropped most of its tests).
+# When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
+# answers rather than reporting absence as fact. The upper bound is the 32 MB observation limit a
+# remote client must fit in: menhir encodes to about 3 KB per file (`encode_project` sends fewer
+# symbols when a denser project is still too large).
+_MAX_KEY_FILES = 5000
+# Functions and classes cost far more than files: publishing one, with its edges, holds about 22 KB
+# of Neo4j transaction memory, and 36 KB when it replaces an older copy. Menhir itself carried
+# 18,676 under the old file cap, so this indexes every test for about the memory a server already
+# needs. Past it a file keeps its node, imports and test links but not its symbols, tests first
+# (`_extract_within_budget`).
+_MAX_SYMBOLS = 20_000
 _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avoid memory bloat
 
 # Bumped whenever eligibility, priority, or cap semantics change. Folded into the scan
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v16 (#1487): the file cap is 5,000 and drops data files before tests; 20,000 symbols per project.
 # v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
 # `.config/gcloud/` and others) are omitted, also from local ingest.
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 15
+SCANNER_SCHEMA_VERSION = 16
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 
@@ -308,6 +317,8 @@ _BINARY_EXTENSIONS = {
     ".whl", ".so", ".dll", ".dylib", ".pyc", ".pyo", ".bin",
     ".db", ".sqlite", ".sqlite3", ".pma",
 }  # NOTE: `.lock` is deliberately absent -- lockfiles are preserved as manifests above.
+# Data carries no symbols, imports or tests, so a binding cap drops it first (`_cap_files`).
+_DATA_EXTENSIONS = {".json", ".jsonl", ".ndjson", ".geojson", ".csv", ".tsv", ".snap"}
 
 # Windows reserved device names — cause os.path.relpath / Path() to fail
 _WINDOWS_RESERVED = {

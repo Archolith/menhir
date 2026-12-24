@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from menhir.infrastructure import project_scanner_core, project_scanner_selection
 from menhir.infrastructure.project_scanner import ProjectScanner
-from menhir.snapshot import observation_scan
-from menhir.snapshot.observation_scan import ObservationScanError, scan_observation
+from menhir.snapshot import observation, observation_scan
+from menhir.snapshot.observation_scan import ObservationScanError, encode_project, scan_observation
+from menhir.snapshot.protocol import PROVISIONAL_LIMITS
 
 
 def test_filesystem_selection_guards_fixed_reads_and_nested_repos(
@@ -254,3 +256,56 @@ def test_failed_index_is_not_a_filesystem_fallback(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(project_scanner_selection, "run_git", lambda *args: None)
     with pytest.raises(ObservationScanError, match="Git index"):
         scan_observation(tmp_path)
+
+
+def _dense_project(root: Path) -> None:
+    # Few files: a scan makes many file system calls, and a thread left busy by an earlier test in
+    # the same worker makes each one about 50 times slower. 40 files took over 60 s in CI.
+    for index in range(4):
+        body = "\n\n".join(f"def handler_{index}_{n}(value): return value" for n in range(20))
+        (root / f"mod_{index:02d}.py").write_text(body)
+        (root / f"test_mod_{index:02d}.py").write_text(f"import mod_{index:02d}\n{body}")
+
+
+def test_an_oversized_project_is_sent_with_fewer_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1487: the caps do not bound the bytes, and a refusal would index nothing."""
+    _dense_project(tmp_path)
+    full = len(encode_project(tmp_path))
+    monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", full * 3 // 4)
+
+    payload = encode_project(tmp_path)
+
+    assert len(payload) <= full * 3 // 4
+    scan = observation.observation_to_scan(
+        observation.decode_observation(payload), name="n", root_path="r"
+    )
+    # Every file and test link is kept. Tests lose their symbols first.
+    assert not scan.partial_index and scan.files_indexed == 8
+    assert len(scan.test_edges) == 4
+    assert scan.symbols and scan.truncated_symbol_files
+    assert all(path.startswith("test_") for path in scan.truncated_symbol_files)
+
+
+def test_data_files_do_not_count_towards_the_source_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """They are listed but never parsed or sent, and the higher file cap now keeps more of them."""
+    (tmp_path / "main.py").write_text("def f(): pass\n")
+    (tmp_path / "tests" / "fixtures" / "api").mkdir(parents=True)
+    (tmp_path / "tests" / "fixtures" / "api" / "big.json").write_text("[" + "1," * 500 + "1]")
+    monkeypatch.setattr(observation_scan, "PROVISIONAL_LIMITS", replace(PROVISIONAL_LIMITS, max_total_bytes=100))
+    assert scan_observation(tmp_path).files_indexed == 2
+    (tmp_path / "main.py").write_text("x = 1\n" * 50)
+    with pytest.raises(ObservationScanError, match="limits"):
+        scan_observation(tmp_path)
+
+
+def test_a_project_that_cannot_fit_is_refused_by_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _dense_project(tmp_path)
+    monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", 200)
+    with pytest.raises(observation.ObservationTooLarge, match="too_large"):
+        encode_project(tmp_path)

@@ -1,0 +1,188 @@
+---
+artifact_schema: 1
+artifact_uuid: e5df5f42-cd9e-4666-8056-cf9ccea075c0
+artifact_type: investigation
+artifact_status: COMPLETE
+---
+
+# Code graph accuracy record
+
+Last updated 2026-12-24.
+
+Measured accuracy of the structure scanner, kept so a scanner change can be compared with what came
+before it. Consumers: #1487 (scanner quality), #445 (benchmark against change history), #908, #1353.
+Read this before changing call resolution, the file cap or blast-radius output, and add new results
+here. This note authorizes no implementation.
+
+## The short version
+
+- The 2,000-file cap dropped 1,281 of Menhir's own 3,281 eligible files, mostly tests. `affected_tests`
+  then returned the full list for 6 of 1,057 source files. For 720 it returned a short list with no
+  warning. Fixed: see [After the first two fixes](#after-the-first-two-fixes).
+- The Python call graph has no wrong links that the reference could find, but it misses 35% of the
+  real ones. The largest gaps are calls on another object and constructor calls.
+- Six resolution rules, with no guessing by name, took recall from 64.5% to 96.9% in a prototype.
+- `blast_radius` had no limit on its transitive list, which was about 90% of the text. Fixed too.
+
+## Setup
+
+- Menhir at `9f482ba7`, scanned with `ProjectScanner` on Python 3.13. No graph database was used, so
+  every figure describes scan output, not what a live graph holds.
+- Reference for calls: pyright 1.1.414 `textDocument/definition`, asked at all 62,409 call sites in the
+  988 `src/` Python files that contain a call. The project's dependencies were not installed.
+- A call link is a (caller symbol, called symbol) pair where both are in `src/`. Calls inside a nested
+  function count for the function or method that holds it.
+- Control: shuffling the called symbols dropped agreement from 100% to 0.6%, so the check can fail.
+- Test selection was replayed from the scanned edges with the same traversal rules as
+  `query_blast_radius` (five hops, tests reached directly or through test helpers).
+
+## File cap
+
+| | Capped at 2,000 (today) | No cap |
+|---|---|---|
+| Files indexed | 2,000 of 3,281 | 3,281 |
+| `test_*.py` files indexed | 334 of 1,527 | 1,527 |
+| Name-based test links | 43 | 264 |
+| Symbols | 18,676 | 42,010 |
+| Scan time | 26.5 s | 44.5 s |
+
+`_cap_files` ranks plain files ahead of tests, so 328 JSON files under `.agent/` keep their place while
+1,193 test modules lose theirs. The comment on `_MAX_KEY_FILES` calls it a runaway guard, sized when
+Menhir had 845 eligible files.
+
+`affected_tests` for each of the 1,057 `src/` Python files, against the uncapped scan:
+
+| Result with the cap | Files |
+|---|---|
+| Same list | 6 |
+| Short list, no warning | 720 |
+| Nothing found (the tool refuses, correctly) | 289 |
+| No test either way | 42 |
+
+`_format_affected_tests` uses the partial-index flag only when the list is empty. Calling it with one
+test and a partial index printed no caveat. `blast_radius` does print one.
+
+## Call links
+
+| Kind of call | Real links | Found today | Missed |
+|---|---|---|---|
+| Plain name | 8,706 | 8,018 | 688 |
+| Method on another object | 1,923 | 0 | 1,923 |
+| Constructor | 1,810 | 0 | 1,810 |
+| `self` or `cls` method | 1,325 | 1,159 | 166 |
+| Made inside a nested function | 474 | 243 | 231 |
+| `module.function()` | 226 | 0 | 226 |
+| To a nested function | 130 | 0 | 130 |
+| **All** | **14,594** | **9,420 (64.5%)** | **5,174** |
+
+- All 9,420 links Menhir reports were confirmed.
+- 6,539 symbols have at least one real caller. Menhir shows none for 2,105 of them (32%).
+- The 688 missed plain names are mostly names imported through a module that re-exports them, which is
+  how Menhir's own facades work.
+- The nested row is #1353. Today 243 inner calls are credited to the outer function and 231 are not.
+  Either rule is defensible, but the scanner should apply one.
+
+### Prototype rules
+
+Added in this order, each scored against the same reference:
+
+| Rule | Links added | Recall after | Not confirmed |
+|---|---|---|---|
+| Today | | 64.5% | 0 |
+| Remaining plain calls | 12 | 64.6% | 0 |
+| Constructor calls | 1,787 | 76.9% | 0 |
+| Follow re-exports | 676 | 81.5% | 0 |
+| `module.function()` | 242 | 83.2% | 2 |
+| Methods from base classes | 166 | 84.3% | 0 |
+| Receiver type from annotations, assignments and return types | 1,666 | 95.7% | 6 |
+| Credit nested calls to the outer function | 186 | 96.9% | 0 |
+
+At all 6 unconfirmed receiver links, pyright returned no target, so they may be right. The prototype
+took 16 seconds for `src/`, unoptimized.
+
+### Guessing by a unique name
+
+At `obj.method()` calls where exactly one symbol in `src/` has that name, linking to it would be right
+1,185 times and wrong 2,623 times. pyright had no target for another 246. This simulates one fallback
+rule found in SpannerCG and CodeGraph. It is not a measurement of either tool.
+
+## Answer size
+
+Characters in the file, test and function-caller lines of `blast_radius`, over the same 1,057 files:
+
+| | Median | 90th percentile | Largest | Over 24,000 |
+|---|---|---|---|---|
+| Today | 6,153 | 33,355 | 54,658 | 225 |
+| No file cap | 15,650 | 73,785 | 112,729 | 415 |
+| No file cap, first 20 transitive files | 3,336 | 9,630 | 39,526 | 9 |
+
+`affected_tests` already shows 20 downstream files and a count. Memory and TODO lines are not included.
+
+## After the first two fixes
+
+The file cap is now 5,000 and drops data files, then tests, then source. A separate cap of 20,000 symbols
+decides which files keep their functions, source first. A test list from a partial or unverified index
+says so. `blast_radius` lists the 20 nearest transitive files and counts the rest.
+
+| On Menhir's own repository | Before | After |
+|---|---|---|
+| `test_*.py` files indexed | 334 of 1,527 | 1,527 of 1,527 |
+| Source files with the complete test list | 6 | 1,015 |
+| Source files with a short list and no warning | 720 | 0 |
+| Source files where no test exists | 42 | 42 |
+| Median `blast_radius` answer, in characters | 6,559 | 3,242 |
+| 90th percentile | 33,749 | 9,481 |
+| Answers over 24,000 | 228 | 9 |
+| Symbols stored | 18,676 | 19,945 |
+| Test files with their functions stored | 355 | 400 |
+| Call links stored | 17,442 | 18,793 |
+| Import links stored | 6,610 | 12,592 |
+| Upload from a remote client | 7.3 MB | 8.5 MB |
+
+These answer sizes come from the real formatter with its headings and warnings, so the "before" column is
+slightly larger than the line counts above. The 9 long answers are files that many others import
+directly; direct dependents and tests are still listed in full.
+
+The scan itself takes about one and a half times as long: 15 s before and 22 s after in one pair of runs
+on the same machine, 20 s and 31 s in another.
+
+1,188 test files keep their imports and test links but not their functions. A function-level caller in one
+of them is not listed, and the answer says how many files that applies to. No file that had its functions
+stored before lost them.
+
+### Why symbols have their own cap
+
+One publication is one transaction, and symbols fill it. Peak transaction memory on Neo4j 5 in CI, with a
+made-up project shaped like Menhir (13 symbols and 13 calls per file):
+
+| Files | Symbols | First publish | Replacing an older copy |
+|---|---|---|---|
+| 2,000 | 18,700 | 419 MB, 14 s | 709 MB, 48 s |
+| 3,280 | 26,000 | 583 MB, 20 s | 965 MB, 91 s |
+| 5,000 | 26,000 | 614 MB, 20 s | 970 MB, 83 s |
+| 3,280 | 42,000 | 914 MB, 30 s | stopped at 200 s |
+
+So 1,720 more files cost about 30 MB, while a symbol costs about 22 KB, or 36 KB when it replaces an old
+one. Without a symbol cap, indexing every test would have doubled what Menhir's own index needs. Neo4j
+allows transactions 70% of its heap by default, so a full 20,000 symbols needs a heap of roughly 1.1 GB
+for the rewrite after a scanner change. That is an estimate from the rows above, not a measurement. The
+old cap needed about 1 GB for Menhir. A server with less keeps its last good index, because the
+transaction rolls back. FalkorDB published 5,000 files and 65,000 symbols in 64 to 119 s, before the
+symbol cap.
+
+Two costs were fixed on the way. The prune of stale import and test links compared every stored link with
+every current one: 135 s for imports alone at 5,000 files, and under a second now. Rows go to Neo4j 2,000
+to a statement, because one list of 65,000 symbols ran a 384 MB test server out of memory and stopped it.
+
+The file cap is 5,000 because a remote client must fit its scan in a 32 MB upload. A denser project that
+still does not fit is rescanned with a lower symbol cap, which keeps every file and test link. A made-up project of 6,001 files kept
+all 3,000 source files and 1,999 of 2,700 tests, dropped its 300 data files first, and was marked partial.
+
+## Limits
+
+- One repository and one language. Nothing here measures the Tree-sitter languages.
+- pyright is a reference, not proof. It returned no target at 5,774 call sites (9%), mostly untyped
+  values, so real recall is lower than the figures for every row.
+- The prototype was written and scored on the same code, so expect less on another project.
+- Nothing here shows that better links help an agent finish a task. #445 and an agent A/B would.
+- `src/` callers only. Calls from tests were scanned but not scored.
