@@ -305,11 +305,53 @@ def test_a_finalized_tombstone_does_not_block_a_rebuild_from_the_survivors(case)
     _rebuild(case, subject)
 
     assert _values(case, subject) == [37]
-    # Retired Views keep their text until ADR 0028 step 4, so only current ones are read.
-    current = case.store.execute(
-        "MATCH (n:Entity {view_subject_uuid: $u}) WHERE coalesce(n.view_current, true) "
+    views = case.store.execute(
+        "MATCH (n:Entity {view_subject_uuid: $u}) "
         "RETURN coalesce(n.content, n.view_summary, n.summary) AS text", params={"u": subject})
-    assert current and all("40" not in str(r["text"]) for r in current)
+    assert views and all("40" not in str(r["text"]) for r in views)
+
+
+def test_both_scalar_kinds_are_rebuilt_once_after_their_newest_source_is_erased(case) -> None:
+    """The blanked version neither blocks the older value nor comes back, and a repeat is a no-op."""
+    subject, erased, _ = _sources(case)
+    # The text each kind shows for the (older, newer) source: a history lists dates, not values.
+    kinds = {"scalar_state": ("37", "40"), "scalar_history": ("2026-07-10", "2026-07-20")}
+
+    def rebuild() -> None:
+        result = case.adapter.scalar_state_service(
+            scalar_history_enabled=True
+        ).rebuild_scalar_projections(subject, namespace=case.ns, history_enabled=True)
+        assert result["complete"] is True, result
+
+    def versions(kind: str) -> dict[str, dict[str, Any]]:
+        rows = case.store.execute(
+            "MATCH (n:Entity {view_kind: $k, view_subject_uuid: $u}) RETURN properties(n) AS p",
+            params={"k": kind, "u": subject})
+        return {str(r["p"]["uuid"]): dict(r["p"]) for r in rows}
+
+    rebuild()
+    before = {kind: versions(kind) for kind in kinds}
+    for kind, (_, newer) in kinds.items():
+        assert len(before[kind]) == 1
+        assert all(newer in str(p["content"]) for p in before[kind].values())
+
+    assert case.eraser.erase_memory(erased)["reason"] == ERASED
+    rebuild()
+
+    after = {kind: versions(kind) for kind in kinds}
+    for kind, (older, newer) in kinds.items():
+        current = [p for p in after[kind].values() if p["view_current"]]
+        assert len(current) == 1, after[kind]
+        assert current[0]["uuid"] not in before[kind]
+        assert older in str(current[0]["content"]) and newer not in str(current[0]["content"])
+        for old in before[kind]:
+            blanked = after[kind][old]
+            assert (blanked["name"], blanked["summary"], blanked["content"]) == ("", "", "")
+            assert not {"view_payload", "view_value", "ss_value", "view_sig"} & set(blanked)
+
+    rebuild()
+    for kind in kinds:
+        assert set(versions(kind)) == set(after[kind])
 
 
 # ------------------------------------------------------------------ the scalar job
