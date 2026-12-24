@@ -86,7 +86,7 @@
     },
     {
       "id": "I9",
-      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source episode holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and has no topic word or number outside the slot, that value and a one-clause original quote (is_replaced_value_memory). An unmarked row stays advisory; rows for absent candidates are ignored."
+      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source episode holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word or number outside the slot, that value and a one-clause original quote (is_replaced_value_memory). An unmarked row stays advisory; rows for absent candidates are ignored."
     },
     {
       "id": "I10",

@@ -39,19 +39,18 @@ from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 __all__ = ["mark_replaced_value_rows", "resolve_query_subjects"]
 
 _FIRST_PERSON_QUERY_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our)\b")
-#: Words that only phrase a statement. Each needs an object to say anything, and that object counts.
-#: Not here: words that change what is said ("not", "wants", "from", "going", "uses") or name someone
-#: ("she").
-_WORDING = SELF_TOKENS | frozenset(
-    "a about an and are as at based being by current currently each every for had has have he her his "
-    "in into is it its just keep keeps kept mention mentioned mostly my named now of on or our per s "
-    "says so stated still take takes that the their they this to total was we were which who with".split()
+#: Words that only phrase a statement. Not here: words that change what is said ("not", "wants", "from",
+#: "going", "uses") or stand for someone ("she", "their").
+_WORDING = SELF_TOKENS | frozenset({"am", "m", "re", "ve"}) | frozenset(
+    "a about an and are as at based being by current currently each every for had has have in into is "
+    "it its just keep keeps kept mention mentioned mostly my named now of on or our per s says so "
+    "stated still take takes that the this to total was we were which who with".split()
 )
 #: Words that state the size or period of a value, by kind of slot.
 _VALUE_WORDING: Mapping[str, frozenset[str]] = {
     "count": frozenset({"own", "owns"}),
     "money": frozenset("cost costs day dollar dollars month pay pays usd week year".split()),
-    "duration": frozenset("day hour hours minute minutes night second seconds week".split()),
+    "duration": frozenset("day hour hours minute minutes night seconds week".split()),
     "frequency": frozenset("day days month once thrice time times twice week year".split()),
     "clock_time": frozenset({"am", "pm"}),
 }
@@ -157,9 +156,6 @@ def _same_word(a: str, b: str, *, prefix: bool) -> bool:
 
 def _value_numbers(kind: str, value: object) -> set[Decimal]:
     """The numbers a text can use to state ``value``."""
-    if kind == "clock_time":
-        parts = [int(part) for part in str(value).split(":") if part.isdigit()]
-        return {Decimal(n) for n in (*parts, *((hour % 12) or 12 for hour in parts[:1]))}
     numbers = _stated_numbers(_as_text(value))
     if kind == "duration":
         for seconds in tuple(numbers):
@@ -169,30 +165,43 @@ def _value_numbers(kind: str, value: object) -> set[Decimal]:
 
 
 def _says_something_else(text: str, row: Mapping[str, Any], old: object) -> bool:
-    """Whether ``text`` has a word or number that the slot and its old value do not account for."""
+    """Whether ``text`` has a word or number that the slot, its old value and a one-clause quote do not
+    account for, or no word about the slot."""
     kind = str(row.get("value_kind") or "")
-    slot = " ".join(
-        str(row.get(key) or "") for key in ("attribute", "scope", "unit", "subject_display")
-    ).replace("_", " ")
+    # A duration is stored in seconds whatever the text says, and "second shift" is not about one.
+    keys = ("attribute", "scope") if kind == "duration" else ("attribute", "scope", "unit")
+    slot = " ".join(str(row.get(key) or "") for key in keys).replace("_", " ")
+    subject = str(row.get("subject_display") or "").strip()
+    if subject and subject.lower() not in SELF_TOKENS and not _names(subject, text):
+        return True
+    placed = _WORDING | _VALUE_WORDING.get(kind, frozenset())
     slot_stems, value_stems = _stems(slot), _stems(_as_text(old))
     quote = str(row.get("stale_span") or "").strip()
-    quote_stems = set() if _MORE_CLAUSES_RE.search(quote) else {
-        stem for word in _WORD_TOKEN_RE.findall(quote)
-        if not word[0].isupper() and (stem := _token_stem(word)) not in _PEOPLE_STEMS
+    one_clause = not _MORE_CLAUSES_RE.search(quote)
+    quote_topic = {
+        word for word in _WORD_TOKEN_RE.findall(quote)
+        if word.lower() not in placed and _token_stem(word) not in value_stems
     }
+    quote_stems = {_token_stem(word) for word in quote_topic if one_clause and not word[0].isupper()}
+    quote_stems -= _PEOPLE_STEMS
     unit = _MEASUREMENT_UNIT_ALIASES.get(str(row.get("unit") or "").lower())
-    placed = _WORDING | _VALUE_WORDING.get(kind, frozenset())
+    on_topic = bool(quote) and not quote_topic  # "I'm a nurse" has no word for its topic either.
     for word in _WORD_TOKEN_RE.findall(_NUMBER_WORD_RE.sub(" ", text)):
         stem = _token_stem(word)
-        if not (
-            word.lower() in placed
+        if word.lower() in placed:
+            continue
+        if (
+            any(_same_word(stem, known, prefix=True) for known in slot_stems)
+            or any(_same_word(stem, known, prefix=False) for known in quote_stems)
             or (unit is not None and _MEASUREMENT_UNIT_ALIASES.get(word.lower()) == unit)
-            or any(_same_word(stem, known, prefix=True) for known in slot_stems)
-            or any(_same_word(stem, known, prefix=False) for known in value_stems | quote_stems)
         ):
+            on_topic = True
+        elif not any(_same_word(stem, known, prefix=False) for known in value_stems | _stems(subject)):
             return True
-    if kind == "clock_time" and len(_clock_times(text)) > 1:
-        return True
+    if not on_topic:
+        return True  # "user has ADHD" is not about a thesis on ADHD.
+    if kind == "clock_time":
+        return len(_clock_times(text)) > 1 or bool(_stated_numbers(_CLOCK_SOURCE_RE.sub(" ", text)))
     numbers = _stated_numbers(_TIMES_WORD_RE.sub(lambda m: _TIMES_WORDS[m.group().lower()], text))
     return bool(numbers - _value_numbers(kind, old) - _stated_numbers(slot))
 
