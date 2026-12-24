@@ -28,6 +28,9 @@ from menhir.domain.verbatim_skip_status import (
 )
 from menhir.infrastructure.consolidation_queries_core import ConflictResolveRefused
 from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.falkor_backend.consolidation import (
+    FalkorConflictResolveRefused,
+)
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.todo_repository import TodoRepository
@@ -943,7 +946,7 @@ def test_replace_is_refused_under_an_active_fence_and_changes_nothing(
     before = _member_rows(case, seed.members)
     _set_fence(case, case.namespace, _active_ops())
 
-    with pytest.raises(ConflictResolveRefused) as refused:
+    with pytest.raises((ConflictResolveRefused, FalkorConflictResolveRefused)) as refused:
         case.adapter.resolve_conflict_group(
             seed.uuid,
             "replace",
@@ -954,6 +957,32 @@ def test_replace_is_refused_under_an_active_fence_and_changes_nothing(
 
     assert refused.value.reason == "erasure_fence"
     assert _member_rows(case, seed.members) == before
+
+
+def test_promoted_member_refusal_withholds_its_name_under_a_fence(
+    case: SimpleNamespace,
+) -> None:
+    seed = _seed_conflict_group(
+        case, namespace=case.namespace, created_at=_at(0)
+    )
+    keep_uuid, remove_uuid = seed.members
+    case.store.execute(
+        "MATCH (n:Entity {uuid: $uuid}) SET n.scope = 'PROMOTED'",
+        params={"uuid": remove_uuid},
+    )
+    _set_fence(case, case.namespace, _active_ops())
+
+    with pytest.raises(ValueError, match="Refusing to GONE PROMOTED") as refused:
+        case.adapter.resolve_conflict_group(
+            seed.uuid,
+            "replace",
+            keep_uuid=keep_uuid,
+            remove_uuid=remove_uuid,
+            namespace=case.namespace,
+        )
+
+    assert remove_uuid in str(refused.value)
+    assert _SEED_NAME not in str(refused.value)
 
 
 # --------------------------------------------------------------------------- queue reads

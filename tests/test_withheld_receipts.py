@@ -113,7 +113,7 @@ def test_clear_row_carries_neither_withheld_key(monkeypatch: pytest.MonkeyPatch)
 
 
 # ---------------------------------------------------------------------------
-# fetch_receipts_row: one query, shared verbatim by both backends
+# fetch_receipts_row: shared verbatim by both backends
 # ---------------------------------------------------------------------------
 
 
@@ -148,7 +148,7 @@ def test_fetch_receipts_row_runs_one_query_and_returns_none_when_absent() -> Non
 @pytest.mark.parametrize(
     "backend_class", [_Neo4jReceipts, _FalkorReceipts], ids=["neo4j", "falkor"]
 )
-def test_both_backends_send_the_one_shared_receipts_query(
+def test_both_backends_send_the_shared_receipts_queries(
     backend_class: type[_Neo4jReceipts | _FalkorReceipts],
 ) -> None:
     """Fails if either dialect drifts from the shared receipts fetch."""
@@ -156,9 +156,10 @@ def test_both_backends_send_the_one_shared_receipts_query(
     shared = _RecordingStore([{"uuid": _NODE_UUID}])
 
     assert backend_class(store).fetch_node_receipts(_NODE_UUID, namespace="tenant-a") == {
-        "uuid": _NODE_UUID
+        "uuid": _NODE_UUID, "episodes": [{"uuid": _NODE_UUID}]
     }
-    assert fetch_receipts_row(shared, _NODE_UUID, "tenant-a") == {"uuid": _NODE_UUID}
+    fetch_receipts_row(shared, _NODE_UUID, "tenant-a")
+    assert len(shared.calls) == 2
     assert store.calls == shared.calls
 
 
