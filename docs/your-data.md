@@ -103,6 +103,11 @@ namespace delete and unmerge do not depend on either switch.
 
 There is no `erase_memory` MCP tool and no data export command.
 
+While an erase is running or stuck in a namespace, `memory://node/...` returns that namespace's
+memories with no text and says why (`withheld`), and the `memory://scope/...` and
+`memory://type/...` lists leave them out. This covers the whole namespace, even when only one
+memory is being erased. Once the erase finishes, the erased memory is not found.
+
 ### Writing the same thing again after an erase
 
 An erase keeps a hash of each retry key it removes, so a late retry cannot bring the text back:
