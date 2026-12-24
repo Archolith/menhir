@@ -66,6 +66,21 @@ else, while the old value still reached the answer through the source messages. 
 code, unused, until a reader test of the labels decides whether to delete it. The lookup, the
 question classifier and the subject check stay in use.
 
+### The label (2026-12-24)
+
+Recall now labels a returned text that states a value which has changed since, with the later value
+and both dates (`services/value_change_labels.py`). The label uses the same stored values but asks
+for less than hiding did, because it removes nothing:
+
+- It says what was stated when. It never says that a memory is false or outdated, so it stays true
+  beside a sentence the lookup linked by mistake.
+- The shared source message is still required, and `ADMITTED_ON` now counts as one. That link only
+  shows that an agent's memory cites the turn, so the text itself must state the old value, name the
+  same thing, and not be plainly about someone else. When unsure, the text stays unlabelled.
+- The question decides only which three changes are labelled. It gets no current-state check, because
+  the label serves "now", "before" and comparison questions alike. An `as_of` question gets no label.
+- A counted View (a lower bound) replaces nothing and labels nothing.
+
 ## Considered alternatives
 
 ### Let the newest View always replace older facts

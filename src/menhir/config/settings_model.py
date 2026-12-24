@@ -393,6 +393,8 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # in place of the RRF rank floor. The model comes from recall_rerank_model_dir or, when that is
     # unset, a pinned download into the Hugging Face cache (recall_rerank_auto_download).
     recall_rerank_enabled: bool = True
+    # Label returned text whose stated value changed since, and show what still holds first (#1672).
+    recall_change_labels_enabled: bool = True
     recall_rerank_model_dir: str = ""
     recall_rerank_auto_download: bool = True
     # Download cache for the pinned model; "" = huggingface_hub's default (HF_HOME / HF_HUB_CACHE).
@@ -572,6 +574,7 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
             source_memory_neighbor_max_chars=self.frontier_source_memory_neighbor_max_chars,
             enable_anchored_time_expiry=self.anchored_time_resolver_enabled,
             enable_observation_dedup=self.personal_memory_observation_dedup_enabled,
+            enable_change_labels=self.recall_change_labels_enabled,
             enable_cross_encoder_rerank=self.recall_rerank_enabled,
             rerank_top_n=self.recall_rerank_top_n,
             rerank_max_results=self.recall_rerank_max_results,

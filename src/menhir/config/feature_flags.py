@@ -80,6 +80,8 @@ _SETTINGS = (
         'personal_memory', 'Stamp each user turn every scalar extraction sample read in full with the perceiver version, in the same statement that advances the scalar cursor (ADR 0011 consolidation receipt). Writes structural fields only; no extra LLM calls.', False, ()),
     ('personal_memory_counting_enabled', 'MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED', True,
         'personal_memory', 'Count single happenings ("went to yoga") as scalar occurrences after the scalar phase (LLM calls from the scheduler); builds on scalar state.', True, ()),
+    ('recall_change_labels_enabled', 'MENHIR_RECALL_CHANGE_LABELS_ENABLED', True, 'retrieval',
+        'Say in recall that a stated value has changed since, with the later value and both dates, and show what still holds before what was replaced.', True, ()),
     ('recall_rerank_enabled', 'MENHIR_RECALL_RERANK_ENABLED', True, 'retrieval',
         'Order the first recall candidates with a local ONNX cross-encoder instead of the RRF rank floor; the model comes from MENHIR_RECALL_RERANK_MODEL_DIR or a pinned auto download.', True, ()),
     ('recall_ranking_strategy', 'MENHIR_RECALL_RANKING_STRATEGY', 'reranker_only', 'retrieval',

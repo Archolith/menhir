@@ -61,6 +61,20 @@ class RecallTemporalFact(BaseModel):
     is_current_belief: bool = True
     temporal_role: str = "current_belief"
     said_at: str | None = None
+    # What was stated since, when a value this fact states has changed: "rare coins owned: later 37".
+    later_value: str | None = None
+
+
+class ValueChangeResponse(BaseModel):
+    """A value the text states, and the one stated since. It does not say that the text is wrong."""
+
+    subject: str
+    name: str
+    old_value: str
+    old_date: str
+    new_value: str
+    new_date: str
+    rank: int = 1  # 1 = closest to the question.
 
 
 class RecallMemory(BaseModel):
@@ -94,6 +108,8 @@ class RecallMemory(BaseModel):
     # Who recorded this item (said_by user|agent|mixed|unknown, sources, first_seen_at,
     # turn_evidence_ids); omitted when not resolved.
     provenance: dict[str, object] | None = None
+    # Values this memory's text states that have changed since; omitted when there are none.
+    changed_values: list[ValueChangeResponse] | None = None
 
 
 class ScalarAuthorityContributorResponse(BaseModel):
@@ -162,6 +178,7 @@ class SourceMemoryResponse(BaseModel):
     rank: int | None = None
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
+    changed_values: list[ValueChangeResponse] | None = None
 
 
 class CompactProfileRelationResponse(BaseModel):

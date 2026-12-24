@@ -142,18 +142,19 @@ def _graphiti_binding_names(tree: ast.Module) -> set[str]:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("relative_path", "class_name", "max_lines"),
+    ("relative_path", "class_name", "max_lines", "families"),
     [
-        ("src/menhir/infrastructure/view_repository.py", "ViewRepository", 40),
+        ("src/menhir/infrastructure/view_repository.py", "ViewRepository", 40, 3),
         (
             "src/menhir/infrastructure/typed_assertion_repository.py",
             "TypedAssertionRepository",
             30,
+            4,
         ),
     ],
 )
 def test_graph_repository_facades_only_compose_operation_families(
-    relative_path: str, class_name: str, max_lines: int
+    relative_path: str, class_name: str, max_lines: int, families: int
 ) -> None:
     path = ROOT / relative_path
     tree = _tree(relative_path)
@@ -167,7 +168,7 @@ def test_graph_repository_facades_only_compose_operation_families(
         for node in repository.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     ]
-    assert len(repository.bases) == 3
+    assert len(repository.bases) == families
 
 
 @pytest.mark.unit

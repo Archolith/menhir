@@ -920,8 +920,8 @@ def test_ranked_source_pack_skips_large_entries_and_preserves_atomic_display_ord
         SourceMemory("large", "large " * 200, "2026-12-02", .9, None, rank=1),
         SourceMemory("new", "new\r\n\r\ntext", "2026-12-03", .85, None, rank=2),
     )
-    section, cost, cut = _pack_source_memories(sources, 130, len)
-    assert cut and cost == len(section) <= 130
+    section, cost, admitted = _pack_source_memories(sources, 130, len)
+    assert admitted == [0, 2] and cost == len(section) <= 130
     assert "large" not in section and "\n\n" not in section
     assert section.index("old\ntext") < section.index("new\ntext")
 

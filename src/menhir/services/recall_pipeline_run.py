@@ -106,6 +106,7 @@ from menhir.services.stale_labeling import (
 
 
 from menhir.services.recall_policies import label_and_collapse_self_tiers
+from menhir.services.value_change_labels import label_recall
 from menhir.services.recall_policies import (
     FILE_LINKED_BASELINE_SIMILARITY,
     PENDING_ENTITY_SIMILARITY,
@@ -1612,7 +1613,15 @@ async def _run_recall(
         facet_active_warning, *adjacency_notes,
     ) if n) or None
 
+    # Later values come from the scalar lane; with it off, only the graph's own marks are used (#1672).
+    change_reader = getattr(service.graph_adapter, "backend", None) if service.scalar_view_authority_enabled else None
     if not candidates:
+        if tuning.enable_change_labels and source_memories:
+            _, source_memories, change_note = await label_recall(
+                change_reader, query, [], source_memories, [], namespace=scalar_scope,
+                temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
+            )
+            shared_note = " | ".join(n for n in (shared_note, change_note) if n) or None
         empty_trace = _empty_candidate_trace(
             enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
             facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
@@ -1874,6 +1883,7 @@ async def _run_recall(
 
     # --- Temporal facts enrichment (POST-RANK) ---
     _t = perf_counter()
+    fact_rows: list[dict[str, Any]] = []
     try:
         # Collect uuids of final results, excluding EPISODIC_PENDING
         result_uuids_for_facts = [
@@ -1887,6 +1897,7 @@ async def _run_recall(
             facts_by_uuid = _build_temporal_facts(
                 fact_rows,
                 temporal=temporal,
+                replaced_last=tuning.enable_change_labels and temporal.cutoff is None,
                 include_invalidated=include_invalidated or temporal.cutoff is not None,
                 ended=tuning.enable_anchored_time_expiry,
                 said_time=tuning.enable_fact_said_time,
@@ -1904,10 +1915,20 @@ async def _run_recall(
                     top_results,
                     anchored_uuid=self_uuid_for_namespace(namespace),
                     inferred_uuid=inferred_self_uuid_for_namespace(namespace),
+                    replaced_apart=tuning.enable_change_labels and temporal.cutoff is None,
                 )
     except Exception:  # degraded mode: log and continue with empty temporal_facts
         logger.exception("Temporal facts enrichment failed; continuing with empty facts")
     _t_phases["temporal_enrichment"] = int((perf_counter() - _t) * 1000)
+
+    # --- Later values of what the text states (POST-RANK, label-only, #1672) ---
+    if tuning.enable_change_labels:
+        top_results, source_memories, change_note = await label_recall(
+            change_reader, query, top_results, source_memories, fact_rows, namespace=scalar_scope,
+            temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
+        )
+        if change_note:
+            note = f"{note} | {change_note}" if note else change_note
 
     # --- Provenance (POST-RANK, label-only) ---
     # One batched, namespace-filtered query says who recorded each Entity / fact edge / pending
