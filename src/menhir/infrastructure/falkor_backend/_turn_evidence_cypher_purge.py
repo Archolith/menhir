@@ -19,6 +19,10 @@ from menhir.infrastructure.namespace_erase_members import (
     check_rows,
     identity_cypher,
 )
+from menhir.infrastructure.view_erase_blank import (
+    blank_view_text,
+    scalar_view_kind_predicate,
+)
 
 # Selections shared by the purge's deletes and the member listing: the delete appends
 # ``DETACH DELETE ...``, the listing appends a ``RETURN``. Same predicate text, one definition.
@@ -273,28 +277,18 @@ def _select_core(repo: FenceStore, namespace: str, scope_params: dict[str, Any])
         OPTIONAL MATCH (src:TurnEvidence)-[:MENTIONS]->(v)
         WHERE id(src) IN $doomed_tids
         WITH v, count(src) AS src_cnt
+        OPTIONAL MATCH (v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]->(da:TypedAssertion)
+        WHERE id(da) IN $scalar_aids
+        WITH v, src_cnt, count(da) AS anchor_cnt
+        OPTIONAL MATCH (v)-[:EVENT_HISTORY_ENTRY]->(de:TypedEventAssertion)
+        WHERE id(de) IN $event_aids
+        WITH v, src_cnt, anchor_cnt, count(de) AS event_cnt
         WHERE any(eid IN coalesce(v.episode_uuids, []) WHERE eid IN $doomed_ids)
            OR v.turn_evidence_uuid IN $doomed_ids
            OR src_cnt > 0
-        OPTIONAL MATCH (v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]->(sa:TypedAssertion)
-        WHERE NOT (id(sa) IN $scalar_aids)
-        WITH v, count(DISTINCT sa) AS rem_sa
-        OPTIONAL MATCH (v)-[:EVENT_HISTORY_ENTRY]->(ea:TypedEventAssertion)
-        WITH v, rem_sa, count(DISTINCT ea) AS any_ea,
-             count(DISTINCT CASE WHEN NOT (id(ea) IN $event_aids) THEN ea ELSE null END) AS rem_ea
-        RETURN id(v) AS vid, v.uuid AS uuid,
-               coalesce(v.view_key, v.qs_key) AS view_key,
-               v.view_kind AS view_kind,
-               coalesce(v.namespace, v.group_id, 'default') AS ns,
-               v.view_subtype AS view_subtype,
-               v.view_subject_uuid AS subject_uuid,
-               v.view_predicate AS predicate,
-               coalesce(v.view_domain, '') AS domain,
-               coalesce(v.view_current, v.qs_current, true) AS is_current,
-               coalesce(v.retired, false) AS is_retired,
-               coalesce(v.episode_uuids, []) AS episode_uuids,
-               v.turn_evidence_uuid AS turn_evidence_uuid,
-               rem_sa, any_ea, rem_ea
+           OR anchor_cnt > 0
+           OR event_cnt > 0
+        RETURN id(v) AS vid, coalesce(v.namespace, v.group_id, 'default') AS ns
         """,
         params={
             "doomed_tids": doomed_tids,
@@ -316,96 +310,119 @@ def _select_core(repo: FenceStore, namespace: str, scope_params: dict[str, Any])
 def _apply_view_writes(
     repo: FenceStore,
     view_rows: list[dict[str, Any]],
-    doomed_set: set[Any],
+    doomed_ids: list[str],
+    scalar_aids: list[int],
+    event_aids: list[int],
     namespace_key: str,
     operation_id: str,
     fence_generation: int,
     now: str,
 ) -> set[str]:
-    """Detach doomed evidence from dependent Views and queue their repairs; returns their namespaces."""
+    """Scrub, retire, queue the repair and blank each dependent View in ONE statement.
+
+    FalkorDB does not roll back across statements, so every write for one View rides the same
+    one; a rerun finds an already blanked View not current and leaves its receipt alone. The
+    receipt inputs and the was-current/rebuildable flags are captured before any SET.
+    """
     namespaces_to_reset: set[str] = set()
+    scalar_kind = scalar_view_kind_predicate("v.view_kind")
     for v in view_rows:
         namespaces_to_reset.add(str(v["ns"]))
-        remaining_eps = [e for e in (v.get("episode_uuids") or []) if e not in doomed_set]
         repo.execute(
-            """
+            f"""
             MATCH (v:Entity) WHERE id(v) = $vid
-            SET v.episode_uuids = $eps, v.supporting_event_count = $cnt
-            """,
-            params={"vid": int(v["vid"]), "eps": remaining_eps, "cnt": len(remaining_eps)},
-        )
-        if v.get("turn_evidence_uuid") in doomed_set:
-            repo.execute(
-                "MATCH (v:Entity) WHERE id(v) = $vid REMOVE v.turn_evidence_uuid",
-                params={"vid": int(v["vid"])},
-            )
-        if bool(v["is_current"]) and not bool(v["is_retired"]):
-            vk = v.get("view_kind")
-            if vk in ("scalar_state", "scalar_history"):
-                source_family = "typed_scalar_assertions"
-                reconstructible = int(v["rem_sa"] or 0) > 0
-            elif vk == "timeline" and int(v["any_ea"] or 0) > 0:
-                source_family = "typed_event_assertions"
-                reconstructible = int(v["rem_ea"] or 0) > 0
-            else:
-                source_family = "none"
-                reconstructible = False
-            repo.execute(
-                """
-                MATCH (v:Entity) WHERE id(v) = $vid
+            WITH v,
+                 coalesce(v.view_current, v.qs_current, true) AS was_current,
+                 coalesce(v.retired, false) AS was_retired,
+                 v.uuid AS view_uuid,
+                 coalesce(v.view_key, v.qs_key) AS view_key,
+                 v.view_kind AS view_kind,
+                 coalesce(v.namespace, v.group_id, 'default') AS ns,
+                 v.view_subtype AS view_subtype,
+                 v.view_subject_uuid AS subject_uuid,
+                 v.view_predicate AS predicate,
+                 coalesce(v.view_domain, '') AS domain,
+                 v.turn_evidence_uuid AS turn_evidence_uuid,
+                 ({scalar_kind}) AS scalar_kind
+            OPTIONAL MATCH (v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]->(sa:TypedAssertion)
+            WHERE NOT (id(sa) IN $scalar_aids)
+            WITH v, was_current, was_retired, view_uuid, view_key, view_kind, ns, view_subtype,
+                 subject_uuid, predicate, domain, turn_evidence_uuid, scalar_kind,
+                 count(DISTINCT sa) AS rem_sa
+            OPTIONAL MATCH (v)-[:EVENT_HISTORY_ENTRY]->(ea:TypedEventAssertion)
+            WITH v, was_current, was_retired, view_uuid, view_key, view_kind, ns, view_subtype,
+                 subject_uuid, predicate, domain, turn_evidence_uuid, scalar_kind,
+                 rem_sa, count(DISTINCT ea) AS any_ea,
+                 count(DISTINCT CASE WHEN NOT (id(ea) IN $event_aids) THEN ea ELSE null END)
+                     AS rem_ea
+            WITH v, was_current, was_retired, view_uuid, view_key, view_kind, ns, view_subtype,
+                 subject_uuid, predicate, domain, turn_evidence_uuid, scalar_kind,
+                 CASE
+                     WHEN scalar_kind THEN 'typed_scalar_assertions'
+                     WHEN view_kind = 'timeline' AND any_ea > 0
+                     THEN 'typed_event_assertions'
+                     ELSE 'none'
+                 END AS source_family,
+                 CASE
+                     WHEN scalar_kind THEN rem_sa > 0
+                     WHEN view_kind = 'timeline' AND any_ea > 0 THEN rem_ea > 0
+                     ELSE false
+                 END AS reconstructible,
+                 [eid IN coalesce(v.episode_uuids, []) WHERE NOT eid IN $doomed_ids]
+                     AS remaining_eps
+            SET v.episode_uuids = remaining_eps,
+                v.supporting_event_count = size(remaining_eps)
+            FOREACH (_ IN CASE WHEN turn_evidence_uuid IN $doomed_ids THEN [1] ELSE [] END |
+                REMOVE v.turn_evidence_uuid)
+            FOREACH (_ IN CASE WHEN was_current AND NOT was_retired THEN [1] ELSE [] END |
                 SET v.view_current = false,
                     v.qs_current = false,
                     v.retired = true,
                     v.retired_reason = 'contributing_evidence_erased',
                     v.expired_at = $now,
                     v.last_accessed = $now
-                REMOVE v.ss_view_key_current
-                """,
-                params={"vid": int(v["vid"]), "now": now},
-            )
-            repo.execute(
-                """
-                MERGE (rr:ViewProjectionRepair {repair_key: $repair_key})
+                REMOVE v.ss_view_key_current)
+            FOREACH (_ IN CASE WHEN was_current AND NOT was_retired THEN [1] ELSE [] END |
+                MERGE (rr:ViewProjectionRepair {{repair_key: $repair_key_prefix + view_uuid}})
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'TURN_EVIDENCE_NAMESPACE_PURGE',
-                              rr.view_uuid = $view_uuid,
-                              rr.view_key = $view_key,
-                              rr.view_kind = $view_kind,
-                              rr.namespace = $ns,
+                              rr.view_uuid = view_uuid,
+                              rr.view_key = CASE WHEN scalar_kind THEN view_key ELSE null END,
+                              rr.view_kind = view_kind,
+                              rr.namespace = ns,
                               rr.namespace_key = $namespace_key,
                               rr.fence_generation = $fence_generation,
-                              rr.view_subtype = $view_subtype,
-                              rr.subject_uuid = $subject_uuid,
-                              rr.predicate = $predicate,
-                              rr.domain = $domain,
-                              rr.source_family = $source_family,
-                              rr.reconstructible = $reconstructible,
-                              rr.remaining_evidence_count = $remaining_cnt,
-                              rr.status = $status,
-                              rr.terminal_reason = $terminal_reason,
-                              rr.started_at = $now
-                """,
-                params={
-                    "repair_key": f"{operation_id}\u001f{v['uuid']}",
-                    "operation_id": operation_id,
-                    "view_uuid": v["uuid"],
-                    "view_key": v["view_key"],
-                    "view_kind": vk,
-                    "ns": v["ns"],
-                    "namespace_key": namespace_key,
-                    "fence_generation": fence_generation,
-                    "view_subtype": v["view_subtype"],
-                    "subject_uuid": v["subject_uuid"],
-                    "predicate": v["predicate"],
-                    "domain": v["domain"],
-                    "source_family": source_family,
-                    "reconstructible": reconstructible,
-                    "remaining_cnt": len(remaining_eps),
-                    "status": "pending" if reconstructible else "terminal_not_rebuildable",
-                    "terminal_reason": None if reconstructible else "not_rebuildable",
-                    "now": now,
-                },
-            )
+                              rr.view_subtype = view_subtype,
+                              rr.subject_uuid = subject_uuid,
+                              rr.predicate = CASE WHEN scalar_kind THEN predicate ELSE null END,
+                              rr.domain = CASE WHEN scalar_kind THEN domain ELSE null END,
+                              rr.source_family = source_family,
+                              rr.reconstructible = reconstructible,
+                              rr.remaining_evidence_count = size(remaining_eps),
+                              rr.status = CASE
+                                  WHEN reconstructible THEN 'pending'
+                                  ELSE 'terminal_not_rebuildable'
+                              END,
+                              rr.terminal_reason = CASE
+                                  WHEN NOT reconstructible THEN 'not_rebuildable'
+                                  ELSE null
+                              END,
+                              rr.started_at = $now)
+            {blank_view_text("v")}
+            RETURN count(v) AS written
+            """,
+            params={
+                "vid": int(v["vid"]),
+                "doomed_ids": doomed_ids,
+                "scalar_aids": scalar_aids,
+                "event_aids": event_aids,
+                "namespace_key": namespace_key,
+                "fence_generation": fence_generation,
+                "now": now,
+                "operation_id": operation_id,
+                "repair_key_prefix": f"{operation_id}\u001f",
+            },
+        )
     return namespaces_to_reset
 
 
@@ -456,9 +473,9 @@ def _purge_namespace_body(
     if members:
         selected = _check_selected(repo, attempt, namespace, operation_id, scope_params, core)
 
-    doomed_set = set(doomed_ids)
     namespaces_to_reset = {namespace_key} | _apply_view_writes(
-        repo, view_rows, doomed_set, namespace_key, operation_id, fence_generation, now
+        repo, view_rows, doomed_ids, scalar_aids, event_aids,
+        namespace_key, operation_id, fence_generation, now,
     )
 
     # Delete stale repairs, read markers, watermarks, assertions, heads, and turns

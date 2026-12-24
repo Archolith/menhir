@@ -10,6 +10,7 @@ from typing import Any
 import menhir.domain.retrieval_trace_models as retrieval_trace_models
 from menhir.domain.retrieval_tuning import CandidateSource, RetrievalScoreKind
 from menhir.domain.truth.labels import WardenLabel
+from menhir.domain.value_change import ValueChange
 
 MAX_EXPLICIT_RECALL_RESULTS = 50
 
@@ -124,6 +125,13 @@ class TemporalFact:
     # Two-tier self: True when the inferred self tier holds a near-duplicate of this anchored fact
     # (the inferred copy is dropped from the same result). Set only with MENHIR_INFERRED_SELF_MODE on.
     corroborated: bool = False
+    # What was stated since, when a value this fact states has changed (#1672): "rare coins owned:
+    # later 37". The memory's ``changed_values`` has the dates. The graph may still hold the fact as a
+    # current belief.
+    later_value: str | None = None
+    # True for a replaced fact that nobody asked for: the default shows up to two (#1672), and a list
+    # surface may shorten them.
+    unrequested: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,6 +228,8 @@ class ScoredMemory:
     self_tier: str | None = None
     # Who said it (RecallProvenance.to_dict() form); None for item types without episodes.
     provenance: dict[str, object] | None = None
+    # Values this memory's text states that have changed since, closest to the question first (#1672).
+    changed_values: tuple[ValueChange, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -304,6 +314,8 @@ class SourceMemory:
     source: str | None
     rank: int | None = None
     retired: bool = False
+    # Values the message states that have changed since (#1672).
+    changed_values: tuple[ValueChange, ...] = ()
 
 
 MAX_SOURCE_MEMORY_SOURCES = 20

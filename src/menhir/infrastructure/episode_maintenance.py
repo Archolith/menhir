@@ -17,6 +17,10 @@ from menhir.domain.namespace import (
 )
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    episode_erasure_lookup_cypher,
+    row_erasure_gate_cypher,
+)
 from menhir.domain.secret_scrub import ensure_scrubbed, non_refusing_policy
 from menhir.domain.verbatim_skip_status import skip_projection_lookup_cypher, skip_projection_map_cypher
 from menhir.infrastructure.cypher import (
@@ -40,6 +44,10 @@ _EXHAUSTED_EPISODE_FETCH_LIMIT = 200
 #: Minimum age before an orphan episode is eligible for cleanup. Inlined into the query text
 #: rather than passed as a parameter so the parameter set stays exactly ``{session_id}``.
 _ORPHAN_EPISODE_MIN_AGE_DAYS = 7
+
+#: Text-bearing entries of ``EPISODE_PROCESSING_FIELDS``: withheld from recovery reads while an
+#: active namespace erase holds the fence.
+_PROCESSING_TEXT_FIELDS = ("n.name AS name", "n.processing_error AS processing_error")
 
 
 class EpisodeMaintenanceRepository(_EpisodeGraphTime):
@@ -226,6 +234,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where_if(bool(states), "n.processing_state IN $states")
             .where(EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
             .where_if(scoped, tenant_scope_cypher("n"))
+            # Erased rows (marker or active namespace fence) must not consume a page slot.
+            .raw(row_erasure_gate_cypher("n", "n"))
             .raw(skip_projection_lookup_cypher("n", "p"))
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
@@ -252,6 +262,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 500))
+        fields = tuple(f for f in EPISODE_PROCESSING_FIELDS if f not in _PROCESSING_TEXT_FIELDS)
         query = (
             Cypher()
             .match("(n:Episodic)")
@@ -262,8 +273,15 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
             )
+            .raw(episode_erasure_lookup_cypher("n"))
+            # Recovery keeps a fenced row (it must still be reset), but withholds its text.
+            # DISTINCT collapses the fence lookup to one row per episode; `n.*` stays valid below.
+            .raw("WITH DISTINCT n, (_episode_fence IS NOT NULL) AS _erase_fenced")
             .return_fields(
-                EPISODE_PROCESSING_FIELDS,
+                fields,
+                "CASE WHEN _erase_fenced THEN null ELSE n.name END AS name",
+                "CASE WHEN _erase_fenced THEN null "
+                "ELSE n.processing_error END AS processing_error",
                 "n.source AS source",
                 "n.session_id AS session_id",
             )

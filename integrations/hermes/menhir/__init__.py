@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "http://127.0.0.1:8100/api"
 _MAX_RESPONSE_BYTES = 262_144
 _MAX_EPISODE_CHARS = 4_000
+_MAX_RECALL_CHARS = 20_000
 _CACHE_SECONDS = 45.0
 _CIRCUIT_FAILURES = 3
 _CIRCUIT_COOLDOWN_SECONDS = 30.0
@@ -170,6 +171,18 @@ def _write_config(hermes_home: str, values: dict[str, Any]) -> None:
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
+
+
+def _changed_values(item: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+    """Values the item's text states that have changed since, each with the later one, if there are any."""
+    changes = item.get("changed_values")
+    if not isinstance(changes, list) or not changes:
+        return {}
+    return {"changed_values": [
+        {key: str(change[key])[:80] for key in ("subject", "name", "old_value", "old_date", "new_value", "new_date")
+         if change.get(key) is not None}
+        for change in changes[:3] if isinstance(change, dict)
+    ]}
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -519,10 +532,14 @@ class MenhirMemoryProvider(MemoryProvider):
                     if isinstance(facts, list):
                         memories[-1]["temporal_facts"] = [
                             {key: str(fact[key])[:200] for key in ("fact", "valid_at", "invalid_at",
-                                                                     "temporal_role", "is_current_belief")
-                             if key in fact}
-                            for fact in facts[:3] if isinstance(fact, dict)
+                                                                     "temporal_role", "is_current_belief",
+                                                                     "later_value")
+                             if fact.get(key) is not None}
+                            # A fact with a later value sorts last; it keeps the place it had.
+                            for fact in (*facts[:3], *(f for f in facts[3:] if isinstance(f, dict) and f.get("later_value")))
+                            if isinstance(fact, dict)
                         ]
+                    memories[-1].update(_changed_values(item))
                 # Authority verdicts carry current scalar values; retain them ahead of rank scores.
                 authority = response.get("authority_layer")
                 authority_summary = [
@@ -536,8 +553,9 @@ class MenhirMemoryProvider(MemoryProvider):
                 # dropping that section hides recent writes from every later Hermes conversation.
                 sources = response.get("source_memories")
                 source_summary = [
-                    {key: str(item[key])[:800 if key == "content" else 250]
-                     for key in ("uuid", "content", "reference_time", "source") if item.get(key) is not None}
+                    {**{key: str(item[key])[:800 if key == "content" else 250]
+                        for key in ("uuid", "content", "reference_time", "source") if item.get(key) is not None},
+                     **_changed_values(item)}
                     for item in sources[:limit] if isinstance(item, dict)
                 ] if isinstance(sources, list) else []
                 output = {
@@ -548,7 +566,25 @@ class MenhirMemoryProvider(MemoryProvider):
                     "note": ("Historical claims; inspect provenance and validity before relying on them. "
                              "source_memories are raw stored statements, not yet consolidated."),
                 }
-                while len(json.dumps(output, ensure_ascii=False)) > 20_000 and (
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    # What was said later is an extra: it goes before any memory or source does.
+                    for item in memories:
+                        if isinstance(item.get("temporal_facts"), list):
+                            item["temporal_facts"] = [
+                                fact for fact in item["temporal_facts"]
+                                if fact.get("temporal_role") != "superseded_belief"][:3]
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    told: list[Any] = []  # Each change once is enough.
+                    for item in (*memories, *source_summary):
+                        new = [change for change in item.pop("changed_values", ()) if change not in told]
+                        told += new
+                        item.update({"changed_values": new} if new else {})
+                if len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS:
+                    for item in (*memories, *source_summary):
+                        item.pop("changed_values", None)
+                        for fact in item.get("temporal_facts") or ():
+                            fact.pop("later_value", None)
+                while len(json.dumps(output, ensure_ascii=False)) > _MAX_RECALL_CHARS and (
                         output["results"] or output["source_memories"]):
                     # Shed the longer list first so neither section is emptied for the other.
                     trimmed = "results" if len(output["results"]) >= len(output["source_memories"]) \

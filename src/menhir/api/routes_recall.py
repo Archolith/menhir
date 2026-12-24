@@ -126,6 +126,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                 is_superseded_view=bool(m.get("is_superseded_view")),
                 is_scalar_authority=bool(m.get("is_scalar_authority")),
                 temporal_facts=m.get("temporal_facts") or [],
+                changed_values=m.get("changed_values") or None,
                 provenance=(
                     m.get("provenance")
                     if provenance_label(m.get("provenance")) is not None
@@ -140,7 +141,10 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
         warden_notice=result.get("warden_notice"),
         trace=result.get("trace"),
         authority_layer=result.get("authority_layer"),
-        source_memories=result.get("source_memories"),
+        source_memories=[
+            {**sm, "changed_values": sm.get("changed_values") or None}
+            for sm in result["source_memories"]
+        ] if result.get("source_memories") is not None else None,
         query_hint=result.get("query_hint"),
         entity_profiles=result.get("entity_profiles"),
     )

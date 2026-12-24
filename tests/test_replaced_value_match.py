@@ -9,6 +9,7 @@ import pytest
 
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.services.recall_support_frontier import RecallFrontierMixin
+from menhir.services.replaced_value_match import is_current_value
 from menhir.services.replaced_value_match import mark_replaced_value_rows, resolve_query_subjects
 
 NS = "team"
@@ -222,3 +223,16 @@ async def test_recall_question_about_me_keeps_another_subjects_value() -> None:
     texts = {"cars": ("cars", "dad owns 3 cars")}
     assert await _suppressed("How many cars do I own now?", rows, texts) == frozenset()
     assert await _suppressed("How many cars does dad own now?", rows, texts) == {"cars"}
+
+
+@pytest.mark.parametrize(("stated", "current", "same"), [
+    ("1500.00", "1500", True),
+    ('"Nurse"', "nurse", True),
+    ("[1, 2]", "1-2", True),
+    ("true", "true", True),
+    ("20", "37", False),
+    ('"3.10"', "3.10", True),
+    ('"3.1"', "3.10", False),
+])
+def test_a_stated_value_is_compared_with_the_views_own_text(stated, current, same):
+    assert is_current_value(stated, current) is same

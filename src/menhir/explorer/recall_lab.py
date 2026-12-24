@@ -759,6 +759,7 @@ def _serialize_result(result: object, *, reveal: bool) -> dict[str, Any]:
             # reasoning the answer prompt depends on this for was uniformly unavailable
             # across every Recall Lab arm regardless of tuning.
             "temporal_facts": [asdict(t) for t in _value(memory, "temporal_facts", ()) or ()],
+            "changed_values": [asdict(c) for c in _value(memory, "changed_values", ()) or ()],
             "ranking": _ranking_row(trace, uuid),
         }
         memories.append(_redact_allowlist(row, reveal=reveal))

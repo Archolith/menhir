@@ -85,6 +85,13 @@ is rebuilt from the remaining evidence where that is possible. Until that ships
 ([#901](https://github.com/Archolith/menhir/issues/901)), decision 6 describes the code: such Views
 are retired and keep their text.
 
+## Amendment 2026-12-23: decision 6 is superseded
+
+[ADR 0028](0028-one-write-admission-for-erased-sources.md) (step 4) replaces decision 6. An erase
+keeps the View node but blanks its text, values and subject names in every version, including
+text that came from other memories, and current-value and value-history Views can be rebuilt from
+what is left.
+
 ## Non-goals
 
 This ADR does not cover the in-flight write race (ADR 0018) or sidecar content (ADR 0020).

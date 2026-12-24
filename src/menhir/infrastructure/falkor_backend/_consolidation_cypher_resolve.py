@@ -17,6 +17,7 @@ from menhir.domain.namespace import (
 from menhir.domain.recall import adjacency_edge_pattern
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
 from menhir.infrastructure.fence_reasons import resolve_refusal_detail
@@ -108,7 +109,11 @@ def resolve_conflict_group_falkor(
             raise ValueError("No removable members found in conflict group")
         if not allow_promoted_removal:
             promoted = sorted(
-                (str(row.get("name") or "(unnamed)"), str(row.get("uuid") or ""))
+                (
+                    "(name withheld)" if row.get("erasing")
+                    else str(row.get("name") or "(unnamed)"),
+                    str(row.get("uuid") or ""),
+                )
                 for row in rows
                 if str(row.get("uuid") or "") in set(remove_uuids)
                 and str(row.get("scope") or "") == "PROMOTED"
@@ -133,7 +138,8 @@ def resolve_conflict_group_falkor(
         WITH n, {fence_key_cypher("n")} AS fence_key
         OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: fence_key}})
         RETURN n.uuid AS uuid, n.scope AS scope, n.name AS name,
-               fence_key AS fence_key, coalesce(f.erasure_epoch, 0) AS fence_epoch
+               fence_key AS fence_key, coalesce(f.erasure_epoch, 0) AS fence_epoch,
+               NOT ({fence_idle_cypher("f")}) AS erasing
         """,
         params=group_params,
     )

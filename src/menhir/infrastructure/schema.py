@@ -132,6 +132,8 @@ PHASE_ONE_REQUIRED_INDEXES = (
     # install gets the indexes; without them every lookup scans all records.
     "erased_retry_key_record_key_idx",
     "erased_retry_key_op_id_idx",
+    # Recall labels (#1672) look turns up by id on every recall; without the index FalkorDB scans them all.
+    "turn_evidence_turn_id_idx",
     # CF-257: SHOW INDEXES also reports the backing RANGE indexes for uniqueness
     # constraints under the constraint names. Keep all three constraints in the
     # readiness set, otherwise an upgraded installation with every legacy index online

@@ -136,13 +136,19 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     str(scored.get("uuid") or ""), namespace=ns
                 )
                 # A scoped hit must still resolve; don't reintroduce a missing row
-                # from the earlier search or repeat an already-shown startup pin.
-                if (ns is not None if raw_row is None else bool(raw_row.get("user_flagged"))):
+                # from the earlier search or repeat an already-shown startup pin. A row withheld
+                # because of an erase must not show the text the search returned.
+                if (
+                    ns is not None
+                    if raw_row is None
+                    else bool(raw_row.get("user_flagged") or raw_row.get("withheld"))
+                ):
                     continue
                 relevant_rows.append(
                     {
                         "uuid": scored.get("uuid"),
                         "name": scored.get("name"),
+                        "changed_values": scored.get("changed_values"),
                         "scope": scored.get("scope"),
                         "type": scored.get("memory_type"),
                         "content": scored.get("content"),

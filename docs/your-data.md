@@ -70,7 +70,10 @@ namespace delete and unmerge do not depend on either switch.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
   text are blanked and it is flagged for re-derivation from the remaining sources. Content that
-  conflict resolution absorbed from the memory is cut out of the surviving entity.
+  conflict resolution absorbed from the memory is cut out of the surviving entity. Views built
+  from the memory stay as empty nodes: their text, values and subject names are removed from every
+  version (current, superseded and retired), including text that came from other memories. A
+  namespace erase and the turn-evidence purge on both engines do the same.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts. It refuses
@@ -87,8 +90,37 @@ namespace delete and unmerge do not depend on either switch.
   node GONE and absorbs its content into the survivor.
 - **`menhir erasure-backfill [--apply] [--redact-unaddressable]`** redacts legacy telemetry rows
   that erasure could not address.
+- **`menhir erasure-blank-views [--apply] [--json]`** blanks the Views that erases done before this
+  change retired but left with their text: the Views retired with reason
+  `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version
+  reachable from them by `SUPERSEDES` links that is not current. It also clears leftover subject
+  names (`view_key`, `predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or
+  `scalar_history`) and error text (except on claimed ones) from View repair receipts. It previews
+  by default; `--apply` blanks permanently and cannot be undone. An older version not linked to an
+  erased View cannot be found; that includes a version already replaced before the erase by a View
+  that is still current. It prints counts per `view_kind`, the older-version count, the receipt
+  count and, with `--json`, the View uuids, never a subject, name, key or text.
 
 There is no `erase_memory` MCP tool and no data export command.
+
+While an erase is running or stuck in a namespace, `memory://node/...` returns that namespace's
+memories with no text and says why (`withheld`), and the `memory://scope/...` and
+`memory://type/...` lists leave them out. This covers the whole namespace, even when only one
+memory is being erased. Once the erase finishes, the erased memory is not found, or, if it was still
+being processed when it was erased, is returned with no text and `withheld: erased`.
+
+The same holds for other reads once an erase covers a memory or its namespace (an erase marker on
+the memory, or an unfinished erase in the namespace):
+
+- **Provenance.** `get_provenance` answers `withheld`, never "not found", and names no episodes,
+  evidence or anchor paths. For a memory no erase covers, its episodes leave out the covered ones.
+- **Processing status.** The row keeps its identity and state, with no name, content, summary or
+  error text.
+- **Conflict lists.** Group listings leave covered members out. A lookup by group id keeps a
+  member held only by an unfinished erase, with its id and status, but no name or content.
+- **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
+  the row but leaves out its name and error text.
+- **Todo links.** A todo's inbound links leave covered memories out.
 
 ### Writing the same thing again after an erase
 
@@ -122,7 +154,14 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
-- Views built from an erased memory are marked retired but stay as nodes.
+- Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
+  values and subject names are removed from every version (current, superseded and retired),
+  including text that came from other memories. A current-value or value-history View
+  (`scalar_state`, `scalar_history`) is rebuilt from what is left when consolidation runs with
+  scalar state enabled; timelines, counters and admission records are not rebuilt. Views retired
+  by erases done before this change are cleaned by `menhir erasure-blank-views` (above). One case is
+  missed: after two entities are merged, a counter of the merged-away entity that lists the erased
+  memory only as an uncertain occurrence keeps its text.
 - `delete_namespace` never removes the `default` namespace (#476,
   https://github.com/Archolith/menhir/issues/476). Its data shares a graph group with the
   code-structure graph, so it is removed by id instead (`list_namespace_memories`, then

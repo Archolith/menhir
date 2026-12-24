@@ -9,16 +9,18 @@ from menhir.domain.assertion_operations import SETS_VALUE_OPS_CYPHER
 from menhir.domain.namespace import (
     TenancyScheme,
     normalize_namespace,
+    same_memory_scope_cypher,
     same_memory_scope_params,
     silo_key_cypher,
     tenant_scope_cypher,
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.domain.typed_assertion import (
     TypedAssertion,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -26,18 +28,16 @@ from menhir.infrastructure.erasure_fence_cypher import (
     fence_key_cypher,
 )
 from menhir.infrastructure.scalar_read_guards import (
-    SCALAR_ERASURE_CLEAR,
     SCALAR_SOURCE_VERIFIED_OR_ABSENT,
     scalar_assertion_erasure_gate,
     scalar_assertion_visible,
     scalar_effective_by_cutoff,
     scalar_episode_visible,
     scalar_erasure_gate,
-    scalar_erasure_lookups,
     scalar_row_visible,
     scalar_source_lookup,
-    scalar_view_visible,
 )
+from menhir.infrastructure.replaced_value_cypher import REPLACED_VALUE_FIELDS, replaced_value_match_cypher
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.typed_assertion_models import (
     _RECORD_CYPHER,
@@ -68,24 +68,43 @@ def _synthetic_contributor_sample(assertion_ids: list[str]) -> tuple[list[str], 
     return list(ordered_ids), True
 
 
+def _suppression_source_ids(dialect: CypherDialect) -> str:
+    """Turn each visible ``(epi, n)`` into ``(n, source_id, by_turn)``: the ids that name its source.
+
+    ``by_turn`` says the id is the user turn's, not that of the episode that mentions ``n``. Each
+    episode is resolved once, however many memories it mentions.
+    The assertion's own gate checks the turn's ErasureMarker, which is keyed on the same id.
+    Nullable ids are projected to scalars first; Falkor may read a property of an absent node.
+    """
+    receipt_scope = same_memory_scope_cypher("epi", "q", dialect=dialect)
+    turn_scope = same_memory_scope_cypher(
+        "epi", "t", dialect=dialect, right_scheme=TenancyScheme.NAMESPACE_PROPERTY,
+    )
+    return f"""
+            WITH epi, collect(DISTINCT n) AS mentioned
+            OPTIONAL MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = epi.uuid AND q.evidence_projection_of IS NOT NULL
+              AND {receipt_scope} AND {scalar_episode_visible("q")}
+            WITH epi, mentioned, q.uuid AS receipt_uuid, q.evidence_projection_of AS receipt_turn_id
+            OPTIONAL MATCH (_receipt_marker:ErasureMarker)
+            WHERE _receipt_marker.subject_uuid = receipt_uuid
+            WITH epi, mentioned, coalesce(epi.evidence_projection_of,
+                 CASE WHEN _receipt_marker IS NULL THEN receipt_turn_id END) AS turn_id
+            OPTIONAL MATCH (t:TurnEvidence)
+            WHERE t.turn_id = turn_id AND {turn_scope} AND {scalar_row_visible("t")}
+              AND NOT {stored_memory_retired_cypher("t")}
+            WITH mentioned, epi.uuid AS episode_id, t.turn_id AS live_turn_id
+            UNWIND mentioned AS n
+            UNWIND [episode_id, live_turn_id] AS source_id
+            WITH DISTINCT n, source_id, source_id <> episode_id AS by_turn
+            WHERE source_id IS NOT NULL
+            """
+
+
 def _canonical_namespace_allowlist(namespaces: list[str] | None) -> list[str] | None:
     if namespaces is None:
         return None
     return list(dict.fromkeys(normalize_namespace(namespace) for namespace in namespaces))
-
-
-def _structural_suppression_anchor(assertion: str) -> str:
-    """An eligible stored setter for the same slot as candidate assertion ``c``."""
-    return f"""
-        {tenant_scope_cypher(assertion, scheme=TenancyScheme.NAMESPACE_PROPERTY)}
-        AND NOT coalesce({assertion}.binding_pending, false)
-        AND NOT coalesce({assertion}.activation_pending, false)
-        AND NOT coalesce({assertion}.superseded, false)
-        AND {assertion}.operation IN {SETS_VALUE_OPS_CYPHER}
-        AND {assertion}.subject_uuid = c.subject_uuid AND {assertion}.attribute = c.attribute
-        AND coalesce({assertion}.scope, '') = coalesce(c.scope, '')
-        AND {assertion}.value_kind = c.value_kind AND coalesce({assertion}.unit, '') = coalesce(c.unit, '')
-    """
 
 
 class TypedAssertionWriteMixin:
@@ -560,8 +579,20 @@ class TypedAssertionWriteMixin:
         surfaced -- NOT episode uuids. Those two uuid spaces are DISJOINT, so the candidate is joined
         to the typed-assertion log through the SHARED SOURCE EPISODE, menhir's universal provenance
         edge `(:Episodic)-[:MENTIONS]->(:Entity)`: the value memory `n` and the stale typed assertion
-        `c` both derive from the same ingest, so `c.episode_uuid` equals the uuid of an episode that
-        MENTIONS `n`.
+        `c` both derive from the same ingest. `c.episode_uuid` names that source in one of two ways:
+
+        * a `:TurnEvidence.turn_id` (production). The episode that MENTIONS `n` is the turn's
+          projection, or the Graphiti episode the projection resolved to; only the projection
+          carries `evidence_projection_of`. An erased or withheld receipt or turn closes this route.
+        * the uuid of the MENTIONS episode itself (legacy and direct ingest).
+
+        `ADMITTED_ON` is not followed: it also links an agent's own memory to the turn it cites.
+        A reading of a turn that was since withdrawn or re-read is no longer what the user said, so a
+        superseded assertion counts only when it names the episode.
+
+        ``view_value`` and ``view_valid_at`` are the latest stated value. ``current_value``,
+        ``current_display`` and ``current_valid_at`` are the View's own, which also count later changes:
+        after "I own 37" and "I sold 17" they say 20, not 37. Say what is true now with those.
 
         Provenance link is SLOT IDENTITY among grounded typed assertions, joined to the candidate via
         that shared episode -- NOT a `SUPERSEDES` edge, and NOT text/slot matching on the entity.
@@ -569,7 +600,7 @@ class TypedAssertionWriteMixin:
         a SUPERSEDES edge (that edge only forms on same-source-claim re-perception); the older value
         survives as a distinct `superseded=false` absolute assertion for the same slot that the fold
         did not select. So a candidate `n` is suppressible iff its source episode is the SOURCE
-        (`episode_uuid`) of a grounded absolute assertion `c` whose exact slot 5-tuple
+        (`episode_uuid`, as above) of a grounded absolute assertion `c` whose exact slot 5-tuple
         (subject+attribute+scope+value_kind+unit) carries a current `scalar_state` View, where the
         authority value/valid_at/evidence come from the LATEST assertion `latest` of that slot (the
         newest structurally eligible setter). Source/erasure proof is a veto on the selected anchor:
@@ -591,70 +622,16 @@ class TypedAssertionWriteMixin:
               AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
             {scalar_erasure_gate("epi", "epi, n")}
             {scalar_erasure_gate("n", "epi, n")}
+            {_suppression_source_ids(dialect)}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {scalar_assertion_visible("c")}
-              AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = epi.uuid
+              AND c.operation IN {SETS_VALUE_OPS_CYPHER} AND c.episode_uuid = source_id
+              AND NOT (by_turn AND coalesce(c.superseded, false))
             {scalar_assertion_erasure_gate("c", "n, c")}
             {scalar_effective_by_cutoff(dialect, assertion="c", bindings="n, c")}
-            CALL {{
-                WITH c
-                MATCH (v:Entity {{view_kind: 'scalar_state',
-                                 view_subject_uuid: c.subject_uuid}})
-                WHERE {tenant_scope_cypher("v", scheme=TenancyScheme.GRAPHITI_GROUP)}
-                  AND {verified_memory_scope_cypher("v")}
-                  AND v.ss_attribute = c.attribute
-                  AND coalesce(v.ss_scope, '') = coalesce(c.scope, '')
-                  AND v.ss_kind = c.value_kind
-                  AND coalesce(v.ss_unit, '') = coalesce(c.unit, '')
-                  AND coalesce(v.view_current, true)
-                {scalar_erasure_lookups("v")}
-                RETURN count(DISTINCT v) AS view_count,
-                       count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
-                                           THEN v END) AS eligible_view_count
-            }}
-            WITH n, c, view_count, eligible_view_count
-            WHERE view_count = 1 AND eligible_view_count = 1
-            CALL {{
-                WITH c
-                CALL {{
-                    WITH c
-                    MATCH (a:TypedAssertion)
-                    WHERE {_structural_suppression_anchor("a")}
-                    {scalar_effective_by_cutoff(dialect, bindings="c, a")}
-                    WITH a ORDER BY a.valid_at DESC, coalesce(toString(a.learned_at), '') DESC,
-                            coalesce(a.assertion_id, '') DESC LIMIT 1
-                    RETURN collect(a) AS selected_anchors
-                }}
-                // Freeze the one structurally ranked winner before applying visibility.
-                // A property filter must not be pushed into the ranking on either engine.
-                WITH c, selected_anchors[0] AS a
-                WHERE a IS NOT NULL AND {scalar_assertion_visible("a")}
-                {scalar_assertion_erasure_gate("a", "c, a")}
-                {scalar_source_lookup(dialect)}
-                WITH c, a, turn, episode
-                WHERE a.value_json IS NOT NULL AND (turn IS NOT NULL OR episode IS NOT NULL)
-                CALL {{
-                    WITH c, a
-                    MATCH (peer:TypedAssertion)
-                    WHERE {_structural_suppression_anchor("peer")}
-                      AND peer.valid_at = a.valid_at
-                      AND (peer.value_json IS NULL OR peer.value_json <> a.value_json)
-                    WITH peer LIMIT 1
-                    RETURN count(peer) AS conflicting_peers
-                }}
-                WITH a, conflicting_peers WHERE conflicting_peers = 0
-                RETURN a.value_json AS lv, toString(a.valid_at) AS lva,
-                       coalesce(a.evidence_tier, '') AS lt
-            }}
-            RETURN n.uuid AS candidate_uuid, c.subject_uuid AS subject_uuid,
-                   coalesce(c.subject_display, '') AS subject_display,
-                   coalesce(c.stated_span, '') AS stale_span,
-                   c.attribute AS attribute, coalesce(c.scope, '') AS scope,
-                   c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
-                   lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
-                   true AS view_current, (view_count = 1) AS is_sole_current,
-                   c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
+            {replaced_value_match_cypher(dialect, carry="n")}
+            RETURN n.uuid AS candidate_uuid, {REPLACED_VALUE_FIELDS}
             """,
             params={
                 **tenant_scope_params(normalize_namespace(namespace)), "uuids": list(candidate_uuids),

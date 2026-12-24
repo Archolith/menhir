@@ -24,6 +24,7 @@ from menhir.mcp.contracts import BaseJsonResource, _tier_allows
 from menhir.mcp.formatters import _memory_lifecycle_fields, _project_skipped_memory_rows
 from menhir.mcp.service_access import get_mcp_session, get_request_tier
 from menhir.mcp.tools.ops.get_episode_trace import _strip_tracebacks
+from menhir.mcp.withheld import withheld_fields
 
 _TYPE_PATTERN = re.compile(r"^[A-Za-z0-9_\- ]{1,64}$")
 _BUILD_ID_CACHE: str | None = None
@@ -95,7 +96,7 @@ def _normalize_memory_row(row: dict[str, Any] | None, *, detail: bool = False) -
     }
     if not detail:
         return compact
-    return {
+    detail_row = {
         **compact,
         "labels": row.get("labels") or [],
         "content": row.get("content"),
@@ -129,6 +130,8 @@ def _normalize_memory_row(row: dict[str, Any] | None, *, detail: bool = False) -
         "enriched_nodes_touched": row.get("enriched_nodes_touched"),
         "enriched_edges_touched": row.get("enriched_edges_touched"),
     }
+    detail_row.update(withheld_fields(row.get("withheld")))
+    return detail_row
 
 
 def _provenance_field(provenance: Any) -> dict[str, Any]:
