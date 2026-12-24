@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.publish_fence import AfterWriteExtra
 
 from menhir.domain.entity_kinds import kind_for_labels
+from menhir.domain.identity_match import same_memory_match
 from menhir.domain.relation_said import (
     copula_role_for,
     parse_relation_said,
@@ -45,6 +46,8 @@ _INFERRED_PREFIX = "menhirinferreduser_"
 # Limits
 _MAX_SURFACES_PER_UUID = 8
 _MAX_NAME_LENGTH = 200
+#: People per memory compared for same-memory merge suggestions (bounded work per episode).
+_MAX_SAME_MEMORY_PEOPLE = 64
 
 
 def parse_surface_match(surface: str) -> tuple[str | None, tuple[str, ...], str | None]:
@@ -93,6 +96,17 @@ def _summary_of(extracted_node: object) -> str:
     return summary if isinstance(summary, str) else ""
 
 
+@dataclass(frozen=True)
+class _RememberedPerson:
+    """One recorded ``person`` mention, kept for same-memory merge suggestions."""
+
+    resolved_uuid: str
+    name: str
+    summary: str
+    is_new: bool
+    surface: str
+
+
 class SurfaceRecorder:
     """Distinct canonical JSON surfaces per resolved uuid, in first-seen order.
 
@@ -103,12 +117,23 @@ class SurfaceRecorder:
 
     With a ``match_lookup``, each surface also carries the match keys that lookup returns for
     ``(node, resolved_uuid)``: ``"b"`` band, ``"c"`` reasons, ``"p"`` proposed uuid.
+
+    With ``suggest_same_memory``, each recorded ``person`` mention is also remembered (resolved
+    uuid, name, summary, whether it was kept new) and matching pairs get a merge-suggestion ``p``
+    in the surfaces read back.
     """
 
-    def __init__(self, match_lookup: Callable[[Any, str], dict | None] | None = None) -> None:
+    def __init__(
+        self,
+        match_lookup: Callable[[Any, str], dict | None] | None = None,
+        suggest_same_memory: bool = False,
+    ) -> None:
         self._surfaces: dict[str, list[str]] = {}
+        self._people: list[_RememberedPerson] = []
+        self._people_seen: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         self._match_lookup = match_lookup
+        self._suggest_same_memory = suggest_same_memory
 
     def record(self, extracted_node: object, resolved_uuid: str) -> None:
         name = getattr(extracted_node, "name", None)
@@ -139,6 +164,27 @@ class SurfaceRecorder:
             surfaces = self._surfaces.setdefault(resolved_uuid, [])
             if canonical not in surfaces and len(surfaces) < _MAX_SURFACES_PER_UUID:
                 surfaces.append(canonical)
+            if self._suggest_same_memory and kind == "person" and canonical in surfaces:
+                self._remember_person(extracted_node, resolved_uuid, name, canonical)
+
+    def _remember_person(
+        self, extracted_node: object, resolved_uuid: str, name: str, surface: str
+    ) -> None:
+        """Remember one recorded ``person`` surface for same-memory suggestions (lock held)."""
+        key = (resolved_uuid, surface)
+        if key in self._people_seen:
+            return
+        self._people_seen.add(key)
+        own_uuid = getattr(extracted_node, "uuid", None)
+        self._people.append(
+            _RememberedPerson(
+                resolved_uuid=resolved_uuid,
+                name=name,
+                summary=_summary_of(extracted_node),
+                is_new=isinstance(own_uuid, str) and own_uuid == resolved_uuid,
+                surface=surface,
+            )
+        )
 
     def _add_match_keys(
         self, payload: dict[str, Any], extracted_node: object, resolved_uuid: str
@@ -163,7 +209,167 @@ class SurfaceRecorder:
 
     def surfaces_by_uuid(self) -> dict[str, list[str]]:
         with self._lock:
-            return {uuid: list(surfaces) for uuid, surfaces in self._surfaces.items()}
+            surfaces = {uuid: list(items) for uuid, items in self._surfaces.items()}
+            people = list(self._people) if self._suggest_same_memory else []
+        if not people:
+            return surfaces
+        return _with_same_memory_suggestions(surfaces, people)
+
+
+def _with_same_memory_suggestions(
+    surfaces: dict[str, list[str]], people: list[_RememberedPerson]
+) -> dict[str, list[str]]:
+    """A copy of ``surfaces`` with same-memory merge suggestions applied; never raises.
+
+    ``surfaces`` is already a snapshot copy, so it is returned unchanged when the comparison
+    fails: a suggestion failure must never fail the publish.
+    """
+    try:
+        suggested = {uuid: list(items) for uuid, items in surfaces.items()}
+        origins = _surface_origins(suggested)
+        _suggest_same_memory(suggested, origins, people[:_MAX_SAME_MEMORY_PEOPLE])
+        return suggested
+    except Exception:  # noqa: BLE001 - a suggestion must never fail the publish
+        logger.warning(
+            "Same-memory merge suggestion failed; publishing mention surfaces without suggestions."
+        )
+        return surfaces
+
+
+def _surface_origins(surfaces: dict[str, list[str]]) -> dict[tuple[str, str], int]:
+    """Map each recorded ``(uuid, surface)`` to its index in the working surface list.
+
+    A suggestion rewrites its item in place, so the index outlives the rewrite; a later
+    suggestion for the same carrier mention is still found by the surface it was recorded as.
+    """
+    return {
+        (uuid, surface): index
+        for uuid, items in surfaces.items()
+        for index, surface in enumerate(items)
+    }
+
+
+def _suggest_same_memory(
+    surfaces: dict[str, list[str]],
+    origins: dict[tuple[str, str], int],
+    people: list[_RememberedPerson],
+) -> None:
+    """Write merge-suggestion keys on ``surfaces`` for each matching pair of remembered people."""
+    by_uuid: dict[str, list[_RememberedPerson]] = {}
+    for person in people:
+        by_uuid.setdefault(person.resolved_uuid, []).append(person)
+    uuids = list(by_uuid)
+    for left_index, left_uuid in enumerate(uuids):
+        for right_uuid in uuids[left_index + 1:]:
+            _suggest_pair(surfaces, origins, by_uuid[left_uuid], by_uuid[right_uuid])
+
+
+def _suggest_pair(
+    surfaces: dict[str, list[str]],
+    origins: dict[tuple[str, str], int],
+    left_people: list[_RememberedPerson],
+    right_people: list[_RememberedPerson],
+) -> None:
+    """Suggest one merge for the pair of entities when the pair rule allows it."""
+    left_uuid = left_people[0].resolved_uuid
+    right_uuid = right_people[0].resolved_uuid
+    left_new = any(person.is_new for person in left_people)
+    right_new = any(person.is_new for person in right_people)
+    if not left_new and not right_new:
+        return
+    if _proposes(surfaces, left_uuid, right_uuid) or _proposes(surfaces, right_uuid, left_uuid):
+        return
+    for left_person in left_people:
+        for right_person in right_people:
+            result = same_memory_match(
+                left_name=left_person.name,
+                left_summary=left_person.summary,
+                right_name=right_person.name,
+                right_summary=right_person.summary,
+            )
+            if result is None:
+                continue
+            carrier, target_uuid = _carrier_and_target(
+                left_person, right_person, left_new=left_new, right_new=right_new
+            )
+            _write_suggestion(surfaces, origins, carrier, target_uuid, result.reasons)
+            return
+
+
+def _carrier_and_target(
+    left_person: _RememberedPerson,
+    right_person: _RememberedPerson,
+    *,
+    left_new: bool,
+    right_new: bool,
+) -> tuple[_RememberedPerson, str]:
+    """The carrier mention and the target uuid.
+
+    Exactly one side new: the new side carries into the stored side. Both new: the later-seen
+    side (the right one, pairs are visited in first-seen order) carries into the earlier one.
+    """
+    if left_new and not right_new:
+        return left_person, right_person.resolved_uuid
+    return right_person, left_person.resolved_uuid
+
+
+def _proposes(surfaces: dict[str, list[str]], owner_uuid: str, target_uuid: str) -> bool:
+    """True when any surface of ``owner_uuid`` already carries ``p`` naming ``target_uuid``."""
+    return any(
+        parse_surface_match(surface)[2] == target_uuid
+        for surface in surfaces.get(owner_uuid, ())
+    )
+
+
+def _write_suggestion(
+    surfaces: dict[str, list[str]],
+    origins: dict[tuple[str, str], int],
+    carrier: _RememberedPerson,
+    target_uuid: str,
+    reasons: tuple[str, ...],
+) -> None:
+    """Write ``p``/``c`` on the carrier's surface, else append a new surface."""
+    items = surfaces.get(carrier.resolved_uuid)
+    index = origins.get((carrier.resolved_uuid, carrier.surface))
+    if not items or index is None or index >= len(items):
+        return
+    payload = json.loads(items[index])
+    if not isinstance(payload, dict):
+        return
+    existing = payload.get("p")
+    if isinstance(existing, str) and existing:
+        _append_suggestion_surface(items, payload, carrier, target_uuid, reasons)
+        return
+    payload["p"] = target_uuid
+    if "c" not in payload:
+        payload["c"] = list(reasons)
+    items[index] = _canonical_json(payload)
+
+
+def _append_suggestion_surface(
+    items: list[str],
+    payload: dict[str, Any],
+    carrier: _RememberedPerson,
+    target_uuid: str,
+    reasons: tuple[str, ...],
+) -> None:
+    """Append a further surface with the same ``k``/``s``/``r`` plus this ``p`` and ``c``."""
+    extra: dict[str, Any] = {
+        "k": payload.get("k", ""),
+        "s": payload.get("s", carrier.name),
+        "p": target_uuid,
+        "c": list(reasons),
+    }
+    if "r" in payload:
+        extra["r"] = payload["r"]
+    encoded = _canonical_json(extra)
+    if encoded not in items and len(items) < _MAX_SURFACES_PER_UUID:
+        items.append(encoded)
+
+
+def _canonical_json(payload: dict[str, Any]) -> str:
+    """The canonical surface encoding: sorted keys, no spaces, unescaped text."""
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 if _TraceBase is not None:
