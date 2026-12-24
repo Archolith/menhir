@@ -430,7 +430,8 @@ class RecallFrontierMixin:
     async def _plan_view_authority_suppression(
         self, query: str, namespace: str, candidate_inputs: list[dict[str, object]]
     ) -> frozenset[str]:
-        """Provenance-linked current-state View suppression (Step 7 canary).
+        """Provenance-linked current-state View suppression (Step 7). Recall does not call it while
+        `HIDE_REPLACED_MEMORIES` is off.
 
         Returns the candidate uuids a current scalar_state View is authorised to suppress: empty
         unless an EXPLICIT current-state query has provenance-linked stale predecessors that pass all
@@ -439,11 +440,9 @@ class RecallFrontierMixin:
         source, the episode that MENTIONS it or the user turn that episode was projected from, and
         returns suppression in that SAME entity space. A shared source does not show that
         a candidate is about the slot, so its own text is checked too, and the question's subject is
-        resolved from the question (#568, #1253). Memories linked only through a user turn
-        are left out for now (`HIDE_THROUGH_USER_TURN`, #1672). Read-only; never mutates the graph."""
+        resolved from the question (#568, #1253). Read-only; never mutates the graph."""
         from menhir.domain.scalar_view_authority import QueryIntent
         from menhir.domain.scalar_view_suppression import (
-            HIDE_THROUGH_USER_TURN,
             authority_query_intent,
             plan_view_suppression,
         )
@@ -468,7 +467,7 @@ class RecallFrontierMixin:
             return frozenset()
         rows = await asyncio.to_thread(
             backend.suppressible_provenance,
-            namespace=namespace, candidate_uuids=uuids, through_user_turns=HIDE_THROUGH_USER_TURN,
+            namespace=namespace, candidate_uuids=uuids
         )
         _audit.audit("provenance", "fetched", namespace=namespace,
                      details={"row_count": len(rows),

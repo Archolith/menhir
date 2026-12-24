@@ -388,6 +388,7 @@ CREATE (currA:TypedAssertion {namespace:$ns, binding_pending:false, operation:'a
     valid_at: datetime('2026-07-15T00:00:00Z'), superseded:false, test_tag:$tag})
 CREATE (v:Entity {view_kind:'scalar_state', view_subject_uuid:$subj, group_id:$ns, namespace:$ns,
     ss_attribute:'owned', ss_scope:'', ss_kind:'count', ss_unit:'', view_current:true,
+    ss_value:'37', valid_at: datetime('2026-07-15T00:00:00Z'),
     test_tag:$tag})
 """
 
@@ -402,7 +403,22 @@ def test_scalar_replaced_ignores_other_memories_of_the_same_episode(jenv):
 
 def test_scalar_replaced_ignores_the_same_value_written_differently(jenv):
     ids = _seed_scalar(jenv)
-    jenv.repo.execute("MATCH (a:TypedAssertion {episode_uuid:$e}) SET a.value_json = '20.00'", {"e": ids["curr_ep"]})
+    jenv.repo.execute("MATCH (a:TypedAssertion {episode_uuid:$e}) SET a.value_json = '20.00' "
+                      "WITH a MATCH (v:Entity {view_subject_uuid:a.subject_uuid}) SET v.ss_value = '20.00'",
+                      {"e": ids["curr_ep"]})
+    assert jenv.nominated() == {}
+
+
+def test_scalar_replaced_follows_the_view_not_the_last_stated_value(jenv):
+    """20, then 37, then "I sold 17": the memory of 20 is right again."""
+    ids = _seed_scalar(jenv)
+    jenv.repo.execute("MATCH (v:Entity {view_subject_uuid:$s}) SET v.ss_value = '20'", {"s": ids["subj"]})
+    assert jenv.nominated() == {}
+
+
+def test_scalar_replaced_ignores_a_memory_of_the_past(jenv):
+    ids = _seed_scalar(jenv)
+    jenv.set(ids["stale_mem"], "n.name = 'user had 20 rare coins', n.content = 'user had 20 rare coins'")
     assert jenv.nominated() == {}
 
 
@@ -426,7 +442,7 @@ def test_scalar_replaced_reads_a_yes_no_memory_past_its_name(jenv, content, old,
         "MATCH (a:TypedAssertion {namespace:$ns}) SET a.attribute = 'is_vegetarian', a.value_kind = 'boolean', "
         "a.stated_span = $span, a.value_json = CASE a.episode_uuid WHEN $old_ep THEN $old ELSE $new END "
         "WITH DISTINCT 1 AS _ MATCH (v:Entity {group_id:$ns, view_kind:'scalar_state'}) "
-        "SET v.ss_attribute = 'is_vegetarian', v.ss_kind = 'boolean'",
+        "SET v.ss_attribute = 'is_vegetarian', v.ss_kind = 'boolean', v.ss_value = $new",
         {"ns": jenv.ns, "old_ep": ids["stale_ep"], "span": content.replace("user is", "I am"), "old": old,
          "new": "false" if old == "true" else "true"})
     jenv.set(ids["stale_mem"], "n.name = 'vegetarian', n.content = $c", c=content)

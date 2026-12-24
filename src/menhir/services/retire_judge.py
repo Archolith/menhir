@@ -9,6 +9,7 @@ same guards `retire_memory` refuses on, so a nominated memory is one `retire_mem
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -79,11 +80,15 @@ def _text(row: dict[str, Any]) -> str:
     return ""
 
 
+#: A memory that says what used to be is not out of date.
+_TELLS_THE_PAST_RE = re.compile(r"\b(?:was|were|had|used to|formerly|previously)\b", re.IGNORECASE)
+
+
 def _was_replaced(row: dict[str, Any]) -> bool:
     """Whether the current value is a later and a different one, which the lookup does not promise."""
-    old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["view_valid_at"])
+    old_at, new_at = parse_iso8601(row["stale_valid_at"]), parse_iso8601(row["current_valid_at"])
     return (old_at is not None and new_at is not None and old_at < new_at
-            and not same_stored_value(row["stale_value"], row["view_value"]))
+            and not same_stored_value(row["stale_value"], row["current_value"]))
 
 
 def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str, str]) -> list[dict[str, Any]]:
@@ -92,6 +97,7 @@ def _replaced_value_rows(backend: GraphBackend, namespace: str, texts: dict[str,
     A row only shows that the memory and the old value share a source, and one message can mention
     many things. There is no question here, hence the empty one.
     """
+    texts = {uuid: text for uuid, text in texts.items() if not _TELLS_THE_PAST_RE.search(text)}
     rows = backend.suppressible_provenance(namespace=namespace, candidate_uuids=list(texts))
     return [
         row for row in mark_replaced_value_rows("", rows, texts)
@@ -211,8 +217,8 @@ def gather_evidence(
         if scalar:
             add(
                 "replacing_value",
-                f"Later value for {scalar.get('attribute')}: {scalar.get('view_value')} "
-                f"(valid {scalar.get('view_valid_at')}). This memory's source recorded "
+                f"Later value for {scalar.get('attribute')}: {scalar.get('current_value')} "
+                f"(valid {scalar.get('current_valid_at')}). This memory's source recorded "
                 f"{scalar.get('stale_value')} (valid {scalar.get('stale_valid_at')}).",
                 f"scalar:{scalar.get('subject_uuid')}/{scalar.get('attribute')}",
             )

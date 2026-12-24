@@ -173,7 +173,7 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(self.name, "facet_graph_reader")
 
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True,
+        self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "suppressible_provenance")
 

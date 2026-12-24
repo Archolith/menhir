@@ -397,11 +397,10 @@ class ReadsProvenanceMixin:
         return out
 
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True,
+        self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
         return self.typed_assertions().suppressible_provenance(
-            namespace=namespace, candidate_uuids=candidate_uuids,
-            through_user_turns=through_user_turns,
+            namespace=namespace, candidate_uuids=candidate_uuids
         )
 
     def extraction_candidate_names(self, namespace: str) -> list[str]:

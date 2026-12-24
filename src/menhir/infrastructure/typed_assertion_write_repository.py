@@ -587,7 +587,7 @@ class TypedAssertionWriteMixin:
         return bool(rows and int(rows[0].get("completed", 0) or 0))
 
     def suppressible_provenance(
-        self, *, namespace: str, candidate_uuids: list[str], through_user_turns: bool = True,
+        self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
         """Deterministic provenance for Step-7 View suppression (read-only, no fuzzy matching).
 
@@ -603,9 +603,12 @@ class TypedAssertionWriteMixin:
         * the uuid of the MENTIONS episode itself (legacy and direct ingest).
 
         `ADMITTED_ON` is not followed: it also links an agent's own memory to the turn it cites.
-        ``through_user_turns=False`` leaves the first way out; recall passes `HIDE_THROUGH_USER_TURN`
-        (`scalar_view_suppression`). A reading of a turn that was since withdrawn or re-read is no
-        longer what the user said, so a superseded assertion counts only when it names the episode.
+        A reading of a turn that was since withdrawn or re-read is no longer what the user said, so a
+        superseded assertion counts only when it names the episode.
+
+        ``view_value`` and ``view_valid_at`` are the latest stated value. ``current_value``,
+        ``current_display`` and ``current_valid_at`` are the View's own, which also count later changes:
+        after "I own 37" and "I sold 17" they say 20, not 37. Say what is true now with those.
 
         Provenance link is SLOT IDENTITY among grounded typed assertions, joined to the candidate via
         that shared episode -- NOT a `SUPERSEDES` edge, and NOT text/slot matching on the entity.
@@ -627,7 +630,6 @@ class TypedAssertionWriteMixin:
         if not candidate_uuids:
             return []
         dialect = dialect_for(self._neo4j)
-        episode_only = "WITH n, epi.uuid AS source_id, false AS by_turn"
         rows = self._execute(
             f"""
             MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity)
@@ -636,7 +638,7 @@ class TypedAssertionWriteMixin:
               AND {scalar_row_visible("n")} AND {scalar_episode_visible("epi")}
             {scalar_erasure_gate("epi", "epi, n")}
             {scalar_erasure_gate("n", "epi, n")}
-            {_suppression_source_ids(dialect) if through_user_turns else episode_only}
+            {_suppression_source_ids(dialect)}
             MATCH (c:TypedAssertion)
             WHERE {tenant_scope_cypher("c", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
               AND {scalar_assertion_visible("c")}
@@ -658,9 +660,11 @@ class TypedAssertionWriteMixin:
                 {scalar_erasure_lookups("v")}
                 RETURN count(DISTINCT v) AS view_count,
                        count(DISTINCT CASE WHEN {scalar_view_visible("v")} AND {SCALAR_ERASURE_CLEAR}
-                                           THEN v END) AS eligible_view_count
+                                           THEN v END) AS eligible_view_count,
+                       max(v.ss_value) AS current_value, max(v.ss_display) AS current_display,
+                       max(toString(v.valid_at)) AS current_valid_at
             }}
-            WITH n, c, view_count, eligible_view_count
+            WITH n, c, view_count, eligible_view_count, current_value, current_display, current_valid_at
             WHERE view_count = 1 AND eligible_view_count = 1
             CALL {{
                 WITH c
@@ -701,6 +705,7 @@ class TypedAssertionWriteMixin:
                    c.value_kind AS value_kind, coalesce(c.unit, '') AS unit,
                    lv AS view_value, lva AS view_valid_at, lt AS evidence_tier,
                    true AS view_current, (view_count = 1) AS is_sole_current,
+                   current_value, current_display, current_valid_at,
                    c.value_json AS stale_value, toString(c.valid_at) AS stale_valid_at
             """,
             params={

@@ -30,7 +30,7 @@ than experiments and are not listed.
 | Verifier sync | `verifier_sync_enabled` / `MENHIR_VERIFIER_SYNC_ENABLED` | opt-in; see "Warden profiles" below | — |
 | Consolidation audit | `personal_memory_consolidation_audit_enabled` / `MENHIR_PERSONAL_MEMORY_CONSOLIDATION_AUDIT_ENABLED` | opt-in diagnostics | — |
 | Recall audit | `personal_memory_recall_audit_enabled` / `MENHIR_PERSONAL_MEMORY_RECALL_AUDIT_ENABLED` | opt-in diagnostics | — |
-| Hiding a replaced value learned from a user message in recall | `HIDE_THROUGH_USER_TURN` in `src/menhir/domain/scalar_view_suppression.py` (a constant, no env) | off until the rules for hiding are settled; scalar View authority hides only memories whose value names the mentioning episode itself | #1672 |
+| Hiding a memory whose value was replaced, on a "now" question | `HIDE_REPLACED_MEMORIES` in `src/menhir/domain/scalar_view_suppression.py` (a constant, no env) | off since 2026-12-24 by owner decision, which reverses the default kept in #568; kept until a reader test decides whether to delete it | #1672 |
 | Automatic deletion (TTL sweep, decay, orphan episodes) | `auto_delete_mode` / `MENHIR_AUTO_DELETE_MODE` | `off`; `propose` records `delete_proposal` rows; `on` deletes | — |
 
 ## Removed 2026-10-28 and 2026-10-29 (#399)
@@ -145,6 +145,8 @@ Not yet measured (non-blocking, #345): AMA stale-before-current and answer-level
 | Two-tier self identity (episodes that cannot reach the anchored speaker marker bind the user to one inferred self per namespace instead of an ordinary "user" node; recall reads both tiers labelled; verbatim client copies of hook turns skip extraction) | `inferred_self_mode` / `MENHIR_INFERRED_SELF_MODE` (`off` / `observe` / `enforce`, default `enforce`; pin `off` to opt out) | `begin_extraction_receipt` / `_record_inferred_binding` in `graphiti_extraction_policy.py`; recall in `recall_pipeline.py` (backend) and `cli/bootstrap.py` (hook context); skip in `ingest_worker._try_verbatim_skip`; the re-enable sweep runs in lease recovery whatever the mode | offline and live tests; E2E-19 `two_tier_self` on the deterministic provider, now on shipped defaults; one manual pass on local `qwen3.6-35b-a3b` (2026-10-21): `two_tier_self` passed and, with the mode off, `canonical_self_binds` reproduced the #343 fork | workspace `menhir-two-tier-self-identity-plan-2026-10-21.md` (#343; owner decision 2026-10-21) |
 
 ### Graduated to default-on 2026-10-23: scalar View authority (inert until the scalar lane is on)
+
+Hiding an older fact, the part described below as "may suppress", was turned off on 2026-12-24 (#1672). A View still leads or advises.
 
 | Feature | Flag / env | Gate location | Evidence | Source plan |
 |---|---|---|---|---|

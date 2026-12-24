@@ -33,19 +33,19 @@ from menhir.domain.temporal import TemporalQuery
 from menhir.domain.temporal_intent import classify_temporal_intent
 
 __all__ = [
-    "HIDE_THROUGH_USER_TURN",
+    "HIDE_REPLACED_MEMORIES",
     "SuppressionDecision",
     "SuppressionPlan",
     "authority_query_intent",
     "plan_view_suppression",
 ]
 
-#: May recall hide a memory that only the user's turn links to the replaced value? Off until the rules
-#: for hiding are settled (#1672): nothing here checks that the question is about the replaced value, so
-#: "how many bikes do I own now?" would hide an old memory about coins. Every value read from a user's
-#: message is linked this way, and before #1252's lookup fix none of them was ever found. While this is
-#: off recall does not look for them, so it answers as it did.
-HIDE_THROUGH_USER_TURN = False
+#: Whether recall leaves out a memory whose value was replaced when the question asks about now. Off by
+#: owner decision (2026-12-24, #1672), which reverses the default kept in #568: replaced memories are
+#: shown, to be labelled with the newer value and its date. Hiding also dropped memories on questions
+#: about something else, and the old value still reached the answer through the source messages. The
+#: step is kept, unused, until a reader test of the labels decides whether it can be deleted.
+HIDE_REPLACED_MEMORIES = False
 
 
 def authority_query_intent(query_text: str) -> QueryIntent:

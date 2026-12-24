@@ -18,6 +18,7 @@ import pytest
 from menhir.api.routes_support import ScalarAuthorityVerdictResponse
 from menhir.config.feature_flags import FEATURES, RETIRED
 from menhir.config.settings_model import MemorySettings
+from menhir.domain import scalar_view_suppression
 from menhir.domain.recall import RecallResult, ScalarAuthorityContributor, ScalarAuthorityVerdict
 from menhir.services.context_builder import ContextBuilderService
 from menhir.services.recall_pipeline import _drop_counted_occurrence_observations
@@ -485,6 +486,7 @@ async def test_namespaceless_recall_suppresses_against_default_silo(
     seen: list = []
     _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    monkeypatch.setattr(scalar_view_suppression, "HIDE_REPLACED_MEMORIES", True)
     svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
 
     async def record_scope(query, namespace, candidates):
@@ -498,11 +500,14 @@ async def test_namespaceless_recall_suppresses_against_default_silo(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_recall_drops_only_the_memory_that_holds_the_replaced_value(
-    stub_graphiti_client, stub_memory_graph_adapter,
+@pytest.mark.parametrize("hiding", [False, True])
+async def test_recall_keeps_the_memory_of_a_replaced_value_unless_hiding_is_on(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, hiding,
 ):
-    # Fails if a memory is dropped only because its source message also held an outdated value (#568),
-    # or if the memory of that outdated value comes back.
+    # Fails if the shipped setting hides anything (#1672). With hiding on, fails if a memory is dropped
+    # only because its source message also held an outdated value (#568).
+    assert scalar_view_suppression.HIDE_REPLACED_MEMORIES is False
+    monkeypatch.setattr(scalar_view_suppression, "HIDE_REPLACED_MEMORIES", hiding)
     _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[], state_view=None)
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     job, weight = stub_memory_graph_adapter.candidate_metadata
@@ -517,15 +522,15 @@ async def test_recall_drops_only_the_memory_that_holds_the_replaced_value(
     }
     seen: list = []
 
-    def provenance(*, namespace, candidate_uuids, through_user_turns):
+    def provenance(*, namespace, candidate_uuids):
         seen.append(namespace)
         return [{**row, "candidate_uuid": uuid} for uuid in candidate_uuids]
 
     stub_memory_graph_adapter.backend = SimpleNamespace(suppressible_provenance=provenance)
     svc = _svc(stub_graphiti_client, stub_memory_graph_adapter, **R_ON)
     ids = _ids(await svc.recall("What is my weight now, and where do I work?", namespace="proj"))
-    assert "entity-1" in ids and "entity-2" not in ids
-    assert seen == ["proj"]
+    assert "entity-1" in ids and ("entity-2" in ids) is not hiding
+    assert seen == ["proj"] * hiding
     uncued = _ids(await svc.recall("What is my weight?", namespace="proj"))
     assert "entity-1" in uncued and "entity-2" in uncued
-    assert seen == ["proj"]
+    assert seen == ["proj"] * hiding

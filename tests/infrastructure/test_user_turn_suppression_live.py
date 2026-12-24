@@ -16,7 +16,6 @@ from uuid import uuid4
 
 import pytest
 
-from menhir.domain import scalar_view_suppression
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -101,6 +100,7 @@ def ns(store: Any) -> str:
 
 
 async def _hidden(store: Any, ns: str, question: str) -> set[str]:
+    """What the hiding step would leave out. Recall does not run it: `HIDE_REPLACED_MEMORIES` is off."""
     service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=build_graph_backend(store)))
     memories = [{"uuid": ns + name, "name": name} for name in (OLD, NEW, OTHER)]
     hidden = await RecallFrontierMixin._plan_view_authority_suppression(service, question, ns, memories)
@@ -112,25 +112,14 @@ def test_the_lookup_finds_the_replaced_value(store: Any, ns: str) -> None:
         namespace=ns, candidate_uuids=[ns + name for name in (OLD, NEW, OTHER)])
     old = next(row for row in rows if row["candidate_uuid"] == ns + OLD)
     assert (old["stale_value"], old["view_value"], old["evidence_tier"]) == ("20", "37", "agent")
+    assert (old["current_value"], old["current_display"]) == ("37", "37")
+    assert old["current_valid_at"].startswith("2026-02-01")
 
 
-@pytest.mark.parametrize("question", [
-    QUESTION,
-    "Is the number of rare coins I own now the same as last winter?",
-    "How many bikes do I currently own?",
-])
-async def test_recall_still_hides_nothing_learned_from_a_user_message(
-    store: Any, ns: str, question: str,
-) -> None:
-    assert await _hidden(store, ns, question) == set()
-
-
-async def test_only_the_switch_holds_the_old_memory_back(
-    store: Any, ns: str, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without this the test above would pass on a lookup that finds nothing, as it did before #1252."""
-    monkeypatch.setattr(scalar_view_suppression, "HIDE_THROUGH_USER_TURN", True)
+async def test_the_hiding_step_works_on_real_data_but_ignores_the_topic(store: Any, ns: str) -> None:
+    """Why it is off (#1672): it finds the old memory, and drops it on a question about bikes too."""
     assert await _hidden(store, ns, QUESTION) == {OLD}
+    assert await _hidden(store, ns, "How many bikes do I currently own?") == {OLD}
 
 
 def test_retire_lists_only_the_memory_that_states_the_old_value(store: Any, ns: str) -> None:

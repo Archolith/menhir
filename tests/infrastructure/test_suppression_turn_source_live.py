@@ -175,13 +175,15 @@ def test_a_withdrawn_reading_counts_only_when_it_names_the_episode(store: Store)
     assert len(g.rows()) == 1
 
 
-def test_leaving_user_turns_out_keeps_only_the_episode_link(store: Store) -> None:
+def test_the_view_says_what_is_true_now(store: Store) -> None:
+    """The latest stated value is not the current one when a later change was counted in."""
     g = _seed(store)
-    read = build_graph_backend(store).suppressible_provenance
-    ask = {"namespace": g.ns, "candidate_uuids": [g.id("memory")], "through_user_turns": False}
-    assert read(**ask) == []
-    g.run("MATCH (a:TypedAssertion {assertion_id: $tag + '-old-a'}) SET a.episode_uuid = $tag + '-twin'")
-    assert len(read(**ask)) == 1
+    at = "$at" if isinstance(store, FalkorLiteRepository) else "datetime($at)"
+    g.run(f"MATCH (v:Entity {{uuid: $tag + '-view'}}) SET v.ss_value = '20', v.ss_display = '20', v.valid_at = {at}",
+          at=encode_instant(datetime(2022, 1, 1, tzinfo=UTC)))
+    (row,) = g.rows()
+    assert (row["view_value"], row["current_value"], row["current_display"]) == ("37", "20", "20")
+    assert row["current_valid_at"].startswith("2022-01-01") and row["view_valid_at"].startswith("2021-01-01")
 
 
 def test_an_agent_memory_admitted_on_the_turn_is_not_the_turn(store: Store) -> None:
