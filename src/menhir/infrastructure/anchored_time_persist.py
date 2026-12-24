@@ -33,6 +33,7 @@ from menhir.domain.namespace import (
     namespace_spellings,
     tenant_scope_cypher,
 )
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
 
 if TYPE_CHECKING:
     from menhir.infrastructure.falkor_atomic import CommandOutcome
@@ -204,7 +205,7 @@ def persist_statement(
     group_id: str,
     edge_uuids: Iterable[str],
     speech_date: date | None,
-    native: bool = False,
+    dialect: CypherDialect = NEO4J,
 ) -> tuple[str, dict[str, Any], bool] | None:
     """``(cypher, params, expiry)`` for this call's contract write, or None when there is nothing
     to write (``report.persist`` is then set to ``no_episode`` / ``no_rows``)."""
@@ -222,14 +223,14 @@ def persist_statement(
         "tenant_namespaces": namespace_spellings(_namespace_of(group_id)),
     }
     expiry = any("time_world_end_s" in row for row in rows)
-    if native and expiry:
+    if dialect.native and expiry:
         for row in rows:
             if "time_world_end" in row:
                 row["time_world_end_utc"] = _utc_isoformat(row["time_world_end"])
     if not expiry:
         statement = PERSIST_CYPHER
     else:
-        statement = EXPIRY_PERSIST_CYPHER_FALKOR if native else EXPIRY_PERSIST_CYPHER
+        statement = EXPIRY_PERSIST_CYPHER_FALKOR if dialect.native else EXPIRY_PERSIST_CYPHER
     return statement, params, expiry
 
 
@@ -289,7 +290,7 @@ def persist_anchored_time_in_command(
         group_id=group_id,
         edge_uuids=edge_uuids,
         speech_date=speech_date,
-        native=True,
+        dialect=FALKOR,
     )
     if prepared is None:
         return
@@ -332,7 +333,7 @@ async def persist_anchored_time(
         group_id=group_id,
         edge_uuids=edge_uuids,
         speech_date=speech_date,
-        native=native,
+        dialect=FALKOR if native else NEO4J,
     )
     if prepared is None:
         return
