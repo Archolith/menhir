@@ -80,6 +80,18 @@ def _init_pending_actions(db: Path) -> None:
     PendingActionStore(db_path=db)._ensure_ready()
 
 
+def _init_merge_pair_decisions(db: Path) -> None:
+    from menhir.infrastructure.merge_pair_decisions import MergePairDecisionStore
+
+    MergePairDecisionStore(db_path=db)._ensure_ready()
+
+
+def _init_split_suggestion_decisions(db: Path) -> None:
+    from menhir.infrastructure.split_suggestion_decisions import SplitSuggestionDecisionStore
+
+    SplitSuggestionDecisionStore(db_path=db)._ensure_ready()
+
+
 def _init_erasure_subjects(db: Path) -> None:
     from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 
@@ -144,6 +156,9 @@ INITIALIZERS = [
     ("ensure_lineage_columns", _with_conn(ensure_lineage_columns)),
     # pending_actions.py:122-134 creates its own table outside schema_migrations (CF-329).
     ("PendingActionStore._ensure_ready", _init_pending_actions),
+    # merge_pair_decisions.py creates its own table outside schema_migrations.
+    ("MergePairDecisionStore._ensure_ready", _init_merge_pair_decisions),
+    ("SplitSuggestionDecisionStore._ensure_ready", _init_split_suggestion_decisions),
     # erasure_subjects + erased_subject_denylist.
     ("ErasureSubjectStore._ensure_ready", _init_erasure_subjects),
     ("ensure_erasure_denylist", _with_conn(ensure_erasure_denylist)),

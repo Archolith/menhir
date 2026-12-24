@@ -36,7 +36,7 @@ import uuid as uuidlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from typing import Any
+from typing import Any, NoReturn
 
 from menhir.domain import merge_delta as md
 from menhir.domain import merge_snapshot as ms
@@ -80,6 +80,12 @@ from menhir.services.saga_reconcile_outcomes import (
     WOULD_RESTORE,
     summarize_outcomes,
 )
+from menhir.services.split_unmerge_guard import (
+    SPLIT_SINCE_MERGE,
+    SplitBlock,
+    find_split_blocking_unmerge,
+    split_block_message,
+)
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -96,6 +102,41 @@ ALREADY_RESTORED = "ALREADY_RESTORED"
 UNMERGE_REFUSED_BY_ERASE = "UNMERGE_REFUSED_BY_ERASE"
 
 
+def _plan_facts(plan: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """``(fact_uuid, peer_uuid)`` pairs the restore plan carries. Missing keys mean no facts."""
+    facts: list[tuple[str, str]] = []
+    for key in ("fact_out", "fact_in"):
+        for item in plan.get(key) or []:
+            facts.append((str(item["uuid"]), str(item["peer_uuid"])))
+    return facts
+
+
+def _plan_fact_uuids(plan: Mapping[str, Any]) -> list[str]:
+    """Sorted distinct fact uuids of the restore plan's fact_out + fact_in (ids only)."""
+    return sorted({uuid for uuid, _peer in _plan_facts(plan)})
+
+
+def _split_refusal(
+    block: SplitBlock,
+    *,
+    merge_op_id: str | None,
+    op_id: str | None = None,
+) -> dict[str, Any]:
+    """The shared SPLIT_SINCE_MERGE refusal shape (with op_id once a row was prepared)."""
+    diagnostics: dict[str, Any] = {
+        "merge_op_id": merge_op_id,
+        "split_op_id": block.split_op_id,
+        "original_uuid": block.original_uuid,
+        "rule": block.rule,
+    }
+    if op_id is not None:
+        diagnostics["op_id"] = op_id
+    return {
+        "restored": 0,
+        "reason": SPLIT_SINCE_MERGE,
+        "message": split_block_message(block),
+        "diagnostics": diagnostics,
+    }
 
 
 @dataclass
@@ -207,6 +248,22 @@ class UnmergeCoordinator:
                 "diagnostics": {"observed": observed, "merge_op_id": merge_op_id},
             }
 
+        # --- Build the restore plan early: the split guard below inspects its moved facts, and
+        # the fingerprint checks above must still win first.
+        plan = self._build_restore_plan(survivor, absorbed)
+
+        # --- SPLIT GUARD (Unit 4a): a standing split since this merge would make the restore
+        # recreate a fact the split moved. Refuses before GUARD 2 and before any journal write.
+        conflict = find_split_blocking_unmerge(
+            self.journal,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            facts=_plan_facts(plan),
+            merge_op_id=merge_op_id,
+        )
+        if conflict is not None:
+            return _split_refusal(conflict, merge_op_id=merge_op_id)
+
         # --- GUARD 2: the survivor must still hold exactly what the merge wrote. If someone changed
         # it afterwards, that newer state is PRESERVED, not clobbered (invariant 9).
         current_survivor = self.graph_adapter.fetch_survivor_properties(survivor_uuid) or {}
@@ -238,7 +295,6 @@ class UnmergeCoordinator:
                 },
             }
 
-        plan = self._build_restore_plan(survivor, absorbed)
         if dry_run:
             return self._dry_run_report(
                 merge_op_id, read_epoch, raw, survivor_uuid, absorbed, plan
@@ -252,6 +308,7 @@ class UnmergeCoordinator:
             "absorbed_uuid": absorbed_uuid,
             "requested_at": _utc_now_iso(),
             "expected_before_sha256": merged_fp,
+            "fact_uuids": _plan_fact_uuids(plan),
             EPOCH_KEY: read_epoch,
         }
 
@@ -524,6 +581,66 @@ class UnmergeCoordinator:
         ):
             return self._apply_owned(request, plan, owner_token=owner_token)
 
+    def _apply_split_refusal(
+        self,
+        request: dict[str, Any],
+        plan: dict[str, Any],
+        *,
+        op_id: str,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        owner_token: str,
+    ) -> dict[str, Any] | None:
+        """The in-apply split guard and fact-peer re-check (Unit 4a), or None to proceed.
+
+        A split may have committed after the pre-check and before PREPARE, and a committed undo
+        after GUARD 3 deletes a peer, so the restore would silently skip a fact whose peer
+        vanished. Both are re-checked here, before any graph write.
+        """
+        merge_op_id_raw = request.get("merge_op_id")
+        merge_op_id = str(merge_op_id_raw) if merge_op_id_raw is not None else None
+        facts = _plan_facts(plan)
+        conflict = find_split_blocking_unmerge(
+            self.journal,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            facts=facts,
+            merge_op_id=merge_op_id,
+            own_op_id=op_id,
+        )
+        if conflict is not None:
+            self.journal.mark_failed(
+                op_id,
+                owner_token=owner_token,
+                reason=f"{SPLIT_SINCE_MERGE}: {split_block_message(conflict)}",
+            )
+            return _split_refusal(conflict, merge_op_id=merge_op_id, op_id=op_id)
+
+        fact_peers = [peer for _uuid, peer in facts]
+        if fact_peers:
+            present = self.graph_adapter.peers_exist(fact_peers)
+            missing_fact_peers = sorted({u for u in fact_peers if u not in present})
+            if missing_fact_peers:
+                self.journal.mark_failed(
+                    op_id,
+                    owner_token=owner_token,
+                    reason=(
+                        f"{MISSING_PEER}: fact peer(s) missing at apply: "
+                        f"{', '.join(missing_fact_peers)}"
+                    ),
+                )
+                return {
+                    "restored": 0,
+                    "reason": MISSING_PEER,
+                    "message": "a fact peer no longer exists; nothing was restored",
+                    "diagnostics": {
+                        "missing_peers": missing_fact_peers,
+                        "merge_op_id": merge_op_id,
+                        "op_id": op_id,
+                    },
+                }
+        return None
+
     def _settle_applied(
         self, op_id: str, merge_op_id: str, observed_fp: str, *, owner_token: str
     ) -> dict[str, Any]:
@@ -568,6 +685,24 @@ class UnmergeCoordinator:
             "diagnostics": {"fence_reason": fence_reason},
         }
 
+    def _quarantine_drift(self, diag: dict[str, Any], *, owner_token: str) -> NoReturn:
+        """Route a row whose graph state cannot be verified to NEEDS_REVIEW, then raise."""
+        op_id, expected_before = diag["op_id"], diag["expected_before"]
+        survivor_uuid, absorbed_uuid = diag["survivor_uuid"], diag["absorbed_uuid"]
+        self.journal.mark_needs_review(
+            op_id,
+            observed_error=diag["observed_error"],
+            owner_token=owner_token,
+        )
+        if expected_before is None:
+            raise MergeDrift(
+                f"op {op_id} has no frozen precondition; NOT mutating (fail closed)"
+            )
+        raise MergeDrift(
+            f"precondition drift for {survivor_uuid} <- {absorbed_uuid} (op {op_id}): the graph "
+            f"is in neither the expected before- nor after-state; NOT restoring"
+        )
+
     def _apply_owned(
         self, request: dict[str, Any], plan: dict[str, Any], *, owner_token: str
     ) -> dict[str, Any]:
@@ -599,19 +734,21 @@ class UnmergeCoordinator:
         # FAIL CLOSED: a request with no frozen precondition cannot be verified, so it must NOT be
         # applied. Waving it through would mutate a possibly-drifted graph with no check at all.
         if outcome == WOULD_NEEDS_REVIEW:
-            self.journal.mark_needs_review(
-                op_id,
-                observed_error=diag["observed_error"],
-                owner_token=owner_token,
-            )
-            if expected_before is None:
-                raise MergeDrift(
-                    f"op {op_id} has no frozen precondition; NOT mutating (fail closed)"
-                )
-            raise MergeDrift(
-                f"precondition drift for {survivor_uuid} <- {absorbed_uuid} (op {op_id}): the graph "
-                f"is in neither the expected before- nor after-state; NOT restoring"
-            )
+            self._quarantine_drift(diag, owner_token=owner_token)
+
+        # --- SPLIT GUARD INSIDE APPLY (Unit 4a): the pre-check passed before PREPARE, but a split
+        # may have committed since. Only reached on WOULD_RESTORE -- the already-applied path above
+        # deliberately does not run the guard (a crash after the graph write must settle COMMITTED).
+        refusal = self._apply_split_refusal(
+            request,
+            plan,
+            op_id=op_id,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            owner_token=owner_token,
+        )
+        if refusal is not None:
+            return refusal
 
         epoch = stored_epoch(request)
         row = self.journal.get(op_id) or {}
@@ -706,7 +843,7 @@ class UnmergeCoordinator:
         #    reaches WOULD_RESTORE if the snapshot loads AND the restore plan builds.
         try:
             body = ms.load_snapshot(ms.loads(row["before_snapshot_json"]))
-            _ = self._build_restore_plan(
+            plan = self._build_restore_plan(
                 ms.decode_node(body["survivor"]), ms.decode_node(body["absorbed"])
             )
         except (TypeError, ValueError, ms.SnapshotSchemaError) as exc:
@@ -723,6 +860,24 @@ class UnmergeCoordinator:
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             diagnostics["observed_error"] = f"unclassifiable row: {type(exc).__name__}: {exc}"
             return (WOULD_NEEDS_REVIEW, diagnostics)
+
+        # 4b. The split guard is reported, not turned into a different outcome: a dry-run forecast
+        #     of a blocked row is still WOULD_RESTORE, annotated with the blocking split's op id.
+        if outcome == WOULD_RESTORE:
+            conflict = find_split_blocking_unmerge(
+                self.journal,
+                survivor_uuid=str(
+                    diag.get("survivor_uuid") or request.get("survivor_uuid") or ""
+                ),
+                absorbed_uuid=str(
+                    diag.get("absorbed_uuid") or request.get("absorbed_uuid") or ""
+                ),
+                facts=_plan_facts(plan),
+                merge_op_id=str(diag.get("merge_op_id") or request.get("merge_op_id") or ""),
+                own_op_id=op_id,
+            )
+            if conflict is not None:
+                diag["split_conflict"] = conflict.split_op_id
 
         # 5. The coordinator's own classification. Ensure the shared keys reconcile needs are set.
         if "operation_kind" not in diag:
@@ -891,6 +1046,7 @@ __all__ = [
     "MISSING_PEER",
     "PREPARE_FAILED",
     "ALREADY_RESTORED",
+    "SPLIT_SINCE_MERGE",
     "UNMERGE_REFUSED_BY_ERASE",
     "REFUSED_BY_FENCE",
 ]

@@ -36,13 +36,14 @@ from menhir.services.candidate_approval import (
     reject_structured_candidate,
 )
 from menhir.services.lifecycle_service import LifecycleService
+from menhir.services.name_embedding import EMBED_TIMEOUT_S, embed_entity_name
 
 logger = logging.getLogger(__name__)
 
 #: A hung embedder must not hold an approval; past this the candidate is approved unembedded.
 #: Kept well under the stdio bridge's 30 s HTTP timeout, with no 429-backoff extension, so the
 #: embed alone cannot make a caller see a failure for an approval that committed.
-_EMBED_TIMEOUT_S = 10.0
+_EMBED_TIMEOUT_S = EMBED_TIMEOUT_S
 
 
 def _namespace_scope(namespace: str | None) -> dict[str, Any]:
@@ -84,25 +85,20 @@ class CandidateService:
         still approves, and the result reports ``name_embedded: false``.
         """
         try:
-            # Graphiti embeds an entity name with only newlines replaced; match it, after scrubbing,
-            # because a candidate staged before labels were scrubbed can carry a secret in its name.
-            text = str(ensure_scrubbed(name) or "").replace("\n", " ")
-            if not text.strip():
-                return None
             client = getattr(self.lifecycle_service, "graphiti_client", None)
-            embed = getattr(client, "embed_query", None)
-            if embed is None:
-                return None
-            vector = await await_with_backoff_aware_timeout(
-                embed(text), timeout_s=_EMBED_TIMEOUT_S, max_extension=0.0
-            )
-            result = [float(value) for value in vector] if vector is not None else []
-        except Exception:  # best-effort: never fail an approval on an embed error or timeout
+        except Exception:  # best-effort: never fail an approval reading the client
             logger.warning(
                 "Name embedding failed for approved candidate=%s", uuid, exc_info=True
             )
             return None
-        return result or None
+        return await embed_entity_name(
+            client,
+            name,
+            label=uuid,
+            scrub=ensure_scrubbed,
+            with_timeout=await_with_backoff_aware_timeout,
+            timeout_s=_EMBED_TIMEOUT_S,
+        )
 
     async def approve(
         self,

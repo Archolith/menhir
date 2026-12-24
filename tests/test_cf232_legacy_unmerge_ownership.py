@@ -63,6 +63,15 @@ class _Journal:
     def _ensure_ready(self) -> None:
         pass
 
+    def standing_split_rows(self, original_uuids):
+        return []
+
+    def row_is_older(self, op_id, than_op_id):
+        return False
+
+    def unresolved_requests(self, operation_kinds):
+        return []
+
     def prepare(self, **kw: Any) -> None:
         self.expected_token = kw.get("owner_token")
         self.events.append(("prepare", str(kw.get("op_id"))))

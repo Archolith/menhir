@@ -25,6 +25,8 @@ EXPECTED_TOOL_NAMES = frozenset({
     "add_candidate",
     "list_candidates",
     "review_candidate",
+    "review_merge",
+    "review_split",
     "add_memory",
     "add_memory_and_track",
     "add_todo",

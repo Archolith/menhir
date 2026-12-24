@@ -68,6 +68,12 @@ SECRET = "the erased sentence"
 _BOTH = {"survivor_present": True, "absorbed_present": True, "lineage_recorded": False}
 _MERGED = {"survivor_present": True, "absorbed_present": False, "lineage_recorded": True}
 
+#: An eligibility answer that lets a merge proceed.
+_ALLOWED = SimpleNamespace(
+    allowed=True, reason_code=None, diagnostics={},
+    survivor_lineage=(), absorbed_lineage=(),
+)
+
 
 class Crash(BaseException):
     """The process dies inside the graph write: nothing settles the row."""
@@ -111,7 +117,7 @@ class Graph:
 
     # ---- reads
     def evaluate_merge_eligibility(self, survivor_uuid, absorbed_uuid):
-        return SimpleNamespace(allowed=True, reason_code=None, diagnostics={})
+        return _ALLOWED
 
     def capture_merge_snapshot(self, survivor_uuid, absorbed_uuid, *, similarity=None):
         snapshot = ms.build_snapshot(
@@ -649,7 +655,7 @@ def test_the_repository_merge_returns_a_refusal_when_the_epoch_moved(monkeypatch
     repository = CorrelationRepository(store)
     monkeypatch.setattr(
         repository, "evaluate_merge_eligibility",
-        lambda s, a: SimpleNamespace(allowed=True, reason_code=None, diagnostics={}),
+        lambda s, a: _ALLOWED,
     )
 
     result = repository.merge_entity("s", "a", similarity=0.9, read_epoch=1)
@@ -1001,7 +1007,7 @@ def _merge_entity(store: _MergeStore, monkeypatch) -> dict[str, Any]:
     monkeypatch.setattr(
         repo,
         "evaluate_merge_eligibility",
-        lambda *_a: SimpleNamespace(allowed=True, reason_code=None, diagnostics={}),
+        lambda *_a: _ALLOWED,
     )
     return repo.merge_entity("s", "a", similarity=0.9, read_epoch=0, operation_id="op")
 

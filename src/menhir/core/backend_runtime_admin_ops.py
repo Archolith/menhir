@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.config import redact_uri_credentials
 from menhir.core.tenancy import pinned_namespace, require_own_object
@@ -19,6 +19,11 @@ from menhir.services.embedding_identity import (
 )
 
 from .backend_shared import _to_jsonable
+
+if TYPE_CHECKING:
+    from menhir.infrastructure import MemoryGraphAdapter
+    from menhir.services.merge_coordinator import MergeCoordinator
+    from menhir.services.split_coordinator import SplitCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -1089,4 +1094,186 @@ class RuntimeProviderAdminOpsMixin:
         scope = {"namespace": namespace} if namespace else {}
         return _to_jsonable(
             await self.built.candidate_service.approve(uuid, evidence_tier=tier, **scope)
+        )
+
+    async def decide_merge_proposal(
+        self,
+        keep_uuid: str,
+        merge_uuid: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the proposal service, which owns the visibility/kind gate and the decision table.
+        # The coordinator is the correlation service's own merge_coordinator property -- the one
+        # every confirmed merge already goes through -- never a second MergeCoordinator built here.
+        # Resolve the namespace exactly as list_merge_proposals does; the client pin is forced
+        # upstream (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.merge_proposal_service import decide_merge_proposal
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("merge proposal decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._merge_coordinator_for(adapter)
+        # The decision store write, journal reads and the merge saga are blocking; run them off
+        # the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_merge_proposal,
+                adapter,
+                coordinator,
+                keep_uuid=keep_uuid,
+                merge_uuid=merge_uuid,
+                decision=decision,
+                namespace=namespace,
+            )
+        )
+
+    def _merge_coordinator_for(self, adapter: MemoryGraphAdapter) -> MergeCoordinator:
+        """The correlation service's own ``merge_coordinator`` property for this graph adapter.
+
+        The coordinator is never built here directly: it is read off a ``CorrelationService`` (the
+        one the pipeline already uses for pair classification), so its ``merge_coordinator``
+        property is the single owner of the decision store, snapshot ceiling and journal vetoes.
+        The service is built the same way ``LifecycleService._build_correlation_service`` builds it
+        and cached on this provider, so two decisions in one runtime share one coordinator. The
+        Graphiti client and LLM come from the built artifacts when present; a test or a read-only
+        runtime that lacks them still resolves a coordinator over the adapter.
+        """
+        from menhir.services.correlation_service import CorrelationService
+
+        service = getattr(self, "_merge_correlation_service", None)
+        if service is None:
+            built = self.built
+            service = getattr(built, "correlation_service", None)
+            if service is None:
+                service = CorrelationService(
+                    adapter,
+                    getattr(built, "graphiti_client", None),
+                    llm=getattr(built, "llm", None),
+                )
+            self._merge_correlation_service = service
+        return service.merge_coordinator
+
+    def _split_coordinator_for(self, adapter: MemoryGraphAdapter) -> SplitCoordinator:
+        """One cached split coordinator over ``adapter`` and a fresh SQLite journal.
+
+        Its scalar service uses the scheduler's history setting so a split or undo reports
+        scalar repair through the same mode the scheduled pass would.
+        """
+        coordinator = getattr(self, "_split_coordinator", None)
+        if coordinator is None:
+            from menhir.infrastructure.graph_operations import GraphOperationsJournal
+            from menhir.services.split_coordinator import SplitCoordinator
+
+            settings = getattr(self.built, "settings", None)
+            coordinator = SplitCoordinator(
+                graph_adapter=adapter,
+                journal=GraphOperationsJournal(),
+                scalar_state=adapter.scalar_state_service(
+                    scalar_history_enabled=getattr(
+                        settings, "personal_memory_scalar_history_enabled", False
+                    )
+                ),
+            )
+            self._split_coordinator = coordinator
+        return coordinator
+
+    async def decide_split_suggestion(
+        self,
+        entity_uuid: str,
+        conflict_key: str,
+        *,
+        decision: str,
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        # Delegate to the split suggestion service, which owns the visibility gate and the
+        # decision store. There is no coordinator here: a split suggestion is answered by a
+        # recorded decision, never by a merge. Resolve the namespace exactly as
+        # list_split_suggestions does; the client pin is forced upstream
+        # (_apply_pinned_namespace over MCP, _pin_backend_invoke_namespace over REST).
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.split_suggestion_service import decide_split_suggestion
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("split suggestion decision unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        # The decision store write is blocking; run it off the event loop as the neighbours do.
+        return _to_jsonable(
+            await self._off_loop(
+                decide_split_suggestion,
+                adapter,
+                entity_uuid=entity_uuid,
+                conflict_key=conflict_key,
+                decision=decision,
+                namespace=namespace,
+            )
+        )
+
+    async def request_entity_split(
+        self,
+        entity_uuid: str,
+        *,
+        episode_uuids: list[str],
+        new_name: str,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # REST bodies are untyped: only a real bool may reach the service, and "false"/1
+        # must not execute a write.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_split
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await request_split(
+                coordinator,
+                getattr(self.built, "graphiti_client", None),
+                entity_uuid=entity_uuid,
+                episode_uuids=episode_uuids,
+                new_name=new_name,
+                namespace=namespace,
+                execute=execute,
+                off_loop=self._off_loop,
+            )
+        )
+
+    async def request_entity_split_undo(
+        self,
+        split_op_id: str,
+        *,
+        entity_uuid: str | None = None,
+        namespace: str | None = None,
+        execute: bool = False,
+    ) -> dict[str, Any]:
+        # See request_entity_split: a non-bool execute must not undo anything.
+        if not isinstance(execute, bool):
+            return {"status": "refused", "reason": "invalid_argument", "details": {}}
+        from menhir.domain.namespace import optional_recall_namespace
+        from menhir.services.entity_split_service import request_undo
+
+        adapter = getattr(self.built, "graph_adapter", None)
+        if adapter is None:
+            raise RuntimeError("entity split undo unavailable: no graph adapter")
+        namespace = optional_recall_namespace(namespace)
+        coordinator = self._split_coordinator_for(adapter)
+        return _to_jsonable(
+            await self._off_loop(
+                request_undo,
+                coordinator,
+                coordinator.journal,
+                split_op_id=split_op_id,
+                entity_uuid=entity_uuid,
+                namespace=namespace,
+                execute=execute,
+            )
         )

@@ -172,6 +172,28 @@ class BackendRecallMixin:
             {"namespace": namespace, "kind": kind, "limit": int(limit), "cursor": cursor},
         )
 
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"limit": int(limit)}
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("list_merge_proposals", payload)
+
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"limit": int(limit)}
+        if namespace:
+            payload["namespace"] = namespace
+        return await self._request("list_split_suggestions", payload)
+
     async def view_entropy(
         self,
         *,

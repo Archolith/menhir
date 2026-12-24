@@ -41,6 +41,7 @@ from menhir.domain.entity_profile import (
     parse_names,
     summarize_identity,
 )
+from menhir.domain.profile_line import render_relation
 from menhir.domain.profile_relations import build_relations
 from menhir.domain.secret_scrub import redact
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
@@ -567,6 +568,55 @@ async def run_entity_profile_recall(
         relations_truncated=pieces["relations_truncated"],
     )
     return _scrub(profile)
+
+
+def read_entity_brief(
+    adapter: object,
+    *,
+    uuid: str,
+    namespace: str,
+    max_names: int,
+    max_relations: int,
+    max_facts: int,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """A few names, current relations and current facts of one entity, or None when it is not served.
+
+    For telling two similar people apart. Same reads, caps and scrubbing as
+    ``run_entity_profile_recall`` without the state values. ``relations`` are rendered phrases such
+    as ``family:brother of you``. Synchronous; a failed read raises.
+    """
+    row = adapter.fetch_profile_entity(node_uuid=uuid, namespace=namespace)
+    if row is None:
+        return None
+    nodes = [uuid, *(str(m) for m in row.get("merged_from") or [])]
+    bands = _read_bands(
+        adapter, node_uuid=uuid, namespace=namespace, edge_limit=RECALL_MENTION_ROWS)
+    facts, past, _disputes, _more = _read_facts(
+        adapter, all_nodes=nodes, namespace=namespace, now=_coerce_now(now),
+        tier_of=lambda _row: None, max_facts=RECALL_FACTS)
+    relations, _truncated = _read_relations(
+        adapter, entity_uuid=uuid, entity_kind=row.get("entity_kind"), namespace=namespace,
+        facts=facts, past=past, bands=bands)
+    mentions, names, _sampled = _read_mentions(
+        adapter, subject_row=row, nodes=nodes, namespace=namespace,
+        surface_limit=RECALL_MENTION_ROWS)
+
+    name = str(row.get("name") or "")
+    phrases = [
+        render_relation(dataclasses.asdict(relation), name)
+        for relation in relations if relation.current
+    ]
+    return _scrub({
+        "uuid": uuid,
+        "name": name,
+        "kind": row.get("entity_kind"),
+        "names": [entry.name for entry in names[:max_names]],
+        "relations": list(dict.fromkeys(p for p in phrases if p))[:max_relations],
+        "first_seen": mentions.get("first_seen"),
+        "last_seen": mentions.get("last_seen"),
+        "sample_facts": [fact.text for fact in facts if fact.text][:max_facts],
+    })
 
 
 #: Additive keys dropped from the payload when they hold nothing, so a profile with no

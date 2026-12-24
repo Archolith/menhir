@@ -8,6 +8,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from menhir.domain.entity_split import AssertionGrounding, SplitState
+from menhir.domain.merge_eligibility import NodeSignals
+
 
 class MergeMixin:
     """Correlation/merge delegates: eligibility, snapshots, vetoes, and entity deletion."""
@@ -85,6 +88,9 @@ class MergeMixin:
     def capture_node_state(self, uuid: str) -> dict[str, Any] | None:
         return self._correlation.capture_node_state(uuid)
 
+    def fetch_node_signals(self, uuids: list[str]) -> dict[str, NodeSignals]:
+        return self._correlation.fetch_node_signals(uuids)
+
     def delete_entities_returning_uuids(
         self,
         node_uuids: list[str],
@@ -113,3 +119,62 @@ class MergeMixin:
 
     def check_anchor_project_veto(self, uuid_a: str, uuid_b: str) -> bool:
         return self._correlation.check_anchor_project_veto(uuid_a, uuid_b)
+
+    def list_split_episodes(self, uuid: str, *, namespace: str | None) -> list[str]:
+        return self._correlation.list_split_episodes(uuid, namespace=namespace)
+
+    def fetch_split_groundings(self, uuid: str) -> list[AssertionGrounding]:
+        return self._correlation.fetch_split_groundings(uuid)
+
+    def fetch_split_state(
+        self, original_uuid: str, new_uuid: str, op_id: str
+    ) -> SplitState:
+        return self._correlation.fetch_split_state(original_uuid, new_uuid, op_id)
+
+    def split_entity(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        op_id: str,
+        name: str,
+        name_embedding: list[float] | None,
+        labels: list[str],
+        episode_uuids: list[str],
+        moved_fact_uuids: list[str],
+        moved_mention_count: int,
+        audit_entry: str,
+    ) -> dict[str, int] | None:
+        return self._correlation.split_entity(
+            original_uuid=original_uuid,
+            new_uuid=new_uuid,
+            op_id=op_id,
+            name=name,
+            name_embedding=name_embedding,
+            labels=labels,
+            episode_uuids=episode_uuids,
+            moved_fact_uuids=moved_fact_uuids,
+            moved_mention_count=moved_mention_count,
+            audit_entry=audit_entry,
+        )
+
+    def undo_split_entity(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        op_id: str,
+        episode_uuids: list[str],
+        moved_fact_uuids: list[str],
+        rebound_source_keys: list[str],
+        audit_entry: str,
+    ) -> dict[str, int] | None:
+        return self._correlation.undo_split_entity(
+            original_uuid=original_uuid,
+            new_uuid=new_uuid,
+            op_id=op_id,
+            episode_uuids=episode_uuids,
+            moved_fact_uuids=moved_fact_uuids,
+            rebound_source_keys=rebound_source_keys,
+            audit_entry=audit_entry,
+        )

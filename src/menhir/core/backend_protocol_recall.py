@@ -103,6 +103,32 @@ class RecallBackend(Protocol):
         order. Returns ``{"entities": [...], "next_cursor": str | None}``."""
         ...
 
+    async def list_merge_proposals(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """The identity proposals Menhir recorded for a merge pair, one row per pair, read-only.
+
+        Returns ``{"proposals": [...], "truncated": bool, "sampled": bool, "total": int | None}``.
+        ``truncated``/``sampled`` are True when a fixed scan cap was reached, and ``total`` is
+        exact only when neither was, so a truncated read is never reported as an exact total."""
+        ...
+
+    async def list_split_suggestions(
+        self,
+        *,
+        namespace: str | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """The split suggestions Menhir recorded for an entity, read-only.
+
+        Returns ``{"suggestions": [...], "sampled": bool, "total": int | None}``. ``sampled`` is
+        True when a fixed scan cap was reached, and ``total`` is exact only when it was not, so a
+        sampled read is never reported as an exact total."""
+        ...
+
     async def build_context(
         self,
         query: str,

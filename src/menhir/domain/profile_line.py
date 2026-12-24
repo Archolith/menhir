@@ -71,7 +71,7 @@ def _verb_of(label: str) -> str:
     return label.replace("_", " ").lower()
 
 
-def _render_relation(relation: Mapping[str, Any], name: str) -> str | None:
+def render_relation(relation: Mapping[str, Any], name: str) -> str | None:
     """One relation clause, or ``None`` when it carries no usable label."""
     label = _squash(relation.get("label"))
     if not label:
@@ -150,7 +150,7 @@ def render_profile_line(profile: Mapping[str, Any]) -> str:
     name = _squash(profile.get("name")) or "unknown"
     clauses: list[str] = []
     for relation in profile.get("relations") or ():
-        rendered = _render_relation(relation, name)
+        rendered = render_relation(relation, name)
         if rendered:
             clauses.append(rendered)
     for state in profile.get("state") or ():

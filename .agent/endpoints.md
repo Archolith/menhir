@@ -375,6 +375,65 @@ Approve or reject one candidate (operator tier, #431).
   it again.
 - A candidate that is already approved, rejected or missing reads as not found.
 
+### `review_merge`
+Concept id: `mcp.tool.review_merge`
+
+Answer one identity proposal (operator tier). Menhir records when two people may be the same
+entity, from a `merge_proposal` pending action and/or an ingest-time `p` proposal on a MENTIONS
+surface; `review_inbox` lists these under "Possible duplicate people".
+- **`keep_uuid`** (str): The uuid of the person to keep (the survivor).
+- **`merge_uuid`** (str): The uuid of the person absorbed into `keep_uuid`.
+- **`decision`** (str): `approve` | `keep_separate` | `clear`.
+- **`namespace`** (str, optional): Silo. Both entities must be visible `person` entities in one
+  silo; a pair the caller's silo cannot see is refused (`not_found`). The backend op is scoped in
+  the same statement, so the read is never the authority.
+- `approve` requires an open proposal for this exact pair right now; it runs the journaled merge
+  saga and reports the operation id. `keep_separate` records a durable decision so the pair is
+  never merged (it also reports an in-flight or already-committed op id rather than implying the
+  pair is now safe). `clear` removes the stored decision and works even when one entity has since
+  gone.
+- A merge can be undone with `scripts/unmerge.py` (list reversible merges, then reverse one by
+  op id).
+
+### `review_split`
+Concept id: `mcp.tool.review_split`
+
+Answer one split suggestion or change one identity split (operator tier). Menhir suggests that one
+`person` entity may be two people when its relations to the user conflict, for example brother and
+uncle, or brother and coworker with no episode in common. `review_inbox` lists these under "People
+who may be two".
+- **`entity_uuid`** (str): The person the suggestion or split is about.
+- **`conflict_key`** (str): The conflicting pair of relations, as `review_inbox` shows it.
+- **`decision`** (str): `same_person` | `clear` | `split` | `undo`.
+- **`namespace`** (str, optional): Silo. An entity the caller's silo cannot see is refused
+  (`not_found`).
+- **`episode_uuids`** (list[str], optional): For `split`, the mentions that belong to the NEW
+  person. Required for `split`; all of an entity's mentions can be found with `get_provenance`.
+- **`new_name`** (str, optional): For `split`, the new person's name. Required for `split`.
+- **`op_id`** (str, optional): For `undo`, the split operation to undo. Without it, `entity_uuid`
+  lists that entity's standing split op ids through the refusal `op_id_required`.
+- **`execute`** (bool, optional): Preview only unless exactly `true` (default `false`). `split`
+  and `undo` preview by default; `same_person` and `clear` always act immediately.
+- `same_person` requires that conflict to exist right now (`no_suggestion` otherwise) and stops it
+  being listed. `clear` removes that record. `split` previews the mentions, facts and claims that
+  move to the new person and what stays on the original because it cites both sides or has no
+  source; pass `execute=true` to move them. `undo` previews and then reverses a committed split by
+  `op_id`.
+- An argument that does not belong to the chosen decision is refused by name
+  (`invalid_argument`). Refusals carry uuids, codes and counts only, never the new name.
+- Limits:
+  - the original's summary may describe both people until it is next rewritten;
+  - if a picked episode is enriched again, or a late write lands after the split, new evidence can
+    attach to the original;
+  - do not split while Menhir versions are mixed: an older process blocks on an unfinished split;
+  - a claim not yet attached to the original when the split is prepared stays with the original;
+  - if the new person is merged away before its claims moved, the claims stay with the original
+    until that merge is undone;
+  - an undo is refused once the new person gained anything the split did not put there;
+  - undoing an older merge into the original is refused while the split stands;
+  - suggestions are computed on read from the newest 2000 mentions that carry a relation word and
+    the newest 2000 facts between the user and a person. An ended fact is not evidence.
+
 ### `get_enrichment_status`
 Concept id: `mcp.tool.get_enrichment_status`
 
@@ -887,18 +946,23 @@ One read-only view of everything waiting on the owner's decision.
   and questions include the shared default silo (the header says `<ns>+default`); conflicts,
   failed enrichments and candidates are that silo only.
 - **`per_category`** (int, optional): Items per section (default 5, clamped to 1..25).
-- Sections: unresolved conflicts, failed enrichments, candidates, stale open TODOs, open
-  artifact questions. Each has a count, items, and an `Act with:` line. Conflicts, failed
-  enrichments, candidates and questions fetch one more row than the cap, so `N+` means more
+- Sections: unresolved conflicts, failed enrichments, candidates, possible duplicate people,
+  people who may be two, stale open TODOs, open artifact questions. Each has a count, items, and
+  an `Act with:` line. All but stale TODOs fetch one more row than the cap, so `N+` means more
   than `N` exist.
 - Stale TODOs differ: they are filtered from one page of the first 200 open TODOs, ordered by
   priority then age. Below a full page the count is exact (`N+` past the cap, as above). On a
   full page stale TODOs can sit beyond it, so the count reads `at least N`, and a page with
   none stale reads `unknown` and points at `list_todos` rather than claiming `none`.
-- Each section's read is bounded at 20s. A failing or hung section renders
-  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render.
-- The candidates section opens with a line marking its text as unreviewed and untrusted, and
-  points at `review_candidate` to act.
+- The two people sections also differ: their scans are capped, so when a cap is hit the count
+  reads `at least N`, and a capped scan that found nothing reads `unknown` rather than `none`.
+- Each section's read is bounded at 13s. A failing or hung section renders
+  `unavailable (<ExceptionType>)` (`TimeoutError` for a hang) and the rest still render. A
+  server without the merge-proposal or split-suggestion op shows only that section as
+  unavailable.
+- The candidates section and both people sections open with a line marking their text as
+  unreviewed and untrusted. They point at `review_candidate`, `review_merge` and `review_split`
+  to act.
 
 ### `get_artifact_relationships`
 Concept id: `mcp.tool.get_artifact_relationships`

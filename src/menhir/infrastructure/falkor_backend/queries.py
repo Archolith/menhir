@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
-    TenancyScheme,
     namespace_spellings,
     same_memory_scope_cypher,
     same_memory_scope_params,
@@ -601,9 +600,10 @@ def fetch_memory_overview_falkor(repo: Any, namespace: str | None = None) -> dic
     )
 
     # :TurnEvidence is neither :Entity nor :Episodic, so it cannot be folded into the CASE
-    # aggregation above. Scoped on `namespace`, NOT `group_id`: :TurnEvidence carries no group_id.
+    # aggregation above. :TurnEvidence carries no group_id, so the shared predicate reads only its
+    # `namespace`; a turn stored with none (pre-#170) belongs to the default silo.
     admission_params = tenant_scope_params(namespace)
-    turn_scope = tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)
+    turn_scope = tenant_scope_cypher("t")
     turn_rows = repo.execute(
         f"MATCH (t:TurnEvidence) WHERE {turn_scope} RETURN count(t) AS cnt",
         params=admission_params,

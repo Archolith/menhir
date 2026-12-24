@@ -1,4 +1,4 @@
-"""Merge and merge undo journal rows are refused once an erase may have purged their text (ADR 0028).
+"""Merge, merge undo and split journal rows are refused once an erase may have purged their text (ADR 0028).
 
 A writer reads an :class:`ErasureWatermark` BEFORE it loads the text it will journal. PREPARE then
 refuses the row when an erase of any item the row mentions is unfinished, or finished its purge
@@ -15,8 +15,11 @@ from dataclasses import dataclass
 from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.telemetry.erasure_purge import NODE_SUBJECT_TYPES
 
-#: Operation kinds whose PREPARE stores memory text read from the graph or the merge audit.
-ERASURE_CHECKED_KINDS = frozenset({"ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE"})
+#: Operation kinds whose PREPARE stores text about a memory: read from the graph or the merge
+#: audit, or the new entity's name in a split. A split undo stores only uuids.
+ERASURE_CHECKED_KINDS = frozenset(
+    {"ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE", "ENTITY_SPLIT"}
+)
 
 _LOOKUP_CHUNK = 500
 
@@ -138,6 +141,10 @@ def snapshot_subject_uuids(request: dict, snapshot_json: str | None) -> set[str]
         _add(request.get("survivor_uuid"), out)
         _add(request.get("absorbed_uuid"), out)
         _add_all(request.get("targets"), out)
+        # Split and split undo: both entities and the episodes picked for the new one.
+        _add(request.get("original_uuid"), out)
+        _add(request.get("new_uuid"), out)
+        _add_all(request.get("episode_uuids"), out)
     if not snapshot_json:
         return out
     try:
