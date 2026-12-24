@@ -364,7 +364,7 @@ class McpTelemetryStore(
                     ON recall_lab_runs (recorded_at)
                     """
                 )
-                # Durable Extraction Lab experiments (Recall Labs Phase 0 extension --
+                # Extraction Lab runs saved by older versions; new runs are not saved (Phase 0 extension --
                 # see .agent/archive/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
                 # recall_lab_runs' shape; arms_json carries gold-score summaries instead of
                 # retrieval-hit summaries.

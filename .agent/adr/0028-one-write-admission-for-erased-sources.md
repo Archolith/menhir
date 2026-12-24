@@ -238,7 +238,8 @@ Three related fixes complete the behavior but are not part of the admission:
   Today it lists them in `not_covered`, which does not change the erase's `reason`. Saved lab runs
   are the exception (amended 2026-12-24): the labs are meant to move out of Menhir (#72) and no
   longer save runs, so a memory erase leaves old saved runs to the diagnostic retention window and
-  does not report them.
+  is not incomplete because of them. `not_covered` still lists them. Runs saved without a namespace
+  are the other case: no erase can reach them, so they make the erase report `erased_incomplete`.
 
 ## Considered alternatives
 
