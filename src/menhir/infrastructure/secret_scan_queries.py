@@ -32,7 +32,7 @@ _CURSOR_FILTER = (
 
 _RETURN = """
 RETURN scan_key AS uuid, scan_elem_id AS scan_element_id, @LABELS@ AS labels, n.type AS type,
-       n.content AS content, n.summary AS summary, n.name AS name,
+       n.kind AS kind, n.content AS content, n.summary AS summary, n.name AS name,
        n.text AS text, n.diff AS diff, n.body AS body,
        n.stated_span AS stated_span, n.subject_display AS subject_display,
        n.value AS value, n.value_json AS value_json, n.metadata AS metadata,

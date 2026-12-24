@@ -1049,6 +1049,29 @@ def initialize_embedded_graph_snapshot(path: Path, *, source: Path | None = None
     return initialize_embedded_snapshot(path, source=source)
 
 
+def copy_embedded_store(store_path: Path, destination: Path) -> None:
+    """Copy an existing embedded store without opening it or leaving a new lock file behind.
+
+    Raises the busy-store error (see ``is_store_busy_error``) when a running owner holds it.
+    """
+    import shutil
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    source = FalkorLiteRepository(store_path)
+    if not source.lock_path.exists():
+        # Every owner creates the lock file before opening the store, so none has it open;
+        # taking the lock here would leave a new file behind.
+        shutil.copyfile(store_path, destination)
+        if not source.lock_path.exists():
+            return
+        # A server started during the copy, so those bytes may be torn: drop them and take the
+        # snapshot the owner's lock protects.
+        destination.unlink(missing_ok=True)
+    with source.frozen_snapshot_copy(destination):
+        pass
+
+
 def embedded_snapshot_sha256(graph: FalkorLiteRepository) -> str:
     import hashlib
 

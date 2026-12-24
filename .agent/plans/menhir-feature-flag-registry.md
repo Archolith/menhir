@@ -286,7 +286,7 @@ against current code (details in `menhir-168-phase0-baseline-contract.md`):
   `MENHIR_SAGA_ALL_WRITERS_GATE_AWARE`, `MENHIR_SNAPSHOT_RECEIVE_MODE`). `MENHIR_INGEST_ALLOWED_ROOTS`
   is now documented.
 - **Invalid and absent values:** `parse_bool_env` maps anything outside `1/true/yes` to False, so an
-  empty or mistyped value silently turns off a default-ON flag. Modes are unvalidated at load
+  mistyped value silently turns off a default-ON flag (an empty value counts as unset). Modes are unvalidated at load
   (`canonical_self_binding_mode` falls back to `off` with a warning at its consumer). #168 needs
   the registry to state per-flag invalid-value behavior before any flag is promoted to default-ON.
   Candidate addition: a T8 asserting that default-ON bools reject unrecognized values, or document it.

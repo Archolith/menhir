@@ -393,7 +393,7 @@ def test_menhir_up_rejects_compose_neo4j_in_falkor_mode(
     )
     monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
     monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "up.rdb"))
-    monkeypatch.setattr(cli_up, "find_home", lambda _start=None, explicit=False: tmp_path)
+    monkeypatch.setattr(cli_up, "find_home", lambda _start=None, explicit=False, create=True: tmp_path)
     monkeypatch.setattr(cli_up, "apply_setup", lambda *_a, **_kw: [])
     monkeypatch.setattr(
         cli_up,
