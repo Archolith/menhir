@@ -93,6 +93,9 @@ _PRESENT_RE = re.compile(
 def _says_it_is_so_now(text: str, subject: str) -> bool:
     """Whether the memory speaks of the present, so a newer value can put it out of date.
 
+    ``text`` holds one field a line, the name last. The name is read only when it is all there is: it is
+    often a noun phrase, and "user trophies" is not something the user does.
+
     "user won 3 trophies" stays true whatever comes later. English past verbs cannot be listed, so this
     asks for a present one: a form of be, have or do, or the subject followed by a verb in "-s".
     Anything else counts as history ("I own ..." too, since "I read ..." could be either), which only
@@ -101,10 +104,10 @@ def _says_it_is_so_now(text: str, subject: str) -> bool:
     if _PAST_RE.search(text):
         return False
     who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
-    # Within one line: the fields are joined by newlines, and "... by user" + "trophies" is no verb.
     adverbs = "currently|now|still|also|usually|always|only"
     verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always|sometimes|perhaps)\b)[a-z]+s\b"
-    return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
+    said = text.rsplit("\n", 1)[0]
+    return bool(_PRESENT_RE.search(said) or re.search(verb, said, re.IGNORECASE))
 
 
 def _was_replaced(row: dict[str, Any]) -> bool:

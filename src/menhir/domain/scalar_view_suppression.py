@@ -45,8 +45,9 @@ __all__ = [
 #: shown, to be labelled with the newer value and its date. Hiding also dropped memories on questions
 #: about something else, and the old value still reached the answer through the source messages. The
 #: step is kept, unused, until a reader test of the labels decides whether it can be deleted. Before
-#: turning it on, fix what is known to be wrong in it: it ignores the question's topic, and it compares
-#: with the last stated value (``view_value``) rather than the View's own (``current_value``).
+#: turning it on, fix what is known to be wrong in it: it ignores the question's topic, it compares with
+#: the last stated value (``view_value``) rather than the View's own (``current_value``), and it reads a
+#: memory's name before its text, which hides the "was" in "user was vegetarian".
 HIDE_REPLACED_MEMORIES = False
 
 
