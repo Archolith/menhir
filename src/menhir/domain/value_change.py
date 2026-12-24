@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-__all__ = ["MAX_LABELLED_CHANGES", "ValueChange", "value_change_label"]
+__all__ = ["MAX_LABELLED_CHANGES", "ValueChange", "as_value_change"]
 
 #: Changes labelled in one recall, the ones closest to the question.
 MAX_LABELLED_CHANGES = 3
@@ -51,15 +51,20 @@ class ValueChange:
             f"later {self.new_value} on {new_date}")
 
     @property
+    def short_label(self) -> str:
+        """For a list entry that repeats a change the reader has already seen in full."""
+        return f"{self.name}: later {self.new_value}"
+
+    @property
     def mark(self) -> str:
         """Set after a text that repeats a change the reader has already seen in full."""
         return f"[later {self.new_value}]"
 
 
-def value_change_label(change: ValueChange | Mapping[str, object]) -> str:
-    """The label of a change, also after it crossed the wire as a plain mapping."""
+def as_value_change(change: ValueChange | Mapping[str, object]) -> ValueChange:
+    """The change itself, also after it crossed the wire as a plain mapping."""
     if isinstance(change, ValueChange):
-        return change.label
+        return change
     return ValueChange(**{  # type: ignore[arg-type]
         key: str(change.get(key) or "") for key in ("subject", "name", "old_value", "old_date", "new_value", "new_date")
-    }).label
+    })

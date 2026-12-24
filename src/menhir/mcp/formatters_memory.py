@@ -15,7 +15,7 @@ from menhir.domain.models import ProcessingState
 from menhir.domain.recall_provenance import provenance_label
 from menhir.domain.recall_visibility import memory_lifecycle_note
 from menhir.domain.utils import excerpt
-from menhir.domain.value_change import ValueChange, value_change_label
+from menhir.domain.value_change import ValueChange, as_value_change
 from menhir.domain.verbatim_skip_status import VERBATIM_SKIPPED_SUBSTAGE, overlay_effective_status
 from menhir.services.stale_labeling import (
     STALE_ACTION, STALE_ACTION_OUTDATED, STALE_ADVISORY, STALE_ADVISORY_OUTDATED, STALE_ADVISORY_STILL_VALID,
@@ -217,10 +217,25 @@ def _resolve_stale_advisory(stale_info: dict[str, object]) -> tuple[str, str]:
     return action, advisory
 
 
-def changed_value_labels(changes: Iterable[ValueChange | Mapping[str, object]] | None) -> dict[str, list[str]]:
-    """``{"changed_values": [...]}`` as short sentences, or nothing when no stated value changed."""
-    labels = [value_change_label(change) for change in changes or ()]
+def changed_value_labels(
+    changes: Iterable[ValueChange | Mapping[str, object]] | None, spelled: set[str] | None = None,
+) -> dict[str, list[str]]:
+    """``{"changed_values": [...]}`` as short sentences, or nothing when no stated value changed.
+
+    ``spelled`` collects the changes one response has given in full; a repeat names only the later value.
+    """
+    spelled = set() if spelled is None else spelled
+    labels = []
+    for change in map(as_value_change, changes or ()):
+        labels.append(change.short_label if change.label in spelled else change.label)
+        spelled.add(change.label)
     return {"changed_values": labels} if labels else {}
+
+
+def _brief_replaced_fact(tf: object) -> dict[str, object]:
+    """A replaced fact nobody asked for: what it says, on which days it held, and that it was replaced."""
+    return {"fact": _tf(tf, "fact"), "temporal_role": _tf(tf, "temporal_role"),
+            **{key: str(_tf(tf, key))[:10] for key in ("valid_at", "invalid_at") if _tf(tf, key)}}
 
 
 def _with_corroborated(tf: object, fact: dict[str, object]) -> dict[str, object]:
@@ -229,7 +244,9 @@ def _with_corroborated(tf: object, fact: dict[str, object]) -> dict[str, object]
     return fact
 
 
-def _compact_scored_item(scored: object, compact: bool = False) -> dict[str, object]:
+def _compact_scored_item(
+    scored: object, compact: bool = False, *, brief_replaced: bool = False, spelled: set[str] | None = None,
+) -> dict[str, object]:
     breakdown = getattr(scored, "breakdown", None)
     sim_raw = _bd(breakdown, "semantic_similarity")
     relevance = "high" if sim_raw >= 0.7 else "medium" if sim_raw >= 0.4 else "low"
@@ -237,7 +254,7 @@ def _compact_scored_item(scored: object, compact: bool = False) -> dict[str, obj
         **_memory_lifecycle_fields(scored),
         "uuid": getattr(scored, "uuid", None),
         "name": getattr(scored, "name", None),
-        **changed_value_labels(getattr(scored, "changed_values", None)),
+        **changed_value_labels(getattr(scored, "changed_values", None), spelled),
         "scope": getattr(scored, "scope", None),
         "score": round(float(getattr(scored, "final_score", 0.0) or 0.0), 3),
         "relevance": relevance,
@@ -295,8 +312,13 @@ def _compact_scored_item(scored: object, compact: bool = False) -> dict[str, obj
     # Source/world time changes answer selection, so it is decision-relevant and survives compact
     # mode. Belief-time fields stay explicit and never stand in for an absent valid_at.
     temporal_facts_raw = getattr(scored, "temporal_facts", None) or ()
+    if brief_replaced:  # What changed_values says already is not said again.
+        temporal_facts_raw = [
+            tf for tf in temporal_facts_raw
+            if _tf(tf, "temporal_role") != "superseded_belief" or not _tf(tf, "later_value")]
     if temporal_facts_raw:
         item["temporal_facts"] = [
+            _brief_replaced_fact(tf) if brief_replaced and _tf(tf, "temporal_role") == "superseded_belief" else
             _with_corroborated(tf, _with_event_time({
                 "fact": _tf(tf, "fact"),
                 "valid_at": _tf(tf, "valid_at"),

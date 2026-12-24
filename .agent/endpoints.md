@@ -660,8 +660,8 @@ Search memories by semantic similarity. Returns ranked results with relevance sc
 - **`file_context`** (str, optional): File path whose structural neighborhood should inject linked semantic candidates.
 - **`file_context_project`** (str, optional): Optional project disambiguation for `file_context`.
 - **`trace`** (bool, optional): Observe-only diagnostics. On the default fused path, records BM25 and cosine ranks without changing returned ordering; failures are warnings, not recall failures.
-- **`include_invalidated`** (bool, optional): Attach every superseded fact of the returned memories. By default at most two are shown, after the current ones.
-- `changed_values` on a result or a source memory lists, as sentences, values its text states that have changed since: `user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb`. It says what was stated when, not that the memory is wrong. Within a memory, lines and facts that still hold come first.
+- **`include_invalidated`** (bool, optional): Attach every superseded fact of the returned memories. By default at most two are shown, in short, after the current ones, and none that `changed_values` already covers.
+- `changed_values` on a result or a source memory lists, as sentences, values its text states that have changed since: `user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb`. It says what was stated when, not that the memory is wrong. A change is spelled out once per response; a repeat names only the later value (`rare coins owned: later 37`). Within a memory, lines and facts that still hold come first.
 - Returns compact JSON with top results, short summaries, a compact score breakdown (`sim`, `adj`, `rec`, `prom`), and explicit `retrieval_score`, `retrieval_score_kind`, and `relevance_basis`. Legacy `relevance` is retained for compatibility. It reports rank position, not how well a memory matches the query, and `relevance_basis=rank_score_threshold_not_similarity` says so.
 
 ### `recall_history`

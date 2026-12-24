@@ -211,6 +211,13 @@ def replaced_fact_texts(
     return {uuid: by_state[True] - by_state[False] for uuid, by_state in texts.items()}
 
 
+def _same_wording(a: object, b: object) -> bool:
+    """Whether two facts differ only in case, punctuation or articles, as a user's fact and an agent's do."""
+    first, second = (
+        [w for w in re.findall(r"\w+", str(text or "").lower()) if w not in ("the", "a", "an")] for text in (a, b))
+    return first == second
+
+
 def _fact_content_key(row: dict[str, object]) -> tuple[str, ...]:
     """Deterministic tie-break for fact rows that share created_at (#1161)."""
     return tuple(
@@ -266,6 +273,7 @@ def _build_temporal_facts(
                 continue  # A retained sibling edge may still be valid at the same cutoff.
             if role is TemporalRole.HISTORICAL and not include_invalidated and (
                 not replaced_last or len(replaced) == DEFAULT_REPLACED_FACTS
+                or any(_same_wording(row.get("fact"), shown.fact) for shown in replaced)
             ):
                 continue
             is_current = role in (TemporalRole.CURRENT, TemporalRole.UNKNOWN, TemporalRole.EXPIRED_WORLD)
@@ -288,6 +296,8 @@ def _build_temporal_facts(
                          if said_time and row.get("said_at") else None),
             )
             (replaced if replaced_last and role is TemporalRole.HISTORICAL else facts).append(fact)
+        if not include_invalidated:  # Said again since: the current fact is enough.
+            replaced = [old for old in replaced if not any(_same_wording(old.fact, fact.fact) for fact in facts)]
         result[node_uuid] = tuple([*facts, *replaced][:_FACT_SLOTS])
     return result
 

@@ -12,7 +12,7 @@ from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.temporal import RecallTemporalContext
-from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, value_change_label
+from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, as_value_change
 from menhir.mcp.formatters import _compact_memory_item, _compact_scored_item
 from menhir.mcp.tools.recall.recall_memories import _with_change_labels
 from menhir.services.recall_policies import _build_temporal_facts, label_and_collapse_self_tiers
@@ -154,7 +154,7 @@ async def test_no_label_without_a_later_and_different_value(over, why):
 
 def test_the_label_states_the_change_and_no_verdict():
     change = ValueChange("user", "rare coins owned", "20", "2026-01-01", "37", "2026-02-01")
-    assert change.label == COINS_LABEL == value_change_label(asdict(change))
+    assert change.label == COINS_LABEL == as_value_change(asdict(change)).label
     assert change.mark == "[later 37]"
     assert replace(change, new_date="2027-02-01").label.endswith("later 37 on 1 Feb 2027")
     same_day = replace(change, old_date="2026-01-01 09:30", new_date="2026-01-01 18:05")
@@ -258,6 +258,11 @@ def test_replaced_facts_fill_only_the_slots_that_current_facts_leave():
     assert _shown(replaced + current[:1], **default) == [
         ("now 0", "current_belief"), ("old 2", "superseded_belief"), ("old 1", "superseded_belief")]
     assert [f for f, _ in _shown(replaced + current[:4], **default)][-1] == "old 2"
+    # The user's fact and the agent's copy of it take one slot, unless every fact is asked for.
+    twins = [_edge("m", "User owns 20 coins.", 20, expired=gone), _edge("m", "the user owns 20 coins", 21, expired=gone)]
+    assert [f for f, _ in _shown([*twins, *replaced[:1]], **default)] == ["the user owns 20 coins", "old 0"]
+    assert len(_shown(twins, replaced_last=True)) == 2
+    assert _shown([twins[0], _edge("m", "user owns 20 coins", 5)], **default) == [("user owns 20 coins", "current_belief")]
     # Labels off: the output from before.
     assert _shown(replaced + current[:1], include_invalidated=False) == [("now 0", "current_belief")]
     # Asked for replaced facts: the same five as before, those that still hold first.
@@ -285,11 +290,27 @@ def test_the_tool_shows_sentences_and_only_when_something_changed():
         assert "changed_values" not in _compact_scored_item(_memory("m", "x"), compact=compact)
     assert _compact_scored_item(memory)["temporal_facts"][0]["later_value"] == "37"
     entry = asdict(replace(_source("turn", "I own 20 rare coins"), changed_values=(change,)))
-    assert _with_change_labels(entry)["changed_values"] == [COINS_LABEL]
-    assert "changed_values" not in _with_change_labels(asdict(_source("turn", "hi")))
+    spelled: set[str] = set()
+    assert _with_change_labels(entry, spelled)["changed_values"] == [COINS_LABEL]
+    assert _with_change_labels(entry, spelled)["changed_values"] == ["rare coins owned: later 37"]
+    assert "changed_values" not in _with_change_labels(asdict(_source("turn", "hi")), spelled)
     startup = _compact_memory_item({"uuid": "m", "changed_values": [asdict(change)]}, tag="relevant")
     assert startup["changed_values"] == [COINS_LABEL]
     assert "changed_values" not in _compact_memory_item({"uuid": "m", "changed_values": []}, tag="recent")
+
+
+def test_a_replaced_fact_nobody_asked_for_is_short_and_not_said_twice():
+    stamps = {"valid_at": "2026-01-01T09:00:00Z", "invalid_at": "2026-02-01T10:00:00Z", "expired_at": "2026-02-02"}
+    replaced = replace(_fact("user lived in Oslo", "superseded_belief"), **stamps)
+    covered = replace(_fact("user owns 20 rare coins", "superseded_belief"), later_value="37")
+    memory = replace(_memory("m", "x"), temporal_facts=(_fact("user is a nurse"), replaced, covered))
+    current, short = _compact_scored_item(memory, brief_replaced=True)["temporal_facts"]
+    assert current == _compact_scored_item(memory)["temporal_facts"][0]
+    assert short == {"fact": "user lived in Oslo", "temporal_role": "superseded_belief",
+                     "valid_at": "2026-01-01", "invalid_at": "2026-02-01"}
+    # include_invalidated=true: everything, in full.
+    assert [("expired_at" in f, f["fact"]) for f in _compact_scored_item(memory)["temporal_facts"]] == [
+        (True, "user is a nurse"), (True, "user lived in Oslo"), (True, "user owns 20 rare coins")]
 
 
 def test_the_rest_response_carries_the_fields():
