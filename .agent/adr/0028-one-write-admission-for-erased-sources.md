@@ -240,6 +240,11 @@ Three related fixes complete the behavior but are not part of the admission:
   longer save runs, so a memory erase leaves old saved runs to the diagnostic retention window and
   is not incomplete because of them. `not_covered` still lists them. Runs saved without a namespace
   are the other case: no erase can reach them, so they make the erase report `erased_incomplete`.
+  An erase also removes the leftover records: the check notes on the memory or in the namespace,
+  an artifact's evidence note and reference when the artifact's memory is erased (evidence another
+  memory also uses is kept), read markers for the erased turn or episode, and merge rebind records
+  for the erased namespace or erased typed assertions. Artifact memories
+  belong to no named namespace, so they and their evidence are erased by id only.
 
 ## Considered alternatives
 

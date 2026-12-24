@@ -18,7 +18,8 @@ from menhir.infrastructure.namespace_erase_members import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
+    from typing import Any
 
     from menhir.infrastructure.erasure_fence_attempts import FenceStore
 
@@ -34,7 +35,8 @@ def list_namespace_members(
 
     Reads only. The selection text is the deletes' own (see ``namespace_erase_members``). Adds the
     watermark identity of the erased namespace and of every dependent View's namespace, and the
-    two read-marker identities of every listed turn, whether or not those nodes exist now.
+    two read-marker identities of every id a listed row names (its ``uuid``, or the id of a
+    ``TurnEvidence|<id>`` identity, which has no uuid), whether or not those nodes exist now.
     """
     # As passed (stripped): a blank value is resolved to ``group_id`` by the backends, exactly as the
     # delete resolves it, so listing and delete send the same parameters.
@@ -48,8 +50,22 @@ def list_namespace_members(
     delete_part = build_members(
         rows,
         namespaces,
+        _marker_turn_ids(rows),
         extra_namespaces=[namespace_key, group_id],
         flag_namespaces=[namespace_key, group_id],
     )
     purge_part = turn_purge_members(store, logical)
     return merge_members(delete_part, purge_part)
+
+
+def _marker_turn_ids(rows: Iterable[dict[str, Any]]) -> list[str]:
+    """Ids whose read markers the delete removes: each row's uuid and any ``TurnEvidence|<id>`` id."""
+    out: list[str] = []
+    for row in rows:
+        uuid = row.get("uuid")
+        if uuid:
+            out.append(str(uuid))
+        identity = row.get("identity")
+        if identity is not None and str(identity).startswith("TurnEvidence|"):
+            out.append(str(identity).split("|", 1)[1])
+    return out

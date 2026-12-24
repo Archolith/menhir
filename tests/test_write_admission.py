@@ -304,6 +304,8 @@ def test_only_the_repair_job_skips_the_flag_and_only_listed_writers_claim_new_te
         "todo_repository_create.py", "todos_and_artifacts_todo_create.py",
         "todos_and_artifacts_artifacts.py", "lifecycle_and_repairs.py",
         "work_artifact_base_write.py", "work_artifact_base_register.py",
+        # ADR 0028 step 5: a check note is fresh caller text.
+        "tool_event_repository.py",
         # Entity split undo: moves edges as they are now and writes no text read earlier.
         "correlation_queries_split.py",
     }

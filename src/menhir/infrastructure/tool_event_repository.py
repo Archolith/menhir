@@ -29,10 +29,15 @@ if _TYPE_CHECKING:
 import logging
 from datetime import datetime, timezone
 from typing import Any
-from menhir.infrastructure.graph_telemetry import graph_operations
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from uuid import uuid4
+
+from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 
 logger = logging.getLogger(__name__)
 
@@ -322,57 +327,68 @@ class ToolEventRepository:
         # OWNERSHIP CHECK, and it must precede the write. Refusing a uuid the caller's tenant does
         # not own is what stops a cross-tenant receipt; a uuid that resolves to nothing is refused
         # too, because a verification of an anchor that does not exist is not a receipt, it is an
-        # unbounded write surface keyed on a string the caller chose.
-        owned = self._neo4j.execute(
-            f"""
-            MATCH (m:Entity) WHERE m.uuid = $memory_uuid
-                  AND {tenant_scope_cypher("m")}
-            RETURN count(m) AS n
-            """,
-            params={"memory_uuid": uid, **tenant_scope_params(tenant)},
-        )
-        if not owned or int(owned[0].get("n", 0)) < 1:
+        # unbounded write surface keyed on a string the caller chose. The check and the CREATE are
+        # ONE fenced statement: a missing match yields no row, and so writes no receipt at all.
+        dialect = dialect_for(self._neo4j)
+        note_uuid = str(uuid4())
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            # ``work`` may run again after a rollback: the note uuid was generated once outside.
+            return tx.execute(
+                f"""
+                MATCH (m:Entity) WHERE m.uuid = $memory_uuid
+                      AND {tenant_scope_cypher("m")}
+                WITH m LIMIT 1
+                CREATE (v:StaleAnchorVerification {{
+                    namespace: $namespace,
+                    uuid: $uuid,
+                    memory_uuid: $memory_uuid,
+                    project: $project,
+                    path: $path,
+                    outcome: $outcome,
+                    verified_by: $verified_by,
+                    basis: $basis,
+                    current_file_hash: $current_file_hash,
+                    notes: $notes,
+                    verified_at: $verified_at,
+                    created_at: {dialect.now("now")}
+                }})
+                RETURN v.uuid AS uuid, v.memory_uuid AS memory_uuid,
+                       v.project AS project, v.path AS path,
+                       v.outcome AS outcome, v.verified_by AS verified_by,
+                       v.basis AS basis, v.verified_at AS verified_at
+                """,
+                params={
+                    "memory_uuid": uid,
+                    "namespace": tenant,
+                    "uuid": note_uuid,
+                    "project": project,
+                    "path": text,
+                    "outcome": outcome,
+                    "verified_by": verified_by,
+                    "basis": basis,
+                    "current_file_hash": current_file_hash,
+                    "notes": notes,
+                    "verified_at": verified_at,
+                    **dialect.now_params("now"),
+                    **tenant_scope_params(tenant),
+                },
+            )
+
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self._neo4j,
+                normalize_namespace(tenant),
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=(uid,),
+            )
+        if not rows:
             raise ValueError(
                 "memory_uuid does not resolve to a memory in this namespace"
             )
-
-        dialect = dialect_for(self._neo4j)
-        rows = self._neo4j.execute(
-            f"""
-            CREATE (v:StaleAnchorVerification {{
-                namespace: $namespace,
-                uuid: randomUUID(),
-                memory_uuid: $memory_uuid,
-                project: $project,
-                path: $path,
-                outcome: $outcome,
-                verified_by: $verified_by,
-                basis: $basis,
-                current_file_hash: $current_file_hash,
-                notes: $notes,
-                verified_at: $verified_at,
-                created_at: {dialect.now("now")}
-            }})
-            RETURN v.uuid AS uuid, v.memory_uuid AS memory_uuid,
-                   v.project AS project, v.path AS path,
-                   v.outcome AS outcome, v.verified_by AS verified_by,
-                   v.basis AS basis, v.verified_at AS verified_at
-            """,
-            params={
-                "memory_uuid": uid,
-                "namespace": tenant,
-                "project": project,
-                "path": text,
-                "outcome": outcome,
-                "verified_by": verified_by,
-                "basis": basis,
-                "current_file_hash": current_file_hash,
-                "notes": notes,
-                "verified_at": verified_at,
-                **dialect.now_params("now"),
-            },
-        )
-        row = dict(rows[0]) if rows else {}
+        row = dict(rows[0])
         return {"accepted": True, "verification": row}
 
     def list_stale_anchor_verifications(

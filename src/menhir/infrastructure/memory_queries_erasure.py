@@ -479,6 +479,40 @@ class MemoryErasureMixin(MemoryQueryBase):
             // Derived edges/entities restating the erased text, before the node's MENTIONS go.
             {derived_cleanup}
             CALL {{
+                WITH entities_deleted_uuids
+                WITH [$node_uuid] + entities_deleted_uuids AS memory_uuids
+                OPTIONAL MATCH (v:StaleAnchorVerification)
+                WHERE v.memory_uuid IN memory_uuids
+                WITH collect(DISTINCT v) AS stale_notes
+                FOREACH (v IN stale_notes | DETACH DELETE v)
+                RETURN size([v IN stale_notes WHERE v IS NOT NULL]) AS stale_notes_deleted
+            }}
+            // Only the target owns artifact evidence; evidence shared with another owner stays.
+            CALL {{
+                OPTIONAL MATCH (:Entity {{uuid: $node_uuid}})-[:SUPPORTED_BY]->(candidate:Evidence)
+                WITH [u IN collect(DISTINCT CASE WHEN candidate IS NOT NULL THEN candidate.uuid
+                                                 ELSE null END) WHERE u IS NOT NULL] AS evidence_uuids
+                // '' keeps the indexed lookup valid when the target owns no evidence.
+                WITH CASE WHEN size(evidence_uuids) = 0 THEN [''] ELSE evidence_uuids
+                     END AS evidence_uuids
+                OPTIONAL MATCH (e:Evidence)
+                WHERE e.uuid IN evidence_uuids
+                WITH e WHERE e IS NOT NULL
+                OPTIONAL MATCH (other)-[:SUPPORTED_BY]->(e)
+                WHERE coalesce(other.uuid, '') <> $node_uuid
+                WITH collect(DISTINCT CASE WHEN e IS NOT NULL AND other IS NULL THEN e
+                                           ELSE null END) AS doomed_evidence
+                FOREACH (e IN doomed_evidence | DETACH DELETE e)
+                RETURN size([e IN doomed_evidence WHERE e IS NOT NULL]) AS evidence_deleted
+            }}
+            CALL {{
+                OPTIONAL MATCH (rm:TypedReadMarker)
+                WHERE rm.marker_key IN ['scalar:' + $node_uuid, 'event:' + $node_uuid]
+                WITH collect(DISTINCT rm) AS read_markers
+                FOREACH (m IN read_markers | DETACH DELETE m)
+                RETURN size([m IN read_markers WHERE m IS NOT NULL]) AS read_markers_deleted
+            }}
+            CALL {{
                 OPTIONAL MATCH (n)
                 WHERE ((n:Entity OR n:Episodic) AND n.uuid = $node_uuid)
                    OR (n:TurnEvidence AND n.turn_id = $node_uuid)

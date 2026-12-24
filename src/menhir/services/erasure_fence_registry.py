@@ -516,6 +516,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "anchor; the text is fresh caller input under a new uuid4 (lane G class 2 #29)",
     ),
     CopierEntry(
+        _I + "tool_event_repository", "ToolEventRepository.record_stale_anchor_verification",
+        "verification notes, path and basis supplied by the caller", Gate.G_COPY,
+        "ONE statement runs under execute_copy_fenced with NEW_TEXT and the memory uuid as an "
+        "anchor (fence key = the normalized write namespace); the ownership MATCH on the memory "
+        "precedes WITH m LIMIT 1 and the CREATE, so a missing or unowned memory writes nothing, "
+        "and the text is fresh caller input under a uuid generated once outside work",
+    ),
+    CopierEntry(
         _I + "todo_repository_create", "TodoCreateMixin.create_todo",
         "todo text, its reminder and its location rows supplied by the caller", Gate.G_COPY,
         "one execute_copy_fenced admission (NEW_TEXT, anchor = the source episode) around the "
