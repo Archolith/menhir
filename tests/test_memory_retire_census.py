@@ -56,9 +56,10 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_FLAG, _FLAGM + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
     (
         _I + "memory_queries_provenance.py",
-        "MemoryProvenanceMixin._visible_entity_match",
+        "MemoryProvenanceMixin._mention_surface_query",
         VISIBILITY,
     ): "DEFAULT",
+    (_I + "live_visibility_cypher.py", "visible_entity_match", VISIBILITY): "DEFAULT",
     (
         _I + "memory_queries_provenance.py",
         "MemoryProvenanceMixin._find_entities_by_relation_said_impl",

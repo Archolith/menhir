@@ -31,11 +31,14 @@ Hard vetoes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import source_retention_protected_cypher
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.cypher_dialect import CypherDialect
 
 
 # Stable reason codes. These are contract surface -- telemetry, tests, and operator tooling key on
@@ -53,6 +56,11 @@ SOURCE_RETENTION_PROTECTED = "SOURCE_RETENTION_PROTECTED"
 PROTECTED_CONFLICT = "PROTECTED_CONFLICT"
 MEMORY_RETIRED = "MEMORY_RETIRED"
 PREVIOUSLY_UNMERGED = "PREVIOUSLY_UNMERGED"
+#: An operator recorded keep_separate for this pair (or across the two merged trees). Unlike the
+#: eligibility vetoes above, this decision is read from the durable pair-decision store, not the
+#: graph, so it lives in merge_coordinator's gates -- but the code sits here beside its sibling
+#: PREVIOUSLY_UNMERGED because both are "an operator already ruled on this split" refusals.
+KEPT_SEPARATE = "KEPT_SEPARATE"
 
 #: Freshness values that hard-veto a merge. Retained because the reason code and its telemetry
 #: are named for them, and because the veto message reports which value offended.
@@ -127,24 +135,59 @@ def mutable_eligibility_cypher(
     """
     clauses = []
     for var in (survivor, absorbed):
-        clauses.extend([
-            f"coalesce({var}.is_self, false) = false",
-            f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'self'",
-            f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'inferred_self'",
-            f"{var}.self_tier IS NULL",
-            f"toUpper(trim(coalesce({var}.freshness, 'ACTIVE'))) IN $mergeable_freshness",
-            f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
-            f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
-            f"coalesce({var}.user_flagged, false) = false",
-            f"NOT {memory_retired_cypher(var, protection_checked_by_caller=True, native=native)}",
-            f"NOT {source_retention_protected_cypher(var, native=native)}",
-            f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states",
-        ])
+        clauses.extend(
+            _node_mutable_clauses(
+                var,
+                retired=memory_retired_cypher(
+                    var, protection_checked_by_caller=True, native=native
+                ),
+                source_retention=source_retention_protected_cypher(var, native=native),
+            )
+        )
     clauses.append(
         f"coalesce({survivor}.namespace, {survivor}.group_id, 'default')"
         f" = coalesce({absorbed}.namespace, {absorbed}.group_id, 'default')"
     )
     return "\n              AND ".join(clauses)
+
+
+def _node_mutable_clauses(
+    var: str, *, retired: str, source_retention: str | None
+) -> list[str]:
+    """The mutable-eligibility clauses for one node variable, in emission order.
+
+    ``retired`` and ``source_retention`` are the terms already rendered for the engine.
+    """
+    clauses = [
+        f"coalesce({var}.is_self, false) = false",
+        f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'self'",
+        f"toLower(trim(coalesce({var}.entity_role, ''))) <> 'inferred_self'",
+        f"{var}.self_tier IS NULL",
+        f"toUpper(trim(coalesce({var}.freshness, 'ACTIVE'))) IN $mergeable_freshness",
+        f"toUpper(trim(coalesce({var}.scope, ''))) <> 'PROMOTED'",
+        f"toUpper(trim(coalesce({var}.scope, ''))) IN $mergeable_scopes",
+        f"coalesce({var}.user_flagged, false) = false",
+        f"NOT {retired}",
+    ]
+    if source_retention is not None:
+        clauses.append(f"NOT {source_retention}")
+    clauses.append(
+        f"NOT toLower(trim(coalesce({var}.conflict_status, ''))) IN $protected_conflict_states"
+    )
+    return clauses
+
+
+def single_node_mutable_cypher(var: str, *, dialect: CypherDialect) -> str:
+    """The per-variable clauses of ``mutable_eligibility_cypher`` without the retention clause."""
+    return "\n              AND ".join(
+        _node_mutable_clauses(
+            var,
+            retired=memory_retired_cypher(
+                var, protection_checked_by_caller=True, native=dialect.native
+            ),
+            source_retention=None,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -173,11 +216,20 @@ class NodeSignals:
 
 @dataclass(frozen=True)
 class MergeEligibility:
-    """The eligibility decision. ``allowed`` iff ``reason_code == ELIGIBLE``."""
+    """The eligibility decision. ``allowed`` iff ``reason_code == ELIGIBLE``.
+
+    ``survivor_lineage`` / ``absorbed_lineage`` carry each node's transitive ``merged_from`` set PLUS
+    the node's own uuid, and are filled on ALLOWED results only. They let the coordinator ask the
+    durable pair-decision store whether an operator kept two sub-identities of these trees apart,
+    without a second graph read: the same single read that decided eligibility already gathered them.
+    Empty on a veto -- a refused pair never reaches the lineage gate.
+    """
 
     allowed: bool
     reason_code: str
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    survivor_lineage: tuple[str, ...] = ()
+    absorbed_lineage: tuple[str, ...] = ()
 
 
 def _veto(reason: str, **diag: Any) -> MergeEligibility:
@@ -280,4 +332,11 @@ def evaluate(survivor: NodeSignals, absorbed: NodeSignals) -> MergeEligibility:
     if bad_scope:
         return _veto(UNMERGEABLE_SCOPE, offenders=bad_scope)
 
-    return MergeEligibility(allowed=True, reason_code=ELIGIBLE)
+    return MergeEligibility(
+        allowed=True,
+        reason_code=ELIGIBLE,
+        # Each node's own uuid plus everything it has absorbed. The node itself is included so a
+        # keep_separate row naming THIS node is caught by the same lineage read.
+        survivor_lineage=(survivor.uuid, *survivor.merged_from),
+        absorbed_lineage=(absorbed.uuid, *absorbed.merged_from),
+    )

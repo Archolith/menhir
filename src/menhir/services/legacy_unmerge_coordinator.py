@@ -48,6 +48,12 @@ from menhir.services.merge_coordinator import (
     merge_state_fingerprint,
     pair_key,
 )
+from menhir.services.split_unmerge_guard import (
+    SPLIT_SINCE_MERGE,
+    SplitBlock,
+    find_split_blocking_unmerge,
+    split_block_message,
+)
 from menhir.services.unmerge_coordinator import UNMERGE_REFUSED_BY_ERASE
 from menhir.clock import utc_now_iso as _utc_now_iso
 
@@ -61,6 +67,46 @@ SURVIVOR_MISSING = "SURVIVOR_MISSING"
 ALREADY_PRESENT = "ALREADY_PRESENT"
 MISSING_PEER = "MISSING_PEER"
 PREPARE_FAILED = "PREPARE_FAILED"
+
+
+def _planned_relationships(entry: dict[str, Any]) -> tuple[list[Any], list[Any]]:
+    """The absorbed node's edges to rebuild, including its episode and retention links."""
+    out_rels, in_rels = ls.relationships(entry)
+    # Episodes that mentioned the absorbed node come back as incoming MENTIONS edges.
+    in_rels = in_rels + [
+        {"type": "MENTIONS", "peer_uuid": ep, "properties": {}}
+        for ep in ls.absorbed_episodes(entry)
+    ]
+    in_rels = in_rels + [
+        {"type": "RETENTION_SOURCE", "peer_uuid": source, "properties": {}}
+        for source in ls.absorbed_retention_sources(entry)
+    ]
+    return out_rels, in_rels
+
+
+def _legacy_split_refusal(
+    block: SplitBlock,
+    degradations: list[str],
+    *,
+    op_id: str | None = None,
+) -> dict[str, Any]:
+    """SPLIT_SINCE_MERGE refusal for the legacy lane, keeping exact=False and degradations."""
+    diagnostics: dict[str, Any] = {
+        "merge_op_id": None,
+        "split_op_id": block.split_op_id,
+        "original_uuid": block.original_uuid,
+        "rule": block.rule,
+    }
+    if op_id is not None:
+        diagnostics["op_id"] = op_id
+    return {
+        "restored": 0,
+        "exact": False,
+        "reason": SPLIT_SINCE_MERGE,
+        "message": split_block_message(block),
+        "degradations": degradations,
+        "diagnostics": diagnostics,
+    }
 
 
 
@@ -140,6 +186,65 @@ class LegacyUnmergeCoordinator:
         }
 
     # ------------------------------------------------------------------ public API
+    def _precheck_refusal(
+        self, survivor_uuid: str, absorbed_uuid: str, degradations: list[str]
+    ) -> dict[str, Any] | None:
+        """The graph-state and split refusals checked before anything is planned."""
+        state = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
+        if not state.get("survivor_present"):
+            return {
+                "restored": 0, "exact": False, "reason": SURVIVOR_MISSING,
+                "degradations": degradations,
+                "diagnostics": {"survivor_uuid": survivor_uuid},
+            }
+        if state.get("absorbed_present"):
+            return {
+                "restored": 0, "exact": False, "reason": ALREADY_PRESENT,
+                "degradations": degradations,
+                "diagnostics": {"absorbed_uuid": absorbed_uuid},
+            }
+
+        # --- SPLIT GUARD (Unit 4a): G1 only. The legacy lane has no merge op to prove a split
+        # older than, so any standing split of the survivor refuses, acknowledged or not.
+        conflict = find_split_blocking_unmerge(
+            self.journal,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            facts=(),
+            merge_op_id=None,
+        )
+        if conflict is not None:
+            return _legacy_split_refusal(conflict, degradations)
+        return None
+
+    def _late_split_refusal(
+        self,
+        op_id: str,
+        survivor_uuid: str,
+        absorbed_uuid: str,
+        degradations: list[str],
+        *,
+        owner_token: str,
+    ) -> dict[str, Any] | None:
+        # G1 re-check just before the graph write: a split may have appeared after the
+        # pre-check. Refuse here by mark_failed; nothing has been written.
+        conflict = find_split_blocking_unmerge(
+            self.journal,
+            survivor_uuid=survivor_uuid,
+            absorbed_uuid=absorbed_uuid,
+            facts=(),
+            merge_op_id=None,
+            own_op_id=op_id,
+        )
+        if conflict is not None:
+            self.journal.mark_failed(
+                op_id,
+                owner_token=owner_token,
+                reason=f"{SPLIT_SINCE_MERGE}: {split_block_message(conflict)}",
+            )
+            return _legacy_split_refusal(conflict, degradations, op_id=op_id)
+        return None
+
     def unmerge_legacy(
         self,
         absorbed_uuid: str,
@@ -180,30 +285,11 @@ class LegacyUnmergeCoordinator:
 
         degradations = ls.degradations(entry)
 
-        state = self.graph_adapter.fetch_merge_state(survivor_uuid, absorbed_uuid)
-        if not state.get("survivor_present"):
-            return {
-                "restored": 0, "exact": False, "reason": SURVIVOR_MISSING,
-                "degradations": degradations,
-                "diagnostics": {"survivor_uuid": survivor_uuid},
-            }
-        if state.get("absorbed_present"):
-            return {
-                "restored": 0, "exact": False, "reason": ALREADY_PRESENT,
-                "degradations": degradations,
-                "diagnostics": {"absorbed_uuid": absorbed_uuid},
-            }
+        refusal = self._precheck_refusal(survivor_uuid, absorbed_uuid, degradations)
+        if refusal is not None:
+            return refusal
 
-        out_rels, in_rels = ls.relationships(entry)
-        # Episodes that mentioned the absorbed node come back as incoming MENTIONS edges.
-        in_rels = in_rels + [
-            {"type": "MENTIONS", "peer_uuid": ep, "properties": {}}
-            for ep in ls.absorbed_episodes(entry)
-        ]
-        in_rels = in_rels + [
-            {"type": "RETENTION_SOURCE", "peer_uuid": source, "properties": {}}
-            for source in ls.absorbed_retention_sources(entry)
-        ]
+        out_rels, in_rels = _planned_relationships(entry)
 
         peer_uuids = [r["peer_uuid"] for r in out_rels + in_rels]
         present = self.graph_adapter.peers_exist(peer_uuids)
@@ -288,6 +374,11 @@ class LegacyUnmergeCoordinator:
         with owned_mutation(
             self.journal, op_id, operation_kind="LEGACY_ENTITY_UNMERGE", owner_token=token
         ):
+            refusal = self._late_split_refusal(
+                op_id, survivor_uuid, absorbed_uuid, degradations, owner_token=token
+            )
+            if refusal is not None:
+                return refusal
             try:
                 result = self.graph_adapter.restore_merge_snapshot(
                     survivor_uuid=survivor_uuid,
@@ -359,4 +450,5 @@ __all__ = [
     "ALREADY_PRESENT",
     "MISSING_PEER",
     "PREPARE_FAILED",
+    "SPLIT_SINCE_MERGE",
 ]

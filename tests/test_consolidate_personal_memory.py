@@ -229,9 +229,13 @@ class _ScalarGraph(_FakeGraph):
                 return {"claimed": 0, "repaired": [], "failed": [], "examined": 0}
 
             def repair_incomplete_reconciliations(self, *, committed_merges=None,
-                                                  committed_unmerges=None, allowed_namespaces=None):
+                                                  committed_unmerges=None, allowed_namespaces=None,
+                                                  committed_splits=None,
+                                                  committed_split_undos=None):
                 outer.recon_calls.append({"committed_merges": committed_merges,
                                           "committed_unmerges": committed_unmerges,
+                                          "committed_splits": committed_splits,
+                                          "committed_split_undos": committed_split_undos,
                                           "allowed_namespaces": allowed_namespaces})
                 return {"repaired": outer._recon_repaired, "merge_op_ids": [],
                         "unmerge_op_ids": [], "errored_merge_op_ids": [],

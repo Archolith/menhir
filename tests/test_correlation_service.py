@@ -968,7 +968,7 @@ class _GuardEnforcingNeo4j:
                 {"uuid": uuid, "ineligible_role": False, "namespace": "default",
                  "freshness": "ACTIVE", "scope": "PERSISTENT", "user_flagged": False,
                  "conflict_status": None}
-                for uuid in (params.get("s"), params.get("a"))
+                for uuid in params["uuids"]
             ]
         if "mentioned_by_episodes" in query:                 # Phase 1: read
             s, a = self.state["survivor"], self.state["absorbed"]

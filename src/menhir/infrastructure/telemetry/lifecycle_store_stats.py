@@ -26,8 +26,9 @@ class TelemetryRetentionStatsMixin:
     #: would silently convert "recoverable" into "permanently lost", which is data destruction
     #: wearing the costume of disk hygiene. Erasure already suppresses these rows by subject,
     #: which is the correct deletion axis for them.
-    #: The same holds for graph_operations ENTITY_MERGE / ENTITY_UNMERGE snapshots: unmerge needs
-    #: them, so they are exempt from age pruning (see prune_operation_snapshots).
+    #: The same holds for graph_operations ENTITY_MERGE / ENTITY_UNMERGE / ENTITY_SPLIT snapshots:
+    #: unmerge and split replay need them, so they are exempt from age pruning (see
+    #: prune_operation_snapshots, which only touches the delete/TTL kinds).
     #:
     #: `conflict_resolutions` is also ABSENT: it is state, not telemetry. `is_pair_resolved` reads
     #: it to keep resolved pairs suppressed; age pruning would silently re-open them. Only
@@ -98,7 +99,8 @@ class TelemetryRetentionStatsMixin:
     def prune_operation_snapshots(self, conn: sqlite3.Connection, days: int) -> int:
         """NULL completed delete/TTL snapshots older than ``days`` (#475). Returns rows nulled.
 
-        Merge/unmerge snapshots are NOT touched (unmerge needs them). Does not commit.
+        Merge/unmerge/split snapshots are NOT touched (unmerge and split replay need them).
+        Does not commit.
         """
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='graph_operations'"

@@ -189,6 +189,25 @@ COPIERS: tuple[CopierEntry, ...] = (
         "members as anchors; records absorbed_from for the erase",
     ),
     CopierEntry(
+        _I + "correlation_queries_split", "CorrelationSplitMixin.split_entity",
+        "the original entity's silo properties and the copied retention provenance text of its "
+        "picked episodes", Gate.G_COPY,
+        "P5: ONE statement runs under execute_copy_fenced with O and the picked episodes as "
+        "sources (fence lock + markers on every source + erasing_ops in flight refuse); no epoch "
+        "is read with them, so only the epoch comparison is skipped -- the name comes from the "
+        "operator, not from text read earlier, and a completed namespace erase leaves no O to "
+        "match",
+    ),
+    CopierEntry(
+        _I + "correlation_queries_split", "CorrelationSplitMixin.undo_split_entity",
+        "the split node's own MENTIONS and fact text moved back onto the original", Gate.G_COPY,
+        "P5: ONE statement runs under execute_copy_fenced with O and the split node as sources "
+        "(fence lock + markers on both + erasing_ops in flight refuse); no epoch is read with "
+        "them, so only the epoch comparison is skipped -- the text moved back is the split "
+        "node's own, and a completed namespace erase leaves no O to match. A picked episode "
+        "erased since the split is not a source, so it cannot block the undo",
+    ),
+    CopierEntry(
         _I + "base.graph_writes", "write_edge_facts",
         "in-memory fact of every extracted or resumed edge", Gate.G_FENCED,
         "P5 lane G G-3: written under run_fenced with the gate epoch read before the facts, and "

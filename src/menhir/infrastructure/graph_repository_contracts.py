@@ -1023,6 +1023,12 @@ class TypedAssertionRepositoryContract(Protocol):
     def namespaces_for_unmerge(
         self, *, unmerge_op_id: str, merge_op_id: str
     ) -> list[str]: ...
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]: ...
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
+    ) -> list[str]: ...
     def orphaned_assertions(
         self, *, namespaces: list[str] | None = None, limit: int = 200
     ) -> list[dict[str, Any]]: ...
@@ -1050,7 +1056,27 @@ class TypedAssertionRepositoryContract(Protocol):
         survivor_uuid: str,
         merge_op_id: str,
         namespace: str | None = None,
+        operation_kind: str = "ENTITY_MERGE",
     ) -> dict[str, Any]: ...
+    def rebind_split_assertions(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        split_op_id: str,
+        source_keys: list[str],
+        namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+    def split_claim_state(
+        self,
+        *,
+        original_uuid: str,
+        new_uuid: str,
+        split_op_id: str,
+        source_keys: list[str],
+        namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
     def reconcile_complete(
         self,
         operation_id: str,

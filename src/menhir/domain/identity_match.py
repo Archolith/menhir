@@ -176,7 +176,7 @@ def _name_class(extracted_name: str, candidate_names: Sequence[str]) -> str:
     return NAME_NONE
 
 
-def _roles_agree(left: str, right: str) -> bool:
+def roles_agree(left: str, right: str) -> bool:
     """True when the two roles are equal or one is the generic of the other."""
     if left == right:
         return True
@@ -189,7 +189,7 @@ def _relation_class(extracted_roles: frozenset[str], candidate_roles: frozenset[
     """Relation outcome between the two role sets."""
     if not extracted_roles or not candidate_roles:
         return RELATION_UNKNOWN
-    if any(_roles_agree(left, right) for left in extracted_roles for right in candidate_roles):
+    if any(roles_agree(left, right) for left in extracted_roles for right in candidate_roles):
         return RELATION_AGREE
     if any(
         left in _KIN_ROLES and right in _KIN_ROLES
@@ -284,5 +284,6 @@ __all__ = [
     "RELATION_MISMATCH",
     "RELATION_UNKNOWN",
     "MatchResult",
+    "roles_agree",
     "score_identity_match",
 ]
