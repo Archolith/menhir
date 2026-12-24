@@ -11,6 +11,7 @@ from menhir.infrastructure import todo_repository_create as neo4j_writer
 from menhir.infrastructure.falkor_backend import todos_and_artifacts_todo_create as falkor_writer
 from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
 from menhir.infrastructure.todo_repository import TodoRepository
+from tests._erasure_fence_fakes import admit_copies
 
 NOW = "2026-01-02T03:04:05+00:00"
 TODO_ID = "fixture-todo"
@@ -36,6 +37,7 @@ CASES = [
 class _Recorder:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        admit_copies(self)
 
     def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         snapshot = dict(params)
@@ -90,7 +92,7 @@ def test_todo_create_keeps_current_scope_bindings(
     logical: str, group_id: str,
 ) -> None:
     result, calls = _record_create(monkeypatch, engine, scope_input)
-    (todo_query, todo), (reminder_query, reminder), (projects_query, projects), (location_query, location) = calls
+    (projects_query, projects), (todo_query, todo), (reminder_query, reminder), (location_query, location) = calls
     assert "MERGE (n:Todo {uuid: $uuid})" in todo_query
     assert "n.namespace" in todo_query and "$namespace" in todo_query
     assert "n.group_id" not in todo_query
@@ -127,7 +129,7 @@ def test_only_persisted_todo_and_reminder_properties_use_the_stamp_encoder(
 
     monkeypatch.setattr(writer, "stamped_namespace", synthetic_stamp)
     result, calls = _record_create(monkeypatch, engine, {"namespace": " default "})
-    (_, todo), (_, reminder), (_, projects), (_, locations) = calls
+    (_, projects), (_, todo), (_, reminder), (_, locations) = calls
     assert inputs == ["default", "default"]
     assert todo["namespace"] == reminder["r_namespace"] == "fixture-physical-stamp"
     assert reminder["r_group_id"] == ""

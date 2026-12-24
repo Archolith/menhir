@@ -12,7 +12,10 @@ from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, namespace_to_group_id, normalize_namespace, stamped_namespace,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.paths import default_workspace_marker
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
 from menhir.infrastructure.todo_repository_core import _VALID_PRIORITIES
 
@@ -38,32 +41,25 @@ class TodoCreateMixin:
 
     def _write_locations(
         self,
+        executor: FenceExecutor,
         todo_uuid: str,
-        code_ref: str | None,
-        structure_project: str | None,
+        parsed_rows: list[dict[str, Any]],
         namespace: str,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Normalize locations and link only individually unambiguous visible files.
+        """Write the parsed location rows and link only individually unambiguous visible files.
 
         :TodoLocation carries its own label and never :Entity or :Episodic --
         the same containment the :TurnEvidence node uses -- so a location can
         never surface in semantic recall. It holds no namespace: visibility is
         inherited through the owning :Todo, so there is no copy to drift.
+
+        ``parsed_rows`` is left untouched: ``work`` may run again after a rollback, so every
+        run writes and updates its own fresh copies.
         """
-        if not code_ref:
+        if not parsed_rows:
             return [], []
-
-        locations = parse_code_ref(
-            code_ref,
-            structure_project=structure_project,
-            known_projects=self._known_projects(namespace),
-            workspace_marker=default_workspace_marker(),
-        )
-        if not locations:
-            return [], []
-
-        rows = [loc.as_properties() for loc in locations]
-        results = self.neo4j.execute(
+        rows = [dict(row) for row in parsed_rows]
+        results = executor.execute(
             f"""
             MATCH (t:Todo {{uuid: $uuid}})
             UNWIND $rows AS row
@@ -102,8 +98,8 @@ class TodoCreateMixin:
                    CASE WHEN candidate_count = 1 THEN head(candidates).structure_project END AS linked_project
             ORDER BY ordinal
             """,
-            {"uuid": todo_uuid, "rows": rows, "namespace": namespace,
-             "default_namespace": DEFAULT_NAMESPACE},
+            params={"uuid": todo_uuid, "rows": rows, "namespace": namespace,
+                    "default_namespace": DEFAULT_NAMESPACE},
         )
         by_ordinal = {int(result["ordinal"]): result for result in results}
         links: list[dict[str, Any]] = []
@@ -152,98 +148,125 @@ class TodoCreateMixin:
         todo_uuid = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
 
-        self.neo4j.execute(
-            """
-            // CF-158 criterion 1. `:Todo.uuid` carries no uniqueness constraint either (verified
-            // against the disposable instance: 13 constraints, none on this label), so this is the
-            // same hazard as the :Entity and :Episodic writes. It also matters to the reminder
-            // statement below: that one MERGEs its HAS_REMINDER edge, and an edge MERGE cannot
-            // stay single if the :Todo it hangs off duplicates first.
-            MERGE (n:Todo {uuid: $uuid})
-            ON CREATE SET
-                n.content    = $content,
-                n.code_ref   = $code_ref,
-                n.priority   = $priority,
-                n.status     = 'open',
-                n.source     = $source,
-                n.created_at = $now,
-                n.closed_at  = null,
-                n.due_date   = $due_date,
-                n.namespace  = $namespace
-            """,
-            {
-                "uuid": todo_uuid,
-                "content": content,
-                "code_ref": code_ref,
-                "priority": safe_priority,
-                "source": source,
-                "now": now,
-                "due_date": due_date,
-                "namespace": stamped_namespace(safe_namespace),
-            },
-        )
+        # Everything work reads is settled before the admission: work may run again after a
+        # rollback.
+        reminder_uuid: str | None = str(uuid4()) if due_date else None
+        reminder_name = content[:60]
+        location_rows: list[dict[str, Any]] = []
+        if code_ref:
+            location_rows = [
+                loc.as_properties()
+                for loc in parse_code_ref(
+                    code_ref,
+                    structure_project=structure_project,
+                    known_projects=self._known_projects(safe_namespace),
+                    workspace_marker=default_workspace_marker(),
+                )
+            ]
 
-        # --- HAS_REMINDER edge → TEMPORAL :Entity (if due_date provided) ---
-        reminder_uuid: str | None = None
-        if due_date:
-            reminder_uuid = str(uuid4())
-            reminder_name = (content[:60])
-            self.neo4j.execute(
+        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            tx.execute(
                 """
-                MATCH (t:Todo {uuid: $todo_uuid})
-                // CF-158 criterion 1: see `temporal_repository.create_temporal_memory`. This
-                // reminder is the same TEMPORAL :Entity shape and inherits the same hazard -- a
-                // re-executed CREATE would leave two nodes under one uuid, on a property that
-                // cannot carry a uniqueness constraint. The edge MERGEs for the same reason:
-                // re-execution must not leave a second HAS_REMINDER between the same two nodes.
-                MERGE (r:Entity {uuid: $r_uuid})
+                // CF-158 criterion 1. `:Todo.uuid` carries no uniqueness constraint either
+                // (verified against the disposable instance: 13 constraints, none on this
+                // label), so this is the same hazard as the :Entity and :Episodic writes. It also
+                // matters to the reminder statement below: that one MERGEs its HAS_REMINDER edge,
+                // and an edge MERGE cannot stay single if the :Todo it hangs off duplicates
+                // first.
+                MERGE (n:Todo {uuid: $uuid})
                 ON CREATE SET
-                    r.name          = $r_name,
-                    r.summary       = '',
-                    r.content       = $content,
-                    r.group_id      = $r_group_id,
-                    r.type          = 'TEMPORAL',
-                    r.target_date   = $due_date,
-                    r.status        = 'open',
-                    r.source        = $source,
-                    r.scope         = 'PERSISTENT',
-                    r.namespace     = $r_namespace,
-                    r.created_at    = datetime($now),
-                    r.last_accessed = datetime($now),
-                    r.freshness     = 'ACTIVE',
-                    r.edge_count    = 0,
-                    r.sharpness     = 1.0
-                MERGE (t)-[:HAS_REMINDER]->(r)
+                    n.content    = $content,
+                    n.code_ref   = $code_ref,
+                    n.priority   = $priority,
+                    n.status     = 'open',
+                    n.source     = $source,
+                    n.created_at = $now,
+                    n.closed_at  = null,
+                    n.due_date   = $due_date,
+                    n.namespace  = $namespace
                 """,
-                {
-                    "todo_uuid": todo_uuid,
-                    "r_uuid": reminder_uuid,
-                    "r_name": reminder_name,
+                params={
+                    "uuid": todo_uuid,
                     "content": content,
-                    "due_date": due_date,
+                    "code_ref": code_ref,
+                    "priority": safe_priority,
                     "source": source,
                     "now": now,
-                    "r_group_id": namespace_to_group_id(safe_namespace),
-                    "r_namespace": stamped_namespace(safe_namespace),
+                    "due_date": due_date,
+                    "namespace": stamped_namespace(safe_namespace),
                 },
             )
 
-        # --- CREATED_FROM edge ---
-        if episode_uuid:
-            self.neo4j.execute(
-                """
-                MATCH (todo:Todo {uuid: $todo_uuid})
-                OPTIONAL MATCH (ep:Episodic {uuid: $episode_uuid})
-                WITH todo, ep WHERE ep IS NOT NULL
-                CREATE (todo)-[:CREATED_FROM]->(ep)
-                """,
-                {"todo_uuid": todo_uuid, "episode_uuid": episode_uuid},
-            )
+            # --- HAS_REMINDER edge → TEMPORAL :Entity (if due_date provided) ---
+            if reminder_uuid is not None:
+                tx.execute(
+                    """
+                    MATCH (t:Todo {uuid: $todo_uuid})
+                    // CF-158 criterion 1: see `temporal_repository.create_temporal_memory`.
+                    // This reminder is the same TEMPORAL :Entity shape and inherits the same
+                    // hazard -- a re-executed CREATE would leave two nodes under one uuid, on a
+                    // property that cannot carry a uniqueness constraint. The edge MERGEs for the
+                    // same reason: re-execution must not leave a second HAS_REMINDER between the
+                    // same two nodes.
+                    MERGE (r:Entity {uuid: $r_uuid})
+                    ON CREATE SET
+                        r.name          = $r_name,
+                        r.summary       = '',
+                        r.content       = $content,
+                        r.group_id      = $r_group_id,
+                        r.type          = 'TEMPORAL',
+                        r.target_date   = $due_date,
+                        r.status        = 'open',
+                        r.source        = $source,
+                        r.scope         = 'PERSISTENT',
+                        r.namespace     = $r_namespace,
+                        r.created_at    = datetime($now),
+                        r.last_accessed = datetime($now),
+                        r.freshness     = 'ACTIVE',
+                        r.edge_count    = 0,
+                        r.sharpness     = 1.0
+                    MERGE (t)-[:HAS_REMINDER]->(r)
+                    """,
+                    params={
+                        "todo_uuid": todo_uuid,
+                        "r_uuid": reminder_uuid,
+                        "r_name": reminder_name,
+                        "content": content,
+                        "due_date": due_date,
+                        "source": source,
+                        "now": now,
+                        "r_group_id": namespace_to_group_id(safe_namespace),
+                        "r_namespace": stamped_namespace(safe_namespace),
+                    },
+                )
 
-        # --- HAS_LOCATION nodes (normalized from the author's code_ref) ---
-        locations, linked_files = self._write_locations(
-            todo_uuid, code_ref, structure_project, safe_namespace
-        )
+            # --- CREATED_FROM edge ---
+            if episode_uuid:
+                tx.execute(
+                    """
+                    MATCH (todo:Todo {uuid: $todo_uuid})
+                    OPTIONAL MATCH (ep:Episodic {uuid: $episode_uuid})
+                    WITH todo, ep WHERE ep IS NOT NULL
+                    CREATE (todo)-[:CREATED_FROM]->(ep)
+                    """,
+                    params={"todo_uuid": todo_uuid, "episode_uuid": episode_uuid},
+                )
+
+            # --- HAS_LOCATION nodes (normalized from the author's code_ref) ---
+            return self._write_locations(tx, todo_uuid, location_rows, safe_namespace)
+
+        # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
+        # location writes. The anchor is the episode the todo is created from.
+        anchors = [episode_uuid] if episode_uuid else []
+        with refusing_erased_writes():
+            locations, linked_files = execute_copy_fenced(
+                self.neo4j,
+                safe_namespace,
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=anchors,
+            )
 
         return {
             "uuid": todo_uuid,

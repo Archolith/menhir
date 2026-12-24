@@ -18,13 +18,47 @@ import sys
 from dotenv import load_dotenv
 
 from menhir.config.settings_model import MemorySettings
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.todo_location import (
     LOCATION_SCHEMA_VERSION,
     code_ref_file_predicate,
     parse_code_ref,
 )
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.paths import default_workspace_marker
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+
+
+def replace_locations(
+    neo4j: Neo4jRepository, todo_uuid: str, namespace: str | None, rows: list[dict]
+) -> None:
+    """Replace one todo's locations in one erase write admission (ADR 0028).
+
+    Raises ``ErasedWriteRefusedError``, writing nothing, while the todo's namespace is being
+    erased. An erased todo matches nothing, so no location is created for it.
+    """
+
+    def work(tx: FenceExecutor) -> None:
+        # Replace any stale-version locations for this todo before writing.
+        tx.execute(
+            "MATCH (t:Todo {uuid: $uuid})-[:HAS_LOCATION]->(l:TodoLocation) DETACH DELETE l",
+            params={"uuid": todo_uuid},
+        )
+        tx.execute(
+            """
+            MATCH (t:Todo {uuid: $uuid})
+            UNWIND $rows AS row
+            CREATE (t)-[:HAS_LOCATION]->(l:TodoLocation)
+            SET l += row
+            """,
+            params={"uuid": todo_uuid, "rows": rows},
+        )
+
+    with refusing_erased_writes():
+        execute_copy_fenced(neo4j, normalize_namespace(namespace), NEW_TEXT, (), work)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         WHERE t.code_ref IS NOT NULL
         OPTIONAL MATCH (t)-[:HAS_LOCATION]->(l:TodoLocation)
         WITH t, collect(l) AS locs
-        RETURN t.uuid AS uuid, t.code_ref AS code_ref,
+        RETURN t.uuid AS uuid, t.code_ref AS code_ref, t.namespace AS namespace,
                [x IN locs WHERE x.schema_version = $ver] AS current
         """,
         {"ver": LOCATION_SCHEMA_VERSION},
@@ -65,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     stats = collections.Counter()
     reasons = collections.Counter()
     kinds = collections.Counter()
-    planned: list[tuple[str, list[dict]]] = []
+    planned: list[tuple[str, str | None, list[dict]]] = []
 
     for t in todos:
         stats["todos_with_code_ref"] += 1
@@ -82,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
             stats["no_locations_produced"] += 1
             continue
 
-        planned.append((t["uuid"], [l.as_properties() for l in locs]))
+        planned.append((t["uuid"], t.get("namespace"), [l.as_properties() for l in locs]))
         if len(locs) > 1:
             stats["multi_location_todos"] += 1
         for l in locs:
@@ -94,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     print("=== migration report ===")
     for k, v in sorted(stats.items()):
         print(f"  {k:<28} {v}")
-    print(f"  {'locations_planned':<28} {sum(len(r) for _, r in planned)}")
+    print(f"  {'locations_planned':<28} {sum(len(r) for _, _, r in planned)}")
     print("  kinds  :", dict(kinds))
     print("  reasons:", dict(reasons) or "{}")
 
@@ -103,24 +137,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     written = 0
-    for uuid, rows in planned:
-        # Replace any stale-version locations for this todo before writing.
-        n.execute(
-            "MATCH (t:Todo {uuid: $uuid})-[:HAS_LOCATION]->(l:TodoLocation) DETACH DELETE l",
-            {"uuid": uuid},
-        )
-        n.execute(
-            """
-            MATCH (t:Todo {uuid: $uuid})
-            UNWIND $rows AS row
-            CREATE (t)-[:HAS_LOCATION]->(l:TodoLocation)
-            SET l += row
-            """,
-            {"uuid": uuid, "rows": rows},
-        )
+    refused = 0
+    for uuid, namespace, rows in planned:
+        try:
+            replace_locations(n, uuid, namespace, rows)
+        except ErasedWriteRefusedError as exc:
+            refused += 1
+            print(f"  skipped todo {uuid}: {exc.code}")
+            continue
         written += len(rows)
 
-    print(f"\napplied: {written} locations across {len(planned)} todos")
+    print(f"\napplied: {written} locations across {len(planned) - refused} todos")
+    if refused:
+        print(f"skipped: {refused} todos in a namespace being erased; re-run after the erase.")
 
     # Audit trail: raw declaration -> normalized location -> resolved entity.
     linked = n.execute(

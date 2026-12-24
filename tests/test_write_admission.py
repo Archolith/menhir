@@ -299,6 +299,11 @@ def test_only_the_repair_job_skips_the_flag_and_only_listed_writers_claim_new_te
         # built from counts and ids rather than read from memory.
         "view_write_repository_core.py", "memory_graph_adapter.py", "verifier_sync.py",
         "metric_write_coordinator_reconcile.py",
+        # ADR 0028 step 3: writers of fresh caller text that is not read from memory.
+        "artifact_repository.py", "candidate_repository.py", "temporal_repository.py",
+        "todo_repository_create.py", "todos_and_artifacts_todo_create.py",
+        "todos_and_artifacts_artifacts.py", "lifecycle_and_repairs.py",
+        "work_artifact_base_write.py", "work_artifact_base_register.py",
         # Entity split undo: moves edges as they are now and writes no text read earlier.
         "correlation_queries_split.py",
     }

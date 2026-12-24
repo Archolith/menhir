@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.artifacts import PROMOTABLE_EVIDENCE
+from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params, artifact_create_result,
 )
@@ -48,8 +52,7 @@ class FalkorArtifactRepository:
             source_confidence=0.5 if source_confidence is None else source_confidence,
             now=falkor_now(),
         )
-        rows = self._repo.execute(
-            """
+        query = """
             MERGE (a:Entity {artifact_id: $artifact_id})
             ON CREATE SET
                 a.uuid = $uuid,
@@ -93,9 +96,22 @@ class FalkorArtifactRepository:
                 a.artifact_status AS status,
                 a.created_at AS created_at,
                 count(e) AS evidence_count
-            """,
-            params,
-        )
+            """
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            # ``work`` may run again after a rollback: it reads nothing the transaction wrote.
+            return tx.execute(query, params=params)
+
+        # ADR 0028: the artifact is written with group_id '' and no namespace, so the fence key
+        # is the default namespace's. No retry keys, no anchors: the write copies no erased text.
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self._repo,
+                normalize_namespace(None),
+                NEW_TEXT,
+                (),
+                work,
+            )
         return artifact_create_result(rows, params)
 
     def promote_artifact(

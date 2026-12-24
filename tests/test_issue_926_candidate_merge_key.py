@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from menhir.infrastructure.candidate_repository import CandidateRepository
+from tests._erasure_fence_fakes import admit_copies
 
 
 class _Neo4j:
@@ -15,7 +16,7 @@ class _Neo4j:
 
 
 def _create(namespace):
-    neo4j = _Neo4j()
+    neo4j = admit_copies(_Neo4j())
     CandidateRepository(neo4j).create_candidate(
         content="c", source="painscan", cluster_id="P1", label="l", namespace=namespace
     )
