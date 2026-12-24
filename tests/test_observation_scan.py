@@ -257,7 +257,9 @@ def test_failed_index_is_not_a_filesystem_fallback(tmp_path: Path, monkeypatch: 
 
 
 def _dense_project(root: Path) -> None:
-    for index in range(20):
+    # Few files: a scan makes many file system calls, and a thread left busy by an earlier test in
+    # the same worker makes each one about 50 times slower. 40 files took over 60 s in CI.
+    for index in range(4):
         body = "\n\n".join(f"def handler_{index}_{n}(value): return value" for n in range(20))
         (root / f"mod_{index:02d}.py").write_text(body)
         (root / f"test_mod_{index:02d}.py").write_text(f"import mod_{index:02d}\n{body}")
@@ -278,9 +280,9 @@ def test_an_oversized_project_is_sent_with_fewer_files(
         observation.decode_observation(payload), name="n", root_path="r"
     )
     assert scan.partial_index
-    assert scan.files_eligible == 40 and 20 <= scan.files_indexed < 40
+    assert scan.files_eligible == 8 and 4 <= scan.files_indexed < 8
     # The scanner's own drop order holds: every source file is kept, only tests are gone.
-    assert sum(f.role != "test" for f in scan.files) == 20
+    assert sum(f.role != "test" for f in scan.files) == 4
 
 
 def test_a_project_that_cannot_fit_is_refused_by_size(
