@@ -22,6 +22,7 @@ from menhir.infrastructure.graph_operations_erasure_watermark import (
     refuse_erased_subjects,
     snapshot_subject_uuids as _snapshot_subject_uuids,
 )
+from menhir.infrastructure.graph_operations_graph_step import lenient_text
 from menhir.infrastructure.graph_operations_model import (
     OPERATION_KINDS,
     RECONCILIATION_LEASE_NAME,
@@ -30,11 +31,22 @@ from menhir.infrastructure.graph_operations_model import (
     UnresolvedOperationError,
     _PARTICIPANT_KINDS,
     _participants_from_request_json,
+    encodes_utf8,
 )
 from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_prepare
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 from menhir.clock import utc_now_iso as _utc_now_iso
+
+
+#: Fixed refusal for undecodable request JSON: names the column, carries no stored text.
+_UNDECODABLE_REQUEST = "column 'request_json' of graph_operations is not valid UTF-8"
+
+
+def _require_text_column(value: object, column: str) -> None:
+    """Refuse bytes a lenient TEXT read left undecodable, naming only the column."""
+    if isinstance(value, bytes):
+        raise GraphOperationError(f"column '{column}' of graph_operations is not valid UTF-8")
 
 
 class _GraphOperationsPrepareMixin:
@@ -229,22 +241,39 @@ class _GraphOperationsPrepareMixin:
             return
         last_op_id = ""
         while True:
-            rows = conn.execute(
-                "SELECT op_id, target_uuid, request_json, before_snapshot_json "
-                "FROM graph_operations WHERE op_id > ? ORDER BY op_id LIMIT 500",
-                (last_op_id,),
-            ).fetchall()
+            # Read leniently: undecodable TEXT comes back as bytes instead of raising with the
+            # stored bytes in the driver's message. A damaged erase request is skipped; another
+            # kind is refused naming only the column.
+            with lenient_text(conn):
+                rows = conn.execute(
+                    "SELECT op_id, operation_kind, target_uuid, request_json, "
+                    "before_snapshot_json "
+                    "FROM graph_operations WHERE op_id > ? ORDER BY op_id LIMIT 500",
+                    (last_op_id,),
+                ).fetchall()
             if not rows:
                 break
-            for op_id, target_uuid, request_json, snapshot_json in rows:
+            for op_id, operation_kind, target_uuid, request_json, snapshot_json in rows:
+                _require_text_column(op_id, "op_id")
+                _require_text_column(operation_kind, "operation_kind")
+                _require_text_column(target_uuid, "target_uuid")
+                _require_text_column(snapshot_json, "before_snapshot_json")
+                if isinstance(request_json, bytes):
+                    if operation_kind == "EXPLICIT_ERASURE":
+                        continue
+                    raise GraphOperationError(_UNDECODABLE_REQUEST)
                 try:
                     request = json.loads(request_json) if request_json else {}
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, RecursionError):
                     request = {}
                 if not isinstance(request, dict):
                     request = {}
-                subjects = _snapshot_subject_uuids(request, snapshot_json)
-                if target_uuid:
+                # A subject uuid a TEXT column cannot store (a lone surrogate) is skipped, not
+                # raised: one damaged row must not block the journal from opening.
+                subjects = {
+                    s for s in _snapshot_subject_uuids(request, snapshot_json) if encodes_utf8(s)
+                }
+                if target_uuid and encodes_utf8(target_uuid):
                     subjects.add(str(target_uuid))
                 conn.executemany(
                     "INSERT OR IGNORE INTO graph_operation_subjects (op_id, subject_uuid) "
@@ -268,13 +297,21 @@ class _GraphOperationsPrepareMixin:
         now = _utc_now_iso()
         placeholders = ", ".join("?" for _ in _PARTICIPANT_KINDS)
         kinds = tuple(sorted(_PARTICIPANT_KINDS))
-        rows = conn.execute(
-            f"SELECT op_id, operation_kind, request_json FROM graph_operations "
-            f"WHERE state IN ('PREPARED', 'NEEDS_REVIEW') "
-            f"AND operation_kind IN ({placeholders})",
-            kinds,
-        ).fetchall()
+        with lenient_text(conn):
+            rows = conn.execute(
+                f"SELECT op_id, operation_kind, request_json FROM graph_operations "
+                f"WHERE state IN ('PREPARED', 'NEEDS_REVIEW') "
+                f"AND operation_kind IN ({placeholders})",
+                kinds,
+            ).fetchall()
         for op_id, operation_kind, request_json in rows:
+            _require_text_column(op_id, "op_id")
+            _require_text_column(operation_kind, "operation_kind")
+            if isinstance(request_json, bytes):
+                if operation_kind == "EXPLICIT_ERASURE":
+                    # Its locks were written at PREPARE; reopening re-takes a missing one.
+                    continue
+                raise GraphOperationError(_UNDECODABLE_REQUEST)
             for entity_uuid in _participants_from_request_json(operation_kind, request_json):
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_locks "

@@ -118,6 +118,22 @@ def complete_erasure_cmd(
             "is not recorded).",
         ),
     ] = False,
+    memory: Annotated[
+        str | None,
+        typer.Option(
+            "--memory",
+            help="The memory (UUID) the erase was for. Needed only when the row's stored request "
+            "is damaged; a name that does not match the row changes nothing.",
+        ),
+    ] = None,
+    namespace: Annotated[
+        str | None,
+        typer.Option(
+            "--namespace",
+            help="The namespace the erase was for. Needed only when the row's stored request "
+            "is damaged; a name that does not match the row changes nothing.",
+        ),
+    ] = None,
 ) -> None:
     """Finish a quarantined EXPLICIT_ERASURE by re-running its live-replay recovery (dry run by default)."""
     from menhir.services import saga_operator
@@ -125,6 +141,13 @@ def complete_erasure_cmd(
     journal, handlers, _gate = _wiring()
     _emit(
         saga_operator.complete_erasure(
-            journal, handlers, op_id, by=by, apply=apply, include_newer=include_newer
+            journal,
+            handlers,
+            op_id,
+            by=by,
+            apply=apply,
+            include_newer=include_newer,
+            memory=memory,
+            namespace=namespace,
         )
     )

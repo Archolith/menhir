@@ -22,11 +22,9 @@ from menhir.infrastructure.graph_operations_graph_step import (
     parse_graph_step_record,
     validate_graph_step_reasons,
 )
-from menhir.infrastructure.graph_operations_model import (
-    GraphOperationError,
-    _participants_from_request_json,
-)
+from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_claim
+from menhir.infrastructure.graph_operations_participants import _reopen_participants
 from menhir.infrastructure.graph_operations_transitions import (
     OPERATOR_TOKEN_PREFIX,
     StaleTransitionError,
@@ -99,22 +97,29 @@ def _read_retry_columns(conn, op_id: str) -> tuple[object, object, object]:
     return (None, None, None) if row is None else (row[0], row[1], row[2])
 
 
-def _read_reopen_columns(conn, op_id: str) -> tuple[str | None, str | None, str | None]:
+def _read_reopen_columns(
+    conn, op_id: str
+) -> tuple[str | bytes | None, str | None, str | None]:
     """``request_json``, ``owner_token`` and ``resolved_by_token`` of a row being re-opened.
 
-    Read leniently: the default text factory quotes undecodable bytes in its error. Bytes are
-    then refused, or they would be taken for a request or a claim token. The caller's transaction
-    is rolled back before the raise, which names the column and never its content.
+    Read leniently: the default text factory quotes undecodable bytes in its error. Bytes in a
+    claim token are still refused, or they would be taken for a request or a claim token; an
+    ``EXPLICIT_ERASURE`` row's undecodable ``request_json`` is returned as bytes, so the reopen
+    can treat it as a damaged request. The caller's transaction is rolled back before the raise,
+    which names the column and never its content.
     """
     columns = ("request_json", "owner_token", "resolved_by_token")
     with lenient_text(conn):
-        values = conn.execute(
-            "SELECT request_json, owner_token, resolved_by_token "
+        row = conn.execute(
+            "SELECT request_json, owner_token, resolved_by_token, operation_kind "
             "FROM graph_operations WHERE op_id = ?",
             (op_id,),
         ).fetchone()
+    values = row[:3]
     for column, value in zip(columns, values):
-        if isinstance(value, bytes):
+        if isinstance(value, bytes) and not (
+            column == "request_json" and row[3] == "EXPLICIT_ERASURE"
+        ):
             conn.rollback()
             raise GraphOperationError(f"column '{column}' of graph_operations is not valid UTF-8")
     return values[0], values[1], values[2]
@@ -615,8 +620,9 @@ class _GraphOperationsOwnershipMixin:
           raises instead. The operator name is required for the same reason ``attest_owner_death``
           requires ``attested_by`` -- an unattributed re-open is unauditable;
         * if another op holds ANY participant lock of this row the re-open is refused and nothing
-          changes; missing locks for this row's own participants are inserted (the same re-fence
-          ``_refence_and_quarantine`` performs, reusing ``_participants_from_request_json``);
+          changes; missing locks for this row's own participants are inserted. A damaged memory
+          request takes them from its NODE_UUID subjects plus the locks it already holds; a damaged
+          namespace row takes none;
         * the row is set to PREPARED with ``owner_token``, a fresh heartbeat, a lease derived from its
           own ``operation_kind`` (``oo.lease_seconds_for_kind``), ``updated_at``, ``resolved_by_token``
           cleared, and the three death-attestation columns cleared -- the attestation named the writer
@@ -654,16 +660,21 @@ class _GraphOperationsOwnershipMixin:
             conn.execute("BEGIN IMMEDIATE")
             now = _utc_now_iso()
             row = conn.execute(
-                "SELECT state, operation_kind FROM graph_operations WHERE op_id = ?", (op_id,)
+                "SELECT state, operation_kind, target_key, target_uuid FROM graph_operations "
+                "WHERE op_id = ?",
+                (op_id,),
             ).fetchone()
             if row is None or row[0] != "NEEDS_REVIEW" or row[1] != "EXPLICIT_ERASURE":
                 conn.commit()
                 return False
             kind = str(row[1])
             request_json, held_token, resolved_by = _read_reopen_columns(conn, op_id)
+            participants = _reopen_participants(
+                conn, op_id, kind, request_json, row[2], row[3]
+            )
             # Re-take every participant lock this row owns, identical in effect to
             # _refence_and_quarantine: refuse if another op now holds one, insert any missing.
-            for entity_uuid in _participants_from_request_json(kind, request_json):
+            for entity_uuid in participants:
                 holder = conn.execute(
                     "SELECT op_id FROM graph_operation_locks WHERE entity_uuid = ?",
                     (entity_uuid,),
@@ -767,3 +778,18 @@ class _GraphOperationsOwnershipMixin:
             cursor = conn.execute(sql, params)
             conn.commit()
             return cursor.rowcount == 1
+
+    def held_lock_uuids(self, op_id: str) -> set[str]:
+        """The participant uuids ``op_id`` currently holds a lock on. Read-only.
+
+        Read leniently, so an undecodable stored uuid is dropped rather than raising, and so is an
+        empty one, which names no participant.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            with lenient_text(conn):
+                rows = conn.execute(
+                    "SELECT entity_uuid FROM graph_operation_locks WHERE op_id = ?",
+                    (op_id,),
+                ).fetchall()
+        return {value for (value,) in rows if isinstance(value, str) and value}

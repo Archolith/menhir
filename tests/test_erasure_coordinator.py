@@ -381,7 +381,8 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
 
     _attempt_surface(fence)
     receipt = [("n1", ["edge", "absorbed"], ["live"])]
-    fence.read_purge_receipt_nodes.side_effect = [receipt, []]
+    # Seal-time checkpoint, the count read after the delete, then the release.
+    fence.read_purge_receipt_nodes.side_effect = [receipt, [], []]
     coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     for item in ("edge", "absorbed", "live", "unrelated"):

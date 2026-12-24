@@ -87,6 +87,8 @@ menhir saga resolve OP_ID --by NAME            # dry run: prints the planned clo
 menhir saga resolve OP_ID --by NAME --apply    # COMMITTED / FAILED / NEEDS_REVIEW from the graph
 menhir saga clear-review OP_ID --to FAILED|COMMITTED|REVERSED --by NAME
 menhir saga complete-erasure OP_ID --by NAME [--apply] [--include-newer]   # finish a quarantined erasure
+menhir saga complete-erasure OP_ID --by NAME --memory UUID --apply   # stored request damaged or recorded subjects missing
+menhir saga complete-erasure OP_ID --by NAME --namespace NAME --apply   # stored request damaged or recorded subjects missing
 ```
 
 `attest` states that the writer process named by `TOKEN` has stopped, so it is true only once that
@@ -142,7 +144,7 @@ replay moved the row to `NEEDS_REVIEW`).
 |---|---|
 | `erase_in_progress` | An attempt may still be running (it has not said it ended and its process is not proven gone), another request claimed the row first, or recovery holds the write gate. Send it again later. If the owner is dead but cannot be proven so, attest its token. |
 | `other_erase_unfinished` | The unfinished erase of this group has a different scope, or only one of the two is a reset. `menhir saga show OP_ID` shows its stored `scoped_namespace` and `mode`. Wait for the retry job to finish it, or continue it at once by sending its own request again: that erase with its own scope, or, for a reset, `reset_namespace` or the phase-3 reset. Then send this request. If it is `NEEDS_REVIEW`, finish it with `complete-erasure` as in the next row. |
-| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request or `mode` cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`, and a row whose stored request does not parse or does not match its recorded subjects may never replay; it means the telemetry database is damaged. The retry job moves a claimable row that keeps failing to `NEEDS_REVIEW` after 8 attempts, except a row it cannot read at all: that one stays `PREPARED`, and each run logs its op id with `retry could not claim`. If the stored request of a namespace erase does not parse, `complete-erasure` cannot finish it: when its graph delete was recorded, only `clear-review --to COMMITTED` closes the row (some text may remain); otherwise no command does. A memory erase with such a request can be reported complete although an entity it had planned to delete may still be in the graph. |
+| `erase_needs_operator` | The row is `NEEDS_REVIEW`, the re-send drifted into it, or its stored request or `mode` cannot be read. Run `menhir saga complete-erasure OP_ID --by NAME` (dry run), then add `--apply` (and `--include-newer` for newer memories). That command refuses a row that is still `PREPARED`. A row whose stored request does not parse or does not match its recorded subjects never replays on its own; it means the telemetry database is damaged. A row with no recorded subject, or a namespace erase with no recorded namespace and unpurged node UUIDs, never finishes on its own either. In both cases `complete-erasure` finishes the row only when it is given the name: `--namespace NAME` for a namespace erase, `--memory UUID` for a memory erase (see "Finish a quarantined erasure"). The retry job moves a claimable row that keeps failing to `NEEDS_REVIEW` after 8 attempts, except a row it cannot read at all: that one stays `PREPARED`, and each run logs its op id with `retry could not claim`. |
 
 An erase that cannot start, for example while recovery holds the write gate, returns the same error
 with `reason` `prepare_failed` and no `op_id`. Send it again later. A `reset_namespace` or phase-3
@@ -201,6 +203,27 @@ an earlier `--include-newer` run added to the erase: they were stored after the 
 The command also refuses when namespace membership cannot be read, and `--include-newer` does not
 override that refusal.
 
+If the row's stored request cannot be read, replay deletes nothing and leaves it `NEEDS_REVIEW`.
+Finish it by naming what it must remove: `--memory UUID` for a memory erase, `--namespace NAME` for a
+namespace erase. The name is checked against the row's own columns and recorded subjects; a name that
+does not match changes nothing. A dry run without a name shows a warning, and `--apply` without one is
+refused. A memory erase finished by name reports `stored_request_damaged`. All other checks, including
+`--include-newer`, still apply.
+
+A row with no recorded subject at all is never closed as done: replay moves it to `NEEDS_REVIEW`
+with `subject inventory is missing`. A namespace erase with no recorded namespace but with
+unpurged node UUIDs goes to `NEEDS_REVIEW` with `stored erase request is damaged`; an operator
+finishes either by name. Limit: a namespace erase with no recorded namespace whose recorded node
+UUIDs are all already purged is still committed as skipped. For a memory erase with no recorded
+subject, use `--memory UUID`, where the UUID must equal the row's own `target_uuid`. For a
+namespace erase with no recorded namespace, use `--namespace NAME`, where `NAME` must equal the namespace in the
+row's own `target_key`. The name restores the subject from the row's own column only: the stored
+request is never used to pick what is restored. A dry run says which name is needed, and `--apply`
+without it is refused. `--include-newer` still applies, and a blank `--memory` or `--namespace` is
+refused. The finished erase reports `stored_request_damaged`, with `ok` false, `row_closed` true
+and `complete` false. Limit: a row whose target key and recorded namespaces disagree cannot be
+finished by name.
+
 If the stored graph-step record is damaged, nobody can tell whether the graph delete finished, so
 live replay quarantines the row and deletes nothing. The dry run then prints a warning and
 `graph_step_finished` false. Finishing the erase repeats the graph delete and stores a new record, and
@@ -231,9 +254,11 @@ being deleted.
 `complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence
 (within a few minutes, while the server is running). Its reply carries a `warning` that some text
 may remain. A later erase may not reach the leftover text, so use it only when the operator accepts
-that text. `complete-erasure` refuses when the op has no recorded subjects (inventory missing) and
-refuses `PREPARED` rows, which the retry job or live replay finishes. The operator name is recorded
-in the claim. Errors are reported by exception type name only.
+that text. `complete-erasure` refuses `PREPARED` rows, which the retry job or live replay finishes. It
+also refuses a row whose own columns cannot restore its missing subjects, a given name that does
+not match the row, a blank name, a missing name, unreadable membership, and a missing
+`--include-newer` where the checks above require it. The operator name is recorded in the claim.
+Errors are reported by exception type name only.
 
 Before going back to an older version, finish every `PREPARED` and `NEEDS_REVIEW` erase, because
 older versions ignore the graph-step record and can delete the namespace again. Stop servers

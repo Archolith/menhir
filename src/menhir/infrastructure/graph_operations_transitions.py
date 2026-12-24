@@ -20,6 +20,8 @@ from menhir.infrastructure.graph_operations_model import (
     _LOCK_RELEASE_STATES,
     _participants_from_request_json,
 )
+from menhir.infrastructure.graph_operations_graph_step import lenient_text
+from menhir.infrastructure.graph_operations_participants import _reopen_participants
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.clock import utc_now_iso as _utc_now_iso
 
@@ -339,15 +341,31 @@ class _GraphOperationsTransitionsMixin:
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                row = conn.execute(
-                    "SELECT state, operation_kind, request_json FROM graph_operations "
-                    "WHERE op_id = ?",
-                    (op_id,),
-                ).fetchone()
+                row = None
+                with lenient_text(conn):
+                    row = conn.execute(
+                        "SELECT state, operation_kind, request_json, target_key, target_uuid "
+                        "FROM graph_operations WHERE op_id = ?",
+                        (op_id,),
+                    ).fetchone()
                 if row is None:
                     conn.rollback()
                     raise GraphOperationError(f"no operation {op_id!r}")
-                state, kind, request_json = row[0], row[1], row[2]
+                state, kind, request_json, target_key, target_uuid = row
+                for column, value in (
+                    ("state", state), ("operation_kind", kind),
+                    ("target_key", target_key), ("target_uuid", target_uuid),
+                ):
+                    if isinstance(value, bytes):
+                        conn.rollback()
+                        raise GraphOperationError(
+                            f"column '{column}' of graph_operations is not valid UTF-8"
+                        )
+                if isinstance(request_json, bytes) and kind != "EXPLICIT_ERASURE":
+                    conn.rollback()
+                    raise GraphOperationError(
+                        "column 'request_json' of graph_operations is not valid UTF-8"
+                    )
                 claimed = conn.execute(
                     "SELECT 1 FROM graph_operation_claims WHERE op_id = ? AND claim_token = ?",
                     (op_id, token),
@@ -358,7 +376,8 @@ class _GraphOperationsTransitionsMixin:
                     outcome = REFUSED_STATE
                 else:
                     outcome = self._refence_and_quarantine(
-                        conn, op_id, kind, request_json, state, token, observed_error, now
+                        conn, op_id, kind, request_json, state, token, observed_error, now,
+                        target_key=target_key, target_uuid=target_uuid,
                     )
                 if outcome == ESCALATED:
                     conn.commit()
@@ -390,14 +409,25 @@ class _GraphOperationsTransitionsMixin:
         conn: sqlite3.Connection,
         op_id: str,
         kind: str,
-        request_json: str,
+        request_json: object,
         from_state: str,
         token: str,
         observed_error: str,
         now: str,
+        *,
+        target_key: object = None,
+        target_uuid: object = None,
     ) -> str:
         """Inside the caller's transaction: re-take every participant lock, then quarantine."""
-        for entity_uuid in _participants_from_request_json(kind, request_json):
+        if kind == "EXPLICIT_ERASURE":
+            participants = _reopen_participants(
+                conn, op_id, kind, request_json, target_key, target_uuid
+            )
+        else:
+            participants = _participants_from_request_json(
+                kind, request_json if isinstance(request_json, str) else None
+            )
+        for entity_uuid in participants:
             holder = conn.execute(
                 "SELECT op_id FROM graph_operation_locks WHERE entity_uuid = ?", (entity_uuid,)
             ).fetchone()

@@ -123,12 +123,12 @@ class ErasureFenceRepository:
         """True when some fence still lists ``op_id``, under any attempt or none."""
         return bool(_listing_keys(self._store, op_id))
 
-    def read_purge_receipt_nodes(self, op_id: str) -> list[tuple[str, list[str], list[str]]]:
+    def read_purge_receipt_nodes(self, op_id: str) -> list[tuple[str, list[str], list[str], int]]:
         from menhir.infrastructure.erasure_receipts import read_receipt_nodes
         return read_receipt_nodes(self._store, op_id)
 
     def clear_purge_receipt_nodes(
-        self, attempt: ErasureAttempt, nodes: list[tuple[str, list[str], list[str]]]
+        self, attempt: ErasureAttempt, nodes: list[tuple[str, list[str], list[str], int]]
     ) -> None:
         """Clear the receipts read, only while ``attempt`` still owns the op's fence."""
         from menhir.infrastructure.erasure_receipts import clear_receipt
@@ -146,13 +146,25 @@ class ErasureFenceRepository:
 
         return read_gate_fence(self._store, namespace_key).epoch
 
-    def sealed_closure_uuids(self, op_id: str) -> set[str]:
-        rows = self._store.execute(
-            f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
-            "RETURN DISTINCT m.subject_uuid AS uuid",
-            params={"op_id": op_id},
+    def _sealed_markers(self, op_id: str) -> list[Any]:
+        return list(
+            self._store.execute(
+                f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
+                "RETURN DISTINCT m.subject_uuid AS uuid, m.namespace_key AS key, "
+                "m.unfenced_inflight AS unfenced",
+                params={"op_id": op_id},
+            )
         )
-        return {str(row["uuid"]) for row in rows if row.get("uuid")}
+
+    def sealed_closure_uuids(self, op_id: str) -> set[str]:
+        return {str(row["uuid"]) for row in self._sealed_markers(op_id) if row.get("uuid")}
+
+    def sealed_namespace_keys(self, op_id: str) -> set[str]:
+        return {str(row["key"]) for row in self._sealed_markers(op_id) if row.get("key")}
+
+    def sealed_unfenced_inflight(self, op_id: str) -> bool:
+        """Whether the seal that wrote this op's markers saw unfenced work in flight."""
+        return any(row.get("unfenced") is True for row in self._sealed_markers(op_id))
 
     def rederive_flagged_uuids(self, erased: set[str]) -> set[str]:
         if not erased:
@@ -386,7 +398,9 @@ def _marker_cypher(*, native: bool = False) -> str:
     return (
         f"UNWIND $items AS it "
         f"MERGE (m:{ERASURE_MARKER_LABEL} {{namespace_key: it.key, subject_uuid: it.uuid, op_id: $op_id}}) "
-        f"ON CREATE SET m.sealed_at = {now_expr}"
+        f"ON CREATE SET m.sealed_at = {now_expr} "
+        # On existing markers too, and never cleared: a replay skips the seal and reads it here.
+        "SET m.unfenced_inflight = $unfenced OR coalesce(m.unfenced_inflight, false)"
     )
 
 
@@ -549,6 +563,7 @@ def _seal_memory_body(
     marker_params: dict[str, Any] = {
         "items": [{"key": k, "uuid": u} for u, k in items.items()],
         "op_id": op_id,
+        "unfenced": bool(unfenced),
     }
     marker_params.update((FALKOR if native else NEO4J).now_params("fence_now"))
     subjects = sorted(target_key)

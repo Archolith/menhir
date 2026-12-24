@@ -35,7 +35,9 @@ from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.namespace_erase_members import NamespaceMembers, member_hash
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.services import saga_operator as ops
 from menhir.services.erasure_coordinator import ErasureCoordinator
+from menhir.services.erasure_request import DAMAGED_REQUEST
 from tests.test_erasure_attempt_guard import _GuardStore
 from tests.test_erasure_attempt_wiring import KEY, _Fences, _Graph, _Rig
 
@@ -724,7 +726,7 @@ def test_a_reset_and_its_replay_record_nothing_and_keep_earlier_records(tmp_path
     assert set(rig.store.records) == {"earlier", erased_record_key(INGEST_KEY, "key-of-again")}
 
 
-def test_an_unreadable_stored_mode_records(tmp_path) -> None:
+def test_an_unreadable_stored_mode_quarantines_the_replay_as_damaged(tmp_path) -> None:
     rig = _KeyRig(tmp_path)
     rig.graph.hooks["before_delete"] = _fail
     with pytest.raises(RuntimeError):
@@ -734,12 +736,47 @@ def test_an_unreadable_stored_mode_records(tmp_path) -> None:
     rig.sql(
         "UPDATE graph_operations SET request_json = ? WHERE op_id = ?", json.dumps(request), op_id
     )
-    expected = rig.stored_keys()
+    alive = rig.alive()
+    events = list(rig.graph.events)
 
     rig.graph.hooks.clear()
-    assert rig.replay() == "REPLAYED"
-    assert set(rig.store.records) == expected
+    assert rig.replay() == "DRIFTED"
+    assert rig.store.records == {}
+    assert rig.alive() == alive
+    assert rig.graph.events == events
+    row = rig.row()
+    assert row["state"] == "NEEDS_REVIEW"
+    assert row["last_error"] == DAMAGED_REQUEST
 
+
+def test_a_named_finish_of_a_damaged_reset_records_keys(tmp_path) -> None:
+    rig = _KeyRig(tmp_path)
+    rig.graph.hooks["before_delete"] = _fail
+    with pytest.raises(RuntimeError):
+        rig.erase("namespace", reset=True)
+    expected = rig.stored_keys()
+    op_id = rig.row()["op_id"]
+    request = json.loads(rig.row()["request_json"]) | {"mode": "unknown"}
+    rig.sql(
+        "UPDATE graph_operations SET request_json = ? WHERE op_id = ?", json.dumps(request), op_id
+    )
+
+    rig.graph.hooks.clear()
+    assert rig.replay() == "DRIFTED"
+    assert rig.row()["state"] == "NEEDS_REVIEW"
+
+    result = ops.complete_erasure(
+        rig.coord.journal,
+        {"EXPLICIT_ERASURE": rig.coord},
+        op_id,
+        by="alice",
+        apply=True,
+        include_newer=True,
+        namespace=KEY,
+    )
+
+    assert result["ok"], result
+    assert set(rig.store.records) == expected
 
 @pytest.mark.parametrize("shape", SHAPES)
 def test_a_real_fence_without_an_attempt_refuses_to_delete(tmp_path, shape) -> None:

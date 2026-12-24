@@ -31,6 +31,7 @@ GRAPH_STEP_REASONS = frozenset(
         "unknown_provenance",
         "merge_audits_unscrubbed",
         "twin_missing",
+        "stored_request_damaged",
         RECORD_INVALID_REASON,
     }
 )
@@ -78,23 +79,29 @@ _RETRY_COLUMNS = frozenset(
 def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
     """Turn a row read under :func:`lenient_text_factory` into a plain dict.
 
-    An undecodable ``erasure_graph_step`` becomes :data:`UNDECODABLE_RECORD_TEXT`, which every
-    reader treats as a damaged record. An undecodable retry column reads as None, which is how the
+    An undecodable ``erasure_graph_step`` becomes :data:`UNDECODABLE_RECORD_TEXT`, and so does an
+    undecodable ``request_json`` of an ``EXPLICIT_ERASURE`` row (a damaged erase request, treated
+    like any other damaged request). An undecodable retry column reads as None, which is how the
     retry methods treat it. Any other column still fails, as the driver did, but with a
     message that names the column and carries none of the value.
     """
+    keys = list(row.keys())
+    operation_kind = row["operation_kind"] if "operation_kind" in keys else None
     out: dict[str, object] = {}
-    for key in row.keys():  # noqa: SIM118 - sqlite3.Row has no items()
+    for key in keys:  # noqa: SIM118 - sqlite3.Row has no items()
         value = row[key]
         if isinstance(value, _UndecodableText):
             if key in _RETRY_COLUMNS:
                 out[key] = None
                 continue
-            if key != "erasure_graph_step":
+            if key == "erasure_graph_step":
+                value = UNDECODABLE_RECORD_TEXT
+            elif key == "request_json" and operation_kind == "EXPLICIT_ERASURE":
+                value = UNDECODABLE_RECORD_TEXT
+            else:
                 raise GraphOperationError(
                     f"column {key!r} of graph_operations is not valid UTF-8"
                 )
-            value = UNDECODABLE_RECORD_TEXT
         out[key] = value
     return out
 
