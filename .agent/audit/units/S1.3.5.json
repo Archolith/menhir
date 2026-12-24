@@ -34,7 +34,6 @@
     "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
     "src/menhir/services/erasure_coordinator.py",
     "src/menhir/services/erasure_fence_registry.py",
-    "src/menhir/services/erasure_veto.py",
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/services/maintenance_scheduler_runloop.py",
     "src/menhir/services/scheduler_tasks.py",
