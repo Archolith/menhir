@@ -234,9 +234,11 @@ Three related fixes complete the behavior but are not part of the admission:
   are rebuilt from the remaining evidence where that is possible. This amends ADR 0019 decision 6,
   which retires those Views and leaves their text in place.
 - Remaining reads, including fetch by id, use the existing shared read predicates (#884).
-- An erase that knows it skipped copies it cannot address, such as lab payloads, reports
-  `erased_incomplete` (#895). Today it lists them in `not_covered`, which does not change
-  the erase's `reason`.
+- An erase that knows it skipped copies it cannot address reports `erased_incomplete` (#895).
+  Today it lists them in `not_covered`, which does not change the erase's `reason`. Saved lab runs
+  are the exception (amended 2026-12-24): the labs are meant to move out of Menhir (#72) and no
+  longer save runs, so a memory erase leaves old saved runs to the diagnostic retention window and
+  does not report them.
 
 ## Considered alternatives
 
@@ -406,7 +408,7 @@ Each graph case runs on Neo4j and FalkorDB:
 - A FalkorDB write that fails leaves no partial text.
 - The lint fails for an `UNFENCED` product writer.
 - After an erase no dependent View version holds its text, no read path returns it, and an erase that
-  skipped known copies reports `erased_incomplete`.
+  skipped known copies, other than old saved lab runs, reports `erased_incomplete`.
 - No erased-key record contains memory text.
 
 ## Evidence in the repository
