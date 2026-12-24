@@ -121,7 +121,7 @@
     },
     {
       "id": "I22",
-      "text": "src/menhir/infrastructure/typed_assertion_write_repository.py: `fetch_assertion_contributors` de-duplicates ids in order, clamps the limit to 1-50, returns an empty page without querying when no ids remain, and sets next_offset only when more ids exist than the bounded page (326-369). `mark_projection_repair_complete` moves only a pending receipt to complete and returns whether one changed (371-382). `suppressible_provenance` is read-only, returns [] without querying for an empty candidate list, joins candidates to assertions through the shared source (the episode that mentions the candidate, or the user turn it was projected from) and a current scalar_state View, and takes the value and tier from the latest same-slot assertion (384-456)."
+      "text": "src/menhir/infrastructure/typed_assertion_write_repository.py: `fetch_assertion_contributors` de-duplicates ids in order, clamps the limit to 1-50, returns an empty page without querying when no ids remain, and sets next_offset only when more ids exist than the bounded page (522-574). `mark_projection_repair_complete` moves only a pending receipt to complete and returns whether one changed (576-587). `suppressible_provenance` is read-only, returns [] without querying for an empty candidate list, joins candidates to assertions through the shared source (the episode that mentions the candidate, or the user turn it was projected from) and a current scalar_state View, and takes view_value and the tier from the latest same-slot assertion and current_value from the View itself; a superseded assertion counts only when it names the episode (589-716)."
     }
   ],
   "audits": [

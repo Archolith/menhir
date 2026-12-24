@@ -82,9 +82,12 @@ def _text(row: dict[str, Any]) -> str:
 
 _PAST_RE = re.compile(
     r"\b(?:(?:was|were|had|did)(?:n[\'\u2019]t)?|used to|formerly|previously|no longer|(?:has|have) been)\b", re.IGNORECASE)
-#: "has" counts only before a number or an article: "has won 3 trophies" is about the past.
+_NUMBER = (r"(?:[$€£]?\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|(?:twen|thir|for|fif|six|seven"
+           r"|eigh|nine)ty)\b)")
+#: "has" counts only before an amount or an article: "has won 3 trophies" is about the past.
 _PRESENT_RE = re.compile(
-    r"\b(?:(?:is|are|does|do)(?:n[\'\u2019]t)?|I(?: am|['\u2019]m)|(?:has|have) (?:an?|the|no|\d+))\b", re.IGNORECASE)
+    r"\b(?:(?:is|are|does|do)(?:n['\u2019]t)?\b|I(?: am|['\u2019]m)\b|(?:has|have) (?:(?:an?|the|no)\b"
+    rf"|(?:(?:about|around|over|under|almost|nearly|exactly|only) )?{_NUMBER}))", re.IGNORECASE)
 
 
 def _says_it_is_so_now(text: str, subject: str) -> bool:
@@ -100,7 +103,7 @@ def _says_it_is_so_now(text: str, subject: str) -> bool:
     who = "|".join(re.escape(name) for name in ("user", subject.strip()) if name)
     # Within one line: the fields are joined by newlines, and "... by user" + "trophies" is no verb.
     adverbs = "currently|now|still|also|usually|always|only"
-    verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always)\b)[a-z]+s\b"
+    verb = rf"\b(?:{who})[ \t]+(?:(?:{adverbs})[ \t]+)*(?!(?:has|always|sometimes|perhaps)\b)[a-z]+s\b"
     return bool(_PRESENT_RE.search(text) or re.search(verb, text, re.IGNORECASE))
 
 
