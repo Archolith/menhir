@@ -33,6 +33,8 @@ RUN = _row("frequency", 3, 5, attribute="run_frequency", unit="per week", span="
 
 RENT = _row("money", 1500, 1700, attribute="monthly_rent", unit="usd", span="my rent is $1,500")
 
+START = _row("clock_time", "09:00", "10:00", attribute="work_start", unit="", span="I start work at 9:00")
+
 
 def _is_memory_of(query, text, row):
     return mark_replaced_value_rows(query, [row], {"m": text})[0]["is_replaced_value_memory"]
@@ -41,7 +43,11 @@ def _is_memory_of(query, text, row):
 @pytest.mark.parametrize("query,text,row", [
     ("What is my weight now?", "user weighs 82 kg", _row()),
     ("What is my weight now?", "The user's weight is 82kg.", _row()),
+    ("What is my weight now?", "The user currently weighs 82 kilograms", _row()),
     ("How many cats do I have now?", "user has three cats", CATS),
+    ("How many cats do I have now?", "user owns 3 cats", CATS),
+    ("What is my desk height now?", "the office desk is 82 cm",
+     _row(attribute="height", unit="cm", scope="office desk", span="82")),
     ("Where do I work now?", "user works at Acme", WORK),
     ("When do I wake up now?", "user wakes at 7:30 am",
      _row("clock_time", "07:30", "06:00", attribute="wake_time", unit="", span="I wake up at 7:30")),
@@ -57,7 +63,7 @@ def _is_memory_of(query, text, row):
      _row("status", "senior engineer", "engineer", attribute="role", unit="", span="I am a senior engineer")),
     ("What is my league record today?", "The user's league record is 3-2",
      _row("status", "3-2", "5-2", attribute="league_record", unit="", span="our record is 3-2")),
-    ("How often do I run now?", "User goes running three times per week", RUN),
+    ("How often do I run now?", "User runs three times per week", RUN),
     ("What is my rent now?", "User pays $1,500 per month in rent", RENT),
     ("Where does Priya work now?", "Priya works at Acme",
      {**WORK, "subject_uuid": "p", "subject_display": "Priya", "stale_span": "Priya works at Acme"}),
@@ -99,6 +105,28 @@ def test_memory_of_the_replaced_value(query, text, row):
     ("How many dogs do I have now?", "user has 3 dogs", CATS),
     ("Which card do I use now?", "user uses 3 cards",
      _row("count", 3, 1, attribute="cars_owned", unit="", span="I own 3 cars")),
+    ("Where does Dana work now?", "Dana works at Acme", {**WORK, "stale_span": "dana and i work at acme"}),
+    ("Where do my brothers work now?", "user's brothers work at Acme",
+     {**WORK, "stale_span": "my brothers like me work at Acme"}),
+    ("Where does my partner work now?", "user's partner works at Acme",
+     {**WORK, "stale_span": "I work part time at Acme"}),
+    ("What does she weigh now?", "she weighs 82 kg", _row()),
+    ("How many plants do I have now?", "user has 5 plants",
+     _row("count", 5, 4, attribute="meal_plans", unit="", span="I have 5 meal plans")),
+    # A quote with a second fact does not make that fact part of the slot.
+    ("What pets do I have now?", "user has 3 cats and a dog", {**CATS, "stale_span": "I have 3 cats and a dog"}),
+    ("Which medicine do I take now?", "user weighs 82 kg, takes metformin",
+     _row(span="I weigh 82 kg, take metformin")),
+    # A second time, duration or count.
+    ("When do I finish work now?", "user starts work at 9:00, 17:30 finish", START),
+    ("When do I finish work now?", "user works 9:00 am to 5:30 pm", START),
+    ("When do I take pills now?", "user starts work at 9:00 am, 9:00 pm", START),
+    ("How many hours a week do I work now?", "user works 8 hours a day, 40 hours a week",
+     _row("duration", 28800, 21600, attribute="workday", unit="", span="I work 8 hours a day")),
+    ("How often do I run in a month now?", "user runs 3 times a week, 10 times a month", RUN),
+    ("Which version is Atlas on now?", "user has version 3.11.4",
+     _row("status", "3.11", "3.12", attribute="version", unit="", span="version 3.11")),
+    ("What is my nap now?", "user naps", _row("duration", [], 5, attribute="nap", unit="", span="I nap")),
     # The question names the old value.
     ("Do I still work at Acme now?", "user works at Acme", WORK),
     ("What does Acme make now?", "user works at Acme", WORK),

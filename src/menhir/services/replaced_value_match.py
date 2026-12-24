@@ -2,8 +2,8 @@
 
 The suppression read links a memory to an outdated typed assertion through a shared source message.
 A message names many things, so that link alone does not show that the memory is about the value.
-These checks read the memory's own text. They can only keep a memory: any word they cannot place is
-taken as something else the memory says, so leaving out a memory loses only the outdated value. The
+These checks read the memory's own text. They can only keep a memory: a word or number that neither
+the slot, its old value nor a one-clause quote accounts for is taken as something else it says. The
 gates in :func:`menhir.domain.scalar_view_authority.decide_view_authority` still have to pass.
 """
 
@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from typing import Any
 
 from menhir.domain.identity_match import _KIN_ROLES
@@ -33,21 +34,22 @@ from menhir.services.typed_scalar_rules_grounding import (
     _weekday_positions,
 )
 from menhir.services.typed_scalar_rules_proposal import _CLOCK_SOURCE_RE, _clock_time_from_source
-from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES, _ended_state
+from menhir.services.typed_scalar_rules_source import _MEASUREMENT_UNIT_ALIASES
 
 __all__ = ["mark_replaced_value_rows", "resolve_query_subjects"]
 
 _FIRST_PERSON_QUERY_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our)\b")
 #: Words that only phrase a statement. Each needs an object to say anything, and that object counts.
-#: No topic verbs ("run", "live"), negations or wishes ("not", "wants"): those change what is said.
+#: Not here: words that change what is said ("not", "wants", "from", "going", "uses") or name someone
+#: ("she").
 _WORDING = SELF_TOKENS | frozenset(
-    "a about an and are as at based being by current currently each every for from get gets getting go "
-    "goes going had has have he her his in into is it its just keep keeps kept mention mentioned mostly "
-    "my named now of on or our out per s says she so start started stated still take takes that the "
-    "their them they this to total up use used uses using was we were which who with".split()
+    "a about an and are as at based being by current currently each every for had has have he her his "
+    "in into is it its just keep keeps kept mention mentioned mostly my named now of on or our per s "
+    "says so stated still take takes that the their they this to total was we were which who with".split()
 )
 #: Words that state the size or period of a value, by kind of slot.
 _VALUE_WORDING: Mapping[str, frozenset[str]] = {
+    "count": frozenset({"own", "owns"}),
     "money": frozenset("cost costs day dollar dollars month pay pays usd week year".split()),
     "duration": frozenset("day hour hours minute minutes night second seconds week".split()),
     "frequency": frozenset("day days month once thrice time times twice week year".split()),
@@ -55,11 +57,15 @@ _VALUE_WORDING: Mapping[str, frozenset[str]] = {
 }
 #: A name or relative in the quoted message belongs to the slot only if the slot itself names them:
 #: "Dana and I work at Acme" says nothing about whether a memory of Dana is about the user's employer.
-_PEOPLE_WORDS = _KIN_ROLES | frozenset(
-    "boss child children colleague coworker dad family friend friends kid kids manager mom mum neighbor "
-    "neighbour parents roommate team".split()
-)
-_NEGATIVE_RE = re.compile(r"(?<!\d)-(?=\d)")
+_PEOPLE_STEMS = frozenset(_token_stem(word) for word in _KIN_ROLES | frozenset(
+    "baby boss children colleague coworker dad ex family friend grandma grandpa kid manager mom mum "
+    "neighbor neighbour roommate team twin".split()
+))
+#: A quote with more than one clause can state more than the slot ("I have 3 cats and a dog").
+_MORE_CLAUSES_RE = re.compile(
+    r"[,;.:&!?](?=\s)|\b(?:and|but|with|without|since|because|both|while|or|so|plus|like)\b", re.IGNORECASE)
+_TIMES_WORDS = {"once": "1", "twice": "2", "thrice": "3"}
+_TIMES_WORD_RE = re.compile(r"\b(?:once|twice|thrice)\b", re.IGNORECASE)
 _NUMBER_WORD_RE = re.compile(rf"\b(?:{_SOURCE_NUMBER_WORDS})\b", re.IGNORECASE)
 #: Longer texts are kept unread: they say more than one thing, and some number patterns are quadratic.
 _MAX_TEXT = 2_000
@@ -102,6 +108,13 @@ def _value(raw: object) -> object:
         return raw
 
 
+def _clock_times(text: str) -> set[str | None]:
+    """Every time of day in ``text``; None stands for one that cannot be read."""
+    # Each time with the text up to the next one, so a trailing "pm" is read with it.
+    starts = [match.start() for match in _CLOCK_SOURCE_RE.finditer(text)]
+    return {_clock_time_from_source(text[a:b]) for a, b in zip(starts, [*starts[1:], len(text)])}
+
+
 def _states_value(row: Mapping[str, Any], value: object, text: str) -> bool:
     """Whether ``text`` states ``value`` for this row's kind of slot."""
     kind = str(row.get("value_kind") or "")
@@ -117,24 +130,17 @@ def _states_value(row: Mapping[str, Any], value: object, text: str) -> bool:
         # The whole phrase first: the word check below cannot read "3-2" or "GT350R".
         phrase = re.escape(str(value).strip())
         return bool(
-            phrase and re.search(rf"(?<![\w-]){phrase}(?![\w-])", text, re.IGNORECASE)
-            or _status_positions(value, text)
+            phrase and re.search(rf"(?<![\w-]){phrase}(?![\w-]|\.\d)", text, re.IGNORECASE)
+            or not re.search(r"\d", phrase) and _status_positions(value, text)
         )
     if kind == "clock_time":
-        wanted = _clock_time_from_source(str(value))
-        # Each time with the text up to the next one, so a trailing "pm" is read with it.
-        starts = [m.start() for m in _CLOCK_SOURCE_RE.finditer(text)]
-        parts = (text[a:b] for a, b in zip(starts, [*starts[1:], len(text)]))
-        return wanted is not None and any(_clock_time_from_source(part) == wanted for part in parts)
+        return _clock_time_from_source(str(value)) in _clock_times(text)
     if kind == "boolean":
         positions = _attribute_positions(str(row.get("attribute") or ""), text)
         if not positions or not isinstance(value, bool):
             return False
         clause = _clause_before(text[: positions[0]])
-        ended = bool(
-            _SOURCE_NEGATION_RE.search(clause) or _PAST_STATE_RE.search(clause) or _ended_state(text)
-        )
-        return value is not ended
+        return value is not bool(_SOURCE_NEGATION_RE.search(clause) or _PAST_STATE_RE.search(clause))
     return _span_states_value(value, text)
 
 
@@ -142,49 +148,60 @@ def _stems(text: str) -> set[str]:
     return {_token_stem(word) for word in _WORD_TOKEN_RE.findall(text)}
 
 
-def _share_word(left: Iterable[str], right: Collection[str]) -> set[str]:
-    """Stems of ``left`` also in ``right``. "weigh" is "weight", "wak" is "wake", "runn" is "run"."""
-    def same(a: str, b: str) -> bool:
-        short, long = sorted((a, b), key=len)
-        return long.startswith(short) and (
-            len(short) >= 4 or long in (short, short + "e", short + short[-1]))
+def _same_word(a: str, b: str, *, prefix: bool) -> bool:
+    """Whether two stems are one word: "wak" and "wake", "runn" and "run", as prefixes "weigh" and "weight"."""
+    short, long = sorted((a, b), key=len)
+    return long in (short, short + "e", short + "y", short + short[-1:]) or (
+        prefix and len(short) >= 5 and long.startswith(short))
 
-    return {a for a in left if any(same(a, b) for b in right)}
+
+def _value_numbers(kind: str, value: object) -> set[Decimal]:
+    """The numbers a text can use to state ``value``."""
+    if kind == "clock_time":
+        parts = [int(part) for part in str(value).split(":") if part.isdigit()]
+        return {Decimal(n) for n in (*parts, *((hour % 12) or 12 for hour in parts[:1]))}
+    numbers = _stated_numbers(_as_text(value))
+    if kind == "duration":
+        for seconds in tuple(numbers):
+            hours, rest = divmod(seconds, 3600)
+            numbers |= {seconds / 60, seconds / 3600, hours, rest / 60, rest // 60, rest % 60, rest / 3600}
+    return numbers
 
 
 def _says_something_else(text: str, row: Mapping[str, Any], old: object) -> bool:
     """Whether ``text`` has a word or number that the slot and its old value do not account for."""
     kind = str(row.get("value_kind") or "")
-    named = " ".join(
-        [*(str(row.get(key) or "") for key in ("attribute", "scope", "unit", "subject_display")), _as_text(old)]
+    slot = " ".join(
+        str(row.get(key) or "") for key in ("attribute", "scope", "unit", "subject_display")
     ).replace("_", " ")
-    quoted = " ".join(
-        word for word in _WORD_TOKEN_RE.findall(str(row.get("stale_span") or ""))
-        if not word[0].isupper() and word.lower() not in _PEOPLE_WORDS
-    )
+    slot_stems, value_stems = _stems(slot), _stems(_as_text(old))
+    quote = str(row.get("stale_span") or "").strip()
+    quote_stems = set() if _MORE_CLAUSES_RE.search(quote) else {
+        stem for word in _WORD_TOKEN_RE.findall(quote)
+        if not word[0].isupper() and (stem := _token_stem(word)) not in _PEOPLE_STEMS
+    }
     unit = _MEASUREMENT_UNIT_ALIASES.get(str(row.get("unit") or "").lower())
     placed = _WORDING | _VALUE_WORDING.get(kind, frozenset())
-    said = {
-        _token_stem(word) for word in _WORD_TOKEN_RE.findall(_NUMBER_WORD_RE.sub(" ", text))
-        if word.lower() not in placed
-        and (unit is None or _MEASUREMENT_UNIT_ALIASES.get(word.lower()) != unit)
-    }
-    if said - _share_word(said, _stems(f"{named} {quoted}")):
+    for word in _WORD_TOKEN_RE.findall(_NUMBER_WORD_RE.sub(" ", text)):
+        stem = _token_stem(word)
+        if not (
+            word.lower() in placed
+            or (unit is not None and _MEASUREMENT_UNIT_ALIASES.get(word.lower()) == unit)
+            or any(_same_word(stem, known, prefix=True) for known in slot_stems)
+            or any(_same_word(stem, known, prefix=False) for known in value_stems | quote_stems)
+        ):
+            return True
+    if kind == "clock_time" and len(_clock_times(text)) > 1:
         return True
-    if kind in ("clock_time", "duration", "frequency"):
-        return False  # Their numbers come in parts, such as "1 hour and 30 minutes".
-    return bool(_stated_numbers(text) - _stated_numbers(f"{named} {_NEGATIVE_RE.sub(' ', _as_text(old))}"))
+    numbers = _stated_numbers(_TIMES_WORD_RE.sub(lambda m: _TIMES_WORDS[m.group().lower()], text))
+    return bool(numbers - _value_numbers(kind, old) - _stated_numbers(slot))
 
 
 def _is_replaced_value_memory(query: str, text: str, row: Mapping[str, Any]) -> bool:
     if len(text) > _MAX_TEXT or len(query) > _MAX_TEXT:
         return False
-    old, current = _value(row.get("stale_value")), _value(row.get("view_value"))
+    old = _value(row.get("stale_value"))
     if _says_something_else(text, row, old) or not _states_value(row, old, text):
-        return False
-    # "78 kg, down from 82" also gives the current value. That does not count when the old value
-    # contains it ("engineer" inside "senior engineer").
-    if _states_value(row, current, text) and not _states_value(row, current, _as_text(old)):
         return False
     # A question that names the old value asks about it ("do I still work at Acme?"). Any question
     # about a boolean names it.
