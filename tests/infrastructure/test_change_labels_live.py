@@ -32,13 +32,13 @@ LABEL = "user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb"
 SAID = "I own 20 rare coins. Dana is a nurse. Priya owns 20 rare coins."
 
 
-def _episodes(store: Any, ns: str) -> dict[str, str]:
+def _episodes(store: Any, ns: str) -> dict[str, str]:  # noqa: F811
     rows = store.execute(
         "MATCH (e:Episodic {group_id: $ns})-[:MENTIONS]->(n:Entity) RETURN n.name AS name, e.uuid AS uuid", {"ns": ns})
     return {row["name"]: row["uuid"] for row in rows}
 
 
-async def _recall(store: Any, ns: str, question: str, *, as_of: str | None = None, namespace: str | None = None):
+async def _recall(store: Any, ns: str, question: str, *, as_of: str | None = None, namespace: str | None = None):  # noqa: F811
     """The memories and the messages of ``ns`` as recall would return them, labelled."""
     episodes = _episodes(store, ns)
     memories = [_memory(ns + name, "owns 20 rare coins" if name == PRIYA else name, name=name)

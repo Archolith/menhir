@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
-
 from menhir.domain.recall import SourceMemory, TemporalFact
 from menhir.domain.value_change import ValueChange
 from tests.test_context_builder import _build_service, _mem, _recall_result

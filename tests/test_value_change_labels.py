@@ -10,6 +10,7 @@ import pytest
 from menhir.api.routes_support_recall import RecallMemory, SourceMemoryResponse
 from menhir.domain.recall import ScoredMemory, SourceMemory, TemporalFact
 from menhir.domain.retrieval_trace_models import RelevanceBreakdown
+from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.temporal import RecallTemporalContext
 from menhir.domain.value_change import MAX_LABELLED_CHANGES, ValueChange, value_change_label
 from menhir.mcp.formatters import _compact_memory_item, _compact_scored_item
@@ -22,7 +23,10 @@ from menhir.services.value_change_labels import (
     current_lines_first,
     label_recall,
 )
+from menhir.services.recall_service import RecallService
+from menhir.services.scoring_service import ScoringService
 from tests.test_replaced_value_match import CATS, RUN, START, VEGETARIAN, WORK, _row
+from tests.test_scalar_history_recall import _setup_search_and_metadata
 
 NOW = RecallTemporalContext(now=datetime(2026, 12, 1, tzinfo=timezone.utc))
 COINS_LABEL = "user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb"
@@ -293,3 +297,24 @@ def test_the_rest_response_carries_the_fields():
     source = SourceMemoryResponse(**{**asdict(_source("turn", "x")), "changed_values": [change]})
     assert source.changed_values[0].new_value == "37"
     assert RecallMemory.model_fields["changed_values"].default is None
+
+
+# --- Wired into recall --------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_recall_labels_its_results(stub_graphiti_client, stub_memory_graph_adapter, enabled):
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    fact = "user owns 20 rare coins"
+    stub_memory_graph_adapter.fetch_temporal_facts = lambda uuids, **_: [
+        _edge("entity-1", fact, episodes=("ep",)), _edge("entity-1", "user sold a bike", 2, expired="2026-01-05T00:00:00Z")]
+    reader = _Reader({"ep": [_coins()]})
+    stub_memory_graph_adapter.backend = reader
+    service = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
+                            scoring_service=ScoringService(), scalar_view_authority_enabled=True)
+    result = await service.recall("coins?", tuning=RetrievalTuningConfig(enable_change_labels=enabled))
+    memory = next(m for m in result.results if m.uuid == "entity-1")
+    assert [c.label for c in memory.changed_values] == ([COINS_LABEL] if enabled else [])
+    assert [(f.fact, f.later_value, f.temporal_role) for f in memory.temporal_facts] == [
+        (fact, "37" if enabled else None, "current_belief"),
+        *([("user sold a bike", None, "superseded_belief")] if enabled else [])]
+    assert bool(reader.calls) is enabled

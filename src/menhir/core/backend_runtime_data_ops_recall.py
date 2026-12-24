@@ -14,6 +14,18 @@ from menhir.domain.recall import normalize_source_memory_sources, parse_query_pr
 from .backend_shared import _to_jsonable
 
 
+def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str, Any]:
+    """Drop ``changed_values`` where no stated value changed, so such a recall keeps its earlier shape."""
+    for section in sections:
+        for entry in payload.get(section) or ():
+            if not entry.get("changed_values"):
+                entry.pop("changed_values", None)
+            for fact in entry.get("temporal_facts") or ():
+                if fact.get("later_value") is None:
+                    fact.pop("later_value", None)
+    return payload
+
+
 class RecallReadsMixin:
     """Recall, timeline, scalar-view, and context reads."""
 
@@ -95,7 +107,7 @@ class RecallReadsMixin:
         if payload.get("entity_profiles") is None:
             # Additive entity-profile section: absent unless the flag is on and profiles were built.
             payload.pop("entity_profiles", None)
-        return payload
+        return _without_empty_changes(payload, "results", "source_memories")
 
     async def recall_history(
         self,
@@ -117,7 +129,7 @@ class RecallReadsMixin:
         payload = _to_jsonable(asdict(result))
         if payload.get("note") is None:
             payload.pop("note", None)
-        return payload
+        return _without_empty_changes(payload, "memories")
 
     async def get_scalar_view_items(
         self,
