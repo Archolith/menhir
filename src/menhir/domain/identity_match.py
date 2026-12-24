@@ -104,6 +104,10 @@ _NEAR_MIN_LEN = 3
 #: Shorter-name length at or below which a distance of 1 is still "near".
 _NEAR_SHORT_LEN = 7
 
+#: Name classes that say the two names are one spelling. Two mentions in the same memory are one
+#: person only on one of these; a shared role or an overlapping summary alone is not enough.
+_SAME_NAME_CLASSES: tuple[str, ...] = (NAME_EXACT, NAME_ALIAS, NAME_NEAR)
+
 
 @dataclass(frozen=True)
 class MatchResult:
@@ -268,6 +272,62 @@ def score_identity_match(
     return MatchResult(score=total, band=_band(total, relation_class), reasons=tuple(reasons))
 
 
+def _digit_runs(text: str) -> tuple[str, ...]:
+    """Digit runs of the normalized name, in order ("Student 12b" -> ("12",))."""
+    runs: list[str] = []
+    run = ""
+    for char in _normalize_name(text):
+        if char.isdigit():
+            run += char
+        elif run:
+            runs.append(run)
+            run = ""
+    if run:
+        runs.append(run)
+    return tuple(runs)
+
+
+def _numbered_labels_differ(left_name: str, right_name: str) -> bool:
+    """True when both names carry digits and their digit runs are not the same.
+
+    Two numbered labels ("Student 1", "Student 2") are one character apart, so the near class
+    would otherwise pair them; the digits say they are two labels, not spellings of one name.
+    """
+    left_runs = _digit_runs(left_name)
+    right_runs = _digit_runs(right_name)
+    return bool(left_runs) and bool(right_runs) and left_runs != right_runs
+
+
+def same_memory_match(
+    *,
+    left_name: str,
+    left_summary: str,
+    right_name: str,
+    right_summary: str,
+) -> MatchResult | None:
+    """Score two mentions from one memory, only when their names say they are one spelling.
+
+    ``left`` is scored as the extracted side and ``right`` as the candidate, with no surfaces. The
+    result is returned only when the name class is exact, alias or near: a shared role or an
+    overlapping summary says the two were mentioned together, not that they are one person (people
+    listed together often share a role, as in "my brothers Sam and Joel"). Two numbered names whose
+    digit runs differ ("Student 1" / "Student 2") are labels rather than one spelling and also
+    return None.
+    """
+    result = score_identity_match(
+        extracted_name=left_name,
+        extracted_summary=left_summary,
+        candidate_name=right_name,
+        candidate_surfaces=(),
+        candidate_summary=right_summary,
+    )
+    if _name_class(left_name, (right_name,)) not in _SAME_NAME_CLASSES:
+        return None
+    if _numbered_labels_differ(left_name, right_name):
+        return None
+    return result
+
+
 def has_match_evidence(
     *,
     extracted_name: str,
@@ -310,5 +370,6 @@ __all__ = [
     "MatchResult",
     "has_match_evidence",
     "roles_agree",
+    "same_memory_match",
     "score_identity_match",
 ]

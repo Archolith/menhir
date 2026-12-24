@@ -363,7 +363,8 @@ class AddEpisodeMixin:
                 )
             return None, None, None
         surface_recorder = SurfaceRecorder(
-            match_lookup=match_lookup_for(identity_state) if identity_state is not None else None
+            match_lookup=match_lookup_for(identity_state) if identity_state is not None else None,
+            suggest_same_memory=identity_state is not None,
         )
         observed_capture: CandidateCapture | None = None
         if existing_trace is None:

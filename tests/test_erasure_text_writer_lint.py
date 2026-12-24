@@ -25,6 +25,7 @@ import re
 import sqlite3
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -830,9 +831,15 @@ def test_claimed_gates_have_evidence() -> None:
     assert not bad, "registry gate claims without evidence in the function: " + "; ".join(bad)
 
 
+@lru_cache(maxsize=1)
+def _default_index() -> dict[str, _Mod]:
+    """The repo's index, built once: parsing the tree per registry entry took most of a minute."""
+    return _build_index(DEFAULT_ROOTS)
+
+
 def _function_evidence(module: str, qualname: str) -> set[str]:
     """Gate evidence of a function that writes no text itself (``CopierEntry.gate_at``)."""
-    mod = _build_index(DEFAULT_ROOTS)[module]
+    mod = _default_index()[module]
     return {
         item
         for scope in _scopes(mod)
