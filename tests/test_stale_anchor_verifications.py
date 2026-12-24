@@ -10,6 +10,7 @@ from menhir.services.stale_labeling import (
     STALE_ACTION_OUTDATED, STALE_ADVISORY_OUTDATED,
     STALE_ADVISORY_STILL_VALID,
 )
+from tests._erasure_fence_fakes import admit_copies
 
 # ---------------------------------------------------------------------------
 # Domain: constants
@@ -122,6 +123,7 @@ class FakeNeo4j:
         self.routes = routes or []
         self.default = [] if default is None else default
         self.executed: list[tuple[str, dict]] = []
+        admit_copies(self)
 
     def execute(self, query, params=None):
         self.executed.append((query, params or {}))
@@ -132,12 +134,11 @@ class FakeNeo4j:
 
 
 def _repo(routes=None, default=None, *, owned=True):
-    """CF-106 added an ownership probe before the CREATE: the caller's namespace must actually own
-    the supplied `memory_uuid`. These tests are about outcome/timestamp validation and listing, so
-    the probe answers "owned" by default; `owned=False` exercises the refusal."""
+    """CF-106: the caller's namespace must own the supplied `memory_uuid`. The ownership match and
+    the CREATE are one statement, so `owned=False` makes that statement return no row."""
     from menhir.infrastructure.tool_event_repository import ToolEventRepository
-    probe = [("MATCH (m:Entity)", [{"n": 1 if owned else 0}])]
-    return ToolEventRepository(FakeNeo4j(routes=probe + list(routes or []), default=default))
+    unowned = [] if owned else [("MATCH (m:Entity)", [])]
+    return ToolEventRepository(FakeNeo4j(routes=unowned + list(routes or []), default=default))
 
 
 class TestRecordVerification:
@@ -156,6 +157,13 @@ class TestRecordVerification:
         )
         assert result["accepted"] is True
         assert result["verification"]["memory_uuid"] == "m1"
+
+    def test_a_memory_the_namespace_does_not_own_is_rejected(self):
+        r = _repo(routes=[("CREATE (v:StaleAnchorVerification", [{"uuid": "v1"}])], owned=False)
+        with pytest.raises(ValueError, match="does not resolve to a memory in this namespace"):
+            r.record_stale_anchor_verification(
+                namespace="tenant-a", memory_uuid="m1", path="src/foo.py", outcome="still_valid",
+            )
 
     def test_invalid_outcome_rejected(self):
         r = _repo()

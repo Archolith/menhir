@@ -63,14 +63,15 @@ _NAMESPACE_SUBORDINATES_CALL_NATIVE = """
             CALL {
                 WITH direct
                 UNWIND CASE WHEN size(direct) = 0 THEN [null] ELSE direct END AS d
-                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s)
                 RETURN collect(DISTINCT CASE WHEN (
                         (d:Todo AND s:TodoLocation)
                         OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
                                                 OR s:OpenQuestion OR s:ArtifactDeclaration))
+                        OR (d:Entity AND s:Evidence)
                       )
                   AND NOT (s IN direct)
-                  AND NOT any(o IN [(o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s) | o] WHERE NOT (o IN direct))
+                  AND NOT any(o IN [(o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s) | o] WHERE NOT (o IN direct))
                 THEN s ELSE null END) AS subs
             }
 """
@@ -467,7 +468,11 @@ class NamespaceEraseMixin(MemoryQueryBase):
             )
             FOREACH (blanked IN dependent_views | {blank_view_text("blanked")})
             WITH f, repairs, doomed, dependent_views, current_views,
-                 dependent_namespaces
+                 dependent_namespaces,
+                 [k IN [x IN doomed |
+                        CASE WHEN x:TurnEvidence THEN x.turn_id
+                             WHEN x:Episodic THEN x.uuid ELSE null END]
+                  WHERE k IS NOT NULL] AS marker_ids
             CALL {{
                 WITH f, dependent_namespaces
                 WITH [f.namespace_key] + dependent_namespaces AS namespaces
@@ -481,6 +486,17 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 WITH collect(DISTINCT w) AS watermarks
                 FOREACH (w IN watermarks | DETACH DELETE w)
                 RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
+            }}
+            CALL {{
+                WITH marker_ids
+                WITH CASE WHEN size(marker_ids) = 0 THEN ['']
+                          ELSE [k IN marker_ids | 'scalar:' + k] + [k IN marker_ids | 'event:' + k]
+                     END AS marker_keys
+                OPTIONAL MATCH (rm:TypedReadMarker)
+                WHERE rm.marker_key IN marker_keys
+                WITH collect(DISTINCT rm) AS read_markers
+                FOREACH (m IN read_markers | DETACH DELETE m)
+                RETURN size([m IN read_markers WHERE m IS NOT NULL]) AS read_markers_reset
             }}
             FOREACH (n IN doomed | DETACH DELETE n)
             RETURN size(doomed) AS deleted, repairs,

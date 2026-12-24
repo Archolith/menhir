@@ -1,0 +1,440 @@
+"""Erasing leaves no leftover graph record tied to the erased content (both engines).
+
+Neo4j through ``test_neo4j_repo``; FalkorDBLite through a per-test ``FalkorLiteRepository``
+with the installed indexes built. Both graphs start empty and are thrown away.
+"""
+
+from __future__ import annotations
+
+import uuid as uuidlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.infrastructure.tool_event_repository import ToolEventRepository
+from menhir.services.erasure_coordinator import ErasureCoordinator
+from tests._falkor_indexes import build_installed_indexes
+from tests.erasure_retry_claim import claim_for_retry
+
+
+class _Rig:
+    def __init__(self, repo: Any, tmp_path: Path) -> None:
+        self.repo = repo
+        self.ns = f"leftover-{uuidlib.uuid4().hex[:8]}"
+        self.other = f"{self.ns}-other"
+        self.adapter = MemoryGraphAdapter(neo4j=repo)
+        db = tmp_path / "leftover.db"
+        McpTelemetryStore(db_path=db)._ensure_ready()
+        self.journal = GraphOperationsJournal(db_path=db)
+        self.coord = ErasureCoordinator(
+            graph_adapter=self.adapter,
+            journal=self.journal,
+            subjects=ErasureSubjectStore(db_path=db),
+        )
+
+    def episode(
+        self, name: str, *, ns: str | None, gid: str | None = None, key: str | None = "",
+        state: str = "DONE",
+    ) -> str:
+        uuid = f"{self.ns}-{name}"
+        self.repo.execute(
+            "CREATE (n:Episodic {uuid: $u, name: $u, content: $u, processing_state: $state}) "
+            "SET n.namespace = $ns, n.group_id = $gid, n.ingest_key = $key",
+            params={
+                "u": uuid, "ns": ns, "gid": ns if gid is None else gid, "state": state,
+                "key": f"ingest-{uuid}" if key == "" else key,
+            },
+        )
+        return uuid
+
+    def turn(self, name: str, *, ns: str | None, key: str | None = "") -> str:
+        turn_id = f"{self.ns}-{name}"
+        self.repo.execute(
+            "CREATE (n:TurnEvidence {turn_id: $u, text: $u}) "
+            "SET n.namespace = $ns, n.turn_key = $key",
+            params={"u": turn_id, "ns": ns, "key": f"turn-{turn_id}" if key == "" else key},
+        )
+        return turn_id
+
+    def stored_keys(self) -> set[str]:
+        found = set()
+        for label, prop, key_type in (
+            ("Episodic", "ingest_key", INGEST_KEY), ("TurnEvidence", "turn_key", TURN_KEY),
+        ):
+            rows = self.repo.execute(
+                f"MATCH (n:{label}) WHERE n.{prop} IS NOT NULL RETURN n.{prop} AS k"
+            )
+            found |= {erased_record_key(key_type, row["k"]) for row in rows}
+        return found
+
+    def records(self) -> list[dict[str, Any]]:
+        rows = self.repo.execute("MATCH (k:ErasedRetryKey) RETURN properties(k) AS p")
+        return [dict(row["p"]) for row in rows]
+
+    def record_keys(self) -> list[str]:
+        return sorted(r["record_key"] for r in self.records())
+
+    def row(self) -> dict[str, Any]:
+        [(op_id,)] = self.journal_ops()
+        row = self.journal.get(op_id)
+        assert row is not None
+        return row
+
+    def journal_ops(self) -> list[tuple[str]]:
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(self.journal.db_path)) as conn:
+            return conn.execute("SELECT op_id FROM graph_operations").fetchall()
+
+    def replay(self) -> str:
+        claim_for_retry(self.journal)
+        row = self.row()
+        return self.coord.replay_prepared_row(row, owner_token=row["owner_token"])[0]
+
+    def crash_before_delete(self, monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> None:
+        def fail(*_a: Any, **_k: Any) -> Any:
+            raise RuntimeError("injected")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(self.adapter, "delete_namespace", fail)
+            with pytest.raises(RuntimeError, match="injected"):
+                self.coord.erase_namespace(self.ns, **kwargs)
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def rig(request, tmp_path):
+    if request.param == "neo4j":
+        yield _Rig(request.getfixturevalue("test_neo4j_repo"), tmp_path)
+        return
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = FalkorLiteRepository(tmp_path / "leftover.rdb", database="menhir_leftover_test")
+    try:
+        build_installed_indexes(repo)
+        yield _Rig(repo, tmp_path)
+    finally:
+        repo.close(force=True)
+
+
+def _count(rig: _Rig, label: str, key: str | None = None, value: str | None = None) -> int:
+    where = "" if key is None else f" WHERE n.{key} = $value"
+    params = {} if key is None else {"value": value}
+    rows = rig.repo.execute(f"MATCH (n:{label}){where} RETURN count(n) AS c", params=params)
+    return int(rows[0]["c"])
+
+
+def _entity(rig: _Rig, name: str, *, ns: str, gid: str | None = None) -> str:
+    uuid = f"{rig.ns}-{name}-{uuidlib.uuid4().hex[:6]}"
+    rig.repo.execute(
+        "CREATE (n:Entity {uuid: $u, name: $name, content: $name, "
+        "namespace: $ns, group_id: $gid})",
+        params={"u": uuid, "name": name, "ns": ns, "gid": ns if gid is None else gid},
+    )
+    return uuid
+
+
+def _check_note(rig: _Rig, memory_uuid: str, *, ns: str, notes: str, path: str) -> str:
+    row = ToolEventRepository(rig.repo).record_stale_anchor_verification(
+        memory_uuid=memory_uuid, namespace=ns, path=path, outcome="still_valid", notes=notes,
+    )
+    return str(row["verification"]["uuid"])
+
+
+def _markers(rig: _Rig, target_id: str) -> list[str]:
+    # Shape from typed_assertion_models._record_cypher and reversion_repository._MARK_TURNS
+    # (scalar); the 'event:' key is deleted by the purges and has no writer yet.
+    rig.repo.execute(
+        """
+        MERGE (s:TypedReadMarker {marker_key: 'scalar:' + $id})
+          ON CREATE SET s.rank = -1, s.turn_id = $id
+        SET s.write_at = $now
+        MERGE (ev:TypedReadMarker {marker_key: 'event:' + $id})
+          ON CREATE SET ev.rank = -1, ev.turn_id = $id
+        """,
+        params={"id": target_id, "now": "2026-01-01T00:00:00Z"},
+    )
+    return [f"scalar:{target_id}", f"event:{target_id}"]
+
+
+def _rebind(rig: _Rig, *, ns: str, tag: str, assertion_id: str) -> str:
+    # Shape from typed_assertion_reconciliation.rebind_assertions / rebind_split_assertions.
+    rebind_key = f"{rig.ns}-{tag}-op::{assertion_id}"
+    rig.repo.execute(
+        """
+        MERGE (r:AssertionRebind {rebind_key: $key})
+          ON CREATE SET r.merge_op_id = $op, r.assertion_id = $aid,
+                        r.from_uuid = $from_uuid, r.to_uuid = $to_uuid,
+                        r.source_key = $source_key, r.namespace = $ns,
+                        r.rebound_at = $now
+        """,
+        params={
+            "key": rebind_key, "op": f"{rig.ns}-{tag}-op", "aid": assertion_id,
+            "from_uuid": f"{rig.ns}-{tag}-from", "to_uuid": f"{rig.ns}-{tag}-to",
+            "source_key": f"{rig.ns}-{tag}-source", "ns": ns, "now": "2026-01-01T00:00:00Z",
+        },
+    )
+    return rebind_key
+
+
+def _evidence(
+    rig: _Rig, owners: list[str], *, tag: str, artifact_id: str | None = None,
+    note: str | None = None,
+) -> str:
+    # Shape from ArtifactRepository.create_artifact and its FalkorDB twin: evidence keyed on
+    # (artifact_id, kind, ref) and linked (owner:Entity)-[:SUPPORTED_BY]->(e:Evidence).
+    evidence_uuid = uuidlib.uuid4().hex
+    aid = artifact_id or f"{rig.ns}-{tag}-artifact"
+    ref = f"src/{tag}-{evidence_uuid[:8]}.py:1"
+    rows = rig.repo.execute(
+        """
+        MERGE (e:Evidence {artifact_id: $aid, kind: 'document', ref: $ref})
+          ON CREATE SET e.uuid = $eid, e.directness = 1.0, e.note = $note,
+                        e.is_structural = false, e.created_at = $now
+        RETURN e.uuid AS uuid
+        """,
+        params={
+            "aid": aid, "ref": ref, "eid": evidence_uuid,
+            "note": note or f"{tag} evidence", "now": "2026-01-01T00:00:00Z",
+        },
+    )
+    assert rows and str(rows[0]["uuid"]) == evidence_uuid
+    for owner in owners:
+        linked = rig.repo.execute(
+            "MATCH (o:Entity {uuid: $owner}), (e:Evidence {uuid: $eid}) "
+            "MERGE (o)-[:SUPPORTED_BY]->(e) RETURN count(e) AS c",
+            params={"owner": owner, "eid": evidence_uuid},
+        )
+        assert linked and int(linked[0]["c"]) == 1
+    return evidence_uuid
+
+
+def _seed_namespace_records(rig: _Rig, tag: str, *, ns: str) -> dict[str, Any]:
+    entity = _entity(rig, f"{tag}-memory", ns=ns)
+    note = _check_note(
+        rig, entity, ns=ns, notes=f"{tag} note", path=f"src/{tag}.py",
+    )
+    assertion_id = f"{rig.ns}-{tag}-assertion"
+    rebind = _rebind(rig, ns=ns, tag=tag, assertion_id=assertion_id)
+    episode = rig.episode(f"{tag}-episode", ns=ns)
+    turn = rig.turn(f"{tag}-turn", ns=ns)
+    markers = _markers(rig, episode) + _markers(rig, turn)
+    evidence = _evidence(rig, [entity], tag=f"{tag}-evidence")
+    return {
+        "entity": entity, "note": note, "rebind": rebind, "episode": episode,
+        "turn": turn, "markers": markers, "evidence": evidence,
+    }
+
+
+def _assert_seeded(rig: _Rig, seeded: dict[str, Any]) -> None:
+    assert _count(rig, "StaleAnchorVerification", "uuid", seeded["note"]) == 1
+    assert _count(rig, "AssertionRebind", "rebind_key", seeded["rebind"]) == 1
+    assert _count(rig, "Evidence", "uuid", seeded["evidence"]) == 1
+    for marker_key in seeded["markers"]:
+        assert _count(rig, "TypedReadMarker", "marker_key", marker_key) == 1
+
+
+def _assert_removed(rig: _Rig, seeded: dict[str, Any]) -> None:
+    assert _count(rig, "StaleAnchorVerification", "uuid", seeded["note"]) == 0
+    assert _count(rig, "AssertionRebind", "rebind_key", seeded["rebind"]) == 0
+    assert _count(rig, "Evidence", "uuid", seeded["evidence"]) == 0
+    for marker_key in seeded["markers"]:
+        assert _count(rig, "TypedReadMarker", "marker_key", marker_key) == 0
+
+
+@pytest.mark.online
+def test_a_namespace_erase_removes_check_notes_rebinds_and_read_markers(rig) -> None:
+    seeded = _seed_namespace_records(rig, "a", ns=rig.ns)
+    _assert_seeded(rig, seeded)
+
+    rig.coord.erase_namespace(rig.ns)
+
+    _assert_removed(rig, seeded)
+
+
+@pytest.mark.online
+def test_c_memory_erase_of_an_entity_removes_its_check_note_and_sole_evidence(rig) -> None:
+    entity = _entity(rig, "c-entity", ns=rig.ns)
+    note = _check_note(rig, entity, ns=rig.ns, notes="c note", path="src/c.py")
+    evidence = _evidence(rig, [entity], tag="c")
+    assert _count(rig, "Entity", "uuid", entity) == 1
+    assert _count(rig, "StaleAnchorVerification", "uuid", note) == 1
+    assert _count(rig, "Evidence", "uuid", evidence) == 1
+
+    rig.coord.erase_memory(entity)
+
+    assert _count(rig, "Entity", "uuid", entity) == 0
+    assert _count(rig, "StaleAnchorVerification", "uuid", note) == 0
+    assert _count(rig, "Evidence", "uuid", evidence) == 0
+
+
+@pytest.mark.online
+def test_d_memory_erase_of_an_episode_removes_its_deleted_derived_entitys_check_note(rig) -> None:
+    episode = rig.episode("d-episode", ns=rig.ns)
+    derived = _entity(rig, "d-derived", ns=rig.ns)
+    rig.repo.execute(
+        "MATCH (e:Episodic {uuid: $ep}), (n:Entity {uuid: $ent}) "
+        "MERGE (e)-[:MENTIONS]->(n)",
+        params={"ep": episode, "ent": derived},
+    )
+    note = _check_note(rig, derived, ns=rig.ns, notes="derived note", path="src/d.py")
+    assert _count(rig, "Entity", "uuid", derived) == 1
+    assert _count(rig, "StaleAnchorVerification", "uuid", note) == 1
+
+    rig.coord.erase_memory(episode)
+
+    assert _count(rig, "Entity", "uuid", derived) == 0
+    assert _count(rig, "StaleAnchorVerification", "uuid", note) == 0
+
+
+@pytest.mark.online
+def test_e_memory_erase_of_an_episode_removes_read_markers_keyed_by_its_uuid(rig) -> None:
+    episode = rig.episode("e-episode", ns=rig.ns)
+    markers = _markers(rig, episode)
+    for marker_key in markers:
+        assert _count(rig, "TypedReadMarker", "marker_key", marker_key) == 1
+
+    rig.coord.erase_memory(episode)
+
+    assert _count(rig, "Episodic", "uuid", episode) == 0
+    for marker_key in markers:
+        assert _count(rig, "TypedReadMarker", "marker_key", marker_key) == 0
+
+
+@pytest.mark.online
+def test_f_memory_erase_keeps_evidence_also_supported_by_an_outside_owner(rig) -> None:
+    target = _entity(rig, "f-target", ns=rig.ns)
+    outside = _entity(rig, "f-outside", ns=rig.other)
+    shared = _evidence(rig, [target, outside], tag="f-shared")
+    sole = _evidence(rig, [target], tag="f-sole")
+    assert _count(rig, "Entity", "uuid", target) == 1
+    assert _count(rig, "Entity", "uuid", outside) == 1
+    assert _count(rig, "Evidence", "uuid", shared) == 1
+    assert _count(rig, "Evidence", "uuid", sole) == 1
+
+    rig.coord.erase_memory(target)
+
+    assert _count(rig, "Entity", "uuid", target) == 0
+    assert _count(rig, "Entity", "uuid", outside) == 1
+    assert _count(rig, "Evidence", "uuid", shared) == 1
+    assert _count(rig, "Evidence", "uuid", sole) == 0
+
+
+@pytest.mark.online
+def test_f_namespace_erase_keeps_evidence_also_supported_by_an_outside_namespace_owner(
+    rig,
+) -> None:
+    target = _entity(rig, "f-ns-target", ns=rig.ns)
+    outside = _entity(rig, "f-ns-outside", ns=rig.other)
+    shared = _evidence(rig, [target, outside], tag="f-ns-shared")
+    sole = _evidence(rig, [target], tag="f-ns-sole")
+    assert _count(rig, "Entity", "uuid", target) == 1
+    assert _count(rig, "Entity", "uuid", outside) == 1
+    assert _count(rig, "Evidence", "uuid", shared) == 1
+    assert _count(rig, "Evidence", "uuid", sole) == 1
+
+    rig.coord.erase_namespace(rig.ns)
+
+    assert _count(rig, "Entity", "uuid", target) == 0
+    assert _count(rig, "Entity", "uuid", outside) == 1
+    assert _count(rig, "Evidence", "uuid", shared) == 1
+    assert _count(rig, "Evidence", "uuid", sole) == 0
+
+
+@pytest.mark.online
+def test_g_memory_erase_leaves_another_namespace_records_untouched(rig) -> None:
+    target = _entity(rig, "g-target", ns=rig.ns)
+    foreign = _seed_namespace_records(rig, "g-foreign", ns=rig.other)
+    assert _count(rig, "Entity", "uuid", target) == 1
+    _assert_seeded(rig, foreign)
+
+    rig.coord.erase_memory(target)
+
+    assert _count(rig, "Entity", "uuid", target) == 0
+    _assert_seeded(rig, foreign)
+
+
+@pytest.mark.online
+def test_g_namespace_erase_leaves_another_namespace_records_untouched(rig) -> None:
+    local = _seed_namespace_records(rig, "g-local", ns=rig.ns)
+    foreign = _seed_namespace_records(rig, "g-foreign", ns=rig.other)
+    _assert_seeded(rig, local)
+    _assert_seeded(rig, foreign)
+
+    rig.coord.erase_namespace(rig.ns)
+
+    _assert_removed(rig, local)
+    _assert_seeded(rig, foreign)
+
+
+@pytest.mark.online
+def test_h_a_check_note_after_memory_erase_is_refused(rig) -> None:
+    memory = _entity(rig, "h-memory", ns=rig.ns)
+    rig.coord.erase_memory(memory)
+    assert _count(rig, "Entity", "uuid", memory) == 0
+
+    with pytest.raises((ErasedWriteRefusedError, ValueError)):
+        _check_note(rig, memory, ns=rig.ns, notes="after erase", path="src/h.py")
+
+    assert _count(rig, "StaleAnchorVerification", "memory_uuid", memory) == 0
+
+
+@pytest.mark.online
+def test_h_a_check_note_while_namespace_is_sealed_is_refused(rig, monkeypatch) -> None:
+    memory = _entity(rig, "h-sealed", ns=rig.ns)
+    rig.crash_before_delete(monkeypatch)
+    assert _count(rig, "Entity", "uuid", memory) == 1
+
+    with pytest.raises(ErasedWriteRefusedError):
+        _check_note(rig, memory, ns=rig.ns, notes="while sealed", path="src/h.py")
+
+    assert _count(rig, "StaleAnchorVerification", "memory_uuid", memory) == 0
+
+
+@pytest.mark.online
+def test_i_replay_finishes_a_crashed_namespace_erase_and_removes_the_leftovers(
+    rig, monkeypatch
+) -> None:
+    seeded = _seed_namespace_records(rig, "i", ns=rig.ns)
+    _assert_seeded(rig, seeded)
+
+    rig.crash_before_delete(monkeypatch)
+    _assert_seeded(rig, seeded)
+
+    assert rig.replay() == "REPLAYED"
+    _assert_removed(rig, seeded)
+
+
+@pytest.mark.online
+def test_b_memory_erase_of_an_artifact_removes_its_evidence(rig) -> None:
+    artifact_id = f"{rig.ns}-artifact-{uuidlib.uuid4().hex[:6]}"
+    created = rig.adapter.create_artifact(
+        artifact_id=artifact_id,
+        artifact_type="PLAN",
+        summary="artifact summary",
+        source="agent",
+        status="candidate",
+        evidence=[{"kind": "document", "ref": "src/artifact.py:1",
+                   "note": "artifact evidence"}],
+    )
+    assert created["evidence_count"] == 1
+    rows = rig.repo.execute(
+        "MATCH (a:Entity {artifact_id: $id}) RETURN a.uuid AS uuid",
+        params={"id": artifact_id},
+    )
+    assert rows
+    artifact_uuid = str(rows[0]["uuid"])
+    assert _count(rig, "Evidence", "artifact_id", artifact_id) == 1
+
+    rig.coord.erase_memory(artifact_uuid)
+
+    assert _count(rig, "Entity", "artifact_id", artifact_id) == 0
+    assert _count(rig, "Evidence", "artifact_id", artifact_id) == 0
