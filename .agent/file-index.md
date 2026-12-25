@@ -79,6 +79,7 @@ Consumers import from `menhir.domain.truth` (or via `menhir.domain` which re-exp
 - `plans/backlog/deferred-verification.md` -> LIVING checklist of tests/benches owed once a real env is available (remote sessions can't run them)
 - `reference/r1-hybrid-candidate-generation.md` -> R1 design and measured non-graduation evidence
 - `reference/menhir-code-graph-accuracy-record.md` -> measured accuracy of call links, test selection and answer size in the structure scanner
+- `reference/menhir-code-graph-other-languages-record.md` -> measured accuracy of call and import links on TypeScript and Go, and what to fix first
 - `reference/menhir-recall-experiment-record.md` -> everything tried on recall ranking and no-answer detection, and what is still open
 - `archive/plans/r2-facet-{candidate-generation,production-integration}.md` -> completed R2 design, integration, and PARK verdict
 - `../docs/research/README.md` -> forward research index (positioning, retrieval pipeline, belief, vision)

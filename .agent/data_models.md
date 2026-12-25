@@ -419,7 +419,9 @@ Traversal, stat, or required-file read failures abort the scan before publicatio
 5,000-file cap records partial coverage and cannot authorize pruning unseen paths. When it binds,
 data files are dropped first, then tests, then source. A project also holds at most 20,000 symbols:
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
-the project node's `files_symbols_truncated`. The project node's `name_uses` holds one
+the project node's `files_symbols_truncated`. `files_unfollowed_imports` on the project node counts files
+that import project code in a way the scanner could not follow to a file. Dependents and tests may be
+missing then, so an empty answer is not called complete. The project node's `name_uses` holds one
 `"<name> <uses> <uses no CALLS edge can show>"` entry per Python function name whose callers the
 edges may not all show, and `name_uses_partial` is true when a file was left out or not read.
 `blast_radius` reads both.

@@ -42,8 +42,9 @@ from menhir.infrastructure.polyglot_treesitter_symbols import (
     extract_polyglot_symbols, _extract_c_declarator_name, _extract_go_receiver_name, _extract_go_receiver_type, _extract_rust_type_name, _read_go_module_path,
 )
 from menhir.infrastructure.polyglot_treesitter_imports import (
-    _resolve_ts_js_specifier, _extract_ts_js_imports_from_tree, _collect_ts_import_names, _extract_jvm_package_and_imports, _extract_go_imports, _extract_rust_uses, extract_polyglot_imports, _extract_c_includes, _resolve_c_include,
+    _extract_jvm_package_and_imports, _extract_go_imports, _extract_rust_uses, extract_polyglot_imports, _extract_c_includes, _resolve_c_include,
 )
+from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_resolve import (
     _DECL_NODE_TYPES, _TYPE_NAME, _TYPE_QUALIFIERS, _resolve_rust_use, PolyglotSymbolIndex, build_symbol_index, _unique, _type_name, _decl_name, _declared_types, extract_polyglot_call_edges,
 )
@@ -78,13 +79,12 @@ __all__ = [
     '_extract_go_receiver_type',
     '_extract_rust_type_name',
     '_read_go_module_path',
-    '_resolve_ts_js_specifier',
-    '_extract_ts_js_imports_from_tree',
-    '_collect_ts_import_names',
     '_extract_jvm_package_and_imports',
     '_extract_go_imports',
     '_extract_rust_uses',
     'extract_polyglot_imports',
+    'JsModules',
+    'JsRef',
     '_extract_c_includes',
     '_resolve_c_include',
     '_resolve_rust_use',

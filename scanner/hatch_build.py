@@ -24,6 +24,7 @@ MODULES = (
     "infrastructure.polyglot_treesitter",
     "infrastructure.polyglot_treesitter_core",
     "infrastructure.polyglot_treesitter_imports",
+    "infrastructure.polyglot_treesitter_js",
     "infrastructure.polyglot_treesitter_resolve",
     "infrastructure.polyglot_treesitter_symbols",
     "infrastructure.project_scanner",
