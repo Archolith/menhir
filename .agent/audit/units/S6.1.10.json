@@ -24,7 +24,8 @@
     "src/menhir/core/__init__.py",
     "src/menhir/mcp/tools/ops/get_episode_trace.py",
     "src/menhir/domain/models.py",
-    "src/menhir/mcp/telemetry/__init__.py"
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/mcp/withheld.py"
   ],
   "entry_points": [
     "src/menhir/mcp/server.py#apply_loopback_profile",

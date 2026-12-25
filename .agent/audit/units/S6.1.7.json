@@ -33,7 +33,9 @@
     "src/menhir/domain/structural_memory.py",
     "src/menhir/domain/recall.py",
     "src/menhir/mcp/telemetry/__init__.py",
-    "src/menhir/domain/recall_visibility.py"
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/services/erasure_resend.py"
   ],
   "entry_points": [
     "src/menhir/api/routes_system.py#health",
