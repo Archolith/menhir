@@ -147,7 +147,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=0.26,<3" },
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "joserfc", specifier = ">=1.0,<2" },
-    { name = "neo4j", specifier = ">=6.2,<7" },
+    { name = "neo4j", specifier = ">=6.2,<6.4" },
     { name = "onnxruntime", specifier = ">=1.20,<2" },
     { name = "openai", specifier = ">=2.45,<3" },
     { name = "pydantic", specifier = ">=2.0,<3" },
