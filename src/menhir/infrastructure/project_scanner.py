@@ -564,6 +564,11 @@ class ProjectScanner:
             {f.rel_path for f in result.files if f.role == "test"},
         )
         result.import_sources_unread = sorted(set(result.import_sources_unread))
+        if result.import_sources_unread:
+            # Callers skip a scan whose fingerprint is stored already. Without this, the scan that can
+            # read these files again would look unchanged, and their symbols would stay missing.
+            fingerprint_lines += [f"__unread__:{rp}" for rp in result.import_sources_unread]
+            result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
 
         # A file disappearing after traversal is not evidence that it was deleted from the
         # project. Refuse this publication rather than prune from a torn filesystem view.

@@ -22,6 +22,7 @@ from menhir.infrastructure.project_scanner import (
     ImportEdge,
     ProjectScanner,
     ProjectScanResult,
+    SymbolEntry,
     _detect_test_edges,
 )
 from menhir.infrastructure.structure_queries import (
@@ -685,6 +686,77 @@ def test_an_unread_file_is_not_a_prune_source() -> None:
     for _q, params in prunes:
         assert "a.py" not in params["sources"]
         assert "a.py" in params["scanned"]  # still a valid target
+
+
+@pytest.mark.parametrize(("unread", "pruned"), [([], True), (["a.py"], False)])
+def test_an_unread_file_stops_the_endpoint_prune(unread: list[str], pruned: bool) -> None:
+    """A file that could not be read reported no endpoints, which proves nothing about them."""
+    neo = _Recording()
+    scan = _scan()
+    scan.import_sources_unread = unread
+    StructureGraphWriter(neo4j=neo).write_project(scan, "s", "u")
+
+    deletes = [
+        query
+        for query, params in neo.calls
+        if "DETACH DELETE n" in query and params.get("role") == "endpoint"
+    ]
+    assert bool(deletes) is pruned
+
+
+def test_a_stored_time_of_zero_rewrites_the_file_without_counting_an_edit(monkeypatch) -> None:
+    """A path on two rows reads as 0.0: its symbols are rewritten, but nobody edited it."""
+    written: list[set[str]] = []
+    heated: list[list[str]] = []
+    writer = StructureGraphWriter(neo4j=_Recording())
+    scan = _scan()
+    stored = {f.rel_path: f.file_mtime for f in scan.files} | {"a.py": 0.0, "b.py": 0.5}
+    monkeypatch.setattr(writer, "get_file_mtimes", lambda *_a: stored)
+    monkeypatch.setattr(writer, "_stored_scanner_schema", lambda *_a: SCANNER_SCHEMA_VERSION)
+    monkeypatch.setattr(writer, "stored_truncated_paths", lambda *_a: set())
+    monkeypatch.setattr(writer, "_increment_heat", lambda _name, paths: heated.append(paths))
+    monkeypatch.setattr(
+        writer, "_write_symbols", lambda *_a, changed_paths, **_k: (written.append(changed_paths), (0, 0))[1]
+    )
+    writer.write_project(scan, "s", "u")
+    assert written == [{"a.py", "b.py"}]
+    assert heated == [["b.py"]]
+
+
+def test_a_first_capped_scan_keeps_an_unread_files_symbols() -> None:
+    """A capped first scan leaves the unread file's symbols alone and marks it outdated."""
+    neo = _Recording()
+    scan = _scan(
+        files_eligible=10,
+        symbols=[
+            SymbolEntry("a.py", "kept", "function", 1, "def kept():", "", ""),
+            SymbolEntry("b.py", "rewritten", "function", 1, "def rewritten():", "", ""),
+        ],
+    )
+    scan.import_sources_unread = ["a.py"]
+    StructureGraphWriter(neo4j=neo).write_project(scan, "s", "u")
+
+    deletes = [
+        params for query, params in neo.calls if "DETACH DELETE sym" in query
+    ]
+    assert deletes
+    assert all("a.py" not in params.get("paths", []) for params in deletes)
+    assert any("b.py" in params.get("paths", []) for params in deletes)
+    marks = [
+        params
+        for query, params in neo.calls
+        if "SET f.file_mtime = 0.0, f.symbols_truncated = true" in query
+    ]
+    assert any("a.py" in params["paths"] for params in marks)
+    # The writer MERGEs only the readable file's symbol row, not the unread file's.
+    symbol_rows = [
+        row
+        for query, params in neo.calls
+        if "n.symbol_kind = row.symbol_kind" in query
+        for row in params.get("rows", [])
+    ]
+    assert any(row["structure_path"] == "b.py::rewritten" for row in symbol_rows)
+    assert all(row["structure_path"] != "a.py::kept" for row in symbol_rows)
 
 
 def test_a_file_that_vanishes_during_the_import_pass_is_recorded_unread(tmp_path: Path) -> None:

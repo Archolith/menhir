@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
 
 
@@ -72,13 +73,15 @@ class GraphStructureReads:
         Callers pass the spellings their traversal used (normalized by
         `domain.structure_paths`). Normalizing again here, differently, is what let
         `/src/a.py` count as indexed while the traversal matched nothing (#679).
+        A retired row (`removed_file`, #910) is not an indexed file: its file is gone.
         """
         if not file_paths:
             return set()
         rows = self._store.execute(
-            """
+            f"""
             UNWIND $paths AS p
-            MATCH (n:Entity {structure_project: $proj, structure_path: p})
+            MATCH (n:Entity {{structure_project: $proj, structure_path: p}})
+            WHERE coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
             RETURN DISTINCT n.structure_path AS path
             """,
             {"proj": project, "paths": list(dict.fromkeys(file_paths))},
@@ -109,23 +112,24 @@ class GraphStructureReads:
         # round trips become three; the last two are a maintainability boundary, not an
         # oversight.
         rows = self._store.execute(
-            """
-            CALL {
-                MATCH (n:Entity {structure_project: $p})
+            f"""
+            CALL {{
+                MATCH (n:Entity {{structure_project: $p}})
+                WHERE coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
                 WITH n.structure_role AS role, count(n) AS cnt
-                RETURN collect({role: role, cnt: cnt}) AS raw_entities
-            }
-            CALL {
-                MATCH (a:Entity {structure_project: $p})-[r]->(b:Entity)
+                RETURN collect({{role: role, cnt: cnt}}) AS raw_entities
+            }}
+            CALL {{
+                MATCH (a:Entity {{structure_project: $p}})-[r]->(b:Entity)
                 WITH type(r) AS rel, count(r) AS cnt
-                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
-            }
-            CALL {
-                OPTIONAL MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+                RETURN collect({{rel: rel, cnt: cnt}}) AS raw_edges
+            }}
+            CALL {{
+                OPTIONAL MATCH (n:Entity {{structure_project: $p, structure_role: 'project'}})
                 RETURN n.content AS description, n.stack AS stack,
                        n.indexed_description AS indexed_description
                 LIMIT 1
-            }
+            }}
             RETURN raw_entities, raw_edges, description, stack, indexed_description
             """,
             {"p": project},
@@ -169,28 +173,31 @@ class GraphStructureReads:
     # or forks can share a name, and evidence for one must not carry the other's content.
     # An ``ingest_document`` node (``source = 'document-ingest'``) is written outside any scan,
     # so it is excluded from the entity tally (the Cypher is shared by Neo4j and FalkorDB).
+    # A retired row (``removed_file``, #910) keeps a memory link for a file that is gone, so the
+    # tally leaves it out too; a row with no ``structure_role`` still counts.
 
     def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
         """Summary of the project with this id: entity/edge counts, stack, indexed description."""
         rows = self._store.execute(
-            """
-            CALL {
-                MATCH (n:Entity {structure_project_id: $pid})
+            f"""
+            CALL {{
+                MATCH (n:Entity {{structure_project_id: $pid}})
                 WHERE NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
+                  AND coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
                 WITH n.structure_role AS role, count(n) AS cnt
-                RETURN collect({role: role, cnt: cnt}) AS raw_entities
-            }
-            CALL {
-                MATCH (a:Entity {structure_project_id: $pid})-[r]->(b:Entity)
+                RETURN collect({{role: role, cnt: cnt}}) AS raw_entities
+            }}
+            CALL {{
+                MATCH (a:Entity {{structure_project_id: $pid}})-[r]->(b:Entity)
                 WITH type(r) AS rel, count(r) AS cnt
-                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
-            }
-            CALL {
-                OPTIONAL MATCH (n:Entity {structure_project_id: $pid, structure_role: 'project'})
+                RETURN collect({{rel: rel, cnt: cnt}}) AS raw_edges
+            }}
+            CALL {{
+                OPTIONAL MATCH (n:Entity {{structure_project_id: $pid, structure_role: 'project'}})
                 RETURN n.content AS description, n.stack AS stack,
                        n.indexed_description AS indexed_description
                 LIMIT 1
-            }
+            }}
             RETURN raw_entities, raw_edges, description, stack, indexed_description
             """,
             {"pid": project_id},
@@ -408,6 +415,7 @@ class GraphStructureReads:
         rows = self._store.execute(
             """
             MATCH (f:Entity {structure_project: $p, structure_path: $path})
+            WHERE coalesce(f.structure_role, '') <> 'removed_file'
             CALL {
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)

@@ -1191,6 +1191,10 @@ _UNRESOLVED_CREATE_SITES: dict[tuple[str, str], str] = {
         "FalkorTodoReadMixin.link_memory_to_todo",
     ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
     (
+        "src/menhir/infrastructure/structure_queries_adopt.py",
+        "AdoptMixin._adopt_statements",
+    ): "relationship type comes from the fixed ANCHORED_TO/REFERENCES_FILE/CALLS/CONTAINS_REPO set",
+    (
         "src/menhir/infrastructure/structure_queries_writes.py",
         "StructureWritesMixin._write_edges_batch",
     ): "relationship type is one of the compile-time structure edge kinds",

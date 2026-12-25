@@ -169,9 +169,17 @@ class SchemaStructureMixin:
         )
         try:
             def _publish(tx: Any) -> dict[str, int]:
+                # The publish writes their project rows, so it locks every name it refers to.
                 lock_structure_project(
                     tx, claim, scan_generation=int(generation),
                     structure_name=str(getattr(scan, "name", "") or ""),
+                    referred_names=[
+                        ref.target_project
+                        for ref in (getattr(scan, "cross_project_refs", []) or [])
+                    ] + [
+                        nested.name
+                        for nested in (getattr(scan, "nested_repos", []) or [])
+                    ],
                     observation_at=observation_at,
                     attribution=attribution,
                 )
@@ -227,7 +235,10 @@ class SchemaStructureMixin:
         handle = admit_structure_writer(self._store, label=project, claim=claim)
         try:
             def _publish_document(tx: Any) -> None:
-                lock_structure_project(tx, claim)
+                # Documents check only another bound owner of the name; no rename check.
+                lock_structure_project(
+                    tx, claim, structure_name=project, rename_check=False
+                )
                 StructureGraphWriter(tx).write_document(
                     file_path, content, project=project, structure_path=structure_path,
                     structure_project_id=str(project_id), session_id=session_id,

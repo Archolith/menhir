@@ -96,16 +96,25 @@ class IngestDocumentTool(BaseTextTool):
 
         backend = self.get_backend()
         session = get_mcp_session()
-
-        result = await backend.ingest_document(
-            path,
-            project=project,
-            session_id=session.session_id,
-            user_id=session.user_id,
-            document_type=document_type,
-            identity_action=identity_action,
-            adopt_project_id=adopt_project_id,
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            StructureNameOwned,
         )
+
+        try:
+            result = await backend.ingest_document(
+                path,
+                project=project,
+                session_id=session.session_id,
+                user_id=session.user_id,
+                document_type=document_type,
+                identity_action=identity_action,
+                adopt_project_id=adopt_project_id,
+            )
+        except (StructureNameConflict, StructureNameOwned) as exc:
+            # The structure name is already claimed (this checkout under another name, or
+            # another bound project): a refusal with a stable code, before any episode is queued.
+            raise McpToolRefusal(str(exc), code="name_conflict") from exc
 
         if result.get("status") == "needs_decision":
             raise McpToolRefusal(json.dumps(result, sort_keys=True), code="needs_decision")

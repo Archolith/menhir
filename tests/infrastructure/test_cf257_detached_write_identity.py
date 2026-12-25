@@ -738,7 +738,7 @@ def test_document_adapter_releases_fence_when_writer_fails(monkeypatch):
     monkeypatch.setattr(fence, "IdentityClaim", _claim)
     monkeypatch.setattr(fence, "admit_structure_writer", _admit)
     monkeypatch.setattr(fence, "release_structure_writer", _release)
-    monkeypatch.setattr(fence, "lock_structure_project", lambda tx, claim: None)
+    monkeypatch.setattr(fence, "lock_structure_project", lambda tx, claim, **_: None)
     monkeypatch.setattr(
         structure_queries, "StructureGraphWriter",
         lambda tx, **_: SimpleNamespace(write_document=_write),

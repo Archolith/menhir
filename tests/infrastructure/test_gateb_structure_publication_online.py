@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import faulthandler
+import math
 import os
 import threading
 import uuid
@@ -544,6 +545,29 @@ def test_full_project_publication_and_incremental_pruning(graph):
             "MATCH (n:Entity) WHERE n.structure_project IN $names DETACH DELETE n",
             {"names": [external, child]},
         )
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+@pytest.mark.parametrize(
+    "mtime", [1766000000.1234567, 1766000000.123456, 1766000000.0, 315532800.7654321, 1.1, 0.1]
+)
+def test_rescan_reads_back_the_exact_file_time(graph, mtime):
+    """FalkorDB replies with floats cut to 15 digits; a rescan must still see an unchanged file."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(fingerprint: str, file_mtime: float) -> int:
+        scan = _scan(name, root, claim, fingerprint, "a.py", adapter.begin_structure_scan(claim))
+        scan.files[0].file_mtime = file_mtime
+        adapter.write_project_structure(scan, "s", "u")
+        return repo.execute(
+            "MATCH (n:Entity {structure_project: $name, structure_path: 'a.py'}) "
+            "RETURN coalesce(n.hot_count, 0) AS heat",
+            {"name": name},
+        )[0]["heat"]
+
+    first = publish("one", mtime)
+    assert publish("two", mtime) == first, "an unchanged file counted as edited"
+    assert publish("three", math.nextafter(mtime, math.inf)) == first + 1, "an edit was missed"
 
 
 @pytest.mark.parametrize("graph", ["falkor"], indirect=True)

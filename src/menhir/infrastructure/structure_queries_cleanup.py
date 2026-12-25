@@ -14,18 +14,11 @@ class CleanupMixin:
     def _delete_file_entities(
         self, project_name: str, rel_paths: list[str], project_id: str | None = None
     ) -> None:
-        """Delete file Entity nodes (and their Symbol children) for files removed from the project."""
-        for owner in self._owner_arms("f", project_id):
-            self.neo4j.execute(
-                f"""
-                UNWIND $paths AS path
-                MATCH (f:Entity {{structure_path: path}})
-                WHERE {owner}
-                OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                DETACH DELETE f, sym
-                """,
-                {**self._owner_params(project_name, project_id), "paths": rel_paths},
-            )
+        """Retire file Entity rows for files removed from the project (#910).
+
+        A retired row keeps its memory and todo links; step 13c collects it once nothing points at it.
+        """
+        self._retire_rows(project_name, project_id, "n.structure_path IN $paths", {"paths": rel_paths})
 
     def _delete_stale_role_entities(
         self, project_name: str, role: str, keep_paths: list[str],
@@ -33,17 +26,28 @@ class CleanupMixin:
     ) -> int:
         """Delete entities of *role* whose `structure_path` is absent from the current scan.
 
-        An EMPTY `keep_paths` deletes every entity of *role*, and that is deliberate. Callers
+        An EMPTY `keep_paths` acts on every entity of *role*, and that is deliberate. Callers
         must first establish that the scan was complete (`not scan.partial_index`); given a
         complete scan, "found none" is a real answer and the only way to represent a project
         that stopped exposing anything. Guarding on emptiness instead made zero permanently
         unreachable -- see the archolith endpoint accumulation in `write_project` step 5b.
+
+        Scanner-written `document` rows (*role* is `document` and *source* is not None) are
+        retired instead of deleted so memory and todo links survive (#910). Every other role is
+        still DETACH DELETEd.
 
         *source* narrows the prune to entities with that `source` label. The `document` role is
         shared by scanner-written orientation docs (`project-scan`, repo-relative paths) and
         `ingest_document` docs (`document-ingest`, absolute-path keys); only the former are the
         scan's to prune.
         """
+        if role == "document" and source is not None:
+            return self._retire_rows(
+                project_name,
+                project_id,
+                "n.structure_role = $role AND NOT (n.structure_path IN $keep) AND n.source = $source",
+                {"role": role, "keep": keep_paths, "source": source},
+            )
         source_clause = " AND n.source = $source" if source is not None else ""
         deleted = 0
         for owner in self._owner_arms("n", project_id):
@@ -69,37 +73,23 @@ class CleanupMixin:
         self, project_name: str, roles: list[str], keep_paths: list[str],
         project_id: str | None = None,
     ) -> int:
-        """Delete entities across several roles whose path is absent from the current scan.
+        """Retire entities across several roles whose path is absent from the current scan.
 
         Files span four roles (`file`/`entrypoint`/`config`/`test`) and a single scan path
         may be classified into any of them, so the keep-set must be applied across all four
-        at once -- pruning role by role would delete a file that merely changed role between
+        at once -- pruning role by role would retire a file that merely changed role between
         scans (e.g. `app.py` reclassified from `file` to `entrypoint`).
 
-        Same anti-footgun: an empty keep-list deletes nothing.
+        Same anti-footgun: an empty keep-list retires nothing.
         """
         if not keep_paths:
             return 0
-        deleted = 0
-        for owner in self._owner_arms("n", project_id):
-            rows = self.neo4j.execute(
-                f"""
-                MATCH (n:Entity)
-                WHERE {owner}
-                  AND n.structure_role IN $roles
-                  AND NOT (n.structure_path IN $keep)
-                OPTIONAL MATCH (n)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                DETACH DELETE n, sym
-                RETURN count(*) AS deleted
-                """,
-                {
-                    **self._owner_params(project_name, project_id),
-                    "roles": roles,
-                    "keep": keep_paths,
-                },
-            )
-            deleted += int(rows[0].get("deleted", 0)) if rows else 0
-        return deleted
+        return self._retire_rows(
+            project_name,
+            project_id,
+            "n.structure_role IN $roles AND NOT (n.structure_path IN $keep)",
+            {"roles": roles, "keep": keep_paths},
+        )
 
     def _delete_stale_derived_edges(
         self,
@@ -257,7 +247,7 @@ class CleanupMixin:
         self, project_name: str, keep_paths: list[str],
         project_id: str | None = None,
     ) -> int:
-        """Delete directory entities no longer present in the scan.
+        """Retire linked directory entities, then delete directory entities absent from the scan.
 
         File entities are pruned via `_delete_file_entities` off the stored-mtime diff, but
         directories carry no mtime and so had no pruning path at all -- they accumulated
@@ -272,6 +262,13 @@ class CleanupMixin:
         """
         if not keep_paths:
             return 0
+        retired = self._retire_rows(
+            project_name,
+            project_id,
+            "n.structure_role = 'directory' AND NOT (n.structure_path IN $keep) "
+            "AND ((n)<-[:ANCHORED_TO]-() OR (n)<-[:REFERENCES_FILE]-())",
+            {"keep": keep_paths},
+        )
         deleted = 0
         for owner in self._owner_arms("d", project_id):
             rows = self.neo4j.execute(
@@ -286,7 +283,7 @@ class CleanupMixin:
                 {**self._owner_params(project_name, project_id), "keep": keep_paths},
             )
             deleted += int(rows[0].get("deleted", 0)) if rows else 0
-        return deleted
+        return retired + deleted
 
     def _increment_heat(self, project_name: str, rel_paths: list[str]) -> None:
         """Increment hot_count on file entities that changed in this scan."""
