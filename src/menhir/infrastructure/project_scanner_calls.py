@@ -539,7 +539,7 @@ class _PyCallResolver:
         # Until it is bound, a local name still hides a module's.
         env.update({name: None for name, _binding in bindings if name not in seen})
         for name, binding in bindings:
-            if binding and isinstance(binding[0], bool) and not binding[0] and _is_none(binding[1]):
+            if binding and binding[0] is False and _is_none(binding[1]):
                 continue
             seen.setdefault(name, set()).add(self._bound(path, binding, env))
             env[name] = next(iter(seen[name])) if len(seen[name]) == 1 else None
@@ -549,9 +549,9 @@ class _PyCallResolver:
         if binding is None:
             return None
         how, what = binding
-        if isinstance(how, bool):
-            return self.annotated(path, what) if how else self.value(path, what, env)
-        return self._imported(path, how, what)
+        if isinstance(what, ast.alias):
+            return self._imported(path, how, what) if isinstance(how, (ast.Import, ast.ImportFrom)) else None
+        return self.annotated(path, what) if how else self.value(path, what, env)
 
     def _entered(self, path: str, node: ast.expr, env: _Env) -> _Ref | None:
         """What `with node as x` gives x."""
