@@ -406,18 +406,28 @@ Common distinguishing fields:
 | `scan_fingerprint` | string | Present on project nodes for skip detection |
 | `file_mtime` | float | Unix mtime at last scan time; present on file/entrypoint/config/test nodes. Used for incremental diff — only files whose mtime changed are rewritten on re-scan |
 | `hot_count` | int | Change frequency counter; incremented each time the file appears in `changed_paths` during an incremental write. Surfaces as `[hot:N]` in `query_structure("files")` when non-zero |
-| `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the 20,000-per-project cap. Cleared when a rewritten file is whole again |
+| `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the per-project cap (100,000 for a local scan, 20,000 for a remote client's). Cleared when a rewritten file is whole again |
+| `folder_digest` | string | On the directory node (the project node for the root folder) of a project saved by folder: a hash of everything saved for the folder's own files. Present only when the folder is completely saved; a scan skips a folder whose digest still matches |
+| `folders_total`, `folders_pending` | int | On the project node of a project saved by folder. While `folders_pending` is above 0, a save is under way or was stopped: `partial_index` is true and `scan_fingerprint` is null |
+| `structure_revision` | int | On the project node; goes up with every step of a save by folder, so a reader that runs several queries can tell that the index moved |
+| `project_rows_digest` | string | On the project node: the same hash for dependencies, endpoints and links to other projects |
 
 Structural entities use the same `Entity` label and several shared fields (`uuid`, `scope`, `source`, `created_at`, `last_accessed`) but are not treated as normal semantic recall results.
 
 `ProjectIdentity.structure_scan_generation` is a graph-issued counter minted before each
 filesystem traversal. The scan carries that counter and its identity generation. Publication
-locks the identity and checks both values in one Neo4j transaction containing every structural
-mutation and prune. A missing or superseded scan generation refuses before changing the index;
-an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges.
+locks the identity and checks both values in the Neo4j transaction that holds the structural
+mutations and prunes. A small project is published in one such transaction. A scan estimated at more
+than `STEP_COST_KB` is published in several, each with the same lock and checks
+(`structure_publication.py`): a folder counts as saved once its `folder_digest` is stored, and the
+fingerprint, coverage and observation time are written only with the last step. A missing or superseded scan generation refuses before changing the index;
+an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges. An
+interrupted save by folder leaves whole steps, and the next scan continues with the folders that are left.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
-5,000-file cap records partial coverage and cannot authorize pruning unseen paths. When it binds,
-data files are dropped first, then tests, then source. A project also holds at most 20,000 symbols:
+file cap (10,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
+partial coverage and cannot authorize pruning unseen paths; a save by folder deletes only files the
+walk did not see (`capped_files`). When the cap binds, data files are dropped first, then tests, then
+source. A project also holds at most 100,000 symbols, or 20,000 from a remote client:
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
 the project node's `files_symbols_truncated`. `files_unfollowed_imports` on the project node counts files
 that import project code in a way the scanner could not follow to a file. Dependents and tests may be

@@ -66,6 +66,9 @@ class SchedulerGraphAdapter(Protocol):
     def begin_structure_scan(self, claim: Any) -> int:
         ...
 
+    def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
+        ...
+
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str,
         dirty: bool, *, claim: Any, scan_generation: int, observation_at: int | None = None,

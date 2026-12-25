@@ -260,6 +260,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
         backend=build_graph_backend(_Neo4j()),
         neo4j=_Neo4j(),
         list_structure_projects=lambda: projects,
+        describe_active_writers=lambda project_id: [],
         remote_structure_project_names=lambda: set(),
         get_scan_fingerprint=lambda name, **kw: "old",
         begin_structure_scan=lambda claim: 1,

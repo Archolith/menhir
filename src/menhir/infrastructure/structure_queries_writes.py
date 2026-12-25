@@ -123,10 +123,19 @@ class StructureWritesMixin:
         # Mark the files whose symbols a cap left out. A changed file that is whole again loses the
         # mark, so its symbols are not reported as cut short for ever.
         truncated = set(truncated_files)
-        marks = [
-            {"path": path, "truncated": path in truncated}
-            for path in sorted(truncated if changed_paths is None else changed_paths)
-        ]
+        self.mark_truncated_files(
+            project_name,
+            {path: path in truncated for path in sorted(truncated if changed_paths is None else changed_paths)},
+        )
+
+        return self.merge_symbols(
+            symbols_to_write, structure_project=project_name, structure_project_id=project_id,
+            session_id=session_id, user_id=user_id, now=now,
+        )
+
+    def mark_truncated_files(self, project_name: str, truncated: dict[str, bool]) -> None:
+        """Record for each path whether a cap left out some of its symbols."""
+        marks = [{"path": path, "truncated": cut} for path, cut in truncated.items()]
         if marks:
             self.neo4j.execute(
                 """
@@ -137,14 +146,14 @@ class StructureWritesMixin:
                 {"project": project_name, "marks": marks},
             )
 
-        if not symbols_to_write:
+    def merge_symbols(self, symbols: list[SymbolEntry], *, structure_project: str, **stamps: str | None) -> tuple[int, int]:
+        """MERGE *symbols* and the DEFINES edges from their files. Returns (entities, edges)."""
+        if not symbols:
             return 0, 0
-
-        sym_rows = [
+        entity_count = self._merge_symbols_batch([
             {
                 "uuid": str(uuid4()),
-                "structure_project": project_name,
-                "structure_project_id": project_id,
+                "structure_project": structure_project,
                 "structure_path": _symbol_path(sym),
                 "structure_role": "symbol",
                 "name": sym.name,
@@ -154,20 +163,15 @@ class StructureWritesMixin:
                 "symbol_signature": _scrub_signature(sym.signature),
                 "symbol_parent": sym.parent,
                 "symbol_decorator": sym.decorator,
-                "session_id": session_id,
-                "user_id": user_id,
-                "now": now,
+                **stamps,
             }
-            for sym in symbols_to_write
-        ]
-        entity_count = self._merge_symbols_batch(sym_rows)
-
-        defines_edges = [
-            {"source_path": sym.file_path, "target_path": _symbol_path(sym)}
-            for sym in symbols_to_write
-        ]
-        edge_count = self._write_edges_batch("DEFINES", defines_edges, project_name)
-
+            for sym in symbols
+        ])
+        edge_count = self._write_edges_batch(
+            "DEFINES",
+            [{"source_path": sym.file_path, "target_path": _symbol_path(sym)} for sym in symbols],
+            structure_project,
+        )
         return entity_count, edge_count
 
     # ------------------------------------------------------------------

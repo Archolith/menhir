@@ -230,6 +230,9 @@ class ProjectScanResult:
     indexed_dirty: bool = False
     # Policy omissions precede the scanner's discovery / eligibility / cap counts.
     omitted_files: int = 0
+    # Eligible files the file cap left out of `files`: still on disk, so nothing may delete them. None
+    # when the scan does not say (an uploaded observation), which proves no file gone either.
+    capped_files: list[str] | None = None
 
     @property
     def partial_index(self) -> bool:
@@ -270,22 +273,24 @@ _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", 
 # Runaway guard, not a routine constraint. Sized to sit above a large real project's
 # eligible-file count (menhir: 3,281 in December 2026; the old 2,000 dropped most of its tests).
 # When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
-# answers rather than reporting absence as fact. The upper bound is the 32 MB observation limit a
-# remote client must fit in: menhir encodes to about 3 KB per file (`encode_project` sends fewer
-# symbols when a denser project is still too large).
-_MAX_KEY_FILES = 5000
-# Functions and classes cost far more than files: publishing one, with its edges, holds about 22 KB
-# of Neo4j transaction memory, and 36 KB when it replaces an older copy. Menhir itself carried
-# 18,676 under the old file cap, so this indexes every test for about the memory a server already
-# needs. Past it a file keeps its node, imports and test links but not its symbols, tests first
-# (`_extract_within_budget`).
-_MAX_SYMBOLS = 20_000
+# answers rather than reporting absence as fact.
+_MAX_KEY_FILES = 10_000
+# Functions and classes cost far more than files. Past this a file keeps its node, imports and test
+# links but not its symbols, tests first (`_extract_within_budget`). Saving is no longer what bounds
+# it (`structure_publication` keeps a transaction small at any size): the scan holds everything in
+# memory at once.
+_MAX_SYMBOLS = 100_000
+# What a remote client scans, so that it fits the 32 MB observation limit: menhir encodes to about
+# 3 KB per file (`encode_project` sends fewer symbols when a denser project is still too large).
+REMOTE_MAX_KEY_FILES = 5000
+REMOTE_MAX_SYMBOLS = 20_000
 _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avoid memory bloat
 
 # Bumped whenever eligibility, priority, or cap semantics change. Folded into the scan
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v23 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
 # v22: C calls reach the one definition another file links in, and very deeply nested files scan.
 # v21 (#1487): outside Python, 200 functions per file, functions held in objects, and calls that follow
 # constructors, JSX, objects and types.
@@ -300,7 +305,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 22
+SCANNER_SCHEMA_VERSION = 23
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

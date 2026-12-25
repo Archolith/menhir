@@ -625,6 +625,26 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.open_folder_save",
+        "code-structure project node from disk", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_pending",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_saved",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digest",
+        "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
+        "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",
         "code-structure entities built from files on disk", Gate.EXEMPT,
         "structure graph from repository files, not memory (lane G class 2 #27)",

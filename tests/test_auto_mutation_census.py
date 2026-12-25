@@ -186,6 +186,10 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories":
+        ("derived", "code index rebuild"),
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in":
+        ("derived", "code index rebuild"),
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
@@ -360,6 +364,8 @@ EXEMPT: dict[str, str] = {
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi": _CODE_INDEX,
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories": _CODE_INDEX,
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in": _CODE_INDEX,
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols": _CODE_INDEX,
 }
 

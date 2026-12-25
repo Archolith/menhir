@@ -60,6 +60,8 @@ __all__ = [
     "lock_structure_project",
     "admit_structure_writer",
     "release_structure_writer",
+    "renew_structure_writer",
+    "WRITER_RENEW_SECONDS",
     "raise_fence",
     "lower_fence",
     "fence_status",
@@ -73,6 +75,8 @@ __all__ = [
 #: on purpose: a full structure write on the largest project here is thousands of MERGEs, and
 #: reaping a live writer is worse than waiting for a dead one.
 STALE_WRITER_SECONDS = 900
+#: How often a save of several steps takes a fresh slot.
+WRITER_RENEW_SECONDS = 60
 
 FENCE_ID = "singleton"
 _FENCE_ID = FENCE_ID
@@ -476,11 +480,14 @@ def lock_structure_project(
     structure_name: str | None = None,
     observation_at: int | None = None,
     attribution: WriteAttribution | None = None,
+    record: bool = True,
 ) -> None:
     """Lock identity and validate a scan inside the transaction that performs every write.
 
     *attribution*, when given, is recorded on the identity in the same statement as the guard
-    (see :data:`_STRUCTURE_PUBLICATION_RECORD_CYPHER`).
+    (see :data:`_STRUCTURE_PUBLICATION_RECORD_CYPHER`). *record* False checks everything and records
+    neither it nor the observation: a save of several steps records both with its last, so that an
+    observation cut short can be sent again.
 
     Document writes pass no generation but still take the same project lock, so their entity
     mutation cannot interleave with a structural scan publication.
@@ -525,9 +532,10 @@ def lock_structure_project(
     if structure_name:
         query += _STRUCTURE_NAME_OWNERSHIP_CYPHER
         params["structure_name"] = structure_name
-    query += record_cypher_for(attribution)
-    if attribution is not None:
-        params.update(attribution.params())
+    if record:
+        query += record_cypher_for(attribution)
+        if attribution is not None:
+            params.update(attribution.params())
     rows = tx.execute(query + " RETURN p.project_id AS project_id", params)
     if not rows:
         if structure_name:
@@ -604,6 +612,19 @@ def release_structure_writer(neo4j: Any, handle: FenceHandle | None) -> None:
         )
     except Exception:  # pragma: no cover - releasing must not mask the caller's outcome
         logger.warning("Failed to release structure-write slot %s", handle.writer_id, exc_info=True)
+
+
+def renew_structure_writer(
+    neo4j: _Executor, handle: FenceHandle, *, label: str, claim: IdentityClaim
+) -> FenceHandle:
+    """Give a writer that is still at work a fresh slot, so a long save never looks abandoned.
+
+    Admits the new slot before it drops the old one: in between, the project always has a writer.
+    Raises like :func:`admit_structure_writer`, and *handle* then still holds its slot.
+    """
+    renewed = admit_structure_writer(neo4j, label=label, claim=claim)
+    release_structure_writer(neo4j, handle)
+    return renewed
 
 
 def raise_fence(neo4j: Any, *, reason: str) -> None:

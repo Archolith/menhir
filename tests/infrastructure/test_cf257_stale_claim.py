@@ -95,9 +95,13 @@ def _adapter(graph, structure, monkeypatch):
         "menhir.infrastructure.structure_queries.StructureGraphWriter",
         lambda tx: structure,
     )
+    # A project this small is saved in one step.
+    monkeypatch.setattr(
+        "menhir.infrastructure.structure_publication.plan_folder_saves", lambda *args: None
+    )
     monkeypatch.setattr(
         "menhir.infrastructure.structure_write_fence.lock_structure_project",
-        lambda tx, claim, *, scan_generation=None, structure_name=None, observation_at=None, attribution=None: None,
+        lambda tx, claim, *, scan_generation=None, structure_name=None, observation_at=None, attribution=None, record=True: None,
     )
     return adapter
 

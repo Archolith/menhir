@@ -247,22 +247,27 @@ class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
     def scan(
-        self, root: str | Path, name: str | None = None, *, max_symbols: int | None = None
+        self, root: str | Path, name: str | None = None, *,
+        max_symbols: int | None = None, max_files: int | None = None,
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
-        *max_symbols* lowers the symbol cap.
+        *max_symbols* and *max_files* lower the caps.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
         selection = _SELECTED_FILES.set({})
         try:
-            return self._scan(root, name, max_symbols)
+            return self._scan(
+                root, name,
+                _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
+                _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES),
+            )
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None, max_symbols: int | None) -> ProjectScanResult:
+    def _scan(self, root: Path, name: str | None, max_symbols: int, max_files: int) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -413,7 +418,8 @@ class ProjectScanner:
         files_discovered = len(file_entries)
         file_entries = [f for f in file_entries if is_eligible_file(f.rel_path, f.role)]
         files_eligible = len(file_entries)
-        file_entries = _cap_files(file_entries, _MAX_KEY_FILES, project=project_name)
+        eligible_paths = {f.rel_path for f in file_entries}
+        file_entries = _cap_files(file_entries, max_files, project=project_name)
         files_indexed = len(file_entries)
 
         # Build directory entries
@@ -444,6 +450,7 @@ class ProjectScanner:
             files_indexed=files_indexed,
             nested_repos=sorted(nested_repos, key=lambda r: r.rel_path),
             omitted_files=rules.omitted_files(len(all_rel_paths)),
+            capped_files=sorted(eligible_paths - {f.rel_path for f in file_entries}),
         )
 
         # Parse imports, test edges, endpoints, cross-project refs
@@ -496,7 +503,7 @@ class ProjectScanner:
 
         result.symbols, without_symbols = _extract_within_budget(
             [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
-            extract, _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
+            extract, max_symbols,
         )
         result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
         if without_symbols:

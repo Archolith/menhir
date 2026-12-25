@@ -47,6 +47,7 @@ from menhir.infrastructure.structure_queries_core import (
     _symbol_path,
 )
 from menhir.infrastructure.structure_queries_project import ProjectWriteMixin
+from menhir.infrastructure.structure_queries_folders import FolderSaveMixin
 from menhir.infrastructure.structure_queries_index import IndexMixin
 from menhir.infrastructure.structure_queries_cleanup import CleanupMixin
 from menhir.infrastructure.structure_queries_reads import StructureReadMixin
@@ -83,7 +84,9 @@ __all__ = [
 
 @dataclass
 @graph_operations("structure")
-class StructureGraphWriter(ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin, StructureWritesMixin):
+class StructureGraphWriter(
+    ProjectWriteMixin, FolderSaveMixin, IndexMixin, CleanupMixin, StructureReadMixin, StructureWritesMixin
+):
     """Cypher writer for structural project entities and edges."""
 
     neo4j: Neo4jRepository

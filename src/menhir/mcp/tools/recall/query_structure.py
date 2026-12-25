@@ -174,7 +174,9 @@ class QueryStructureTool(BaseTextTool):
                     "missing": " [STALE: root_path missing]",
                     "unscanned": " [NEVER SCANNED: no root_path]",
                 }.get(status, "")
-                if p.get("partial_index"):
+                if saving := _save_under_way(p):
+                    tag += f" [STILL BEING SAVED: {saving}]"
+                elif p.get("partial_index"):
                     partial_names.append(str(p["name"]))
                     tag += (
                         f" [PARTIAL INDEX: {p.get('files_indexed')}/"
@@ -246,6 +248,7 @@ class QueryStructureTool(BaseTextTool):
             "files_eligible": _meta.get("files_eligible"),
             "files_indexed": _meta.get("files_indexed"),
             "partial_index": bool(_meta.get("partial_index")),
+            **{key: _meta.get(key) for key in ("folders_total", "folders_pending", "first_scan")},
         }
         if query_type in _IMPORT_QUERY_TYPES and _scripts_may_import(path.split(",")):
             coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
@@ -564,6 +567,12 @@ def _coverage_caveat(data: dict) -> str | None:
     treating unknown as complete would turn this tool's output into a false all-clear.
     """
     cov = data.get("coverage") or {}
+    if saving := _save_under_way(cov):
+        return (
+            f"STILL BEING SAVED: {saving}, so results below may be missing entries. A negative "
+            "result here is not evidence of absence. If the count stops falling, run "
+            "ingest_project(path=...) again: it continues where the save stopped."
+        )
     if not cov.get("known"):
         return (
             "COVERAGE UNVERIFIED: this project was indexed before coverage tracking existed, "
@@ -589,6 +598,8 @@ def _negative_qualifier(coverage: dict | None) -> str:
     not exist" only when the index is known complete.
     """
     cov = coverage or {}
+    if saving := _save_under_way(cov):
+        return f" — NOTE: this project is still being saved ({saving}), so this is not evidence of absence."
     if not cov.get("known"):
         return (
             " — NOTE: index completeness is unverified for this project (scanned before "
@@ -604,6 +615,16 @@ def _negative_qualifier(coverage: dict | None) -> str:
     if unfollowed := _unfollowed_imports(cov):
         return f" — NOTE: {unfollowed}, so this is not evidence of absence. Search the code for the file's name."
     return " (project fully indexed)"
+
+
+def _save_under_way(coverage: dict) -> str | None:
+    """How far a folder-by-folder save has come, as a clause, or None when none is under way."""
+    pending, total = coverage.get("folders_pending") or 0, coverage.get("folders_total") or 0
+    if not pending:
+        return None
+    if coverage.get("first_scan"):
+        return f"the functions and links of {pending} of {total} folders are not stored yet"
+    return f"{pending} of {total} folders still show the previous scan"
 
 
 def _unfollowed_imports(coverage: dict | None) -> str:
@@ -859,10 +880,13 @@ def _format_affected_tests_no_files(data: dict, neg: str) -> str:
     elif partial:
         cannot_determine = True
         cov = data.get("coverage") or {}
+        saving = _save_under_way(cov)
+        state = (
+            f"still being saved ({saving})" if saving
+            else f"only partially indexed ({cov.get('files_indexed')}/{cov.get('files_eligible')} files)"
+        )
         lines.append(
-            "Cannot determine the affected tests: this project is only partially "
-            f"indexed ({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so "
-            "test mappings may be missing."
+            f"Cannot determine the affected tests: this project is {state}, so test mappings may be missing."
         )
     else:
         lines.append(f"No specific tests found for the changed files.{neg}")
@@ -1052,7 +1076,12 @@ def _format_overview(data: dict) -> str:
         lines.append(f"  discovered: {cov.get('files_discovered')}")
         lines.append(f"  eligible:   {cov.get('files_eligible')}")
         lines.append(f"  indexed:    {cov.get('files_indexed')}")
-        if cov.get("partial_index"):
+        if saving := _save_under_way(cov):
+            lines.append(
+                f"  STILL BEING SAVED — {saving}. Negative structural answers for this project "
+                "are not evidence of absence."
+            )
+        elif cov.get("partial_index"):
             lines.append(
                 "  PARTIAL — the cap dropped eligible files. Negative structural answers "
                 "for this project are not evidence of absence."

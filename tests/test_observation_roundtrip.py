@@ -56,6 +56,8 @@ def _assert_parity(scan: ProjectScanResult) -> ProjectScanResult:
     expected = _normalised(scan)
     for field in _SERVER_ASSIGNED:
         expected[field] = None
+    assert back.capped_files is None  # not sent, so the server knows only that some may be missing
+    expected["capped_files"] = None
     assert _normalised(back) == expected
     return back
 
