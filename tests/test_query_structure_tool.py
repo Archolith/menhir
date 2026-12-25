@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+import subprocess
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -339,3 +341,199 @@ def test_no_affected_tests_explains_coverage(project_meta: dict, expected: str) 
     out = _run_text(_backend(_projects(**project_meta), data),
                     query_type="affected_tests", project="p1", path="a.py")
     assert expected in out.lower()
+
+
+def test_blast_radius_renders_dependents_section_alone() -> None:
+    data = _blast(cross_project_dependents=[{"project": "consumer", "mechanism": "http"}])
+    out = _run(_backend(_projects(), data),
+               query_type="blast_radius", project="p1", path="a.py")
+
+    assert "Cross-project impact (projects that depend on this one):" in out
+    assert "  <- consumer via http" in out
+    assert "Depends on (not impacted by this change):" not in out
+
+
+def test_blast_radius_renders_depends_on_section_alone() -> None:
+    data = _blast(
+        cross_project_refs=[{"target": "provider", "mechanism": "import"}],
+        cross_project_dependents=[],
+    )
+    out = _run(_backend(_projects(), data),
+               query_type="blast_radius", project="p1", path="a.py")
+
+    assert "Depends on (not impacted by this change):" in out
+    assert "  -> provider via import" in out
+    assert "Cross-project impact (projects that depend on this one):" not in out
+
+
+def test_blast_radius_renders_both_cross_project_sections() -> None:
+    data = _blast(
+        cross_project_refs=[{"target": "provider", "mechanism": "import"}],
+        cross_project_dependents=[{"project": "consumer", "mechanism": "http"}],
+    )
+    out = _run(_backend(_projects(), data),
+               query_type="blast_radius", project="p1", path="a.py")
+
+    assert "Cross-project impact (projects that depend on this one):" in out
+    assert "  <- consumer via http" in out
+    assert "Depends on (not impacted by this change):" in out
+    assert "  -> provider via import" in out
+    assert out.index("<- consumer via http") < out.index("-> provider via import")
+
+
+def test_blast_radius_renders_no_cross_project_sections_when_empty() -> None:
+    data = _blast(cross_project_refs=[], cross_project_dependents=[])
+    out = _run(_backend(_projects(), data),
+               query_type="blast_radius", project="p1", path="a.py")
+
+    assert "Cross-project impact" not in out
+    assert "Depends on" not in out
+
+
+def _affected_tests(**overrides):
+    base = {
+        "changed_files": ["src/app.py"], "affected_source_files": [],
+        "test_files": ["tests/test_app.py"],
+        "test_command": "pytest tests/test_app.py",
+        "test_commands": ["pytest tests/test_app.py"],
+        "unindexed_paths": [],
+        "coverage": {"known": True, "partial_index": False,
+                     "files_eligible": 100, "files_indexed": 100},
+    }
+    base.update(overrides)
+    return base
+
+
+def test_affected_tests_lists_suite_fallbacks_with_file_and_stack_root() -> None:
+    data = _affected_tests(
+        changed_files=["src/app.py", "web/src/x.ts", "web/src/y.ts"],
+        test_commands=["pytest tests/test_app.py", "cd web && npx vitest run"],
+        suite_fallbacks=[
+            {
+                "stack_root": "web", "runner": "npx vitest run",
+                "command": "cd web && npx vitest run",
+                "changed_files": ["web/src/x.ts", "web/src/y.ts"],
+            },
+        ],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,web/src/x.ts,web/src/y.ts")
+
+    assert (
+        "No runnable test was selected in the stack of these changed files; run its full suite:"
+        in out
+    )
+    assert "  web/src/x.ts (stack root: web)" in out
+    assert "  web/src/y.ts (stack root: web)" in out
+    assert "No test runner known for:" not in out
+    assert "Commands (one per stack root):" in out
+    assert out.index("web/src/x.ts (stack root: web)") < out.index("Commands (one per stack root):")
+
+
+def test_affected_tests_names_changed_tests_that_forced_a_suite_apart() -> None:
+    data = _affected_tests(
+        changed_files=["src/app.py", "tests/helpers.py"],
+        test_command="pytest", test_commands=["pytest"],
+        suite_fallbacks=[
+            {
+                "stack_root": ".", "runner": "pytest", "command": "pytest",
+                "changed_files": ["tests/helpers.py"], "reason": "changed_test_not_selected",
+            },
+        ],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,tests/helpers.py")
+
+    assert "The selected tests do not run these changed test files" in out
+    assert "  tests/helpers.py (stack root: .)" in out
+    assert "No runnable test was selected" not in out
+
+
+def test_affected_tests_lists_files_with_no_known_runner() -> None:
+    data = _affected_tests(
+        changed_files=["src/app.py", "ui/widget.ts"],
+        no_runner_files=["ui/widget.ts"],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,ui/widget.ts")
+
+    assert "No test runner known for:" in out
+    assert "  ui/widget.ts" in out
+    assert "No runnable test was selected" not in out
+
+
+def test_no_affected_tests_lists_files_with_no_known_runner() -> None:
+    data = _affected_tests(
+        changed_files=["ui/widget.ts"], test_files=[], test_commands=[],
+        test_command="# no test runner known for the changed files",
+        suite_fallbacks=[],
+        no_runner_files=["ui/widget.ts"],
+    )
+    out = _run_text(_backend(_projects(), data), query_type="affected_tests",
+                    project="p1", path="ui/widget.ts")
+
+    assert "No test runner known for:" in out
+    assert "  ui/widget.ts" in out
+    assert "run full test suite" not in out
+
+
+@pytest.mark.parametrize("extra", [{}, {"suite_fallbacks": [], "no_runner_files": []}])
+def test_affected_tests_omits_fallback_sections_when_absent_or_empty(extra: dict) -> None:
+    data = _affected_tests(**extra)
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py")
+
+    assert "No runnable test was selected" not in out
+    assert "No test runner known for:" not in out
+
+
+def _usable_bash() -> str | None:
+    """A `bash` that really runs: on Windows `bash` may be a WSL stub with no distro."""
+    found = shutil.which("bash")
+    if found is None:
+        return None
+    probe = subprocess.run([found, "-c", "true"], capture_output=True, check=False)
+    return found if probe.returncode == 0 else None
+
+
+def test_affected_tests_prints_the_runnable_command_block() -> None:
+    """F9: the printed block used to be the raw `test_commands`, i.e. bare `cd web && ...`."""
+    bash = _usable_bash()
+    if bash is None:
+        pytest.skip("bash is unavailable")
+    data = _affected_tests(
+        changed_files=["src/app.py", "web/src/x.ts"],
+        test_command=(
+            "pytest tests/test_app.py\n"
+            "(cd web && npx vitest run)  # no specific tests found — run full suite"
+        ),
+        test_commands=["pytest tests/test_app.py", "cd web && npx vitest run"],
+        suite_fallbacks=[
+            {
+                "stack_root": "web", "runner": "npx vitest run",
+                "command": "cd web && npx vitest run",
+                "changed_files": ["web/src/x.ts"],
+            },
+        ],
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,web/src/x.ts")
+
+    _, heading, tail = out.partition("Commands (one per stack root):\n")
+    assert heading, "the commands heading is missing"
+    printed = [line[2:] for line in tail.splitlines() if line.startswith("  ")]
+    assert printed == data["test_command"].splitlines()
+
+    check = subprocess.run(
+        [bash, "-n"], input="\n".join(printed).encode("utf-8"), capture_output=True
+    )
+    assert check.returncode == 0, check.stderr
+
+
+@pytest.mark.parametrize("extra", [{}, {"suite_fallbacks": [], "no_runner_files": []}])
+def test_no_affected_tests_omits_no_runner_section_when_absent_or_empty(extra: dict) -> None:
+    data = _affected_tests(test_files=[], test_commands=[], test_command="pytest", **extra)
+    out = _run_text(_backend(_projects(), data), query_type="affected_tests",
+                    project="p1", path="src/app.py")
+
+    assert "No test runner known for:" not in out

@@ -98,8 +98,10 @@ async def query_structure(
             - "endpoints" — all MCP tools and HTTP routes exposed by the project
             - "dependencies" — external packages the project depends on
             - "cross_refs" — cross-project references (CALLS edges)
-            - "blast_radius" — trace impact of changed files (path = comma-separated file paths)
-            - "affected_tests" — minimal test set for changed files (path = comma-separated file paths)
+            - "blast_radius" — trace impact of changed files, including projects that depend on
+              this one (path = comma-separated file paths)
+            - "affected_tests" — minimal test set for changed files, one command per stack
+              (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
             - "context" — full picture of one file: summary + symbols + imports + tests (requires path)
             - "documents" — documents ingested for the project (path = optional path filter)
@@ -719,6 +721,21 @@ def _format_blast_radius(data: dict, project: str) -> str:
     if caveat:
         lines.append(f"\n{caveat}")
 
+    _append_blast_impact(data, lines)
+    _append_blast_affected_tests(data, lines)
+    _append_blast_cross_project_and_callers(data, lines)
+    _append_blast_memories_and_todos(data, lines)
+
+    total = (
+        len(data["changed"])
+        + len(data["directly_affected"])
+        + len(data["transitively_affected"])
+    )
+    lines.append(f"\nTotal impact: {total} files, {len(data['affected_tests'])} tests")
+    return "\n".join(lines)
+
+
+def _append_blast_impact(data: dict, lines: list[str]) -> None:
     lines.append(f"\nChanged files ({len(data['changed'])}):")
     for f in data["changed"]:
         lines.append(f"  * {f}")
@@ -735,6 +752,8 @@ def _format_blast_radius(data: dict, project: str) -> str:
             "importers exist beyond it, so this list (and the tests below) is incomplete."
         )
 
+
+def _append_blast_affected_tests(data: dict, lines: list[str]) -> None:
     if data["affected_tests"]:
         lines.append(f"\nAffected tests ({len(data['affected_tests'])}):")
         for t in data["affected_tests"]:
@@ -752,14 +771,24 @@ def _format_blast_radius(data: dict, project: str) -> str:
             "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
         )
 
+
+def _append_blast_cross_project_and_callers(data: dict, lines: list[str]) -> None:
+    dependents = data.get("cross_project_dependents", [])
+    if dependents:
+        lines.append("\nCross-project impact (projects that depend on this one):")
+        for d in dependents:
+            lines.append(f"  <- {d['project']} via {d['mechanism']}")
+
     if data["cross_project_refs"]:
-        lines.append("\nCross-project impact:")
+        lines.append("\nDepends on (not impacted by this change):")
         for r in data["cross_project_refs"]:
             lines.append(f"  -> {r['target']} via {r['mechanism']}")
 
     fn_callers = data.get("function_callers", [])
     if fn_callers:
-        more = " [first results only; more exist]" if data.get("function_callers_truncated") else ""
+        more = (
+            " [first results only; more exist]" if data.get("function_callers_truncated") else ""
+        )
         lines.append(f"\nFunction-level callers ({len(fn_callers)}){more}:")
         for fc in fn_callers:
             lines.append(
@@ -769,6 +798,8 @@ def _format_blast_radius(data: dict, project: str) -> str:
     lines.extend(_uncertain_caller_lines(data))
     lines.extend(_gap_lines(data))
 
+
+def _append_blast_memories_and_todos(data: dict, lines: list[str]) -> None:
     memories = data.get("related_memories", [])
     if memories:
         more = (
@@ -792,61 +823,75 @@ def _format_blast_radius(data: dict, project: str) -> str:
                 f"({t.get('file_path', '')}; todo {t.get('uuid', '')})"
             )
 
-    total = (
-        len(data["changed"])
-        + len(data["directly_affected"])
-        + len(data["transitively_affected"])
-    )
-    lines.append(f"\nTotal impact: {total} files, {len(data['affected_tests'])} tests")
-    return "\n".join(lines)
-
 
 def _format_affected_tests(data: dict, *, neg: str = "") -> str:
+    if not data["test_files"]:
+        return _format_affected_tests_no_files(data, neg)
+    return _format_affected_tests_selector(data)
+
+
+def _format_affected_tests_no_files(data: dict, neg: str) -> str:
     lines = []
     cannot_determine = False
 
-    if not data["test_files"]:
-        missing = data.get("unindexed_paths") or []
-        partial = (data.get("coverage") or {}).get("partial_index")
-        if missing:
-            cannot_determine = True
-            which = (
-                "the changed files are"
-                if len(missing) >= len(data.get("changed_files") or missing)
-                else f"{len(missing)} of the {len(data['changed_files'])} changed files are"
-            )
-            lines.append(
-                f"Cannot determine the affected tests: {which} not in the structure graph."
-            )
-            lines.extend(f"  ? {p}" for p in missing)
-            lines.append(
-                "\nAn empty test set here reflects a missing index, not untested code. "
-                "Re-scan with ingest_project(path=..., force=True), then retry."
-            )
-        elif data.get("depth_truncated"):
-            lines.append(
-                f"No tests found within {data.get('max_depth')} import hops, and more importers "
-                "exist beyond that limit -- not evidence that the change is untested."
-            )
-        elif partial:
-            cannot_determine = True
-            cov = data.get("coverage") or {}
-            lines.append(
-                "Cannot determine the affected tests: this project is only partially "
-                f"indexed ({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so "
-                "test mappings may be missing."
-            )
-        else:
-            lines.append(f"No specific tests found for the changed files.{neg}")
+    missing = data.get("unindexed_paths") or []
+    partial = (data.get("coverage") or {}).get("partial_index")
+    if missing:
+        cannot_determine = True
+        which = (
+            "the changed files are"
+            if len(missing) >= len(data.get("changed_files") or missing)
+            else f"{len(missing)} of the {len(data['changed_files'])} changed files are"
+        )
+        lines.append(
+            f"Cannot determine the affected tests: {which} not in the structure graph."
+        )
+        lines.extend(f"  ? {p}" for p in missing)
+        lines.append(
+            "\nAn empty test set here reflects a missing index, not untested code. "
+            "Re-scan with ingest_project(path=..., force=True), then retry."
+        )
+    elif data.get("depth_truncated"):
+        lines.append(
+            f"No tests found within {data.get('max_depth')} import hops, and more importers "
+            "exist beyond that limit -- not evidence that the change is untested."
+        )
+    elif partial:
+        cannot_determine = True
+        cov = data.get("coverage") or {}
+        lines.append(
+            "Cannot determine the affected tests: this project is only partially "
+            f"indexed ({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so "
+            "test mappings may be missing."
+        )
+    else:
+        lines.append(f"No specific tests found for the changed files.{neg}")
+    no_runner = data.get("no_runner_files") or []
+    if data.get("test_commands") or not no_runner:
         lines.append("Recommendation: run full test suite.")
         lines.append("")
         lines.extend(f"  {c}" for c in str(data["test_command"]).splitlines())
-        if cannot_determine:
-            raise McpToolRefusal("\n".join(lines), code="not_indexed")
-        return "\n".join(lines)
+    if no_runner:
+        lines.append("\nNo test runner known for:")
+        lines.extend(f"  {p}" for p in no_runner)
+    if cannot_determine:
+        raise McpToolRefusal("\n".join(lines), code="not_indexed")
+    return "\n".join(lines)
 
-    lines.append(f"Test selector for {len(data['changed_files'])} changed file(s):")
 
+def _format_affected_tests_selector(data: dict) -> str:
+    lines = [f"Test selector for {len(data['changed_files'])} changed file(s):"]
+    _append_selector_warnings(data, lines)
+
+    lines.append(f"\nTests to run ({len(data['test_files'])}):")
+    for t in data["test_files"]:
+        lines.append(f"  {t}")
+
+    _append_selector_fallbacks_and_commands(data, lines)
+    return "\n".join(lines)
+
+
+def _append_selector_warnings(data: dict, lines: list[str]) -> None:
     # A selector built from the indexed files only says nothing about the others (#683).
     missing = data.get("unindexed_paths") or []
     if missing:
@@ -875,14 +920,33 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
         if len(data["affected_source_files"]) > _DOWNSTREAM_SHOWN:
             lines.append(f"  ... and {len(data['affected_source_files']) - _DOWNSTREAM_SHOWN} more")
 
-    lines.append(f"\nTests to run ({len(data['test_files'])}):")
-    for t in data["test_files"]:
-        lines.append(f"  {t}")
+
+def _append_selector_fallbacks_and_commands(data: dict, lines: list[str]) -> None:
+    # #912: a stack with a changed file but no selected test still needs its full suite.
+    fallbacks = data.get("suite_fallbacks") or []
+    forced = [fb for fb in fallbacks if fb.get("reason") == "changed_test_not_selected"]
+    unselected = [fb for fb in fallbacks if fb not in forced]
+    for heading, entries in (
+        ("No runnable test was selected in the stack of these changed files; run its full suite:",
+         unselected),
+        ("The selected tests do not run these changed test files; run the full suite of their "
+         "stack:", forced),
+    ):
+        if entries:
+            lines.append(f"\n{heading}")
+        for fb in entries:
+            root = fb.get("stack_root", ".")
+            for path in fb.get("changed_files") or []:
+                lines.append(f"  {path} (stack root: {root})")
+    no_runner = data.get("no_runner_files") or []
+    if no_runner:
+        lines.append("\nNo test runner known for:")
+        lines.extend(f"  {p}" for p in no_runner)
 
     commands = data.get("test_commands") or [data["test_command"]]
     lines.append("\nCommand:" if len(commands) == 1 else "\nCommands (one per stack root):")
-    lines.extend(f"  {c}" for c in commands)
-    return "\n".join(lines)
+    printed = str(data["test_command"]).splitlines() if data.get("test_command") else commands
+    lines.extend(f"  {c}" for c in printed)
 
 
 #: An empty symbol list from a capped file must not read as a file that defines nothing.

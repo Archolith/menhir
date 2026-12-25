@@ -208,7 +208,7 @@ after it republishes even though the scan fingerprint is unchanged.
 - Expected refusals (`re-ingest first`, freshness or CAS refusals, an unusable interpreter, a
   Beacon build/validate failure) print one `beacon generate refused: ...` line and exit with
   code 2; a traceback means an unexpected error.
-- **First ingest after a scanner schema bump (currently 14) is a full re-scan** of every project: the
+- **First ingest after a scanner schema bump is a full re-scan** of every project: the
   schema version is part of the scan fingerprint, so stored fingerprints are invalidated. That
   re-scan indexes the `.agent` orientation docs as `document` entities (and prunes them again
   when the files are removed), so overview entity counts change once per project. Generation
