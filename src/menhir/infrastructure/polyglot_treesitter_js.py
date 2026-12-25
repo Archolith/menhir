@@ -215,6 +215,13 @@ def _parents(directory: str) -> Iterator[str]:
     yield ""
 
 
+def _package_path(specifier: str) -> tuple[str, str]:
+    """The package name in *specifier*, and the path inside that package or ""."""
+    parts = specifier.split("/")
+    size = 2 if specifier.startswith("@") else 1
+    return "/".join(parts[:size]), "/".join(parts[size:])
+
+
 def _strings(value: object) -> list[str]:
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
@@ -485,7 +492,7 @@ class JsModules:
             path = _join(directory, parent)
         else:
             package = self._dependency(directory, parent).package
-            path = _join(package.directory, parent[len(package.name) + 1:] or "tsconfig.json") if package else None
+            path = _join(package.directory, _package_path(parent)[1] or "tsconfig.json") if package else None
         if path is None:
             return None
         return path if path.endswith(".json") else f"{path}.json"
@@ -520,8 +527,7 @@ class JsModules:
 
     def _dependency(self, folder: str, specifier: str) -> _Dependency:
         """What the package that *specifier* names is in *folder*."""
-        parts = specifier.split("/")
-        name = "/".join(parts[:2]) if specifier.startswith("@") else parts[0]
+        name, _ = _package_path(specifier)
         for directory in _parents(folder):
             package = self._package(directory)
             if package is None:
@@ -605,7 +611,7 @@ class JsModules:
         return next((f for t in targets if (f := self._source_of(package.directory, t))), None)
 
     def _by_package(self, package: _Package, specifier: str) -> str | None:
-        inside = specifier[len(package.name) + 1:]
+        _, inside = _package_path(specifier)
         exports = package.manifest.get("exports")
         if exports is not None:
             table = isinstance(exports, dict) and any(k.startswith(".") for k in exports)

@@ -194,7 +194,10 @@ def test_a_workspace_alias_and_an_inline_member_list(tmp_path: Path) -> None:
     assert _imports(_scan(tmp_path / "a", files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
     files["packages/app/package.json"] = {"name": "app", "dependencies": {"core": "workspace:@demo/core@*"}}
     files["packages/app/main.ts"] = 'import { load } from "core";\n' + USE
-    assert _imports(_scan(tmp_path / "b", files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
+    files["packages/app/sub.ts"] = 'import "core/src/load";'
+    scan = _scan(tmp_path / "b", files)
+    assert _imports(scan, "packages/app/main.ts") == {"packages/core/src/index.ts"}
+    assert _imports(scan, "packages/app/sub.ts") == {"packages/core/src/load.ts"}
 
 
 def test_a_workspace_dependency_that_is_not_found_is_counted(tmp_path: Path) -> None:
