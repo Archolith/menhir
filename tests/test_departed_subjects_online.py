@@ -203,6 +203,18 @@ def test_reject_candidate_with_blank_namespace_records_default(
     assert not _exists(repo, "Entity", uuid)
 
 
+def test_reject_candidate_from_another_namespace_records_and_deletes_nothing(
+    repo: Any, isolated_telemetry_db: Path
+) -> None:
+    namespace, uuid = _ns(), f"cand-{uuid4().hex[:8]}"
+    _seed_candidate(repo, uuid, namespace=namespace, group_id=namespace)
+
+    assert _candidates(repo).reject_candidate(uuid, namespace=_ns()) is False
+
+    assert _exists(repo, "Entity", uuid)
+    assert _rows(isolated_telemetry_db) == []
+
+
 def test_reject_candidate_record_failure_leaves_the_node(
     repo: Any, isolated_telemetry_db: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

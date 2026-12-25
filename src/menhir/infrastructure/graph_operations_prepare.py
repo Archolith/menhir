@@ -478,7 +478,7 @@ class _GraphOperationsPrepareMixin:
             raise conflict from exc
         except BaseException:
             # Any other failure rolls back the WHOLE prepare -- journal row, locks, claims and
-            # departures -- on a connection this call owns. Closing alone is not a discard.
+            # departures -- on a connection this call owns.
             if owns:
                 connection.rollback()
             raise

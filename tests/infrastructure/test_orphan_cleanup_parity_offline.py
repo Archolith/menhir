@@ -153,7 +153,10 @@ def test_falkor_delete_captures_uuids_from_the_mutation_and_journals(
         result = repo.cleanup_orphan_episodes(min_age_days=0)
 
     assert result == 2
-    query, _ = stub.calls[0]
+    query, params = stub.calls[0]
+    # Only rows whose departure was recorded may be deleted (#895).
+    assert "n.uuid IN $recorded_uuids" in query
+    assert params["recorded_uuids"] == ["ep-a", "ep-b"]
     assert "collect(n.uuid) AS deleted_uuids" in query
     assert "FOREACH (d IN doomed | DETACH DELETE d)" in query
     assert query.index("collect(n.uuid)") < query.index("DETACH DELETE")

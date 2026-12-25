@@ -944,7 +944,7 @@ This table is that lookup, written before the graph delete.
 | column | type | notes |
 | --- | --- | --- |
 | `subject_uuid` | TEXT NOT NULL | the departing node's uuid (also reserved twins / resolved episode of a departing Episodic queue node) |
-| `namespace` | TEXT NOT NULL | exactly `fence_key_cypher`: `trim(toString(coalesce(namespace, group_id, '')))`, blank → `default` |
+| `namespace` | TEXT NOT NULL | the same mapping as `fence_key_cypher` for the string namespaces menhir writes: `trim(toString(coalesce(namespace, group_id, '')))`, blank → `default` |
 | `kind` | TEXT NOT NULL | closed kind label: `node`, `twin`, `resolved_episode`, `reminder` |
 | `recorded_at` | TEXT NOT NULL | ISO timestamp |
 

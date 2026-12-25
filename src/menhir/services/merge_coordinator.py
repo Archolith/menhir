@@ -614,8 +614,8 @@ class MergeCoordinator:
         # The absorbed node's namespace is recorded in the same transaction (#895): the journal
         # row is keyed by uuid only, and once the merge lands the node is gone from the graph.
         absorbed_node = snapshot["body"]["absorbed"]
-        departures = departures_from_snapshot_node(absorbed_node)
         try:
+            departures = departures_from_snapshot_node(absorbed_node)
             self.journal.prepare(
                 operation_kind="ENTITY_MERGE",
                 request_json=_canonical(request),

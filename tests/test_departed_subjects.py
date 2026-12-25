@@ -11,6 +11,7 @@ import pytest
 
 from menhir.domain import merge_eligibility as me
 from menhir.domain import merge_snapshot as ms
+from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
     KIND_REMINDER,
@@ -239,9 +240,11 @@ class _DispatchFakeNeo4j:
     def __init__(self, responses: dict[str, list[dict[str, Any]]]) -> None:
         self.responses = responses
         self.calls: list[str] = []
+        self.params: list[dict[str, Any]] = []
 
     def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any):
         self.calls.append(query)
+        self.params.append(dict(params or {}))
         for marker, rows in self.responses.items():
             if marker in query:
                 return rows
@@ -256,6 +259,25 @@ def test_reject_candidate_records_the_candidates_namespace(isolated_telemetry_db
     )
     assert CandidateRepository(fake).reject_candidate("cand-1", namespace="ns-a") is True
     assert _rows(isolated_telemetry_db) == [("cand-1", "ns-a", KIND_NODE)]
+
+
+@pytest.mark.parametrize("backend", ["neo4j", "falkor"])
+def test_reject_candidate_reads_the_namespace_under_the_callers_scope(
+    isolated_telemetry_db: Path, backend: str
+) -> None:
+    from menhir.infrastructure.candidate_repository import CandidateRepository
+    from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
+        FalkorCandidateRepository,
+    )
+
+    repository = CandidateRepository if backend == "neo4j" else FalkorCandidateRepository
+    # The scoped read finds nothing: the candidate is not in the caller's namespace.
+    fake = _DispatchFakeNeo4j({"DETACH DELETE": [{"rejected": 1}]})
+    assert repository(fake).reject_candidate("cand-1", namespace="ns-b") is False
+    assert len(fake.calls) == 1
+    assert tenant_scope_cypher("n") in fake.calls[0]
+    assert fake.params[0] == {"uuid": "cand-1", **tenant_scope_params("ns-b")}
+    assert fetch_departures(db_path=isolated_telemetry_db) == []
 
 
 def test_reject_candidate_record_failure_deletes_nothing(
@@ -334,7 +356,7 @@ def test_delete_todo_record_failure_leaves_the_node(
 
 
 # 7 --------------------------------------------------------------------------- rebuild rollback
-def test_only_rows_with_a_fence_key_are_recorded(isolated_telemetry_db: Path) -> None:
+def test_rows_without_a_uuid_are_skipped_and_a_blank_namespace_is_default(isolated_telemetry_db: Path) -> None:
     assert record_departures(
         [
             Departure("", "ns-a", KIND_NODE),

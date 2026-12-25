@@ -278,13 +278,13 @@ class DeleteCoordinator:
         # deleted: a delete may only proceed once its recovery record exists.
         # `snapshots` is also where each item's namespace comes from (#895): the journal row has
         # no namespace and the node is gone by the time an erase would need it.
-        departures = [
-            departure
-            for uuid in present
-            for departure in departures_from_snapshot_node(snapshots[uuid])
-        ]
         token = oo.new_claim_token()
         try:
+            departures = [
+                departure
+                for uuid in present
+                for departure in departures_from_snapshot_node(snapshots[uuid])
+            ]
             snapshot_json = ms.dumps(snapshot_payload, enforce_size_limit=False)
             self.journal.prepare(
                 operation_kind=kind,

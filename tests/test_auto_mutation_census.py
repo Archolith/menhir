@@ -284,8 +284,10 @@ RECORDED_BY: dict[str, str] = {
 }
 
 _ERASURE = (
-    "explicit erasure / derived cleanup / rederive: the erase records its own subjects "
-    "(erasure_subjects) before it destroys them"
+    "explicit erasure / derived cleanup: the erase keeps its own subject list "
+    "(erasure_subjects). Derived facts and entities join it at the checkpoint just after "
+    "their graph delete; the ErasurePurgeReceipt written in the same graph statement covers "
+    "a crash in between"
 )
 _REBUILD = "projection/View/assertion/evidence-version rebuild or preparation report: computed or bookkeeping"
 _CODE_INDEX = "code index cleanup: no namespace and no memory history to find"
@@ -324,7 +326,7 @@ EXEMPT: dict[str, str] = {
     _I + "memory_queries_derived.py::DerivedErasureMixin._derived_entity_write":
         _ERASURE + "; derived-entity cleanup",
     _I + "memory_queries_rederive.py::DerivedRederiveMixin.apply_derived_rederive":
-        _ERASURE + "; derived rederive",
+        "deletes a fact edge, never a node",
     _I + "typed_assertion_models.py::_record_cypher": _REBUILD,
     _I + "cypher.py::Cypher._render_op": _REBUILD + "; renders a query string, never deletes",
     _I + "evidence_lifecycle_schema.py::_REPOINT_PUBLICATIONS_CYPHER": _REBUILD,
