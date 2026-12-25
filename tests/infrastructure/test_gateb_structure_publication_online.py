@@ -811,6 +811,14 @@ def test_a_call_the_scan_no_longer_finds_is_removed_from_an_unchanged_file(graph
     _publish_calls(graph, files, [], unread=["b.py"])
     _publish_calls(graph, {"a.py": ["f", "e"]}, [], eligible=2)
     assert _stored_calls(graph) == {(f, h), (e, g)}
+    # Nor does it rewrite the functions of a file it could not read, even after a rules change.
+    repo, _adapter, name, _root, _claim = graph
+    repo.execute(
+        "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) SET p.scanner_schema = 15",
+        {"n": name},
+    )
+    _publish_calls(graph, files, [], unread=["a.py", "b.py"])
+    assert _stored_calls(graph) == {(f, h), (e, g)}
 
     _publish_calls(graph, files, [])
     assert _stored_calls(graph) == set()

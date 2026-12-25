@@ -191,13 +191,13 @@ on a property's result all get no link. A value annotated as a project class or 
 |---|---|---|---|---|
 | Menhir `src/`, all files | 14,594 | 9,420 (64.5%) | 14,290 (97.9%) | 53 of 14,343 |
 | Menhir `tests/`, 159 files at random | 6,737 | 3,525 (52.3%) | 6,511 (96.6%) | 23 of 6,534 |
-| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,309 (94.7%) | 79 of 4,388 |
+| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,308 (94.7%) | 76 of 4,384 |
 
 - The last row is code the rules were not written on, so it is the one to expect elsewhere.
 - pyright names no function at most of the unconfirmed calls: `alias = helper`, `cls(...)`, a module from
   `importlib` or code for another platform. The rest were read by hand. None was wrong, except that at 2
   calls behind an `isinstance` check pyright names the subclass's method and Menhir the base class's.
-- That sample found two wrong rules before release: base classes searched depth first, and a property's
+- That sample found two wrong rules during development: base classes searched depth first, and a property's
   setter hiding its getter. Both are fixed and tested.
 - 130 of the 304 links still missed in `src/` point at a nested function, which has no node. The rest are
   mostly methods on values without a type, such as the items of a list.
@@ -210,7 +210,7 @@ on a property's result all get no link. A value annotated as a project class or 
 |---|---|---|
 | Call links stored, under the same 20,000-symbol cap | 18,793 | 31,053 |
 | Upload from a remote client | 8.5 MB | 10.4 MB |
-| Scan time, four pairs of runs | 28.5, 20.3, 18.7, 18.9 s | 31.3, 23.7, 24.2, 22.7 s |
+| Scan time, last two pairs of runs | 19.0, 19.4 s | 24.0, 25.2 s |
 | Peak memory of the scan process | 61 MB | 168 MB |
 | Median / 90th percentile `blast_radius` answer, characters | 3,242 / 9,481 | 3,916 / 10,577 |
 | Answers over 24,000 characters | 9 | 11 |

@@ -100,13 +100,51 @@ def test_a_call_is_linked_through(tmp_path: Path, body: str, callee: str) -> Non
         "from pkg import app\ndef f():\n    app.run()\n",
         "from pkg.lib import Store\ncurrent = Store()\ndef swap(x):\n    global current\n    current = x()\ndef f():\n    current.get()\n",
         "from pkg.lib import helper\ndef f(x):\n    match x:\n        case {'a': 1, **helper}:\n            helper()\n",
+        "from pkg.lib import Store\nclass S(Store):\n    if x:\n        def ping(self): ...\ndef f(s: S):\n    s.ping()\n",
+        "from pkg.lib import *\nif x:\n    def helper(): ...\ndef f():\n    helper()\n",
+        ("from pkg.lib import helper, other\ndef f():\n    g = helper\n    def swap():\n        nonlocal g\n"
+        "        g = other\n    g()\n"),
+        "from pkg.lib import helper\ndef h(): ...\nh = helper\ndef f():\n    h()\n",
+        ("from pkg.lib import Store\nclass S(Store):\n    def g(self): ...\n    def set(self, g):\n        self.g = g\n"
+        "def f(s: S):\n    s.g()\n"),
+        "from pkg.lib import Store\ndef f(*s):\n    if s:\n        s = Store\n    s.make()\n",
         "from elsewhere import Thing\nfrom pkg.lib import Store\nclass S(Thing, Store): ...\ndef f(s: S):\n    s.get()\n",
     ],
     ids=["parameter", "loop", "two-values", "reassigned", "untyped", "no-import", "property",
-         "same-name-submodule", "global", "match-rest", "outside-base"],
+         "same-name-submodule", "global", "match-rest", "conditional-method", "conditional-function",
+         "nonlocal", "rebound-function", "replaced-method", "varargs", "outside-base"],
 )
 def test_a_call_that_is_not_certain_gets_no_link(tmp_path: Path, body: str) -> None:
     assert _links(tmp_path, body) == set()
+
+
+def test_only_an_awaited_coroutine_has_its_result(tmp_path: Path) -> None:
+    body = """
+from pkg.lib import Store
+async def make() -> Store: ...
+def f():
+    make().get()
+async def g():
+    (await make()).get()
+"""
+    assert _links(tmp_path, body) == {"f -> make", "g -> make", "g -> Store.get"}
+
+
+def test_a_class_alias_means_the_method_and_not_a_function_of_the_same_name(tmp_path: Path) -> None:
+    body = "def _p(): ...\nclass S:\n    def _p(self): ...\n    p = _p\ndef f(s: S):\n    s.p()\n"
+    assert _links(tmp_path, body) == {"f -> S._p"}
+
+
+@pytest.mark.timeout(20)
+def test_modules_that_star_import_each_other_do_not_stall_the_scan(tmp_path: Path) -> None:
+    """Each lookup of an unknown name once doubled at every level, 40 levels deep."""
+    names = [f"m{n}" for n in range(6)]
+    files = {
+        f"pkg__{name}": "".join(f"from .{other} import *\n" for other in names if other != name)
+        + f"def in_{name}():\n    return len([])\n"
+        for name in names
+    }
+    assert _links(tmp_path, "from pkg.m0 import *\ndef f():\n    in_m5()\n    len([])\n", **files) == {"f -> in_m5"}
 
 
 def test_self_attributes_and_super(tmp_path: Path) -> None:

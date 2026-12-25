@@ -47,6 +47,8 @@ class ProjectWriteMixin:
         # whatever currently answers to the same display name.
         project_id = getattr(scan, "project_id", None)
 
+        unread = set(getattr(scan, "import_sources_unread", None) or [])
+
         # 0. Incremental diff — compare stored file mtimes to determine which
         #    files actually changed so we can skip symbol rewrites for the rest.
         stored_mtimes = self.get_file_mtimes(scan.name, project_id)
@@ -70,6 +72,9 @@ class ProjectWriteMixin:
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
             # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
             changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
+            # A file that could not be read keeps its stored symbols; its cleared time has the next scan
+            # rewrite them.
+            changed_paths -= unread
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
                 "Incremental diff: project=%s changed=%s deleted=%s",
@@ -175,7 +180,7 @@ class ProjectWriteMixin:
                 "structure_role": f.role,
                 "name": f.rel_path.split("/")[-1],
                 "content": f.description or f.rel_path,
-                "file_mtime": f.file_mtime,
+                "file_mtime": 0.0 if f.rel_path in unread else f.file_mtime,
                 "structure_stack_root": getattr(f, "stack_root", "") or "",
                 "structure_test_runner": getattr(f, "test_runner", "") or "",
                 "session_id": session_id,
@@ -350,7 +355,6 @@ class ProjectWriteMixin:
         # 9b. #680: replace, not accumulate. A file that drops an import, or a test whose name
         #     now points at a better-ranked source, must lose the old edge.
         scanned_paths = [f.rel_path for f in scan.files]
-        unread = set(getattr(scan, "import_sources_unread", None) or [])
         sources = [p for p in scanned_paths if p not in unread]
         for rel_type, edges in (("TESTS", test_edges), ("IMPORTS", import_edges)):
             stale = self._delete_stale_derived_edges(

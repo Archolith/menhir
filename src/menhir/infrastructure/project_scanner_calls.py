@@ -60,14 +60,29 @@ _ClassKey = tuple[str, str]
 _Assignment = tuple[ast.expr, bool, ast.expr | ast.withitem]
 _UNKNOWN = ast.Constant(...)
 _SUPER = "super()"  # not a name, so it cannot clash with one
-#: What gives a local name its value: one name of an import, an assignment, or nothing known.
-_Binding = tuple[ast.Import | ast.ImportFrom, ast.alias] | tuple[bool, ast.expr | ast.withitem] | None
+
+
+class _Value(NamedTuple):
+    """What gives a name its type."""
+
+    annotation: bool
+    expression: ast.expr | ast.withitem
+
+
+class _ImportedName(NamedTuple):
+    statement: ast.Import | ast.ImportFrom
+    alias: ast.alias
+
+
+#: What a name is bound to; None is something not known.
+_Binding = _Value | _ImportedName | None
 
 
 @dataclass
 class _FunctionFacts:
     returns: ast.expr | None
     decorators: frozenset[str]
+    is_async: bool = False
 
 
 @dataclass
@@ -83,16 +98,20 @@ class _ModuleFacts:
     functions: dict[str, _FunctionFacts] = field(default_factory=dict)
     classes: dict[str, _ClassFacts] = field(default_factory=dict)
     #: Imported name -> the statements that bind it.
-    imports: dict[str, list[tuple[ast.Import | ast.ImportFrom, ast.alias]]] = field(default_factory=dict)
+    imports: dict[str, list[_ImportedName]] = field(default_factory=dict)
     stars: list[ast.ImportFrom] = field(default_factory=list)
     exports: frozenset[str] | None = None  # a literal `__all__`
-    #: Module variable -> (annotation?, expression), one per assignment.
-    variables: dict[str, list[tuple[bool, ast.expr | ast.withitem]]] = field(default_factory=dict)
+    #: Module variable -> one entry per assignment.
+    variables: dict[str, list[_Value]] = field(default_factory=dict)
 
 
 def _last_name(node: ast.AST) -> str:
     """`c` for `a.b.c`, and `a` for `a`."""
     return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+
+
+def _function_facts(node: _FunctionNode) -> _FunctionFacts:
+    return _FunctionFacts(node.returns, _decorator_names(node), isinstance(node, ast.AsyncFunctionDef))
 
 
 def _decorator_names(node: _FunctionNode) -> frozenset[str]:
@@ -138,7 +157,7 @@ def _assignments(node: ast.AST) -> Iterator[_Assignment]:
             yield target, False, value
         else:  # unpacked: which part each name gets is not known
             for part in ast.walk(target):
-                if isinstance(getattr(part, "ctx", None), ast.Store):
+                if isinstance(part, (ast.Name, ast.Attribute)) and isinstance(part.ctx, ast.Store):
                     yield part, False, _UNKNOWN
 
 
@@ -147,18 +166,24 @@ def _module_facts(tree: ast.Module, text: str) -> _ModuleFacts:
     facts = _ModuleFacts()
     for node in tree.body:
         if isinstance(node, _FUNCTIONS):
-            facts.functions[node.name] = _FunctionFacts(node.returns, _decorator_names(node))
+            facts.functions[node.name] = _function_facts(node)
         elif isinstance(node, ast.ClassDef):
             facts.classes[node.name] = _class_facts(node)
-    for node in _within(tree.body):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            _import_facts(node, facts)
-        for target, annotation, value in _assignments(node):
-            if isinstance(target, ast.Name):
-                facts.variables.setdefault(target.id, []).append((annotation, value))
+    for name, binding in _bindings(_statement_nodes(tree.body)):
+        if binding is None:  # a definition under `if` or `try`, or the name of an exception
+            if name not in facts.functions and name not in facts.classes:
+                facts.variables.setdefault(name, []).append(_Value(False, _UNKNOWN))
+        elif isinstance(binding, _ImportedName):
+            facts.imports.setdefault(name, []).append(binding)
+        else:
+            facts.variables.setdefault(name, []).append(binding)
+    facts.stars = [
+        node for node in _within(tree.body)
+        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)
+    ]
     if "global " in text:  # most files have none, and this reads every function
         for name, annotation, value in _global_assignments(tree):
-            facts.variables.setdefault(name, []).append((annotation, value))
+            facts.variables.setdefault(name, []).append(_Value(annotation, value))
     facts.exports = _literal_exports([value for _annotation, value in facts.variables.get("__all__", [])])
     return facts
 
@@ -170,12 +195,10 @@ def _literal_exports(values: list[ast.expr | ast.withitem]) -> frozenset[str] | 
     return frozenset(e.value for e in values[0].elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
 
 
-def _import_facts(node: ast.Import | ast.ImportFrom, facts: _ModuleFacts) -> None:
-    for alias in node.names:
-        if alias.name == "*" and isinstance(node, ast.ImportFrom):
-            facts.stars.append(node)
-        else:
-            facts.imports.setdefault(_local_name(node, alias), []).append((node, alias))
+def _statement_nodes(body: list[ast.stmt]) -> list[ast.AST]:
+    """The nodes that can bind a name in a module or class body: lambdas and comprehensions have their own."""
+    nodes = _within(body, stop=(*_SCOPES, ast.Lambda, ast.comprehension))
+    return [node for node in nodes if not isinstance(node, ast.comprehension)]
 
 
 def _global_assignments(tree: ast.Module) -> Iterator[tuple[str, bool, ast.expr | ast.withitem]]:
@@ -201,14 +224,16 @@ def _class_facts(node: ast.ClassDef) -> _ClassFacts:
     facts = _ClassFacts(bases=[b.value if isinstance(b, ast.Subscript) else b for b in node.bases])
     for item in node.body:
         if isinstance(item, _FUNCTIONS):
-            decorators = _decorator_names(item)
-            if not decorators & _ACCESSORS:  # `@x.setter` repeats the property's name
-                facts.methods[item.name] = _FunctionFacts(item.returns, decorators)
+            method = _function_facts(item)
+            if not method.decorators & _ACCESSORS:  # `@x.setter` repeats the property's name
+                facts.methods[item.name] = method
             for name, annotation, value in _self_assignments(item.body):
                 facts.attributes.setdefault(name, []).append((item, annotation, value))
-        for target, annotation, value in _assignments(item):
-            if isinstance(target, ast.Name):
-                facts.attributes.setdefault(target.id, []).append((None, annotation, value))
+    for name, binding in _bindings(_statement_nodes(node.body)):
+        if isinstance(binding, _Value):
+            facts.attributes.setdefault(name, []).append((None, binding.annotation, binding.expression))
+        elif name not in facts.methods:  # a method under `if`, a class in the class, an import
+            facts.attributes.setdefault(name, []).append((None, False, _UNKNOWN))
     return facts
 
 
@@ -234,20 +259,27 @@ def _bindings(body: list[ast.AST]) -> Iterator[tuple[str, _Binding]]:
     """Each name a function's *body* binds and what gives it a value, in source order."""
     for node in body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            yield from ((_local_name(node, alias), (node, alias)) for alias in node.names)
+            yield from ((_local_name(node, alias), _ImportedName(node, alias)) for alias in node.names)
         elif isinstance(node, ast.arg):  # a lambda's parameter
             yield node.arg, None
         elif isinstance(node, (*_SCOPES, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
             yield node.name, None  # a nested definition is not a symbol
         elif isinstance(node, ast.MatchMapping) and node.rest:
             yield node.rest, None
+        elif isinstance(node, ast.Nonlocal):  # another function assigns it too
+            yield from ((name, None) for name in node.names)
         for target, annotation, value in _assignments(node):
             if isinstance(target, ast.Name):
-                yield target.id, (annotation, value)
+                yield target.id, _Value(annotation, value)
 
 
 def _is_none(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
+
+
+def _says_nothing(binding: _Binding) -> bool:
+    """`x = None` leaves the type of x to its other values."""
+    return isinstance(binding, _Value) and not binding.annotation and _is_none(binding.expression)
 
 
 def _merge_orders(orders: list[list[_ClassKey | None]]) -> list[_ClassKey | None] | None:
@@ -279,6 +311,7 @@ class _PyCallResolver:
         self._method_scopes: dict[int, _Env] = {}
         self._unfinished: set[int] = set()  # methods whose scope is being built
         self._partial_reads = 0  # how often an unfinished scope was used
+        self._partial_types: dict[tuple[str, str, str], _Ref | None] = {}  # decided from one, until it is done
         self._depth = 0
 
     def add(self, path: str, tree: ast.Module, text: str) -> None:
@@ -311,63 +344,62 @@ class _PyCallResolver:
 
     def member(self, path: str, name: str) -> _Ref | None:
         """What *name* means at the top level of the file *path*, following re-exports."""
-        facts = self._modules.get(path)
-        if facts is None:
+        if path not in self._modules:
             return None
-        if name in facts.functions:
-            return _Ref("function", path, name)
-        if name in facts.classes:
-            return _Ref("class", path, name)
         key = (path, name)
         if key not in self._members:
             if self._depth > _MAX_DEPTH:
                 return None
             self._members[key] = None  # a cycle stands for nothing
             self._depth += 1
-            self._members[key] = self._member(path, name, facts)
+            self._members[key] = self._member(path, name, self._modules[path])
             self._depth -= 1
         return self._members[key]
 
     def _member(self, path: str, name: str, facts: _ModuleFacts) -> _Ref | None:
-        bindings = [self._imported(path, node, alias) for node, alias in facts.imports.get(name, ())]
-        bindings += [
-            self.annotated(path, node) if annotation else self.value(path, node, {})
-            for annotation, node in facts.variables.get(name, ()) if annotation or not _is_none(node)
+        bindings = [
+            self._bound(path, binding, {})
+            for binding in (*facts.imports.get(name, ()), *facts.variables.get(name, ())) if not _says_nothing(binding)
         ]
+        if name in facts.functions or name in facts.classes:
+            own = _Ref("function" if name in facts.functions else "class", path, name)
+            # `f = wrap(f)` and an outside import that may replace it still mean this one.
+            return own if set(bindings) <= {own, None} else None
         if bindings:
             return self._agreed(bindings)
         if name in facts.variables:
             return None
-        if owner := self._star_owner(path, name, facts):
+        if owner := self._star_owner(path, name, {path}):
             return self.member(owner, name)
         if path.endswith("/__init__.py"):
             module = self._index.file_at(f"{path[: -len('/__init__.py')]}/{name}")
             return _Ref("module", module) if module else None
         return None
 
-    def _star_owner(self, path: str, name: str, facts: _ModuleFacts) -> str | None:
-        """The file whose star import gives *name* to *path*: the last one that exports it."""
-        for star in reversed(facts.stars):
+    def _star_owner(self, path: str, name: str, visited: set[str]) -> str | None:
+        """The file that gives *name* to *path* through star imports: the last one that exports it."""
+        for star in reversed(self._modules[path].stars):
             owner = self._import_owner(path, star)
-            source = self._modules.get(owner) if owner and owner != path else None
-            if owner and source:
-                exported = not name.startswith("_") if source.exports is None else name in source.exports
-                if exported and self._binds(owner, name):
-                    return owner
+            if owner is None or owner in visited or owner not in self._modules:
+                continue
+            visited.add(owner)
+            exports = self._modules[owner].exports
+            if name.startswith("_") if exports is None else name not in exports:
+                continue
+            found = owner if self._assigns(owner, name) else self._star_owner(owner, name, visited)
+            if found:
+                return found
         return None
+
+    def _assigns(self, path: str, name: str) -> bool:
+        facts = self._modules[path]
+        return any(name in bound for bound in (facts.functions, facts.classes, facts.imports, facts.variables))
 
     def _binds(self, path: str, name: str) -> bool:
         """Whether the file *path* gives *name* a value at its top level, known or not."""
-        facts = self._modules.get(path)
-        if facts is None or self._depth > _MAX_DEPTH:
-            return False
-        if any(name in bound for bound in (facts.functions, facts.classes, facts.imports, facts.variables)):
-            return True
-        self._depth += 1
-        try:
-            return self._star_owner(path, name, facts) is not None
-        finally:
-            self._depth -= 1
+        return path in self._modules and (
+            self._assigns(path, name) or self._star_owner(path, name, {path}) is not None
+        )
 
     @staticmethod
     def _agreed(refs: Iterable[_Ref | None]) -> _Ref | None:
@@ -414,6 +446,8 @@ class _PyCallResolver:
                 return self._attribute(owner, node.attr) if owner else None
             if isinstance(node, ast.Call):
                 return self._result(path, node, env)
+            if isinstance(node, ast.Await) and isinstance(node.value, ast.Call):
+                return self._result(path, node.value, env, awaited=True)
             if isinstance(node, (ast.Await, ast.NamedExpr)):
                 return self.value(path, node.value, env)
             if isinstance(node, ast.withitem):
@@ -427,7 +461,7 @@ class _PyCallResolver:
         finally:
             self._depth -= 1
 
-    def _result(self, path: str, node: ast.Call, env: _Env) -> _Ref | None:
+    def _result(self, path: str, node: ast.Call, env: _Env, *, awaited: bool = False) -> _Ref | None:
         """What a call returns."""
         if isinstance(node.func, ast.Name) and node.func.id == "super" and not node.args:
             own = env.get(_SUPER)
@@ -440,7 +474,9 @@ class _PyCallResolver:
         if callee.kind != "function":
             return None
         facts = self._function(callee)
-        return self.annotated(callee.path, facts.returns, callee.receiver) if facts else None
+        if facts is None or (facts.is_async and not awaited):
+            return None  # not awaited, it is a coroutine
+        return self.annotated(callee.path, facts.returns, callee.receiver)
 
     def _function(self, ref: _Ref) -> _FunctionFacts | None:
         module = self._modules[ref.path]
@@ -462,13 +498,20 @@ class _PyCallResolver:
             facts = self._modules[path].classes.get(class_name)
             if facts is None:
                 return None  # the file changed between the two reads
-            if method := facts.methods.get(name):
-                if method.decorators & _PROPERTIES and owner.kind != "class":
-                    return self.annotated(path, method.returns, receiver)
-                return _Ref("function", path, name, class_name, receiver)
+            if name in facts.methods:
+                return self._method(_Ref("function", path, name, class_name, receiver), facts, owner)
             if name in facts.attributes:
                 return self._attribute_type(path, class_name, name, facts)
         return None
+
+    def _method(self, method: _Ref, facts: _ClassFacts, owner: _Ref) -> _Ref | None:
+        """What *method* gives when read from *owner*: itself, or a property's value."""
+        found = facts.methods[method.name]
+        if found.decorators & _PROPERTIES and owner.kind != "class":
+            return self.annotated(method.path, found.returns, method.receiver)
+        # `self.f = ...` replaces the method.
+        replaced = any(assigned_in for assigned_in, _annotation, _value in facts.attributes.get(method.name, ()))
+        return None if replaced else method
 
     def _lookup_order(self, key: _ClassKey) -> list[_ClassKey | None]:
         """The class and its bases in Python's method resolution order; None is a class not known."""
@@ -491,15 +534,20 @@ class _PyCallResolver:
     def _attribute_type(self, path: str, owner: str, name: str, facts: _ClassFacts) -> _Ref | None:
         key = (path, owner, name)
         if key not in self._attribute_types:
+            if key in self._partial_types:
+                return self._partial_types[key]
             self._attribute_types[key] = None  # a cycle has no type
+            members: _Env = dict.fromkeys(facts.attributes)
+            members.update({m: _Ref("function", path, m, owner, (path, owner)) for m in facts.methods})
             partial_reads = self._partial_reads
             found = self._agreed(
                 self.annotated(path, node, (path, owner)) if annotation
-                else self.value(path, node, self._method_scope(path, method, owner) if method else {})
+                else self.value(path, node, self._method_scope(path, method, owner) if method else members)
                 for method, annotation, node in facts.attributes[name] if annotation or not _is_none(node)
             )
             if partial_reads != self._partial_reads:
                 del self._attribute_types[key]  # decide again once the method's names are known
+                self._partial_types[key] = found
                 return found
             self._attribute_types[key] = found
         return self._attribute_types[key]
@@ -513,6 +561,8 @@ class _PyCallResolver:
             self._method_scopes[key] = env = {}
             self.scope(path, method, owner, list(_within(method.body)), env)
             self._unfinished.remove(key)
+            if not self._unfinished:
+                self._partial_types.clear()
         return self._method_scopes[key]
 
     # --- function scopes --------------------------------------------------------------------------
@@ -535,23 +585,30 @@ class _PyCallResolver:
             env[first] = _Ref("instance" if first == "self" else "class", path, owner)
         env[_SUPER] = env[first] if first in ("self", "cls") else None  # a nested function has its own
         seen: dict[str, set[_Ref | None]] = {argument.arg: {env[argument.arg]} for argument in arguments}
-        bindings = list(_bindings(body))
+        seen.update({extra.arg: {None} for extra in (node.args.vararg, node.args.kwarg) if extra})
+        shared = {name for n in body if isinstance(n, ast.Global) for name in n.names}
+        bindings = [(name, binding) for name, binding in _bindings(body) if name not in shared]
+        bindings += [
+            (name, None) for inner in body if isinstance(inner, _FUNCTIONS)
+            for n in ast.walk(inner) if isinstance(n, ast.Nonlocal) for name in n.names
+        ]
         # Until it is bound, a local name still hides a module's.
         env.update({name: None for name, _binding in bindings if name not in seen})
         for name, binding in bindings:
-            if binding and binding[0] is False and _is_none(binding[1]):
+            if _says_nothing(binding):
                 continue
             seen.setdefault(name, set()).add(self._bound(path, binding, env))
             env[name] = next(iter(seen[name])) if len(seen[name]) == 1 else None
         return env
 
     def _bound(self, path: str, binding: _Binding, env: _Env) -> _Ref | None:
+        if isinstance(binding, _ImportedName):
+            return self._imported(path, binding.statement, binding.alias)
         if binding is None:
             return None
-        how, what = binding
-        if isinstance(what, ast.alias):
-            return self._imported(path, how, what) if isinstance(how, (ast.Import, ast.ImportFrom)) else None
-        return self.annotated(path, what) if how else self.value(path, what, env)
+        if binding.annotation:
+            return self.annotated(path, binding.expression)
+        return self.value(path, binding.expression, env)
 
     def _entered(self, path: str, node: ast.expr, env: _Env) -> _Ref | None:
         """What `with node as x` gives x."""
