@@ -1,0 +1,545 @@
+"""Python call links: which function, method or class each function calls.
+
+Part of menhir.infrastructure.project_scanner; re-exported by that facade.
+
+Two reads of each file. The first keeps what other files need to know about it: its imports, functions,
+classes and the expressions that give a name or attribute its type. The second resolves the calls in
+each function against that. A call whose target is not certain gets no link: nothing is matched by name
+alone, and a name bound in two ways that disagree has no type.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import NamedTuple
+
+from menhir.infrastructure.project_scanner_core import CallEdge, _read_text_for_scan
+from menhir.infrastructure.project_scanner_imports import _PyModuleIndex, _parse_python
+
+_FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_SCOPES = (*_FUNCTIONS, ast.ClassDef)
+_LEAVES = (ast.Name, ast.Constant, ast.expr_context, ast.operator, ast.unaryop, ast.boolop)
+
+#: Base classes from outside the project that define no method a project class could be calling.
+_PLAIN_BASES = frozenset({"object", "Generic", "Protocol", "ABC", "NamedTuple", "TypedDict"})
+_PROPERTIES = frozenset({"property", "cached_property"})
+_ACCESSORS = frozenset({"setter", "deleter", "getter"})
+_CONTEXT_MANAGERS = frozenset({"contextmanager", "asynccontextmanager"})
+#: Annotations that say how a value is held, not what it is.
+_WRAPPERS = frozenset({"Optional", "Annotated", "Final", "ClassVar", "Required", "NotRequired"})
+_ITERATORS = frozenset({"Iterator", "AsyncIterator", "Generator", "AsyncGenerator", "Iterable"})
+_MAX_CALLS_PER_SYMBOL = 100  # max resolved calls tracked per function/method
+#: Longest chain of re-exports, base classes or typed attributes followed for one name.
+_MAX_DEPTH = 40
+
+
+class _Ref(NamedTuple):
+    """What an expression stands for. *kind* is module, function, class, instance or super."""
+
+    kind: str
+    path: str
+    name: str = ""
+    parent: str = ""  # the class that defines a method
+    receiver: _ClassKey | None = None  # the class it was looked up on, for `-> Self`
+
+
+#: The value of a name: what it stands for, or None when it is bound to something not known.
+_Env = dict[str, _Ref | None]
+
+
+#: (file, class name)
+_ClassKey = tuple[str, str]
+
+
+#: (target, whether the expression is an annotation, the expression or `with` item that gives its type)
+_Assignment = tuple[ast.expr, bool, ast.expr | ast.withitem]
+_UNKNOWN = ast.Constant(...)
+
+
+@dataclass
+class _FunctionFacts:
+    returns: ast.expr | None
+    decorators: frozenset[str]
+
+
+@dataclass
+class _ClassFacts:
+    bases: list[ast.expr]
+    methods: dict[str, _FunctionFacts] = field(default_factory=dict)
+    #: Attribute -> what gives it a type: (method it is assigned in or None, annotation?, expression).
+    attributes: dict[str, list[tuple[_FunctionNode | None, bool, ast.expr | ast.withitem]]] = field(default_factory=dict)
+
+
+@dataclass
+class _ModuleFacts:
+    functions: dict[str, _FunctionFacts] = field(default_factory=dict)
+    classes: dict[str, _ClassFacts] = field(default_factory=dict)
+    #: Imported name -> the statements that bind it.
+    imports: dict[str, list[tuple[ast.Import | ast.ImportFrom, ast.alias]]] = field(default_factory=dict)
+    stars: list[ast.ImportFrom] = field(default_factory=list)
+    #: Module variable -> (annotation?, expression), one per assignment.
+    variables: dict[str, list[tuple[bool, ast.expr | ast.withitem]]] = field(default_factory=dict)
+
+
+def _last_name(node: ast.AST) -> str:
+    """`c` for `a.b.c`, and `a` for `a`."""
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+
+
+def _decorator_names(node: _FunctionNode) -> frozenset[str]:
+    return frozenset(_last_name(d.func if isinstance(d, ast.Call) else d) for d in node.decorator_list)
+
+
+def _within(body: Iterable[ast.AST], *, stop: tuple[type, ...] = _SCOPES) -> Iterator[ast.AST]:
+    """The nodes under *body* in source order, without plain names, constants and operators.
+
+    A *stop* node is yielded but not entered.
+    """
+    stack = list(body)[::-1]
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, stop):
+            continue
+        children: list[ast.AST] = []
+        for name in node._fields:
+            value = getattr(node, name, None)
+            if isinstance(value, list):
+                children.extend(item for item in value if isinstance(item, ast.AST))
+            elif isinstance(value, ast.AST) and not isinstance(value, _LEAVES):
+                children.append(value)
+        stack.extend(reversed(children))
+
+
+def _assignments(node: ast.AST) -> Iterator[_Assignment]:
+    """What *node* assigns, one row per name or attribute."""
+    pairs: list[tuple[ast.expr, ast.expr | ast.withitem]] = []
+    if isinstance(node, ast.AnnAssign):
+        yield node.target, True, node.annotation
+    elif isinstance(node, ast.Assign):
+        pairs = [(target, node.value) for target in node.targets]
+    elif isinstance(node, ast.NamedExpr):
+        pairs = [(node.target, node.value)]
+    elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+        pairs = [(node.optional_vars, node)]
+    elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+        pairs = [(node.target, _UNKNOWN)]
+    for target, value in pairs:
+        if isinstance(target, (ast.Name, ast.Attribute)):
+            yield target, False, value
+        else:  # unpacked: which part each name gets is not known
+            for part in ast.walk(target):
+                if isinstance(getattr(part, "ctx", None), ast.Store):
+                    yield part, False, _UNKNOWN
+
+
+def _module_facts(tree: ast.Module) -> _ModuleFacts:
+    """What other files need to know about one file. Keeps only the nodes that carry a type."""
+    facts = _ModuleFacts()
+    for node in tree.body:
+        if isinstance(node, _FUNCTIONS):
+            facts.functions[node.name] = _FunctionFacts(node.returns, _decorator_names(node))
+        elif isinstance(node, ast.ClassDef):
+            facts.classes[node.name] = _class_facts(node)
+    for node in _within(tree.body):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name == "*" and isinstance(node, ast.ImportFrom):
+                    facts.stars.append(node)
+                else:
+                    facts.imports.setdefault(_local_name(node, alias), []).append((node, alias))
+        for target, annotation, value in _assignments(node):
+            if isinstance(target, ast.Name):
+                facts.variables.setdefault(target.id, []).append((annotation, value))
+    return facts
+
+
+def _class_facts(node: ast.ClassDef) -> _ClassFacts:
+    facts = _ClassFacts(bases=[b.value if isinstance(b, ast.Subscript) else b for b in node.bases])
+    for item in node.body:
+        if isinstance(item, _FUNCTIONS):
+            decorators = _decorator_names(item)
+            if not decorators & _ACCESSORS:  # `@x.setter` repeats the property's name
+                facts.methods[item.name] = _FunctionFacts(item.returns, decorators)
+            for inner in _within(item.body, stop=()):
+                for target, annotation, value in _assignments(inner):
+                    if isinstance(target, ast.Attribute) and _last_name(target.value) == "self":
+                        facts.attributes.setdefault(target.attr, []).append((item, annotation, value))
+        for target, annotation, value in _assignments(item):
+            if isinstance(target, ast.Name):
+                facts.attributes.setdefault(target.id, []).append((None, annotation, value))
+    return facts
+
+
+def _local_name(node: ast.Import | ast.ImportFrom, alias: ast.alias) -> str:
+    if alias.asname:
+        return alias.asname
+    return alias.name.split(".")[0] if isinstance(node, ast.Import) else alias.name
+
+
+def _captured_name(node: ast.AST) -> str | None:
+    """The name bound by a nested definition, a lambda's parameter, an except clause or a match pattern.
+
+    None of these is a project symbol, so the name stands for nothing.
+    """
+    if isinstance(node, ast.arg):
+        return node.arg
+    return node.name if isinstance(node, (*_SCOPES, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) else None
+
+
+def _is_none(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _merge_orders(orders: list[list[_ClassKey | None]]) -> list[_ClassKey | None] | None:
+    """Python's C3 merge of the bases' orders up to the first unknown class, or None if they conflict."""
+    merged: list[_ClassKey | None] = []
+    while orders := [order for order in orders if order]:
+        for order in orders:
+            head = order[0]
+            if head is None or not any(head in other[1:] for other in orders):
+                break
+        else:
+            return None
+        merged.append(head)
+        if head is None:
+            return merged
+        orders = [order[1:] if order[0] == head else order for order in orders]
+    return merged
+
+
+class _PyCallResolver:
+    """Resolves names, attributes and calls across the project's Python files."""
+
+    def __init__(self, index: _PyModuleIndex) -> None:
+        self._index = index
+        self._modules: dict[str, _ModuleFacts] = {}
+        self._members: dict[tuple[str, str], _Ref | None] = {}
+        self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
+        self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
+        self._method_scopes: dict[int, _Env] = {}
+        self._depth = 0
+
+    def add(self, path: str, tree: ast.Module) -> None:
+        self._modules[path] = _module_facts(tree)
+
+    # --- names ------------------------------------------------------------------------------------
+
+    def _imported(self, path: str, node: ast.Import | ast.ImportFrom, alias: ast.alias) -> _Ref | None:
+        """What one name of an import statement in the file *path* stands for."""
+        if isinstance(node, ast.Import):
+            target = self._index.exact(alias.name if alias.asname else _local_name(node, alias), path)
+            return _Ref("module", target) if target else None
+        owner = self._import_owner(path, node)
+        if owner and owner != path and (ref := self.member(owner, alias.name)):
+            return ref
+        if node.level:
+            base = self._index.relative_base(path, node.level, node.module or "")
+            if base is None:
+                return None
+            module = self._index.file_at(f"{base}/{alias.name}" if base else alias.name)
+        else:
+            module = self._index.exact(f"{node.module}.{alias.name}", path)
+        return _Ref("module", module) if module else None
+
+    def _import_owner(self, path: str, node: ast.ImportFrom) -> str | None:
+        if not node.level:
+            return self._index.exact(node.module or "", path)
+        base = self._index.relative_base(path, node.level, node.module or "")
+        return None if base is None else self._index.file_at(base)
+
+    def member(self, path: str, name: str) -> _Ref | None:
+        """What *name* means at the top level of the file *path*, following re-exports."""
+        facts = self._modules.get(path)
+        if facts is None:
+            return None
+        if name in facts.functions:
+            return _Ref("function", path, name)
+        if name in facts.classes:
+            return _Ref("class", path, name)
+        key = (path, name)
+        if key not in self._members:
+            if self._depth > _MAX_DEPTH:
+                return None
+            self._members[key] = None  # a cycle stands for nothing
+            self._depth += 1
+            self._members[key] = self._member(path, name, facts)
+            self._depth -= 1
+        return self._members[key]
+
+    def _member(self, path: str, name: str, facts: _ModuleFacts) -> _Ref | None:
+        bindings = [self._imported(path, node, alias) for node, alias in facts.imports.get(name, ())]
+        bindings += [
+            self.annotated(path, node) if annotation else self.value(path, node, {})
+            for annotation, node in facts.variables.get(name, ()) if annotation or not _is_none(node)
+        ]
+        if bindings:
+            return self._agreed(bindings)
+        if name in facts.variables:
+            return None
+        if not name.startswith("_"):
+            for star in facts.stars:
+                owner = self._import_owner(path, star)
+                if owner and owner != path and (ref := self.member(owner, name)):
+                    return ref
+        if path.endswith("/__init__.py"):
+            module = self._index.file_at(f"{path[: -len('/__init__.py')]}/{name}")
+            return _Ref("module", module) if module else None
+        return None
+
+    @staticmethod
+    def _agreed(refs: Iterable[_Ref | None]) -> _Ref | None:
+        """The one thing *refs* all stand for, or None when any is unknown or two differ."""
+        distinct = set(refs)
+        return distinct.pop() if len(distinct) == 1 else None
+
+    # --- types ------------------------------------------------------------------------------------
+
+    def annotated(self, path: str, node: ast.AST | None, receiver: _ClassKey | None = None) -> _Ref | None:
+        """An instance of the project class an annotation names, if it names exactly one."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            tree = _parse_python(node.value.strip())
+            node = tree.body[0].value if tree and tree.body and isinstance(tree.body[0], ast.Expr) else None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            known = {self.annotated(path, side, receiver) for side in (node.left, node.right)} - {None}
+            return known.pop() if len(known) == 1 else None
+        if isinstance(node, ast.Subscript):
+            held, inner = _last_name(node.value), node.slice
+            if held == "Union" and isinstance(inner, ast.Tuple):
+                known = {self.annotated(path, side, receiver) for side in inner.elts} - {None}
+                return known.pop() if len(known) == 1 else None
+            if held in _WRAPPERS:
+                first = inner.elts[0] if isinstance(inner, ast.Tuple) and inner.elts else inner
+                return self.annotated(path, first, receiver)
+            node = node.value  # a generic class: Store[int]
+        if isinstance(node, ast.Name) and node.id == "Self" and receiver:
+            return _Ref("instance", *receiver)
+        if not isinstance(node, (ast.Name, ast.Attribute)):
+            return None
+        ref = self.value(path, node, {})
+        return _Ref("instance", ref.path, ref.name) if ref and ref.kind == "class" else None
+
+    def value(self, path: str, node: ast.expr | ast.withitem, env: _Env) -> _Ref | None:
+        """What the expression *node* in the file *path* stands for, given the local names *env*."""
+        if self._depth > _MAX_DEPTH:
+            return None
+        self._depth += 1
+        try:
+            if isinstance(node, ast.Name):
+                return env[node.id] if node.id in env else self.member(path, node.id)
+            if isinstance(node, ast.Attribute):
+                owner = self.value(path, node.value, env)
+                return self._attribute(owner, node.attr) if owner else None
+            if isinstance(node, ast.Call):
+                return self._result(path, node, env)
+            if isinstance(node, (ast.Await, ast.NamedExpr)):
+                return self.value(path, node.value, env)
+            if isinstance(node, ast.withitem):
+                return self._entered(path, node.context_expr, env)
+            choices: list[ast.expr] = []
+            if isinstance(node, ast.IfExp):
+                choices = [node.body, node.orelse]
+            elif isinstance(node, ast.BoolOp):
+                choices = node.values
+            return self._agreed(self.value(path, choice, env) for choice in choices if not _is_none(choice))
+        finally:
+            self._depth -= 1
+
+    def _result(self, path: str, node: ast.Call, env: _Env) -> _Ref | None:
+        """What a call returns."""
+        if isinstance(node.func, ast.Name) and node.func.id == "super" and not node.args:
+            own = env.get("self") or env.get("cls")
+            return _Ref("super", own.path, own.name) if own else None
+        callee = self.value(path, node.func, env)
+        if callee is None:
+            return None
+        if callee.kind == "class":
+            return _Ref("instance", callee.path, callee.name)
+        if callee.kind != "function":
+            return None
+        facts = self._function(callee)
+        return self.annotated(callee.path, facts.returns, callee.receiver) if facts else None
+
+    def _function(self, ref: _Ref) -> _FunctionFacts | None:
+        module = self._modules[ref.path]
+        return module.classes[ref.parent].methods.get(ref.name) if ref.parent else module.functions.get(ref.name)
+
+    def _attribute(self, owner: _Ref, name: str) -> _Ref | None:
+        """The method or typed attribute *name* of what *owner* stands for."""
+        if owner.kind == "module":
+            return self.member(owner.path, name)
+        if owner.kind == "function":
+            return None
+        receiver = (owner.path, owner.name)
+        for place, key in enumerate(self._lookup_order(receiver)):
+            if key is None:
+                return None  # a class from outside the project may define it first
+            if owner.kind == "super" and place == 0:
+                continue
+            path, class_name = key
+            facts = self._modules[path].classes[class_name]
+            if method := facts.methods.get(name):
+                if method.decorators & _PROPERTIES and owner.kind != "class":
+                    return self.annotated(path, method.returns, receiver)
+                return _Ref("function", path, name, class_name, receiver)
+            if name in facts.attributes:
+                return self._attribute_type(path, class_name, name, facts)
+        return None
+
+    def _lookup_order(self, key: _ClassKey) -> list[_ClassKey | None]:
+        """The class and its bases in Python's method resolution order; None is a class not known."""
+        if key not in self._orders:
+            self._orders[key] = [key, None]  # a cycle, or bases Python would refuse to order
+            path, name = key
+            bases: list[_ClassKey | None] = []
+            for base in self._modules[path].classes[name].bases:
+                ref = self.value(path, base, {})
+                if ref and ref.kind == "class":
+                    bases.append((ref.path, ref.name))
+                elif _last_name(base) not in _PLAIN_BASES:
+                    bases.append(None)
+            merged = _merge_orders([*(self._lookup_order(b) if b else [None] for b in bases), bases])
+            if merged is not None:
+                self._orders[key] = [key, *merged]
+        return self._orders[key]
+
+    def _attribute_type(self, path: str, owner: str, name: str, facts: _ClassFacts) -> _Ref | None:
+        key = (path, owner, name)
+        if key not in self._attribute_types:
+            self._attribute_types[key] = None  # a cycle has no type
+            self._attribute_types[key] = self._agreed(
+                self.annotated(path, node, (path, owner)) if annotation
+                else self.value(path, node, self._method_scope(path, method, owner) if method else {})
+                for method, annotation, node in facts.attributes[name] if annotation or not _is_none(node)
+            )
+        return self._attribute_types[key]
+
+    def _method_scope(self, path: str, method: _FunctionNode, owner: str) -> _Env:
+        if id(method) not in self._method_scopes:
+            self._method_scopes[id(method)] = {"self": _Ref("instance", path, owner)}  # while it is built
+            self._method_scopes[id(method)] = self.scope(path, method, owner, list(_within(method.body)))
+        return self._method_scopes[id(method)]
+
+    # --- function scopes --------------------------------------------------------------------------
+
+    def scope(
+        self, path: str, node: _FunctionNode, owner: str | None, body: list[ast.AST], outer: _Env | None = None
+    ) -> _Env:
+        """The local names of a function: parameters, imports and everything its *body* assigns.
+
+        A name keeps a type only when every binding of it in the function agrees.
+        """
+        env: _Env = dict(outer or {})
+        arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        for extra in (node.args.vararg, node.args.kwarg):
+            if extra:
+                env[extra.arg] = None
+        for argument in arguments:
+            env[argument.arg] = self.annotated(path, argument.annotation, (path, owner) if owner else None)
+        if owner and outer is None:
+            first = arguments[0].arg if arguments else ""
+            if first in ("self", "cls") and "staticmethod" not in _decorator_names(node):
+                env[first] = _Ref("instance" if first == "self" else "class", path, owner)
+        seen: dict[str, set[_Ref | None]] = {argument.arg: {env[argument.arg]} for argument in arguments}
+        for name, ref in self._bindings(path, body, env):
+            seen.setdefault(name, set()).add(ref)
+            env[name] = next(iter(seen[name])) if len(seen[name]) == 1 else None
+        return env
+
+    def _bindings(self, path: str, body: list[ast.AST], env: _Env) -> Iterator[tuple[str, _Ref | None]]:
+        """Each name the function binds with what it is bound to, in source order."""
+        for node in body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    yield _local_name(node, alias), self._imported(path, node, alias)
+            elif name := _captured_name(node):
+                yield name, None
+            for target, annotation, value in _assignments(node):
+                if not isinstance(target, ast.Name):
+                    continue
+                if annotation:
+                    yield target.id, self.annotated(path, value)
+                elif not _is_none(value):
+                    yield target.id, self.value(path, value, env)
+                elif target.id not in env:
+                    yield target.id, None
+
+    def _entered(self, path: str, node: ast.expr, env: _Env) -> _Ref | None:
+        """What `with node as x` gives x."""
+        if isinstance(node, ast.Call):
+            callee = self.value(path, node.func, env)
+            facts = self._function(callee) if callee and callee.kind == "function" else None
+            if callee and facts and facts.decorators & _CONTEXT_MANAGERS:
+                returns = facts.returns
+                if not isinstance(returns, ast.Subscript):
+                    return None
+                item = returns.slice
+                first = item.elts[0] if isinstance(item, ast.Tuple) and item.elts else item
+                return self.annotated(callee.path, first, callee.receiver) if _last_name(returns.value) in _ITERATORS else None
+        manager = self.value(path, node, env)
+        if manager is None or manager.kind != "instance":
+            return None
+        for name in ("__enter__", "__aenter__"):
+            enter = self._attribute(manager, name)
+            if enter and enter.kind == "function" and (facts := self._function(enter)):
+                return self.annotated(enter.path, facts.returns, enter.receiver)
+        return None
+
+    # --- calls ------------------------------------------------------------------------------------
+
+    def calls(self, path: str, node: _FunctionNode, owner: str | None) -> Iterator[tuple[str, str, str]]:
+        """(file, class, name) of every project symbol *node* calls, in source order.
+
+        A function or class defined inside *node* is not a symbol, so its calls count as calls of *node* (#1353).
+        """
+        body = list(_within(node.body))
+        yield from self._calls_in(path, body, self.scope(path, node, owner, body))
+
+    def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[tuple[str, str, str]]:
+        for inner in nodes:
+            if isinstance(inner, _FUNCTIONS):
+                # Its decorators and defaults run here, its body in a scope of its own.
+                yield from self._calls_in(path, _within(_outside_body(inner)), env)
+                body = list(_within(inner.body))
+                yield from self._calls_in(path, body, self.scope(path, inner, None, body, env))
+            elif isinstance(inner, ast.ClassDef):
+                yield from self._calls_in(path, _within(ast.iter_child_nodes(inner)), env)
+            elif isinstance(inner, ast.Call):
+                callee = self.value(path, inner.func, env)
+                if callee and callee.kind in ("function", "class"):
+                    yield callee.path, callee.parent, callee.name
+
+    def edges(self, source: Path, path: str, symbols: dict[tuple[str, str, str], str]) -> list[CallEdge]:
+        """CALLS edges out of one file between the project's *symbols*, (file, class, name) -> symbol path."""
+        tree = _parse_python(_read_text_for_scan(source))
+        edges: list[CallEdge] = []
+        for node, owner in _symbol_functions(tree) if tree else ():
+            caller = symbols.get((path, owner or "", node.name))
+            if caller is None:
+                continue
+            # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
+            callees: dict[str, None] = {}
+            for target in self.calls(path, node, owner):
+                callee = symbols.get(target)
+                if callee and callee != caller:
+                    callees[callee] = None
+                if len(callees) >= _MAX_CALLS_PER_SYMBOL:
+                    break
+            edges.extend(CallEdge(caller_path=caller, callee_path=callee) for callee in callees)
+        return edges
+
+
+def _outside_body(node: _FunctionNode) -> list[ast.expr]:
+    return [*node.decorator_list, *node.args.defaults, *(d for d in node.args.kw_defaults if d)]
+
+
+def _symbol_functions(tree: ast.Module) -> Iterator[tuple[_FunctionNode, str | None]]:
+    for node in tree.body:
+        if isinstance(node, _FUNCTIONS):
+            yield node, None
+        elif isinstance(node, ast.ClassDef):
+            yield from ((item, node.name) for item in node.body if isinstance(item, _FUNCTIONS))

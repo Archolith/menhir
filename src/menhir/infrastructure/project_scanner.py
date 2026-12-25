@@ -93,6 +93,7 @@ from menhir.infrastructure.project_scanner_dependencies import (
     _stamp_stacks,
     _gradle_command,
 )
+from menhir.infrastructure.project_scanner_calls import _MAX_CALLS_PER_SYMBOL, _PyCallResolver
 from menhir.infrastructure.project_scanner_imports import (
     _PyImport,
     _FROM_RE,
@@ -120,11 +121,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _cap_files,
     _is_data_file,
     _SYMBOL_PER_FILE_CAP,
-    _MAX_CALLS_PER_SYMBOL,
     _sym_path,
-    _build_import_name_map,
-    _walk_no_inner_defs,
-    _extract_call_edges,
     _extract_module_docstring,
     _extract_symbols,
     _extract_within_budget,
@@ -188,7 +185,6 @@ __all__ = [
     '_WEAK_PACKAGE_SIGNALS',
     '_WINDOWS_RESERVED',
     '_analyze_python_imports',
-    '_build_import_name_map',
     '_build_signature',
     '_cap_files',
     '_is_data_file',
@@ -199,7 +195,7 @@ __all__ = [
     '_detect_stack',
     '_detect_stack_roots',
     '_detect_test_edges',
-    '_extract_call_edges',
+    '_PyCallResolver',
     '_extract_module_docstring',
     '_extract_symbols',
     '_extract_within_budget',
@@ -236,7 +232,6 @@ __all__ = [
     '_stack_root_for',
     '_stamp_stacks',
     '_sym_path',
-    '_walk_no_inner_defs',
     'is_eligible_file',
     'logger',
 ]
@@ -444,8 +439,9 @@ class ProjectScanner:
         )
 
         # Parse imports, test edges, endpoints, cross-project refs
-        result.imports, import_name_map = _analyze_python_imports(
-            root, file_entries, stack_roots, result.import_sources_unread
+        python_calls = _PyCallResolver(_PyModuleIndex(file_entries, stack_roots))
+        result.imports = _analyze_python_imports(
+            root, file_entries, stack_roots, result.import_sources_unread, python_calls.add
         )
         from menhir.infrastructure.polyglot_treesitter import (
             build_symbol_index,
@@ -455,7 +451,7 @@ class ProjectScanner:
             lang_for_path,
         )
 
-        poly_imports, poly_import_names = extract_polyglot_imports(
+        poly_imports, import_name_map = extract_polyglot_imports(
             root, file_entries, _read_text_for_scan
         )
         if poly_imports:
@@ -464,8 +460,6 @@ class ProjectScanner:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
-        for src_path, nmap in poly_import_names.items():
-            import_name_map.setdefault(src_path, {}).update(nmap)
 
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack)
@@ -496,8 +490,12 @@ class ProjectScanner:
         if result.symbols:
             tl_lookup: dict[tuple[str, str], str] = {}
             method_lookup: dict[tuple[str, str, str], str] = {}
+            python_symbols: dict[tuple[str, str, str], str] = {}
             for sym in result.symbols:
                 path = _sym_path(sym)
+                if sym.file_path.endswith(".py"):
+                    python_symbols[(sym.file_path, sym.parent, sym.name)] = path
+                    continue
                 if sym.kind == "function":
                     tl_lookup[(sym.file_path, sym.name)] = path
                 elif sym.kind == "method":
@@ -509,14 +507,13 @@ class ProjectScanner:
             for fe in result.files:
                 if fe.rel_path in without_symbols:
                     continue  # its callers have no node to hang an edge on
-                file_import_names = import_name_map.get(fe.rel_path, {})
                 if fe.rel_path.endswith(".py"):
-                    result.call_edges.extend(
-                        _extract_call_edges(
-                            str(root / fe.rel_path), fe.rel_path,
-                            tl_lookup, method_lookup, file_import_names,
+                    try:
+                        result.call_edges.extend(
+                            python_calls.edges(root / fe.rel_path, fe.rel_path, python_symbols)
                         )
-                    )
+                    except OSError:
+                        result.import_sources_unread.append(fe.rel_path)
                 else:
                     poly_lang = lang_for_path(fe.rel_path)
                     if poly_lang is None:
@@ -524,13 +521,14 @@ class ProjectScanner:
                     try:
                         poly_text = _read_text_for_scan(root / fe.rel_path)
                     except OSError:
+                        result.import_sources_unread.append(fe.rel_path)
                         continue
                     result.call_edges.extend(
                         extract_polyglot_call_edges(
                             poly_text,
                             fe.rel_path,
                             poly_lang,
-                            file_import_names,
+                            import_name_map.get(fe.rel_path, {}),
                             tl_lookup,
                             method_lookup,
                             imported_files=imports_by_src.get(fe.rel_path),

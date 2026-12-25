@@ -5,7 +5,7 @@ Part of StructureGraphWriter; composed by menhir.infrastructure.structure_querie
 
 from __future__ import annotations
 
-
+from typing import Any
 
 
 class CleanupMixin:
@@ -152,6 +152,84 @@ class CleanupMixin:
             )
             deleted += int(rows[0].get("deleted", 0)) if rows else 0
         return deleted
+
+    def _delete_stale_call_edges(
+        self,
+        project_name: str,
+        callers: list[dict[str, Any]],
+        project_id: str | None = None,
+        *,
+        files: list[str] | None = None,
+    ) -> int:
+        """Delete function CALLS edges this scan no longer derives (#908).
+
+        *callers* are `{path, keep}` rows: a symbol the scan read and the callees it found. A call can
+        move although neither file's text at its two ends changed (a re-export, a base class or a type
+        elsewhere did), so every caller is checked, not only those in changed files. *files* limits the
+        prune to edges into those files, for a scan that did not see the whole project. As in
+        `_write_edges_batch`, a rows limit applies per statement.
+        """
+        # `b` has no label on purpose: with `:Entity`, Neo4j can start from the path index on `b`.
+        into = "" if files is None else "AND split(b.structure_path, '::')[0] IN $files"
+        deleted = 0
+        for owner in self._owner_arms("a", project_id):
+            for chunk in self._row_chunks(callers):
+                rows = self.neo4j.execute(
+                    f"""
+                    UNWIND $callers AS caller
+                    MATCH (a:Entity {{structure_path: caller.path}})
+                    WHERE {owner}
+                    MATCH (a)-[r:CALLS]->(b)
+                    WHERE NOT b.structure_path IN caller.keep {into}
+                    DELETE r
+                    RETURN count(*) AS deleted
+                    """,
+                    {
+                        **self._owner_params(project_name, project_id),
+                        "callers": chunk,
+                        **({} if files is None else {"files": files}),
+                    },
+                )
+                deleted += int(rows[0].get("deleted", 0)) if rows else 0
+        return deleted
+
+    def _delete_stale_project_call_edges(
+        self, project_name: str, keep: list[str], project_id: str | None = None
+    ) -> int:
+        """Delete project-to-project CALLS edges the scan no longer finds (#908).
+
+        *keep* holds `mechanism:project` keys. The relationship only: the other project keeps its node.
+        """
+        deleted = 0
+        for owner in self._owner_arms("p", project_id):
+            rows = self.neo4j.execute(
+                f"""
+                MATCH (p:Entity {{structure_path: '.', structure_role: 'project'}})
+                      -[r:CALLS {{source: 'project-scan'}}]->(target)
+                WHERE {owner}
+                  AND NOT coalesce(r.mechanism, '') + ':' + coalesce(target.structure_project, '') IN $keep
+                DELETE r
+                RETURN count(*) AS deleted
+                """,
+                {**self._owner_params(project_name, project_id), "keep": keep},
+            )
+            deleted += int(rows[0].get("deleted", 0)) if rows else 0
+        return deleted
+
+    def _forget_file_mtimes(
+        self, project_name: str, paths: list[str], project_id: str | None = None
+    ) -> None:
+        """Have the next scan that sees *paths* rewrite their symbols, edited or not."""
+        for owner in self._owner_arms("f", project_id):
+            self.neo4j.execute(
+                f"""
+                UNWIND $paths AS path
+                MATCH (f:Entity {{structure_path: path}})
+                WHERE {owner}
+                SET f.file_mtime = 0.0
+                """,
+                {**self._owner_params(project_name, project_id), "paths": paths},
+            )
 
     def _delete_stale_contains_repo_edges(
         self, project_name: str, keep_rel_paths: list[str],

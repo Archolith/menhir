@@ -45,7 +45,7 @@ improvements.
 | | SpannerCG | Menhir |
 |---|---|---|
 | Languages | 34 listed; compiler links for 9 language groups | Python through `ast`; TypeScript, JavaScript, Kotlin, Java, Go, Rust, C and C++ through Tree-sitter |
-| Links | 12 kinds, including extends, implements, instantiates, references and overrides | Contains, defines, imports, tests, exposes, depends on and calls. No inheritance, constructor or type links |
+| Links | 12 kinds, including extends, implements, instantiates, references and overrides | Contains, defines, imports, tests, exposes, depends on and calls, constructor calls included. No inheritance or type links |
 | Unknown receiver | Falls back to a matching name and stores a confidence. The answer text does not show it | No link |
 | Accuracy | Vendor: "compiler-verified" with SCIP. Third party: 59% of Django references resolved without SCIP, 97% with it | Measured on itself: 64.5% of links found, none wrong |
 | Freshness | Local: file watcher, 0.3 to 2 seconds after a save. Shared: as of the last CI sync | Rescan every 30 minutes, or on demand |
@@ -107,24 +107,24 @@ improvements.
 
 ## 6. What Menhir Should Borrow
 
-Ranked. Evidence is Menhir's own repository at `9f482ba7`. Items 1 and 2 are built in the same change as
-this comparison; the accuracy record has the figures before and after.
+Ranked. Evidence is Menhir's own repository at `9f482ba7`. Items 1 and 2 were built in the same change
+as this comparison, and item 3 after it; the accuracy record has the figures before and after.
 
 | # | Improvement | What it fixes | Evidence | Size |
 |---|---|---|---|---|
 | 1 | **Index every test.** Raise the file cap, rank data files below tests, and warn when a test list comes from a partial index. | `affected_tests` leaves out tests without saying so. | 1,193 of 1,527 test modules are dropped. The list is complete for 6 of 1,057 source files; 720 are short with no warning. | Small |
 | 2 | **Limit the `blast_radius` list.** Show the first 20 transitive files and a count, as `affected_tests` does. | Answers too long to read. Item 1 makes them longer. | 225 of 1,057 answers pass 24,000 characters. With both changes the median falls from 6,153 to 3,336. | Small |
-| 3 | **Follow the calls Menhir skips.** Constructors, re-exports, `module.function()`, base-class methods and typed receivers. | Callers missing from impact answers. | Found links rise from 64.5% to 96.9% in a prototype, with 8 of 14,155 unconfirmed. | Medium |
-| 4 | **Say what was not resolved.** Count unresolved calls per file and show the count when callers are few or none. | Silence that reads as "nothing calls this". | 2,105 of 6,539 called symbols show no caller today. | Medium |
+| 3 | **Follow the calls Menhir skips.** Constructors, re-exports, `module.function()`, base-class methods and typed receivers. | Callers missing from impact answers. | Found links rose from 64.5% to 97.9% in `src/`, and from 50.3% to 94.6% on code the rules were not written on. | Medium |
+| 4 | **Say what was not resolved.** Count unresolved calls per file and show the count when callers are few or none. | Silence that reads as "nothing calls this". | 2,105 of 6,539 called symbols showed no caller before item 3, and 227 after it. | Medium |
 | 5 | **Accept a SCIP index for other languages.** Optional, per file, with its hash and commit recorded. | Weak links outside Python. | None yet: Menhir's Tree-sitter languages have not been measured. | Large |
 
 Notes on order:
 
 - Item 2 should ship with item 1.
-- Item 3 needs #908 first or alongside it. Scans never remove stale call links, so more links would mean
-  more stale ones. It also settles #1353.
+- Item 3 came with the call-link half of #908. Scans never removed stale call links, so more links would
+  have meant more stale ones. It also settles #1353.
 - For Python, SCIP would add little after item 3. scip-python is built on pyright, the reference used
-  here, and the rules already reach 96.9% of what pyright finds.
+  here, and the rules already reach 97.9% of what pyright finds in Menhir.
 - Before item 5, #445 should measure a TypeScript and a Java or Go repository. A comment on #1487
   suggests a good test: two Rust feature builds at one commit, where the links must follow the index.
 

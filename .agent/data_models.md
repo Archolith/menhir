@@ -759,7 +759,7 @@ Additional edge families now in active use:
 | Edge | Notes |
 |------|-------|
 | `ANCHORED_TO` | Links semantic entities to structural entities for file-aware recall and code-memory fusion; excluded from lifecycle promotion/bridging logic |
-| `CONTAINS` / `DEPENDS_ON` / `TESTS` / `IMPORTS` / `EXPOSES` / `CALLS` | Deterministic structural graph edges written by `ingest_project` |
+| `CONTAINS` / `DEPENDS_ON` / `TESTS` / `IMPORTS` / `EXPOSES` / `CALLS` | Deterministic structural graph edges written by `ingest_project`. `CALLS` joins two functions, a function and a class it constructs, or two projects (then one edge per `mechanism`). Each scan removes the `CALLS` edges it no longer finds |
 | `REFERENCES_FILE` | Links `:Todo` to a structural file entity |
 | `CREATED_FROM` | Links `:Todo` to the episodic memory that motivated it |
 | `HAS_LOCATION` | Links `:Todo` to its owned `:TodoLocation` records (normalized `code_ref`) |

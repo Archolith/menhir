@@ -690,7 +690,7 @@ def test_a_file_that_vanishes_during_the_import_pass_is_recorded_unread(tmp_path
     files = [FileEntry("a.py"), FileEntry("b.py"), FileEntry("gone.py")]
     unread: list[str] = []
 
-    edges, _ = _analyze_python_imports(tmp_path, files, unread=unread)
+    edges = _analyze_python_imports(tmp_path, files, unread=unread)
 
     assert unread == ["gone.py"]
     assert ("a.py", "b.py") in {(e.source_path, e.target_path) for e in edges}

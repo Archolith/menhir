@@ -1,4 +1,4 @@
-"""Eligibility helpers and symbol/call-edge extraction.
+"""Eligibility helpers and symbol extraction.
 
 Part of menhir.infrastructure.project_scanner; re-exported by that facade.
 """
@@ -9,7 +9,6 @@ import ast
 import copy
 import os
 from collections.abc import Callable
-from pathlib import Path
 
 from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_scanner_core import (
@@ -18,7 +17,6 @@ from menhir.infrastructure.project_scanner_core import (
     _getsize_for_scan,
     FileEntry,
     SymbolEntry,
-    CallEdge,
     _MAX_FILE_BYTES,
     _MANIFEST_PATTERN,
     _DOC_EXTENSIONS,
@@ -26,7 +24,6 @@ from menhir.infrastructure.project_scanner_core import (
     _DATA_EXTENSIONS,
     _STACK_SIGNALS,
 )
-from menhir.infrastructure.project_scanner_imports import _analyze_python_imports
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +181,6 @@ def _extract_within_budget(
 
 
 _SYMBOL_PER_FILE_CAP = 200
-_MAX_CALLS_PER_SYMBOL = 50  # max resolved calls tracked per function/method
 
 
 def _sym_path(sym: SymbolEntry) -> str:
@@ -194,121 +190,6 @@ def _sym_path(sym: SymbolEntry) -> str:
     this and `structure_queries._symbol_path` can never independently drift.
     """
     return symbol_structure_path(sym.file_path, sym.name, sym.parent)
-
-
-def _build_import_name_map(
-    root: Path,
-    files: list[FileEntry],
-    stack: str = "",
-) -> dict[str, dict[str, tuple[str, str]]]:
-    """Per-file map of imported names to their source, for cross-file call resolution.
-
-    Returns {file_rel_path: {local_name: (target_rel_path, original_name)}}. Shares the `ast`
-    import reader with IMPORTS edges; *stack* is ignored (#681).
-    """
-    return _analyze_python_imports(root, files)[1]
-
-
-def _walk_no_inner_defs(stmts: list) -> list:
-    """Yield AST nodes from stmts without descending into nested function/class definitions."""
-    stack: list = list(stmts)
-    out: list = []
-    while stack:
-        node = stack.pop()
-        out.append(node)
-        for child in ast.iter_child_nodes(node):
-            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                stack.append(child)
-    return out
-
-
-def _extract_call_edges(
-    abs_path: str,
-    rel_path: str,
-    tl_lookup: dict[tuple[str, str], str],
-    method_lookup: dict[tuple[str, str, str], str],
-    import_names: dict[str, tuple[str, str]],
-) -> list[CallEdge]:
-    """Extract function-level CALLS edges from a Python file.
-
-    Resolves:
-    - bare calls: foo() → same-file top-level function or imported function
-    - self/cls calls: self.method() → same-class method
-
-    Returns deduplicated CallEdge list.
-    """
-    try:
-        if _getsize_for_scan(abs_path) > _MAX_FILE_BYTES:
-            return []
-        source = _read_text_for_scan(abs_path)
-    except OSError:
-        return []
-
-    if source.count("\n") > 10_000:
-        return []
-
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return []
-
-    edges: list[CallEdge] = []
-    seen: set[tuple[str, str]] = set()
-
-    def add_edge(caller: str, callee: str) -> None:
-        key = (caller, callee)
-        if key not in seen and caller != callee:
-            seen.add(key)
-            edges.append(CallEdge(caller_path=caller, callee_path=callee))
-
-    def resolve_name(name: str) -> str | None:
-        if (rel_path, name) in tl_lookup:
-            return tl_lookup[(rel_path, name)]
-        if name in import_names:
-            tgt_path, orig_name = import_names[name]
-            if (tgt_path, orig_name) in tl_lookup:
-                return tl_lookup[(tgt_path, orig_name)]
-        return None
-
-    def resolve_self(method_name: str, class_name: str) -> str | None:
-        return method_lookup.get((rel_path, class_name, method_name))
-
-    def walk_body(body: list, caller_sym_path: str, class_ctx: str | None) -> None:
-        # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
-        callees: set[str] = set()
-        for node in _walk_no_inner_defs(body):
-            if len(callees) >= _MAX_CALLS_PER_SYMBOL:
-                break
-            if not isinstance(node, ast.Call):
-                continue
-            callee = None
-            func = node.func
-            if isinstance(func, ast.Name):
-                callee = resolve_name(func.id)
-            elif (
-                isinstance(func, ast.Attribute)
-                and isinstance(func.value, ast.Name)
-                and func.value.id in ("self", "cls")
-                and class_ctx
-            ):
-                callee = resolve_self(func.attr, class_ctx)
-            if callee:
-                add_edge(caller_sym_path, callee)
-                callees.add(callee)
-
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            caller = tl_lookup.get((rel_path, node.name))
-            if caller:
-                walk_body(node.body, caller, None)
-        elif isinstance(node, ast.ClassDef):
-            for item in node.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    caller = method_lookup.get((rel_path, node.name, item.name))
-                    if caller:
-                        walk_body(item.body, caller, node.name)
-
-    return edges
 
 
 def _extract_module_docstring(abs_path: str) -> str:

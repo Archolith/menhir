@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from menhir.infrastructure.project_scanner_core import (
@@ -32,15 +33,22 @@ _FROM_RE = re.compile(r"^from\s+(\.*)([\w.]*)\s+import\s+(.+)$")
 _IMPORT_RE = re.compile(r"^import\s+(.+)$")
 
 
-def _python_imports(text: str) -> list[_PyImport]:
+def _parse_python(text: str) -> ast.Module | None:
+    """The syntax tree of *text*, or None when `ast` cannot parse it (a syntax error, Python 2)."""
+    try:
+        return ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _python_imports(text: str, tree: ast.Module | None = None) -> list[_PyImport]:
     """Every import statement in *text*, read with `ast` (#681).
 
-    A file `ast` cannot parse (a syntax error, Python 2) falls back to the old line match, so a
-    broken file still contributes what it can rather than nothing.
+    A file `ast` cannot parse falls back to the old line match, so a broken file still contributes
+    what it can rather than nothing. Pass *tree* when *text* is already parsed.
     """
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    tree = tree or _parse_python(text)
+    if tree is None:
         return _python_imports_by_line(text)
     found: list[_PyImport] = []
     for node in ast.walk(tree):
@@ -180,23 +188,20 @@ def _shared_dir_depth(a: str, b: str) -> int:
     return depth
 
 
-def _resolve_python_import(
-    imp: _PyImport, importer: str, index: _PyModuleIndex
-) -> tuple[set[str], dict[str, tuple[str, str]]]:
-    """Files one import statement links to, and the local names it binds to a module's members.
+def _resolve_python_import(imp: _PyImport, importer: str, index: _PyModuleIndex) -> set[str]:
+    """Files one import statement links to.
 
     `from pkg import sub` links to `pkg/sub.py` when `sub` is a module and to `pkg` otherwise;
     a relative import resolves against the importing file's own package.
     """
     module, names, level = imp
     targets: set[str] = set()
-    bound: dict[str, tuple[str, str]] = {}
     if level:
         base = index.relative_base(importer, level, module)
         if base is None:
-            return targets, bound
+            return targets
         owner = index.file_at(base)
-        for original, local in names:
+        for original, _local in names:
             sub = index.file_at(f"{base}/{original}" if base else original)
             if sub and original != "*":
                 targets.add(sub)
@@ -206,13 +211,12 @@ def _resolve_python_import(
                     targets.add(owner)
             elif owner:
                 targets.add(owner)
-                bound[local] = (owner, original)
         if not names and owner:
             targets.add(owner)
     elif names:
         owner = index.absolute(module, importer)
         package_init = index.exact(module, importer)
-        for original, local in names:
+        for original, _local in names:
             sub = index.exact(f"{module}.{original}", importer) if original != "*" else None
             if sub:
                 targets.add(sub)
@@ -221,14 +225,12 @@ def _resolve_python_import(
                     targets.add(package_init)
             elif owner:
                 targets.add(owner)
-                bound[local] = (owner, original)
     else:
         target = index.absolute(module, importer)
         if target:
             targets.add(target)
     targets.discard(importer)
-    bound = {k: v for k, v in bound.items() if v[0] != importer}
-    return targets, bound
+    return targets
 
 
 def _analyze_python_imports(
@@ -236,8 +238,9 @@ def _analyze_python_imports(
     files: list[FileEntry],
     roots: dict[str, list[StackRoot]] | None = None,
     unread: list[str] | None = None,
-) -> tuple[list[ImportEdge], dict[str, dict[str, tuple[str, str]]]]:
-    """IMPORTS edges and the CALLS name map from one `ast` read of every `.py` file.
+    on_tree: Callable[[str, ast.Module], None] | None = None,
+) -> list[ImportEdge]:
+    """IMPORTS edges from one `ast` read of every `.py` file, each tree also handed to *on_tree*.
 
     Runs on every Python file whatever the root stack (#681): a monorepo with no root signal
     still has Python in it.
@@ -247,9 +250,8 @@ def _analyze_python_imports(
     index = _PyModuleIndex(files, roots)
     edges: list[ImportEdge] = []
     seen: set[tuple[str, str]] = set()
-    name_maps: dict[str, dict[str, tuple[str, str]]] = {}
     for f in files:
-        if not f.rel_path.endswith(".py") or f.role == "config":
+        if not f.rel_path.endswith(".py"):
             continue
         full_path = root / f.rel_path
         try:
@@ -259,22 +261,22 @@ def _analyze_python_imports(
         except OSError:
             # An editor's atomic save can make the file vanish for an instant. Absence of its
             # edges then says nothing; record it so the writer leaves its stored edges alone.
-            if unread is not None:
+            if unread is not None and f.role != "config":
                 unread.append(f.rel_path)
             continue
-        name_map: dict[str, tuple[str, str]] = {}
-        for imp in _python_imports(text):
-            targets, bound = _resolve_python_import(imp, f.rel_path, index)
-            for target in sorted(targets):
+        tree = _parse_python(text)
+        if tree is not None and on_tree is not None:
+            on_tree(f.rel_path, tree)
+        if f.role == "config":
+            continue
+        for imp in _python_imports(text, tree):
+            for target in sorted(_resolve_python_import(imp, f.rel_path, index)):
                 if (f.rel_path, target) not in seen:
                     seen.add((f.rel_path, target))
                     edges.append(ImportEdge(source_path=f.rel_path, target_path=target))
-            name_map.update(bound)
-        if name_map:
-            name_maps[f.rel_path] = name_map
-    return edges, name_maps
+    return edges
 
 
 def _parse_imports(root: Path, files: list[FileEntry], stack: str = "") -> list[ImportEdge]:
     """Python IMPORTS edges. *stack* is ignored: the stack is decided per directory (#681)."""
-    return _analyze_python_imports(root, files)[0]
+    return _analyze_python_imports(root, files)

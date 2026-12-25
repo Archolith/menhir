@@ -586,7 +586,7 @@
       "src/menhir/infrastructure/project_scanner_dependencies.py": 1,
       "src/menhir/infrastructure/project_scanner_edges.py": 3,
       "src/menhir/infrastructure/project_scanner_imports.py": 2,
-      "src/menhir/infrastructure/project_scanner_symbols.py": 2,
+      "src/menhir/infrastructure/project_scanner_symbols.py": 1,
       "src/menhir/infrastructure/projection_lifecycle_repository_reads.py": 1,
       "src/menhir/infrastructure/publish_fence.py": 1,
       "src/menhir/infrastructure/self_binding.py": 2,

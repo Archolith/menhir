@@ -471,7 +471,7 @@ class TestStructureGraphWriter:
 
         writer.write_project(scan, session_id="s1", user_id="u1")
 
-        calls_calls = [(q, p) for q, p in neo4j.calls if "CALLS" in q]
+        calls_calls = [(q, p) for q, p in neo4j.calls if "CALLS" in q and "MERGE" in q]
         assert len(calls_calls) == 1
         query, params = calls_calls[0]
         assert params["target_name"] == "other-proj"
