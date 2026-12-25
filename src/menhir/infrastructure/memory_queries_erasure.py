@@ -11,6 +11,7 @@ from typing import Any
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.view_erase_blank import (
@@ -238,10 +239,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         note_filter = "n.memory_uuid IN memory_uuids"
         if scoped:
             rc_filter += " " + cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc.")
-            note_filter += (
-                " AND CASE WHEN trim(toString(coalesce(n.namespace, ''))) = '' "
-                "THEN 'default' ELSE trim(toString(n.namespace)) END = $namespace_key"
-            )
+            note_filter += f" AND ({fence_key_cypher('n')}) = $namespace_key"
         return f"""
         OPTIONAL MATCH (rc:Entity)
         WHERE rc.raw_capture_for IN $erased_uuids {rc_filter}
