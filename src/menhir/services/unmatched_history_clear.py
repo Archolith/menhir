@@ -138,16 +138,9 @@ def _run(
     uh.ensure_schema(conn)
     conn.commit()
     _require_source_tables(conn)
-    if not _backfill_marker_present(conn):
-        logger.warning(
-            "unmatched history clear not due: the departed_subjects backfill has not finished"
-        )
+    encoded_identity = _ready_identity(graph_adapter, conn)
+    if encoded_identity is None:
         return NOT_DUE
-    identity = graph_adapter.snapshot_store_identity()
-    if identity is None:
-        logger.warning("unmatched history clear not due: the graph store identity is unknown")
-        return NOT_DUE
-    encoded_identity = json.dumps(identity)
     state = _claim_state(conn, encoded_identity)
     if state.done_at is not None:
         return ALREADY_DONE
@@ -184,6 +177,22 @@ def _run(
     uh.mark_done(conn, utc_now_iso())
     conn.commit()
     return DONE
+
+
+def _ready_identity(
+    graph_adapter: UnmatchedGraphQueries, conn: sqlite3.Connection
+) -> str | None:
+    """The encoded store identity once the backfill has finished, or None when not due."""
+    if not _backfill_marker_present(conn):
+        logger.warning(
+            "unmatched history clear not due: the departed_subjects backfill has not finished"
+        )
+        return None
+    identity = graph_adapter.snapshot_store_identity()
+    if identity is None:
+        logger.warning("unmatched history clear not due: the graph store identity is unknown")
+        return None
+    return json.dumps(identity)
 
 
 def _anything_to_decide(
