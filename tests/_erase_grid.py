@@ -632,7 +632,7 @@ _PUBLICATION_INTENT = (
 )
 _VIEW_REPAIR_LEFT = kept(
     "An erase does not touch receipts written before the erase writers stopped storing names; "
-    "every start clears them (bootstrap.py:490), which the grid checks after the erases. "
+    "every normal start clears them (bootstrap.py:490), which the grid checks after the erases. "
     "Receipts written today hold no names: they keep view_key only for scalar kinds, where it is "
     "namespace, uuid and a slot hash.",
     "old_receipt",

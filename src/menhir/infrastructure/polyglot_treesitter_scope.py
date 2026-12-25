@@ -7,16 +7,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import ImportTarget
 from menhir.infrastructure.polyglot_treesitter_core import (
-    _C_CPP_LANGS, _TS_JS_LANGS, _child_text_by_field, _first_child_of_types, _node_text,
+    _C_CPP_LANGS, _child_text_by_field, _first_child_of_types, _node_text,
 )
 from menhir.infrastructure.polyglot_treesitter_resolve import _decl_name, _type_name
 from menhir.infrastructure.polyglot_treesitter_rust_types import rust_type_path
-from menhir.infrastructure.polyglot_treesitter_type_text import ts_class_name
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -34,7 +33,6 @@ class Binding:
 Frame = dict[str, Binding]
 Frames = tuple[Frame, ...]
 Bindings = list[tuple[str, Binding]]
-Hoisted = list[tuple["Node", str, Binding]]
 
 def lookup(frames: Frames, name: str) -> Binding | None:
     """The innermost binding of *name*, or None."""
@@ -89,8 +87,6 @@ def make_binding(written: str, lang: str) -> Binding:
             return Binding()
         name = _type_name(raw)
         return Binding(type=name, invokable=not name)
-    if lang in _TS_JS_LANGS:
-        return Binding() if raw in ("let", "const", "var") else Binding(type=ts_class_name(raw))
     if lang == "rust":
         return Binding(type=rust_type_path(raw))
     return Binding(type=_type_name(raw))
@@ -120,21 +116,14 @@ def _sset(names: str) -> frozenset[str]:
 _GO_FUNCTIONS = _sset("function_declaration method_declaration func_literal")
 _GO_PARAMS = _sset("parameter_declaration variadic_parameter_declaration")
 _KOTLIN_FUNCTIONS = _sset("function_declaration secondary_constructor anonymous_function")
-_TS_FUNCTIONS = _sset("function_declaration generator_function_declaration function_expression arrow_function method_definition function generator_function")
-_TS_FUNCTION_VALUES = _sset("arrow_function function_expression function")
 _GO_SCOPE = _GO_FUNCTIONS | _sset("block if_statement for_statement expression_switch_statement type_switch_statement select_statement expression_case type_case default_case communication_case")
 _JAVA_SCOPE = _sset("method_declaration constructor_declaration lambda_expression block constructor_body if_statement for_statement enhanced_for_statement while_statement do_statement switch_expression switch_statement switch_block switch_rule switch_block_statement_group try_statement try_with_resources_statement catch_clause")
 _KOTLIN_SCOPE = _KOTLIN_FUNCTIONS | _sset("lambda_literal function_body control_structure_body statements class_body if_expression for_statement while_statement do_while_statement when_expression when_entry try_expression catch_block finally_block")
-_TS_SCOPE = _TS_FUNCTIONS | _sset("statement_block class_static_block if_statement for_statement for_in_statement while_statement do_statement switch_statement switch_body switch_case switch_default try_statement catch_clause with_statement")
-_TS_HOIST_BLOCKS = _sset("statement_block class_static_block switch_body for_statement")
-_TS_DECLARED_TYPES = _sset("identifier object_pattern array_pattern variable_declarator")
 _C_SCOPE = _sset("function_definition lambda_expression compound_statement if_statement for_statement for_range_loop while_statement do_statement switch_statement case_statement try_statement catch_clause")
 _RUST_SCOPE = _sset("function_item closure_expression block unsafe_block async_block if_expression for_expression while_expression loop_expression match_expression match_arm")
 
 def opens_scope(node: Node, lang: str) -> bool:
     """Whether *node* gets its own frame."""
-    if lang in _TS_JS_LANGS:
-        return node.type in _TS_SCOPE
     if lang in _C_CPP_LANGS:
         return node.type in _C_SCOPE
     table = {"go": _GO_SCOPE, "java": _JAVA_SCOPE, "kotlin": _KOTLIN_SCOPE, "rust": _RUST_SCOPE}
@@ -179,8 +168,6 @@ def parameter_bindings(node: Node, data: bytes, lang: str) -> list[tuple[str, Bi
         return _java_parameters(node, data)
     if lang == "kotlin":
         return _kotlin_parameters(node, data)
-    if lang in _TS_JS_LANGS:
-        return _ts_parameters(node, data, lang)
     if lang in _C_CPP_LANGS:
         return _c_parameters(node, data, lang)
     return _rust_parameters(node, data) if lang == "rust" else []
@@ -264,56 +251,6 @@ def _kotlin_parameters(node: Node, data: bytes) -> Bindings:
         return [("it", Binding())]
     return [e for child in _named_children(params) if child.type in ("variable_declaration", "multi_variable_declaration", "parameter", "ERROR") for e in _kotlin_variable_bindings(child, data)]
 
-def _ts_type_raw(node: Node, data: bytes) -> str:
-    typed = node.child_by_field_name("type") or _first_child_of_types(node, ("type_annotation",))
-    if typed is None:
-        return ""
-    if typed.type == "type_annotation":
-        named = _named_children(typed)
-        if not named:
-            return ""
-        typed = named[-1]
-    return _text(typed, data)
-def _ts_pattern_names(node: Node | None, data: bytes) -> list[str]:
-    if node is None:
-        return []
-    kind = node.type
-    if kind in ("identifier", "shorthand_property_identifier_pattern", "shorthand_property_identifier"):
-        return [_text(node, data)]
-    if kind in ("rest_pattern", "object_pattern", "array_pattern"):
-        return [n for child in _named_children(node) for n in _ts_pattern_names(child, data)]
-    if kind in ("assignment_pattern", "object_assignment_pattern"):
-        named = _named_children(node)
-        return _ts_pattern_names(node.child_by_field_name("left") or (named[0] if named else None), data)
-    if kind == "pair_pattern":
-        named = _named_children(node)
-        return _ts_pattern_names(node.child_by_field_name("value") or (named[-1] if named else None), data)
-    if kind in ("required_parameter", "optional_parameter"):
-        return _ts_pattern_names(node.child_by_field_name("pattern"), data)
-    return []
-def _ts_pattern_binding(pattern: Node | None, raw: str, lang: str) -> Binding:
-    """A written type applies only to a plain identifier pattern."""
-    if raw and pattern is not None and pattern.type == "identifier":
-        return make_binding(raw, lang)
-    return Binding()
-def _ts_param_entries(node: Node, data: bytes, lang: str) -> Bindings:
-    wrapped = node.type in ("required_parameter", "optional_parameter")
-    pattern = node.child_by_field_name("pattern") if wrapped else node
-    raw = _ts_type_raw(node, data) if wrapped else ""
-    return _many(_ts_pattern_names(pattern, data), _ts_pattern_binding(pattern, raw, lang))
-def _ts_formal_params(params: Node, data: bytes, lang: str) -> Bindings:
-    return [e for child in _named_children(params) for e in _ts_param_entries(child, data, lang)]
-def _ts_parameters(node: Node, data: bytes, lang: str) -> Bindings:
-    if node.type == "arrow_function":
-        params = node.child_by_field_name("parameters")
-        if params is not None:
-            return _ts_formal_params(params, data, lang)
-        param = node.child_by_field_name("parameter")
-        return _ts_param_entries(param, data, lang) if param is not None else []
-    if node.type not in _TS_FUNCTIONS:
-        return []
-    params = node.child_by_field_name("parameters")
-    return _ts_formal_params(params, data, lang) if params is not None else []
 
 _C_DECLARATORS = _sset("identifier field_identifier pointer_declarator reference_declarator array_declarator function_declarator init_declarator parenthesized_declarator structured_binding_declarator attributed_declarator")
 _C_PARAM_TYPES = _sset("parameter_declaration optional_parameter_declaration variadic_parameter_declaration")
@@ -440,8 +377,6 @@ def declared_bindings(node: Node, data: bytes, lang: str) -> list[tuple[str, Bin
         return _java_declared(node, data)
     if lang == "kotlin":
         return _kotlin_declared(node, data)
-    if lang in _TS_JS_LANGS:
-        return _ts_declared(node, data, lang)
     if lang in _C_CPP_LANGS:
         return _c_declared(node, data, lang)
     return _rust_declared(node, data) if lang == "rust" else []
@@ -526,35 +461,6 @@ def _kotlin_declared(node: Node, data: bytes) -> Bindings:
     if kind == "function_declaration" and node.parent is not None:
         return [] if node.parent.type in ("source_file", "class_body") else _one(_kotlin_ident(node, data), Binding(local_fn=True))
     return []
-def _ts_for_keyword(node: Node, data: bytes) -> str:
-    """The `var`/`let`/`const` keyword that opens a `for (...)` header."""
-    left = node.child_by_field_name("left")
-    if left is None:
-        return ""
-    text = data[node.start_byte : left.start_byte].decode("utf-8", errors="replace")
-    match = re.search(r"\b(const|let|var)\b", text)
-    return match.group(1) if match else ""
-def _ts_for_declares(node: Node, data: bytes) -> bool:
-    if node.child_by_field_name("left") is None:
-        return False
-    return _ts_for_keyword(node, data) in ("const", "let")
-def _ts_for_left_bindings(left: Node | None, data: bytes) -> Bindings:
-    if left is None:
-        return []
-    pattern = left.child_by_field_name("name") if left.type == "variable_declarator" else left
-    return _many(_ts_pattern_names(pattern, data), Binding())
-def _ts_declared(node: Node, data: bytes, lang: str) -> Bindings:
-    if node.type not in _TS_DECLARED_TYPES:
-        return []
-    parent = node.parent
-    if parent is None:
-        return []
-    if parent.type == "catch_clause" and _same_node(parent.child_by_field_name("parameter"), node):
-        param = parent.child_by_field_name("parameter")
-        return _many(_ts_pattern_names(param, data), _ts_pattern_binding(param, _ts_type_raw(parent, data), lang)) if param else []
-    if parent.type == "for_in_statement" and _same_node(parent.child_by_field_name("left"), node) and _ts_for_declares(parent, data):
-        return _ts_for_left_bindings(node, data)
-    return []
 def _c_is_function_decl(decl: Node | None) -> bool:
     cur = decl
     for _ in range(20):
@@ -608,102 +514,4 @@ def _rust_declared(node: Node, data: bytes) -> Bindings:
             return _rust_pattern_bindings(node.parent.child_by_field_name("pattern"), "", data)
     return []
 
-_TS_TYPE_DECLARATIONS = _sset("class class_declaration abstract_class_declaration interface_declaration type_alias_declaration enum_declaration internal_module module type_parameter")
-def ts_inner_type_names(root: Node, data: bytes) -> frozenset[str]:
-    """The types a TS/JS file declares below its top level: in a function, a block or a namespace."""
-    names: set[str] = set()
-    top = [c for child in root.children for c in (child.children if child.type in ("export_statement", "expression_statement") else (child,))]
-    stack = [c for node in top for c in node.children]
-    while stack:
-        node = stack.pop()
-        if node.type in _TS_TYPE_DECLARATIONS:
-            names.update(_child_text_by_field(node, "name", data).split("."))
-        elif node.type == "import_alias":
-            names.add(_text(_first_child_of_types(node, ("identifier",)), data))
-        stack.extend(node.named_children)
-    for node in top:  # `namespace A.ns {}` declares `ns` inside `A`
-        if node.type in ("internal_module", "module"):
-            names.update(_child_text_by_field(node, "name", data).split(".")[1:])
-    return frozenset(names)
 
-def hoisted_bindings(node: Node, data: bytes, lang: str) -> list[tuple[Node, str, Binding]]:
-    """JS/TS names that cover their whole block or function from its start."""
-    if lang not in _TS_JS_LANGS:
-        return []
-    if node.type in _TS_FUNCTIONS:
-        return _ts_function_hoisted(node, data, lang)
-    return _ts_block_hoisted(node, data, lang) if node.type in _TS_HOIST_BLOCKS else []
-def _ts_vd_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
-    name_node = node.child_by_field_name("name")
-    binding = _ts_pattern_binding(name_node, _ts_type_raw(node, data), lang)
-    if _ts_function_value(node):
-        binding = replace(binding, local_fn=True)
-    return [(node, name, binding) for name in _ts_pattern_names(name_node, data) if name and name != "_"]
-def _ts_function_value(node: Node) -> bool:
-    """Whether a declarator's value is a function written where it is declared."""
-    value = node.child_by_field_name("value")
-    return value is not None and value.type in _TS_FUNCTION_VALUES
-def _ts_named_hoisted(node: Node, data: bytes, binding: Binding) -> Hoisted:
-    """The one name a named declaration hoists, when it has a usable name."""
-    name = _child_text_by_field(node, "name", data)
-    return [(node, name, binding)] if name and name != "_" else []
-def _ts_declarators_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
-    """The bindings a declaration statement's direct declarators hoist."""
-    return [
-        e
-        for vd in _named_children(node)
-        if vd.type == "variable_declarator"
-        for e in _ts_vd_hoisted(vd, data, lang)
-    ]
-def _ts_block_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
-    """A block names its direct `const`/`let`/`function`/`class` declarations from its start.
-
-    All cases of a `switch` share one block, a namespace also names what it exports, and a classic `for` names its header's declarations.
-    """
-    out: Hoisted = []
-    for child in _named_children(node):
-        if child.type in ("switch_case", "switch_default", "export_statement"):
-            out += _ts_block_hoisted(child, data, lang)
-        elif child.type in ("lexical_declaration", "variable_declaration"):
-            out += _ts_declarators_hoisted(child, data, lang)
-        elif child.type in ("function_declaration", "generator_function_declaration"):
-            out += _ts_named_hoisted(child, data, Binding(local_fn=True))
-        elif child.type in ("class_declaration", "internal_module"):
-            out += _ts_named_hoisted(child, data, Binding())
-        elif child.type == "expression_statement":  # a namespace without `export`
-            out += [e for c in _named_children(child) if c.type == "internal_module" for e in _ts_named_hoisted(c, data, Binding())]
-    return out
-def _ts_var_loop_hoisted(node: Node, data: bytes) -> Hoisted:
-    """`for (var x of xs)`: a `var` loop variable covers its whole function."""
-    left = node.child_by_field_name("left")
-    if left is None:
-        return []
-    return [
-        (left, name, Binding())
-        for name in _ts_pattern_names(left, data)
-        if name and name != "_"
-    ]
-def _ts_visit_var_hoist(node: Node, data: bytes, lang: str, out: Hoisted) -> None:
-    """Collect the `var` and function declarations a function body hoists to its start."""
-    kind = node.type
-    if kind in ("function_declaration", "generator_function_declaration"):
-        out += _ts_named_hoisted(node, data, Binding(local_fn=True))
-        return
-    if kind in _TS_FUNCTIONS or kind in (
-        "class_declaration", "class", "class_static_block", "method_definition",
-    ):
-        return
-    if kind == "variable_declaration":
-        out += _ts_declarators_hoisted(node, data, lang)
-        return
-    if kind == "for_in_statement" and _ts_for_keyword(node, data) == "var":
-        out += _ts_var_loop_hoisted(node, data)
-    for child in _named_children(node):
-        _ts_visit_var_hoist(child, data, lang, out)
-def _ts_function_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
-    body = node.child_by_field_name("body")
-    if body is None or body.type != "statement_block":
-        return []
-    out: Hoisted = []
-    _ts_visit_var_hoist(body, data, lang, out)
-    return out

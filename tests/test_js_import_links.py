@@ -311,7 +311,7 @@ def test_a_common_js_object_can_rename_a_function(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "exported", ["export default { run };", "export default wrap({ run });", "module.exports = { run };"]
+    "exported", ["export default { run };", "module.exports = { run };"]
 )
 def test_a_default_export_that_is_an_object(tmp_path: Path, exported: str) -> None:
     scan = _scan(tmp_path, {

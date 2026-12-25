@@ -68,8 +68,7 @@ from menhir.infrastructure.polyglot_treesitter_symbols import _extract_rust_type
 from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
-    from menhir.infrastructure.polyglot_treesitter_js import JsModules
-    from tree_sitter import Node
+        from tree_sitter import Node
 
 
 def _index_file_set(index: PolyglotSymbolIndex) -> set[str]:
@@ -109,11 +108,10 @@ class _RustCallResolver(_CallResolver):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
-        js_modules: JsModules,
         file_set: set[str],
         module_items: RustModuleItems | None = None,
     ) -> None:
-        super().__init__("rust", rel_path, file_imports, index, imported, file_types, js_modules)
+        super().__init__("rust", rel_path, file_imports, index, imported, file_types)
         self.module_items = module_items if module_items is not None else RustModuleItems()
         self.file_set = file_set
         self.crate_root = rust_crate_root_parts(rel_path, file_set)
@@ -501,7 +499,9 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         class_ctx: str,
         own_fields: dict[str, Binding] | None,
     ) -> tuple[str, dict[str, Binding] | None]:
-        """The class and own fields an `impl` block gives its children."""
+        """The class and own fields an `impl` block or a trait gives its children."""
+        if node.type == "trait_item":
+            return _child_text(node, "name", self.data), {}
         if node.type != "impl_item":
             return class_ctx, own_fields
         type_node = node.child_by_field_name("type")
@@ -568,7 +568,6 @@ def extract_rust_call_edges(
     file_imports: FileImports | None,
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
-    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -585,7 +584,6 @@ def extract_rust_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, "rust"),
-        js_modules,
         file_set,
         rust_module_items(tree, data, rust_scope_at, _use_declaration_locals),
     )

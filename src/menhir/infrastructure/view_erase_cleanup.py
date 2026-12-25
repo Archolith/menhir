@@ -282,7 +282,7 @@ def write_clear_receipts(store: GraphExecutor, repair_keys: list[str]) -> list[s
 def clear_old_receipts(store: GraphExecutor, *, page_size: int = MAX_WRITE_ROWS) -> int:
     """Clear names and old error text from every repair receipt that holds any; returns the count.
 
-    Runs at every start: a claimed receipt keeps its error until the claim ends, and a process of
+    Runs at every normal start: a claimed receipt keeps its error until the claim ends, and a process of
     an older version can still write names.
     """
     if page_size < 1:

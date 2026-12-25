@@ -30,6 +30,8 @@ MODULES = (
     "infrastructure.polyglot_treesitter_file_vars",
     "infrastructure.polyglot_treesitter_imports",
     "infrastructure.polyglot_treesitter_js",
+    "infrastructure.polyglot_treesitter_js_calls",
+    "infrastructure.polyglot_treesitter_js_syntax",
     "infrastructure.polyglot_treesitter_resolve",
     "infrastructure.polyglot_treesitter_rust",
     "infrastructure.polyglot_treesitter_rust_calls",
