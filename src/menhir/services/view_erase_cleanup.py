@@ -17,8 +17,8 @@ from typing import Any
 from menhir.infrastructure.graph_tx_types import GraphExecutor
 from menhir.infrastructure.view_erase_cleanup import (
     MAX_WRITE_ROWS,
+    list_all_receipt_keys,
     list_head_uuids,
-    list_receipt_keys,
     list_target_views,
     walk_supersedes,
     write_blank_views,
@@ -104,20 +104,6 @@ def _list_heads(store: GraphExecutor, page_size: int) -> list[str]:
     return heads
 
 
-def _list_receipts(store: GraphExecutor, page_size: int) -> list[str]:
-    keys: list[str] = []
-    after = ""
-    while True:
-        page = list_receipt_keys(store, after=after, limit=page_size)
-        if not page:
-            break
-        keys.extend(page)
-        after = page[-1]
-        if len(page) < page_size:
-            break
-    return keys
-
-
 def _list_targets(store: GraphExecutor, page_size: int) -> list[dict[str, Any]]:
     heads = _list_heads(store, page_size)
     if not heads:
@@ -150,7 +136,7 @@ def run_view_erase_cleanup(
         raise ValueError("page_size must be positive")
 
     targets = _list_targets(store, page_size)
-    receipt_keys = _list_receipts(store, page_size)
+    receipt_keys = list_all_receipt_keys(store, page_size)
     blanked = {"views": 0, "receipts": 0}
     skipped = 0
     remaining = {"views": len(targets), "receipts": len(receipt_keys)}
@@ -173,7 +159,7 @@ def run_view_erase_cleanup(
             skipped += max(0, len(page) - len(written))
         remaining = {
             "views": len(_list_targets(store, page_size)),
-            "receipts": len(_list_receipts(store, page_size)),
+            "receipts": len(list_all_receipt_keys(store, page_size)),
         }
 
     return ViewEraseCleanupReport(

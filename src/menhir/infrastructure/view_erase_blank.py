@@ -118,6 +118,28 @@ def blanked_property_names() -> frozenset[str]:
     ) | frozenset(("view_key",))
 
 
+def view_needs_erase_work(variable: str = "v") -> str:
+    """A parenthesised Cypher test for a View version this erase still has to blank or retire.
+
+    True when ``variable`` still names ``$node_uuid`` as evidence or turn, is still current, holds
+    any property no name in ``$blanked_properties`` covers, still carries text in an emptied field,
+    or keeps a subject-built ``view_key`` on a kind that is not scalar.
+    """
+    emptied = " OR ".join(
+        f"coalesce({variable}.{name}, '') <> ''" for name in EMPTIED_TEXT_PROPERTIES
+    )
+    scalar_kind = scalar_view_kind_predicate(f"coalesce({variable}.view_kind, '')")
+    return (
+        f"($node_uuid IN coalesce({variable}.episode_uuids, []) "
+        f"OR {variable}.turn_evidence_uuid = $node_uuid "
+        f"OR (coalesce({variable}.view_current, {variable}.qs_current, true) "
+        f"AND NOT coalesce({variable}.retired, false)) "
+        f"OR any(k IN keys({variable}) WHERE NOT k IN $blanked_properties) "
+        f"OR {emptied} "
+        f"OR ({variable}.view_key IS NOT NULL AND NOT ({scalar_kind})))"
+    )
+
+
 def blank_view_text(variable: str = "v") -> str:
     """A ``SET`` replacing every property of ``variable`` with the keep-list.
 

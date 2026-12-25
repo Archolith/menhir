@@ -34,6 +34,8 @@ _CHANGED_COUNTS = (
     "edges_flagged",
     "conflicts_deleted",
     "merge_audits_tombstoned",
+    "leftover_views_scrubbed",
+    "leftover_notes_deleted",
 )
 
 

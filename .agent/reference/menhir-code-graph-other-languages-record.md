@@ -27,7 +27,7 @@ The figures describe the scanner before imports were followed, except in
   (project fully indexed)".
 - That is fixed. Every source file in the three TypeScript projects now gets its complete test list, where
   63 of 580 did in the largest.
-- After two rounds of rules Menhir finds 76% to 93% of the TypeScript call links and 77% of the Go ones, with
+- After three rounds of rules Menhir finds 76% to 93% of the TypeScript call links and 78% of the Go ones, with
   no wrong link known in the four projects. Between 12% and 22% of called functions still show no caller.
 - What is left is mostly calls to nested functions, Go types that need one more step to read, and types that
   only a compiler can infer. The last kind is 0.3% of the links in one project, 3% in another and 15% in
@@ -166,7 +166,7 @@ out from the reference, not a prototype.
 
 ### Bugs found on the way
 
-The first round fixed the fourth, and the second round the others.
+All are fixed now.
 
 - **Go `package.Function()` works for one file per package.** The import map keeps one file for each
   package name, the last one listed. 243 of 244 links into that file are found and 0 of 733 into the
@@ -238,16 +238,56 @@ function of an imported file.
   ones, twice, while committing. Neo4j then had to be restarted, so a server that small is not safe for a
   project of this size.
 
+## After the scoping rules
+
+#1523 and #1524 replaced guessing by name with scoping rules for the Tree-sitter languages, on top of the
+import changes above. Scanner output on 17 repositories (TypeScript, JavaScript, Java, Kotlin, Go, Rust,
+C++), calls into Python files left out, compared with `main` at `4851b9084`:
+
+| Call links | Before | After | Gone | New |
+|---|---|---|---|---|
+| All 17 repositories | 46,250 | 52,221 | 138 | 6,109 |
+
+- The new links are nearly all outside TypeScript and JavaScript. They were not checked one by one.
+- 48 of the 138 are TypeScript or JavaScript, and all were read. Most were right: calls on a local
+  `const x = new C()`, which gets no type because inferring it kept producing wrong links in constructed
+  cases, and calls to a function declared inside another. About ten in Reasonix follow a field of an
+  intersection type or of `this.options`, or a local narrowed from a union. At least six were wrong.
+- 43 are in Cataclysm-DDA. Their names were read, not the source: some were right, such as calls through
+  a chain of fields.
+- These are counts, not recall or precision, because no compiler was used as the reference.
+- Known wrong links that `main` does not draw, from constructed cases: a nested Java type whose outer class
+  differs, a field of a C++ class when two namespaces hold a class of that name, and a TypeScript class whose
+  static method has the name of a method it inherits or of an instance method the call meant. Searching only
+  the declaring file fixed the C++ case but removed 232 links in Cataclysm-DDA. An override made by
+  assignment (`this.run = make()`, `A.prototype.run = ..`) is not seen, so the parent's method is linked. So
+  is a `module.exports` method replaced in a rare form: destructuring, `delete`, a second key of the same
+  name, a comment inside the assignment, or another file. An arrow-function field of an abstract class can
+  link to a method of the same name on an object in that file.
+- Known wrong links that `main` draws too: a method called on an imported value that is neither a class nor
+  made by `new` goes to the only function of that name in its file, so `list.map()` on an exported array can
+  reach an unrelated `map` there. The same holds for a class whose parent is an expression, a value or in a
+  namespace of the file.
+- Known right links that `main` draws and this does not: a static call on a class inside a namespace of the
+  same file, a function of a namespace merged with a class, a file that imports its own object through
+  another module, methods given to a constructor or added to a class (`new Vue({ methods })`,
+  `Object.assign(Api.prototype, ..)`), a class whose name a class inside a function also has when that one
+  has a field of the method's name, `self` set as `this as A`, `this!`, `(this)` or after its declaration, a
+  class reached through a local object or a static member (`new lib.X()`, `extends lib.Base`), and a method
+  attached to a function that shares its name with an `export declare namespace`.
+
 ## After fuller call rules
 
-The same four projects, measured the same way. "Before" is with imports followed.
+TypeScript and JavaScript now have a call resolver of their own, and the other languages keep the scoping rules
+above with a few additions. The four projects are measured as before. "Before" is `main` at `3f96915d`, with the
+scoping rules.
 
 | Before, after | Private front end | Hono | Excalidraw | Caddy |
 |---|---|---|---|---|
-| Call links found | 59.4%, 92.1% | 57.1%, 75.9% | 56.8%, 93.0% | 48.8%, 77.4% |
-| Found, of real | 894, 1,387 of 1,506 | 1,088, 1,445 of 1,905 | 6,398, 10,474 of 11,257 | 3,422, 5,424 of 7,009 |
-| Wrong | 0, 0 of 1,387 | 7, 0 of 1,159 | 5, 0 of 10,568 | 14, 0 of 5,424 |
-| Called functions that show no caller | 402, 118 of 922 | 344, 172 of 790 | 1,604, 453 of 3,693 | 546, 244 of 1,688 |
+| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.0% | 72.6%, 77.6% |
+| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,469 of 11,257 | 5,089, 5,440 of 7,009 |
+| Wrong | 0, 0 of 1,387 | 2, 0 of 1,157 | 5, 0 of 10,563 | 0, 0 of 5,440 |
+| Called functions that show no caller | 402, 118 of 922 | 351, 173 of 790 | 1,600, 456 of 3,693 | 343, 240 of 1,688 |
 | Functions and classes stored | 1,280, 1,413 | 2,340, 2,958 | 4,731, 5,928 | 4,554, 4,748 |
 
 The compiler does not confirm 3 of Hono's links and 116 of Excalidraw's. Read by hand, they are right: it points
@@ -255,17 +295,18 @@ to the property or the alias, and Menhir to the function behind it. Import links
 
 | Rule | Languages |
 |---|---|
-| Making an object is a call of its class | TypeScript, JavaScript, Java, Kotlin, C++ |
+| Making an object with `new` is a call of its class, as Kotlin's `Foo()` is | TypeScript, JavaScript, Java, Kotlin, C++ |
 | A component in JSX, and `super()`, are calls | TypeScript, JavaScript |
-| Functions held in objects, class fields, `memo` and the like, default and CommonJS exports are stored | TypeScript, JavaScript |
+| Functions held in objects, class fields, `memo` and the like, namespaces, default and CommonJS exports are stored | TypeScript, JavaScript |
 | Abstract classes, constructors and interface or trait methods are stored | TypeScript, Java, Go and Rust, where the language has them |
-| A variable's type counts only in its own function | All |
-| A call follows inheritance, getters, declared return types and object members | TypeScript, JavaScript |
-| Files of one package see each other | Go, Java, Kotlin |
+| A value has the type that is written, that `new` or a declared return type gives, or of the object it was taken from | TypeScript, JavaScript |
+| A call follows inheritance, getters and object members, over any number of steps | TypeScript, JavaScript |
+| The methods of a type are found in every file of its package | Go |
 | 200 functions per file | All |
 
-No link is made because two names match. A local name hides an imported one, and a receiver without a known
-type gets no link.
+No link is made because two names match. A local name hides an imported one, a `let` that is set again has no type,
+and a receiver without a known type gets no link. The scoping rules left `const x = new C()` without a type,
+because inferring it gave wrong links in constructed cases. Those cases are tests, and pass with the type.
 
 What is still missed, counted by what each link needs. One link can need several:
 
@@ -275,18 +316,19 @@ What is still missed, counted by what each link needs. One link can need several
 | A type that only a compiler infers | 5 | 280 | 334 |
 | A function that is not stored | 8 | 75 | 196 |
 | More than 200 functions in one file | 0 | 131 | 0 |
-| Other | 2 | 89 | 32 |
-| All missed links | 119 | 460 | 783 |
+| All missed links | 119 | 462 | 788 |
 
 With nested functions done as well, a perfect scanner would reach 99.7%, 85.3% and 97.0%. The rest is what SCIP
 could add: 0.3%, 14.7% and 3.0%. In Hono, 252 of its 280 links are methods of `c`, the request context that every
 handler gets as an untyped parameter. A web app written with such a framework would have the same gap.
 
-In Caddy, 1,585 links are missed. 853 need the declared return type of a function, 628 a written type that is reached
-through a field, an embedded struct or an interface, and only 5 need more than what the source says. Go does
-not need SCIP.
+In Caddy, 1,569 links are missed. 863 need the declared return type of a function, about 620 a written type that is
+reached through a field, an embedded struct or an interface, and only 5 need more than what the source says. Go
+does not need SCIP.
 
-- Excalidraw scans in 10.1 to 10.7 s, against 11.2 to 11.9 s before, run in turn.
+- Known limits: a union of two classes gives no link, a type that is declared again inside a function or namespace is
+  not followed anywhere in that file, and what a call to an unknown function returns has no type.
+- Kotlin, Java, Rust and C++ projects were not measured. For them only unit tests show that the additions work.
 - The most functions stored in one project is 5,928, against the project cap of 20,000.
 
 ## Limits

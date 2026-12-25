@@ -16,10 +16,16 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter, Polic
 class _StubNeo4jRepository:
     responses: list[list[dict[str, object]]] = field(default_factory=list)
     calls: list[dict[str, object]] = field(default_factory=list)
+    orphan_read_rows: list[dict[str, object]] = field(default_factory=list)
 
     def execute(
         self, query: str, params: dict[str, object] | None = None, timeout_s: float | None = None
     ) -> list[dict[str, object]]:
+        # ``cleanup_orphan_episodes`` reads the eligible rows with their fence key and records
+        # them before deleting. Where a test supplies those rows, answer that read without
+        # recording it, so calls[0] stays the mutation.
+        if self.orphan_read_rows and "AS fence_key" in query:
+            return self.orphan_read_rows
         self.calls.append({"query": query, "params": params or {}})
         if self.responses:
             return self.responses.pop(0)
@@ -737,13 +743,20 @@ def test_bridge_and_delete_returns_counts() -> None:
 
 @pytest.mark.unit
 def test_cleanup_orphan_episodes_excludes_flagged_rows() -> None:
-    neo4j = _StubNeo4jRepository(responses=[[{"deleted": 2}]])
+    neo4j = _StubNeo4jRepository(
+        responses=[[{"deleted": 2}]],
+        orphan_read_rows=[
+            {"uuid": "ep-1", "fence_key": "default"},
+            {"uuid": "ep-2", "fence_key": "default"},
+        ],
+    )
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     result = adapter.cleanup_orphan_episodes("session-1")
 
     assert result == 2
-    assert neo4j.calls[0]["params"] == {"session_id": "session-1"}
+    assert neo4j.calls[0]["params"] == {
+        "session_id": "session-1", "recorded_uuids": ["ep-1", "ep-2"]}
     assert "coalesce(n.user_flagged, false) = false" in neo4j.calls[0]["query"]
     assert "n.processing_state = 'READY'" in neo4j.calls[0]["query"]
 

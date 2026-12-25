@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import os
 from typing import TYPE_CHECKING, Any
-from menhir.infrastructure.project_scanner import SymbolEntry
+from menhir.infrastructure.project_scanner_core import SymbolEntry
 
 if TYPE_CHECKING:
     from tree_sitter import Node

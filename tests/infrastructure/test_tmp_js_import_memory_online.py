@@ -19,7 +19,7 @@ FILES, SYMBOLS = 1410, 5928
 def test_memory(graph, capfd):  # noqa: F811
     repo, adapter, name, root, claim = graph
     adapter.bootstrap_phase_one()
-    for imports, calls in ((4728, 6425), (4728, 10568), (4728, 15000)):
+    for imports, calls in ((4728, 6386), (4728, 10563), (4728, 15000)):
         repo.execute("MATCH (n:Entity {structure_project: $n}) DETACH DELETE n", {"n": name})
         for phase in ("first", "replace"):
             if phase == "replace":

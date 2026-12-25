@@ -286,8 +286,10 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-# v20 (#1487, #1523): outside Python, more functions are stored (200 per file), and calls follow constructors, JSX,
-# objects, types written in the same function and Go packages.
+# v21 (#1487): outside Python, 200 functions per file, functions held in objects, and calls that follow
+# constructors, JSX, objects and types.
+# v20 (#1523, #1524): Rust `use` trees resolve to files, and a call whose name matches
+# several files gets no guessed edge.
 # v19 (#1487): TypeScript and JavaScript imports follow path aliases, packages in the repository and re-exports.
 # v18: how often a function's name is used where no call link shows it.
 # v17 (#908, #1353): Python call links follow types, constructors, re-exports and nested functions.
@@ -297,7 +299,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 20
+SCANNER_SCHEMA_VERSION = 21
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

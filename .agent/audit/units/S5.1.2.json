@@ -10,9 +10,20 @@
     "src/menhir/infrastructure/polyglot_treesitter_core.py",
     "src/menhir/infrastructure/polyglot_treesitter_imports.py",
     "src/menhir/infrastructure/polyglot_treesitter_js.py",
+    "src/menhir/infrastructure/polyglot_treesitter_bindings.py",
+    "src/menhir/infrastructure/polyglot_treesitter_call_resolve.py",
+    "src/menhir/infrastructure/polyglot_treesitter_chain.py",
+    "src/menhir/infrastructure/polyglot_treesitter_fields.py",
+    "src/menhir/infrastructure/polyglot_treesitter_file_vars.py",
     "src/menhir/infrastructure/polyglot_treesitter_js_calls.py",
     "src/menhir/infrastructure/polyglot_treesitter_js_syntax.py",
+    "src/menhir/infrastructure/polyglot_treesitter_rust.py",
+    "src/menhir/infrastructure/polyglot_treesitter_rust_calls.py",
+    "src/menhir/infrastructure/polyglot_treesitter_rust_types.py",
+    "src/menhir/infrastructure/polyglot_treesitter_rust_uses.py",
+    "src/menhir/infrastructure/polyglot_treesitter_scope.py",
     "src/menhir/infrastructure/polyglot_treesitter_symbols.py",
+    "src/menhir/infrastructure/polyglot_treesitter_type_text.py",
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py"
   ],
   "watches": [
@@ -23,7 +34,7 @@
   "entry_points": [
     "src/menhir/infrastructure/polyglot_treesitter_imports.py#extract_polyglot_imports",
     "src/menhir/infrastructure/polyglot_treesitter_symbols.py#extract_polyglot_symbols",
-    "src/menhir/infrastructure/polyglot_treesitter_resolve.py#extract_polyglot_call_edges",
+    "src/menhir/infrastructure/polyglot_treesitter.py#extract_polyglot_call_edges",
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py#build_symbol_index",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#lang_for_path",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#is_treesitter_available",
@@ -32,19 +43,20 @@
     "src/menhir/infrastructure/polyglot_treesitter_js_syntax.py#js_definitions",
     "src/menhir/infrastructure/polyglot_treesitter_js_syntax.py#read_facts",
     "src/menhir/infrastructure/polyglot_treesitter_imports.py#_resolve_c_include",
-    "src/menhir/infrastructure/polyglot_treesitter_resolve.py#_resolve_rust_use",
-    "src/menhir/infrastructure/polyglot_treesitter_resolve.py#_declared_types",
+    "src/menhir/infrastructure/polyglot_treesitter_rust.py#bind_rust_imports",
+    "src/menhir/infrastructure/polyglot_treesitter_scope.py#declared_bindings",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#_parse_tree"
   ],
   "tests": [
     "tests/test_polyglot_treesitter_scanner.py",
     "tests/test_js_import_links.py",
-    "tests/test_polyglot_call_rules.py"
+    "tests/test_polyglot_call_rules.py",
+    "tests/test_polyglot_call_scopes.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:78-88); extract_polyglot_imports returns ([], {}, {}) when unavailable (polyglot_treesitter_imports.py#extract_polyglot_imports); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:122-133); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_resolve.py#extract_polyglot_call_edges). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:466-472, 503-509)."
+      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:78-88); extract_polyglot_imports returns ([], {}) when unavailable (polyglot_treesitter_imports.py#extract_polyglot_imports); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:122-133); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_call_resolve.py, polyglot_treesitter_js_calls.py). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:466-472, 503-509)."
     },
     {
       "id": "I2",
@@ -64,11 +76,11 @@
     },
     {
       "id": "I6",
-      "text": "Go imports: _test.go files edge to all non-test files in the same directory (polyglot_treesitter_imports.py#extract_polyglot_imports). Import paths under go_module map to that directory, the exact module maps to the root directory, otherwise the first repo directory (dict order) that the import path ends with is used (not a uniqueness check); edges go to all files in the resolved directory with the alias, or the name in the target's package clause. An unmatched import makes no edge, and its name maps to '' so that a call on it stays unresolved. A file's package is its directory and package clause."
+      "text": "Go imports: _test.go files edge to all non-test files in the same directory (polyglot_treesitter_imports.py#extract_polyglot_imports). Import paths under go_module map to that directory, the exact module maps to the root directory, otherwise the first repo directory (dict order) that the import path ends with is used (not a uniqueness check); edges go to all files in the resolved directory with the alias, or the name in the target's package clause. An unmatched import makes no edge, and its name is bound to a target outside the scan, so a call on it stays unresolved. A file's package is its directory and package clause."
     },
     {
       "id": "I7",
-      "text": "Rust imports: _extract_rust_uses captures use_declaration text and mod foo; without a body as self::foo (polyglot_treesitter_imports.py#_extract_rust_uses). _resolve_rust_use accepts only crate/self/super prefixes, expands {a, b} groups, tries the longest module prefix as mod_rel.rs then mod_rel/mod.rs, and uses brace items as local names, or the unresolved trailing segment when the path was cut short, else none (polyglot_treesitter_resolve.py#_resolve_rust_use). Other prefixes (e.g. std::) yield no edge."
+      "text": "Rust imports: bind_rust_imports reads `use` trees and `mod foo;` per scope, with aliases, groups, globs and inline modules, and adds an edge to each file they resolve to (polyglot_treesitter_rust.py#bind_rust_imports). Paths outside the crate (e.g. std::) yield no edge."
     },
     {
       "id": "I8",
@@ -80,7 +92,7 @@
     },
     {
       "id": "I10",
-      "text": "Call-resolution precision: a call gets an edge only when one target is certain; unknown, untyped or ambiguous receivers produce none, call sites count only inside a known caller, and edges are deduplicated. TS/JS (polyglot_treesitter_js_calls.py#JsCalls): each scope binds its names, the innermost wins and hides the outer; a name's value is worked out from imports, declarations, written types, `new`, returned types and object members, in at most _MAX_STEPS steps; a JSX tag, `new` and super() are calls of the component or class; a method is looked up on the class and then on what it extends. Other languages (polyglot_treesitter_resolve.py#extract_polyglot_call_edges): resolve_callee checks imported names, class/self scope, the receiver's written type, then the file and its package, then exactly one imported file, except in Go, where an import gives no bare names. _declared_types maps the names of one function over those of the file; a name with two types or none maps to '' and hides the outer one. Go types of another package stay qualified and are looked up in that package. resolve_class links Java and C++ `new` and Kotlin `Foo()` to the class. _unique returns a target only when all candidate paths agree."
+      "text": "Call-resolution precision: a call gets an edge only when one target is certain; unknown, untyped or ambiguous receivers produce none, call sites count only inside a known caller, and edges are deduplicated. extract_polyglot_call_edges in the facade picks the resolver. TS/JS (polyglot_treesitter_js_calls.py#JsCalls): each scope binds its names, the innermost wins and hides the outer; a name's value is worked out from imports, declarations, written types, `new`, returned types and object members, in at most _MAX_STEPS steps; a `let` that is set again, and a type name declared again below the top level, are unknown; a JSX tag, `new` and super() are calls of the component or class; a method is looked up on the class and then on what it extends. Go, Java, Kotlin and C/C++ (polyglot_treesitter_call_resolve.py#_CallResolver) and Rust (polyglot_treesitter_rust_calls.py) use FileImports bindings and lexical frames (polyglot_treesitter_scope.py). Go looks up a type's methods in its package. made_class links Java and C++ `new` and Kotlin `Foo()` to the class. _unique and _exact return a target only when all candidate paths agree."
     },
     {
       "id": "I11",

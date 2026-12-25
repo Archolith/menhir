@@ -206,6 +206,7 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     ),
     TextHolder(
         "Entity", "node", ("merge_audit",), (HolderSelector.NEEDLE,), EraseAction.SCRUB,
+        discriminator="merge_audit",
     ),
     TextHolder(
         "MENTIONS", "relationship", ("surfaces",),
@@ -260,7 +261,96 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "Evidence", "node", ("note", "ref"),
         (HolderSelector.CLOSURE,), EraseAction.DELETE,
     ),
+    TextHolder(
+        # The episode's name and claimed source. Only a namespace erase reaches it.
+        "EvidencePublicationIntent", "node", ("expected_name", "source_description"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE, finding="#895",
+    ),
+    TextHolder(
+        # A non-scalar View key embeds the subject's text, and predicate/domain came from timeline
+        # Views. Erase writers store NULL for those kinds; receipts written before that are
+        # cleared at every normal start (view_erase_cleanup.clear_old_receipts). Of the erases,
+        # only a namespace erase reaches them.
+        "ViewProjectionRepair", "node",
+        (
+            "view_key", "predicate", "domain",
+            "claimed_view_key", "claimed_predicate", "claimed_domain",
+        ),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
 )
+
+
+#: Record types Menhir writes whose properties carry no memory text. Each reason names the
+#: properties actually written at every site: ids, enums, counts, timestamps and hashes, or
+#: code-structure and repository metadata read from files on disk.
+#: A type that holds text belongs in :data:`GRAPH_TEXT_INVENTORY` instead, never in both.
+NO_TEXT_RECORD_TYPES: dict[str, str] = {
+    # Relationships written with no properties at all.
+    "ABOUT": "Written with no properties: a bare link from a question to an entity.",
+    "ADMITTED_ON": "Written with no properties: a bare admission link between its endpoints.",
+    "ALIAS_OF": "Written with no properties: a bare link from an alias node to its target.",
+    "ANSWERS_QUESTION": "Written with no properties: a bare link from an answer to its question.",
+    "CONTRIBUTED_TO": "Written with no properties: a bare provenance link between two records.",
+    "CREATED_FROM": "Written with no properties: a bare derivation link between two records.",
+    "CURRENT_ANCHOR": "Written with no properties: a bare link to the current anchor node.",
+    "CURRENT": "Written with no properties: a bare link to the current version node.",
+    "DECLARES": "Written with no properties: a bare link from a declaration to its target.",
+    "EMBODIED_IN": "Written with no properties: a bare link between a path and its snapshot node.",
+    "FOUNDS": "Written with no properties: a bare link from a head node to its version node.",
+    "GOVERNS_PUBLICATION": "Written with no properties: a bare link between a fence and its publication.",
+    "GROUNDS": "Written with no properties: a bare link between an assertion and its ground.",
+    "HAS_ASSERTION": "Written with no properties: a bare link from a node to its assertion.",
+    "HAS_LOCATION": "Written with no properties: a bare link from a record to its location node.",
+    "HAS_OPEN_QUESTION": "Written with no properties: a bare link from a record to its question.",
+    "HAS_REMINDER": "Written with no properties: a bare link from a todo to its reminder node.",
+    "HAS_VERSION": "Written with no properties: a bare link from a head node to its version node.",
+    "REFERENCES_FILE": "Written with no properties: a bare link to a referenced file node.",
+    "REFERENCES_TODO": "Written with no properties: a bare link to a referenced todo node.",
+    "SUPERSEDED_ANCHOR": "Written with no properties: a bare link to a superseded anchor node.",
+    "SUPERSEDED_BY": "Written with no properties: a bare link to the superseding record.",
+    "SUPERSEDES": "Written with no properties: a bare link to the superseded record.",
+    "SUPPORTED_BY": "Written with no properties: a bare link from an artifact to its evidence.",
+    "INFERRED_VIEW_OF": "Written with only created_at (a timestamp); the link carries no text.",
+    "READ_CONTEXT": "Written with created_at (timestamp), inferred (boolean), kind (enum) and position (integer); no text property.",
+    "REFERENCES": "Written with only created_at (a timestamp); the link carries no text.",
+    "VERIFIED_BY": "Written with only created_at (a timestamp); the link carries no text.",
+    # Nodes whose written properties are identifiers, enums, counts, timestamps or hashes.
+    "AssertionRebind": "Written with assertion/source/rebind keys, uuids, namespace, merge op id and rebound_at; all ids and timestamps.",
+    "ConsolidationWatermark": "Written with group_id and last_run_at only: an id and a timestamp.",
+    "CountingConsolidationWatermark": "Written with group id, epoch and incarnation counters, timestamps, lease fields, an owner id and rebuild subject ids; no text property.",
+    "ErasureMarker": "Written with namespace key, op id, uuids, epochs, timestamps and boolean flags; no text property.",
+    "ErasurePurgeReceipt": "Written with op id, target uuid and integer deleted/flagged counts; no text property.",
+    "EvidenceNamespaceFenceDuplicate": "Written with no properties: only the identity key in its MERGE pattern is stored.",
+    "EvidenceNamespaceFence": "Written with namespace key, epoch and generation counters, operation ids, lock nonce and timestamps, and erasing attempt counters; no text property.",
+    "ProjectionDefinitionState": "Written with definition id, version and epoch counters, timestamps and a semantic hash; no text property.",
+    "ScalarConsolidationWatermark": "Written with group id, cursor uuid and timestamp, last_run_at and perceiver_version; ids, a timestamp and a version enum.",
+    "ScalarReconcile": "Written with operation/receipt/merge ids, namespace, operation kind and status enums and timestamps; no text property.",
+    "TypedAssertionHead": "Written with claim and source keys, subject uuid, namespace, identity version and created_at; identifiers, an enum and timestamps.",
+    "TypedReadMarker": "Written with marker key, turn id, perceiver version, rank and timestamps; no text property.",
+    "ErasedRetryKey": "Written with record_key (hash), key_type (enum), namespace_key and op_id (ids); no text property.",
+    "CountingFlagState": "Written with namespace_key and group_id (silo ids), the enabled and match booleans and updated_at; no text property.",
+    "HISTORY_ENTRY": "Written with ordinal (integer), operation (assertion operation enum) and valid_at (timestamp) only.",
+    "RETENTION_SOURCE": "Written with the direct boolean, or copied whole from another RETENTION_SOURCE edge; no text property.",
+    "ScalarProjectionRepair": "Written with repair/assertion keys, operation ids and kind, namespace, subject uuid, status and timestamps; no text property.",
+    "DerivedRederiveRepair": "Written with keys, uuids, counters, status and timestamps; last_error holds an error class name only.",
+    "ProjectionWorkState": "Written with ids, epochs, leases and fixed reason codes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionDerivationReceipt": "Written with ids, epochs and hashes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionPreparationReport": "Written with report ids, counts, timestamps, a machine name and fixed note codes; no text property.",
+    # Code structure and repository metadata, read from files on disk rather than from memories.
+    "SnapshotEntity": "Code structure: file and symbol names, paths and descriptions read from an uploaded project snapshot.",
+    "CanonicalView": "Code structure: project id, snapshot view key, root ids, generation and a degraded reason.",
+    "ViewRoot": "Code structure: project id, snapshot view key, snapshot id, state, lease and timestamps.",
+    "ANCHORED_TO": "Written with enums, a weight, and a fact that is a fixed phrase plus the linked file's path.",
+    "CALLS": "Code structure: evidence and mechanism of a call between two code symbols.",
+    "CONTAINS_REPO": "Repository metadata: the relative path of a nested repository.",
+    "ProjectIdentity": "Repository metadata: project id, root paths, host and bound repository.",
+    "Repository": "Repository metadata: repository key and the operator identity that hosts it.",
+    "RepositoryAlias": "Repository metadata: repository URLs and paths and the keys derived from them.",
+    "StructureNameLock": "Repository metadata: the locked project name.",
+    "StructureWriteFence": "Repository metadata: project, writer hosts and roots, generation and a fence reason.",
+    "ArtifactReconciliationCursor": "Repository metadata: repository path or URL and a scan position.",
+}
 
 
 def inventoried_pairs() -> frozenset[tuple[str, str]]:

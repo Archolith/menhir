@@ -101,9 +101,11 @@ class EpisodeIntakeMixin:
             embedding_input_sha256=embedding_input_sha256,
         )
 
-    def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
+    def episodic_twin_uuids(
+        self, node_uuid: str, *, caller_namespace: str | None = None
+    ) -> list[str]:
         """See EpisodeLifecycleRepository.episodic_twin_uuids."""
-        return self._episodes.episodic_twin_uuids(node_uuid)
+        return self._episodes.episodic_twin_uuids(node_uuid, caller_namespace=caller_namespace)
 
     def erasure_evidence_uuids(
         self, node_uuid: str, *, caller_namespace: str | None = None

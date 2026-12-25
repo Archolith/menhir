@@ -220,7 +220,13 @@ class ErasureCoordinator:
                     "purged": {},
                 }
         twin_lookup = getattr(self.graph_adapter, "episodic_twin_uuids", None)
-        twins = [str(t) for t in (twin_lookup(node_uuid) if callable(twin_lookup) else []) if t]
+        twins: list[str] = []
+        if callable(twin_lookup):
+            # The scope bounds a target that is already gone, which has no namespace to check.
+            found_twins = (
+                twin_lookup(node_uuid, caller_namespace=scope) if scope else twin_lookup(node_uuid)
+            )
+            twins = [str(t) for t in (found_twins or []) if t]
         evidence_lookup = getattr(self.graph_adapter, "erasure_evidence_uuids", None)
         evidence: list[str] = []
         if callable(evidence_lookup):
@@ -1029,6 +1035,8 @@ class ErasureCoordinator:
             "twin_missing": bool(derived["twin_missing"]),
             "merge_audits_tombstoned": int(derived["merge_audits_tombstoned"]),
             "merge_audits_unscrubbed": int(derived["merge_audits_unscrubbed"]),
+            "leftover_views_scrubbed": int(derived["leftover_views_scrubbed"]),
+            "leftover_notes_deleted": int(derived["leftover_notes_deleted"]),
         }
         if graph_deleted:
             reason = ERASED
@@ -2139,6 +2147,8 @@ def _new_derived() -> dict[str, Any]:
         "twin_missing": False,
         "merge_audits_tombstoned": 0,
         "merge_audits_unscrubbed": 0,
+        "leftover_views_scrubbed": 0,
+        "leftover_notes_deleted": 0,
         "extra_uuids": set(),
         "deletable": set(),
     }
@@ -2226,6 +2236,8 @@ def _derived_changed(summary: Mapping[str, Any]) -> bool:
             "edges_flagged",
             "conflicts_deleted",
             "merge_audits_tombstoned",
+            "leftover_views_scrubbed",
+            "leftover_notes_deleted",
         )
     )
 
@@ -2249,6 +2261,8 @@ def _fold_derived(derived: dict[str, Any], result: Mapping[str, Any]) -> None:
                 derived[key].append(str(item))
     derived["unknown_provenance"] += int(result.get("derived_unknown_provenance") or 0)
     derived["conflicts_deleted"] += int(result.get("derived_conflicts_deleted") or 0)
+    for key in ("leftover_views_scrubbed", "leftover_notes_deleted"):
+        derived[key] += int(result.get(key) or 0)
     # Deleted derived items must be in the purge set, whether or not the preview saw them.
     derived["extra_uuids"].update(
         str(u)

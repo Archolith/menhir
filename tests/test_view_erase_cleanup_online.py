@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from menhir.core.bootstrap import _clear_old_repair_receipts
+from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.view_erase_blank import (
     SCALAR_VIEW_KINDS,
     blank_view_text,
@@ -568,3 +570,82 @@ def test_receipts_clear_the_copies_a_claim_made(case: SimpleNamespace) -> None:
     scalar = _receipt_props(case, scalar_key) or {}
     assert tuple(scalar.get(name) for name in names) == kept
     _assert_no_sentinel(case, case.sentinel)
+
+
+def test_a_start_clears_old_receipts_through_the_real_backend(case: SimpleNamespace) -> None:
+    names = (f"{case.sentinel}-key", f"{case.sentinel}-predicate", f"{case.sentinel}-domain")
+    named, error_only = f"{case.base}-named", f"{case.base}-error-only"
+    _create_receipt(
+        case, repair_key=named, view_kind="timeline", status="terminal_not_rebuildable",
+        view_key=names[0], predicate=names[1], domain=names[2], last_error="fixed", claimed=names,
+    )
+    _create_receipt(
+        case, repair_key=error_only, view_kind="timeline", status="terminal_not_rebuildable",
+        last_error="fixed",
+    )
+
+    _clear_old_repair_receipts(build_graph_backend(case.store))
+
+    cleared = _receipt_props(case, named) or {}
+    for field in ("view_key", "predicate", "domain", "last_error"):
+        assert cleared.get(field) is None
+        assert field == "last_error" or cleared.get(f"claimed_{field}") is None
+    assert cleared.get("status") == "terminal_not_rebuildable"
+    assert (_receipt_props(case, error_only) or {}).get("last_error") == "fixed"
+    _assert_no_sentinel(case, case.sentinel)
+
+
+def _pending_receipt_for_named_view(case: SimpleNamespace) -> tuple[Any, str, str]:
+    """An unretired View that still holds a name, and an old receipt for it."""
+    repairs = build_graph_backend(case.store).view_projection_repairs()
+    view_uuid, repair_key, operation_id = (f"{case.base}-{n}" for n in ("view", "receipt", "op"))
+    name = f"{case.sentinel}-name"
+    case.store.execute(
+        "CREATE (:Entity {uuid: $u, is_view: true, view_kind: 'timeline', namespace: $ns, "
+        "group_id: $ns, view_subject_uuid: 'subject', view_predicate: $n, view_domain: $n})",
+        params={"u": view_uuid, "ns": case.view_ns, "n": name},
+    )
+    _create_receipt(
+        case, repair_key=repair_key, view_kind="timeline", status="pending",
+        view_key=name, predicate=name, domain=name,
+    )
+    case.store.execute(
+        "MATCH (r:ViewProjectionRepair {repair_key: $k}) SET r.operation_id = $op, "
+        "r.view_uuid = $u, r.namespace = $ns, r.namespace_key = $ns, r.attempt_count = 0, "
+        "r.reconstructible = true",
+        params={"k": repair_key, "op": operation_id, "u": view_uuid, "ns": case.view_ns},
+    )
+    return repairs, repair_key, operation_id
+
+
+def _assert_receipt_holds_no_name(case: SimpleNamespace, repair_key: str) -> None:
+    props = _receipt_props(case, repair_key) or {}
+    assert props and case.sentinel not in repr(props)
+
+
+def test_a_claim_does_not_copy_the_views_name_back(case: SimpleNamespace) -> None:
+    repairs, repair_key, operation_id = _pending_receipt_for_named_view(case)
+    _clear_old_repair_receipts(build_graph_backend(case.store))
+
+    claims = repairs.claim_pending(owner_id="w", operation_id=operation_id, limit=5)
+
+    assert [claim.repair_key for claim in claims] == [repair_key]
+    _assert_receipt_holds_no_name(case, repair_key)
+
+
+@pytest.mark.parametrize("terminal", [False, True], ids=["fail", "terminal"])
+def test_a_claim_cleared_midway_still_ends(case: SimpleNamespace, terminal: bool) -> None:
+    repairs, repair_key, operation_id = _pending_receipt_for_named_view(case)
+    (claim,) = repairs.claim_pending(owner_id="w", operation_id=operation_id, limit=5)
+    _clear_old_repair_receipts(build_graph_backend(case.store))
+    _assert_receipt_holds_no_name(case, repair_key)
+
+    ended = (
+        repairs.terminal_not_rebuildable(claim, "fixed")
+        if terminal
+        else repairs.fail(claim, "fixed")
+    )
+
+    assert ended is True
+    status = (_receipt_props(case, repair_key) or {}).get("status")
+    assert status == ("terminal_not_rebuildable" if terminal else "failed")

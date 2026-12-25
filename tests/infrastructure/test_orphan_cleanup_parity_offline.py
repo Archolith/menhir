@@ -30,7 +30,23 @@ class _StubNeo4j:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._responses = list(responses or [[]])
 
+    def _orphan_read_rows(self) -> list[dict[str, Any]]:
+        """The eligible rows the sweep reads to record departures before deleting them.
+
+        Keyed off the uuids the queued delete response reports, so the recorded uuids and the
+        deleted ones agree; a queued response naming none still leaves one eligible row, so the
+        mutation is issued.
+        """
+        pending = self._responses[0] if self._responses else []
+        deleted = pending[0].get("deleted_uuids") if pending else None
+        return [{"uuid": uuid, "fence_key": "default"} for uuid in (deleted or ["ep-1"])]
+
     def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        # ``cleanup_orphan_episodes`` reads the eligible rows with their fence key and records
+        # them before deleting. Answer that read without recording it, so calls[0] stays the
+        # mutation.
+        if "AS fence_key" in query:
+            return self._orphan_read_rows()
         self.calls.append((query, dict(params or {})))
         if len(self._responses) > 1:
             return self._responses.pop(0)
@@ -42,7 +58,21 @@ class _StubFalkor:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._responses = list(responses or [[]])
 
+    def _queued_delete_uuids(self) -> list[str] | None:
+        """The uuids the queued orphan-delete response will report, if that is what is queued."""
+        pending = self._responses[0] if self._responses else []
+        if pending and "deleted_uuids" in pending[0]:
+            return [str(uuid) for uuid in pending[0].get("deleted_uuids") or []]
+        return None
+
     def execute(self, query: str, params: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
+        # ``cleanup_orphan_episodes`` reads the eligible rows with their fence key and records
+        # them before deleting. Answer that read without recording it, so calls[0] stays the
+        # mutation. ``fetch_orphan_episode_uuids`` issues the same read with no delete queued,
+        # and is recorded as usual.
+        delete_uuids = self._queued_delete_uuids()
+        if delete_uuids is not None and "AS fence_key" in query:
+            return [{"uuid": uuid, "fence_key": "default"} for uuid in (delete_uuids or ["ep-1"])]
         self.calls.append((query, dict(params or {})))
         if len(self._responses) > 1:
             return self._responses.pop(0)
@@ -123,7 +153,10 @@ def test_falkor_delete_captures_uuids_from_the_mutation_and_journals(
         result = repo.cleanup_orphan_episodes(min_age_days=0)
 
     assert result == 2
-    query, _ = stub.calls[0]
+    query, params = stub.calls[0]
+    # Only rows whose departure was recorded may be deleted (#895).
+    assert "n.uuid IN $recorded_uuids" in query
+    assert params["recorded_uuids"] == ["ep-a", "ep-b"]
     assert "collect(n.uuid) AS deleted_uuids" in query
     assert "FOREACH (d IN doomed | DETACH DELETE d)" in query
     assert query.index("collect(n.uuid)") < query.index("DETACH DELETE")

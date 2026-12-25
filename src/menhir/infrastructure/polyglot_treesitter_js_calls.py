@@ -12,11 +12,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, NamedTuple
 
+from menhir.infrastructure.polyglot_treesitter_core import _parse_tree
 from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     CLASSES,
     FUNCTION_DECLARATIONS,
     FUNCTIONS,
+    NAMESPACES,
     Expr,
     JsDefinition,
     JsType,
@@ -28,6 +30,8 @@ from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     text_of,
     typed_as,
 )
+
+from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -72,6 +76,7 @@ class _Scope(NamedTuple):
     caller: str
     start: int = -1  # -1 at the top level of the file
     end: int = -1
+    function: tuple[int, int] = (-1, -1)  # where a `var` holds
 
 
 class JsCalls:
@@ -84,6 +89,7 @@ class JsCalls:
         self._index = index
         self._bindings: dict[str, list[_Binding]] = {}
         self._sites: list[tuple[str, Node]] = []
+        self._set: dict[str, list[int]] = {}  # name -> where it is given another value
         self._definitions = {d.node.id: d for d in js_definitions(root, data)}
         self._code = {c.id: d for d in self._definitions.values() for c in d.code}
         self._walk(root)
@@ -113,6 +119,10 @@ class JsCalls:
                 scope = self._enter_block(node, scope)
             elif kind == "variable_declarator":
                 self._declare_variable(node, scope)
+            elif kind in ("assignment_expression", "augmented_assignment_expression"):
+                self._set.setdefault(text_of(node.child_by_field_name("left"), self._data), []).append(node.start_byte)
+            elif kind in NAMESPACES and scope.start >= 0:
+                self._bind(text_of(node.child_by_field_name("name"), self._data), scope, node, None)
             stack.extend((child, scope) for child in reversed(node.children))
 
     def _symbol_of(self, definition: JsDefinition) -> str:
@@ -129,7 +139,7 @@ class JsCalls:
         definition = self._definitions.get(node.id)
         if node.type in FUNCTION_DECLARATIONS and scope.start >= 0:
             self._bind(name, scope, node, ("function", returned(node, self._data)), self._as_function(definition, node))
-        inner = _Scope(scope.caller, node.start_byte, node.end_byte)
+        inner = _Scope(scope.caller, node.start_byte, node.end_byte, (node.start_byte, node.end_byte))
         if node.type in FUNCTIONS and name:
             self._bind(name, inner, node, None)
         if node.type != "arrow_function":
@@ -160,27 +170,34 @@ class JsCalls:
 
     def _enter_class(self, node: Node, scope: _Scope) -> None:
         definition = self._definitions.get(node.id) or self._definitions.get(node.parent.id if node.parent else -1)
-        name = definition.name if definition is not None else text_of(node.child_by_field_name("name"), self._data)
+        name = text_of(node.child_by_field_name("name"), self._data)
+        full = definition.path if definition is not None else name
         inner = _Scope("", node.start_byte, node.end_byte)
-        known = _Found("instance", self._path, name) if name in self._modules.facts(self._path).types else None
+        known = _Found("instance", self._path, full) if full in self._modules.facts(self._path).types else None
         self._bind("this", inner, node, None, known)
         if scope.start >= 0:
-            self._bind(name, scope, node, None, _Found("class", self._path, name) if definition else None)
+            self._bind(name, scope, node, None, _Found("class", self._path, full) if definition else None)
 
     def _enter_block(self, node: Node, scope: _Scope) -> _Scope:
         inner = scope._replace(start=node.start_byte, end=node.end_byte)
         if node.type == "for_in_statement" and (left := node.child_by_field_name("left")) is not None:
-            self._declare(left, inner, left, None)
+            kind = node.child_by_field_name("kind")
+            hoisted = kind is not None and kind.type == "var"
+            self._declare(left, self._whole_function(scope) if hoisted else inner, left, None)
         elif node.type == "catch_clause" and (caught := node.child_by_field_name("parameter")) is not None:
             self._declare(caught, inner, caught, None)
         return inner
+
+    def _whole_function(self, scope: _Scope) -> _Scope:
+        start, end = scope.function
+        return scope._replace(start=start, end=end) if start >= 0 else scope._replace(start=0, end=len(self._data))
 
     def _declare_variable(self, node: Node, scope: _Scope) -> None:
         pattern = node.child_by_field_name("name")
         if pattern is None or (scope.start < 0 and pattern.type == "identifier"):
             return  # the file's own names are in its facts
-        if scope.start < 0:
-            scope = _Scope(scope.caller, 0, len(self._data))
+        if scope.start < 0 or (node.parent is not None and node.parent.type == "variable_declaration"):
+            scope = self._whole_function(scope)
         value = typed_as(node, self._data) or expression(node.child_by_field_name("value"), self._data)
         self._declare(pattern, scope, node, value, self._as_function(self._definitions.get(node.id), node))
 
@@ -283,6 +300,9 @@ class JsCalls:
         if not inner:
             return None
         found = max(inner, key=lambda b: (b.start, b.at <= at, b.at))
+        typed = found.value is not None and found.value[0] in ("type", "shape")
+        if not typed and any(found.start <= s < found.end for s in self._set.get(name, ())):
+            return None
         if found.known:
             return found.known
         # A declaration that uses its own name means the one outside: `const store = store.of(x)`.
@@ -301,7 +321,7 @@ class JsCalls:
             return _Found("module", ref.path)
         facts = self._modules.facts(ref.path)
         first, _, rest = ref.name.partition(".")
-        if rest:  # a member of the object that `module.exports` is
+        if rest and ref.name not in facts.types:  # a member of the object that `module.exports` is
             owner = self._thing(JsRef(ref.path, first), steps - 1)
             return self._member(owner, rest, steps) if owner else None
         value = facts.values.get(ref.name)
@@ -321,7 +341,7 @@ class JsCalls:
             return None
         if written.startswith("~"):
             return _Found("promise", path, inner=self._typed(written[1:], path, steps))
-        ref = self._modules.named(path, written)
+        ref = self._modules.type_named(path, written)
         if ref is None or ref.name not in self._modules.facts(ref.path).types:
             return None
         return _Found("instance", ref.path, ref.name)
@@ -392,7 +412,7 @@ class JsCalls:
     def _bases(self, found: _Found) -> Iterator[_Found]:
         facts = self._modules.facts(found.path).types.get(found.name, JsType())
         for base in facts.bases:
-            ref = self._modules.named(found.path, base)
+            ref = self._modules.type_named(found.path, base)
             if ref and ref.name in self._modules.facts(ref.path).types:
                 yield _Found("class", ref.path, ref.name)
 
@@ -407,6 +427,16 @@ class JsCalls:
             seen.add(found)
             yield found.path, found.name, facts
             waiting.extend(self._bases(found))
+
+
+def extract_js_call_edges(
+    text: str, path: str, lang: str, modules: JsModules, index: PolyglotSymbolIndex
+) -> list[CallEdge]:
+    tree, data = _parse_tree(text, lang)
+    if tree is None:
+        return []
+    edges = dict.fromkeys(JsCalls(path, tree.root_node, data, modules, index).edges())
+    return [CallEdge(caller, called) for caller, called in edges if caller != called]
 
 
 def _uses(expr: Expr, name: str) -> bool:

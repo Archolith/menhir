@@ -479,6 +479,93 @@ COPIERS: tuple[CopierEntry, ...] = (
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",
     ),
+    # ------------------------------------------------- exempt: repair receipts and intents
+    CopierEntry(
+        _I + "memory_queries_erasure",
+        "MemoryErasureMixin._view_cleanup_block",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "memory_queries_namespace_erase",
+        "NamespaceEraseMixin.delete_namespace_with_scalar_cascade",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "turn_evidence_repository_purge",
+        "TurnEvidencePurgeMixin.purge_namespace",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "falkor_backend._turn_evidence_cypher_purge",
+        "_apply_view_writes",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "view_erase_cleanup",
+        "write_clear_receipts",
+        "nothing: clears names on old receipts", Gate.EXEMPT,
+        "erase cleanup: only blanks the name fields of receipts an earlier erase left",
+    ),
+    CopierEntry(
+        _I + "view_projection_repair",
+        "ViewProjectionRepairRepository.claim_pending",
+        "the receipt's own fields", Gate.EXEMPT,
+        "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "namespace, subject uuid and subtype",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.repairs_and_bindings",
+        "FalkorViewProjectionRepairRepository.claim_pending",
+        "the receipt's own fields", Gate.EXEMPT,
+        "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "namespace, subject uuid and subtype",
+    ),
+    CopierEntry(
+        _I + "view_projection_repair",
+        "ViewProjectionRepairRepository.produce_scalar_rebuild_receipts",
+        "the kind and subject uuid of a rebuild target", Gate.EXEMPT,
+        "fixed text: view_key is 'ingest-apply:' plus the kind and subject uuid, predicate "
+        "and domain are empty. The statement also creates nothing while the fence lists an "
+        "erase",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.repairs_and_bindings",
+        "FalkorViewProjectionRepairRepository.produce_scalar_rebuild_receipts",
+        "the kind and subject uuid of a rebuild target", Gate.EXEMPT,
+        "fixed text: view_key is 'ingest-apply:' plus the kind and subject uuid, predicate "
+        "and domain are empty. The statement also creates nothing while the fence lists an "
+        "erase",
+    ),
+    CopierEntry(
+        _I + "evidence_publication_intents",
+        "EvidencePublicationIntentRepository.begin",
+        "the queued episode's name and claimed source", Gate.EXEMPT,
+        "cannot run today: require_activation refuses without the tombstone digest and "
+        "artifact manifest services, and no production code supplies them. It locks the fence "
+        "but does not check for an erase, so it needs a gate before it is switched on (#895)",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.publication_and_counting",
+        "FalkorEvidencePublicationIntentRepository.begin",
+        "the queued episode's name and claimed source", Gate.EXEMPT,
+        "cannot run today: require_activation refuses without the tombstone digest and "
+        "artifact manifest services, and no production code supplies them. It locks the fence "
+        "but does not check for an erase, so it needs a gate before it is switched on (#895)",
+    ),
     # ------------------------------------------------------------------ exempt: fresh text
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",

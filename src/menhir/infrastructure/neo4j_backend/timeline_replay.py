@@ -27,7 +27,8 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
-from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
+from menhir.infrastructure.departed_subjects import departures_for_rows, record_departures
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL, fence_key_cypher
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -170,6 +171,11 @@ class TimelineReplayMixin:
 
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
+
+    def clear_old_repair_receipts(self) -> int:
+        from menhir.infrastructure.view_erase_cleanup import clear_old_receipts
+
+        return clear_old_receipts(self._store)
 
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
@@ -462,6 +468,16 @@ class TimelineReplayMixin:
         return str(rows[0]["state"]) if rows else None
 
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
+        # Recorded before the delete (#895): a crash before the re-create would lose the uuids.
+        rows = self._store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL "
+            f"RETURN n.uuid AS uuid, {fence_key_cypher('n')} AS fence_key, "
+            "n.reserved_twin_uuids AS reserved_twin_uuids",
+            params={"u": queue_uuid},
+        )
+        if not rows:
+            return
+        record_departures(departures_for_rows(rows))
         self._store.execute(
             "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
             params={"u": queue_uuid},

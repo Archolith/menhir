@@ -630,6 +630,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # extraction_lab_runs
         ("extraction_lab_runs", "recorded_at"),
         ("extraction_lab_runs", "namespace"),
+        ("lab_runs_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),
@@ -684,6 +685,12 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # erased_subject_denylist -- subject keys only, never content (P3 denylist)
         ("erased_subject_denylist", "subject_value"),
         ("erased_subject_denylist", "op_id"),
+        # departed_subjects (#895) -- which namespace a node belonged to before it left the
+        # graph: a node uuid, the namespace name, a closed kind label and a timestamp.
+        ("departed_subjects", "subject_uuid"),
+        ("departed_subjects", "namespace"),
+        ("departed_subjects", "kind"),
+        ("departed_subjects", "recorded_at"),
         # graph_operations.sidecar_compacted_at -- timestamp stamped by the compaction job
         ("graph_operations", "sidecar_compacted_at"),
         # Retained Graphiti observations (#469): the payload and vector columns are classified

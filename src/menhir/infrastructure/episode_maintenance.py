@@ -16,6 +16,11 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    departures_for_rows,
+    record_departures,
+)
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_lookup_cypher,
@@ -410,14 +415,43 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             query = query_builder.return_raw("count(n) AS eligible").build()
             rows = self._execute(query, params=params)
             return int(rows[0].get("eligible", 0)) if rows else 0
+        # Read the eligible rows with the SAME shared predicate and record each departing node
+        # (with its fence key, reserved twins and resolved episode) BEFORE deleting anything
+        # (#895). No durable record, no delete: recording failure deletes nothing.
+        # ``Cypher`` mutates in place, so the read and the delete each get their own builder.
+        read_builder, params = self._orphan_episode_query(session_id, min_age_days)
+        read_query = (
+            read_builder
+            .return_raw(
+                f"n.uuid AS uuid, {fence_key_cypher('n')} AS fence_key, "
+                "n.reserved_twin_uuids AS reserved_twin_uuids, "
+                "n.resolved_episode_uuid AS resolved_episode_uuid"
+            )
+            .build()
+        )
+        candidates = self._execute(read_query, params=params)
+        departures = departures_for_rows(candidates or [])
+        if not departures:
+            return 0
+        try:
+            record_departures(departures)
+        except Exception:  # noqa: BLE001 -- without a durable record nothing is deleted
+            logging.getLogger(__name__).warning(
+                "cleanup_orphan_episodes recorded no departures; deleting nothing", exc_info=True
+            )
+            return 0
+        recorded = [d.subject_uuid for d in departures if d.kind == KIND_NODE]
+        # Delete only nodes that STILL match the full predicate and whose uuid was recorded.
+        delete_builder, _params = self._orphan_episode_query(session_id, min_age_days)
         query = (
-            query_builder
+            delete_builder
+            .where("n.uuid IN $recorded_uuids")
             .with_clause("n, n.uuid AS deleted_uuid")
             .detach_delete("n")
             .return_raw("collect(deleted_uuid) AS deleted_uuids, count(*) AS deleted")
             .build()
         )
-        rows = self._execute(query, params=params)
+        rows = self._execute(query, params={**params, "recorded_uuids": recorded})
         if not rows:
             return 0
         deleted = int(rows[0].get("deleted", 0))

@@ -180,11 +180,11 @@ export class App {
 
 GO = {
     "go.mod": "module example.com/app\n",
-    "store/a.go": "package store\n\ntype Store struct{}\n\nfunc Open() *Store { return create() }\n",
+    "store/a.go": "package store\n\ntype Store struct{ next *Store }\n\nfunc Open() *Store { return create() }\n",
     "store/b.go": "package store\n\nfunc create() *Store { return &Store{} }\n\n"
                   "func (s *Store) Load() { s.save() }\n",
     "store/c.go": "package store\n\nfunc (s *Store) save() { s.next.Load() }\n\n"
-                  "type list struct{ next *Store }\n\ntype Loader interface{ Load() }\n",
+                  "type Loader interface{ Load() }\n",
     "store/a_test.go": "package store_test\n\nfunc create() {}\n",
 }
 
