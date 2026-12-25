@@ -248,14 +248,21 @@ C++), calls into Python files left out, compared with `main` at `4851b9084`:
 - The new links are nearly all outside TypeScript and JavaScript. They were not checked one by one.
 - 48 of the 138 are TypeScript or JavaScript, and all were read. Most were right: calls on a local
   `const x = new C()`, which gets no type because inferring it kept producing wrong links in constructed
-  cases, and calls to a function declared inside another. At least six were wrong.
+  cases, and calls to a function declared inside another. About ten in Reasonix follow a field of an
+  intersection type or of `this.options`, or a local narrowed from a union. At least six were wrong.
 - 43 are in Cataclysm-DDA. Their names were read, not the source: some were right, such as calls through
   a chain of fields.
 - These are counts, not recall or precision, because no compiler was used as the reference.
 - Known wrong links that `main` does not draw, from constructed cases: a nested Java type whose outer class
   differs, a field of a C++ class when two namespaces hold a class of that name, and a TypeScript class whose
-  static method has the name of a method it inherits. Searching only the declaring file fixed the C++ case but
+  static method has the name of a method it inherits or of an instance method the call meant. Searching only the declaring file fixed the C++ case but
   removed 232 links in Cataclysm-DDA.
+- Known wrong links that `main` draws too: a method called on an imported value that is neither a class nor
+  made by `new` goes to the only function of that name in its file, so `list.map()` on an exported array can
+  reach an unrelated `map` there.
+- Known right links that `main` draws and this does not: a static call on a class inside a namespace of the
+  same file, a function of a namespace merged with a class, and a file that imports its own object through
+  another module.
 
 ## Limits
 

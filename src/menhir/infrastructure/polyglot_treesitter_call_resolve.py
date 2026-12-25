@@ -74,6 +74,8 @@ _FUNCTION_CONTEXT_TYPES = frozenset({
 # Not `function_declarator`: a prototype's or function type's parameter names stay in its list.
 _C_PARAMETER_TYPES = frozenset({"lambda_expression", "function_definition"})
 _C_DECLARED_TYPES = frozenset({"declaration", "parameter_list", "identifier"})
+#: Functions with a `this` of their own. A method has one too, of its class or its object.
+_OWN_THIS = frozenset({"function_declaration", "generator_function_declaration", "function_expression", "function", "generator_function"})
 
 
 class _CallResolver(MemberChainMixin):
@@ -276,19 +278,31 @@ class _CallResolver(MemberChainMixin):
         if not target.name:
             file, name = self._ts_exported(target.file, callee)
             return self._ts_function(file, name) if file else ""
+        ref = JsRef(target.file, target.name)
         method = self.index.find_method(target.file, target.name, callee)
-        if method or target.file == self.rel_path or self._type_declares(target.file, target.name):
+        if method or target.file == self.rel_path:
             return method
-        built = self.js_modules.built_from(JsRef(target.file, target.name))
-        if built:
-            hit = self._method_of_type(built, callee, target.file)
-            if hit or not self._type_declares(target.file, built):
-                return hit or ""
+        built = ref if self._type_declares(*ref) else self.js_modules.built_from(ref)
+        if built is not None:
+            return self._ts_class_method(built, callee)
         # An imported object, not a class: the one function of that name in the file that makes it.
         return _unique([
             *self.index.methods_by_name.get(target.file, {}).get(callee, []),
             *filter(None, [self.index.functions.get(target.file, {}).get(callee)]),
         ]) or ""
+
+    def _ts_class_method(self, cls: JsRef | None, callee: str) -> str:
+        """The method *callee* of the class *cls*, or of the nearest class it extends."""
+        seen: set[JsRef] = set()
+        while cls is not None and cls not in seen:
+            seen.add(cls)
+            if method := self.index.find_method(cls.path, cls.name, callee):
+                return method
+            imports = self.index.file_imports.get(cls.path)
+            if imports is not None and callee in imports.class_fields.get(cls.name, ()):
+                return ""  # a field hides what the parent calls so
+            cls = self.js_modules.parent(cls)
+        return ""
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
@@ -407,6 +421,20 @@ def _field_binding(binding: Binding, file: str) -> Binding:
     return replace(binding, file=file) if file else binding
 
 
+def _this_class(node: Node, name: str, data: bytes) -> str:
+    """The class of `const x = this` or `self = this`, "" where `this` is no instance of a named one."""
+    value, parent = node.child_by_field_name("value"), node.parent
+    if value is None or value.type != "this" or parent is None:
+        return ""
+    if name != "self" and parent.children[0].type != "const":
+        return ""  # may hold something else later
+    while parent is not None and parent.type != "class_body":
+        if parent.type in _OWN_THIS or (parent.type == "method_definition" and parent.parent.type == "object"):
+            return ""
+        parent = parent.parent
+    return _child_text_by_field(parent.parent, "name", data) if parent is not None else ""
+
+
 class _CallEdgeWalker:
     """Walks one parsed file and records a CallEdge for each call the rules resolve."""
 
@@ -522,8 +550,10 @@ class _CallEdgeWalker:
         return frames
 
     def _hoisted_binding(self, node: Node, name: str, binding: Binding) -> Binding:
-        """A JS/TS declarator that is a `require` carries its import targets."""
+        """A JS/TS declarator that is a `require` carries its import targets; `self = this` its class."""
         if node.type == "variable_declarator":
+            if own := _this_class(node, name, self.data):
+                return Binding(targets=frozenset({ImportTarget(self.rel_path, own)}))
             targets = self.file_imports.targets(("require", str(node.start_byte)), name)
             if targets:
                 return Binding(targets=frozenset(targets))

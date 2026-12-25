@@ -18,6 +18,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _JVM_LANGS,
     _TS_JS_LANGS,
 )
+from menhir.infrastructure.polyglot_treesitter_js import JsRef
 from menhir.infrastructure.polyglot_treesitter_scope import (
     Binding,
     Frames,
@@ -186,8 +187,12 @@ class MemberChainMixin:
         targets = self._imports_of(from_file).type_targets(qualifier)
         if any(not target.file for target in targets):
             return []  # outside the repository: a candidate of its own, never this class
-        found = [(target.file, name) if target.name else self._ts_exported(target.file, name)
-                 for target in targets]
+        # `N.Type` of an exported namespace `N` is not the class `Type` beside `N`.
+        found = [
+            (target.file, name) if target.name else self._ts_exported(target.file, name)
+            for target in targets
+            if not (target.name and self.js_modules.is_top_level_class(JsRef(target.file, name)))
+        ]
         return [(file, cls) for file, cls in found if file and self._type_declares(file, cls)]
 
     def _ts_exported(self, file: str, name: str) -> tuple[str, str]:
