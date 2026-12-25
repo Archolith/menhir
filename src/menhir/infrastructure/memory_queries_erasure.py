@@ -15,10 +15,20 @@ from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
+    blanked_property_names,
     erased_assertion_slot_reads,
     scalar_view_kind_predicate,
     view_anchored_on_erased_assertion,
+    view_needs_erase_work,
     view_on_erased_slot,
+)
+
+#: The four View-cleanup counts one namespace's absent-target View write reports.
+_VIEW_CLEANUP_COUNT_KEYS: tuple[str, ...] = (
+    "dependent_views_retired",
+    "dependent_views_scrubbed",
+    "view_repairs_created",
+    "watermarks_reset",
 )
 
 
@@ -112,39 +122,15 @@ class MemoryErasureMixin(MemoryQueryBase):
             )
         erased = list(dict.fromkeys(str(u) for u in (erased_uuids or [node_uuid]) if u))
         if not namespace_keys:
-            result = self._empty_memory_erasure_result()
             if not erased:
-                return result
-            # Target already gone: its derived fact edges can still carry the erased text. A
-            # scoped caller (pinned, or naming a namespace) touches only its own namespace: an
-            # absent uuid passes the ownership guard, so it must not reach other silos (F4).
-            dialect = self._dialect
-            if scope:
-                stmt = self._derived_edge_only_scoped_statement(dialect)
-                edge_rows = self._execute_erasure(
-                    stmt,
-                    params={"node_uuid": node_uuid, "erased_uuids": erased,
-                            "namespace_key": scope, "receipt_op": receipt_op},
-                    attempt=attempt,
-                )
-            else:
-                stmt = self._derived_edge_only_statement(dialect)
-                edge_rows = self._execute_erasure(
-                    stmt,
-                    params={"node_uuid": node_uuid, "erased_uuids": erased, "receipt_op": receipt_op},
-                    attempt=attempt,
-                )
-            edge_row = dict(edge_rows[0]) if edge_rows else {}
-            result["derived_edges_deleted_uuids"] = list(edge_row.get("edges_deleted_uuids") or [])
-            result["derived_edges_flagged_uuids"] = list(edge_row.get("edges_flagged_uuids") or [])
-            result["derived_edges_deleted"] = len(result["derived_edges_deleted_uuids"])
-            result["derived_edges_flagged"] = len(result["derived_edges_flagged_uuids"])
-            result["derived_conflicts_deleted"] = int(edge_row.get("conflicts_deleted") or 0)
-            result["derived_entities_flagged_uuids"] = list(
-                edge_row.get("holders_flagged_uuids") or []
+                return self._empty_memory_erasure_result()
+            # Target already gone: its derived fact edges and leftover raw captures can still carry
+            # the erased text. A scoped caller (pinned, or naming a namespace) touches only its own
+            # namespace: an absent uuid passes the ownership guard, so it must not reach other
+            # silos (F4).
+            return self._erase_absent_target(
+                node_uuid, erased, scope, receipt_op, operation_id, attempt
             )
-            result["derived_entities_flagged"] = len(result["derived_entities_flagged_uuids"])
-            return result
         if len(namespace_keys) != 1:
             raise RuntimeError(
                 "evidence erasure target resolves to multiple canonical namespaces; refusing "
@@ -181,46 +167,250 @@ class MemoryErasureMixin(MemoryQueryBase):
             "dependent_views_scrubbed": 0,
             "view_repairs_created": 0,
             "watermarks_reset": 0,
+            "leftover_views_scrubbed": 0,
+            "leftover_notes_deleted": 0,
             "event_assertions_deleted": 0,
             "event_heads_deleted": 0,
             "repairs": [],
         }
 
-    def _delete_memory_with_scalar_cascade_in_namespace(
+    def _erase_absent_target(
         self,
         node_uuid: str,
-        *,
+        erased: list[str],
+        scope: str | None,
+        receipt_op: str | None,
         operation_id: str,
-        namespace_key: str,
-        receipt_op: str | None = None,
-        erased_uuids: Sequence[str] | None = None,
-        deletable_entity_uuids: Sequence[str] | None = None,
-        attempt: ErasureAttempt | None = None,
+        attempt: ErasureAttempt | None,
     ) -> dict[str, Any]:
-        """Apply one erasure after locking and revalidating its preflight namespace."""
+        """Clean the retired Views, stale-anchor notes, edges and raw captures of a target gone."""
+        view_counts = self._erase_absent_views(node_uuid, scope, operation_id, attempt)
+        note_params: dict[str, Any] = {"erased_uuids": erased}
+        if scope:
+            note_params["namespace_key"] = scope
+        note_rows = self._execute_erasure(
+            self._absent_note_delete_statement(scoped=bool(scope)),
+            params=note_params,
+            attempt=attempt,
+        )
         dialect = self._dialect
-        native = dialect.native
-        erased = list(erased_uuids) if erased_uuids else [node_uuid]
-        deletable = None if deletable_entity_uuids is None else list(deletable_entity_uuids)
-        evidence_mentions_view = (
-            'any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE '
-            '(evidence:Episodic AND evidence.uuid=$node_uuid) OR '
-            '(evidence:TurnEvidence AND evidence.turn_id=$node_uuid))'
-            if native else """EXISTS {
-                          MATCH (evidence)-[:MENTIONS]->(v)
-                          WHERE (evidence:Episodic AND evidence.uuid = $node_uuid)
-                             OR (evidence:TurnEvidence AND evidence.turn_id = $node_uuid)
-                      }"""
+        edge_params: dict[str, Any] = {
+            "node_uuid": node_uuid, "erased_uuids": erased, "receipt_op": receipt_op,
+        }
+        edge_stmt = self._derived_edge_only_statement(dialect)
+        if scope:
+            edge_params["namespace_key"] = scope
+            edge_stmt = self._derived_edge_only_scoped_statement(dialect)
+        edge_rows = self._execute_erasure(edge_stmt, params=edge_params, attempt=attempt)
+        raw_stmt = (
+            self._derived_raw_capture_only_scoped_statement(dialect) if scope
+            else self._derived_raw_capture_only_statement(dialect)
         )
-        view_event_from_target = (
-            'any(entry IN [(v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion) | entry] WHERE '
-            'entry.episode_uuid=$node_uuid OR entry.turn_evidence_uuid=$node_uuid)'
-            if native else """EXISTS {
-                          MATCH (v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion)
-                          WHERE entry.episode_uuid = $node_uuid
-                             OR entry.turn_evidence_uuid = $node_uuid
-                      }"""
+        raw_rows = self._execute_erasure(
+            raw_stmt,
+            # The entity statement merges a DerivedRederiveRepair, which needs a namespace
+            # even when the caller named none: an unscoped erasure files under the default.
+            params={**edge_params, "namespace_key": scope or "default"},
+            attempt=attempt,
         )
+        raw_row = dict(raw_rows[0]) if raw_rows else {}
+        result = self._empty_memory_erasure_result()
+        self._merge_absent_derived_result(
+            result, dict(edge_rows[0]) if edge_rows else {}, raw_row
+        )
+        result["leftover_views_scrubbed"] = view_counts["dependent_views_scrubbed"]
+        result["leftover_notes_deleted"] = (
+            int(note_rows[0].get("leftover_notes_deleted") or 0) if note_rows else 0
+        )
+        result.update(view_counts)
+        return result
+
+    @classmethod
+    def _absent_note_delete_statement(cls, *, scoped: bool) -> str:
+        """Delete the stale-anchor notes of the raw captures an absent-target erase drops.
+
+        A note filed against the erased memory or against a leftover raw capture of it still
+        names it. ``scoped`` adds the caller's silo filters to both the raw-capture and the note
+        match, so a scoped erase leaves another namespace's nodes alone. Every list concatenation
+        stays bracketed: FalkorDB misparses ``x IN a + b``.
+        """
+        rc_filter = cls._ABSENT_RAW_CAPTURE_NS_FILTER  # exactly what the raw-capture pass deletes
+        note_filter = "n.memory_uuid IN memory_uuids"
+        if scoped:
+            rc_filter += " " + cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc.")
+            note_filter += (
+                " AND CASE WHEN trim(toString(coalesce(n.namespace, ''))) = '' "
+                "THEN 'default' ELSE trim(toString(n.namespace)) END = $namespace_key"
+            )
+        return f"""
+        OPTIONAL MATCH (rc:Entity)
+        WHERE rc.raw_capture_for IN $erased_uuids {rc_filter}
+        WITH [x IN collect(DISTINCT rc.uuid) WHERE x IS NOT NULL] AS rc_uuids
+        WITH ($erased_uuids + rc_uuids) AS memory_uuids
+        OPTIONAL MATCH (n:StaleAnchorVerification)
+        WHERE {note_filter}
+        WITH collect(DISTINCT n) AS notes
+        FOREACH (n IN notes | DETACH DELETE n)
+        RETURN size(notes) AS leftover_notes_deleted
+        """
+
+    def _erase_absent_views(
+        self,
+        node_uuid: str,
+        scope: str | None,
+        operation_id: str,
+        attempt: ErasureAttempt | None,
+    ) -> dict[str, int]:
+        """Blank and retire the Views that still name a target already gone from the graph.
+
+        A read finds the namespaces holding such a View, so an erase that reaches no View creates no
+        fence node. Each returned namespace is then fenced and cleaned by one write.
+        """
+        blanked = sorted(blanked_property_names())
+        namespaces = self._absent_view_namespaces(node_uuid, scope, blanked, attempt)
+        write_statement = self._absent_view_write_statement(
+            self._absent_view_predicate(scoped=True)
+        )
+        counts: dict[str, int] = dict.fromkeys(_VIEW_CLEANUP_COUNT_KEYS, 0)
+        for namespace_key in namespaces:
+            rows = self._execute_erasure(
+                write_statement,
+                params={
+                    "node_uuid": node_uuid,
+                    "operation_id": operation_id,
+                    "namespace_key": namespace_key,
+                    "blanked_properties": blanked,
+                },
+                attempt=attempt,
+            )
+            counts = self._add_view_counts(counts, rows[0] if rows else {})
+        return counts
+
+    def _absent_view_namespaces(
+        self,
+        node_uuid: str,
+        scope: str | None,
+        blanked: list[str],
+        attempt: ErasureAttempt | None,
+    ) -> list[str]:
+        """The namespaces of the Views still naming ``node_uuid``, read under the caller scope."""
+        params: dict[str, Any] = {"node_uuid": node_uuid, "blanked_properties": blanked}
+        if scope:
+            params["namespace_key"] = scope
+        rows = self._execute_erasure(
+            self._absent_view_read_statement(self._absent_view_predicate(scoped=bool(scope))),
+            params=params,
+            attempt=attempt,
+        )
+        keys = (rows[0].get("view_namespace_keys") or []) if rows else []
+        return [str(key) for key in keys if key is not None and str(key).strip()]
+
+    @classmethod
+    def _absent_view_predicate(cls, *, scoped: bool) -> str:
+        """The dependent-View admission test of the absent-target View read and write.
+
+        ``scoped`` appends the caller's namespace filter; the write always appends one, so an
+        unscoped erase still fences each namespace the read returned separately.
+        """
+        predicate = (
+            f"($node_uuid IN coalesce(v.episode_uuids, []) "
+            f"OR v.turn_evidence_uuid = $node_uuid "
+            f"OR v.view_subject_uuid = $node_uuid) "
+            f"AND coalesce(v.uuid, '') <> $node_uuid "
+            f"AND {view_needs_erase_work('v')}"
+        )
+        if not scoped:
+            return predicate
+        return f"{predicate} {cls._DERIVED_ENTITY_NS_FILTER.replace('e.', 'v.')}"
+
+    @staticmethod
+    def _absent_view_read_statement(predicate: str) -> str:
+        """Statement reading the namespaces of the Views that still need erase work."""
+        return f"""
+        OPTIONAL MATCH (v:Entity)
+        WHERE (coalesce(v.is_view, false) OR coalesce(v.is_quantstate, false)
+               OR v.view_kind IS NOT NULL)
+          AND ({predicate})
+        WITH CASE
+                 WHEN v IS NULL THEN null
+                 WHEN trim(toString(coalesce(v.namespace, v.group_id, ''))) = ''
+                 THEN 'default'
+                 ELSE trim(toString(coalesce(v.namespace, v.group_id)))
+             END AS view_namespace_key
+        RETURN collect(DISTINCT view_namespace_key) AS view_namespace_keys
+        """
+
+    def _absent_view_write_statement(self, predicate: str) -> str:
+        """Statement fencing one namespace and retiring, repairing and scrubbing its Views."""
+        clock = self._erasure_clock_expression
+        return f"""
+        MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+        ON CREATE SET f.generation = 0, f.created_at = {clock}
+        SET f.lock_nonce = $operation_id, f.locked_at = {clock}
+        WITH [f] AS fences
+        CALL {{
+            WITH fences
+            {self._view_cleanup_block(predicate)}
+        }}
+        RETURN dependent_views_retired, dependent_views_scrubbed,
+               view_repairs_created, watermarks_reset
+        """
+
+    @staticmethod
+    def _add_view_counts(counts: dict[str, int], row: dict[str, Any]) -> dict[str, int]:
+        """Add the View-cleanup counts of one namespace write row into *counts*."""
+        return {key: counts[key] + int(row.get(key) or 0) for key in counts}
+
+    @classmethod
+    def _merge_absent_derived_result(
+        cls, result: dict[str, Any], edge_row: dict[str, Any], raw_row: dict[str, Any]
+    ) -> None:
+        """Fold the edge-statement row and the raw-capture row into *result*.
+
+        A uuid the raw-capture statement deleted is never reported as flagged: the sidecar purge
+        reads the deleted uuids and would otherwise treat the same item as still present.
+        """
+        entities_deleted = cls._uuids_of(raw_row.get("entities_deleted_uuids"))
+        edges_deleted = cls._uuids_of(
+            edge_row.get("edges_deleted_uuids"), raw_row.get("dropped_edge_uuids")
+        )
+        entities_flagged = cls._uuids_of(
+            edge_row.get("holders_flagged_uuids"), raw_row.get("entities_flagged_uuids")
+        )
+        result["derived_entities_deleted_uuids"] = entities_deleted
+        result["derived_entities_deleted"] = len(entities_deleted)
+        result["derived_edges_deleted_uuids"] = edges_deleted
+        result["derived_edges_deleted"] = len(edges_deleted)
+        result["derived_conflicts_deleted"] = int(edge_row.get("conflicts_deleted") or 0) + int(
+            raw_row.get("dropped_conflicts_deleted") or 0
+        )
+        edges_deleted_set = set(edges_deleted)
+        edges_flagged = [
+            uuid for uuid in cls._uuids_of(edge_row.get("edges_flagged_uuids"))
+            if uuid not in edges_deleted_set
+        ]
+        result["derived_edges_flagged_uuids"] = edges_flagged
+        result["derived_edges_flagged"] = len(edges_flagged)
+        entities_deleted_set = set(entities_deleted)
+        kept_flagged = [
+            uuid for uuid in entities_flagged if uuid not in entities_deleted_set
+        ]
+        result["derived_entities_flagged_uuids"] = kept_flagged
+        result["derived_entities_flagged"] = len(kept_flagged)
+
+    @staticmethod
+    def _uuids_of(*groups: Sequence[str] | None) -> list[str]:
+        """The non-null uuids of *groups*, deduplicated in first-seen order."""
+        return list(
+            dict.fromkeys(str(u) for group in groups for u in (group or []) if u is not None)
+        )
+
+    def _view_cleanup_block(self, match_predicate: str) -> str:
+        """Body of the CALL block that retires, repairs and scrubs the erase's Views.
+
+        ``match_predicate`` is the caller-specific tail of the dependent-View admission test.
+        """
+        native = self._dialect.native
         view_has_events = (
             'size([(v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion) | entry]) > 0'
             if native else """EXISTS {
@@ -255,74 +445,13 @@ class MemoryErasureMixin(MemoryQueryBase):
                                    AND coalesce(source.turn_evidence_uuid, '') <> $node_uuid
                              }"""
         )
-        admitted_assertion_from_target = _erased_assertion_condition("a", dialect=dialect)
-        # A scalar View with a provenance edge to an assertion this erase deletes (#901).
-        view_scalar_from_target = view_anchored_on_erased_assertion(
-            _erased_assertion_condition("anchor", dialect=dialect)
-        )
         scalar_kind = scalar_view_kind_predicate("repair.view.view_kind")
-        event_grounded_on_target = (
-            'any(source IN [(source)-[:FOUNDS|GROUNDS]->(event) | source] WHERE '
-            '(source:TurnEvidence AND source.turn_id=$node_uuid) OR (source:Episodic AND source.uuid=$node_uuid))'
-            if native else """EXISTS {
-                       MATCH (source)-[:FOUNDS|GROUNDS]->(event)
-                       WHERE (source:TurnEvidence AND source.turn_id = $node_uuid)
-                          OR (source:Episodic AND source.uuid = $node_uuid)
-                   }"""
-        )
-        event_head_has_survivors = (
-            'any(outside IN [(event_head)-[:HAS_VERSION]->(outside:TypedEventAssertion) | outside] WHERE NOT '
-            'outside IN doomed_events)'
-            if native else """EXISTS {
-                      MATCH (event_head)-[:HAS_VERSION]->(outside:TypedEventAssertion)
-                      WHERE NOT outside IN doomed_events
-                  }"""
-        )
-        derived_cleanup = self._derived_edge_call(dialect) + self._derived_entity_call(dialect)
-        # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
-        rows = self._execute_erasure(
-            f"""
-            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
-            ON CREATE SET f.generation = 0, f.created_at = {self._erasure_clock_expression}
-            SET f.lock_nonce = $operation_id, f.locked_at = {self._erasure_clock_expression}
-            WITH f
-            OPTIONAL MATCH (target)
-            WHERE ((target:Entity OR target:Episodic) AND target.uuid = $node_uuid)
-               OR (target:TurnEvidence AND target.turn_id = $node_uuid)
-               OR (target:TypedEventAssertion AND (
-                   target.episode_uuid = $node_uuid OR target.turn_evidence_uuid = $node_uuid
-               ))
-               OR (target:TypedAssertion AND (
-                   target.assertion_id = $node_uuid
-                   OR target.episode_uuid = $node_uuid
-                   OR target.subject_uuid = $node_uuid
-               ))
-            WITH f, [candidate IN collect(DISTINCT target) WHERE candidate IS NOT NULL |
-                CASE
-                    WHEN trim(toString(coalesce(candidate.namespace, candidate.group_id, ''))) = ''
-                    THEN 'default'
-                    ELSE trim(toString(coalesce(candidate.namespace, candidate.group_id)))
-                END
-            ] AS actual_namespace_keys
-            WHERE size(actual_namespace_keys) > 0
-              AND all(actual_key IN actual_namespace_keys WHERE actual_key = f.namespace_key)
-            WITH [f] AS fences
-            CALL {{
-                WITH fences
-                {erased_assertion_slot_reads("fences")}
-                OPTIONAL MATCH (v:Entity)
+        return f"""OPTIONAL MATCH (v:Entity)
                 {'WITH fences, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
                        OR coalesce(v.is_quantstate, false)
                        OR v.view_kind IS NOT NULL)
                   AND (
-                      $node_uuid IN coalesce(v.episode_uuids, [])
-                      OR v.turn_evidence_uuid = $node_uuid
-                      OR v.view_subject_uuid = $node_uuid
-                      OR {evidence_mentions_view}
-                      // An event timeline shows its entries' text. the events below are deleted.
-                      OR {view_event_from_target}
-                      OR {view_scalar_from_target}
-                      OR {view_on_erased_slot()}
+                      {match_predicate}
                   )
                 {'THEN v ELSE null END) AS dependent_views' if native else 'WITH fences, collect(DISTINCT v) AS dependent_views'}
                 WITH fences, dependent_views,
@@ -426,7 +555,107 @@ class MemoryErasureMixin(MemoryQueryBase):
                 RETURN size(current_views) AS dependent_views_retired,
                        size(dependent_views) AS dependent_views_scrubbed,
                        size(current_views) AS view_repairs_created,
-                       watermarks_reset
+                       watermarks_reset"""
+
+    def _delete_memory_with_scalar_cascade_in_namespace(
+        self,
+        node_uuid: str,
+        *,
+        operation_id: str,
+        namespace_key: str,
+        receipt_op: str | None = None,
+        erased_uuids: Sequence[str] | None = None,
+        deletable_entity_uuids: Sequence[str] | None = None,
+        attempt: ErasureAttempt | None = None,
+    ) -> dict[str, Any]:
+        """Apply one erasure after locking and revalidating its preflight namespace."""
+        dialect = self._dialect
+        native = dialect.native
+        erased = list(erased_uuids) if erased_uuids else [node_uuid]
+        deletable = None if deletable_entity_uuids is None else list(deletable_entity_uuids)
+        evidence_mentions_view = (
+            'any(evidence IN [(evidence)-[:MENTIONS]->(v) | evidence] WHERE '
+            '(evidence:Episodic AND evidence.uuid=$node_uuid) OR '
+            '(evidence:TurnEvidence AND evidence.turn_id=$node_uuid))'
+            if native else """EXISTS {
+                          MATCH (evidence)-[:MENTIONS]->(v)
+                          WHERE (evidence:Episodic AND evidence.uuid = $node_uuid)
+                             OR (evidence:TurnEvidence AND evidence.turn_id = $node_uuid)
+                      }"""
+        )
+        view_event_from_target = (
+            'any(entry IN [(v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion) | entry] WHERE '
+            'entry.episode_uuid=$node_uuid OR entry.turn_evidence_uuid=$node_uuid)'
+            if native else """EXISTS {
+                          MATCH (v)-[:EVENT_HISTORY_ENTRY]->(entry:TypedEventAssertion)
+                          WHERE entry.episode_uuid = $node_uuid
+                             OR entry.turn_evidence_uuid = $node_uuid
+                      }"""
+        )
+        admitted_assertion_from_target = _erased_assertion_condition("a", dialect=dialect)
+        # A scalar View with a provenance edge to an assertion this erase deletes (#901).
+        view_scalar_from_target = view_anchored_on_erased_assertion(
+            _erased_assertion_condition("anchor", dialect=dialect)
+        )
+        # A View dependent on this erase: one whose provenance names the erased memory.
+        view_match = f"""$node_uuid IN coalesce(v.episode_uuids, [])
+                      OR v.turn_evidence_uuid = $node_uuid
+                      OR v.view_subject_uuid = $node_uuid
+                      OR {evidence_mentions_view}
+                      // An event timeline shows its entries' text. the events below are deleted.
+                      OR {view_event_from_target}
+                      OR {view_scalar_from_target}
+                      OR {view_on_erased_slot()}"""
+        event_grounded_on_target = (
+            'any(source IN [(source)-[:FOUNDS|GROUNDS]->(event) | source] WHERE '
+            '(source:TurnEvidence AND source.turn_id=$node_uuid) OR (source:Episodic AND source.uuid=$node_uuid))'
+            if native else """EXISTS {
+                       MATCH (source)-[:FOUNDS|GROUNDS]->(event)
+                       WHERE (source:TurnEvidence AND source.turn_id = $node_uuid)
+                          OR (source:Episodic AND source.uuid = $node_uuid)
+                   }"""
+        )
+        event_head_has_survivors = (
+            'any(outside IN [(event_head)-[:HAS_VERSION]->(outside:TypedEventAssertion) | outside] WHERE NOT '
+            'outside IN doomed_events)'
+            if native else """EXISTS {
+                      MATCH (event_head)-[:HAS_VERSION]->(outside:TypedEventAssertion)
+                      WHERE NOT outside IN doomed_events
+                  }"""
+        )
+        derived_cleanup = self._derived_edge_call(dialect) + self._derived_entity_call(dialect)
+        # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
+        rows = self._execute_erasure(
+            f"""
+            MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
+            ON CREATE SET f.generation = 0, f.created_at = {self._erasure_clock_expression}
+            SET f.lock_nonce = $operation_id, f.locked_at = {self._erasure_clock_expression}
+            WITH f
+            OPTIONAL MATCH (target)
+            WHERE ((target:Entity OR target:Episodic) AND target.uuid = $node_uuid)
+               OR (target:TurnEvidence AND target.turn_id = $node_uuid)
+               OR (target:TypedEventAssertion AND (
+                   target.episode_uuid = $node_uuid OR target.turn_evidence_uuid = $node_uuid
+               ))
+               OR (target:TypedAssertion AND (
+                   target.assertion_id = $node_uuid
+                   OR target.episode_uuid = $node_uuid
+                   OR target.subject_uuid = $node_uuid
+               ))
+            WITH f, [candidate IN collect(DISTINCT target) WHERE candidate IS NOT NULL |
+                CASE
+                    WHEN trim(toString(coalesce(candidate.namespace, candidate.group_id, ''))) = ''
+                    THEN 'default'
+                    ELSE trim(toString(coalesce(candidate.namespace, candidate.group_id)))
+                END
+            ] AS actual_namespace_keys
+            WHERE size(actual_namespace_keys) > 0
+              AND all(actual_key IN actual_namespace_keys WHERE actual_key = f.namespace_key)
+            WITH [f] AS fences
+            CALL {{
+                WITH fences
+                {erased_assertion_slot_reads("fences")}
+                {self._view_cleanup_block(view_match)}
             }}
             CALL {{
                 MATCH (a:TypedAssertion)

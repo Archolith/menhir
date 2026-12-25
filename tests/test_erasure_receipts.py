@@ -13,21 +13,51 @@ from menhir.services.erasure_coordinator import ErasureCoordinator
 pytestmark = pytest.mark.unit
 
 
+def _preflight_then_empty(keys):
+    """A store side effect: the first statement reports *keys*, every later one no rows."""
+    remaining = [[{"namespace_keys": keys}]]
+
+    def answer(*args, **kwargs):
+        return remaining.pop(0) if remaining else []
+
+    return answer
+
+
 @pytest.mark.parametrize("keys,scope", [([], None), ([], "team"), (["team"], "team")])
 def test_cascade_checkpoints_in_the_mutating_statement(keys, scope):
     store = Mock()
-    store.execute.side_effect = [[{"namespace_keys": keys}], []]
+    store.execute.side_effect = _preflight_then_empty(keys)
     MemoryQueryRepository(store).delete_memory_with_scalar_cascade(
         "source", operation_id="scalar", receipt_op="journal", scope_namespace=scope
     )
-    assert store.execute.call_count == 2
-    statement = store.execute.call_args.args[0]
-    params = store.execute.call_args.kwargs["params"]
+    if keys:
+        assert store.execute.call_count == 2
+        statement = store.execute.call_args.args[0]
+        params = store.execute.call_args.kwargs["params"]
+    else:
+        edge_calls = [
+            call for call in store.execute.call_args_list
+            if "holders" in call.args[0]
+            and "edges_deleted_uuids" in call.args[0]
+            and "OPTIONAL MATCH (:Entity)-[fe:RELATES_TO]" in call.args[0]
+        ]
+        assert len(edge_calls) == 1
+        statement = edge_calls[0].args[0]
+        params = edge_calls[0].kwargs["params"]
     assert params["receipt_op"] == "journal"
     assert params["node_uuid"] == "source"
     assert "ErasurePurgeReceipt" in statement
     assert "edges_deleted_uuids" in statement and "edges_flagged_uuids" in statement
     assert ("entities_deleted_uuids" if keys else "holders") in statement
+    if not keys:
+        raw_calls = [
+            call for call in store.execute.call_args_list
+            if "rc.raw_capture_for" in call.args[0]
+            and "StaleAnchorVerification" not in call.args[0]
+        ]
+        assert raw_calls
+        assert "ErasurePurgeReceipt" in raw_calls[0].args[0]
+        assert raw_calls[0].kwargs["params"]["receipt_op"] == "journal"
 
 
 def test_merge_audit_cas_captures_absorbed_id_in_same_statement():

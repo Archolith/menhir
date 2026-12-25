@@ -315,6 +315,62 @@ class DerivedErasureMixin(MemoryQueryBase):
             ),
         )
 
+    # Target gone, raw captures left behind (#895): no node is scanned for candidates, so the
+    # entity statement runs from an empty typed node list. A bare [] carries no node type for the
+    # DETACH DELETE below, hence the `(nobody:Entity)` match that can never succeed.
+    _ABSENT_RAW_CAPTURE_PRELUDE = """
+        OPTIONAL MATCH (nobody:Entity) WHERE nobody.uuid IS NULL AND nobody.uuid IS NOT NULL
+        WITH collect(nobody) AS doomed
+        WITH 0 AS unknown_n, doomed, doomed AS shared
+        WITH unknown_n, doomed, shared,
+             [e IN doomed | e.uuid] AS entities_deleted_uuids,
+             [e IN shared | e.uuid] AS entities_flagged_uuids
+        """
+    #: The existence check and this statement are separate transactions: a node re-created under
+    #: an erased uuid must never be matched as a raw capture to delete.
+    _ABSENT_RAW_CAPTURE_NS_FILTER = "AND (rc.uuid IS NULL OR NOT rc.uuid IN $erased_uuids)"
+    _DERIVED_ENTITY_RETURN_ANCHOR = "RETURN unknown_n AS derived_unknown_provenance"
+
+    @classmethod
+    def _absent_raw_capture_form(cls, dialect: CypherDialect, *, scoped: bool) -> str:
+        """The target-absent raw-capture statement; ``scoped`` adds the caller's silo filters."""
+        rc_filter = cls._ABSENT_RAW_CAPTURE_NS_FILTER
+        holder_filter = conflict_filter = ended_by_filter = ""
+        if scoped:
+            rc_filter += " " + cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc.")
+            holder_filter = cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
+            conflict_filter = cls._DERIVED_CONFLICT_NS_FILTER
+            ended_by_filter = cls._DERIVED_ENDED_BY_NS_FILTER
+        body = cls._ABSENT_RAW_CAPTURE_PRELUDE + cls._derived_entity_write(dialect).replace(
+            "__RC_NS_FILTER__", rc_filter
+        ).replace("__HOLDER_NS_FILTER__", holder_filter).replace(
+            "__CONFLICT_NS_FILTER__", conflict_filter
+        ).replace("__ENDED_BY_NS_FILTER__", ended_by_filter)
+        anchor = cls._DERIVED_ENTITY_RETURN_ANCHOR
+        assert body.count(anchor) == 1, "the entity RETURN anchor must occur exactly once"
+        # Brackets are required: FalkorDB reads `x IN a + b` as `(x IN a) + b`, always true.
+        flagged = (
+            "[u IN (entities_flagged_uuids"
+            " + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid])"
+            " WHERE u IS NOT NULL]"
+        )
+        receipt = receipt_clause(
+            "[u IN (entities_deleted_uuids + dropped_edge_uuids) WHERE u IS NOT NULL]", flagged
+        )
+        return body.replace(anchor, receipt + anchor)
+
+    @classmethod
+    @functools.cache
+    def _derived_raw_capture_only_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone: the raw captures left behind and their dropped records, unscoped."""
+        return cls._absent_raw_capture_form(dialect, scoped=False)
+
+    @classmethod
+    @functools.cache
+    def _derived_raw_capture_only_scoped_statement(cls, dialect: CypherDialect) -> str:
+        """Target gone, caller scoped: only raw captures and records in the caller's namespace."""
+        return cls._absent_raw_capture_form(dialect, scoped=True)
+
     # Entities reached from the target episode; views/artifacts/structure/TEMPORAL are skipped.
     _DERIVED_ENTITY_CANDIDATES = (
         """
