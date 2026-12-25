@@ -630,13 +630,11 @@ _PUBLICATION_INTENT = (
         gone("Namespace erase deletes the intent by its group_id (namespace_erase_scope.py:20)."),
     ) * 2,
 )
-_VIEW_REPAIR_LEFT = gap(
-    "Receipts written before the erase writers stopped storing names keep them in view_key, "
-    "predicate, domain and the claimed_ copies; an erase only merges its own receipt "
-    "(memory_queries_erasure.py:492-520), and only the operator command view_erase_cleanup "
-    "blanks old ones (cli/__init__.py:149). Receipts written today hold no names: they keep "
-    "view_key only for scalar kinds, where it is namespace, uuid and a slot hash, and nothing "
-    "writes view_predicate or view_domain on a View since the event-history lane was removed.",
+_VIEW_REPAIR_LEFT = kept(
+    "An erase does not touch receipts written before the erase writers stopped storing names; "
+    "every normal start clears them (bootstrap.py:490), which the grid checks after the erases. "
+    "Receipts written today hold no names: they keep view_key only for scalar kinds, where it is "
+    "namespace, uuid and a slot hash.",
     "old_receipt",
 )
 _VIEW_REPAIR = (

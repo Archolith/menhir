@@ -284,8 +284,11 @@ The command covers the Views retired with reason `contributing_evidence_erased` 
 `contributing_namespace_erased`, every older version reachable from them by `SUPERSEDES` links
 that is not current, and View repair receipts that still hold subject names (`view_key`,
 `predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or `scalar_history`) or
-error text (except on claimed ones). It prints counts per `view_kind`, the older-version count and
-the receipt count, never a subject, name, key or text. Run the preview first and check the counts.
+error text (not on claimed ones, nor on a terminal one that holds no name: its error is a fixed
+text). The server clears the same receipts at every normal start, not in
+candidate-readonly mode or on a schema-only start; if that fails it logs a warning and
+starts anyway. The command prints counts per `view_kind`, the older-version count and the receipt
+count, never a subject, name, key or text. Run the preview first and check the counts.
 `--apply` is permanent and cannot be undone. An older version not linked to an erased View cannot be
 found; that includes a version already replaced before the erase by a View that is still current.
 

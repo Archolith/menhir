@@ -106,11 +106,13 @@ namespace delete and unmerge do not depend on either switch.
   `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version
   reachable from them by `SUPERSEDES` links that is not current. It also clears leftover subject
   names (`view_key`, `predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or
-  `scalar_history`) and error text (except on claimed ones) from View repair receipts. It previews
+  `scalar_history`) and old error text from View repair receipts, except the error on a claimed
+  receipt or on a finished one that holds no name (a fixed text). It previews
   by default; `--apply` blanks permanently and cannot be undone. An older version not linked to an
   erased View cannot be found; that includes a version already replaced before the erase by a View
   that is still current. It prints counts per `view_kind`, the older-version count, the receipt
-  count and, with `--json`, the View uuids, never a subject, name, key or text.
+  count and, with `--json`, the View uuids, never a subject, name, key or text. The server also
+  clears the repair receipts by itself at every normal start (not in candidate-readonly mode).
 
 There is no `erase_memory` MCP tool and no data export command.
 
