@@ -199,7 +199,7 @@ class CleanupMixin:
                 MATCH (p:Entity {{structure_path: '.', structure_role: 'project'}})
                       -[r:CALLS {{source: 'project-scan'}}]->(target)
                 WHERE {owner}
-                  AND NOT coalesce(r.mechanism, '') + ':' + coalesce(target.structure_project, '') IN $keep
+                  AND NOT ((coalesce(r.mechanism, '') + ':' + coalesce(target.structure_project, '')) IN $keep)
                 DELETE r
                 RETURN count(*) AS deleted
                 """,

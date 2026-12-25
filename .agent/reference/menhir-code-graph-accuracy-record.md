@@ -217,6 +217,12 @@ on a property's result all get no link.
 The limit on callees per function is 100, up from 50. One function in `src/` calls 89 others and another
 52, and the old limit would have dropped links they already had.
 
+On Neo4j a call link costs about 2 KB of transaction memory, or 5 KB when its function replaces an older
+copy. That comes from publishing 3,900 symbols with 3,900, 7,800 and 15,600 links in CI: 96, 105 and
+122 MB the first time, and 153, 174 and 211 MB on a rewrite. For Menhir's extra 12,260 links that is an
+estimated 27 MB and 61 MB, on top of the figures in the table of the previous section. Publishing the
+same scan again took 2 MB.
+
 ## Limits
 
 - One repository and one language. Nothing here measures the Tree-sitter languages.
