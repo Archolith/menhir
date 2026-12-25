@@ -958,9 +958,10 @@ delete adds no duplicate. Identifiers and namespaces only, never memory text. Cl
 Older journal and merge-audit rows that still name their node's namespace are read back into
 this table by `infrastructure/departed_subjects_backfill.py`. That backfill runs at two points:
 once when the journal is first opened, guarded by the one-row marker table
-`departed_subjects_backfill(done_at)`, whose `done_at` TEXT row commits in the same
-transaction so a failed run retries at the next readiness check; and again at every namespace
-erase, unguarded and idempotent. A dry run reads the same sources and writes nothing.
+`departed_subjects_backfill(done_at)`, whose `done_at` TEXT row commits after the last page
+so a failed run retries at the next readiness check; and again at every namespace erase,
+unguarded and idempotent. Both commit page by page, so other writers never wait for the scan.
+A dry run reads the same sources and writes nothing.
 
 The uuids an erase purges this way are recorded in `erasure_subjects` as subject type
 `DEPARTED_UUID`: purged and denylisted like `NODE_UUID`, but never a graph delete target.

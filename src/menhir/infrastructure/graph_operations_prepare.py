@@ -246,8 +246,10 @@ class _GraphOperationsPrepareMixin:
                 self._backfill_operation_subjects(
                     conn, "graph_operation_subjects_backfill_wide"
                 )
-                backfill_departures_once(conn)
+                # The schema commits first: the backfill below commits page by page, so its
+                # scan never holds the write lock against another process.
                 conn.commit()
+                backfill_departures_once(conn)
             self._initialized = True
 
     def _backfill_operation_subjects(self, conn: sqlite3.Connection, marker: str) -> None:

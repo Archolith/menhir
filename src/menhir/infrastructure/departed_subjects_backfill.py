@@ -14,6 +14,7 @@ once, guarded by a marker table, to record departures from rows left by an older
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
@@ -122,28 +123,28 @@ def read_all_departures(db_path: Path) -> Iterator[list[Departure]]:
 
 
 def backfill_departures_once(conn: sqlite3.Connection) -> None:
-    """Run the backfill under a savepoint once, guarded by ``departed_subjects_backfill``.
+    """Run the backfill once, guarded by ``departed_subjects_backfill``.
 
-    The marker row commits with the caller's transaction. A ``sqlite3.Error`` rolls back the
-    savepoint, logs only the error type name and returns without setting the marker so the
-    next journal readiness retries.
+    Call it with no open transaction. Each page commits on its own, so another process waits
+    for one page's inserts, never for the scan. The marker commits last: a run that fails or is
+    killed part way keeps the pages it finished and is repeated in full at the next journal
+    readiness. A ``sqlite3.Error`` logs only the error type name and returns.
     """
-    if conn.execute("SELECT 1 FROM departed_subjects_backfill LIMIT 1").fetchone():
-        return
-    conn.execute("SAVEPOINT departed_subjects_backfill")
     try:
+        if conn.execute("SELECT 1 FROM departed_subjects_backfill LIMIT 1").fetchone():
+            return
         for batch in read_departure_batches(conn):
             record_departures(batch, conn=conn)
+            conn.commit()
         conn.execute(
             "INSERT INTO departed_subjects_backfill (done_at) VALUES (?)",
             (_utc_now_iso(),),
         )
+        conn.commit()
     except sqlite3.Error as exc:
-        conn.execute("ROLLBACK TO departed_subjects_backfill")
-        conn.execute("RELEASE departed_subjects_backfill")
+        with contextlib.suppress(sqlite3.Error):
+            conn.rollback()
         logger.warning("departed_subjects backfill skipped: %s", type(exc).__name__)
-        return
-    conn.execute("RELEASE departed_subjects_backfill")
 
 
 # --------------------------------------------------------------------------- paging

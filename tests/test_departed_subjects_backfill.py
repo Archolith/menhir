@@ -865,7 +865,45 @@ def test_second_open_does_not_rescan(tmp_path: Path) -> None:
     assert _marker_count(db) == 1
 
 
-def test_backfill_sqlite_error_rolls_back_logs_type_and_retries(
+def test_journal_open_backfill_never_blocks_another_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _ready_journal_db(tmp_path)
+    with _open(db) as conn:
+        conn.execute("CREATE TABLE other_writer (n INTEGER NOT NULL)")
+        for index in range(5):
+            _insert_journal_operation(
+                conn,
+                f"op-{index}",
+                ENTITY_DELETE,
+                snapshot=_delete_snapshot(_node(f"u{index}", namespace="ns-a")),
+            )
+    real_reader = departed_subjects_backfill.read_departure_batches
+    pages: list[int] = []
+
+    def reader_with_other_writer(conn: sqlite3.Connection):
+        # Runs while the next page is being read, where the whole scan once held the lock.
+        for batch in real_reader(conn, batch_size=2):
+            other = sqlite3.connect(db, timeout=0)
+            try:
+                other.execute("INSERT INTO other_writer (n) VALUES (1)")
+                other.commit()
+            finally:
+                other.close()
+            pages.append(len(batch))
+            yield batch
+
+    monkeypatch.setattr(
+        departed_subjects_backfill, "read_departure_batches", reader_with_other_writer
+    )
+    GraphOperationsJournal(db_path=db)._ensure_ready()
+
+    assert pages == [2, 2, 1]
+    assert len(_stored_rows(db)) == 5
+    assert _marker_count(db) == 1
+
+
+def test_backfill_sqlite_error_sets_no_marker_logs_type_and_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     db = _ready_journal_db(tmp_path)
@@ -893,7 +931,8 @@ def test_backfill_sqlite_error_rolls_back_logs_type_and_retries(
     journal = GraphOperationsJournal(db_path=db)
     journal._ensure_ready()
 
-    assert _stored_rows(db) == []
+    # The page finished before the error stays; without the marker the scan is repeated.
+    assert _stored_rows(db) == [("u1", "ns-a", KIND_NODE)]
     assert _marker_count(db) == 0
     messages = [record.getMessage() for record in caplog.records]
     assert any("OperationalError" in message for message in messages)
