@@ -23,9 +23,11 @@ from menhir.infrastructure.publish_fence import NEW_TEXT
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 from menhir.infrastructure.view_erase_blank import (
     DROPPED_VIEW_PROPERTIES,
+    EMPTIED_TEXT_PROPERTIES,
     blank_view_text,
     blanked_property_names,
     view_anchored_on_erased_assertion,
+    view_needs_erase_work,
     view_on_erased_slot,
 )
 from menhir.infrastructure.view_models import ViewKind
@@ -154,6 +156,13 @@ def test_blanking_map_keeps_only_the_classified_properties() -> None:
         "view_key: CASE WHEN v.view_kind IN ['scalar_state', 'scalar_history']" in fragment
     )
     assert not (_blank_map_keys(fragment) & DROPPED_VIEW_PROPERTIES)
+
+
+def test_blanking_map_leaves_no_property_a_repeat_erase_could_recount() -> None:
+    """A repeat erase cannot recount a blanked View: every written key is a blanked property."""
+    written = _blank_map_keys(blank_view_text("v"))
+    assert {"name", "summary", "content", "view_key"} <= written
+    assert written <= blanked_property_names()
 
 
 def test_extension_property_is_dropped_by_the_keep_list() -> None:
@@ -418,3 +427,137 @@ def test_rendered_erase_statements_have_balanced_brackets_and_unnested_blanking(
         query for query, _ in per_view.calls if "SET v.episode_uuids" in query
     )
     _assert_balanced_brackets(per_view_statement)
+
+
+def test_every_dropped_property_needs_erase_work_and_every_emptied_name_is_a_clause() -> None:
+    """A property outside the keep-list is work; each emptied field is tested by name."""
+    predicate = view_needs_erase_work()
+    blanked = blanked_property_names()
+    assert not blanked & DROPPED_VIEW_PROPERTIES
+    assert "any(k IN keys(v) WHERE NOT k IN $blanked_properties)" in predicate
+    assert predicate.count("$node_uuid") == 2
+    for name in EMPTIED_TEXT_PROPERTIES:
+        assert f"coalesce(v.{name}, '') <> ''" in predicate
+    for name in DROPPED_VIEW_PROPERTIES:
+        assert name not in blanked
+
+
+class _EraseViewStore:
+    """A store answering the absent-target erase by statement content."""
+
+    def __init__(
+        self,
+        view_namespaces: list[str],
+        view_counts: list[dict[str, int]],
+        *,
+        leftover_notes_deleted: int = 0,
+    ) -> None:
+        self.view_namespaces = view_namespaces
+        self.view_counts = list(view_counts)
+        self.leftover_notes_deleted = leftover_notes_deleted
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def execute(self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any):
+        self.calls.append((query, dict(params or {})))
+        if "StaleAnchorVerification" in query:
+            return [{"leftover_notes_deleted": self.leftover_notes_deleted}]
+        if "AS view_namespace_keys" in query:
+            return [{"view_namespace_keys": list(self.view_namespaces)}]
+        if "AS namespace_keys" in query:
+            return [{"namespace_keys": []}]
+        if "AS fences" in query:
+            return [self.view_counts.pop(0)] if self.view_counts else [{}]
+        return []
+
+
+def test_absent_target_blanks_views_per_namespace_before_the_edge_statement() -> None:
+    store = _EraseViewStore(
+        ["ns-a", "ns-b"],
+        [
+            {
+                "dependent_views_retired": 2, "dependent_views_scrubbed": 3,
+                "view_repairs_created": 1, "watermarks_reset": 0,
+            },
+            {
+                "dependent_views_retired": 4, "dependent_views_scrubbed": 1,
+                "view_repairs_created": 2, "watermarks_reset": 5,
+            },
+        ],
+    )
+    out = MemoryQueryRepository(store).delete_memory_with_scalar_cascade(
+        "absent-1", operation_id="erase-1"
+    )
+    writes = [(query, params) for query, params in store.calls if "AS fences" in query]
+    assert [params["namespace_key"] for _, params in writes] == ["ns-a", "ns-b"]
+    for _, params in writes:
+        assert params["node_uuid"] == "absent-1"
+        assert params["operation_id"] == "erase-1"
+        assert "view_key" in params["blanked_properties"]
+    assert out["dependent_views_retired"] == 6
+    assert out["dependent_views_scrubbed"] == 4
+    assert out["view_repairs_created"] == 3
+    assert out["watermarks_reset"] == 5
+    assert out["touched"] is False
+    read_at = next(
+        index for index, (query, _) in enumerate(store.calls)
+        if "AS view_namespace_keys" in query
+    )
+    write_at = [index for index, (query, _) in enumerate(store.calls) if "AS fences" in query]
+    edge_at = next(
+        index for index, (query, _) in enumerate(store.calls) if "fe:RELATES_TO" in query
+    )
+    assert read_at < write_at[0]
+    assert max(write_at) < edge_at
+
+
+def test_absent_target_with_no_matching_view_namespace_creates_no_fence() -> None:
+    store = _EraseViewStore([], [])
+    out = MemoryQueryRepository(store).delete_memory_with_scalar_cascade(
+        "absent-2", operation_id="erase-2"
+    )
+    statements = [query for query, _ in store.calls]
+    assert any("AS view_namespace_keys" in query for query in statements)
+    assert not [query for query in statements if "AS fences" in query]
+    assert not [query for query in statements if "EvidenceNamespaceFence" in query]
+    assert out["dependent_views_retired"] == 0
+    assert out["dependent_views_scrubbed"] == 0
+    assert out["view_repairs_created"] == 0
+    assert out["watermarks_reset"] == 0
+    assert out["touched"] is False
+
+
+@pytest.mark.parametrize("scope", [None, "ns-a"], ids=["unscoped", "scoped"])
+def test_absent_target_deletes_stale_notes_between_the_views_and_the_edges(
+    scope: str | None,
+) -> None:
+    """The stale-note cleanup runs after the View writes, before the edge statement."""
+    store = _EraseViewStore(
+        ["ns-a"],
+        [{
+            "dependent_views_retired": 1, "dependent_views_scrubbed": 2,
+            "view_repairs_created": 0, "watermarks_reset": 0,
+        }],
+        leftover_notes_deleted=3,
+    )
+    out = MemoryQueryRepository(store).delete_memory_with_scalar_cascade(
+        "absent-3", operation_id="erase-3", scope_namespace=scope
+    )
+    note_at = next(
+        index for index, (query, _) in enumerate(store.calls)
+        if "StaleAnchorVerification" in query
+    )
+    write_at = [index for index, (query, _) in enumerate(store.calls) if "AS fences" in query]
+    edge_at = next(
+        index for index, (query, _) in enumerate(store.calls) if "fe:RELATES_TO" in query
+    )
+    assert write_at and max(write_at) < note_at < edge_at
+    note_query, note_params = store.calls[note_at]
+    assert note_params["erased_uuids"] == ["absent-3"]
+    if scope is None:
+        assert "$namespace_key" not in note_query
+        assert "namespace_key" not in note_params
+    else:
+        assert "END = $namespace_key" in note_query
+        assert note_params["namespace_key"] == scope
+    assert out["leftover_notes_deleted"] == 3
+    assert out["leftover_views_scrubbed"] == 2

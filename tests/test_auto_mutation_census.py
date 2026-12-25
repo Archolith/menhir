@@ -135,6 +135,10 @@ CLASSIFIED = {
         ("operator", "operator-requested split undo; deletes the split node's edges and node"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._view_cleanup_block":
+        ("operator", "operator-requested erasure; drops the watermarks of the Views it retires"),
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._absent_note_delete_statement":
+        ("operator", "operator-requested erasure; drops stale-anchor notes left by a memory already gone"),
     _I + "erasure_receipts.py::clear_receipt":
         ("operator", "drops an erasure's purge receipts once its SQLite checkpoint commits"),
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
