@@ -176,6 +176,103 @@ export class App {
     assert set(_symbols(scan, "main.ts")) == {"App", "App.get", "App.proxy", "App.use"}
 
 
+def _js(root: Path, module: str, body: str = "") -> set[str]:
+    """What `use` calls of `m.js`, which it has as `m` and by the names `run` and `go`."""
+    main = "const m = require('./m');\nconst { run, go } = m;\nconst { run: other } = require('./m');\n"
+    scan = _scan(root, {"m.js": module, "main.js": f"{main}function use() {{ {body or 'm.run(); other();'} }}\n"})
+    return {path.split("::")[1] for path in _calls(scan, "main.js::use")}
+
+
+@pytest.mark.parametrize(
+    ("module", "called"),
+    [
+        ("function run() {}\nexports.run = run;", {"run"}),
+        ("function run() {}\nmodule.exports.run = run;", {"run"}),
+        ("function run() {}\nmodule.exports = { run };\nmodule.exports.run = run;", {"run"}),
+        ("function run() {}\nfunction b() {}\nexports.run = b;", {"b"}),
+        ("exports = module.exports = { run() {} };", {"exports.run"}),
+        ("module.exports = exports = { run() {} };", {"exports.run"}),
+        ("exports.run = exports.go = function () {};", {"run"}),
+    ],
+)
+def test_common_js_exports(tmp_path: Path, module: str, called: set[str]) -> None:
+    assert _js(tmp_path, module) == called
+
+
+def test_a_function_exported_under_its_own_name_is_still_called_inside(tmp_path: Path) -> None:
+    text = "function run() {}\nexports.run = run;\nfunction inside() { run(); }\n"
+    assert _calls(_scan(tmp_path, {"m.js": text}), "m.js::inside") == {"m.js::run"}
+
+
+def test_an_export_does_not_change_the_value_of_that_name_in_the_file(tmp_path: Path) -> None:
+    text = """
+class A { go() {} }
+class B { go() {} }
+const api = new A();
+exports.api = new B();
+function inside() { api.go(); }
+"""
+    main = "const { api } = require('./m');\nfunction use() { api.go(); }\n"
+    scan = _scan(tmp_path, {"m.js": text, "main.js": main})
+    assert _calls(scan, "m.js::inside") == {"m.js::A.go"}
+    assert _calls(scan, "main.js::use") == {"m.js::B.go"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "let f = a; f = b; f();",
+        "let f = a; [f] = o; f();",
+        "let f = a; ({ f } = o); f();",
+        "let f = a; ({ x: f = 1 } = o); f();",
+        "let f = a; for (f of o) {} f();",
+        "f(); }\nlet f: () => void = a;\nfunction set() { f = b;",
+        "f(); }\nlet f = a;\n[f] = [b];\nfunction set() {",
+    ],
+)
+def test_a_name_that_is_set_again_is_unknown(tmp_path: Path, body: str) -> None:
+    assert _ts(tmp_path, f"function a() {{}}\nfunction b() {{}}\nexport function use(o) {{ {body} }}\n") == set()
+
+
+def test_methods_of_an_object_without_a_name(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {"m.js": """
+function helper() {}
+app.use({ go() { helper(); } });
+module.exports = wrap({ run() { helper(); } });
+export const routes = [{ load() { helper(); } }];
+"""})
+    assert {"go", "run", "load"} <= set(_symbols(scan, "m.js"))
+    assert _calls(scan, "m.js::go") == _calls(scan, "m.js::load") == {"m.js::helper"}
+
+
+def test_static_and_instance_methods_of_one_name(tmp_path: Path) -> None:
+    body = """
+class B { go() {} }
+class A { static make(): B { return new B(); } make(): A { return this; } go() {} }
+class C extends A { static make() { return super.make(); } go() { super.go(); } }
+export function use(a: A) { A.make().go(); }
+export function other(a: A) { a.make().go(); }
+"""
+    scan = _scan(tmp_path, {"main.ts": body})
+    assert _calls(scan, "main.ts::use") == {"main.ts::A.make", "main.ts::B.go"}
+    assert _calls(scan, "main.ts::other") == {"main.ts::A.make", "main.ts::A.go"}
+    assert _calls(scan, "main.ts::C.make") == {"main.ts::A.make"}
+    assert _calls(scan, "main.ts::C.go") == {"main.ts::A.go"}
+
+
+def test_this_in_a_static_field_is_the_class(tmp_path: Path) -> None:
+    body = "class A { static lock = new L(); static run = () => { this.lock.go(); A.lock.go(); }; }\nclass L { go() {} }\n"
+    assert _calls(_scan(tmp_path, {"main.ts": body}), "main.ts::A.run") == {"main.ts::L.go"}
+
+
+def test_a_component_wrapped_by_name(tmp_path: Path) -> None:
+    lib = "const Card = () => null;\nexport default React.memo(Card);\nexport const Row = memo(Card);\n"
+    body = 'import Card, { Row } from "./lib";\nexport function use() { return <><Card /><Row /></>; }\n'
+    scan = _scan(tmp_path, {"lib.tsx": lib, "main.tsx": body})
+    assert _calls(scan, "main.tsx::use") == {"lib.tsx::default", "lib.tsx::Row"}
+    assert _calls(scan, "lib.tsx::default") == _calls(scan, "lib.tsx::Row") == {"lib.tsx::Card"}
+
+
 # --- Go ----------------------------------------------------------------------------------------------
 
 GO = {
@@ -220,6 +317,16 @@ def test_go_calls_into_another_package(tmp_path: Path, body: str, called: set[st
     assert _go(tmp_path, body) == called
 
 
+def test_a_go_method_with_one_body_per_platform(tmp_path: Path) -> None:
+    files = {"go.mod": "module example.com/app\n", "s.go": "package app\n\ntype S struct{}\n\nfunc use(s S) { s.Do() }\n"}
+    for system in ("linux", "windows"):
+        text = "package app\n\nfunc (s *S) Do() {}\n\nfunc (s *S) Run(o *S) { s.Do(); o.Do() }\n"
+        files[f"s_{system}.go"] = text
+    scan = _scan(tmp_path, files)
+    assert _calls(scan, "s_windows.go::S.Run") == {"s_windows.go::S.Do"}
+    assert not _calls(scan, "s.go::use")
+
+
 def test_a_go_package_named_unlike_its_folder(tmp_path: Path) -> None:
     files = {
         "go.mod": "module example.com/app\n",
@@ -249,6 +356,15 @@ def test_java_classes_of_one_package_and_constructors(tmp_path: Path) -> None:
     }
     assert not _calls(scan, "src/test/java/app/LedgerTest.java::LedgerTest.other")
     assert _symbols(scan, f"{main}/Ledger.java")["Ledger.Ledger"] == "method"
+
+
+def test_nested_classes_are_made(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "app/A.java": "package app;\nclass A { static class In {} void use() { new In(); } }\n",
+        "app/B.java": "package app;\nclass B { void use() { new A.In(); } void none() { new In(); } }\n",
+    })
+    assert _calls(scan, "app/A.java::A.use") == _calls(scan, "app/B.java::B.use") == {"app/A.java::A.In"}
+    assert not _calls(scan, "app/B.java::B.none")
 
 
 def test_kotlin_constructors_and_functions_of_one_package(tmp_path: Path) -> None:

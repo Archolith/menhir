@@ -194,8 +194,8 @@ All are fixed now.
 | 5 | Done: raise the limit of 60 per file to 200, as in Python | Small | 11 files hit it in Hono and Excalidraw, and those are large files. Two of Hono's test files still do |
 | 6 | Done: read written receiver types, per function instead of per file. Open in Go: chains such as `a.b.Run()`, embedded structs and declared return types | Large | The largest gain for Go. Also removes most of Caddy's wrong links |
 | 7 | Read imports in `.astro` pages | Small | 129 links, one project |
-| 8 | Give nested functions a node, or roll them up, as Python does | Medium | The largest group still missed in TypeScript: 609 of 1,362 links |
-| 9 | Accept a SCIP index | Large | Only for inferred types: 619 of the 1,362 links still missed, 280 of them in Hono |
+| 8 | Give nested functions a node, or roll them up, as Python does | Medium | The largest group still missed in TypeScript: 609 of 1,355 links |
+| 9 | Accept a SCIP index | Large | Only for inferred types: 619 of the 1,355 links still missed, 280 of them in Hono |
 
 SCIP would find nearly everything at once, but each project must then be installed and built to make the
 index. The other items need only the source.
@@ -284,14 +284,14 @@ scoping rules.
 
 | Before, after | Private front end | Hono | Excalidraw | Caddy |
 |---|---|---|---|---|
-| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.0% | 72.6%, 77.6% |
-| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,469 of 11,257 | 5,089, 5,440 of 7,009 |
-| Wrong | 0, 0 of 1,387 | 2, 0 of 1,157 | 5, 0 of 10,563 | 0, 0 of 5,440 |
+| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.1% | 72.6%, 77.6% |
+| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,483 of 11,257 | 5,089, 5,440 of 7,009 |
+| Wrong | 0, 0 of 1,388 | 2, 0 of 1,158 | 5, 0 of 10,571 | 0, 0 of 5,440 |
 | Called functions that show no caller | 402, 118 of 922 | 351, 173 of 790 | 1,600, 456 of 3,693 | 343, 240 of 1,688 |
-| Functions and classes stored | 1,280, 1,413 | 2,340, 2,958 | 4,731, 5,928 | 4,554, 4,748 |
+| Functions and classes stored | 1,280, 1,414 | 2,340, 3,005 | 4,731, 5,951 | 4,554, 4,748 |
 
-The compiler does not confirm 3 of Hono's links and 116 of Excalidraw's. Read by hand, they are right: it points
-to the property or the alias, and Menhir to the function behind it. Import links did not change.
+The compiler does not confirm 1, 4 and 123 of the TypeScript links. Read by hand, they are right: it points to the
+property or the alias, and Menhir to the function behind it. Nine lead from `memo(Card)` to `Card`. Import links did not change.
 
 | Rule | Languages |
 |---|---|
@@ -314,9 +314,9 @@ What is still missed, counted by what each link needs. One link can need several
 |---|---|---|---|
 | Nested functions | 112 | 133 | 364 |
 | A type that only a compiler infers | 5 | 280 | 334 |
-| A function that is not stored | 8 | 75 | 196 |
+| A function that is not stored | 8 | 75 | 182 |
 | More than 200 functions in one file | 0 | 131 | 0 |
-| All missed links | 119 | 462 | 788 |
+| All missed links | 119 | 462 | 774 |
 
 With nested functions done as well, a perfect scanner would reach 99.7%, 85.3% and 97.0%. The rest is what SCIP
 could add: 0.3%, 14.7% and 3.0%. In Hono, 252 of its 280 links are methods of `c`, the request context that every
@@ -329,7 +329,7 @@ does not need SCIP.
 - Known limits: a union of two classes gives no link, a type that is declared again inside a function or namespace is
   not followed anywhere in that file, and what a call to an unknown function returns has no type.
 - Kotlin, Java, Rust and C++ projects were not measured. For them only unit tests show that the additions work.
-- The most functions stored in one project is 5,928, against the project cap of 20,000.
+- The most functions stored in one project is 5,951, against the project cap of 20,000.
 
 ## Limits
 

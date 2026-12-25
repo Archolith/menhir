@@ -263,9 +263,10 @@ class _CallResolver(MemberChainMixin):
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
             return None
-        if self.lang == "go":  # the methods of one type can be in every file of its package
+        own = self.index.methods.get(self.rel_path, {}).get((class_ctx, callee))
+        if own is None and self.lang == "go":  # the methods of one type can be in every file of its package
             return self._package_type_methods(class_ctx, callee, self.rel_path)
-        return self.index.methods.get(self.rel_path, {}).get((class_ctx, callee))
+        return own
 
     def made_class(self, name: str) -> str | None:
         """The class that `new name()` makes, or a Kotlin `name()` that is no function."""
@@ -298,7 +299,9 @@ class _CallResolver(MemberChainMixin):
         if qualifier:
             return None  # a Go package this file does not import from the repo
         if self.lang == "go":
-            return self._package_type_methods(typ, callee, declaring_file or self.rel_path)
+            if not declaring_file:
+                return self._own_method(callee, typ)
+            return self._package_type_methods(typ, callee, declaring_file)
         return self._type_methods(typ, callee, declaring_file)
 
     def _package_type_methods(self, typ: str, callee: str, declaring_file: str) -> str | None:

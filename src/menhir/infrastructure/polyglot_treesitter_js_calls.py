@@ -16,6 +16,7 @@ from menhir.infrastructure.polyglot_treesitter_core import _parse_tree
 from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     CLASSES,
+    FIELDS,
     FUNCTION_DECLARATIONS,
     FUNCTIONS,
     NAMESPACES,
@@ -26,6 +27,7 @@ from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     expression,
     js_definitions,
     key_of,
+    names_set,
     returned,
     text_of,
     typed_as,
@@ -99,6 +101,11 @@ class JsCalls:
         for caller, node in self._sites:
             if (found := self._called(node)) and (symbol := self._symbol(found)):
                 yield caller, symbol
+        for definition in self._definitions.values():
+            if definition.wraps is not None:
+                found = self._value(expression(definition.wraps, self._data), self._path, definition.wraps.start_byte)
+                if found and (symbol := self._symbol(found)):
+                    yield self._symbol_of(definition), symbol
 
     # --- the walk ---------------------------------------------------------------------------------
 
@@ -106,29 +113,36 @@ class JsCalls:
         stack = [(root, _Scope(""))]
         while stack:
             node, scope = stack.pop()
-            kind = node.type
-            if kind in _CALLS and scope.caller:
+            if node.type in _CALLS and scope.caller:
                 self._sites.append((scope.caller, node))
+            for name in names_set(node, self._data):
+                self._set.setdefault(name, []).append(node.start_byte)
             if (definition := self._code.get(node.id)) is not None:
                 scope = scope._replace(caller=self._symbol_of(definition))
-            if kind in FUNCTIONS or kind in FUNCTION_DECLARATIONS or kind == "method_definition":
-                scope = self._enter_function(node, scope)
-            elif kind in CLASSES:
-                self._enter_class(node, scope)
-            elif kind in _BLOCKS:
-                scope = self._enter_block(node, scope)
-            elif kind == "variable_declarator":
-                self._declare_variable(node, scope)
-            elif kind in ("assignment_expression", "augmented_assignment_expression"):
-                self._set.setdefault(text_of(node.child_by_field_name("left"), self._data), []).append(node.start_byte)
-            elif kind in NAMESPACES and scope.start >= 0:
-                self._bind(text_of(node.child_by_field_name("name"), self._data), scope, node, None)
+            scope = self._enter(node, scope)
             stack.extend((child, scope) for child in reversed(node.children))
 
+    def _enter(self, node: Node, scope: _Scope) -> _Scope:
+        """Bind what *node* declares. Gives the scope of what stands in it."""
+        kind = node.type
+        if kind in FUNCTIONS or kind in FUNCTION_DECLARATIONS or kind == "method_definition":
+            scope = self._enter_function(node, scope)
+        elif kind in CLASSES:
+            self._enter_class(node, scope)
+        elif kind in FIELDS and any(c.type == "static" for c in node.children):
+            self._enter_static_field(node, scope)
+        elif kind in _BLOCKS:
+            scope = self._enter_block(node, scope)
+        elif kind == "variable_declarator":
+            self._declare_variable(node, scope)
+        elif kind in NAMESPACES and scope.start >= 0:
+            self._bind(text_of(node.child_by_field_name("name"), self._data), scope, node, None)
+        return scope
+
     def _symbol_of(self, definition: JsDefinition) -> str:
-        table = self._index.methods if definition.parent else self._index.functions
-        key = (definition.parent, definition.name) if definition.parent else definition.name
-        return table.get(self._path, {}).get(key, "")  # type: ignore[call-overload]
+        if definition.kind == "method":
+            return self._index.methods.get(self._path, {}).get((definition.parent, definition.name), "")
+        return self._index.functions.get(self._path, {}).get(definition.name, "")
 
     def _bind(self, name: str, scope: _Scope, at: Node, value: Expr | None, known: _Found | None = None) -> None:
         if name:
@@ -167,6 +181,12 @@ class JsCalls:
             return _Found("literal", self._path, definition.parent)
         static = any(c.type == "static" for c in node.children)
         return _Found("class" if static else "instance", self._path, definition.parent)
+
+    def _enter_static_field(self, node: Node, scope: _Scope) -> None:
+        """In `static load = () => this.x()`, `this` is the class."""
+        this = self._local("this", node.start_byte, _MAX_STEPS)
+        inner = scope._replace(start=node.start_byte, end=node.end_byte)
+        self._bind("this", inner, node, None, this._replace(kind="class") if this else None)
 
     def _enter_class(self, node: Node, scope: _Scope) -> None:
         definition = self._definitions.get(node.id) or self._definitions.get(node.parent.id if node.parent else -1)
@@ -289,7 +309,8 @@ class JsCalls:
             return self._typed(owner[1].get(name, ""), path, steps)
         if owner[0] == "super":
             this = self._local("this", at, steps)
-            above = (self._member(b, name, steps, run) for b in self._bases(this)) if this else ()
+            bases = self._bases(this) if this else ()
+            above = (self._member(b._replace(kind=this.kind), name, steps, run) for b in bases) if this else ()
             return next((m for m in above if m), None)
         found = self._value(owner, path, at, steps)
         return self._member(found, name, steps, run) if found else None
@@ -321,7 +342,7 @@ class JsCalls:
             return _Found("module", ref.path)
         facts = self._modules.facts(ref.path)
         first, _, rest = ref.name.partition(".")
-        if rest and ref.name not in facts.types:  # a member of the object that `module.exports` is
+        if rest and ref.name not in facts.types and ref.name not in facts.values:  # a member of the object that `module.exports` is
             owner = self._thing(JsRef(ref.path, first), steps - 1)
             return self._member(owner, rest, steps) if owner else None
         value = facts.values.get(ref.name)
@@ -368,14 +389,15 @@ class JsCalls:
         return self._class_member(owner, name, steps, run) if owner.kind in ("instance", "class") else None
 
     def _class_member(self, owner: _Found, name: str, steps: int, run: bool) -> _Found | None:
+        key = f"static {name}" if owner.kind == "class" else name
         for path, class_name, facts in self._lineage(owner.path, owner.name, steps):
-            if name in facts.methods:
-                return _Found("function", path, name, class_name, facts.methods[name], owner)
-            if name in facts.getters:
+            if key in facts.methods:
+                return _Found("function", path, name, class_name, facts.methods[key], owner)
+            if key in facts.getters:
                 getter = _Found("function", path, name, class_name)
-                return getter if run else self._typed(facts.getters[name], path, steps - 1)
-            if name in facts.fields:
-                return self._field(facts.fields[name], path, class_name, name, steps)
+                return getter if run else self._typed(facts.getters[key], path, steps - 1)
+            if key in facts.fields:
+                return self._field(facts.fields[key], path, class_name, name, steps)
         return None
 
     def _field(self, value: JsValue, path: str, class_name: str, name: str, steps: int) -> _Found | None:

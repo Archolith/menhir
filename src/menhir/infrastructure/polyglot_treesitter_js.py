@@ -24,6 +24,7 @@ from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     CLASSES,
     FUNCTIONS,
     JsFacts,
+    exported_target,
     field_text,
     key_of,
     read_facts,
@@ -278,6 +279,9 @@ class JsModules:
         for node in tree.root_node.children:
             _read_statement(node, data, module)
         module.facts = read_facts(tree.root_node, data)
+        for key in (*module.facts.values, *module.facts.types):
+            if key.startswith("exports."):  # `exports.api = b()` beside an `api` of the file's own
+                module.local_exports[key.removeprefix("exports.")] = key
         specifiers = _specifiers(tree.root_node, data)
         targets = [self.target(path, specifier) for specifier in specifiers]
         return [t for t in dict.fromkeys(targets) if t]
@@ -735,7 +739,7 @@ def _read_statement(node: Node, data: bytes, module: _Module) -> None:
 
 def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
     """`module.exports = name`, also as `exports = module.exports = name`."""
-    assigned = False
+    assigned, statement = False, node
     while node.type == "assignment_expression":
         left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
         assigned = assigned or text_of(left, data) == "module.exports"
@@ -743,6 +747,8 @@ def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
             return
         node = right
     if not assigned:
+        if node.type == "identifier" and (name := exported_target(statement, data)):  # exports.run = run
+            module.local_exports[name] = text_of(node, data)
         return
     if node.type != "object":
         written = "exports" if node.type in (*FUNCTIONS, *CLASSES) else ""
