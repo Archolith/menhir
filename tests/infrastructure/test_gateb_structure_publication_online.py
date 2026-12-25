@@ -23,6 +23,7 @@ from menhir.infrastructure.project_scanner import (
     CrossProjectRef,
     FileEntry,
     ImportEdge,
+    NameUse,
     ProjectScanResult,
     SymbolEntry,
 )
@@ -802,6 +803,7 @@ def _publish_calls(graph, files: dict[str, list[str]], calls: list[tuple[str, st
         call_edges=[CallEdge(caller, callee) for caller, callee in calls],
         cross_project_refs=overrides.get("refs", []),
         import_sources_unread=overrides.get("unread", []),
+        name_uses=overrides.get("names"),
         files_discovered=overrides.get("eligible", len(files)),
         files_eligible=overrides.get("eligible", len(files)), files_indexed=len(files),
         scan_fingerprint=f"calls-{token}", project_id=claim.project_id,
@@ -929,3 +931,27 @@ def test_the_stale_call_prune_starts_from_the_callers(graph):
             plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
         reads = [line for line in plan if "Seek" in line or "Scan" in line]
         assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_blast_radius_reports_functions_whose_callers_are_not_certain(graph):
+    repo, _adapter, name, _root, _claim = graph
+    files = {"a.py": ["f", "g", "h", "i"], "b.py": ["user"], "c.ts": ["j"]}
+    calls = [("b.py::user", "a.py::g"), ("a.py::g", "a.py::i")]
+
+    def uncertain() -> dict[str, tuple[bool, int]] | None:
+        rows = StructureGraphWriter(repo).query_blast_radius(name, ["a.py", "c.ts"])["uncertain_callers"]
+        return None if rows is None else {row["function"]: (row["has_caller"], row["uses"]) for row in rows}
+
+    _publish_calls(graph, files, calls)
+    assert uncertain() is None, "a scan without the counts"
+    names = [NameUse("f", 4, 1), NameUse("g", 5, 2)]
+    _publish_calls(graph, files, calls, names=names)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2), "h": (False, 0)}
+    # A file that was not read, or left out by the cap, may hold the only use of `h`.
+    _publish_calls(graph, files, calls, names=names, unread=["b.py"])
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
+    _publish_calls(graph, files, calls, names=names, eligible=4)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
+    _publish_calls(graph, files, calls, names=[])
+    assert uncertain() == {"f": (False, 0), "h": (False, 0)}

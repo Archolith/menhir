@@ -34,6 +34,7 @@ MODULES = (
     "infrastructure.project_scanner_dependencies",
     "infrastructure.project_scanner_edges",
     "infrastructure.project_scanner_imports",
+    "infrastructure.project_scanner_name_uses",
     "infrastructure.project_scanner_selection",
     "infrastructure.project_scanner_symbols",
     "infrastructure.text_io",

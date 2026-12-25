@@ -421,7 +421,10 @@ data files are dropped first, then tests, then source. A project also holds at m
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
 the project node's `files_symbols_truncated`. `files_unfollowed_imports` on the project node counts files
 that import project code in a way the scanner could not follow to a file. Dependents and tests may be
-missing then, so an empty answer is not called complete.
+missing then, so an empty answer is not called complete. The project node's `name_uses` holds one
+`"<name> <uses> <uses no CALLS edge can show>"` entry per Python function name whose callers the
+edges may not all show, and `name_uses_partial` is true when a file was left out or not read.
+`blast_radius` reads both.
 Partial scans also preserve unseen symbols from older file rows without timestamps. Skipped
 fingerprint reads and binding refreshes match the claimed project identity, so one project's
 scan cannot refresh another same-name project. Transported scan payloads must include
