@@ -39,7 +39,7 @@ def apply_worker_uri(env: MutableMapping[str, str], slot: int | None = None) -> 
 
 
 class WorkerDatabases:
-    """Controller plugin: a replacement for a crashed worker takes over the dead one's database.
+    """Controller plugin: a replacement for a crashed worker gets a database no live worker has.
 
     xdist gives the replacement the next number (gw3 of three). Picking by number would wrap round
     to a database a live worker is using, and the two would wipe each other.
