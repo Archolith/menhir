@@ -788,6 +788,20 @@ def _bind_project_parameters(query: str, parameters: dict[str, Any], name: str) 
     return _PROJECT_PARAMETER_TOKENS.sub(replace, query)
 
 
+#: FalkorDB replies with floats cut to 15 significant digits, which is too few for a file time
+#: with microseconds. Whole numbers come back intact, so a file time is read as whole seconds
+#: plus its fraction in 1/2**62 seconds. Both steps scale by a power of two, so neither rounds.
+_MTIME_FRACTION_SCALE = 2**62
+
+
+def _exact_mtime_query(query: str) -> str:
+    """Wrap a ``path, mtime`` read so its reply also carries each file time as whole numbers."""
+    return (
+        f"CALL {{ {query} }} RETURN path, mtime, toInteger(floor(mtime)) AS whole, "
+        f"toInteger((mtime - floor(mtime)) * {_MTIME_FRACTION_SCALE}) AS fraction"
+    )
+
+
 def _project_publication_statement(
     repository: Any,
     claim: Any,
@@ -825,11 +839,13 @@ def _project_publication_statement(
 
     class ReadCapture:
         def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-            rows = repository.execute(query, params)
-            for row in rows:
+            rows = []
+            for row in repository.execute(_exact_mtime_query(query), params):
                 if not row.get("path") or row["path"] in paths:
                     raise ValueError("ambiguous structural mtime identity")
                 paths.add(row["path"])
+                mtime = row["whole"] + row["fraction"] / _MTIME_FRACTION_SCALE
+                rows.append({"path": row["path"], "mtime": mtime})
             reads.append((query, dict(params), sorted(rows, key=lambda row: (row["path"], row["mtime"]))))
             return rows
 
