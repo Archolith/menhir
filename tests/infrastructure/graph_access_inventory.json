@@ -872,6 +872,10 @@
   "src/menhir/infrastructure/structural_anchoring.py": {
     "query": 3
   },
+  "src/menhir/infrastructure/structure_queries_adopt.py": {
+    "driver": 1,
+    "query": 1
+  },
   "src/menhir/infrastructure/structure_queries_cleanup.py": {
     "driver": 10,
     "query": 10

@@ -432,13 +432,9 @@ class IndexMixin:
         on a path CF-257 is separately closing. That remains the residual hole in #99 and it shuts
         when `project_id` becomes mandatory on the write path.
 
-        **Consequence worth stating: `identity_action="new"` no longer prunes the old silo.** Rows
-        stamped with a superseded id are matched by neither arm, so minting a fresh identity at a
-        root that already had one leaves the previous project's rows in place instead of deleting
-        them under the shared name. That is the intended direction -- those rows belong to an
-        identity this scan was not authorised to touch, which is the whole point -- but it means
-        `adopt` remains the way to continue a project, and a deliberate `new` leaves a silo behind
-        for the operator to remove explicitly.
+        **`identity_action="new"` no longer prunes the old silo.** A superseded id's rows match
+        neither arm, so a `new` leaves them; a publish under the same name adopts them instead --
+        `structure_queries_adopt.py` drops duplicates and stamps the rest with the publisher's id.
         """
         if not project_id:
             return (f"{alias}.structure_project = $project",)

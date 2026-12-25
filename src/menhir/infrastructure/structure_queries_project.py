@@ -53,6 +53,14 @@ class ProjectWriteMixin:
         #    files actually changed so we can skip symbol rewrites for the rest.
         stored_mtimes = self.get_file_mtimes(scan.name, project_id)
         scan_mtime_map = {f.rel_path: f.file_mtime for f in scan.files}
+        stored_cut: set[str] = set()
+        stored_schema: int | None = None
+        if stored_mtimes:
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            stored_schema = self._stored_scanner_schema(scan.name, project_id)
+        # Adopt after the stored reads, so an adopted file counts as changed, and before the
+        # first prune or MERGE below touches the rows.
+        self._adopt_rows_under_name(scan.name, project_id)
 
         if stored_mtimes:
             changed_paths: set[str] | None = {
@@ -60,13 +68,12 @@ class ProjectWriteMixin:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
-            stored_cut = self.stored_truncated_paths(scan.name, project_id)
             # `_mark_symbols_outdated` clears the time of a file nobody edited.
             edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
-            new_schema = self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION
+            new_schema = stored_schema != SCANNER_SCHEMA_VERSION
             if new_schema:
                 changed_paths = set(scan_mtime_map)
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged

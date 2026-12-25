@@ -186,6 +186,8 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements":
+        ("derived", "code index rebuild; publish merges duplicate structure rows of one path"),
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
