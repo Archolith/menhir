@@ -49,6 +49,8 @@ class GitCandidates:
     non_regular: int
     #: Directories Git could not open. It lists nothing below them and still exits 0.
     unreadable: frozenset[str] = frozenset()
+    #: Members of ``directories`` that are there only so the walk reaches an unreadable one.
+    unreadable_route: frozenset[str] = frozenset()
 
     @property
     def total(self) -> int:
@@ -75,7 +77,11 @@ def _git_output(root: Path, *args: str) -> list[str]:
 
 
 def _unopened_directories(root: Path, stderr: bytes) -> set[str]:
-    """Directories Git warned it could not open, relative to *root*."""
+    """Directories Git warned it could not open, relative to *root*.
+
+    Only the walk knows which of these it would enter, so it decides which ones refuse. A name
+    it never meets (a dangling junction, a directory below a skipped one) must not.
+    """
     named = _UNOPENED_DIRECTORY.findall(stderr.decode("utf-8", "surrogateescape"))
     if not named:
         return set()
@@ -84,10 +90,9 @@ def _unopened_directories(root: Path, stderr: bytes) -> set[str]:
     prefix = shown.decode("utf-8", "surrogateescape").rstrip("\r\n")
     found: set[str] = set()
     for name in named:
-        rel = name.removeprefix(prefix).rstrip("/")
-        if not name.startswith(prefix) or not os.path.isdir(root / rel):
+        if not name.startswith(prefix):
             raise ScanSelectionRefused(f"Git could not open the directory {name!r}")
-        found.add(rel)
+        found.add(name.removeprefix(prefix).rstrip("/"))
     return found
 
 
@@ -137,6 +142,10 @@ def _ignored_repos(root: Path) -> set[str]:
     }
 
 
+def _ancestors(names: set[str]) -> set[str]:
+    return {parent.as_posix() for name in names for parent in Path(name).parents} - {"."}
+
+
 def read_git_candidates(root: Path) -> GitCandidates | None:
     """The Git candidate set, or ``None`` for walk mode. Refuses when Git cannot answer."""
     if not any(os.path.lexists(parent / ".git") for parent in (root, *root.parents)):
@@ -159,14 +168,11 @@ def read_git_candidates(root: Path) -> GitCandidates | None:
     # The walk must reach every boundary to record it, so the ancestors of nested repositories
     # and submodules stay traversable even when they hold no candidate file themselves. It must also
     # reach every directory Git could not open, to refuse the ones it would have scanned.
-    boundaries = gitlinks | repos | _ignored_repos(root) | unreadable
-    directories = {
-        parent.as_posix() for name in (*files, *boundaries) for parent in Path(name).parents
-    }
-    directories |= unreadable
-    directories.discard(".")
+    directories = _ancestors(files | gitlinks | repos | _ignored_repos(root))
+    route = (_ancestors(unreadable) | unreadable) - directories
     return GitCandidates(
-        frozenset(files), frozenset(directories), non_regular, frozenset(unreadable)
+        frozenset(files), frozenset(directories | route), non_regular,
+        unreadable=frozenset(unreadable), unreadable_route=frozenset(route),
     )
 
 
@@ -190,10 +196,12 @@ class SelectionRules:
             prefix = "" if parent == self.root else parent.relative_to(self.root).as_posix() + "/"
             for name in os.listdir(parent):
                 sibling = prefix + name
+                # An unreadable directory refuses the scan. Counting it here would omit it and its
+                # readable sibling instead, without a word.
                 if (
                     self.git is None
                     or sibling in self.git.files
-                    or sibling in self.git.directories
+                    or sibling in self.git.directories - self.git.unreadable_route
                 ):
                     key = collision_key(sibling)
                     groups[key] = groups.get(key, 0) + 1

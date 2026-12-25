@@ -23,6 +23,7 @@ _OID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _HARDENING = (
     "-c", "protocol.allow=never",
     "-c", "core.fsmonitor=false",
+    "-c", "core.longpaths=true",  # Windows: otherwise Git cannot list paths over 260 characters
     "-c", f"core.hooksPath={os.devnull}",
 )
 

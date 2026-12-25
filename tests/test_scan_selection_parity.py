@@ -389,6 +389,68 @@ def test_an_unreadable_untracked_directory_refuses(
     assert f"{denied}/a.py" in {f.rel_path for f in ProjectScanner().scan(root).files}
 
 
+def _git_cannot_open(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Add Git's warning for each name, for failures only Git has (Python can read the path)."""
+    real_run = subprocess.run
+    warnings = "".join(
+        f"warning: could not open directory '{name}/': No such file or directory\n" for name in names
+    ).encode()
+
+    def run(argv: Any, *args: Any, **kwargs: Any) -> Any:
+        done = real_run(argv, *args, **kwargs)
+        if argv[0] == "git" and "--others" in argv and "--ignored" not in argv:
+            done.stderr += warnings
+        return done
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def test_a_directory_only_git_cannot_open_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(tmp_path, "init")
+    _write(tmp_path, "src/deep/a.py", "def a(): pass\n")
+    _git_cannot_open(monkeypatch, "src/deep")
+    with pytest.raises(OSError, match="could not traverse"):
+        ProjectScanner().scan(tmp_path)
+
+
+def test_unopened_names_the_walk_never_enters_do_not_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dangling junction, a directory below a skipped one, and one removed during the scan."""
+    _git(tmp_path, "init")
+    _write(tmp_path, "a.py", "def a(): pass\n")
+    (tmp_path / "node_modules" / "pkg" / "sub").mkdir(parents=True)
+    _git_cannot_open(monkeypatch, "link", "node_modules/pkg/sub", "node_modules/pkg/lost", "gone/x")
+    _assert_scan(tmp_path, ["a.py"], 0, [], [])
+
+
+@pytest.mark.parametrize("unopened", ["Foo", "Foo/deep"])
+def test_an_unreadable_case_twin_refuses_instead_of_hiding_its_sibling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unopened: str
+) -> None:
+    _git(tmp_path, "init")
+    _write(tmp_path, "foo/a.py", "def a(): pass\n")
+    if (tmp_path / "FOO").exists():
+        pytest.skip("case-insensitive file system")
+    (tmp_path / unopened).mkdir(parents=True)
+    _git_cannot_open(monkeypatch, unopened)
+    with pytest.raises(OSError, match="could not traverse"):
+        ProjectScanner().scan(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows limits path length to 260 characters")
+def test_a_long_untracked_path_is_scanned(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    rel = "/".join(["src", "d" * 90, "e" * 90, "f" * 90, "a.py"])
+    try:
+        _write(tmp_path, rel, "def a(): pass\n")
+    except OSError:
+        pytest.skip("this Windows does not allow long paths")
+    assert rel in {f.rel_path for f in ProjectScanner().scan(tmp_path).files}
+
+
 def test_an_unreadable_directory_the_scan_skips_does_not_refuse(tmp_path: Path) -> None:
     _git(tmp_path, "init")
     _write(tmp_path, ".gitignore", "data/\n")
