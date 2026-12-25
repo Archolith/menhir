@@ -268,6 +268,14 @@ class _CallResolver(MemberChainMixin):
             return self._package_type_methods(class_ctx, callee, self.rel_path)
         return own
 
+    def _dot_imported_method(self, callee: str, typ: str) -> str | None:
+        """Go: a method of a type that `import . "pkg"` brings in, unless the package has that type itself."""
+        key = self._package_key()
+        own = self.index.package_files.get(key, ()) if key is not None else ()
+        if any(typ in self.index.classes.get(file, {}) for file in own):
+            return None
+        return _unique([p for f in sorted(self.file_imports.open_in(())) if (p := self.index.find_method(f, typ, callee))])
+
     def made_class(self, name: str, class_ctx: str) -> str | None:
         """The class that `new name()` makes, or a Kotlin `name()` that is no function."""
         if self.lang in _JVM_LANGS:
@@ -321,7 +329,7 @@ class _CallResolver(MemberChainMixin):
             return None  # a Go package this file does not import from the repo
         if self.lang == "go":
             if not declaring_file:
-                return self._own_method(callee, typ)
+                return self._own_method(callee, typ) or self._dot_imported_method(callee, typ)
             return self._package_type_methods(typ, callee, declaring_file)
         return self._type_methods(typ, callee, declaring_file)
 

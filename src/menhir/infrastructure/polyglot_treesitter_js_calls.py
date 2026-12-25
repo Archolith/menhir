@@ -348,7 +348,7 @@ class JsCalls:
             return _Found("module", ref.path)
         facts = self._modules.facts(ref.path)
         first, _, rest = ref.name.partition(".")
-        if rest and ref.name not in facts.types and ref.name not in facts.values:  # a member of the object that `module.exports` is
+        if rest and ref.name not in facts.types and ref.name not in facts.values:  # of what `module.exports` is
             owner = self._thing(JsRef(ref.path, first), steps - 1)
             return self._member(owner, rest, steps) if owner else None
         value = facts.values.get(ref.name)
@@ -356,6 +356,10 @@ class JsCalls:
             made = facts.types.get(ref.name)
             return _Found("class", ref.path, ref.name) if made and made.concrete else None
         kind = value.value[0] if value.value else ""
+        if value.value and len(value.value) > 2 and kind == "function":  # `const db: Client = make(() => ...)`
+            made = self._typed(value.type, ref.path, steps) or self._value(value.value[2], ref.path, -1, steps - 1)
+            if made is not None and not self._is_callable(made):
+                return made
         if kind == "function" and value.value:
             if rest:  # `exports.run = function () {...}` beside a `run` of the file's own
                 return _Found("function", ref.path, rest, first, value.value[1])
@@ -363,6 +367,11 @@ class JsCalls:
         if kind == "object":
             return _Found("object", ref.path, ref.name)
         return self._typed(value.type, ref.path, steps) if value.type else self._value(value.value, ref.path, -1, steps)
+
+    def _is_callable(self, found: _Found) -> bool:
+        """Whether *found* is of a type with no member of its own, as `interface Handler { (c: Context): void }`."""
+        made = self._modules.facts(found.path).types.get(found.name) if found.kind == "instance" else None
+        return made is not None and not (made.concrete or made.bases or made.fields or made.methods or made.getters)
 
     def _typed(self, written: str, path: str, steps: int) -> _Found | None:
         """A value of a written type, if the project defines that type."""
@@ -397,7 +406,11 @@ class JsCalls:
             return self._value(added[name], owner.path, -1, steps - 1)
         if owner.kind in ("object", "literal"):
             return self._object_member(owner, name, steps)
-        return self._class_member(owner, name, steps, run) if owner.kind in ("instance", "class") else None
+        found = self._class_member(owner, name, steps, run) if owner.kind in ("instance", "class") else None
+        if found is None and owner.kind in ("function", "class") and not owner.owner:
+            ref = self._modules.beside_whole(owner.path, owner.name, name)
+            return self._thing(ref, steps - 1) if ref else None
+        return found
 
     def _class_member(self, owner: _Found, name: str, steps: int, run: bool) -> _Found | None:
         key = f"static {name}" if owner.kind == "class" else name

@@ -197,6 +197,12 @@ def _js(root: Path, module: str, body: str = "") -> set[str]:
         ("function a() {}\nexports.run = a;\nexports.run = function () {};", {"run"}),
         ("function a() {}\nexports.run = a;\nif (x) { exports.run = b; }", set()),
         ("function run() {}\nmodule.exports = create();", set()),
+        ("function main() {}\nfunction run() {}\nmodule.exports = main;\nmodule.exports.run = run;", {"run"}),
+        ("class Foo {}\nfunction run() {}\nexports = module.exports = Foo;\nexports.run = run;", {"run"}),
+        ("function main() {}\nfunction run() {}\nmodule.exports = Object.assign(main, { run });", {"run"}),
+        ("function run() {}\nmodule.exports = Object.freeze({ run });", {"run"}),
+        ("class Db { run() {} }\nmodule.exports = new Db();", {"Db.run"}),
+        ("function run() {}\nconst all = { run };\nmodule.exports = { ...all };", {"run"}),
         ("function run() {}\nexports.run = function () { run(); };", {"exports.run"}),
     ],
 )
@@ -297,7 +303,69 @@ describe('y', () => {
     assert not _calls(scan, "main.ts::use") and not _calls(scan, "main.ts::A.stop")
 
 
-@pytest.mark.parametrize("text", ["cli" + ".opt(1)" * 2000 + ";", 'export const s = "x"' + ' + "x"' * 3000 + ";"])
+def test_common_js_that_passes_a_module_on(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "impl.js": "exports.run = function () {};\n",
+        "index.js": "module.exports = require('./impl');\n",
+        "a.js": "module.exports = require('./b');\n", "b.js": "module.exports = require('./a');\n",
+        "main.js": "const m = require('./index');\nconst { run } = require('./index');\nconst a = require('./a');\n"
+                   "function use() { m.run(); a.run(); }\nfunction other() { run(); }\n",
+    })
+    assert _calls(scan, "main.js::use") == _calls(scan, "main.js::other") == {"impl.js::run"}
+
+
+def test_functions_in_class_fields(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {"main.ts": """
+function persist() {}
+class C {
+  save = debounce(() => { persist(); this.end(); }, 500);
+  effect = createEffect(() => persist());
+  files = new Files({ async store() { persist(); } });
+  [Symbol.iterator]() { persist(); this.save(); }
+  end() {}
+}
+"""})
+    assert _calls(scan, "main.ts::C.save") == {"main.ts::persist", "main.ts::C.end"}
+    assert _calls(scan, "main.ts::C.effect") == {"main.ts::persist"}
+    assert _calls(scan, "main.ts::C.[Symbol.iterator]") == {"main.ts::persist", "main.ts::C.save"}
+    assert "store" in _symbols(scan, "main.ts")
+
+
+@pytest.mark.parametrize("body", ["cls => class Tracker extends cls", "function (cls) { return class Tracker extends cls"])
+def test_a_class_that_an_exported_function_makes(tmp_path: Path, body: str) -> None:
+    end = "" if "=>" in body else "}"
+    scan = _scan(tmp_path, {"m.js": f"module.exports = {body} {{ add() {{ this.make(); }} make() {{}} }}{end}\n"})
+    assert {"exports", "Tracker", "Tracker.add", "Tracker.make"} == set(_symbols(scan, "m.js"))
+    assert _calls(scan, "m.js::Tracker.add") == {"m.js::Tracker.make"}
+
+
+def test_a_value_made_with_a_callback(tmp_path: Path) -> None:
+    text = """
+class Client { query() {} }
+function create(make: () => string): Client { return new Client(); }
+const typed: Client = outside(() => 'x');
+const made = create(() => 'x');
+interface Hook { (name: string): void }
+const hook: Hook = outside(() => { made.query(); });
+export function use() { typed.query(); }
+export function other() { made.query(); hook(); }
+"""
+    assert _ts(tmp_path, text) == {"Client.query"}
+    assert _ts(tmp_path, text, caller="other") == {"Client.query", "hook"}
+
+
+def test_a_type_parameter_hides_a_class_only_where_it_holds(tmp_path: Path) -> None:
+    text = """
+class Item { run() {} }
+class Box<Item> { v: Item; use() { this.v.run(); } }
+export function use(i: Item) { i.run(); }
+export function other<Item>(i: Item) { i.run(); }
+"""
+    assert _ts(tmp_path, text) == {"Item.run"}
+    assert _ts(tmp_path, text, caller="other") == _ts(tmp_path, text, caller="Box.use") == set()
+
+
+@pytest.mark.parametrize("text", ["type Icon = " + " | ".join(f"'i{n}'" for n in range(1500)) + ";", "cli" + ".opt(1)" * 2000 + ";", 'export const s = "x"' + ' + "x"' * 3000 + ";"])
 def test_a_long_expression_does_not_stop_the_scan(tmp_path: Path, text: str) -> None:
     assert "run" in _symbols(_scan(tmp_path, {"main.ts": f"{text}\nexport function run() {{}}\n"}), "main.ts")
 
@@ -309,7 +377,7 @@ app.use({ go() { helper(); } });
 module.exports = wrap({ run() { helper(); } });
 export const routes = [{ load() { helper(); } }];
 """})
-    assert {"go", "run", "load"} <= set(_symbols(scan, "m.js"))
+    assert {"go", "exports.run", "load"} <= set(_symbols(scan, "m.js"))
     assert _calls(scan, "m.js::go") == _calls(scan, "m.js::load") == {"m.js::helper"}
 
 
@@ -383,6 +451,12 @@ def test_go_files_of_one_package_call_each_other(tmp_path: Path) -> None:
 )
 def test_go_calls_into_another_package(tmp_path: Path, body: str, called: set[str]) -> None:
     assert _go(tmp_path, body) == called
+
+
+def test_a_go_type_from_a_dot_import(tmp_path: Path) -> None:
+    text = 'package store_test\n\nimport . "example.com/app/store"\n\nfunc use(s *Store) { s.Load() }\n'
+    scan = _scan(tmp_path, {**GO, "store/b_test.go": text})
+    assert _calls(scan, "store/b_test.go::use") == {"store/b.go::Store.Load"}
 
 
 def test_a_go_method_with_one_body_per_platform(tmp_path: Path) -> None:

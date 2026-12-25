@@ -342,9 +342,22 @@ class JsModules:
         if name == "default":  # CommonJS has none, and its importers get the whole module
             return None if module.has_exports else JsRef(path, _NAMESPACE)
         if not module.has_exports:  # nothing says what CommonJS exports: a plain script gives its own names
-            return None if module.facts.is_common_js else JsRef(path, name)
+            return self._whole_member(path, name, seen) if module.facts.is_common_js else JsRef(path, name)
         starred = {self._exported(t, name, seen) for s in module.stars if (t := self.target(path, s))} - {None}
         return starred.pop() if len(starred) == 1 else None
+
+    def _whole_member(self, path: str, name: str, seen: set[JsRef]) -> JsRef | None:
+        """*name* of what `module.exports` is, for a module that does not list it."""
+        module = self._modules[path]
+        ref = self._local(path, module.whole, seen) if module.whole else JsRef(path, "exports")
+        if ref is None or ref.name != _NAMESPACE:
+            return JsRef(ref.path, f"{ref.name}.{name}") if ref else None
+        return self._exported(ref.path, name, seen)
+
+    def beside_whole(self, path: str, whole: str, name: str) -> JsRef | None:
+        """*name* of `module.exports.name = ...` in a file whose `module.exports` is *whole*."""
+        module = self._modules.get(path)
+        return self.exported(path, name) if module and module.whole == whole and name in module.local_exports else None
 
     def _local(self, path: str, name: str, seen: set[JsRef]) -> JsRef | None:
         """What a top-level name of *path* stands for."""
@@ -749,8 +762,8 @@ def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
     if not assigned:
         return
     if node.type != "object":
-        written = "exports" if node.type in (*FUNCTIONS, *CLASSES) else ""
-        module.whole = text_of(node, data) if node.type == "identifier" else field_text(node, "name", data) or written
+        named = field_text(node, "name", data) if node.type in (*FUNCTIONS, *CLASSES) else ""
+        module.whole = text_of(node, data) if node.type == "identifier" else named or "exports"
         return
     for part in node.children:  # module.exports = { run, stop: halt, start() {...} }
         if part.type == "shorthand_property_identifier":

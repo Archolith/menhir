@@ -284,14 +284,15 @@ scoping rules.
 
 | Before, after | Private front end | Hono | Excalidraw | Caddy |
 |---|---|---|---|---|
-| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.1% | 72.6%, 77.6% |
-| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,483 of 11,257 | 5,089, 5,440 of 7,009 |
-| Wrong | 0, 0 of 1,388 | 2, 0 of 1,158 | 5, 0 of 10,571 | 0, 0 of 5,440 |
-| Called functions that show no caller | 402, 118 of 922 | 351, 173 of 790 | 1,600, 456 of 3,693 | 343, 240 of 1,688 |
-| Functions and classes stored | 1,280, 1,414 | 2,340, 3,005 | 4,731, 5,951 | 4,554, 4,748 |
+| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.2% | 72.6%, 77.6% |
+| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,488 of 11,257 | 5,089, 5,440 of 7,009 |
+| Wrong | 0, 0 of 1,388 | 2, 0 of 1,158 | 5, 0 of 10,792 | 0, 0 of 5,440 |
+| Called functions that show no caller | 402, 118 of 922 | 351, 173 of 790 | 1,600, 455 of 3,693 | 343, 240 of 1,688 |
+| Functions and classes stored | 1,280, 1,414 | 2,340, 3,006 | 4,731, 5,987 | 4,554, 4,748 |
 
-The compiler does not confirm 1, 4 and 123 of the TypeScript links. Read by hand, they are right: it points to the
-property or the alias, and Menhir to the function behind it. Nine lead from `memo(Card)` to `Card`. Import links did not change.
+The compiler does not confirm 1, 4 and 339 of the TypeScript links. Checked against the code, they are right: it points to the
+property or the alias, and Menhir to the function behind it. 216 of them start in a function that a class field
+hands to a wrapper, as in `onKeyDown = withBatchedUpdates(...)`, which the reference does not count as a caller. Nine lead from `memo(Card)` to `Card`. Import links did not change.
 
 | Rule | Languages |
 |---|---|
@@ -313,10 +314,10 @@ What is still missed, counted by what each link needs. One link can need several
 | Needs | Private front end | Hono | Excalidraw |
 |---|---|---|---|
 | Nested functions | 112 | 133 | 364 |
-| A type that only a compiler infers | 5 | 280 | 334 |
-| A function that is not stored | 8 | 75 | 182 |
+| A type that only a compiler infers | 5 | 280 | 333 |
+| A function that is not stored | 8 | 75 | 178 |
 | More than 200 functions in one file | 0 | 131 | 0 |
-| All missed links | 119 | 462 | 774 |
+| All missed links | 119 | 462 | 769 |
 
 With nested functions done as well, a perfect scanner would reach 99.7%, 85.3% and 97.0%. The rest is what SCIP
 could add: 0.3%, 14.7% and 3.0%. In Hono, 252 of its 280 links are methods of `c`, the request context that every
@@ -333,8 +334,8 @@ does not need SCIP.
   heap: a first publication takes 170 MB and replacing every row 260 MB, up from 133 and 192 MB with the old
   counts. With 15,000 call links it is 278 MB. The 384 MB heap of the CI database was already too small for a
   project of this size and was not tried again.
-- Excalidraw scans in 11.9 to 12.4 s, against 11.4 to 12.8 s before, run in turn.
-- The most functions stored in one project is 5,951, against the project cap of 20,000.
+- Excalidraw scans in 11.0 to 13.6 s, against 11.4 to 12.8 s before, run in turn.
+- The most functions stored in one project is 5,987, against the project cap of 20,000.
 
 ## Limits
 
