@@ -90,7 +90,7 @@ class _Module:
     has_exports: bool = False
     built: dict[str, str] = field(default_factory=dict)  # top-level name -> X of its `new X()`, or its ambient type
     values: set[str] = field(default_factory=set)  # top-level `const`, `let` and `var` names
-    typed: set[str] = field(default_factory=set)  # top-level names that are only declared: no code to guess from
+    typed: set[str] = field(default_factory=set)  # top-level names declared without code; the same name may also have some
     namespaces: dict[str, set[str]] = field(default_factory=dict)  # top-level namespace -> the classes in it
     parents: dict[str, str | None] = field(default_factory=dict)  # top-level class -> its parent, "" or None (unclear)
     members: dict[str, set[str]] = field(default_factory=dict)  # top-level class -> every name in its body
@@ -309,7 +309,8 @@ class JsModules:
         if module is None or not module.has_exports:
             return None
         written = module.built.get(ref.name)
-        if ref.name in module.typed:
+        has_code = ref.name in module.values or ref.name in module.parents
+        if ref.name in module.typed and not has_code:
             found = self._written(ref.path, written) if written else None
             return found if found and self._is_class(found) else OUTSIDE
         return self._class_named(ref.path, written) if written else None
