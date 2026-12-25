@@ -58,7 +58,9 @@ class ProjectWriteMixin:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
-            edited_paths = set(changed_paths)
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            # `_mark_symbols_outdated` clears the time of a file nobody edited.
+            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut}
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
@@ -67,7 +69,6 @@ class ProjectWriteMixin:
                 changed_paths = set(scan_mtime_map)
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
             # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
-            stored_cut = self.stored_truncated_paths(scan.name, project_id)
             changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
@@ -89,7 +90,7 @@ class ProjectWriteMixin:
                 )
                 # They keep symbols written under the old rules, and this scan records the new ones.
                 if new_schema:
-                    self._forget_file_mtimes(scan.name, sorted(deleted_paths), project_id)
+                    self._mark_symbols_outdated(scan.name, sorted(deleted_paths), project_id)
             if edited_paths:
                 self._increment_heat(scan.name, list(edited_paths))
         else:
@@ -373,8 +374,9 @@ class ProjectWriteMixin:
             edge_count += 1
 
         #     The mechanism is part of the edge, so a pair can have two; prune those not found again.
-        #     A capped scan did not read every file that could still hold the reference.
-        if not scan.partial_index:
+        #     A file that was not read could still hold the reference.
+        saw_every_file = not scan.partial_index and not unread
+        if saw_every_file:
             stale_refs = self._delete_stale_project_call_edges(
                 scan.name,
                 [f"{ref.mechanism}:{ref.target_project}" for ref in scan.cross_project_refs],
@@ -430,20 +432,19 @@ class ProjectWriteMixin:
             edge_count += self._write_edges_batch("CALLS", intra_calls, scan.name)
 
         # 13b. Replace, not accumulate (#908). A first complete scan starts with new symbols, so it has
-        #      nothing to prune. A file the scan could not read, or did not see, proves nothing.
-        if changed_paths is not None:
+        #      nothing to prune. A call can depend on any file (a re-export, a base class), so one file
+        #      that was not read is enough to prove nothing.
+        if changed_paths is not None and saw_every_file:
             callees: dict[str, list[str]] = {
                 symbol_structure_path(s.file_path, s.name, s.parent): []
-                for s in scan.symbols if s.kind != "class" and s.file_path not in unread
+                for s in scan.symbols if s.kind != "class"
             }
             for ce in scan.call_edges:
-                if ce.caller_path in callees:
-                    callees[ce.caller_path].append(ce.callee_path)
+                callees.setdefault(ce.caller_path, []).append(ce.callee_path)
             stale_calls = self._delete_stale_call_edges(
                 scan.name,
                 [{"path": path, "keep": keep} for path, keep in callees.items()],
                 project_id,
-                files=sources if unread or scan.partial_index else None,
             )
             if stale_calls:
                 logger.info("Pruned %d stale CALLS edges for project=%s", stale_calls, scan.name)

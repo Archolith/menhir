@@ -463,7 +463,9 @@ class ProjectScanner:
 
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack)
-        result.cross_project_refs = _detect_cross_project_refs(root, file_entries, project_name)
+        result.cross_project_refs = _detect_cross_project_refs(
+            root, file_entries, project_name, result.import_sources_unread
+        )
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
         def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
@@ -535,6 +537,8 @@ class ProjectScanner:
                             symbol_index=poly_index,
                         )
                     )
+
+        result.import_sources_unread = sorted(set(result.import_sources_unread))
 
         # A file disappearing after traversal is not evidence that it was deleted from the
         # project. Refuse this publication rather than prune from a torn filesystem view.

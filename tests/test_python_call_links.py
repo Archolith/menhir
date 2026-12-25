@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
 import pytest
 
-from menhir.infrastructure.project_scanner import ProjectScanner
+from menhir.infrastructure.project_scanner import FileEntry, ProjectScanner, _detect_cross_project_refs
 
 _LIB = """
 from contextlib import contextmanager
@@ -76,6 +77,7 @@ def _links(root: Path, body: str, **files: str) -> set[str]:
         ("from pkg.lib import Store\ndef f(s: Store):\n    s.parent.ping()\n", "Base.ping"),
         ("from pkg.lib import make_store\ndef f():\n    s = make_store()\n    s.get()\n", "Store.get"),
         ("from pkg.lib import maybe_store\ndef f():\n    if s := maybe_store():\n        s.get()\n", "Store.get"),
+        ("from pkg.lib import Store\ndef f(x):\n    s = None\n    if x:\n        s = Store()\n    s.get()\n", "Store.get"),
         ("from pkg.lib import opened\ndef f():\n    with opened() as s:\n        s.get()\n", "Store.get"),
         ("from pkg.lib import DEFAULT\ndef f():\n    DEFAULT.get()\n", "Store.get"),
     ],
@@ -163,15 +165,63 @@ def test_import_cycles_and_reexport_loops_end(tmp_path: Path) -> None:
     assert links == {"f -> z"}
 
 
-def test_a_file_that_vanishes_before_its_calls_are_read_is_recorded_unread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_an_attribute_has_the_same_type_whichever_function_is_read_first(tmp_path: Path) -> None:
+    body = """
+from pkg.lib import Store
+class Other:
+    def get(self): ...
+store = Other()
+def early(service: "Service"):
+    service.other.get()
+class Service:
+    def __init__(self, store: Store, other: Other):
+        self.store = store
+        kept = self.store
+        self.other = other
+    def run(self):
+        self.store.get()
+"""
+    assert _links(tmp_path, body) == {"early -> Other.get", "Service.run -> Store.get"}
+
+
+def test_a_property_and_its_setter_give_one_link(tmp_path: Path) -> None:
+    body = """
+from pkg.lib import helper
+class A:
+    @property
+    def v(self):
+        helper()
+    @v.setter
+    def v(self, value):
+        helper()
+"""
+    _links(tmp_path, body)
+    calls = [(e.caller_path, e.callee_path) for e in ProjectScanner().scan(tmp_path).call_edges]
+    assert calls.count(("use.py::A.v", "pkg/lib.py::helper")) == 1
+
+
+@pytest.mark.parametrize("step", ["imports", "calls"])
+def test_a_file_that_vanishes_for_one_read_is_recorded_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
-    from menhir.infrastructure import project_scanner_calls
+    """An editor's save can hide a file for an instant; the scan must neither fail nor claim it read it."""
+    module = importlib.import_module(f"menhir.infrastructure.project_scanner_{step}")
+    read = module._read_text_for_scan
+    gone = [True]
 
-    def gone(_path: Path) -> str:
-        raise FileNotFoundError
+    def flicker(path: Path) -> str:
+        if gone and Path(path).name == "a.py":
+            gone.clear()
+            raise FileNotFoundError(path)
+        return read(path)
 
-    (tmp_path / "a.py").write_text("def f(): ...\n", encoding="utf-8")
-    monkeypatch.setattr(project_scanner_calls, "_read_text_for_scan", gone)
+    (tmp_path / "a.py").write_text("class A:\n    def f(self):\n        self.g()\n    def g(self): ...\n", encoding="utf-8")
+    monkeypatch.setattr(module, "_read_text_for_scan", flicker)
 
     assert ProjectScanner().scan(tmp_path).import_sources_unread == ["a.py"]
+
+
+def test_a_file_unread_while_looking_for_other_projects_is_recorded(tmp_path: Path) -> None:
+    unread: list[str] = []
+    assert _detect_cross_project_refs(tmp_path, [FileEntry("gone.py")], "p", unread) == []
+    assert unread == ["gone.py"]

@@ -199,7 +199,7 @@ class ProjectScanResult:
     symbols: list[SymbolEntry] = field(default_factory=list)
     truncated_symbol_files: list[str] = field(default_factory=list)
     call_edges: list[CallEdge] = field(default_factory=list)
-    # Files listed in `files` whose imports or calls this scan could not read (vanished mid-scan,
+    # Files listed in `files` whose imports, calls or project references this scan could not read (vanished mid-scan,
     # refused as an out-of-root link). Their stored edges are not evidence-free to prune (#680).
     import_sources_unread: list[str] = field(default_factory=list)
     # Coverage accounting. Three counts, not one ratio: `files_indexed / files_discovered`

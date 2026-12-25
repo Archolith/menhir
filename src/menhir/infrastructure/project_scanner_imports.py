@@ -261,7 +261,7 @@ def _analyze_python_imports(
         except OSError:
             # An editor's atomic save can make the file vanish for an instant. Absence of its
             # edges then says nothing; record it so the writer leaves its stored edges alone.
-            if unread is not None and f.role != "config":
+            if unread is not None:
                 unread.append(f.rel_path)
             continue
         tree = _parse_python(text)

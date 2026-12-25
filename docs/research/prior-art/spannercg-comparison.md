@@ -47,7 +47,7 @@ improvements.
 | Languages | 34 listed; compiler links for 9 language groups | Python through `ast`; TypeScript, JavaScript, Kotlin, Java, Go, Rust, C and C++ through Tree-sitter |
 | Links | 12 kinds, including extends, implements, instantiates, references and overrides | Contains, defines, imports, tests, exposes, depends on and calls, constructor calls included. No inheritance or type links |
 | Unknown receiver | Falls back to a matching name and stores a confidence. The answer text does not show it | No link |
-| Accuracy | Vendor: "compiler-verified" with SCIP. Third party: 59% of Django references resolved without SCIP, 97% with it | Measured on itself: 64.5% of links found, none wrong |
+| Accuracy | Vendor: "compiler-verified" with SCIP. Third party: 59% of Django references resolved without SCIP, 97% with it | Measured on itself: 64.5% of links found, none wrong (now 97.9%) |
 | Freshness | Local: file watcher, 0.3 to 2 seconds after a save. Shared: as of the last CI sync | Rescan every 30 minutes, or on demand |
 | Scope limit | Census step, then exclude patterns | 2,000 files, tests dropped first (now 5,000 files, data first, and 20,000 symbols) |
 | Answer size | `explore` stops at 13,000 to 24,000 characters by repository size | `blast_radius` had no limit: median 6,153, largest 54,658 on Menhir (now 20 transitive files and a count) |
@@ -114,8 +114,8 @@ as this comparison, and item 3 after it; the accuracy record has the figures bef
 |---|---|---|---|---|
 | 1 | **Index every test.** Raise the file cap, rank data files below tests, and warn when a test list comes from a partial index. | `affected_tests` leaves out tests without saying so. | 1,193 of 1,527 test modules are dropped. The list is complete for 6 of 1,057 source files; 720 are short with no warning. | Small |
 | 2 | **Limit the `blast_radius` list.** Show the first 20 transitive files and a count, as `affected_tests` does. | Answers too long to read. Item 1 makes them longer. | 225 of 1,057 answers pass 24,000 characters. With both changes the median falls from 6,153 to 3,336. | Small |
-| 3 | **Follow the calls Menhir skips.** Constructors, re-exports, `module.function()`, base-class methods and typed receivers. | Callers missing from impact answers. | Found links rose from 64.5% to 97.9% in `src/`, and from 50.3% to 94.6% on code the rules were not written on. | Medium |
-| 4 | **Say what was not resolved.** Count unresolved calls per file and show the count when callers are few or none. | Silence that reads as "nothing calls this". | 2,105 of 6,539 called symbols showed no caller before item 3, and 227 after it. | Medium |
+| 3 | **Follow the calls Menhir skips.** Constructors, re-exports, `module.function()`, base-class methods and typed receivers. | Callers missing from impact answers. | Found links rose from 64.5% to 97.9% in `src/`, and from 50.3% to 94.7% on code the rules were not written on. | Medium |
+| 4 | **Say what was not resolved.** Count unresolved calls per file and show the count when callers are few or none. | Silence that reads as "nothing calls this". | 2,105 of 6,539 called symbols showed no caller before item 3, and 223 after it. | Medium |
 | 5 | **Accept a SCIP index for other languages.** Optional, per file, with its hash and commit recorded. | Weak links outside Python. | None yet: Menhir's Tree-sitter languages have not been measured. | Large |
 
 Notes on order:

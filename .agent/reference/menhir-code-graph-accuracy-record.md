@@ -188,9 +188,9 @@ on a property's result all get no link.
 
 | Reference sample | Real links | Found before | Found now | Not confirmed now |
 |---|---|---|---|---|
-| Menhir `src/`, all files | 14,594 | 9,420 (64.5%) | 14,283 (97.9%) | 53 of 14,336 |
+| Menhir `src/`, all files | 14,594 | 9,420 (64.5%) | 14,290 (97.9%) | 53 of 14,343 |
 | Menhir `tests/`, 159 files at random | 6,737 | 3,525 (52.3%) | 6,511 (96.6%) | 23 of 6,534 |
-| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,307 (94.6%) | 79 of 4,386 |
+| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,310 (94.7%) | 79 of 4,389 |
 
 - The last row is code the rules were not written on, so it is the one to expect elsewhere.
 - pyright names no function at most of the unconfirmed calls: `alias = helper`, `cls(...)`, a module from
@@ -198,16 +198,16 @@ on a property's result all get no link.
   calls behind an `isinstance` check pyright names the subclass's method and Menhir the base class's.
 - That sample found two wrong rules before release: base classes searched depth first, and a property's
   setter hiding its getter. Both are fixed and tested.
-- 130 of the 311 links still missed in `src/` point at a nested function, which has no node. The rest are
+- 130 of the 304 links still missed in `src/` point at a nested function, which has no node. The rest are
   mostly methods on values without a type, such as the items of a list.
-- 227 symbols with a caller show none, down from 2,105.
+- 223 symbols with a caller show none, down from 2,105.
 - 41 links in the `tests/` sample were wrong before and are gone. They pointed at a pytest fixture where
   the test calls its own parameter of the same name.
 - Calls inside nested functions and classes now all count for the outer function (#1353).
 
 | On Menhir's own repository | Before | After |
 |---|---|---|
-| Call links stored, under the same 20,000-symbol cap | 18,793 | 31,042 |
+| Call links stored, under the same 20,000-symbol cap | 18,793 | 31,053 |
 | Upload from a remote client | 8.5 MB | 10.4 MB |
 | Scan time, two pairs of runs | 28.5 s, 20.3 s | 31.3 s, 23.7 s |
 | Peak memory of the scan process | 61 MB | 168 MB |

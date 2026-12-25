@@ -777,11 +777,8 @@ def test_a_call_the_scan_no_longer_finds_is_removed_from_an_unchanged_file(graph
     _publish_calls(graph, files, [(f, h), (e, g)])
     assert _stored_calls(graph) == {(f, h), (e, g)}
 
-    _publish_calls(graph, files, [], unread=["a.py"])
-    assert _stored_calls(graph) == {(f, h), (e, g)}, "a file that could not be read proves nothing"
-
-    _publish_calls(graph, {"a.py": ["f", "e"]}, [(e, f)], eligible=2)
-    assert _stored_calls(graph) == {(f, h), (e, g), (e, f)}, "a capped scan did not see b.py"
+    # A call can be found through any file, so a scan that did not read them all removes nothing.
+    _publish_calls(graph, files, [], unread=["b.py"])
     _publish_calls(graph, {"a.py": ["f", "e"]}, [], eligible=2)
     assert _stored_calls(graph) == {(f, h), (e, g)}
 
@@ -804,7 +801,8 @@ def test_a_project_reference_is_kept_per_mechanism_and_removed_when_gone(graph):
         _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_port, by_import])
         assert stored() == {(other, "http"), (other, "import")}
         _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], eligible=2)
-        assert stored() == {(other, "http"), (other, "import")}, "a capped scan proves nothing"
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], unread=["a.py"])
+        assert stored() == {(other, "http"), (other, "import")}, "neither scan read every file"
         _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import])
         assert stored() == {(other, "import")}
         _publish_calls(graph, {"a.py": ["f"]}, [])
@@ -832,6 +830,11 @@ def test_a_file_outside_a_capped_scan_is_rewritten_when_it_returns_after_a_rules
         "RETURN s.structure_path AS path, s.symbol_signature AS signature", {"n": name},
     )
     assert {row["path"]: row["signature"] for row in rows} == {"a.py::f": "new", "b.py::g": "new"}
+    heat = repo.execute(
+        "MATCH (f:Entity {structure_project: $n, structure_path: 'b.py'}) "
+        "RETURN coalesce(f.hot_count, 0) AS heat, f.symbols_truncated AS cut", {"n": name},
+    )
+    assert heat == [{"heat": 0, "cut": False}], "nobody edited b.py, and it is whole again"
 
 
 def test_the_stale_call_prune_starts_from_the_callers(graph):
@@ -850,13 +853,12 @@ def test_the_stale_call_prune_starts_from_the_callers(graph):
     writer.neo4j = Recorder()
     callers = [{"path": f"a.py::f{n}", "keep": ["b.py::g"]} for n in range(200)]
     writer._delete_stale_call_edges(name, callers, claim.project_id)
-    writer._delete_stale_call_edges(name, callers, claim.project_id, files=["b.py"])
 
     def operators(plan: dict) -> list[str]:
         own = f"{plan['operatorType']} {plan.get('args', {}).get('Details', '')}"
         return [own] + [line for child in plan.get("children", []) for line in operators(child)]
 
-    assert len(sent) == 4
+    assert len(sent) == 2
     for query, params in sent:
         with repo._get_driver().session(database="neo4j") as session:
             plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)

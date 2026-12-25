@@ -159,5 +159,5 @@ the rest N/A. Three statements above need a correction.
 - **The doubt about agent benefit now has mixed evidence.** Independent runs of SpannerCG and CodeGraph
   show fewer tool calls, but tokens and cost went up on many tasks and down on others.
 
-Menhir's Python call links are now measured: none wrong, 64.5% found. See the
+Menhir's Python call links are now measured: none wrong, 97.9% found (64.5% when first measured). See the
 [code graph accuracy record](../../../.agent/reference/menhir-code-graph-accuracy-record.md).

@@ -58,6 +58,8 @@ _ClassKey = tuple[str, str]
 #: (target, whether the expression is an annotation, the expression or `with` item that gives its type)
 _Assignment = tuple[ast.expr, bool, ast.expr | ast.withitem]
 _UNKNOWN = ast.Constant(...)
+#: What gives a local name its value: one name of an import, an assignment, or nothing known.
+_Binding = tuple[ast.Import | ast.ImportFrom, ast.alias] | tuple[bool, ast.expr | ast.withitem] | None
 
 
 @dataclass
@@ -181,14 +183,18 @@ def _local_name(node: ast.Import | ast.ImportFrom, alias: ast.alias) -> str:
     return alias.name.split(".")[0] if isinstance(node, ast.Import) else alias.name
 
 
-def _captured_name(node: ast.AST) -> str | None:
-    """The name bound by a nested definition, a lambda's parameter, an except clause or a match pattern.
-
-    None of these is a project symbol, so the name stands for nothing.
-    """
-    if isinstance(node, ast.arg):
-        return node.arg
-    return node.name if isinstance(node, (*_SCOPES, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) else None
+def _bindings(body: list[ast.AST]) -> Iterator[tuple[str, _Binding]]:
+    """Each name a function's *body* binds and what gives it a value, in source order."""
+    for node in body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            yield from ((_local_name(node, alias), (node, alias)) for alias in node.names)
+        elif isinstance(node, ast.arg):  # a lambda's parameter
+            yield node.arg, None
+        elif isinstance(node, (*_SCOPES, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            yield node.name, None  # a nested definition is not a symbol
+        for target, annotation, value in _assignments(node):
+            if isinstance(target, ast.Name):
+                yield target.id, (annotation, value)
 
 
 def _is_none(node: ast.AST) -> bool:
@@ -222,6 +228,8 @@ class _PyCallResolver:
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
         self._method_scopes: dict[int, _Env] = {}
+        self._unfinished: set[int] = set()  # methods whose scope is being built
+        self._partial_reads = 0  # how often an unfinished scope was used
         self._depth = 0
 
     def add(self, path: str, tree: ast.Module) -> None:
@@ -381,7 +389,9 @@ class _PyCallResolver:
             if owner.kind == "super" and place == 0:
                 continue
             path, class_name = key
-            facts = self._modules[path].classes[class_name]
+            facts = self._modules[path].classes.get(class_name)
+            if facts is None:
+                return None  # the file changed between the two reads
             if method := facts.methods.get(name):
                 if method.decorators & _PROPERTIES and owner.kind != "class":
                     return self.annotated(path, method.returns, receiver)
@@ -396,14 +406,15 @@ class _PyCallResolver:
             self._orders[key] = [key, None]  # a cycle, or bases Python would refuse to order
             path, name = key
             bases: list[_ClassKey | None] = []
-            for base in self._modules[path].classes[name].bases:
+            facts = self._modules[path].classes.get(name)
+            for base in facts.bases if facts else ():
                 ref = self.value(path, base, {})
                 if ref and ref.kind == "class":
                     bases.append((ref.path, ref.name))
                 elif _last_name(base) not in _PLAIN_BASES:
                     bases.append(None)
             merged = _merge_orders([*(self._lookup_order(b) if b else [None] for b in bases), bases])
-            if merged is not None:
+            if facts and merged is not None:
                 self._orders[key] = [key, *merged]
         return self._orders[key]
 
@@ -411,62 +422,65 @@ class _PyCallResolver:
         key = (path, owner, name)
         if key not in self._attribute_types:
             self._attribute_types[key] = None  # a cycle has no type
-            self._attribute_types[key] = self._agreed(
+            partial_reads = self._partial_reads
+            found = self._agreed(
                 self.annotated(path, node, (path, owner)) if annotation
                 else self.value(path, node, self._method_scope(path, method, owner) if method else {})
                 for method, annotation, node in facts.attributes[name] if annotation or not _is_none(node)
             )
+            if partial_reads != self._partial_reads:
+                del self._attribute_types[key]  # decide again once the method's names are known
+                return found
+            self._attribute_types[key] = found
         return self._attribute_types[key]
 
     def _method_scope(self, path: str, method: _FunctionNode, owner: str) -> _Env:
-        if id(method) not in self._method_scopes:
-            self._method_scopes[id(method)] = {"self": _Ref("instance", path, owner)}  # while it is built
-            self._method_scopes[id(method)] = self.scope(path, method, owner, list(_within(method.body)))
-        return self._method_scopes[id(method)]
+        key = id(method)
+        if key in self._unfinished:
+            self._partial_reads += 1
+        elif key not in self._method_scopes:
+            self._unfinished.add(key)
+            self._method_scopes[key] = env = {}
+            self.scope(path, method, owner, list(_within(method.body)), env)
+            self._unfinished.remove(key)
+        return self._method_scopes[key]
 
     # --- function scopes --------------------------------------------------------------------------
 
     def scope(
-        self, path: str, node: _FunctionNode, owner: str | None, body: list[ast.AST], outer: _Env | None = None
+        self, path: str, node: _FunctionNode, owner: str | None, body: list[ast.AST], env: _Env
     ) -> _Env:
-        """The local names of a function: parameters, imports and everything its *body* assigns.
+        """Add the local names of a function to *env*: parameters, imports and what its *body* assigns.
 
-        A name keeps a type only when every binding of it in the function agrees.
+        A name keeps a type only when every binding of it in the function agrees; None is not counted.
         """
-        env: _Env = dict(outer or {})
         arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
         for extra in (node.args.vararg, node.args.kwarg):
             if extra:
                 env[extra.arg] = None
         for argument in arguments:
             env[argument.arg] = self.annotated(path, argument.annotation, (path, owner) if owner else None)
-        if owner and outer is None:
-            first = arguments[0].arg if arguments else ""
-            if first in ("self", "cls") and "staticmethod" not in _decorator_names(node):
-                env[first] = _Ref("instance" if first == "self" else "class", path, owner)
+        first = arguments[0].arg if arguments and owner else ""
+        if owner and first in ("self", "cls") and "staticmethod" not in _decorator_names(node):
+            env[first] = _Ref("instance" if first == "self" else "class", path, owner)
         seen: dict[str, set[_Ref | None]] = {argument.arg: {env[argument.arg]} for argument in arguments}
-        for name, ref in self._bindings(path, body, env):
-            seen.setdefault(name, set()).add(ref)
+        bindings = list(_bindings(body))
+        # Until it is bound, a local name still hides a module's.
+        env.update({name: None for name, _binding in bindings if name not in seen})
+        for name, binding in bindings:
+            if binding and isinstance(binding[0], bool) and not binding[0] and _is_none(binding[1]):
+                continue
+            seen.setdefault(name, set()).add(self._bound(path, binding, env))
             env[name] = next(iter(seen[name])) if len(seen[name]) == 1 else None
         return env
 
-    def _bindings(self, path: str, body: list[ast.AST], env: _Env) -> Iterator[tuple[str, _Ref | None]]:
-        """Each name the function binds with what it is bound to, in source order."""
-        for node in body:
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                for alias in node.names:
-                    yield _local_name(node, alias), self._imported(path, node, alias)
-            elif name := _captured_name(node):
-                yield name, None
-            for target, annotation, value in _assignments(node):
-                if not isinstance(target, ast.Name):
-                    continue
-                if annotation:
-                    yield target.id, self.annotated(path, value)
-                elif not _is_none(value):
-                    yield target.id, self.value(path, value, env)
-                elif target.id not in env:
-                    yield target.id, None
+    def _bound(self, path: str, binding: _Binding, env: _Env) -> _Ref | None:
+        if binding is None:
+            return None
+        how, what = binding
+        if isinstance(how, bool):
+            return self.annotated(path, what) if how else self.value(path, what, env)
+        return self._imported(path, how, what)
 
     def _entered(self, path: str, node: ast.expr, env: _Env) -> _Ref | None:
         """What `with node as x` gives x."""
@@ -497,7 +511,7 @@ class _PyCallResolver:
         A function or class defined inside *node* is not a symbol, so its calls count as calls of *node* (#1353).
         """
         body = list(_within(node.body))
-        yield from self._calls_in(path, body, self.scope(path, node, owner, body))
+        yield from self._calls_in(path, body, self.scope(path, node, owner, body, {}))
 
     def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[tuple[str, str, str]]:
         for inner in nodes:
@@ -505,7 +519,7 @@ class _PyCallResolver:
                 # Its decorators and defaults run here, its body in a scope of its own.
                 yield from self._calls_in(path, _within(_outside_body(inner)), env)
                 body = list(_within(inner.body))
-                yield from self._calls_in(path, body, self.scope(path, inner, None, body, env))
+                yield from self._calls_in(path, body, self.scope(path, inner, None, body, dict(env)))
             elif isinstance(inner, ast.ClassDef):
                 yield from self._calls_in(path, _within(ast.iter_child_nodes(inner)), env)
             elif isinstance(inner, ast.Call):
@@ -515,22 +529,27 @@ class _PyCallResolver:
 
     def edges(self, source: Path, path: str, symbols: dict[tuple[str, str, str], str]) -> list[CallEdge]:
         """CALLS edges out of one file between the project's *symbols*, (file, class, name) -> symbol path."""
+        if not source.is_file():
+            raise FileNotFoundError(source)
         tree = _parse_python(_read_text_for_scan(source))
-        edges: list[CallEdge] = []
-        for node, owner in _symbol_functions(tree) if tree else ():
+        if tree is None:
+            return []
+        if path not in self._modules:
+            raise FileNotFoundError(f"{path} could not be read when its definitions were collected")
+        found: dict[str, dict[str, None]] = {}
+        for node, owner in _symbol_functions(tree):
             caller = symbols.get((path, owner or "", node.name))
             if caller is None:
                 continue
             # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
-            callees: dict[str, None] = {}
+            callees = found.setdefault(caller, {})  # a property and its setter are one symbol
             for target in self.calls(path, node, owner):
+                if len(callees) >= _MAX_CALLS_PER_SYMBOL:
+                    break
                 callee = symbols.get(target)
                 if callee and callee != caller:
                     callees[callee] = None
-                if len(callees) >= _MAX_CALLS_PER_SYMBOL:
-                    break
-            edges.extend(CallEdge(caller_path=caller, callee_path=callee) for callee in callees)
-        return edges
+        return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
 
 
 def _outside_body(node: _FunctionNode) -> list[ast.expr]:
