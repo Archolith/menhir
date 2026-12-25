@@ -688,6 +688,41 @@ def test_an_unread_file_is_not_a_prune_source() -> None:
         assert "a.py" in params["scanned"]  # still a valid target
 
 
+@pytest.mark.parametrize(("unread", "pruned"), [([], True), (["a.py"], False)])
+def test_an_unread_file_stops_the_endpoint_prune(unread: list[str], pruned: bool) -> None:
+    """A file that could not be read reported no endpoints, which proves nothing about them."""
+    neo = _Recording()
+    scan = _scan()
+    scan.import_sources_unread = unread
+    StructureGraphWriter(neo4j=neo).write_project(scan, "s", "u")
+
+    deletes = [
+        query
+        for query, params in neo.calls
+        if "DETACH DELETE n" in query and params.get("role") == "endpoint"
+    ]
+    assert bool(deletes) is pruned
+
+
+def test_a_stored_time_of_zero_rewrites_the_file_without_counting_an_edit(monkeypatch) -> None:
+    """A path on two rows reads as 0.0: its symbols are rewritten, but nobody edited it."""
+    written: list[set[str]] = []
+    heated: list[list[str]] = []
+    writer = StructureGraphWriter(neo4j=_Recording())
+    scan = _scan()
+    stored = {f.rel_path: f.file_mtime for f in scan.files} | {"a.py": 0.0, "b.py": 0.5}
+    monkeypatch.setattr(writer, "get_file_mtimes", lambda *_a: stored)
+    monkeypatch.setattr(writer, "_stored_scanner_schema", lambda *_a: SCANNER_SCHEMA_VERSION)
+    monkeypatch.setattr(writer, "stored_truncated_paths", lambda *_a: set())
+    monkeypatch.setattr(writer, "_increment_heat", lambda _name, paths: heated.append(paths))
+    monkeypatch.setattr(
+        writer, "_write_symbols", lambda *_a, changed_paths, **_k: (written.append(changed_paths), (0, 0))[1]
+    )
+    writer.write_project(scan, "s", "u")
+    assert written == [{"a.py", "b.py"}]
+    assert heated == [["b.py"]]
+
+
 def test_a_first_capped_scan_keeps_an_unread_files_symbols() -> None:
     """A capped first scan leaves the unread file's symbols alone and marks it outdated."""
     neo = _Recording()

@@ -1128,7 +1128,7 @@ def test_b_republishing_n_changes_no_uuid_edge_or_symbol(engine_repo, tmp_path) 
 
 
 # ---------------------------------------------------------------------------
-# Case 9 -- a scanned document moves, an ingested one stays; two stored times count as changed
+# Case 10 -- a scanned document moves, an ingested one stays; two stored times count as changed
 # ---------------------------------------------------------------------------
 
 
@@ -1242,7 +1242,7 @@ def test_b_replaces_symbols_when_its_own_and_an_unstamped_row_share_a_path(
 
 
 # ---------------------------------------------------------------------------
-# Case 10 -- a rival link waits on the adoption's lock and never vanishes
+# Case 11 -- a rival link waits on the adoption's lock and never vanishes
 # ---------------------------------------------------------------------------
 
 

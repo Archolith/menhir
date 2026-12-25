@@ -69,7 +69,12 @@ class ProjectWriteMixin:
                 if stored_mtimes.get(p) != mtime
             }
             # `_mark_symbols_outdated` clears the time of a file nobody edited.
-            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
+            # A stored 0.0 (cleared, or a duplicated path) is no evidence of an edit either.
+            edited_paths = {
+                p
+                for p in changed_paths
+                if stored_mtimes.get(p) != 0.0 and (p in stored_mtimes or p not in stored_cut)
+            } - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
@@ -322,7 +327,8 @@ class ProjectWriteMixin:
         # empty-list guard made that unrepresentable. The archolith umbrella sat on 102 endpoints
         # belonging to nested repos it no longer indexes, permanently, because stopping at repo
         # boundaries dropped its own endpoint count to zero and the guard read that as failure.
-        if not scan.partial_index:
+        # An unread file reported no endpoints, so its stored ones would look stale.
+        if not scan.partial_index and not unread:
             stale_eps = self._delete_stale_role_entities(
                 scan.name, "endpoint", [f"endpoint:{ep.file_path}:{ep.name}" for ep in scan.endpoints],
                 project_id,
