@@ -108,8 +108,8 @@ def _radius(*rows: tuple[str, bool, int], partial: bool = False) -> str:
 
 def test_blast_radius_says_which_callers_are_not_certain() -> None:
     out = _radius(("get", False, 900), ("Store.save", False, 2), ("run", True, 3), ("old", False, 0))
-    assert "No caller found, but the name is used: Store.save (2), get (900)\n" in out
-    assert "More calls possible: run (3)\n" in out
+    assert "No caller found (uses of the name): Store.save (2), get (900)\n" in out
+    assert "More calls possible (calls to an unknown target): run (3)\n" in out
     assert "No caller and no other use of the name found" in out and "): old\n" in out
 
 

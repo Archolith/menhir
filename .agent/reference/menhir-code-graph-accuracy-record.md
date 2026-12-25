@@ -242,7 +242,7 @@ count for the changed functions. Measured on Menhir at `3632abc7`, functions and
   comments, other things of the same name, and names a framework looks up. The answer says so.
 - A count is by name, so it includes uses of another function with that name. `get` is used 11,000 times.
   The answer lists the least used names first and at most 10 per group.
-- The new lines add 225 characters on average to an answer for a file in `src/`, and 553 at the 90th
+- The new lines add 203 characters on average to an answer for a file in `src/`, and 528 at the 90th
   percentile.
 - The counts take 40 KB on the project node, for 1,820 names. A scan takes 2.7 s longer on 23 s, and
   5 MB more memory on 171 MB.

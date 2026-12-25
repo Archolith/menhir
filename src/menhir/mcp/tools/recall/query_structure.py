@@ -636,13 +636,12 @@ def _uncertain_caller_lines(data: dict) -> list[str]:
     lines = []
     if uncalled or more_calls:
         lines.append(
-            "\nCallers not certain (uses of the name that could not be tied to one function). "
-            "Search for the name before you change or remove it:"
+            "\nCallers not certain. Search for the name before you change or remove one of these:"
         )
     if uncalled:
-        lines.append(f"  No caller found, but the name is used: {named(uncalled)}")
+        lines.append(f"  No caller found (uses of the name): {named(uncalled)}")
     if more_calls:
-        lines.append(f"  More calls possible: {named(more_calls)}")
+        lines.append(f"  More calls possible (calls to an unknown target): {named(more_calls)}")
     # A file left out by the file cap was not read, so it may hold the only use.
     if unused and not (data.get("coverage") or {}).get("partial_index"):
         lines.append(
