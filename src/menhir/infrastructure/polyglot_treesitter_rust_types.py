@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_rust_uses import ModulePath
+from menhir.infrastructure.polyglot_treesitter_type_text import split_top_level
 
 if TYPE_CHECKING:
     from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
@@ -22,14 +23,19 @@ _PLAIN_FIELD_TYPE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)$"
 )
 
+_REFERENCE = re.compile(r"^(?:&|\*const\b|\*mut\b|mut\b|'[A-Za-z_]\w*|\s)*")
+
 
 def rust_type_path(written: str) -> str:
     """The type path a written Rust type names, module segments kept.
 
     `&config::Config` -> `config::Config`, `&mut crate::a::A` -> `crate::a::A`: a lifetime
-    or a generic argument is not the type. A type written without a path stays its name.
+    or a generic argument is not the type. A type written without a path stays its name. A slice,
+    an array or a tuple is not its element, so it names nothing.
     """
-    text = written.strip()
+    text = _REFERENCE.sub("", written.strip(), count=1)
+    if text.startswith("[") or (text.startswith("(") and len(split_top_level(text[1:-1], ",")) > 1):
+        return ""
     for match in _TYPE_PATH.finditer(text):
         name = match.group(0)
         if name in _TYPE_QUALIFIERS or (match.start() and text[match.start() - 1] == "'"):

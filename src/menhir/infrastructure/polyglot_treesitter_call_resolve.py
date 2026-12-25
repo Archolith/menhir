@@ -174,6 +174,11 @@ class _CallResolver(MemberChainMixin):
         key = self._package_key()
         if key is None:
             return False, None
+        if any(  # past the symbol cap: it may hold the function too
+            f in self.index.unindexed_files and f != self.rel_path and self._package_file_visible(f)
+            for f in self.index.package_files.get(key, ())
+        ):
+            return True, None
         table = self.index.package_functions.get(key, {}).get(callee, {})
         paths = [
             sp for file, sp in table.items()
@@ -251,7 +256,7 @@ class _CallResolver(MemberChainMixin):
             return HIDDEN
         if not target.name:
             return self.index.find_function(target.file, callee)
-        return self.index.find_method(target.file, target.name, callee)
+        return self.index.find_method(target.file, target.name, callee) or self._exported_value_method(target, callee)
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:

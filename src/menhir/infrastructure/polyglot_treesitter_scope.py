@@ -16,6 +16,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 )
 from menhir.infrastructure.polyglot_treesitter_resolve import _decl_name, _type_name
 from menhir.infrastructure.polyglot_treesitter_rust_types import rust_type_path
+from menhir.infrastructure.polyglot_treesitter_type_text import split_top_level
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -69,6 +70,11 @@ def _cpp_pointee(written: str) -> str:
                 return _type_name(text[start + 1 : index])
     return ""
 
+def _ts_type_name(raw: str) -> str:
+    """The one type *raw* names beside `null`/`undefined`; an array or another union names none."""
+    members = [part for part in split_top_level(raw, "|") if part not in ("", "null", "undefined")]
+    return _type_name(members[0]) if len(members) == 1 and not members[0].endswith("]") else ""
+
 def make_binding(written: str, lang: str) -> Binding:
     """Turn a raw written type text into a binding; empty text is declared-unknown."""
     raw = written.strip()
@@ -82,14 +88,14 @@ def make_binding(written: str, lang: str) -> Binding:
         pointee = _cpp_pointee(raw)
         return Binding(pointee=pointee) if pointee else Binding(type=_type_name(raw))
     if lang == "java":
-        return Binding() if raw == "var" else Binding(type=_type_name(raw))
+        return Binding() if raw == "var" or raw.endswith("]") else Binding(type=_type_name(raw))
     if lang == "kotlin":
         if "->" in raw:
             return Binding()
         name = _type_name(raw)
         return Binding(type=name, invokable=not name)
     if lang in _TS_JS_LANGS:
-        return Binding() if raw in ("let", "const", "var") else Binding(type=_type_name(raw))
+        return Binding() if raw in ("let", "const", "var") else Binding(type=_ts_type_name(raw))
     if lang == "rust":
         return Binding(type=rust_type_path(raw))
     return Binding(type=_type_name(raw))
@@ -201,12 +207,14 @@ def _go_parameters(node: Node, data: bytes) -> Bindings:
 def _java_type_text(node: Node, data: bytes) -> str:
     typed = node.child_by_field_name("type")
     return _text(typed, data) if typed is not None else _first_type(node, data, "type_identifier", "scoped_type_identifier", "generic_type", "array_type")
+def _java_typed(typed: Node, named: Node, data: bytes) -> Binding:
+    """The binding of a declared name; the older form `T xs[]` is an array, like `T[] xs`."""
+    return Binding() if named.child_by_field_name("dimensions") is not None else make_binding(_java_type_text(typed, data), "java")
 def _java_param_entries(node: Node, data: bytes) -> Bindings:
     if node.type == "formal_parameter":
-        return _one(_text(node.child_by_field_name("name"), data), make_binding(_java_type_text(node, data), "java"))
+        return _one(_text(node.child_by_field_name("name"), data), _java_typed(node, node, data))
     if node.type == "spread_parameter":
-        binding = make_binding(_java_type_text(node, data), "java")
-        return _many((_text(d.child_by_field_name("name"), data) for d in _named_children(node) if d.type == "variable_declarator"), binding)
+        return _many((_text(d.child_by_field_name("name"), data) for d in _named_children(node) if d.type == "variable_declarator"), Binding())
     return []
 def _java_formal_params(node: Node, data: bytes) -> Bindings:
     return [e for child in _named_children(node) for e in _java_param_entries(child, data)]
@@ -476,11 +484,10 @@ def _java_catch_binding(node: Node, data: bytes) -> Bindings:
 def _java_declared(node: Node, data: bytes) -> Bindings:
     kind = node.type
     if kind == "local_variable_declaration":
-        binding = make_binding(_java_type_text(node, data), "java")
         decls = _field_children(node, "declarator") or [c for c in _named_children(node) if c.type == "variable_declarator"]
-        return [e for decl in decls for e in _one(_text(decl.child_by_field_name("name"), data), binding)]
+        return [e for decl in decls for e in _one(_text(decl.child_by_field_name("name"), data), _java_typed(node, decl, data))]
     if kind == "variable_declarator" and node.parent is not None and node.parent.type in ("local_variable_declaration", "resource"):
-        return _one(_text(node.child_by_field_name("name"), data), make_binding(_java_type_text(node.parent, data), "java"))
+        return _one(_text(node.child_by_field_name("name"), data), _java_typed(node.parent, node, data))
     if kind == "identifier" and node.parent is not None and node.parent.type == "enhanced_for_statement" and _same_node(node.parent.child_by_field_name("name"), node):
         return _one(_text(node, data), make_binding(_java_type_text(node.parent, data), "java"))
     if kind == "resource":

@@ -15,6 +15,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _first_child_of_types,
     _node_text,
 )
+from menhir.infrastructure.polyglot_treesitter_rust_types import rust_type_path
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -222,7 +223,8 @@ def _collect_java_fields(
         typ = _text(child.child_by_field_name("type"), data)
         for declarator in child.children_by_field_name("declarator"):
             name = _child_text_by_field(declarator, "name", data)
-            _record(fields, clashes, name, typ)
+            array = declarator.child_by_field_name("dimensions")  # the older form `T xs[]`
+            _record(fields, clashes, name, typ + _text(array, data))
 
 
 # --- Kotlin --------------------------------------------------------------------------------
@@ -415,12 +417,20 @@ def _rust_class_fields(node: Node, data: bytes) -> dict[str, str] | None:
     fields: dict[str, str] = {}
     clashes: set[str] = set()
     body = node.child_by_field_name("body")
+    parameters = _rust_type_parameters(node, data)
     for child in body.children if body is not None else ():
         if child.type == "field_declaration":
-            _record(
-                fields,
-                clashes,
-                _child_text_by_field(child, "name", data),
-                _text(child.child_by_field_name("type"), data),
-            )
+            typ = _text(child.child_by_field_name("type"), data)
+            typ = "" if rust_type_path(typ) in parameters else typ
+            _record(fields, clashes, _child_text_by_field(child, "name", data), typ)
     return _finish(fields, clashes)
+
+
+def _rust_type_parameters(node: Node, data: bytes) -> set[str]:
+    """The type parameters a struct declares: a field of such a type names no known type."""
+    params = node.child_by_field_name("type_parameters")
+    names: set[str] = set()
+    for child in params.named_children if params is not None else ():
+        ident = child if child.type == "type_identifier" else _first_child_of_types(child, ("type_identifier",))
+        names |= {_text(ident, data)} - {""}
+    return names

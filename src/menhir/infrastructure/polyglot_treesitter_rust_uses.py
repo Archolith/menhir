@@ -20,6 +20,7 @@ Scope = tuple[str, ...]
 
 OWN_FN = "own-fn"
 CFG_HIDDEN = "cfg-hidden"
+_BEFORE_ITEM = frozenset({"attribute_item", "line_comment", "block_comment"})
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class PendingLeaf:
     scope: Scope
     segments: tuple[str, ...]
     local: str
+    is_glob: bool = False
 
 
 @dataclass(frozen=True)
@@ -212,10 +214,10 @@ def _declared_names(
 
 
 def _is_cfg_gated(node: Node, data: bytes) -> bool:
-    """Whether a `#[cfg(...)]` attribute stands directly before *node*."""
+    """Whether a `#[cfg(...)]` attribute stands before *node*, comments between them skipped."""
     sibling = node.prev_sibling
-    while sibling is not None and sibling.type == "attribute_item":
-        if _is_cfg_attribute(_text(sibling, data)):
+    while sibling is not None and sibling.type in _BEFORE_ITEM:
+        if sibling.type == "attribute_item" and _is_cfg_attribute(_text(sibling, data)):
             return True
         sibling = sibling.prev_sibling
     return False

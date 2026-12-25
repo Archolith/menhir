@@ -651,8 +651,7 @@ def _bind_use_node(
             rel_path, file_set, leaf.segments, current_module, crate_root
         )
         if resolved is None and leaf.segments[0] not in ("crate", "self", "super"):
-            if not leaf.is_glob:
-                leftovers.append(PendingLeaf(scope, leaf.segments, leaf.local))
+            leftovers.append(PendingLeaf(scope, leaf.segments, leaf.local, leaf.is_glob))
             continue
         if resolved is None:
             _bind_unresolved_inline_super(
@@ -699,7 +698,8 @@ def bind_rust_imports(
         partial(_apply_leftover_leaf, rel_path, add_edge, bound),
     )
     for leaf in unresolved:
-        bound.bind_external(leaf.scope, leaf.local)
+        if not leaf.is_glob:
+            bound.bind_external(leaf.scope, leaf.local)
     pending.sort(key=lambda task: len(task.scope))
     for task in pending:
         _bind_inline_super_task(rel_path, task, bound)
@@ -740,6 +740,11 @@ def _apply_leftover_leaf(
     path: ModulePath,
 ) -> None:
     """Bind one resolved leftover the way `_apply_leaf` binds a leaf naming another file."""
+    if pending.is_glob:
+        if not path.items and path.file != rel_path:
+            add_edge(rel_path, path.file)
+            bound.open_file(pending.scope, path.file)
+        return
     add_edge(rel_path, path.file)
     if pending.local:
         bound.bind(pending.scope, pending.local, _import_target(path.file, path.items))

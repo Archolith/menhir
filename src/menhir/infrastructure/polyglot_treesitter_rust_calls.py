@@ -201,7 +201,7 @@ class _RustCallResolver(_CallResolver):
         )
         if resolved is None:
             return None
-        return self.index.find_method(resolved.file, resolved.items[0], callee)
+        return self._exact([self.index.find_method(resolved.file, resolved.items[0], callee)])
 
     def _is_rust_enum(self, file: str, name: str) -> bool:
         return name in self.index.rust_enums.get(file, ())
