@@ -727,18 +727,22 @@ _SIDECAR_NAMESPACE_ONLY = (
     _SIDECAR_NAMESPACE_GONE,
     _SIDECAR_NAMESPACE_GONE,
 )
+_SIDECAR_LAB_LEFT = kept(
+    "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
+    "this version deletes the runs older versions saved (schema_migrations.py:565), so the planter "
+    "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
+    "target",
+)
+_SIDECAR_LAB_RUNS = (_SIDECAR_LAB_LEFT,) * 3 + (_SIDECAR_NAMESPACE_GONE,) * 2
 _SIDECAR_ALL_GONE = (_SIDECAR_ALL,) * len(ERASE_KINDS)
 
 
 # --------------------------------------------------------------------------- registry accessor
 def _sidecar_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
     table, _discriminator, _column = row
-    namespace_only = {
-        "recall_lab_runs",
-        "recall_query_log",
-        "extraction_lab_runs",
-    }
-    if table in namespace_only:
+    if table in ("recall_lab_runs", "extraction_lab_runs"):
+        return _SIDECAR_LAB_RUNS
+    if table == "recall_query_log":
         return _SIDECAR_NAMESPACE_ONLY
     if table == "recall_receipts":
         return _SIDECAR_RECEIPT
