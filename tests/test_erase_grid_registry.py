@@ -209,6 +209,15 @@ def test_absent_scenario_separation_and_prep_helpers() -> None:
     assert assertion_batch.records
     assert {record.holder for record in assertion_batch.records} == {"TypedAssertion"}
     assert all(record.scenario == "absent_assertions" for record in assertion_batch.records)
+
+    twin_batch = plant_graph(_RecordingRepo(), ctx, "absent", scenario="absent_twin")
+    assert {(record.holder, record.variant) for record in twin_batch.records} == {
+        ("Episodic", "absent_twin"),
+        ("TurnEvidence", "turn_via_twin"),
+        ("TurnEvidence", "turn"),
+    }
+    assert all(record.scenario == "absent_twin" for record in twin_batch.records)
+    assert all(record.holder != "Episodic" for record in main.records)
     remove_absent_target(repo, ctx)
     prep_repo = _RecordingRepo()
     prepare_namespace_after_loss(prep_repo, ctx)

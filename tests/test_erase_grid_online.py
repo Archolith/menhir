@@ -51,6 +51,7 @@ _SCENARIOS = (
     pytest.param("entity", "entity", id="entity"),
     pytest.param("absent", "absent", id="absent"),
     pytest.param("absent", "absent_assertions", id="absent_assertions"),
+    pytest.param("absent", "absent_twin", id="absent_twin"),
     pytest.param("namespace", "namespace", id="namespace"),
     pytest.param("namespace_after_loss", "namespace_after_loss", id="namespace_after_loss"),
 )
@@ -134,6 +135,7 @@ _FIRST_REASON = {
     "entity": "erased",
     "absent": "graph_already_absent",
     "absent_assertions": "erased",
+    "absent_twin": "erased",
     "namespace": "erased",
     "namespace_after_loss": "erased",
 }
@@ -350,7 +352,7 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
     problems: list[str] = []
 
     graph_batch = plant_graph(rig.repo, ctx, erase_kind, scenario=scenario)
-    if scenario in ("absent", "absent_assertions"):
+    if erase_kind == "absent":
         remove_absent_target(rig.repo, ctx)
 
     graph_pre: list[GraphRecord] | None = None
@@ -391,13 +393,16 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
             if problem:
                 problems.append("pre-scan sidecar: " + problem)
 
-    if scenario == "absent":
+    if scenario in ("absent", "absent_twin"):
         keys = rig.adapter.erase_target_namespace_keys(ctx.memory_uuid)
         if keys != []:
             problems.append(
                 "absent setup: erase_target_namespace_keys resolved "
                 f"{keys!r}; the absent branch would not be used"
             )
+        leftover = rig.adapter.episodic_twin_uuids(ctx.memory_uuid)
+        if bool(leftover) != (scenario == "absent_twin"):
+            problems.append(f"{scenario} setup: leftover queue nodes resolved: {leftover!r}")
     elif scenario == "absent_assertions":
         keys = rig.adapter.erase_target_namespace_keys(ctx.memory_uuid)
         if not keys:

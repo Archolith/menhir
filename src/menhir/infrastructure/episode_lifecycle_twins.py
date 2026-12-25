@@ -24,10 +24,17 @@ def _add_approval_episodes(episodes: object, node_uuid: str, into: list[str]) ->
             into.append(str(episode))
 
 
+def _silo(namespace: object, group_id: object = None) -> str:
+    """Same precedence as the delete cascade's namespace key: namespace, then group_id."""
+    return normalize_namespace(namespace if namespace is not None else group_id)
+
+
 class EpisodeTwinMixin:
     """Episodic twins and erasure-compensation records."""
 
-    def episodic_twin_uuids(self, node_uuid: str) -> list[str]:
+    def episodic_twin_uuids(
+        self, node_uuid: str, *, caller_namespace: str | None = None
+    ) -> list[str]:
         """The other `:Episodic` node(s) of the same memory, in the same namespace (read-only).
 
         Each memory has Menhir's queue node and the Graphiti episode it resolves to
@@ -35,6 +42,9 @@ class EpisodeTwinMixin:
         verbatim content (audit Q1 / #119). Returns the Graphiti episode for a queue node and the
         queue node(s) for a Graphiti episode; nothing for any other uuid. A twin in a different
         canonical namespace is never returned -- the erasure was authorized for the target's silo.
+
+        When no `:Episodic` has this uuid, the queue node(s) that still name it are returned
+        (``_leftover_queue_uuids``); ``caller_namespace`` bounds only that case.
         """
         rows = self._execute(
             """
@@ -50,22 +60,48 @@ class EpisodeTwinMixin:
             """,
             params={"uuid": node_uuid},
         )
-
-        def silo(namespace: object, group_id: object) -> str:
-            # Same precedence as the delete cascade's namespace key: namespace, then group_id.
-            return normalize_namespace(namespace if namespace is not None else group_id)
-
+        if not rows:
+            return self._leftover_queue_uuids(node_uuid, caller_namespace)
         twins: list[str] = []
         for row in rows:
             twin = row.get("uuid")
             if not twin or twin == node_uuid or twin in twins:
                 continue
-            if silo(row.get("t_namespace"), row.get("t_group_id")) != silo(
+            if _silo(row.get("t_namespace"), row.get("t_group_id")) != _silo(
                 row.get("n_namespace"), row.get("n_group_id")
             ):
                 continue
             twins.append(str(twin))
         return twins
+
+    def _leftover_queue_uuids(self, gone_uuid: str, caller_namespace: str | None) -> list[str]:
+        """Queue nodes whose Graphiti episode ``gone_uuid`` was erased without them (#895).
+
+        Releases before 0.3.0 erased only the node they were given, so the queue node can still
+        hold the verbatim content. The gone uuid has no silo of its own: a scoped caller reaches
+        only its own silo, and an unscoped one nothing when the nodes span several. A tombstone
+        that holds no content is already erased.
+        """
+        rows = self._execute(
+            """
+            MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = $uuid
+            RETURN q.uuid AS uuid, q.namespace AS namespace, q.group_id AS group_id,
+                   ((q['erased_at'] IS NOT NULL
+                     OR coalesce(q.processing_substage, '') = 'deleted_by_user')
+                    AND coalesce(q.content, '') = '') AS erased
+            """,
+            params={"uuid": gone_uuid},
+        )
+        found = {
+            str(row["uuid"]): _silo(row.get("namespace"), row.get("group_id"))
+            for row in rows or []
+            if row.get("uuid") and not row.get("erased")
+        }
+        if caller_namespace is not None:
+            scope = normalize_namespace(caller_namespace)
+            return sorted(uuid for uuid, home in found.items() if home == scope)
+        return sorted(found) if len(set(found.values())) == 1 else []
 
     def episode_erased_by_user(self, episode_uuid: str) -> bool:
         """True when the queue node was flipped by an erase (substage deleted_by_user)."""
@@ -287,29 +323,27 @@ class EpisodeTwinMixin:
             },
         )
 
-        def silo(namespace: object, group_id: object = None) -> str:
-            return normalize_namespace(namespace if namespace is not None else group_id)
-
         turn_ids: list[str] = []
         projections: list[str] = []
+        home: str | None = None
         scope = normalize_namespace(caller_namespace) if caller_namespace is not None else None
         for row in rows:
-            home = silo(row.get("n_namespace"), row.get("n_group_id"))
+            home = _silo(row.get("n_namespace"), row.get("n_group_id"))
             if scope and home != scope:
                 return []
             _add_approval_episodes(row.get("approval_episodes"), node_uuid, projections)
             turn_id = row.get("turn_id")
-            if not turn_id or silo(row.get("t_namespace")) != home:
+            if not turn_id or _silo(row.get("t_namespace")) != home:
                 continue
             if turn_id != node_uuid and turn_id not in turn_ids:
                 turn_ids.append(str(turn_id))
             projection = row.get("projection_uuid")
             if (projection and projection != node_uuid and projection not in projections
-                    and silo(row.get("p_namespace"), row.get("p_group_id")) == home):
+                    and _silo(row.get("p_namespace"), row.get("p_group_id")) == home):
                 projections.append(str(projection))
         episodes = list(projections)
         for projection in projections:
-            for twin in self.episodic_twin_uuids(projection):
+            for twin in self.episodic_twin_uuids(projection, caller_namespace=home):
                 if twin != node_uuid and twin not in episodes:
                     episodes.append(twin)
         return turn_ids + episodes
