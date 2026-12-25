@@ -93,6 +93,15 @@ def test_an_alias_does_not_reach_outside_the_project(tmp_path: Path) -> None:
     assert scan.files_unfollowed_imports == 0
 
 
+def test_an_empty_config_does_not_inherit_the_one_above(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "tsconfig.json": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}},
+        "src/a.ts": LOAD, "app/tsconfig.json": "{}", "app/b.ts": 'import "@/a";',
+    })
+    assert _imports(scan, "app/b.ts") == set()
+    assert scan.files_unfollowed_imports == 1
+
+
 def test_a_config_loop_ends(tmp_path: Path) -> None:
     scan = _scan(tmp_path, {"tsconfig.json": {"extends": "./tsconfig.json"}, "a.ts": 'import "react";'})
     assert scan.imports == []
@@ -140,11 +149,24 @@ def test_a_package_subpath_follows_exports(tmp_path: Path) -> None:
     assert _imports(scan, "packages/app/other.ts") == set()
 
 
+def test_a_source_folder_named_like_a_build_folder(tmp_path: Path) -> None:
+    files = _monorepo({"exports": {"./types": "./dist/types/index.js"}})
+    files["packages/core/src/types/index.ts"] = LOAD
+    files["packages/app/main.ts"] = 'import "@demo/core/types";'
+    assert _imports(_scan(tmp_path, files), "packages/app/main.ts") == {"packages/core/src/types/index.ts"}
+
+
 def test_a_published_version_is_not_the_repository_copy(tmp_path: Path) -> None:
     """pnpm links a member only for `workspace:`; npm and Yarn also link one for a plain version."""
-    pnpm = _scan(tmp_path / "pnpm", _monorepo({}, version="^1.0.0"))
+    pnpm = _scan(tmp_path / "pnpm", _monorepo({"version": "2.0.0"}, version="^1.0.0"))
     assert _imports(pnpm, "packages/app/main.ts") == set()
     assert pnpm.files_unfollowed_imports == 0
+    files = _monorepo({"version": "1.0.1"}, version="^1.0.0")
+    fits = _scan(tmp_path / "fits", files)  # whether pnpm links it is set in a file that is not read
+    assert _imports(fits, "packages/app/main.ts") == set()
+    assert fits.files_unfollowed_imports == 1
+    files["pnpm-workspace.yaml"] = f"{files['pnpm-workspace.yaml']}linkWorkspacePackages: true\n"
+    assert _imports(_scan(tmp_path / "told", files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
     npm = _scan(tmp_path / "npm", _monorepo({}, version="^1.0.0", workspace="npm"))
     assert _imports(npm, "packages/app/main.ts") == {"packages/core/src/index.ts"}
 
@@ -263,6 +285,39 @@ def test_common_js_and_nested_imports(tmp_path: Path, module: str, main: str) ->
     assert _calls(scan) == {("main.js::use", "m.js::load")}
 
 
+def test_a_nested_import_counts_only_in_its_block(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "impl.ts": LOAD,
+        "wrap.ts": "export async function load() { const { load } = await import('./impl'); return load(); }\n"
+                   "export function other(load: any) { return load(); }\n",
+        "main.ts": 'import { load } from "./wrap";\n' + USE,
+    })
+    assert _calls(scan) - {("wrap.ts::other", "wrap.ts::load")} == {
+        ("wrap.ts::load", "impl.ts::load"), ("main.ts::use", "wrap.ts::load"),
+    }
+
+
+def test_a_common_js_object_can_rename_a_function(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "api.js": "function a() {}\nfunction run() {}\nfunction stop() {}\n"
+                  "module.exports = { run: a, stop: wrap(stop) };\n",
+        "main.js": "const { run, stop } = require('./api');\n"
+                   "export function use() { run(); }\nexport function end() { stop(); }\n",
+    })
+    assert _calls(scan) == {("main.js::use", "api.js::a")}
+
+
+@pytest.mark.parametrize(
+    "exported", ["export default { run };", "export default wrap({ run });", "module.exports = { run };"]
+)
+def test_a_default_export_that_is_an_object(tmp_path: Path, exported: str) -> None:
+    scan = _scan(tmp_path, {
+        "api.js": f"function run() {{}}\n{exported}\n",
+        "main.js": "import api from './api';\nexport function use() { return api.run(); }\n",
+    })
+    assert _calls(scan) == {("main.js::use", "api.js::run")}
+
+
 def test_a_class_that_is_the_whole_module(tmp_path: Path) -> None:
     scan = _scan(tmp_path, {
         "foo.js": "class Foo {\n  static bar() { return 1; }\n}\nmodule.exports = Foo;\n",
@@ -325,8 +380,9 @@ def test_a_member_that_shares_an_imported_name_is_not_the_import(tmp_path: Path)
 
 
 def test_dynamic_imports_are_linked(tmp_path: Path) -> None:
-    scan = _scan(tmp_path, {"load.ts": LOAD, "main.ts": 'export async function use() { await import("./load"); }\n'})
-    assert _imports(scan, "main.ts") == {"load.ts"}
+    scan = _scan(tmp_path, {"load.ts": LOAD, "main.ts": 'export async function use() { await import("./load"); }\n',
+                            "b.ts": "import(`./load`);"})
+    assert _imports(scan, "main.ts") == _imports(scan, "b.ts") == {"load.ts"}
 
 
 # --- what could not be followed -------------------------------------------------------------------------
@@ -338,6 +394,8 @@ def test_dynamic_imports_are_linked(tmp_path: Path) -> None:
         ('import "@/data/api";', 1),  # no such npm name, and no config says where it is
         ('import "#internal";', 1),
         ('import "react"; import "@scope/pkg/deep"; import "node:fs";', 0),
+        ("const x = import(`./${name}`);", 1),
+        ("const x = import(`./${name}.json`);", 0),
         ('import "./generated"; import "./style.css";', 0),  # the path is known, so no indexed file is hidden
     ],
 )

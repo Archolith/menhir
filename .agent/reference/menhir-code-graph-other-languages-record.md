@@ -212,21 +212,21 @@ function of an imported file.
 | ... none shown | 76, 22 | 1, 0 | 15, 0 |
 | Files with a test: all listed | 54, 158 of 158 | 123, 183 of 183 | 63, 580 of 580 |
 | Call links found | 40.9%, 59.4% | 54.1%, 57.1% | 36.7%, 56.8% |
-| Wrong call links | 0, 0 of 894 | 12, 7 of 901 | 8, 5 of 6,424 |
+| Wrong call links | 0, 0 of 894 | 12, 7 of 901 | 8, 5 of 6,425 |
 | Called functions that show no caller | 481, 402 of 922 | 354, 344 of 790 | 1,843, 1,604 of 3,693 |
 
 - Caddy's links are unchanged.
 - The call links are at the ceiling worked out for this fix. The rest needs the other rows.
 - What the front end still misses are its 129 imports from `.astro` pages. Hono's 32 come from files under
   the skipped `build/` folder.
-- 37 links that Excalidraw had are gone. One was right. 33 came from a guess that was right by luck, such as
-  `t` from `useI18n()`, and three were wrong.
+- 36 links that Excalidraw had are gone, and none of them was confirmed by the compiler. 33 came from a guess
+  that was right by luck, such as `t` from `useI18n()`, and three were wrong.
 - When an import surely names project code but no configuration says which file, or a page such as `.astro`
   imports code that Menhir does not read, the answers say how many files that applies to and no longer say
   "fully indexed". That is 26 files in the front end, all pages, none in Hono and 2 in Excalidraw. An
   alias that only a bundler knows still goes unnoticed unless it starts with `@/`, `~/`, `#` or `$lib/`.
 - npm and Yarn link a workspace package only when its version fits the range that is asked for, and pnpm
-  only for `workspace:`. In other cases the published package is used, and there is no link.
+  only for `workspace:` or when `pnpm-workspace.yaml` says so. Otherwise there is no link.
 - Scan time did not change measurably: 10.8 to 14.2 s before and 10.7 to 11.0 s after on Excalidraw.
 
 ## Limits

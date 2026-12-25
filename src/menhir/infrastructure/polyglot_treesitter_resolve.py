@@ -200,10 +200,11 @@ def extract_polyglot_call_edges(
             seen.add((caller, callee))
             edges.append(CallEdge(caller_path=caller, callee_path=callee))
 
-    def resolve_js_callee(callee_name: str, obj_name: str, class_ctx: str, plain: bool) -> str | None:
+    def resolve_js_callee(callee_name: str, obj_name: str, class_ctx: str, plain: bool, at: int) -> str | None:
         """The same rule for TypeScript and JavaScript, where every name from another file is imported.
 
         *plain* is False when the receiver is itself a member (`a.b.run()`), so its name is not a variable.
+        *at* is the byte where the call stands.
         """
         def method(owner: JsRef | None) -> str | None:
             return index.methods.get(owner.path, {}).get((owner.name, callee_name)) if owner else None
@@ -223,19 +224,19 @@ def extract_polyglot_call_edges(
         if obj_name in _SELF_RECEIVERS or (class_ctx and obj_name == class_ctx):
             return method(JsRef(rel_path, class_ctx))
         if not obj_name:
-            return function(js_modules.named(rel_path, callee_name))
-        if plain and js_modules.is_imported(rel_path, obj_name):
-            ref = js_modules.imported(rel_path, obj_name)
+            return function(js_modules.named(rel_path, callee_name, at))
+        if plain and js_modules.is_imported(rel_path, obj_name, at):
+            ref = js_modules.imported(rel_path, obj_name, at)
             if ref is not None and ref.name == "*":  # import * as x; x.run()
                 return function(js_modules.exported(ref.path, callee_name))
             return method(ref) or member_of_value(ref)
-        return method(js_modules.named(rel_path, declared.get(obj_name, obj_name)))
+        return method(js_modules.named(rel_path, declared.get(obj_name, obj_name), at))
 
     def resolve_callee(
-        callee_name: str, obj_name: str, class_ctx: str, recv_var: str = "", plain: bool = True
+        callee_name: str, obj_name: str, class_ctx: str, recv_var: str = "", plain: bool = True, at: int = -1
     ) -> str | None:
         if lang in _TS_JS_LANGS:
-            return resolve_js_callee(callee_name, obj_name, class_ctx, plain)
+            return resolve_js_callee(callee_name, obj_name, class_ctx, plain, at)
         is_self = obj_name in _SELF_RECEIVERS or (bool(recv_var) and obj_name == recv_var)
         # 1. Bare call of an explicitly imported symbol, such as a Java/Kotlin static import
         #    (`import static x.RepositoryUtils.toContainsLike`)
@@ -363,7 +364,7 @@ def extract_polyglot_call_edges(
         if next_caller and nt in ("call_expression", "method_invocation"):
             callee_name, obj_name, plain = extract_call_target(node)
             if callee_name:
-                target = resolve_callee(callee_name, obj_name, next_class, next_recv, plain)
+                target = resolve_callee(callee_name, obj_name, next_class, next_recv, plain, node.start_byte)
                 if target:
                     add_edge(next_caller, target)
 

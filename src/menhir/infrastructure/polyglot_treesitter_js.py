@@ -41,6 +41,7 @@ _CONDITIONS = frozenset({"default", "import", "module", "node", "source", "types
 _DEPENDENCY_TABLES = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
 _LOCAL_KINDS = ("file", "link", "portal")
 _LOCAL_VERSIONS = ("workspace:", "link:", "file:", "portal:")
+_PNPM_LINKS = re.compile(r"^linkWorkspacePackages\s*:\s*(?:true|deep)\b", re.MULTILINE)
 _JSON_COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.DOTALL)
 _JSON_TRAILING_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
 _MAX_EXTENDS = 10
@@ -65,12 +66,22 @@ class _Import(NamedTuple):
     name: str  # what the other module calls it: a name, "default" or "*"
 
 
+class _Nested(NamedTuple):
+    """A name that a block of a function binds to a module, and the bytes of that block."""
+
+    start: int
+    end: int
+    name: str
+    found: _Import
+
+
 @dataclass
 class _Module:
     """What one file imports and exports."""
 
     imports: dict[str, _Import] = field(default_factory=dict)  # local name -> what it stands for
-    local_exports: dict[str, str] = field(default_factory=dict)  # exported name -> local name
+    nested: list[_Nested] = field(default_factory=list)
+    local_exports: dict[str, str] = field(default_factory=dict)  # exported name -> local name, "" if it has none
     re_exports: dict[str, _Import] = field(default_factory=dict)  # exported name -> `export {..} from`
     stars: list[str] = field(default_factory=list)  # specifiers of `export * from`
     has_exports: bool = False
@@ -115,7 +126,7 @@ class _Dependency(NamedTuple):
 class _Workspace:
     directory: str
     patterns: tuple[str, ...]
-    links_by_version: bool  # npm and Yarn link a member for a plain version too; pnpm does not
+    links_by_version: bool  # npm and Yarn link a member for a plain version too; pnpm only when told to
 
     def holds(self, directory: str) -> bool:
         if directory == self.directory:
@@ -251,11 +262,8 @@ class JsModules:
         module = self._modules[path] = _Module()
         for node in tree.root_node.children:
             _read_statement(node, data, module)
-        specifiers, nested = _specifiers(tree.root_node, data)
+        specifiers = _read_nested(tree.root_node, data, module)
         targets = [self.target(path, specifier) for specifier in specifiers]
-        if nested:
-            own = {n for c in tree.root_node.children for n in _declared_names(c, data)}
-            module.imports.update((n, i) for n, i in nested.items() if n not in own and n not in module.imports)
         return [t for t in dict.fromkeys(targets) if t]
 
     def _read_page(self, page: str) -> None:
@@ -266,23 +274,29 @@ class JsModules:
 
     # --- names ------------------------------------------------------------------------------------
 
-    def is_imported(self, path: str, name: str) -> bool:
+    def _import(self, path: str, name: str, at: int) -> _Import | None:
+        """What *path* imports as *name* for code at byte *at*. The innermost block wins."""
         module = self._modules.get(path)
-        return module is not None and name in module.imports
+        if module is None:
+            return None
+        inner = [n for n in module.nested if n.name == name and n.start <= at < n.end]
+        return max(inner).found if inner else module.imports.get(name)
 
-    def imported(self, path: str, name: str) -> JsRef | None:
+    def is_imported(self, path: str, name: str, at: int = -1) -> bool:
+        return self._import(path, name, at) is not None
+
+    def imported(self, path: str, name: str, at: int = -1) -> JsRef | None:
         """What *name*, imported by *path*, is defined as in the project."""
-        module = self._modules.get(path)
-        found = module.imports.get(name) if module else None
+        found = self._import(path, name, at)
         return self._follow(path, found) if found else None
 
-    def named(self, path: str, name: str) -> JsRef | None:
-        """What *name* means at the top level of *path*. `x.Type` is `Type` of the module imported as `x`."""
+    def named(self, path: str, name: str, at: int = -1) -> JsRef | None:
+        """What *name* means at byte *at* of *path*. `x.Type` is `Type` of the module imported as `x`."""
         space, _, member = name.rpartition(".")
         if space:
-            ref = self.imported(path, space)
+            ref = self.imported(path, space, at)
             return self.exported(ref.path, member) if ref and ref.name == _NAMESPACE else None
-        return self.imported(path, name) if self.is_imported(path, name) else JsRef(path, name)
+        return self.imported(path, name, at) if self.is_imported(path, name, at) else JsRef(path, name)
 
     def exported(self, path: str, name: str) -> JsRef | None:
         """What *path* exports as *name*, followed to the file that defines it."""
@@ -297,12 +311,14 @@ class JsModules:
         if module is None or JsRef(path, name) in seen:
             return None
         seen.add(JsRef(path, name))
-        if local := module.local_exports.get(name):
-            return self._local(path, local, seen)
+        if (local := module.local_exports.get(name)) is not None:
+            return self._local(path, local, seen) if local else None
         if found := module.re_exports.get(name):
             return self._follow(path, found, seen)
-        if name == "default":
-            return self._local(path, module.whole, seen) if module.whole else None
+        if name == "default" and module.whole:
+            return self._local(path, module.whole, seen)
+        if name == "default":  # CommonJS has none, and its importers get the whole module
+            return None if module.has_exports else JsRef(path, _NAMESPACE)
         if not module.has_exports:
             return JsRef(path, name)  # CommonJS: `exports.name` is taken to be the function of that name
         starred = {self._exported(t, name, seen) for s in module.stars if (t := self.target(path, s))} - {None}
@@ -340,6 +356,10 @@ class JsModules:
         return None if found == importer else found
 
     def _find(self, folder: str, specifier: str, importer: str) -> str | None:
+        if "${" in specifier:  # import(`./pages/${name}`)
+            if self._is_unfollowed(folder, specifier):
+                self.unfollowed.add(importer)
+            return None
         if specifier.startswith("."):
             return self._file_at(_join(folder, specifier))
         for aliases in self._aliases(folder):
@@ -359,8 +379,10 @@ class JsModules:
         A relative path or an alias says which file. When that file is missing, it was generated or left
         out of the index, so no indexed file lost a dependent. Only a build folder may hide a source file.
         """
-        if specifier.startswith(".") or os.path.splitext(specifier)[1] in (".css", ".scss", ".svg", ".json"):
+        if os.path.splitext(specifier)[1] in (".css", ".scss", ".svg", ".json"):
             return False
+        if specifier.startswith("."):
+            return "${" in specifier
         for aliases in self._aliases(folder):
             match = _match_pattern(specifier, (pattern for pattern, _ in aliases.paths))
             if match and match[0] != "*":
@@ -399,7 +421,7 @@ class JsModules:
             for directory in _parents(folder):
                 config = next(
                     (c for n in ("tsconfig.json", "jsconfig.json")
-                     if self._config(c := f"{directory}/{n}".lstrip("/"))),
+                     if self._config(c := f"{directory}/{n}".lstrip("/")) is not None),
                     None,
                 )
                 if config:
@@ -522,13 +544,15 @@ class JsModules:
             path = _join(directory, location)
             package = self._package(path) if path is not None else None
             return _Dependency(package, package is not None or any(f.startswith(f"{path}/") for f in self._files))
-        workspace = self._workspace(directory)
-        member = self._member(directory, name) if workspace and workspace.links_by_version else None
-        if colon or "/" in version or member is None:  # another package, an address, or nothing here by that name
+        member = self._member(directory, name)
+        if member is None or (colon and kind != "catalog") or "/" in version:  # not here, or another package
             return _Dependency()
         own = member.manifest.get("version")
-        fits = _in_range(version, own) if isinstance(own, str) else True
-        return _Dependency(member if fits else None, fits is not False)
+        fits = None if colon else _in_range(version, own) if isinstance(own, str) else True
+        workspace = self._workspace(directory)
+        linked = fits and workspace is not None and workspace.links_by_version
+        # Without a clear answer, such as pnpm's setting in a file that is not read, it counts as unfollowed.
+        return _Dependency(member if linked else None, fits is not False)
 
     def _packages_by_name(self) -> dict[str, list[_Package]]:
         if self._named is None:
@@ -564,7 +588,7 @@ class JsModules:
     def _declared_workspace(self, directory: str) -> _Workspace | None:
         text = self._read(f"{directory}/pnpm-workspace.yaml".lstrip("/"))
         if text is not None:
-            return _Workspace(directory, tuple(_pnpm_members(text)), links_by_version=False)
+            return _Workspace(directory, tuple(_pnpm_members(text)), _PNPM_LINKS.search(text) is not None)
         package = self._package(directory)
         members = package.manifest.get("workspaces") if package else None
         if isinstance(members, dict):
@@ -599,12 +623,12 @@ class JsModules:
         if found := self._file_at(_join(directory, target)):
             return found
         parts = target.removeprefix("./").split("/")
-        if parts[0] not in _BUILD_DIRS:
-            return None
         while len(parts) > 1 and parts[0] in _BUILD_DIRS:
             parts = parts[1:]
-        rest = "/".join(parts)
-        return self._file_at(_join(directory, f"src/{rest}")) or self._file_at(_join(directory, rest))
+            rest = "/".join(parts)
+            if found := self._file_at(_join(directory, f"src/{rest}")) or self._file_at(_join(directory, rest)):
+                return found
+        return None
 
     def _built_from(self, path: str) -> str | None:
         """The source of a file in a build folder anywhere below the root."""
@@ -650,13 +674,17 @@ def _pnpm_members(text: str) -> list[str]:
 
 # --- syntax ---------------------------------------------------------------------------------------
 
+_DECLARATIONS = ("lexical_declaration", "variable_declaration")
+
 
 def _text(node: Node | None, data: bytes) -> str:
     return data[node.start_byte:node.end_byte].decode("utf-8", errors="replace") if node is not None else ""
 
 
 def _string(node: Node | None, data: bytes) -> str:
-    return _text(node, data).strip().strip("'\"`") if node is not None and node.type == "string" else ""
+    if node is None or node.type not in ("string", "template_string"):
+        return ""
+    return _text(node, data).strip().strip("'\"`")
 
 
 def _required(node: Node | None, data: bytes) -> str:
@@ -668,16 +696,15 @@ def _required(node: Node | None, data: bytes) -> str:
     function, arguments = node.child_by_field_name("function"), node.child_by_field_name("arguments")
     if function is None or arguments is None or _text(function, data).strip() not in ("require", "import"):
         return ""
-    return next((_string(c, data) for c in arguments.children if c.type == "string"), "")
+    return next((found for c in arguments.children if (found := _string(c, data))), "")
 
 
-def _specifiers(root: Node, data: bytes) -> tuple[list[str], dict[str, _Import]]:
+def _read_nested(root: Node, data: bytes, module: _Module) -> list[str]:
     """Every module a file names in an import, a re-export, a `require` or an `import()`.
 
-    The second value holds the names that functions bind to such a module. One bound to two of them is dropped.
+    The names that a block binds to one, as in `const { x } = await import("y")`, go to *module*.
     """
     specifiers: list[str] = []
-    bound: list[tuple[str, _Import]] = []
     nested = _NESTED_IMPORT.search(data) is not None  # walking every node takes a third of the scan
     stack = [root]
     while stack:
@@ -686,14 +713,14 @@ def _specifiers(root: Node, data: bytes) -> tuple[list[str], dict[str, _Import]]
             specifiers.append(found)
             if node.type != "call_expression":
                 continue
-        if node.type in ("lexical_declaration", "variable_declaration") and node.parent != root:
+        parent = node.parent
+        if parent is not None and parent.type == "statement_block" and node.type in _DECLARATIONS:
             inner = _Module()
             _read_require(node, data, inner)
-            bound.extend(inner.imports.items())
-        if nested or node.parent is None or node.type == "import_statement":
+            module.nested.extend(_Nested(parent.start_byte, parent.end_byte, *i) for i in inner.imports.items())
+        if nested or parent is None or node.type == "import_statement":
             stack.extend(reversed(node.children))
-    names = dict(bound)
-    return specifiers, {n: i for n, i in names.items() if all(i == other for m, other in bound if m == n)}
+    return specifiers
 
 
 def _named_module(node: Node, data: bytes) -> str:
@@ -716,7 +743,7 @@ def _read_statement(node: Node, data: bytes, module: _Module) -> None:
         _read_import(node, data, module)
     elif node.type == "export_statement":
         _read_export(node, data, module)
-    elif node.type in ("lexical_declaration", "variable_declaration"):
+    elif node.type in _DECLARATIONS:
         _read_require(node, data, module)
     elif node.type == "expression_statement":
         _read_module_exports(node.children[0], data, module)
@@ -731,8 +758,18 @@ def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
         if right is None:
             return
         node = right
-    if assigned:
+    if not assigned:
+        return
+    if node.type != "object":
         module.whole = _text(node if node.type == "identifier" else node.child_by_field_name("name"), data)
+        return
+    for part in node.children:  # module.exports = { run, stop: halt }
+        if part.type == "shorthand_property_identifier":
+            module.local_exports[_text(part, data)] = _text(part, data)
+        elif part.type == "pair":
+            value = part.child_by_field_name("value")
+            local = _text(value, data) if value is not None and value.type == "identifier" else ""
+            module.local_exports[_text(part.child_by_field_name("key"), data).strip("'\"")] = local
 
 
 def _read_import(node: Node, data: bytes, module: _Module) -> None:
@@ -793,8 +830,8 @@ def _read_export(node: Node, data: bytes, module: _Module) -> None:
     if "*" in kinds and source:
         module.stars.append(source)
     value = node.child_by_field_name("value")
-    if value is not None and value.type == "identifier":  # export default x
-        module.local_exports["default"] = _text(value, data)
+    if value is not None:  # export default x, or an object that only this name stands for
+        module.local_exports["default"] = _text(value, data) if value.type == "identifier" else "default"
     declaration = node.child_by_field_name("declaration")
     for name in _declared_names(declaration, data) if declaration is not None else ():
         module.local_exports["default" if "default" in kinds else name] = name
@@ -811,7 +848,7 @@ def _read_export_clause(clause: Node, data: bytes, source: str, module: _Module)
 
 
 def _declared_names(declaration: Node, data: bytes) -> Iterator[str]:
-    if declaration.type in ("lexical_declaration", "variable_declaration"):
+    if declaration.type in _DECLARATIONS:
         declarations = [c for c in declaration.children if c.type == "variable_declarator"]
     else:
         declarations = [declaration]
