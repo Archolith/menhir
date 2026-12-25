@@ -261,11 +261,27 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "Evidence", "node", ("note", "ref"),
         (HolderSelector.CLOSURE,), EraseAction.DELETE,
     ),
+    TextHolder(
+        # The episode's name and claimed source. Only a namespace erase reaches it.
+        "EvidencePublicationIntent", "node", ("expected_name", "source_description"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE, finding="#895",
+    ),
+    TextHolder(
+        # A View key can embed the subject's text. Erase writers store NULL for such Views, but
+        # receipts written before that keep it. Only a namespace erase reaches them.
+        "ViewProjectionRepair", "node",
+        (
+            "view_key", "predicate", "domain",
+            "claimed_view_key", "claimed_predicate", "claimed_domain",
+        ),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE, finding="#895",
+    ),
 )
 
 
 #: Record types Menhir writes whose properties carry no memory text. Each reason names the
-#: properties actually written at every site (ids, enums, counts, timestamps and hashes only).
+#: properties actually written at every site: ids, enums, counts, timestamps and hashes, or
+#: code-structure and repository metadata read from files on disk.
 #: A type that holds text belongs in :data:`GRAPH_TEXT_INVENTORY` instead, never in both.
 NO_TEXT_RECORD_TYPES: dict[str, str] = {
     # Relationships written with no properties at all.
@@ -314,6 +330,24 @@ NO_TEXT_RECORD_TYPES: dict[str, str] = {
     "CountingFlagState": "Written with namespace_key and group_id (silo ids), the enabled and match booleans and updated_at; no text property.",
     "HISTORY_ENTRY": "Written with ordinal (integer), operation (assertion operation enum) and valid_at (timestamp) only.",
     "RETENTION_SOURCE": "Written with the direct boolean, or copied whole from another RETENTION_SOURCE edge; no text property.",
+    "ScalarProjectionRepair": "Written with repair/assertion keys, operation ids and kind, namespace, subject uuid, status and timestamps; no text property.",
+    "DerivedRederiveRepair": "Written with keys, uuids, counters, status and timestamps; last_error holds an error class name only.",
+    "ProjectionWorkState": "Written with ids, epochs, leases and fixed reason codes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionDerivationReceipt": "Written with ids, epochs and hashes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionPreparationReport": "Written with report ids, counts, timestamps, a machine name and fixed note codes; no text property.",
+    # Code structure and repository metadata, read from files on disk rather than from memories.
+    "SnapshotEntity": "Code structure: file and symbol names, paths and descriptions read from an uploaded project snapshot.",
+    "CanonicalView": "Code structure: project id, snapshot view key, root ids, generation and a degraded reason.",
+    "ViewRoot": "Code structure: project id, snapshot view key, snapshot id, state, lease and timestamps.",
+    "ANCHORED_TO": "Written with enums, a weight, and a fact that is a fixed phrase plus the linked file's path.",
+    "CALLS": "Code structure: evidence and mechanism of a call between two code symbols.",
+    "CONTAINS_REPO": "Repository metadata: the relative path of a nested repository.",
+    "ProjectIdentity": "Repository metadata: project id, root paths, host and bound repository.",
+    "Repository": "Repository metadata: repository key and the operator identity that hosts it.",
+    "RepositoryAlias": "Repository metadata: repository URLs and paths and the keys derived from them.",
+    "StructureNameLock": "Repository metadata: the locked project name.",
+    "StructureWriteFence": "Repository metadata: project, writer hosts and roots, generation and a fence reason.",
+    "ArtifactReconciliationCursor": "Repository metadata: repository path or URL and a scan position.",
 }
 
 

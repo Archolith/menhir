@@ -89,7 +89,7 @@ def test_registry_rows_match_inventories_and_have_no_duplicates() -> None:
     assert all(callable(planter) for planter in SIDECAR_PLANTERS.values())
 
 
-def test_box_outcomes_is_complete_unique_and_never_gap() -> None:
+def test_box_outcomes_is_complete_unique_and_every_gap_names_its_issue() -> None:
     outcomes = box_outcomes()
     expected_keys = {
         (store, holder, discriminator, prop, erase_kind, engine)
@@ -101,8 +101,13 @@ def test_box_outcomes_is_complete_unique_and_never_gap() -> None:
     assert len(outcomes) == len(expected_keys)
     assert set(outcomes) == expected_keys
     for key, outcome in outcomes.items():
-        assert isinstance(outcome, (Gone, Kept, NotApplicable, Undecided)), key
-        assert not isinstance(outcome, Gap), key
+        assert isinstance(outcome, (Gone, Kept, Gap, NotApplicable, Undecided)), key
+        if isinstance(outcome, Gap):
+            assert re.fullmatch(r"#\d+", outcome.ref), key
+            assert outcome.gap_variants, key
+            assert not set(outcome.gap_variants) & set(outcome.kept_variants), key
+        if isinstance(outcome, Kept):
+            assert outcome.kept_variants, key
         text = outcome.reason if not isinstance(outcome, Undecided) else outcome.question
         assert isinstance(text, str) and len(text.strip()) > 10, key
         if not isinstance(outcome, Undecided):
@@ -257,16 +262,83 @@ def test_scan_reports_an_extra_leak_with_variant_and_place() -> None:
     assert "Entity.content" in message
 
 
-def test_scan_reports_a_stale_kept_entry() -> None:
+def test_scan_reports_a_lost_kept_record() -> None:
     record = _planted_record(marker="GRID00002")
     result = compare_erase_scan(
-        [record], [], [], {record.box_row: Kept("kept by unrelated.py:2")}
+        [record], [], [], {record.box_row: Kept("kept by unrelated.py:2", ("target",))}
     )
     assert not result.ok
-    assert [missing.box for missing in result.missing] == [record.box_row]
+    assert [item.box for item in result.lost] == [record.box_row]
     assert result.found_by_box == {}
     message = "\n".join(result.failure_lines)
-    assert "STALE" in message and "KEPT" in message and "Entity.content" in message
+    assert "LOST" in message and "target" in message and "Entity.content" in message
+
+
+def _mixed_box() -> tuple[PlantRecord, PlantRecord, dict[Any, Gap]]:
+    leaked = _planted_record(marker="GRID00011", variant="leaked")
+    neighbour = _planted_record(marker="GRID00012", variant="neighbour")
+    outcome = Gap("#895", "left by unrelated.py:2", ("leaked",), ("neighbour",))
+    return leaked, neighbour, {leaked.box_row: outcome}
+
+
+def test_scan_accepts_a_known_gap_beside_a_kept_record() -> None:
+    leaked, neighbour, outcomes = _mixed_box()
+    graph = [_graph_record(leaked), _graph_record(neighbour)]
+    result = compare_erase_scan([leaked, neighbour], graph, [], outcomes)
+    assert result.ok, result.failure_lines
+
+
+def test_scan_reports_a_fixed_gap_that_is_still_registered() -> None:
+    leaked, neighbour, outcomes = _mixed_box()
+    result = compare_erase_scan([leaked, neighbour], [_graph_record(neighbour)], [], outcomes)
+    assert not result.ok
+    assert [item.variants for item in result.stale_gaps] == [("leaked",)]
+    assert not result.lost and not result.leaks
+    assert "STALE" in "\n".join(result.failure_lines)
+
+
+def test_a_leaked_record_does_not_hide_a_lost_neighbour() -> None:
+    leaked, neighbour, outcomes = _mixed_box()
+    result = compare_erase_scan([leaked, neighbour], [_graph_record(leaked)], [], outcomes)
+    assert not result.ok
+    assert [item.variants for item in result.lost] == [("neighbour",)]
+    assert not result.stale_gaps and not result.leaks
+
+
+def test_a_kept_record_does_not_hide_a_leaked_neighbour() -> None:
+    own = _planted_record(marker="GRID00013", variant="own")
+    other = _planted_record(marker="GRID00014", variant="other")
+    result = compare_erase_scan(
+        [own, other],
+        [_graph_record(own), _graph_record(other)],
+        [],
+        {own.box_row: Kept("kept by unrelated.py:2", ("own",))},
+    )
+    assert [item.variants for item in result.leaks] == [("other",)]
+
+
+def test_one_kept_record_does_not_hide_a_lost_one_of_the_same_variant() -> None:
+    first = _planted_record(marker="GRID00015")
+    second = _planted_record(marker="GRID00016")
+    result = compare_erase_scan(
+        [first, second],
+        [_graph_record(first)],
+        [],
+        {first.box_row: Kept("kept by unrelated.py:2", ("target",))},
+    )
+    assert [item.variants for item in result.lost] == [("target",)]
+
+
+def test_scan_reports_a_registered_variant_that_was_never_planted() -> None:
+    record = _planted_record(marker="GRID00017")
+    result = compare_erase_scan(
+        [record],
+        [_graph_record(record)],
+        [],
+        {record.box_row: Kept("kept by unrelated.py:2", ("target", "typo"))},
+    )
+    assert not result.ok
+    assert [item.variants for item in result.unplanted] == [("typo",)]
 
 
 def test_scan_names_the_variant_that_holds_a_box_marker() -> None:

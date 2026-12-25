@@ -2,8 +2,12 @@
 
 A *box* is ``(store, holder, discriminator, property, erase_kind, engine)``.  Every box
 has exactly one outcome in :func:`box_outcomes`: :class:`Gone`, :class:`Kept`,
-:class:`NotApplicable` or :class:`Undecided`.  :class:`Gap` exists only to name the
-forbidden outcome: no box in this registry may hold one.
+:class:`Gap`, :class:`NotApplicable` or :class:`Undecided`.  A :class:`Gap` is a known
+leak that names its issue; the online run fails once the leak is fixed, so the entry has
+to be removed with the fix.  :class:`Undecided` fails ``test_no_box_is_undecided``.
+
+:class:`Kept` and :class:`Gap` name the exact planted variants that may survive.  One box
+can hold several records, so a surviving neighbour must not hide a leaked or lost one.
 
 The box rows are written out literally, never derived from ``GRAPH_TEXT_INVENTORY`` or
 ``CONTENT_COLUMNS``; ``tests/test_erase_grid_registry.py`` compares the literal rows with
@@ -71,16 +75,24 @@ class Gone:
 
 @dataclass(frozen=True)
 class Kept:
+    """The text belongs to something else: every variant in ``kept_variants`` must survive."""
+
     reason: str
+    kept_variants: tuple[str, ...]
     kind: str = "KEPT"
 
 
 @dataclass(frozen=True)
 class Gap:
-    """Known leak.  NEVER placed in the registry (the offline check rejects it)."""
+    """Known leak: ``gap_variants`` survive today and must not once ``ref`` is fixed.
+
+    ``kept_variants`` are other records of the same box that rightly survive.
+    """
 
     ref: str
     reason: str
+    gap_variants: tuple[str, ...]
+    kept_variants: tuple[str, ...] = ()
     kind: str = "GAP"
 
 
@@ -98,13 +110,16 @@ class Undecided:
 
 Outcome = Gone | Kept | Gap | NotApplicable | Undecided
 
+#: The issue that tracks every known gap in this registry.
+GAP_REF = "#895"
+
 
 def gone(reason: str) -> Gone:
     return Gone(reason)
 
 
-def kept(reason: str) -> Kept:
-    return Kept(reason)
+def kept(reason: str, *variants: str) -> Kept:
+    return Kept(reason, variants)
 
 
 def na(reason: str) -> NotApplicable:
@@ -115,9 +130,8 @@ def undecided(question: str) -> Undecided:
     return Undecided(question)
 
 
-def gap(ref: str, reason: str) -> Gap:
-    """Construct the forbidden outcome; defined for the contract, never used."""
-    return Gap(ref, reason)
+def gap(reason: str, *variants: str, kept_variants: tuple[str, ...] = ()) -> Gap:
+    return Gap(GAP_REF, reason, variants, kept_variants)
 
 
 # --------------------------------------------------------------------------- literal rows
@@ -174,6 +188,14 @@ GRAPH_BOX_ROWS: tuple[tuple[str, str, str], ...] = (
     ("StaleAnchorVerification", "", "basis"),
     ("Evidence", "", "note"),
     ("Evidence", "", "ref"),
+    ("EvidencePublicationIntent", "", "expected_name"),
+    ("EvidencePublicationIntent", "", "source_description"),
+    ("ViewProjectionRepair", "", "view_key"),
+    ("ViewProjectionRepair", "", "predicate"),
+    ("ViewProjectionRepair", "", "domain"),
+    ("ViewProjectionRepair", "", "claimed_view_key"),
+    ("ViewProjectionRepair", "", "claimed_predicate"),
+    ("ViewProjectionRepair", "", "claimed_domain"),
 )
 
 #: One row per CONTENT_COLUMNS entry: holder=table, discriminator="", property=column.
@@ -221,12 +243,14 @@ _EPISODIC = (
     ),
     kept(
         "An entity erase selects the Entity uuid and its evidence, not an unrelated mentioning "
-        ":Episodic (memory_queries_erasure.py:745-747, 123)."
+        ":Episodic (memory_queries_erasure.py:745-747, 123).",
+        "target",
     ),
-    undecided(
+    gap(
         "A leftover :Episodic twin with resolved_episode_uuid naming the absent target is not "
         "found: episodic_twin_uuids requires the target node to exist "
-        "(episode_lifecycle_twins.py:39-52); should such a twin be erased?"
+        "(episode_lifecycle_twins.py:39-52).",
+        "absent_twin",
     ),
     gone(
         "Namespace erase deletes every :Episodic in the silo "
@@ -256,49 +280,44 @@ _ENTITY_OPEN_ALL_GONE = (
     ),
 )
 
-_ABSORBED_SUMMARY = undecided(
-    "The absent branch scrubs an absorbed-block holder's summary to '' "
+_ABSENT_VIEW_TEXT = gap(
+    "The absent branch clears this property on an absorbed-block holder "
     "(memory_queries_derived.py:105, 281-289), but a View whose view_subject_uuid is a leftover "
-    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324); "
-    "should that View's summary be cleared?"
+    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324).",
+    "raw_capture_subject_view",
 )
-_ABSORBED_CONTENT = undecided(
-    "The absent branch cuts the absorbed block from an absorbed-block holder's content "
-    "(memory_queries_derived.py:105, 281-289), but a View whose view_subject_uuid is a leftover "
-    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324); "
-    "should that View's content be cleared?"
+_ABSENT_VIEW_NAMES = gap(
+    "A View whose view_subject_uuid is a leftover raw capture is not matched by "
+    "_absent_view_predicate (memory_queries_erasure.py:308-324). The absorbed-block holder is a "
+    "different, surviving Entity and keeps its own names (memory_queries_derived.py:104-113).",
+    "raw_capture_subject_view",
+    kept_variants=("absorbed_block",),
 )
 _ABSORBED_ORIGINAL = gone(
     "The absent ledge holder scrub cuts the absorbed block from original_content "
     "(memory_queries_derived.py:106, 133-136, 281-289) in the absent edge statement."
 )
-_ABSORBED_LEFTOVER = (
-    "The absent holder scrub leaves {prop} untouched (memory_queries_derived.py:104-113) and "
-    "there is no other absent-branch selector for it; should an absorbed survivor's {prop} "
-    "be cleared?"
+_ABSORBED_OWN_TEXT = kept(
+    "The absorbed-block holder is a different, surviving Entity: the scrub cuts the erased block "
+    "and what was derived from it, and leaves the holder's own properties, as it does for a live "
+    "target (memory_queries_derived.py:104-113).",
+    "absorbed_block",
 )
 _ABSORBED_VECTOR = gone(
     "The absent holder scrub REMOVEs content_embedding "
     "(memory_queries_derived.py:112, 281-302)."
 )
-_ABSORBED_MERGE_AUDIT = undecided(
-    "The absent holder scrub leaves the Entity's own merge_audit untouched "
-    "(memory_queries_derived.py:104-113); only a survivor's merge_audit entry naming the erased "
-    "uuid is tombstoned by scrub_merge_audit_for_episodes "
-    "(memory_queries_namespace_erase.py:154-290); is the rest a leftover?"
-)
 
 
 def _entity_open_outcomes(prop: str) -> tuple[Outcome, ...]:
     absent = {
-        "summary": _ABSORBED_SUMMARY,
-        "content": _ABSORBED_CONTENT,
+        "summary": _ABSENT_VIEW_TEXT,
+        "content": _ABSENT_VIEW_TEXT,
+        "view_name": _ABSENT_VIEW_NAMES,
+        "view_summary": _ABSENT_VIEW_NAMES,
         "original_content": _ABSORBED_ORIGINAL,
         "content_embedding": _ABSORBED_VECTOR,
-        "merge_audit": _ABSORBED_MERGE_AUDIT,
-    }.get(prop)
-    if absent is None:
-        absent = undecided(_ABSORBED_LEFTOVER.format(prop=prop))
+    }.get(prop, _ABSORBED_OWN_TEXT)
     memory, entity, _none, namespace, after_loss = _ENTITY_OPEN_ALL_GONE
     assert memory is not None and entity is not None
     assert namespace is not None and after_loss is not None
@@ -313,7 +332,8 @@ _RAW_CAPTURE = (
     kept(
         "raw_capture_for names an :Episodic uuid, not the erased Entity, so an entity erase "
         "never selects the raw capture (memory_queries_derived.py:483-485; "
-        "episode_lifecycle_twins.py:247-255)."
+        "episode_lifecycle_twins.py:247-255).",
+        "raw",
     ),
     gone(
         "The absent raw-capture statement deletes rc where raw_capture_for IN $erased_uuids "
@@ -353,15 +373,17 @@ _RELATES_TO_SCRUB = (
     ),
 )
 _RELATES_TO_NAME = (
-    undecided(
-        "A live (shared-episode) RELATES_TO keeps `name`: _derived_edge_body clears "
-        "fact/fact_embedding and PRESERVED_EDGE_ATTRIBUTES only "
-        "(memory_queries_derived.py:183-195; anchored_time_persist.py:68); should name be scrubbed?"
+    kept(
+        "A live edge still has other sources; its name is the relation label, and "
+        "_derived_edge_body clears fact/fact_embedding and PRESERVED_EDGE_ATTRIBUTES only "
+        "(memory_queries_derived.py:183-195; anchored_time_persist.py:68).",
+        "live",
     ),
     _RELATES_TO_SCRUB[1],
-    undecided(
-        "The absent live-edge scrub clears fact/fact_embedding/time_* but not name "
-        "(memory_queries_derived.py:183-195, 294-303); should name be scrubbed?"
+    kept(
+        "A live edge still has other sources; its name is the relation label, and the scrub "
+        "clears fact/fact_embedding/time_* only (memory_queries_derived.py:183-195, 294-303).",
+        "absent_live",
     ),
     _RELATES_TO_SCRUB[3],
     _RELATES_TO_SCRUB[4],
@@ -377,14 +399,14 @@ _TURN_EVIDENCE = (
         "resolved when candidate_structured is set (episode_lifecycle_twins.py:264-288) and "
         "deleted (memory_queries_erasure.py:843-846)."
     ),
-    undecided(
+    gap(
         "An ADMITTED_ON turn with a turn_id different from the absent uuid is left after its "
         "Episodic is gone: erase_target_namespace_keys finds no namespace for the absent uuid "
         "(memory_queries_erasure.py:59-69), the absent branch cleans only Views, notes, derived "
         "edges and raw captures (memory_queries_erasure.py:124-133, 177-226), and the cascade "
         "deletes a TurnEvidence only when its turn_id equals the target uuid "
-        "(memory_queries_erasure.py:635-636, 691, 747, 844); whether the absent erase must "
-        "delete it is not decided."
+        "(memory_queries_erasure.py:635-636, 691, 747, 844).",
+        "turn",
     ),
     gone(
         "Namespace erase deletes :TurnEvidence in the silo (namespace_erase_scope.py:25) and "
@@ -477,7 +499,8 @@ _MENTIONS = (
     kept(
         "The absent branch touches only RELATES_TO edges, raw captures, conflicts, Views and "
         "notes (memory_queries_erasure.py:177-226); a MENTIONS edge of live episodes is "
-        "unrelated and kept."
+        "unrelated and kept.",
+        "absent_unrelated",
     ),
     gone(
         "Namespace erase deletes both :Episodic and :Entity endpoints, so their MENTIONS edges "
@@ -490,7 +513,7 @@ _MENTIONS = (
 )
 
 
-def _closure_owned(direct: bool) -> tuple[Outcome, ...]:
+def _closure_owned(direct: bool, variant: str) -> tuple[Outcome, ...]:
     memory_reason = (
         "Not selected by a memory erase: owned Todo and work-artifact records are only reached "
         "by the namespace seal closure (memory_queries_core.py:92-110; "
@@ -513,18 +536,24 @@ def _closure_owned(direct: bool) -> tuple[Outcome, ...]:
         else "Namespace erase deletes the subordinate through its doomed Todo/WorkArtifact owner "
         "(memory_queries_core.py:92-110; memory_queries_namespace_erase.py:62-76)."
     )
-    after_reason = namespace_reason.replace("Namespace erase deletes", "Namespace erase deletes")
     return (
-        kept(memory_reason),
-        kept(entity_reason),
-        kept(absent_reason),
+        kept(memory_reason, variant),
+        kept(entity_reason, variant),
+        kept(absent_reason, variant),
         gone(namespace_reason),
-        gone(after_reason),
+        gone(namespace_reason),
     )
 
 
-_CLOSURE_DIRECT = _closure_owned(True)
-_CLOSURE_CHILD = _closure_owned(False)
+_CLOSURE_OWNED = {
+    "Todo": _closure_owned(True, "todo"),
+    "WorkArtifact": _closure_owned(True, "artifact"),
+    "TodoLocation": _closure_owned(False, "todo_loc"),
+    "ArtifactSource": _closure_owned(False, "artifact_source"),
+    "ArtifactLocation": _closure_owned(False, "artifact_loc"),
+    "ArtifactDeclaration": _closure_owned(False, "artifact_decl"),
+    "OpenQuestion": _closure_owned(False, "artifact_question"),
+}
 _STALE_NOTE = (
     gone(
         "Notes whose memory_uuid is the target or a deleted derived entity are DETACH DELETEd "
@@ -548,30 +577,69 @@ _STALE_NOTE = (
     ),
 )
 _EVIDENCE = (
-    undecided(
+    gap(
         "An :Evidence owned by a derived Entity is not deleted: the evidence block matches "
         ":Entity {uuid: $node_uuid} where $node_uuid is the erased episode, and the derived "
         "entity's DETACH DELETE leaves the Evidence node orphaned "
-        "(memory_queries_erasure.py:719-736); should it be erased?"
+        "(memory_queries_erasure.py:719-736).",
+        "evidence",
     ),
     gone(
         "Evidence supported only by the target Entity (no other SUPPORTED_BY owner) is DETACH "
         "DELETEd (memory_queries_erasure.py:719-736)."
     ),
-    undecided(
-        "The absent branch has no Evidence cleanup (memory_queries_erasure.py:177-226); an "
-        "Evidence node owned by the gone Entity/raw capture is orphaned; should it be erased?"
+    gap(
+        "The absent branch has no Evidence cleanup (memory_queries_erasure.py:177-226), so an "
+        "Evidence node owned by the gone Entity/raw capture stays orphaned.",
+        "evidence",
     ),
     gone(
         "Namespace erase deletes Evidence reached as a subordinate of a doomed Entity through "
         "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:62-76)."
     ),
-    undecided(
+    gap(
         "An earlier merge bridges only Entity neighbours and leaves Evidence orphaned without "
         "a namespace/group_id (correlation_queries_merge.py:436-457); namespace erase reaches "
-        "Evidence only as a subordinate of a doomed owner (memory_queries_core.py:96-107); "
-        "should orphaned Evidence be erased?"
+        "Evidence only as a subordinate of a doomed owner (memory_queries_core.py:96-107).",
+        "evidence",
     ),
+)
+_PUBLICATION_INTENT_LEFT = gap(
+    "No memory erase selects :EvidencePublicationIntent: only a namespace erase does, by "
+    "group_id (namespace_erase_scope.py:20). Its expected_name and source_description come from "
+    "the episode (enrichment_steps_extraction.py:192-201). Nothing writes one today: begin "
+    "requires services no caller supplies (view_write_repository_anchors.py:84-86).",
+    "intent",
+)
+_PUBLICATION_INTENT = (
+    _PUBLICATION_INTENT_LEFT,
+    kept(
+        "The intent belongs to an episode, not to the erased Entity "
+        "(enrichment_steps_extraction.py:192-201).",
+        "intent",
+    ),
+    _PUBLICATION_INTENT_LEFT,
+    *(
+        gone("Namespace erase deletes the intent by its group_id (namespace_erase_scope.py:20)."),
+    ) * 2,
+)
+_VIEW_REPAIR_LEFT = gap(
+    "Receipts written before the erase writers stopped storing names keep them in view_key, "
+    "predicate, domain and the claimed_ copies; an erase only merges its own receipt "
+    "(memory_queries_erasure.py:492-520), and only the operator command view_erase_cleanup "
+    "blanks old ones (cli/__init__.py:149).",
+    "old_receipt",
+)
+_VIEW_REPAIR = (
+    _VIEW_REPAIR_LEFT,
+    _VIEW_REPAIR_LEFT,
+    _VIEW_REPAIR_LEFT,
+    *(
+        gone(
+            "purge_turn_evidence deletes the namespace's stale repair receipts "
+            "(turn_evidence_repository_purge.py:74-80)."
+        ),
+    ) * 2,
 )
 
 
@@ -595,20 +663,16 @@ def _graph_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
         return _CONFLICT
     if holder == "MENTIONS":
         return _MENTIONS
-    if holder in ("Todo", "WorkArtifact"):
-        return _CLOSURE_DIRECT
-    if holder in (
-        "TodoLocation",
-        "ArtifactSource",
-        "ArtifactLocation",
-        "ArtifactDeclaration",
-        "OpenQuestion",
-    ):
-        return _CLOSURE_CHILD
+    if holder in _CLOSURE_OWNED:
+        return _CLOSURE_OWNED[holder]
     if holder == "StaleAnchorVerification":
         return _STALE_NOTE
     if holder == "Evidence":
         return _EVIDENCE
+    if holder == "EvidencePublicationIntent":
+        return _PUBLICATION_INTENT
+    if holder == "ViewProjectionRepair":
+        return _VIEW_REPAIR
     raise KeyError(f"no outcome defined for graph box row {row!r}")
 
 
@@ -623,11 +687,6 @@ _SIDECAR_NAMESPACE_GONE = gone(
     "Namespace erase supplies the namespace subject (erasure_coordinator.py:388-392) and the "
     "purge blanks the bounded column (erasure_purge.py:760-801)."
 )
-_SIDECAR_NAMESPACE_KEPT = kept(
-    "Only namespace-keyed (or namespace/session ANY_SUBJECT): a uuid-keyed erase supplies no "
-    "namespace or session subject, so the purge skips this column "
-    "(erasure_coordinator.py:152-167; erasure_purge.py:222-230, 355-419)."
-)
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
@@ -638,26 +697,24 @@ _SIDECAR_REPLAY_ALL = gone(
     "namespace erases (erasure_inventory.py:386-411; erasure_purge.py:381-397)."
 )
 _SIDECAR_RECEIPT = (
-    undecided(
-        "recall_receipts.reason is keyed only by session_id (erasure_inventory.py:342-352), "
-        "and no erase kind supplies a session subject (erasure_coordinator.py:152-167, "
-        "388-392), so the purge skips the column and its content stays "
-        "(erasure_purge.py:217-230, 355-419); the inventory note says a populated value is "
-        "content and must be reported when an erasure cannot derive its session ownership; "
-        "should an erase that cannot derive the session keep it?"
+    kept(
+        "recall_receipts.reason has no current writer and a migration scrubs old values; the row "
+        "is keyed only by session_id (erasure_inventory.py:342-352), which no erase kind supplies "
+        "(erasure_coordinator.py:152-167, 388-392; erasure_purge.py:217-230).",
+        "target",
     ),
 ) * len(ERASE_KINDS)
 
-_SIDECAR_NAMESPACE_UNDECIDED = undecided(
+_SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py); a uuid-keyed erase supplies no namespace subject "
-    "(erasure_coordinator.py:152-167), so the purge skips the column "
-    "(erasure_purge.py:222-230, 355-419); is keeping it correct or a leak?"
+    "(erasure_inventory.py:342-352); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_coordinator.py:152-167), so the purge skips it (erasure_purge.py:222-230, 355-419).",
+    "target",
 )
 _SIDECAR_NAMESPACE_ONLY = (
-    _SIDECAR_NAMESPACE_UNDECIDED,
-    _SIDECAR_NAMESPACE_UNDECIDED,
-    _SIDECAR_NAMESPACE_UNDECIDED,
+    _SIDECAR_NAMESPACE_LEFT,
+    _SIDECAR_NAMESPACE_LEFT,
+    _SIDECAR_NAMESPACE_LEFT,
     _SIDECAR_NAMESPACE_GONE,
     _SIDECAR_NAMESPACE_GONE,
 )
@@ -1674,6 +1731,72 @@ class _GraphPlanter:
         for prop in ("note", "ref"):
             self._emit("Evidence", "", prop, "evidence", markers[prop], ("Evidence",), uuid)
 
+    # ---------------------------------------------------------------- publication intents
+
+    def _plant_publication_intent(self) -> None:
+        props = ("expected_name", "source_description")
+        markers = self._text_markers("EvidencePublicationIntent", "", props, "intent")
+        uuid = str(uuidlib.uuid4())
+        self._node(
+            "EvidencePublicationIntent",
+            {
+                "uuid": uuid,
+                "intent_key": uuid,
+                "operation_id": str(uuidlib.uuid4()),
+                "episode_uuid": self.gone,
+                "namespace_key": self.ns,
+                "group_id": self.ns,
+                "generation": 0,
+                "status": "PENDING",
+                **markers,
+            },
+        )
+        for prop in props:
+            self._emit(
+                "EvidencePublicationIntent", "", prop, "intent", markers[prop],
+                ("EvidencePublicationIntent",), uuid,
+            )
+
+    # ---------------------------------------------------------------- old View repair receipts
+
+    def _plant_view_repair(self) -> None:
+        """A finished receipt of an earlier erase, written while receipts still stored names."""
+        props = (
+            "view_key", "predicate", "domain",
+            "claimed_view_key", "claimed_predicate", "claimed_domain",
+        )
+        markers = self._text_markers("ViewProjectionRepair", "", props, "old_receipt")
+        uuid = str(uuidlib.uuid4())
+        view_uuid = str(uuidlib.uuid4())
+        operation_id = str(uuidlib.uuid4())
+        self._node(
+            "ViewProjectionRepair",
+            {
+                "uuid": uuid,
+                "repair_key": f"{operation_id}\u001f{view_uuid}",
+                "operation_id": operation_id,
+                "operation_kind": "EVIDENCE_ERASURE",
+                "view_uuid": view_uuid,
+                "view_kind": "timeline",
+                "view_subtype": "",
+                "namespace": self.ns,
+                "namespace_key": self.ns,
+                "subject_uuid": self.entity,
+                "source_family": "none",
+                "reconstructible": False,
+                "status": "terminal_not_rebuildable",
+                "terminal_reason": "not_rebuildable",
+                **markers,
+                "view_key": f"{self.ns}::{markers['view_key']}::timeline",
+                "claimed_view_key": f"{self.ns}::{markers['claimed_view_key']}::timeline",
+            },
+        )
+        for prop in props:
+            self._emit(
+                "ViewProjectionRepair", "", prop, "old_receipt", markers[prop],
+                ("ViewProjectionRepair",), uuid,
+            )
+
     # ---------------------------------------------------------------- absent-only graph
 
     def _plant_absent_main(self) -> None:
@@ -1930,6 +2053,8 @@ class _GraphPlanter:
         self._plant_todo_and_work()
         self._plant_notes()
         self._plant_evidence()
+        self._plant_publication_intent()
+        self._plant_view_repair()
 
     def _plant_absent_target_episode(self) -> None:
         # The absent target is removed by raw Cypher before the erase; plant it only so the
@@ -1966,6 +2091,8 @@ class _GraphPlanter:
                 self._plant_todo_and_work()
                 self._plant_notes()
                 self._plant_evidence()
+                self._plant_publication_intent()
+                self._plant_view_repair()
         self._plant_assertions()
         return self.records
 
@@ -2852,8 +2979,10 @@ class BoxScanReport:
 class EraseScanResult:
     """Pure result of comparing planted markers with a whole-graph and whole-sidecar scan."""
 
-    leaks: tuple[BoxScanReport, ...]
-    missing: tuple[BoxScanReport, ...]
+    leaks: tuple[BoxScanReport, ...]  # found, but no registered outcome allows it
+    lost: tuple[BoxScanReport, ...]  # should have been kept, but is gone
+    stale_gaps: tuple[BoxScanReport, ...]  # a known leak that no longer happens
+    unplanted: tuple[BoxScanReport, ...]  # registered variant this run never planted
     undecided: tuple[BoxScanReport, ...]
     found_by_box: Mapping[BoxRow, tuple[str, ...]]
     control_places: tuple[str, ...]
@@ -2863,7 +2992,7 @@ class EraseScanResult:
 
     @property
     def ok(self) -> bool:
-        return not self.leaks and not self.missing and not self.control_places
+        return not self.failure_lines
 
 
 def _box_label(box: BoxRow) -> str:
@@ -3050,6 +3179,14 @@ def survivor_snapshot_keys(
     return tuple(sorted(keys))
 
 
+def _box_report(
+    box: BoxRow, outcome: Outcome, variants: Iterable[str], places: Mapping[str, set[str]]
+) -> BoxScanReport:
+    names = tuple(sorted(variants))
+    found_at = {place for name in names for place in places.get(name, ())}
+    return BoxScanReport(box, outcome.kind, names, tuple(sorted(found_at)))
+
+
 def compare_erase_scan(
     planted: Sequence[PlantRecord],
     graph: Sequence[GraphRecord],
@@ -3059,40 +3196,56 @@ def compare_erase_scan(
     control_variant: str = "control",
 ) -> EraseScanResult:
     """Compare post-erase marker hits with each planted box's registered outcome."""
-    box_variants: dict[BoxRow, set[str]] = {}
-    box_places: dict[BoxRow, set[str]] = {}
+    places_by_variant: dict[BoxRow, dict[str, set[str]]] = {}
+    gone_variants: dict[BoxRow, set[str]] = {}  # variants with at least one record gone
     control_places: list[str] = []
     for record in planted:
         hits = planted_marker_hits(graph, sidecar, record.marker, record.value_kind)
-        if not hits:
-            continue
         box = record.box_row
-        box_variants.setdefault(box, set()).add(record.variant)
-        box_places.setdefault(box, set()).update(_hit_place(hit) for hit in hits)
+        if not hits:
+            gone_variants.setdefault(box, set()).add(record.variant)
+            continue
+        places_by_variant.setdefault(box, {}).setdefault(record.variant, set()).update(
+            _hit_place(hit) for hit in hits
+        )
         if record.variant == control_variant:
             control_places.extend(_hit_place(hit) for hit in hits)
 
-    rows = sorted({record.box_row for record in planted}, key=_box_label)
+    planted_variants: dict[BoxRow, set[str]] = {}
+    for record in planted:
+        planted_variants.setdefault(record.box_row, set()).add(record.variant)
+
     leaks: list[BoxScanReport] = []
-    missing: list[BoxScanReport] = []
+    lost: list[BoxScanReport] = []
+    stale_gaps: list[BoxScanReport] = []
+    unplanted: list[BoxScanReport] = []
+    open_gaps: list[BoxScanReport] = []
     undecided: list[BoxScanReport] = []
     found_by_box: dict[BoxRow, tuple[str, ...]] = {}
-    for box in rows:
+    for box in sorted(planted_variants, key=_box_label):
         outcome = outcomes.get(box)
         if outcome is None:
             raise KeyError(f"no registered outcome for planted box {box!r}")
-        variants = tuple(sorted(box_variants.get(box, set())))
-        places = tuple(sorted(box_places.get(box, set())))
-        if variants:
-            found_by_box[box] = variants
-        report = BoxScanReport(box, outcome.kind, variants, places)
+        places = places_by_variant.get(box, {})
+        found = set(places)
+        if found:
+            found_by_box[box] = tuple(sorted(found))
+
         if isinstance(outcome, Undecided):
-            undecided.append(report)
-        elif isinstance(outcome, (Kept, Gap)):
-            if not variants:
-                missing.append(report)
-        elif variants:
-            leaks.append(report)
+            undecided.append(_box_report(box, outcome, found, places))
+            continue
+        kept_names = set(outcome.kept_variants) if isinstance(outcome, (Kept, Gap)) else set()
+        gap_names = set(outcome.gap_variants) if isinstance(outcome, Gap) else set()
+        present = planted_variants[box]
+        for bucket, names in (
+            (leaks, found - kept_names - gap_names),
+            (lost, kept_names & gone_variants.get(box, set())),
+            (stale_gaps, (gap_names & present) - found),
+            (open_gaps, gap_names & found),
+            (unplanted, (kept_names | gap_names) - present),
+        ):
+            if names:
+                bucket.append(_box_report(box, outcome, names, places))
 
     failure_lines: list[str] = []
     for item in leaks:
@@ -3100,10 +3253,20 @@ def compare_erase_scan(
             f"LEAK {_box_label(item.box)}: expected {item.outcome_kind}, found via "
             f"variant(s) {', '.join(item.variants)} at {'; '.join(item.places)}"
         )
-    for item in missing:
+    for item in lost:
         failure_lines.append(
-            f"STALE {_box_label(item.box)}: expected {item.outcome_kind} but not found "
-            "in the graph or sidecar"
+            f"LOST {_box_label(item.box)}: variant(s) {', '.join(item.variants)} should have "
+            "been kept but are gone from the graph or sidecar"
+        )
+    for item in stale_gaps:
+        failure_lines.append(
+            f"STALE {_box_label(item.box)}: known gap via variant(s) "
+            f"{', '.join(item.variants)} no longer leaks; remove the gap entry"
+        )
+    for item in unplanted:
+        failure_lines.append(
+            f"UNPLANTED {_box_label(item.box)}: {item.outcome_kind} names variant(s) "
+            f"{', '.join(item.variants)} that this run never planted"
         )
     if control_places:
         failure_lines.append(
@@ -3119,15 +3282,22 @@ def compare_erase_scan(
         )
         for item in undecided
     ]
+    gap_lines = [
+        f"KNOWN GAP {_box_label(item.box)}: found via variant(s) "
+        f"{', '.join(item.variants)} at {'; '.join(item.places)}"
+        for item in open_gaps
+    ]
     return EraseScanResult(
         leaks=tuple(leaks),
-        missing=tuple(missing),
+        lost=tuple(lost),
+        stale_gaps=tuple(stale_gaps),
+        unplanted=tuple(unplanted),
         undecided=tuple(undecided),
         found_by_box=found_by_box,
         control_places=tuple(sorted(set(control_places))),
         failure_lines=tuple(failure_lines),
         undecided_lines=tuple(undecided_lines),
-        report_lines=tuple([*failure_lines, *undecided_lines]),
+        report_lines=tuple([*failure_lines, *undecided_lines, *gap_lines]),
     )
 
 

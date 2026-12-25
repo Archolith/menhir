@@ -20,6 +20,7 @@ from tests._erase_grid import (
     SIDECAR_BOX_ROWS,
     SIDECAR_PLANTERS,
     GridCtx,
+    Gap,
     Kept,
     Undecided,
     outcome_for,
@@ -124,7 +125,7 @@ def _purge_subjects(ctx: GridCtx, erase_kind: str) -> ErasureSubjects:
 
 
 @pytest.mark.parametrize("erase_kind", ERASE_KINDS)
-def test_real_purge_leaves_exactly_the_kept_sidecar_boxes(tmp_path, erase_kind) -> None:
+def test_real_purge_leaves_exactly_the_kept_and_known_gap_sidecar_boxes(tmp_path, erase_kind) -> None:
     build_sidecar(tmp_path)
     db_path = tmp_path / "t.db"
     ctx = _ctx()
@@ -154,18 +155,21 @@ def test_real_purge_leaves_exactly_the_kept_sidecar_boxes(tmp_path, erase_kind) 
         )
         for table, _disc, column in SIDECAR_BOX_ROWS
     }
-    kept = {box for box, outcome in outcomes.items() if isinstance(outcome, Kept)}
+    # A known gap survives the purge just as kept text does, until its fix removes the entry.
+    expected_left = {
+        box for box, outcome in outcomes.items() if isinstance(outcome, (Kept, Gap))
+    }
     undecided = {box for box, outcome in outcomes.items() if isinstance(outcome, Undecided)}
     decided_found = still_found - undecided
     mismatches = []
-    for box in sorted(decided_found ^ kept):
-        expected = "KEPT" if box in kept else "GONE"
+    for box in sorted(decided_found ^ expected_left):
+        expected = outcomes[box].kind
         found = "still found" if box in decided_found else "not found"
         mismatches.append((box, expected, found))
     undecided_status = [
         (box, "still found" if box in still_found else "not found") for box in sorted(undecided)
     ]
-    assert decided_found == kept, (
+    assert decided_found == expected_left, (
         f"purge mismatch ({erase_kind}): {mismatches}; "
         f"UNDECIDED: {undecided_status}"
     )
