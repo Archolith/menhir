@@ -701,6 +701,36 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
     assert found["coverage"]["files_symbols_truncated"] == _MAX_KEY_FILES - symbols // 13
 
 
+@pytest.mark.parametrize("rel_type", ["IMPORTS", "TESTS"])
+def test_the_stale_edge_prune_starts_from_the_source_files(graph, rel_type):
+    """Started from the targets, it visits every scanned file once per source: minutes at the cap."""
+    repo, adapter, name, _root, claim = graph
+    adapter.bootstrap_phase_one()
+    repo.execute("CALL db.awaitIndexes()")
+    sent: list[tuple[str, dict]] = []
+
+    class Recorder:
+        def execute(self, query, params=None, **_options):
+            sent.append((query, params))
+            return []
+
+    writer = StructureGraphWriter(repo)
+    writer.neo4j = Recorder()
+    paths = [f"src/m{n}.py" for n in range(200)]
+    writer._delete_stale_derived_edges(name, rel_type, paths, [], claim.project_id)
+
+    def operators(plan: dict) -> list[str]:
+        own = f"{plan['operatorType']} {plan.get('args', {}).get('Details', '')}"
+        return [own] + [line for child in plan.get("children", []) for line in operators(child)]
+
+    assert len(sent) == 2
+    for query, params in sent:
+        with repo._get_driver().session(database="neo4j") as session:
+            plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
+        reads = [line for line in plan if "Seek" in line or "Scan" in line]
+        assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan
+
+
 @pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
 def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
     """#1487: an unchanged file gains or loses its symbols when the project-wide cap shifts."""
