@@ -24,7 +24,9 @@
     "src/menhir/infrastructure/logging_config.py",
     "src/menhir/services/lifecycle_service.py",
     "src/menhir/extensions.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/services/erasure_ended_mark.py"
   ],
   "entry_points": [
     "src/menhir/api/server.py#create_app",

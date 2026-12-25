@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S1.1.4",
   "title": "Snapshot sync client",
-  "responsibility": "Build a bounded bundle of the local project structure and upload it to a remote Menhir (`menhir sync`).",
+  "responsibility": "Build a bounded bundle of the local project structure and upload it to a remote Menhir (`menhir sync`). Owns the send scope too: which tracked files may be uploaded, and which need the project's sync list.",
   "parent": "S1.1",
   "risk": "high",
   "owns": [
@@ -15,6 +15,7 @@
     "src/menhir/snapshot/protocol.py",
     "src/menhir/snapshot/protocol_digest.py",
     "src/menhir/snapshot/protocol_records.py",
+    "src/menhir/snapshot/sync_scope.py",
     "src/menhir/snapshot/upload_client.py"
   ],
   "watches": [
@@ -26,7 +27,8 @@
     "src/menhir/snapshot/bundler.py#write_bundle",
     "src/menhir/snapshot/policy.py#SelectionPolicy.classify",
     "src/menhir/snapshot/protocol.py#normalize_bundle_path",
-    "src/menhir/snapshot/upload_client.py#SnapshotUploader.upload"
+    "src/menhir/snapshot/upload_client.py#SnapshotUploader.upload",
+    "src/menhir/snapshot/sync_scope.py#SyncScope"
   ],
   "tests": [
     "tests/snapshot/test_snapshot_bundler.py",
@@ -36,7 +38,8 @@
     "tests/snapshot/test_sync_cli.py",
     "tests/snapshot/test_limit_boundaries.py",
     "tests/snapshot/test_hostile_manifest.py",
-    "tests/snapshot/test_hostile_corpus.py"
+    "tests/snapshot/test_hostile_corpus.py",
+    "tests/snapshot/test_secret_filter_814.py"
   ],
   "invariants": [
     {

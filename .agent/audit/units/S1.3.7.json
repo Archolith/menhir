@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "id": "S1.3.7",
+  "title": "Refusing writes of erased text and retry keys",
+  "responsibility": "Keep erased text from coming back (ADR 0028): the permanent content-free records of erased ingest, turn and candidate keys, the fixed refusal every writer returns when an erase covers what it would write, the watermark that stops a saga's PREPARE from storing text an erase covers, the epoch check that stops a replay across an erase, and the derived key a deliberate re-ingest may use.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/erased_keys.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/erased_key_records.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/services/reingest_after_erase.py",
+    "src/menhir/services/saga_erasure_epoch.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/graph_operations_model.py",
+    "src/menhir/infrastructure/namespace_erase_members.py",
+    "src/menhir/infrastructure/namespace_erase_scope.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/erased_keys.py#erased_record_key",
+    "src/menhir/domain/erased_write.py#erased_write_refusal",
+    "src/menhir/infrastructure/erase_refusal.py#refusing_erased_writes",
+    "src/menhir/infrastructure/erased_key_records.py#record_namespace_keys",
+    "src/menhir/infrastructure/erased_key_records.py#record_memory_keys",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py#refuse_erased_subjects",
+    "src/menhir/services/reingest_after_erase.py#queue_under_reingest_key",
+    "src/menhir/services/saga_erasure_epoch.py#epoch_moved"
+  ],
+  "tests": [
+    "tests/infrastructure/test_turn_evidence_write_erasure_fence.py",
+    "tests/services/test_ingest_intake_validation.py",
+    "tests/test_api_routes.py",
+    "tests/test_artifact_source_reconciliation_io.py",
+    "tests/test_erase_leftover_records_online.py",
+    "tests/test_erased_artifact_writes.py",
+    "tests/test_erased_candidate_writes.py",
+    "tests/test_erased_ingest_callers.py",
+    "tests/test_erased_key_records.py",
+    "tests/test_erased_key_records_online.py",
+    "tests/test_erased_mcp_refusals.py",
+    "tests/test_erased_memory_retry.py",
+    "tests/test_erased_memory_retry_online.py",
+    "tests/test_erased_todo_writes.py",
+    "tests/test_erased_turn_retry.py",
+    "tests/test_erased_turn_retry_online.py",
+    "tests/test_erased_work_artifact_writes.py",
+    "tests/test_erasure_merge_journal.py",
+    "tests/test_erasure_merge_undo.py",
+    "tests/test_split_unmerge_guard.py",
+    "tests/test_temporal_repository.py",
+    "tests/test_write_admission.py",
+    "tests/test_write_admission_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An erased key is kept only as a hash of its type and text, and an unknown key type or empty key is rejected. (src/menhir/domain/erased_keys.py:30-42)"
+    },
+    {
+      "id": "I2",
+      "text": "A refused write carries a fixed message and code: an erased retry key or an erased source is permanent, an erase in progress is retryable, and a fence failure that is not an erase passes through unchanged. (src/menhir/domain/erased_write.py:13-47; src/menhir/infrastructure/erase_refusal.py:16-25)"
+    },
+    {
+      "id": "I3",
+      "text": "Key records are written under the erase attempt's checked fence before the delete, held to the attempt's member list, and MERGE keeps the first op id, so a replay adds nothing. (src/menhir/infrastructure/erased_key_records.py:67-71; src/menhir/infrastructure/erased_key_records.py:110-144; src/menhir/infrastructure/erased_key_records.py:147-204)"
+    },
+    {
+      "id": "I4",
+      "text": "Recording a memory's keys refuses, before any write, a target this attempt never sealed and a node outside the caller's namespace. (src/menhir/infrastructure/erased_key_records.py:235-248)"
+    },
+    {
+      "id": "I5",
+      "text": "The four saga kinds that store memory text read a watermark first, and PREPARE is refused when an erase of any mentioned uuid is unpurged, newer than the watermark, or was unpurged when the watermark was read. (src/menhir/infrastructure/graph_operations_erasure_watermark.py:18-22; src/menhir/infrastructure/graph_operations_erasure_watermark.py:54-67; src/menhir/infrastructure/graph_operations_erasure_watermark.py:70-94)"
+    },
+    {
+      "id": "I6",
+      "text": "A re-ingest tries the base key and then at most 20 derived keys, moving on only for an erased retry key; any other refusal or error is returned at once. (src/menhir/services/reingest_after_erase.py:16-36)"
+    },
+    {
+      "id": "I7",
+      "text": "The epoch check compares the stored epoch with the survivor's current one and reports no move when the survivor is gone, leaving that case to the caller's state checks. (src/menhir/services/saga_erasure_epoch.py:26-43)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.3.3",
+    "S1.3.4",
+    "S1.3.6",
+    "S1.3.8"
+  ],
+  "exclusions": []
+}

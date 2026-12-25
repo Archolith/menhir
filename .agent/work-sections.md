@@ -2,7 +2,7 @@
 
 Status: canonical work-organization bisection, approved 2026-11-25.
 
-This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **29 subsections** (28 active; `S8.1` dissolved 2026-12-14) for planning, issue triage, ownership, and targeted test selection.
+This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **30 subsections** (29 active; `S8.1` dissolved 2026-12-14) for planning, issue triage, ownership, and targeted test selection.
 
 - **Alignment with `archolith-atlas`:** `S1`–`S6` and `S8` map 1:1 to the 7 product areas in `../../archolith-atlas` (synced to Menhir `v0.3.15`). `S7` (**Platform, Storage & Release**) splits cross-cutting storage, provider, telemetry, and release/CI work out of `S6` so engineering workstreams have a clear home without creating a competing product taxonomy.
 - **How to use it:**
@@ -25,7 +25,7 @@ This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **29 
 | **S1** | Ingest & Retain | `ingestAndRetain` | `S1.1`–`S1.3` | Intake, TurnEvidence, scrubbing, async Graphiti extraction, self-binding, decay, pins, erasure |
 | **S2** | Typed State & Consolidation | `consolidateState` | `S2.1`–`S2.3` | Scalar perception, Event → Fold → View projections, counting, anchored time, counters |
 | **S3** | Retrieve & Decide | `retrieveAndDecide` | `S3.1`–`S3.6` | Dual-lane candidates, scoring/rerank, Oracles, Wardens, context packing, timelines, scalar authority & suppression |
-| **S4** | Govern, Curate & Track Work | `governAndCurate` | `S4.1`–`S4.3` | Trust tiers, candidates, promotion, provenance, conflict governance, WorkArtifacts, TODOs |
+| **S4** | Govern, Curate & Track Work | `governAndCurate` | `S4.1`–`S4.4` | Trust tiers, candidates, promotion, provenance, conflict governance, WorkArtifacts, TODOs, entity merge and split |
 | **S5** | Code Graph & Impact | `understandCode` | `S5.1`–`S5.3` | Repo scanning, incremental watcher, blast radius, affected tests, `ANCHORED_TO`, stale advisories |
 | **S6** | Interfaces, Auth & Operations | `exposeAndOperate` | `S6.1`–`S6.4` | `menhir serve`, MCP/REST/Hermes, OAuth 2.1, tiers/namespaces, CLI, Explorer/Labs, unattended scheduler/jobs/sagas |
 | **S7** | Platform, Storage & Release | *(split from `exposeAndOperate`)* | `S7.1`–`S7.4` | Neo4j/FalkorDBLite, schema/vectors, Graphiti fork & LLM/embed resilience, SQLite telemetry, flags, CI/release |
@@ -126,7 +126,7 @@ Owns candidate generation, relevance scoring, local reranking, read-only Oracles
 
 ## S4. Govern, Curate & Track Work (`atlas: governAndCurate`)
 
-Owns trust separation, provenance inspection, contradiction governance, engineering `WorkArtifact` lifecycles, and graph-linked TODOs.
+Owns trust separation, provenance inspection, contradiction governance, engineering `WorkArtifact` lifecycles, graph-linked TODOs, and which entities are one person or two.
 
 ### S4.1 Trust Tiers, Staging & Provenance (`authorityAndProvenance`)
 - **Scope:** `CANDIDATE` staging/review, `PROMOTED` ground-truth authority, `domain/truth/` vocabulary SSOT, `get_provenance` expansion.
@@ -147,6 +147,13 @@ Owns trust separation, provenance inspection, contradiction governance, engineer
 - **Code:** `src/menhir/domain/work_artifact.py`, `src/menhir/infrastructure/work_artifact_repository.py`, `src/menhir/services/artifact_reconciliation_service.py`, `src/menhir/infrastructure/todo_repository.py`, `src/menhir/domain/todo_location.py`
 - **Tests:** `tests/test_work_artifact.py`, `tests/test_artifact_reconciliation.py`, `tests/test_todo.py`
 - **Docs / Plans:** `workflows/artifact_authoring.md`, `adr/0008-separate-identity-embodiment-and-locator.md`, `plans/menhir-work-artifact-reconciliation-2026-08-11.md`
+
+### S4.4 Entity Identity: Merge & Split (`conflictGovernance`)
+- **Scope:** Merging two entities into one, undoing a merge, splitting one entity into two and undoing that, merge eligibility and vetoes, keep-separate and approval decisions, merge proposals and split suggestions, and the operator tools that answer them. Added 2026-12-25 for the merge files that `S6.4.8` held temporarily and `S7.1.5` held with the graph backend port.
+- **Boundaries:** `S1.2` scores whether a mention matches an entity, `S4.2` finds near-duplicates by similarity, `S2.3` moves the scalar state a merge or split carries, and `S6.4` owns the saga framework these operations run on.
+- **Code:** `src/menhir/services/merge_coordinator.py`, `src/menhir/services/unmerge_coordinator.py`, `src/menhir/services/split_coordinator.py`, `src/menhir/services/merge_proposal_service.py`, `src/menhir/infrastructure/correlation_queries*.py`, `src/menhir/mcp/tools/ingest/review_merge.py`, `src/menhir/mcp/tools/ingest/review_split.py`
+- **Tests:** `tests/test_merge_eligibility.py`, `tests/test_unmerge_precondition.py`, `tests/test_split_coordinator.py`, `tests/test_merge_proposal_listing.py`
+- **Docs / Plans:** `adr/0006-recoverable-sagas-for-cross-store-mutations.md`
 
 ---
 
@@ -200,7 +207,7 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Scope:** Everything that runs with no operator present: runtime scheduler start, the SQLite-leased maintenance scheduler run loop and job factories, scheduler leases, background job tasks, and the recoverable cross-store saga journal and reconciliation. Background-job units watch this subsection's dispatch sites.
 - **Code:** `src/menhir/core/runtime_scheduler.py`, `src/menhir/services/maintenance_scheduler*.py`, `src/menhir/services/scheduler_lease.py`, `src/menhir/services/scheduler_tasks*.py`, `src/menhir/services/saga_reconcile_dispatcher.py`
 - **Docs / Plans:** `adr/0006-recoverable-sagas-for-cross-store-mutations.md`, `plans/menhir-427-saga-journal-truth-plan-2026-11-12.md`
-- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them. Exception: until an entity-merge unit exists, S6.4.8 owns the merge, unmerge and legacy-unmerge coordinators and their snapshot and delta codecs.
+- **Ownership rule (P5, 2026-12-14):** S6.4 owns the generic saga framework (journal, preflight, dispatcher and routing); a saga's domain-specific write and reconcile modules belong to the unit whose data they write, and S6.4 watches them. The merge, merge-undo and split sagas belong to `S4.4`.
 
 ---
 

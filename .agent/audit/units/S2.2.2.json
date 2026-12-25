@@ -2,11 +2,12 @@
   "schema": 1,
   "id": "S2.2.2",
   "title": "Scalar fold, history and fold algebra (pure)",
-  "responsibility": "Purely fold current TypedAssertion rows into per-slot scalar state and advisory history, and provide the unwired fold-algebra and window vocabulary.",
+  "responsibility": "Purely fold current TypedAssertion rows into per-slot scalar state and advisory history, and provide the unwired fold-algebra and window vocabulary. Also derives each slot's value-change history from the same rows.",
   "parent": "S2.2",
   "risk": "high",
   "owns": [
     "src/menhir/domain/fold_algebra.py",
+    "src/menhir/domain/scalar_changes.py",
     "src/menhir/domain/scalar_history.py",
     "src/menhir/domain/scalar_state_fold.py",
     "src/menhir/services/event_fold.py",
@@ -27,10 +28,14 @@
   "entry_points": [
     "src/menhir/domain/scalar_state_fold.py#fold_assertions",
     "src/menhir/domain/scalar_history.py#build_history",
-    "src/menhir/services/event_fold.py#fold_events_to_timeline"
+    "src/menhir/services/event_fold.py#fold_events_to_timeline",
+    "src/menhir/domain/scalar_changes.py#slot_changes"
   ],
   "tests": [
+    "tests/domain/test_compact_profile.py",
+    "tests/test_entity_profile.py",
     "tests/test_fold_algebra.py",
+    "tests/test_scalar_changes.py",
     "tests/test_scalar_ended_state.py",
     "tests/test_scalar_history.py",
     "tests/test_scalar_occurrence_fold.py",

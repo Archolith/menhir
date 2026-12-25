@@ -32,7 +32,8 @@
     "src/menhir/infrastructure/memory_queries_flagged.py",
     "src/menhir/mcp/telemetry/tracker.py",
     "src/menhir/mcp/tools/ingest/add_memory.py",
-    "src/menhir/services/auto_mutation_policy.py"
+    "src/menhir/services/auto_mutation_policy.py",
+    "src/menhir/services/replaced_value_match.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/memory_queries_retention.py#MemoryRetentionMixin.flag_memory",
