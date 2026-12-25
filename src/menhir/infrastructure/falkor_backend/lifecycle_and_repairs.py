@@ -7,6 +7,7 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     namespace_to_group_id,
@@ -835,6 +836,7 @@ class FalkorEpisodeMaintenanceRepository:
             f"""
             MATCH (n:Episodic)
             WHERE n.processing_state = 'READY'
+              AND {menhir_queue_episode_cypher("n")}
               AND coalesce(toInteger(n.enriched_nodes_touched), 0) <= 1
               AND coalesce(toInteger(n.enriched_edges_touched), 0) = 0
               AND n.policy_empty_reason IS NULL
@@ -914,6 +916,7 @@ class FalkorEpisodeMaintenanceRepository:
             MATCH (n:Episodic)
             WHERE n.scope = 'SESSION'
               AND n.processing_state = 'READY'
+              AND {menhir_queue_episode_cypher("n")}
               AND coalesce(n.user_flagged, false) = false
               AND coalesce(trim(n.content), '') = ''
               AND n.created_at IS NOT NULL AND n.created_at < $cutoff
