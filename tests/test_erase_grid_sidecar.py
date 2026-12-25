@@ -135,7 +135,7 @@ def test_real_purge_leaves_exactly_the_kept_and_known_gap_sidecar_boxes(tmp_path
 
     conn = sqlite3.connect(str(db_path))
     try:
-        purge_content(conn, _purge_subjects(ctx, erase_kind))
+        result = purge_content(conn, _purge_subjects(ctx, erase_kind))
         conn.commit()
     finally:
         conn.close()
@@ -159,6 +159,10 @@ def test_real_purge_leaves_exactly_the_kept_and_known_gap_sidecar_boxes(tmp_path
     expected_left = {
         box for box, outcome in outcomes.items() if isinstance(outcome, (Kept, Gap))
     }
+    # Text a purge leaves is never silent: the reply lists its column as not covered.
+    assert sorted(result.skipped_no_subjects) == sorted(
+        f"{table}.{column}" for _store, table, _disc, column in expected_left
+    )
     undecided = {box for box, outcome in outcomes.items() if isinstance(outcome, Undecided)}
     decided_found = still_found - undecided
     mismatches = []

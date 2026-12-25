@@ -329,6 +329,33 @@ def test_one_kept_record_does_not_hide_a_lost_one_of_the_same_variant() -> None:
     assert [item.variants for item in result.lost] == [("target",)]
 
 
+def test_a_copy_elsewhere_does_not_hide_a_kept_record_that_lost_its_text() -> None:
+    record = _planted_record(marker="GRID00018")
+    moved = _graph_record(record)._replace(uuid=str(uuidlib.uuid4()))
+    outcomes = {record.box_row: Kept("kept by unrelated.py:2", ("target",))}
+    result = compare_erase_scan([record], [moved], [], outcomes)
+    assert [item.variants for item in result.lost] == [("target",)]
+    assert [item.variants for item in result.copies] == [("target",)]
+
+
+def test_scan_reports_a_new_copy_of_kept_text() -> None:
+    record = _planted_record(marker="GRID00019")
+    copy = _graph_record(record)._replace(properties={"summary": record.marker})
+    outcomes = {record.box_row: Kept("kept by unrelated.py:2", ("target",))}
+    result = compare_erase_scan([record], [_graph_record(record), copy], [], outcomes)
+    assert not result.lost and not result.leaks
+    assert len(result.copies) == 1 and result.copies[0].places[0].endswith(".summary")
+    assert "COPY" in "\n".join(result.failure_lines)
+
+
+def test_scan_reports_a_gap_that_one_of_its_records_no_longer_shows() -> None:
+    first = _planted_record(marker="GRID00020", variant="leaked")
+    second = _planted_record(marker="GRID00021", variant="leaked")
+    outcomes = {first.box_row: Gap("#895", "left by unrelated.py:2", ("leaked",))}
+    result = compare_erase_scan([first, second], [_graph_record(first)], [], outcomes)
+    assert [item.variants for item in result.stale_gaps] == [("leaked",)]
+
+
 def test_scan_reports_a_registered_variant_that_was_never_planted() -> None:
     record = _planted_record(marker="GRID00017")
     result = compare_erase_scan(

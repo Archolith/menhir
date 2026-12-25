@@ -579,12 +579,13 @@ _STALE_NOTE = (
         "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:503-510)."
     ),
 )
+# Dormant: only create_artifact writes :Evidence (artifact_repository.py:96-121), and its one
+# caller, ArtifactService.capture (artifact_service.py:61-95), has no caller in src.
 _EVIDENCE = (
-    gap(
-        "An :Evidence owned by a derived Entity is not deleted: the evidence block matches "
-        ":Entity {uuid: $node_uuid} where $node_uuid is the erased episode, and the derived "
-        "entity's DETACH DELETE leaves the Evidence node orphaned "
-        "(memory_queries_erasure.py:719-736).",
+    kept(
+        "Evidence belongs to an artifact Entity (artifact_repository.py:96-121). An artifact is "
+        "never derived from the erased episode (memory_queries_derived.py:381), so a memory "
+        "erase leaves both.",
         "evidence",
     ),
     gone(
@@ -592,8 +593,9 @@ _EVIDENCE = (
         "DELETEd (memory_queries_erasure.py:719-736)."
     ),
     gap(
-        "The absent branch has no Evidence cleanup (memory_queries_erasure.py:177-226), so an "
-        "Evidence node owned by the gone Entity/raw capture stays orphaned.",
+        "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "
+        "only way to write Evidence. If it is switched on, the absent branch has no Evidence "
+        "cleanup (memory_queries_erasure.py:177-226), so Evidence of a gone artifact stays.",
         "evidence",
     ),
     gone(
@@ -601,9 +603,11 @@ _EVIDENCE = (
         "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:62-76)."
     ),
     gap(
-        "An earlier merge bridges only Entity neighbours and leaves Evidence orphaned without "
-        "a namespace/group_id (correlation_queries_merge.py:436-457); namespace erase reaches "
-        "Evidence only as a subordinate of a doomed owner (memory_queries_core.py:96-107).",
+        "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "
+        "only way to write Evidence. If it is switched on, a merge may absorb an artifact "
+        "(correlation_queries.py:80-101 has no is_artifact filter) and leave its Evidence without "
+        "an owner (correlation_queries_merge.py:436-457), which is the only way a namespace erase "
+        "reaches it (memory_queries_core.py:96-107).",
         "evidence",
     ),
 )
@@ -705,8 +709,9 @@ _SIDECAR_RECEIPT = (
     kept(
         "No running store can hold this text: opening the store sets every recall_receipts.reason "
         "to NULL and two triggers null later writes (schema_migrations.py:95-115, 401-403), so the "
-        "planter has to lift them. An erase itself neither clears nor reports such a row, which is "
-        "keyed only by session_id (erasure_inventory.py:342-352).",
+        "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
+        "it; it reports the column in not_covered (erasure_purge.py:753-770; "
+        "erasure_coordinator.py:1078).",
         "target",
     ),
 ) * len(ERASE_KINDS)
@@ -838,6 +843,8 @@ class PlantRecord:
 @dataclass
 class PlantBatch:
     records: list[PlantRecord] = field(default_factory=list)
+    #: Planted nodes that hold no marker, so no box would show that an erase damaged them.
+    unmarked_uuids: tuple[str, ...] = ()
 
     def __iter__(self) -> Iterator[PlantRecord]:
         return iter(self.records)
@@ -924,6 +931,7 @@ class _GraphPlanter:
         self.scenario_filter = scenario
         self.dim = installed_vector_dimension(repo)
         self.records: list[PlantRecord] = []
+        self.node_uuids: list[str] = []
         self._plain_a: str | None = None
         self._plain_b: str | None = None
         self._survivor_episode: str | None = None
@@ -960,6 +968,7 @@ class _GraphPlanter:
             sets.append(f"n.{prop} = {expr}")
         query = f"CREATE (n:{labels}) SET " + " SET ".join(sets)
         self.repo.execute(query, params=params)
+        self.node_uuids.append(uuid)
         return uuid
 
     def _rel(
@@ -1160,6 +1169,53 @@ class _GraphPlanter:
             "MENTIONS", "", "surfaces", "target", mention_marker, ("MENTIONS",),
             mention_edge, node_kind="relationship",
         )
+
+    def _plant_remaining(self) -> None:
+        """The text that preparation removes with the targets, on records it leaves alone.
+
+        Without it these boxes would be empty before the namespace erase runs.
+        """
+        episode, entity = str(uuidlib.uuid4()), str(uuidlib.uuid4())
+        episode_props = ("content", "source_description", "name")
+        markers = self._text_markers("Episodic", "", episode_props, "remaining")
+        self._node("Episodic", {**self._episodic_props(markers, self.ns), "uuid": episode})
+        for prop in episode_props:
+            self._emit("Episodic", "", prop, "remaining", markers[prop], ("Episodic",), episode)
+
+        audit = self._mk("Entity", "", "merge_audit", "remaining")
+        vector = _vector_from_marker(
+            self._mk("Entity", "", "content_embedding", "remaining"), self.dim
+        )
+        self._node(
+            "Entity",
+            {
+                "uuid": entity,
+                "name": "grid remaining entity",
+                "summary": "",
+                "group_id": self.ns,
+                "namespace": self.ns,
+                "type": "PERSON",
+                "merge_audit": [json.dumps({"grid_marker": audit})],
+            },
+            {"content_embedding": ("grid_content_embedding", vector)},
+        )
+        self._emit("Entity", "", "merge_audit", "remaining", audit, ("Entity",), entity)
+        self._emit(
+            "Entity", "", "content_embedding", "remaining", vector, ("Entity",), entity,
+            value_kind="vector",
+        )
+
+        surfaces = self._mk("MENTIONS", "", "surfaces", "remaining")
+        edge = self._rel(
+            episode, entity, "MENTIONS",
+            {"uuid": str(uuidlib.uuid4()), "surfaces": [surfaces], "group_id": self.ns},
+            source_labels="Episodic", target_labels="Entity",
+        )
+        self._emit(
+            "MENTIONS", "", "surfaces", "remaining", surfaces, ("MENTIONS",), edge,
+            node_kind="relationship",
+        )
+
     # ---------------------------------------------------------------- raw capture
 
     def _raw_capture_props(
@@ -1186,10 +1242,9 @@ class _GraphPlanter:
             return
         rc = str(uuidlib.uuid4())
         markers = self._text_markers("Entity", "raw_capture_for", ("content", "name"), "raw")
-        for_in = self.gone if self.kind != "entity" else self.gone
         self._node(
             "Entity",
-            self._raw_capture_props(rc, markers, self.ns, raw_capture_for=for_in),
+            self._raw_capture_props(rc, markers, self.ns, raw_capture_for=self.gone),
         )
         for prop in ("content", "name"):
             self._emit(
@@ -1706,21 +1761,33 @@ class _GraphPlanter:
     def _plant_evidence(self) -> None:
         markers = self._text_markers("Evidence", "", ("note", "ref"), "evidence")
         uuid = str(uuidlib.uuid4())
-        owner: str | None = None
-        if self.kind == "entity":
-            owner = self.entity
-        elif self.kind == "namespace":
-            owner = self.entity
-        elif self.kind == "namespace_after_loss":
-            owner = self.entity
+        owner: str | None = self.entity
+        if self.kind == "absent":
+            owner = None  # already gone: the node is a leftover without SUPPORTED_BY
         elif self.kind == "memory":
-            owner = self.entity
-        # absent: owner is already gone; the node is a leftover without SUPPORTED_BY.
+            # As create_artifact writes it: its own Entity, group_id '' and no namespace.
+            owner = str(uuidlib.uuid4())
+            self._node(
+                "Entity",
+                {
+                    "uuid": owner,
+                    "artifact_id": owner,
+                    "name": "grid artifact",
+                    "summary": "",
+                    "content": "",
+                    "group_id": "",
+                    "type": "SEMANTIC",
+                    "scope": "PERSISTENT",
+                    "is_artifact": True,
+                    "artifact_type": "decision",
+                    "artifact_status": "trusted",
+                },
+            )
         self._node(
             "Evidence",
             {
                 "uuid": uuid,
-                "artifact_id": self.entity,
+                "artifact_id": owner or self.entity,
                 "kind": "document",
                 "ref": markers["ref"],
                 "note": markers["note"],
@@ -2086,9 +2153,8 @@ class _GraphPlanter:
                 self._plant_absent_main()
             else:
                 self._plant_targets()
-                if self.kind == "entity":
-                    # The target episode survives an entity erase with its own markers.
-                    pass
+                if self.kind == "namespace_after_loss":
+                    self._plant_remaining()
                 self._plant_raw_capture()
                 self._plant_relates_to()
                 self._plant_turn_evidence()
@@ -2129,7 +2195,9 @@ def plant_graph(
             )
     planter = _GraphPlanter(repo, ctx, erase_kind, scenario)
     records = planter.plant()
-    return PlantBatch(records)
+    marked = {record.uuid for record in records}
+    unmarked = tuple(uuid for uuid in planter.node_uuids if uuid not in marked)
+    return PlantBatch(records, unmarked)
 
 
 # --------------------------------------------------------------------------- sidecar planters
@@ -2987,6 +3055,7 @@ class EraseScanResult:
 
     leaks: tuple[BoxScanReport, ...]  # found, but no registered outcome allows it
     lost: tuple[BoxScanReport, ...]  # should have been kept, but is gone
+    copies: tuple[BoxScanReport, ...]  # allowed to stay, but also found somewhere else
     stale_gaps: tuple[BoxScanReport, ...]  # a known leak that no longer happens
     unplanted: tuple[BoxScanReport, ...]  # registered variant this run never planted
     undecided: tuple[BoxScanReport, ...]
@@ -3009,6 +3078,14 @@ def _box_label(box: BoxRow) -> str:
 
 def _hit_place(hit: Hit) -> str:
     return f"{hit.store}:{hit.where}:{hit.key}.{hit.prop}"
+
+
+def _is_planted_place(record: PlantRecord, hit: Hit) -> bool:
+    if hit.prop != record.property:
+        return False
+    if record.store_kind == "sidecar":
+        return (hit.store, hit.where, hit.key) == ("sqlite", record.holder, str(record.rowid))
+    return (hit.store, hit.key) == (record.node_kind, record.uuid)
 
 
 def marker_value_matches(value_kind: str, actual: Any, marker: Any) -> bool:
@@ -3203,13 +3280,20 @@ def compare_erase_scan(
 ) -> EraseScanResult:
     """Compare post-erase marker hits with each planted box's registered outcome."""
     places_by_variant: dict[BoxRow, dict[str, set[str]]] = {}
-    gone_variants: dict[BoxRow, set[str]] = {}  # variants with at least one record gone
+    copies_by_variant: dict[BoxRow, dict[str, set[str]]] = {}  # hits off the planted place
+    gone_variants: dict[BoxRow, set[str]] = {}  # variants with a record gone from its place
     control_places: list[str] = []
     for record in planted:
         hits = planted_marker_hits(graph, sidecar, record.marker, record.value_kind)
         box = record.box_row
-        if not hits:
+        elsewhere = {_hit_place(hit) for hit in hits if not _is_planted_place(record, hit)}
+        if elsewhere:
+            copies_by_variant.setdefault(box, {}).setdefault(record.variant, set()).update(
+                elsewhere
+            )
+        if len(elsewhere) == len({_hit_place(hit) for hit in hits}):
             gone_variants.setdefault(box, set()).add(record.variant)
+        if not hits:
             continue
         places_by_variant.setdefault(box, {}).setdefault(record.variant, set()).update(
             _hit_place(hit) for hit in hits
@@ -3223,6 +3307,7 @@ def compare_erase_scan(
 
     leaks: list[BoxScanReport] = []
     lost: list[BoxScanReport] = []
+    copies: list[BoxScanReport] = []
     stale_gaps: list[BoxScanReport] = []
     unplanted: list[BoxScanReport] = []
     open_gaps: list[BoxScanReport] = []
@@ -3246,12 +3331,15 @@ def compare_erase_scan(
         for bucket, names in (
             (leaks, found - kept_names - gap_names),
             (lost, kept_names & gone_variants.get(box, set())),
-            (stale_gaps, (gap_names & present) - found),
+            (stale_gaps, gap_names & gone_variants.get(box, set())),
             (open_gaps, gap_names & found),
             (unplanted, (kept_names | gap_names) - present),
         ):
             if names:
                 bucket.append(_box_report(box, outcome, names, places))
+        copied = copies_by_variant.get(box, {})
+        if names := set(copied) & (kept_names | gap_names):
+            copies.append(_box_report(box, outcome, names, copied))
 
     failure_lines: list[str] = []
     for item in leaks:
@@ -3262,7 +3350,12 @@ def compare_erase_scan(
     for item in lost:
         failure_lines.append(
             f"LOST {_box_label(item.box)}: variant(s) {', '.join(item.variants)} should have "
-            "been kept but are gone from the graph or sidecar"
+            "been kept but are gone from where they were planted"
+        )
+    for item in copies:
+        failure_lines.append(
+            f"COPY {_box_label(item.box)}: variant(s) {', '.join(item.variants)} may stay only "
+            f"where they were planted, but are also at {'; '.join(item.places)}"
         )
     for item in stale_gaps:
         failure_lines.append(
@@ -3296,6 +3389,7 @@ def compare_erase_scan(
     return EraseScanResult(
         leaks=tuple(leaks),
         lost=tuple(lost),
+        copies=tuple(copies),
         stale_gaps=tuple(stale_gaps),
         unplanted=tuple(unplanted),
         undecided=tuple(undecided),

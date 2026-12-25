@@ -23,7 +23,9 @@ from menhir.services.erasure_coordinator import ErasureCoordinator
 from tests._erase_grid import (
     BoxRow,
     ENGINES,
+    Gap,
     GridCtx,
+    Kept,
     Outcome,
     PlantBatch,
     PlantRecord,
@@ -99,7 +101,6 @@ def _ctx(namespace: str) -> GridCtx:
 @dataclass(frozen=True)
 class _Survivor:
     label: str
-    records: tuple[PlantRecord, ...]
     keys: tuple[str, ...]
     before: dict[str, Any]
 
@@ -125,6 +126,56 @@ def _erase_once(rig: _Rig, erase_kind: str, ctx: GridCtx) -> dict[str, Any]:
     if erase_kind == "entity":
         return rig.coord.erase_memory(ctx.entity_uuid)
     return rig.coord.erase_memory(ctx.memory_uuid)
+
+
+#: What the first erase of each scenario reports; the repeat always finds nothing left in the graph.
+_FIRST_REASON = {
+    "memory": "erased",
+    "entity": "erased",
+    "absent": "graph_already_absent",
+    "absent_assertions": "erased",
+    "namespace": "erased",
+    "namespace_after_loss": "erased",
+}
+
+
+def _reply_problems(
+    label: str,
+    reply: dict[str, Any],
+    reason: str,
+    outcomes: dict[BoxRow, Outcome],
+    *,
+    may_report_more: bool = False,
+) -> list[str]:
+    """The reply must state the result and name every sidecar column whose text it left."""
+    problems: list[str] = []
+    if reply.get("reason") != reason:
+        problems.append(
+            f"{label} erase reported {reply.get('reason')!r} "
+            f"{reply.get('incomplete_reasons') or ''}, expected {reason!r}"
+        )
+    left = sorted(
+        f"{box[1]}.{box[3]}"
+        for box, outcome in outcomes.items()
+        if box[0] == "sidecar" and isinstance(outcome, (Kept, Gap))
+    )
+    reported = set(reply.get("not_covered") or ())
+    if not (reported >= set(left) if may_report_more else reported == set(left)):
+        problems.append(
+            f"{label} erase reported not_covered={sorted(reply.get('not_covered') or ())}, "
+            f"but the sidecar columns it leaves are {left}"
+        )
+    return problems
+
+
+def _unmarked_nodes(rig: _Rig, uuids: tuple[str, ...]) -> dict[str, Any]:
+    """The complete unmarked nodes only: an erase may rightly change the edges around them."""
+    nodes = snapshot(rig.repo, None, uuids)["nodes"] if uuids else {}
+    return {
+        "nodes": {key: node for key, node in nodes.items() if node["uuid"] in uuids},
+        "relationships": {},
+        "sqlite": {},
+    }
 
 
 def _plant_main_sidecar(rig: _Rig, erase_kind: str, ctx: GridCtx) -> PlantBatch:
@@ -163,12 +214,14 @@ def _survivor_contexts(erase_kind: str, ctx: GridCtx) -> list[tuple[str, GridCtx
 
 def _plant_survivors(
     rig: _Rig, erase_kind: str, context_specs: list[tuple[str, GridCtx]]
-) -> list[tuple[str, tuple[PlantRecord, ...]]]:
-    planted: list[tuple[str, tuple[PlantRecord, ...]]] = []
+) -> list[tuple[str, tuple[PlantRecord, ...], tuple[str, ...]]]:
+    planted: list[tuple[str, tuple[PlantRecord, ...], tuple[str, ...]]] = []
     for label, sctx in context_specs:
         graph = plant_graph(rig.repo, sctx, erase_kind)
         sidecar = _plant_main_sidecar(rig, erase_kind, sctx)
-        planted.append((label, tuple([*graph.records, *sidecar.records])))
+        planted.append(
+            (label, tuple([*graph.records, *sidecar.records]), graph.unmarked_uuids)
+        )
     return planted
 
 
@@ -204,10 +257,6 @@ def _prep_problems(
                 )
             continue
         if record.uuid != ctx.entity_uuid:
-            if not any(item.uuid == record.uuid for item in graph):
-                # A real earlier episode delete or merge removes this record (the MENTIONS
-                # edge of the deleted episode, the absorbed Entity's SUPPORTED_BY edge, ...).
-                continue
             problem = planted_location_problem(graph, (), record)
             if problem:
                 problems.append("after preparation: " + problem)
@@ -236,26 +285,41 @@ def _prep_problems(
                     "preparation history lost absorbed "
                     f"{record.property} marker on survivor {survivor}"
                 )
+    held_boxes = {
+        record.box_row
+        for record in batch.records
+        if planted_marker_hits(graph, (), record.marker, record.value_kind)
+    }
+    problems.extend(
+        f"nothing left to erase for {_box_text(box)} after preparation"
+        for box in sorted({record.box_row for record in batch.records} - held_boxes)
+    )
     return problems
 
 
 def _before_survivors(
     rig: _Rig,
-    planted: list[tuple[str, tuple[PlantRecord, ...]]],
+    planted: list[tuple[str, tuple[PlantRecord, ...], tuple[str, ...]]],
     side_rows: list[dict[str, Any]],
 ) -> tuple[list[_Survivor], list[str]]:
     survivors: list[_Survivor] = []
     problems: list[str] = []
-    for label, records in planted:
-        keys = survivor_snapshot_keys(records, side_rows)
+    for label, records, unmarked in planted:
+        keys = (*survivor_snapshot_keys(records, side_rows), *unmarked)
         before = snapshot(rig.repo, rig.db_path, keys)
+        held = {node["uuid"] for node in before["nodes"].values()}
+        problems.extend(
+            f"{label} snapshot missing unmarked node {uuid}"
+            for uuid in unmarked
+            if uuid not in held
+        )
         for record in records:
             if not snapshot_contains_planted(before, record):
                 problems.append(
                     f"{label} snapshot missing planted {_box_text(record.box_row)} "
                     f"variant {record.variant} uuid {record.uuid}"
                 )
-        survivors.append(_Survivor(label, records, keys, before))
+        survivors.append(_Survivor(label, keys, before))
     return survivors, problems
 
 
@@ -345,8 +409,18 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
     survivors, survivor_setup = _before_survivors(rig, survivor_planted, side_pre)
     problems.extend(survivor_setup)
     outcomes = _outcome_map(main_records, erase_kind, rig.engine)
+    # A namespace erase deletes these with the namespace; every other erase must not touch them.
+    unmarked = (
+        ()
+        if erase_kind in ("namespace", "namespace_after_loss")
+        else tuple(uuid for uuid in graph_batch.unmarked_uuids if uuid != ctx.memory_uuid)
+    )
+    unmarked_before = _unmarked_nodes(rig, unmarked)
+    if len(unmarked_before["nodes"]) != len(unmarked):
+        problems.append(f"setup: unmarked nodes {unmarked} are not all in the graph")
 
     first = _erase_once(rig, erase_kind, ctx)
+    problems.extend(_reply_problems("first", first, _FIRST_REASON[scenario], outcomes))
     graph_after = graph_records(rig.repo)
     side_after = sqlite_records(rig.db_path)
     scan = compare_erase_scan(main_records, graph_after, side_after, outcomes)
@@ -357,6 +431,22 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
         problems.extend(survivor_problems(entry.before, after, label=entry.label))
 
     second = _erase_once(rig, erase_kind, ctx)
+    # A repeated namespace erase finds no members, so it cannot check the uuid-keyed columns and
+    # also reports the ones that hold other records' rows.
+    problems.extend(
+        _reply_problems(
+            "repeat",
+            second,
+            "graph_already_absent",
+            outcomes,
+            may_report_more=erase_kind in ("namespace", "namespace_after_loss"),
+        )
+    )
+    problems.extend(
+        survivor_problems(
+            unmarked_before, _unmarked_nodes(rig, unmarked), label="unmarked neighbour"
+        )
+    )
     graph_second = graph_records(rig.repo)
     side_second = sqlite_records(rig.db_path)
     scan2 = compare_erase_scan(main_records, graph_second, side_second, outcomes)
