@@ -185,8 +185,6 @@ class ViewProjectionRepairRepository:
             MERGE (f:EvidenceNamespaceFence {namespace_key: namespace_key})
             ON CREATE SET f.generation = 0, f.created_at = datetime()
             SET r.subject_uuid = coalesce(r.subject_uuid, source.view_subject_uuid),
-                r.predicate = coalesce(r.predicate, source.view_predicate),
-                r.domain = coalesce(r.domain, source.view_domain),
                 r.view_subtype = coalesce(r.view_subtype, source.view_subtype)
             WITH r, f, namespace_key
             SET r.status = 'claimed',

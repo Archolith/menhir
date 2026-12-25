@@ -523,16 +523,16 @@ COPIERS: tuple[CopierEntry, ...] = (
         "ViewProjectionRepairRepository.claim_pending",
         "the receipt's own fields", Gate.EXEMPT,
         "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
-        "domain into its claimed_ fields, and fills a missing predicate or domain from the "
-        "View it names, which a finished erase has already blanked",
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "subject uuid and subtype",
     ),
     CopierEntry(
         _I + "falkor_backend.repairs_and_bindings",
         "FalkorViewProjectionRepairRepository.claim_pending",
         "the receipt's own fields", Gate.EXEMPT,
         "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
-        "domain into its claimed_ fields, and fills a missing predicate or domain from the "
-        "View it names, which a finished erase has already blanked",
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "subject uuid and subtype",
     ),
     CopierEntry(
         _I + "view_projection_repair",

@@ -66,9 +66,11 @@ _RECEIPT_HOLDS_NAME = " OR ".join(f"coalesce(r.{f}, '') <> ''" for f in _RECEIPT
 _RECEIPT_CLEAR_NAMES = ",\n    ".join(
     f"r.{f} = CASE WHEN {_NOT_SCALAR_R} THEN null ELSE r.{f} END" for f in _RECEIPT_NAME_FIELDS
 )
+# A terminal receipt is never retried and its error is a fixed text, so on its own it stays; a
+# retryable one gets a new error from its next attempt.
 _RECEIPT_CLEAR_PREDICATE = (
     f"(({_NOT_SCALAR_R} AND ({_RECEIPT_HOLDS_NAME}))"
-    " OR (coalesce(r.status, '') <> 'claimed'"
+    " OR (NOT (coalesce(r.status, '') IN ['claimed', 'terminal_not_rebuildable'])"
     " AND coalesce(r.last_error, '') <> ''))"
 )
 
@@ -248,6 +250,21 @@ def list_receipt_keys(store: GraphExecutor, *, after: str, limit: int) -> list[s
     return [str(row["repair_key"]) for row in rows]
 
 
+def list_all_receipt_keys(store: GraphExecutor, page_size: int) -> list[str]:
+    """Every repair receipt key that still holds something to clear, read page by page."""
+    keys: list[str] = []
+    after = ""
+    while True:
+        page = list_receipt_keys(store, after=after, limit=page_size)
+        if not page:
+            break
+        keys.extend(page)
+        after = page[-1]
+        if len(page) < page_size:
+            break
+    return keys
+
+
 def write_clear_receipts(store: GraphExecutor, repair_keys: list[str]) -> list[str]:
     """Clear the listed receipt keys in pages of at most 200, returning keys written."""
     ordered = sorted({str(key) for key in repair_keys})
@@ -262,9 +279,22 @@ def write_clear_receipts(store: GraphExecutor, repair_keys: list[str]) -> list[s
     return written
 
 
+def clear_old_receipts(store: GraphExecutor, *, page_size: int = MAX_WRITE_ROWS) -> int:
+    """Clear names and old error text from every repair receipt that holds any; returns the count.
+
+    Runs at every start: a claimed receipt keeps its error until the claim ends, and a process of
+    an older version can still write names.
+    """
+    if page_size < 1:
+        raise ValueError("page_size must be positive")
+    return len(write_clear_receipts(store, list_all_receipt_keys(store, page_size)))
+
+
 __all__ = [
     "ERASED_RETIRED_REASONS",
     "MAX_WRITE_ROWS",
+    "clear_old_receipts",
+    "list_all_receipt_keys",
     "list_head_uuids",
     "list_receipt_keys",
     "list_supersedes_edges",

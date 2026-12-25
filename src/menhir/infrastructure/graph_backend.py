@@ -128,6 +128,10 @@ class GraphBackend(ABC):
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
 
+    def clear_old_repair_receipts(self) -> int:
+        """Clear erased names and old errors left on View repair receipts; returns the count."""
+        raise GraphOperationNotImplemented(self.name, "clear_old_repair_receipts")
+
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
 

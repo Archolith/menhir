@@ -268,14 +268,15 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     ),
     TextHolder(
         # A non-scalar View key embeds the subject's text, and predicate/domain came from timeline
-        # Views. Erase writers store NULL for those kinds, but receipts written before that keep
-        # the text. Only a namespace erase reaches them.
+        # Views. Erase writers store NULL for those kinds; receipts written before that are
+        # cleared at every start (view_erase_cleanup.clear_old_receipts). Of the erases,
+        # only a namespace erase reaches them.
         "ViewProjectionRepair", "node",
         (
             "view_key", "predicate", "domain",
             "claimed_view_key", "claimed_predicate", "claimed_domain",
         ),
-        (HolderSelector.CLOSURE,), EraseAction.DELETE, finding="#895",
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
     ),
 )
 

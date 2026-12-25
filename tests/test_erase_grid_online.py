@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from menhir.core.bootstrap import _clear_old_repair_receipts
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -470,6 +471,15 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
             f"[{_found_text(dict(scan.found_by_box))}]; second "
             f"[{_found_text(dict(scan2.found_by_box))}]"
         )
+    # The next start clears the old receipts an erase leaves.
+    _clear_old_repair_receipts(rig.adapter.backend)
+    graph_started = graph_records(rig.repo)
+    problems.extend(
+        f"still present after a start: {_box_text(record.box_row)}"
+        for record in main_records
+        if record.holder == "ViewProjectionRepair"
+        and planted_marker_hits(graph_started, (), record.marker, record.value_kind)
+    )
     scan_failures = list(scan.failure_lines)
     if not scan2.ok and scan2.found_by_box != scan.found_by_box:
         scan_failures.extend(
