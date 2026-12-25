@@ -524,7 +524,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "the receipt's own fields", Gate.EXEMPT,
         "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
         "domain into its claimed_ fields; from the View it names it fills only a missing "
-        "subject uuid and subtype",
+        "namespace, subject uuid and subtype",
     ),
     CopierEntry(
         _I + "falkor_backend.repairs_and_bindings",
@@ -532,7 +532,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "the receipt's own fields", Gate.EXEMPT,
         "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
         "domain into its claimed_ fields; from the View it names it fills only a missing "
-        "subject uuid and subtype",
+        "namespace, subject uuid and subtype",
     ),
     CopierEntry(
         _I + "view_projection_repair",
