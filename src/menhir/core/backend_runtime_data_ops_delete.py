@@ -70,6 +70,13 @@ class NamespaceDeleteMixin:
                 f"Refused: this client is pinned to namespace {pin!r} and cannot delete "
                 f"namespace {namespace.strip()!r}."
             )
+        # Refused, not trimmed (#1548): the count below would use the padded name and find nothing,
+        # while the erase trims the group id, so the real namespace was deleted past max_nodes.
+        if namespace != namespace.strip():
+            raise ValueError(
+                f"refusing to delete namespace {namespace!r}: it has surrounding whitespace, and "
+                f"namespaces are matched exactly. Did you mean {namespace.strip()!r}?"
+            )
         group_id = namespace_to_group_id(namespace)
         if group_id == "":
             raise ValueError("refusing to delete the default graphiti group")

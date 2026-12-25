@@ -87,8 +87,8 @@ namespace delete and unmerge do not depend on either switch.
   that carry the namespace, and the read markers and merge rebind records. It counts the check
   notes that carry the namespace in its preview, in `deleted` and against `max_nodes`; older notes
   written without a namespace are deleted with their memory but are not counted. It refuses
-  `default` and the shared structure group, and `max_nodes` is a blast-radius guard, not a backup.
-  Use `dry_run=true` first; it lists the counts per label.
+  `default`, the shared structure group and a name with spaces around it, and `max_nodes` is a
+  blast-radius guard, not a backup. Use `dry_run=true` first; it lists the counts per label.
 - **`list_namespace_memories(namespace="default", kind="memory")`** and
   **`delete_memories(node_uuids, dry_run=True)`** are how to remove data from `default`, which
   `delete_namespace` refuses. Both need the operator tier. The listing pages a namespace's memories,

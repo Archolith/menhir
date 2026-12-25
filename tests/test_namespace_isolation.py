@@ -197,6 +197,23 @@ async def test_delete_namespace_refuses_default_and_blank(blocked) -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("padded", [" alpha", "alpha ", " alpha ", "alpha\n"])
+@pytest.mark.parametrize("options", [{}, {"force": True}, {"dry_run": True}])
+async def test_delete_namespace_refuses_a_padded_name(padded: str, options: dict) -> None:
+    """#1548: the size gate counted the padded name (0 nodes), then the erase ran on `alpha`."""
+    backend, adapter = _backend_with_adapter()
+    adapter.count_namespace.side_effect = lambda group_id, **_: 500 if group_id == "alpha" else 0
+
+    with pytest.raises(ValueError, match="surrounding whitespace.*Did you mean 'alpha'"):
+        await backend.delete_namespace(padded, **options)
+
+    adapter.count_namespace.assert_not_called()
+    adapter.capture_namespace_uuids.assert_not_called()
+    adapter.delete_namespace.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_delete_namespace_deletes_explicit_silo() -> None:
     backend, adapter = _backend_with_adapter(delete_count=7, node_count=7)
 
