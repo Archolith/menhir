@@ -609,11 +609,11 @@ def _rust_declared(node: Node, data: bytes) -> Bindings:
     return []
 
 _TS_TYPE_DECLARATIONS = _sset("class class_declaration abstract_class_declaration interface_declaration type_alias_declaration enum_declaration internal_module")
-def inner_type_names(root: Node, data: bytes, lang: str) -> frozenset[str]:
+def ts_inner_type_names(root: Node, data: bytes) -> frozenset[str]:
     """The types a TS/JS file declares below its top level: in a function, a block or a namespace."""
     names: set[str] = set()
     top = [c for child in root.children for c in (child.children if child.type in ("export_statement", "expression_statement") else (child,))]
-    stack = [c for node in top for c in node.children] if lang in _TS_JS_LANGS else []
+    stack = [c for node in top for c in node.children]
     while stack:
         node = stack.pop()
         if node.type in _TS_TYPE_DECLARATIONS:

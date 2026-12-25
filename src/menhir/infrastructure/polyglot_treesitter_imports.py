@@ -22,6 +22,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
 from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
+from menhir.infrastructure.polyglot_treesitter_scope import ts_inner_type_names
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
 
 if TYPE_CHECKING:
@@ -421,6 +422,7 @@ def extract_polyglot_imports(
         bound.class_fields = class_field_table(tree.root_node, data, lang)
         if lang in _TS_JS_LANGS:
             bound.default_export = _ts_js_default_export_name(tree.root_node, data)
+            bound.inner_types = ts_inner_type_names(tree.root_node, data)
         file_imports[rel_path] = bound
         _bind_file_imports(
             rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module

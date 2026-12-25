@@ -42,7 +42,6 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
     Frames,
     declared_bindings,
     hoisted_bindings,
-    inner_type_names,
     kotlin_package_call,
     lookup,
     make_binding,
@@ -87,7 +86,6 @@ class _CallResolver(MemberChainMixin):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
-        inner_types: frozenset[str] = frozenset(),
     ) -> None:
         self.lang = lang
         self.rel_path = rel_path
@@ -95,7 +93,6 @@ class _CallResolver(MemberChainMixin):
         self.index = index
         self.imported = imported
         self.file_types = file_types
-        self.inner_types = inner_types
 
     def resolve(
         self,
@@ -275,12 +272,8 @@ class _CallResolver(MemberChainMixin):
 
         Go keeps the type's package qualifier and resolves the package through the
         declaring file's binding; an unqualified Go field type is searched in the
-        declaring file's package. Java/Kotlin/TS names resolve by their full name. A name this
-        TS file imports and also declares in an inner scope could be either, so it gives none.
+        declaring file's package. Java/Kotlin/TS names resolve by their full name.
         """
-        root = typ.split(".", 1)[0]
-        if root in self.inner_types and declaring_file in ("", self.rel_path) and self.file_imports.targets((), root):
-            return None
         if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
             return self._type_methods(typ, callee, declaring_file)
         qualifier = ""
@@ -289,7 +282,7 @@ class _CallResolver(MemberChainMixin):
         imports = self.file_imports
         if declaring_file:
             imports = self.index.file_imports.get(declaring_file, imports)
-        targets = imports.targets((), qualifier or typ)
+        targets = imports.type_targets(qualifier or typ)
         if targets:
             return self._exact(self._typed_method(t, typ, callee) for t in targets)
         if qualifier:
@@ -705,7 +698,6 @@ def extract_polyglot_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, lang),
-        inner_type_names(tree.root_node, data, lang),
     )
     walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver)
     walker.walk(tree.root_node)

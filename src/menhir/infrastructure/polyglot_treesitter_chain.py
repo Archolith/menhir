@@ -181,7 +181,7 @@ class MemberChainMixin:
         qualifier, _, name = typ.partition(".")
         if not qualifier or not name:
             return []
-        targets = self._imports_of(from_file).targets((), qualifier)
+        targets = self._imports_of(from_file).type_targets(qualifier)
         if any(not target.file for target in targets):
             return []  # outside the repository: a candidate of its own, never this class
         return [
@@ -260,7 +260,7 @@ class MemberChainMixin:
         if self.lang == "go" and "." in typ:
             qualifier, name = typ.rsplit(".", 1)
         imports = self._imports_of(root_file)
-        targets = imports.targets((), qualifier or name)
+        targets = imports.type_targets(qualifier or name)
         if targets:
             found = [
                 (fields, target.file)

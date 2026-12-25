@@ -40,7 +40,8 @@ class FileImports:
 
     `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
     types are not included. `default_export` names the local function or class the file
-    default-exports, `""` when its default export is anything else.
+    default-exports, `""` when its default export is anything else. `inner_types` names the types
+    a TS/JS file declares below its top level.
     """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
@@ -52,6 +53,7 @@ class FileImports:
     top_level_types: set[str] = field(default_factory=set)
     direct_files: dict[Scope, set[str]] = field(default_factory=dict)
     default_export: str = ""
+    inner_types: frozenset[str] = frozenset()
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""
@@ -76,6 +78,12 @@ class FileImports:
 
     def targets(self, scope: Scope, local: str) -> set[ImportTarget]:
         return self.names.get(scope, {}).get(local, set())
+
+    def type_targets(self, name: str) -> set[ImportTarget]:
+        """What a written type name is imported from. One also declared in an inner scope could be
+        either type, so it counts as outside the scanned files."""
+        targets = self.targets((), name)
+        return {ImportTarget("", name)} if targets and name in self.inner_types else targets
 
     def open_in(self, scope: Scope, companion_only: bool = False) -> set[str]:
         """The files opened in *scope*; *companion_only* keeps those reached through a header."""
