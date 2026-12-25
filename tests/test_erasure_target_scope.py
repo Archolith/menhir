@@ -24,12 +24,29 @@ def test_default_scope_rejects_foreign_before_lock(monkeypatch, native, scope):
 @pytest.mark.parametrize("scope,expected", [("", "default"), ("  ", "default"), (None, None)])
 def test_missing_target_cleanup_scope(scope, expected):
     store = Mock()
-    store.execute.return_value = []
+    store.execute.side_effect = lambda *args, **kwargs: []
     MemoryQueryRepository(store).delete_memory_with_scalar_cascade(
         "gone", operation_id="op", erased_uuids=["gone"], scope_namespace=scope
     )
-    assert store.execute.call_count == 2
-    assert store.execute.call_args.kwargs["params"].get("namespace_key") == expected
+    # The first statement is the preflight; every one after it must honour the caller scope.
+    later = [(call.args[0], call.kwargs["params"]) for call in store.execute.call_args_list[1:]]
+    assert later, "the absent-target path must issue at least one statement after the preflight"
+    for statement, params in later:
+        if scope is None:
+            continue
+        if "namespace_key" in params:
+            assert params["namespace_key"] == expected
+        if "$namespace_key" in statement:
+            assert params["namespace_key"] == expected
+    for statement, _ in later:
+        if expected is None:
+            assert "END = $namespace_key" not in statement
+        else:
+            assert "END = $namespace_key" in statement
+    assert any(
+        "rc.raw_capture_for" in statement and "StaleAnchorVerification" not in statement
+        for statement, _ in later
+    )
 
 
 def test_blank_cascade_scope_rejects_foreign_target():
