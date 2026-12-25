@@ -48,6 +48,7 @@ from menhir.infrastructure.polyglot_treesitter_bindings import (
     FileImports, ImportTarget,
 )
 from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
+from menhir.infrastructure.polyglot_treesitter_js_calls import extract_js_call_edges
 from menhir.infrastructure.polyglot_treesitter_resolve import (
     _DECL_NODE_TYPES, _TYPE_NAME, _TYPE_QUALIFIERS, PolyglotSymbolIndex, build_symbol_index, _unique, _type_name, _decl_name,
 )
@@ -73,11 +74,15 @@ def extract_polyglot_call_edges(
     """Extract one file's intra-project CallEdges under its language's scoping rules."""
     if lang == "rust":
         return extract_rust_call_edges(
-            text, rel_path, file_imports, tl_lookup, method_lookup, js_modules,
+            text, rel_path, file_imports, tl_lookup, method_lookup,
             imported_files=imported_files, symbol_index=symbol_index,
         )
+    if lang in _TS_JS_LANGS:
+        return extract_js_call_edges(
+            text, rel_path, lang, js_modules, symbol_index or build_symbol_index(tl_lookup, method_lookup),
+        )
     return _extract_non_rust_call_edges(
-        text, rel_path, lang, file_imports, tl_lookup, method_lookup, js_modules,
+        text, rel_path, lang, file_imports, tl_lookup, method_lookup,
         imported_files=imported_files, symbol_index=symbol_index,
     )
 

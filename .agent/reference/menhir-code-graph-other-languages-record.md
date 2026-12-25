@@ -15,7 +15,7 @@ caps. Consumers: #1487 (scanner quality), #445 (benchmark), #1523, #911. Read th
 Tree-sitter scanner, and add new results here. This note authorizes no implementation.
 
 The figures describe the scanner before imports were followed, except in
-[After following imports](#after-following-imports).
+[After following imports](#after-following-imports) and [After fuller call rules](#after-fuller-call-rules).
 
 ## The short version
 
@@ -26,10 +26,12 @@ The figures describe the scanner before imports were followed, except in
   hid all dependents of 76 of 262 imported files. `blast_radius` then said "Affected tests: none found
   (project fully indexed)".
 - That is fixed. Every source file in the three TypeScript projects now gets its complete test list, where
-  63 of 580 did in the largest. Call links rose to between 57% and 59%.
-- About four in ten called functions still show no caller.
-- Ordinary rules could close most of the gap. A compiler index (SCIP) would be needed for 0.3% to 13% of
-  the links, so it is not worth adding yet.
+  63 of 580 did in the largest.
+- After three rounds of rules Menhir finds 76% to 93% of the TypeScript call links and 78% of the Go ones, with
+  no wrong link known in the four projects. Between 12% and 22% of called functions still show no caller.
+- What is left is mostly calls to nested functions, Go types that need one more step to read, and types that
+  only a compiler can infer. The last kind is 0.3% of the links in one project, 3% in another and 15% in
+  Hono, so a compiler index (SCIP) helps some projects a lot and others hardly at all.
 
 ## Setup
 
@@ -164,7 +166,7 @@ out from the reference, not a prototype.
 
 ### Bugs found on the way
 
-Only the fourth is fixed.
+All are fixed now.
 
 - **Go `package.Function()` works for one file per package.** The import map keeps one file for each
   package name, the last one listed. 243 of 244 links into that file are found and 0 of 733 into the
@@ -186,16 +188,17 @@ Only the fourth is fixed.
 | # | Fix | Size | Why here |
 |---|---|---|---|
 | 1 | Done: resolve `tsconfig` path aliases and workspace package names, then follow re-exports and renames | Medium | It repairs imports, so dependents and tests too, not only calls |
-| 2 | Look Go functions up across the package, and link files of one package | Small | 49% to 66% by itself. Settles #1523 |
-| 3 | Count JSX and `new` as calls, and store abstract classes | Small | Three TypeScript projects gain, and a component used in JSX shows no caller today |
-| 4 | Store object members, arrow properties, wrapped components and interface methods | Medium | Data layers written as objects are invisible today. Adds 10% to 30% more functions, which count toward the 20,000 cap |
-| 5 | Replace the 60 per file limit with the project cap | Small | 11 files hit it in Hono and Excalidraw, and those are large files |
-| 6 | Read written receiver types, per function instead of per file | Large | The largest gain for Go. Also removes most of Caddy's wrong links |
+| 2 | Done for calls: look Go functions up across the package. Open: link files of one package | Small | 49% to 66% by itself. Settles #1523 |
+| 3 | Done: count JSX and `new` as calls, and store abstract classes | Small | Three TypeScript projects gain, and a component used in JSX shows no caller today |
+| 4 | Done: store object members, arrow properties, wrapped components and interface methods | Medium | Data layers written as objects are invisible today. Adds 10% to 30% more functions, which count toward the 20,000 cap |
+| 5 | Done: raise the limit of 60 per file to 200, as in Python | Small | 11 files hit it in Hono and Excalidraw, and those are large files. Two of Hono's test files still do |
+| 6 | Done: read written receiver types, per function instead of per file. Open in Go: chains such as `a.b.Run()`, embedded structs and declared return types | Large | The largest gain for Go. Also removes most of Caddy's wrong links |
 | 7 | Read imports in `.astro` pages | Small | 129 links, one project |
-| 8 | Accept a SCIP index | Large | Only for inferred types: 682 of the 8,893 missed TypeScript links, 248 of them in Hono |
+| 8 | Give nested functions a node, or roll them up, as Python does | Medium | The largest group still missed in TypeScript: 609 of 1,355 links |
+| 9 | Accept a SCIP index | Large | Only for inferred types: 619 of the 1,355 links still missed, 280 of them in Hono |
 
 SCIP would find nearly everything at once, but each project must then be installed and built to make the
-index. Items 1 to 6 need only the source. Measure again after them.
+index. The other items need only the source.
 
 ## After following imports
 
@@ -273,10 +276,71 @@ C++), calls into Python files left out, compared with `main` at `4851b9084`:
   class reached through a local object or a static member (`new lib.X()`, `extends lib.Base`), and a method
   attached to a function that shares its name with an `export declare namespace`.
 
+## After fuller call rules
+
+TypeScript and JavaScript now have a call resolver of their own, and the other languages keep the scoping rules
+above with a few additions. The four projects are measured as before. "Before" is `main` at `3f96915d`, with the
+scoping rules.
+
+| Before, after | Private front end | Hono | Excalidraw | Caddy |
+|---|---|---|---|---|
+| Call links found | 59.4%, 92.1% | 55.2%, 75.7% | 56.6%, 93.2% | 72.6%, 77.6% |
+| Found, of real | 894, 1,387 of 1,506 | 1,051, 1,443 of 1,905 | 6,370, 10,488 of 11,257 | 5,089, 5,440 of 7,009 |
+| Wrong | 0, 0 of 1,388 | 2, 0 of 1,158 | 5, 0 of 10,792 | 0, 0 of 5,440 |
+| Called functions that show no caller | 402, 118 of 922 | 351, 173 of 790 | 1,600, 455 of 3,693 | 343, 240 of 1,688 |
+| Functions and classes stored | 1,280, 1,414 | 2,340, 3,006 | 4,731, 5,987 | 4,554, 4,748 |
+
+The compiler does not confirm 1, 4 and 339 of the TypeScript links. Checked against the code, they are right: it points to the
+property or the alias, and Menhir to the function behind it. 216 of them start in a function that a class field
+hands to a wrapper, as in `onKeyDown = withBatchedUpdates(...)`, which the reference does not count as a caller. Nine lead from `memo(Card)` to `Card`. Import links did not change.
+
+| Rule | Languages |
+|---|---|
+| Making an object with `new` is a call of its class, as Kotlin's `Foo()` is | TypeScript, JavaScript, Java, Kotlin, C++ |
+| A component in JSX, and `super()`, are calls | TypeScript, JavaScript |
+| Functions held in objects, class fields, `memo` and the like, namespaces, default and CommonJS exports are stored | TypeScript, JavaScript |
+| Abstract classes, constructors and interface or trait methods are stored | TypeScript, Java, Go and Rust, where the language has them |
+| A value has the type that is written, that `new` or a declared return type gives, or of the object it was taken from | TypeScript, JavaScript |
+| A call follows inheritance, getters and object members, over any number of steps | TypeScript, JavaScript |
+| The methods of a type are found in every file of its package | Go |
+| 200 functions per file | All |
+
+No link is made because two names match. A local name hides an imported one, a `let` that is set again has no type,
+and a receiver without a known type gets no link. The scoping rules left `const x = new C()` without a type,
+because inferring it gave wrong links in constructed cases. Those cases are tests, and pass with the type.
+
+What is still missed, counted by what each link needs. One link can need several:
+
+| Needs | Private front end | Hono | Excalidraw |
+|---|---|---|---|
+| Nested functions | 112 | 133 | 364 |
+| A type that only a compiler infers | 5 | 280 | 333 |
+| A function that is not stored | 8 | 75 | 178 |
+| More than 200 functions in one file | 0 | 131 | 0 |
+| All missed links | 119 | 462 | 769 |
+
+With nested functions done as well, a perfect scanner would reach 99.7%, 85.3% and 97.0%. The rest is what SCIP
+could add: 0.3%, 14.7% and 3.0%. In Hono, 252 of its 280 links are methods of `c`, the request context that every
+handler gets as an untyped parameter. A web app written with such a framework would have the same gap.
+
+In Caddy, 1,569 links are missed. 863 need the declared return type of a function, about 620 a written type that is
+reached through a field, an embedded struct or an interface, and only 5 need more than what the source says. Go
+does not need SCIP.
+
+- Known limits: a union of two classes gives no link, a type that is declared again inside a function or namespace is
+  not followed anywhere in that file, and what a call to an unknown function returns has no type.
+- Kotlin, Java, Rust and C++ projects were not measured. For them only unit tests show that the additions work.
+- Neo4j memory, for a made-up project of Excalidraw's new size (5,928 symbols, 10,563 call links) and the 512 MB
+  heap: a first publication takes 170 MB and replacing every row 260 MB, up from 133 and 192 MB with the old
+  counts. With 15,000 call links it is 278 MB. The 384 MB heap of the CI database was already too small for a
+  project of this size and was not tried again.
+- Excalidraw scans in 11.0 to 13.6 s, against 11.4 to 12.8 s before, run in turn.
+- The most functions stored in one project is 5,987, against the project cap of 20,000.
+
 ## Limits
 
 - Three TypeScript projects and one Go project. Kotlin, Java, Rust, C, C++ and plain JavaScript
-  projects were not measured.
+  projects were not measured, so for them only unit tests show that the new rules work.
 - The ceilings assume perfect rules. The Python rules came close to theirs, but nothing here proves that
   for TypeScript.
 - Without the packages, the compiler could not type some receivers: 455 calls outside tests in the front end,

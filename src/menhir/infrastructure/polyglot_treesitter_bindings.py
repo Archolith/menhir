@@ -18,7 +18,7 @@ class ImportTarget:
     """One definition a bound local name can name.
 
     `file` holds the definition and `name` is that name as written there. `name == ""` means the
-    module itself: a Go package, a TS `* as ns`, or a Rust module leaf. `owner` is the class
+    module itself: a Go package, or a Rust module leaf. `owner` is the class
     holding a statically imported member. `file == ""` is a definition outside the scanned files:
     the name is taken, so it never falls back to a local definition that shares it.
     """
@@ -33,8 +33,7 @@ class FileImports:
     """What one file's import statements bind, per scope (`()` for every language but Rust).
 
     `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
-    types are not included. `inner_types` names the types a TS/JS file declares below its top
-    level.
+    types are not included.
     """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
@@ -45,7 +44,6 @@ class FileImports:
     class_fields: dict[str, dict[str, str]] = field(default_factory=dict)
     top_level_types: set[str] = field(default_factory=set)
     direct_files: dict[Scope, set[str]] = field(default_factory=dict)
-    inner_types: frozenset[str] = frozenset()
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""
@@ -70,12 +68,6 @@ class FileImports:
 
     def targets(self, scope: Scope, local: str) -> set[ImportTarget]:
         return self.names.get(scope, {}).get(local, set())
-
-    def type_targets(self, name: str) -> set[ImportTarget]:
-        """What a written type name is imported from. One also declared in an inner scope could be
-        either type, so it counts as outside the scanned files."""
-        targets = self.targets((), name)
-        return {ImportTarget("", name)} if targets and name in self.inner_types else targets
 
     def open_in(self, scope: Scope, companion_only: bool = False) -> set[str]:
         """The files opened in *scope*; *companion_only* keeps those reached through a header."""

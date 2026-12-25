@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
-    _TS_JS_LANGS,
     _child_text_by_field,
     _first_child_of_types,
     _node_text,
@@ -31,8 +30,6 @@ _CLASS_NODES = frozenset({
 
 def class_fields_of(node: Node, data: bytes, lang: str) -> dict[str, str] | None:
     """Field name -> written type text of one class-like declaration, else None."""
-    if lang in _TS_JS_LANGS:
-        return _ts_class_fields(node, data)
     if lang == "java":
         return _java_class_fields(node, data)
     if lang == "kotlin":
@@ -120,8 +117,6 @@ def _c_class_name(node: Node, data: bytes) -> str:
 
 
 def _class_name(node: Node, data: bytes, lang: str) -> str:
-    if lang in _TS_JS_LANGS:
-        return _field_name_of(node, data, ("class_declaration", "class"))
     if lang == "java":
         return _field_name_of(node, data, ("class_declaration", "record_declaration"))
     if lang == "kotlin":
@@ -135,49 +130,6 @@ def _class_name(node: Node, data: bytes, lang: str) -> str:
     return ""
 
 
-# --- TypeScript / JavaScript ---------------------------------------------------------------
-
-def _ts_type_text(node: Node, data: bytes) -> str:
-    raw = _text(node.child_by_field_name("type"), data)
-    return raw[1:].strip() if raw.startswith(":") else raw
-
-
-def _ts_parameter_property(node: Node) -> bool:
-    return node.type in ("required_parameter", "optional_parameter") and any(
-        child.type in ("accessibility_modifier", "readonly") for child in node.children
-    )
-
-
-def _ts_class_fields(node: Node, data: bytes) -> dict[str, str] | None:
-    if node.type not in ("class_declaration", "class"):
-        return None
-    body = node.child_by_field_name("body") or _first_child_of_types(node, ("class_body",))
-    fields: dict[str, str] = {}
-    clashes: set[str] = set()
-    for child in body.children if body is not None else ():
-        if child.type in ("public_field_definition", "field_definition"):
-            name_node = (
-                child.child_by_field_name("name")
-                or child.child_by_field_name("property")
-            )
-            _record(fields, clashes, _text(name_node, data), _ts_type_text(child, data))
-        elif child.type == "method_definition":
-            _record_ts_constructor_properties(child, data, fields, clashes)
-    return _finish(fields, clashes)
-
-
-def _record_ts_constructor_properties(
-    node: Node, data: bytes, fields: dict[str, str], clashes: set[str]
-) -> None:
-    if _child_text_by_field(node, "name", data) != "constructor":
-        return
-    params = node.child_by_field_name("parameters")
-    for param in params.children if params is not None else ():
-        if not _ts_parameter_property(param):
-            continue
-        pattern = param.child_by_field_name("pattern")
-        if pattern is not None and pattern.type == "identifier":
-            _record(fields, clashes, _text(pattern, data), _ts_type_text(param, data))
 
 
 # --- Java ----------------------------------------------------------------------------------
