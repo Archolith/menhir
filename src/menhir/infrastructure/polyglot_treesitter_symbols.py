@@ -53,36 +53,34 @@ def extract_polyglot_symbols(
                 break
         return symbols, truncated
 
-    def walk(node: Any, class_ctx: str = "") -> None:
-        if truncated:
-            return
+    def enter(node: Any, class_ctx: str) -> list[tuple[Any, str]]:
+        """Store what *node* declares; the nodes to look at next, each with its class."""
         nt = node.type
+        nested: list[tuple[Any, str]] = []
 
         if lang == "kotlin":
             if nt in ("class_declaration", "object_declaration", "interface_declaration"):
                 ident = _first_child_of_types(node, ("type_identifier", "simple_identifier"))
                 name = _node_text(ident, data).strip() if ident is not None else ""
                 if add_sym(name, "class", node, parent=class_ctx):
-                    for ch in node.children:
-                        walk(ch, class_ctx=name or class_ctx)
-                return
+                    nested = [(ch, name or class_ctx) for ch in node.children]
+                return nested
             if nt == "function_declaration":
                 ident = _first_child_of_types(node, ("simple_identifier",))
                 name = _node_text(ident, data).strip() if ident is not None else ""
                 add_sym(name, "method" if class_ctx else "function", node, parent=class_ctx)
-                return
+                return nested
 
         elif lang == "java":
             if nt in ("class_declaration", "interface_declaration", "enum_declaration", "record_declaration"):
                 name = _child_text_by_field(node, "name", data)
                 if add_sym(name, "class", node, parent=class_ctx):
-                    for ch in node.children:
-                        walk(ch, class_ctx=name or class_ctx)
-                return
+                    nested = [(ch, name or class_ctx) for ch in node.children]
+                return nested
             if nt in ("method_declaration", "constructor_declaration", "compact_constructor_declaration"):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "method", node, parent=class_ctx)
-                return
+                return nested
 
         elif lang == "go":
             if nt == "type_spec":
@@ -93,36 +91,34 @@ def extract_polyglot_symbols(
                     for ch in declared.children:
                         if ch.type in ("method_elem", "method_spec"):  # the name depends on the grammar's version
                             add_sym(_child_text_by_field(ch, "name", data), "method", ch, parent=name)
-                return
+                return nested
             if nt == "function_declaration":
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "function", node)
-                return
+                return nested
             if nt == "method_declaration":
                 name = _child_text_by_field(node, "name", data)
                 recv = node.child_by_field_name("receiver")
                 parent = _extract_go_receiver_type(recv, data) if recv is not None else ""
                 add_sym(name, "method", node, parent=parent)
-                return
+                return nested
 
         elif lang == "rust":
             if nt in ("struct_item", "enum_item", "trait_item"):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "class", node)
                 if nt == "trait_item":
-                    for ch in node.children:
-                        walk(ch, class_ctx=name)
-                return
+                    nested = [(ch, name) for ch in node.children]
+                return nested
             if nt == "impl_item":
                 t_node = node.child_by_field_name("type")
                 impl_type = _extract_rust_type_name(t_node, data) if t_node is not None else ""
-                for ch in node.children:
-                    walk(ch, class_ctx=impl_type or class_ctx)
-                return
+                nested = [(ch, impl_type or class_ctx) for ch in node.children]
+                return nested
             if nt == "function_item" or (nt == "function_signature_item" and class_ctx):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "method" if class_ctx else "function", node, parent=class_ctx)
-                return
+                return nested
 
         elif lang in _C_CPP_LANGS:
             if nt in ("struct_specifier", "union_specifier", "enum_specifier", "class_specifier"):
@@ -130,20 +126,20 @@ def extract_polyglot_symbols(
                     name = _child_text_by_field(node, "name", data)
                     if add_sym(name, "class", node, parent=class_ctx):
                         if lang == "cpp":
-                            for ch in node.children:
-                                walk(ch, class_ctx=name or class_ctx)
-                    return
+                            nested = [(ch, name or class_ctx) for ch in node.children]
+                    return nested
             if nt == "function_definition":
                 decl = node.child_by_field_name("declarator")
                 fn_name, qual_cls = _extract_c_declarator_name(decl, data)
                 parent = qual_cls or class_ctx
                 add_sym(fn_name, "method" if parent else "function", node, parent=parent)
-                return
+                return nested
 
-        for ch in node.children:
-            walk(ch, class_ctx=class_ctx)
+        return [(ch, class_ctx) for ch in node.children]
 
-    walk(tree.root_node)
+    stack: list[tuple[Any, str]] = [(tree.root_node, "")]
+    while stack and not truncated:
+        stack.extend(reversed(enter(*stack.pop())))
     return symbols, truncated
 
 

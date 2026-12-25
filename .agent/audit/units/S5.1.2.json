@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S5.1.2",
   "title": "Polyglot Tree-sitter extraction",
-  "responsibility": "Pure-Python Tree-sitter structural extraction for Tier-1 non-Python files: language detection and parser cache, import extraction/resolution (TypeScript/JavaScript ESM, require and import(), through tsconfig aliases, repository packages and re-exports; JVM imports, Go imports/modules, Rust use/mod, C/C++ includes), symbol extraction (classes/interfaces/structs/enums/functions/methods and functions held in objects, with a 200-symbol file cap), call-edge resolution (imported symbols, constructors and JSX, class/self scope, written receiver types, Go/JVM packages, unique targets only), and symbol-index building. Consumed by ProjectScanner.scan for polyglot imports, symbols and call edges. The modules are pure extraction: no writes, no network, tree-sitter absence or parse failure degrades to empty results.",
+  "responsibility": "Pure-Python Tree-sitter structural extraction for Tier-1 non-Python files: language detection and parser cache, import extraction/resolution (TypeScript/JavaScript ESM, require and import(), through tsconfig aliases, repository packages and re-exports; JVM imports, Go imports/modules, Rust use/mod, C/C++ includes), symbol extraction (classes/interfaces/structs/enums/functions/methods and functions held in objects, with a 200-symbol file cap), call-edge resolution (imported symbols, constructors and JSX, class/self scope, written receiver types, Go/JVM packages, C linkage across files, unique targets only), and symbol-index building. Consumed by ProjectScanner.scan for polyglot imports, symbols and call edges. The modules are pure extraction: no writes, no network, tree-sitter absence or parse failure degrades to empty results.",
   "parent": "S5.1",
   "risk": "medium",
   "owns": [
@@ -11,6 +11,7 @@
     "src/menhir/infrastructure/polyglot_treesitter_imports.py",
     "src/menhir/infrastructure/polyglot_treesitter_js.py",
     "src/menhir/infrastructure/polyglot_treesitter_bindings.py",
+    "src/menhir/infrastructure/polyglot_treesitter_c_linkage.py",
     "src/menhir/infrastructure/polyglot_treesitter_call_resolve.py",
     "src/menhir/infrastructure/polyglot_treesitter_chain.py",
     "src/menhir/infrastructure/polyglot_treesitter_fields.py",
@@ -51,7 +52,8 @@
     "tests/test_polyglot_treesitter_scanner.py",
     "tests/test_js_import_links.py",
     "tests/test_polyglot_call_rules.py",
-    "tests/test_polyglot_call_scopes.py"
+    "tests/test_polyglot_call_scopes.py",
+    "tests/test_c_linkage.py"
   ],
   "invariants": [
     {
@@ -92,7 +94,7 @@
     },
     {
       "id": "I10",
-      "text": "Call-resolution precision: a call gets an edge only when one target is certain; unknown, untyped or ambiguous receivers produce none, call sites count only inside a known caller, and edges are deduplicated. extract_polyglot_call_edges in the facade picks the resolver. TS/JS (polyglot_treesitter_js_calls.py#JsCalls): each scope binds its names, the innermost wins and hides the outer; a name's value is worked out from imports, declarations, written types, `new`, returned types and object members, in at most _MAX_STEPS steps; a `let` that is set again, and a type name declared again below the top level, are unknown; a JSX tag, `new` and super() are calls of the component or class; a method is looked up on the class and then on what it extends. Go, Java, Kotlin and C/C++ (polyglot_treesitter_call_resolve.py#_CallResolver) and Rust (polyglot_treesitter_rust_calls.py) use FileImports bindings and lexical frames (polyglot_treesitter_scope.py). Go looks up a type's methods in its package. made_class links Java and C++ `new` and Kotlin `Foo()` to the class. _unique and _exact return a target only when all candidate paths agree."
+      "text": "Call-resolution precision: a call gets an edge only when one target is certain; unknown, untyped or ambiguous receivers produce none, call sites count only inside a known caller, and edges are deduplicated. extract_polyglot_call_edges in the facade picks the resolver. TS/JS (polyglot_treesitter_js_calls.py#JsCalls): each scope binds its names, the innermost wins and hides the outer; a name's value is worked out from imports, declarations, written types, `new`, returned types and object members, in at most _MAX_STEPS steps; a `let` that is set again, and a type name declared again below the top level, are unknown; a JSX tag, `new` and super() are calls of the component or class; a method is looked up on the class and then on what it extends. Go, Java, Kotlin and C/C++ (polyglot_treesitter_call_resolve.py#_CallResolver) and Rust (polyglot_treesitter_rust_calls.py) use FileImports bindings and lexical frames (polyglot_treesitter_scope.py). Go looks up a type's methods in its package. C calls a function of another file only where the caller or a header it reaches declares or defines it (polyglot_treesitter_c_linkage.py#CLinkage.file_of): one definition that is not `static` anywhere in the project, narrowed to files outside tests and then to the .c file beside the declaring header, else one definition in a header; two candidates give no edge. Definitions are counted in files past the symbol cap too. The walkers of whole files keep their own stack, so nesting depth cannot end a scan. made_class links Java and C++ `new` and Kotlin `Foo()` to the class. _unique and _exact return a target only when all candidate paths agree."
     },
     {
       "id": "I11",

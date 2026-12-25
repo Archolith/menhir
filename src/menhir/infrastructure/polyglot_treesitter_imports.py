@@ -15,8 +15,10 @@ from menhir.infrastructure.polyglot_treesitter_bindings import (
     FileImports, ImportTarget,
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_field_table
+from menhir.infrastructure.polyglot_treesitter_c_linkage import record_c_functions
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
+    _walk_nodes,
 )
 from menhir.infrastructure.polyglot_treesitter_js import JsModules
 from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
@@ -98,7 +100,7 @@ def _extract_go_imports(tree: Any, data: bytes) -> list[tuple[str, str, bool]]:
     """Return list of (import_path, alias_or_dir_name, alias_was_written)."""
     out: list[tuple[str, str, bool]] = []
 
-    def walk(node: Any) -> None:
+    def enter(node: Any) -> list[Any]:
         if node.type == "import_spec":
             path_node = node.child_by_field_name("path")
             name_node = node.child_by_field_name("name")
@@ -109,11 +111,10 @@ def _extract_go_imports(tree: Any, data: bytes) -> list[tuple[str, str, bool]]:
                 if not alias:
                     alias = imp_path.rsplit("/", 1)[-1]
                 out.append((imp_path, alias, written))
-            return
-        for ch in node.children:
-            walk(ch)
+            return []
+        return node.children
 
-    walk(tree.root_node)
+    _walk_nodes(tree.root_node, enter)
     return out
 
 
@@ -241,6 +242,11 @@ def _bind_file_imports(
         bind_rust_imports(rel_path, tree, data, file_set, add_edge, bound)
     elif lang in _C_CPP_LANGS:
         _bind_c(rel_path, tree, data, file_set, add_edge, bound)
+        if lang == "c":
+            if rel_path.lower().endswith(".h"):  # parsed as C++, which misreads a macro before a name
+                tree, data = _parse_tree(data.decode("utf-8", errors="replace"), "c")
+            if tree is not None:
+                record_c_functions(tree.root_node, data, bound)
 
 
 def _bind_jvm(
@@ -355,7 +361,7 @@ def _c_companion(target: str, file_set: set[str], importer: str) -> str:
 def _extract_c_includes(tree: Any, data: bytes) -> list[str]:
     includes: list[str] = []
 
-    def walk(node: Any) -> None:
+    def enter(node: Any) -> list[Any]:
         if node.type == "preproc_include":
             p_node = node.child_by_field_name("path")
             if p_node is not None:
@@ -367,11 +373,10 @@ def _extract_c_includes(tree: Any, data: bytes) -> list[str]:
                     inc = raw[1:-1].strip()
                     if inc:
                         includes.append(inc)
-            return
-        for ch in node.children:
-            walk(ch)
+            return []
+        return node.children
 
-    walk(tree.root_node)
+    _walk_nodes(tree.root_node, enter)
     return includes
 
 

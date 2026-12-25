@@ -9,13 +9,14 @@ artifact_status: COMPLETE
 
 Last updated 2026-12-25.
 
-Measured accuracy of the Tree-sitter scanner on TypeScript and Go. The
+Measured accuracy of the Tree-sitter scanner on TypeScript, Go and C. The
 [code graph accuracy record](menhir-code-graph-accuracy-record.md) covers Python and the file and symbol
 caps. Consumers: #1487 (scanner quality), #445 (benchmark), #1523, #911. Read this before changing the
 Tree-sitter scanner, and add new results here. This note authorizes no implementation.
 
 The figures describe the scanner before imports were followed, except in
-[After following imports](#after-following-imports) and [After fuller call rules](#after-fuller-call-rules).
+[After following imports](#after-following-imports), [After fuller call rules](#after-fuller-call-rules) and
+[C: Linux and Redis](#c-linux-and-redis).
 
 ## The short version
 
@@ -32,6 +33,8 @@ The figures describe the scanner before imports were followed, except in
 - What is left is mostly calls to nested functions, Go types that need one more step to read, and types that
   only a compiler can infer. The last kind is 0.3% of the links in one project, 3% in another and 15% in
   Hono, so a compiler index (SCIP) helps some projects a lot and others hardly at all.
+- In C it finds 88% of the calls written in Linux code, up from 49%, and 93% in Redis, up from 47%. SCIP is
+  not worth adding for C: at most the last 12% in Linux, for one set of build options at a time.
 
 ## Setup
 
@@ -337,9 +340,58 @@ does not need SCIP.
 - Excalidraw scans in 11.0 to 13.6 s, against 11.4 to 12.8 s before, run in turn.
 - The most functions stored in one project is 5,987, against the project cap of 20,000.
 
+## C: Linux and Redis
+
+"Before" is `main` at `fddec53b`, "after" adds the linkage rule below. The reference is Clang 18, asked for the
+function behind every call.
+
+- **Linux:** Ubuntu's `linux-source-6.8.0` (6.8.0-163.163). Measured are the 2,821 `.c` files that the standard x86 build
+  compiles, with every header in `include/` and `arch/x86/include/` and the others those files use: 10,287 files. The file and symbol limits
+  were lifted for this. All 2,844 compiled files, 23 of them generated, were read without errors.
+- **Redis:** 7.0.15 with the limits in place, 140 `.c` files including its bundled Lua and hiredis. It was not built, and five
+  files had an error, such as a missing generated header. The rule was written on Linux, and one parsing case was added
+  after reading Redis's misses.
+- A call is "written" when the called name stands in the caller's own text. Links whose caller is made by a macro or by the
+  build are left out: 59,852 in Linux, 16 in Redis.
+
+| Before, after | Linux | Redis |
+|---|---|---|
+| Written calls found | 49.3%, 87.7% | 47.2%, 93.0% |
+| Found, of real | 127,698, 227,235 of 259,098 | 6,923, 13,654 of 14,679 |
+| ... in the same file | 75,696, 75,699 of 75,885 | 5,097, 5,097 of 5,100 |
+| ... in a header | 46,608, 86,845 of 97,359 | 125, 537 of 576 |
+| ... in another `.c` file | 5,390, 64,665 of 72,678 | 1,701, 8,020 of 8,035 |
+| ... function not stored | 0, 0 of 8,977 | 0, 0 of 967 |
+| Not in this build, of the links drawn | 6.0%, 4.8% | 5.0%, 3.2% |
+| Called functions that show no caller | 17,247, 4,705 of 69,473 | 732, 225 of 3,484 |
+
+The real total of Linux also counts 4,199 written calls to functions that a macro makes, of which 4 and 26 are found; Redis has one.
+
+**The rule.** C has one definition of a function that is not `static` in a program. A call reaches it when the calling file, or a
+header it reaches over any number of includes, declares the function. Without a declaration, a single definition in such a header counts. Two candidates
+give no link, except that a test's replacement serves only tests, and that a `.c` file beside the declaring header wins.
+
+- Links not in this build come from code or versions of a function that another build option uses. 28 of Linux's 8,107 from before the rule
+  were read, and all 28 were of this kind; the new ones were sorted by script. `memset` and `memcpy` are 3,461 of the 8,482 new ones: x86 has its own in assembly, and
+  the link goes to the C version in `lib/string.c`.
+- 1,530 right links in Linux are gone, nearly all calls of `spin_lock` and its kin. Two headers define those, one for
+  real-time builds, and the old scanner saw only one of them.
+- Left in Linux: about 14,000 calls where a build option picks between versions of a function, 8,977 where the parser
+  trips over a macro and stores no function, and 4,173 to functions that a macro makes. 51,853 more calls are hidden inside macros.
+- Calls through function pointers have no target for the compiler either.
+- `scip-clang` was not run. It uses the same compiler, so Clang's answers are the most it could give. An index needs the kernel built,
+  10 minutes on 4 cores, and covers 2,821 of its 33,598 `.c` files.
+
+**Size.** `lib/test_bpf.c` nests 2,099 levels deep and ended every scan of the kernel with a `RecursionError`. The walkers of whole files now
+keep their own stack, and output for Go, Java, C++ and Rust standard library sources is identical. The whole kernel now scans in 125 s, but the limits keep 5,000 of
+78,040 files and 19,961 symbols. Almost no header is among them, so only 5.5% of the written calls are found. Large C projects need the limits
+raised, or a choice of folders.
+
+Scan time for the measured part of Linux did not change measurably: 198.2 s before, 197.8 s after, each beside other work.
+
 ## Limits
 
-- Three TypeScript projects and one Go project. Kotlin, Java, Rust, C, C++ and plain JavaScript
+- Three TypeScript projects, one Go project and two C projects. Kotlin, Java, Rust, C++ and plain JavaScript
   projects were not measured, so for them only unit tests show that the new rules work.
 - The ceilings assume perfect rules. The Python rules came close to theirs, but nothing here proves that
   for TypeScript.
