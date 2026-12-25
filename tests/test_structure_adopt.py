@@ -43,6 +43,10 @@ class _StoredMtimeNeo4j(RecordingNeo4j):
         return rows
 
 
+# How a file prune takes a row out of the index (#910).
+RETIRE = "SET n.structure_role = 'removed_file', n.file_mtime = null"
+
+
 def _compact(query: str) -> str:
     return " ".join(query.split())
 
@@ -77,7 +81,7 @@ def test_adopt_runs_after_stored_reads_and_before_file_prune_and_merge() -> None
         if "symbols_truncated: true" in q or "p.scanner_schema AS schema" in q
     ]
     adopt = _adopt_indices(neo4j)
-    prunes = [i for i, q in enumerate(queries) if "DETACH DELETE f, sym" in q]
+    prunes = [i for i, q in enumerate(queries) if RETIRE in q]
     merge = _first_project_merge(neo4j.calls)
 
     assert mtime_indices and schema_indices
@@ -90,7 +94,7 @@ def test_adopt_runs_after_stored_reads_and_before_file_prune_and_merge() -> None
         or "p.scanner_schema AS schema" in queries[i]
         for i in range(min(adopt))
     )
-    assert prunes, "the stored path missing from the scan must prune a file"
+    assert prunes, "the stored path missing from the scan must retire a file"
     assert max(adopt) < min(prunes)
     assert max(adopt) < merge
     assert min(prunes) < merge
@@ -309,7 +313,9 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
         (key for key in parameters if key.startswith("step")),
         key=lambda key: int(key[4:]),
     )
-    adopt_steps = [key for key in step_keys if parameters[key] == adopt_params]
+    # The closing collect takes the same parameters; the loop below ties each step to its statement.
+    same_params = [key for key in step_keys if parameters[key] == adopt_params]
+    adopt_steps = same_params[: len(statements)]
     assert len(adopt_steps) == len(statements)
 
     positions: list[int] = []
@@ -326,7 +332,7 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
     guard_at = statement.index("SET p.last_publication_probe = timestamp()")
     ownership_at = statement.index("WHERE rival_owners = 0")
     rename_at = statement.index("WHERE renamed_owners = 0")
-    prune_at = statement.index("DETACH DELETE f, sym")
+    prune_at = statement.index(RETIRE)
     merge_at = statement.index("MERGE (n:Entity {structure_project: $step")
     assert guard_at < min(positions)
     assert ownership_at < min(positions)
