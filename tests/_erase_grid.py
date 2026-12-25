@@ -75,7 +75,10 @@ class Gone:
 
 @dataclass(frozen=True)
 class Kept:
-    """The text belongs to something else: every variant in ``kept_variants`` must survive."""
+    """Every variant in ``kept_variants`` must survive.
+
+    The text belongs to something else, or (as the reason says) no running store can hold it.
+    """
 
     reason: str
     kept_variants: tuple[str, ...]
@@ -627,7 +630,9 @@ _VIEW_REPAIR_LEFT = gap(
     "Receipts written before the erase writers stopped storing names keep them in view_key, "
     "predicate, domain and the claimed_ copies; an erase only merges its own receipt "
     "(memory_queries_erasure.py:492-520), and only the operator command view_erase_cleanup "
-    "blanks old ones (cli/__init__.py:149).",
+    "blanks old ones (cli/__init__.py:149). Receipts written today hold no names: they keep "
+    "view_key only for scalar kinds, where it is namespace, uuid and a slot hash, and nothing "
+    "writes view_predicate or view_domain on a View since the event-history lane was removed.",
     "old_receipt",
 )
 _VIEW_REPAIR = (
@@ -698,9 +703,10 @@ _SIDECAR_REPLAY_ALL = gone(
 )
 _SIDECAR_RECEIPT = (
     kept(
-        "recall_receipts.reason has no current writer and a migration scrubs old values; the row "
-        "is keyed only by session_id (erasure_inventory.py:342-352), which no erase kind supplies "
-        "(erasure_coordinator.py:152-167, 388-392; erasure_purge.py:217-230).",
+        "No running store can hold this text: opening the store sets every recall_receipts.reason "
+        "to NULL and two triggers null later writes (schema_migrations.py:95-115, 401-403), so the "
+        "planter has to lift them. An erase itself neither clears nor reports such a row, which is "
+        "keyed only by session_id (erasure_inventory.py:342-352).",
         "target",
     ),
 ) * len(ERASE_KINDS)
