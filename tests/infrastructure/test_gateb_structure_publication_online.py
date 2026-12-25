@@ -705,6 +705,7 @@ def test_the_stale_edge_prune_starts_from_the_source_files(graph, rel_type):
     """Started from the targets, it visits every scanned file once per source: minutes at the cap."""
     repo, adapter, name, _root, claim = graph
     adapter.bootstrap_phase_one()
+    repo.execute("CALL db.awaitIndexes()")
     sent: list[tuple[str, dict]] = []
 
     class Recorder:
@@ -726,7 +727,7 @@ def test_the_stale_edge_prune_starts_from_the_source_files(graph, rel_type):
         with repo._get_driver().session(database="neo4j") as session:
             plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
         reads = [line for line in plan if "Seek" in line or "Scan" in line]
-        assert reads and all("a:Entity" in line for line in reads), plan
+        assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan
 
 
 @pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
