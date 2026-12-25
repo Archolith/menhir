@@ -34,7 +34,13 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    Departure,
+    record_departures,
+)
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from typing import Any
 from uuid import uuid4
@@ -435,6 +441,22 @@ class CandidateRepository:
         responsibility.
         """
         ns = str(namespace).strip() if namespace is not None else ""
+        # Read the candidate's fence key under the caller's tenant scope BEFORE the delete, and
+        # record which namespace it belonged to (#895). A missing node records nothing and is
+        # never guessed as 'default'; a recording failure propagates, so nothing is deleted
+        # without the durable record.
+        fence_rows = self.neo4j.execute(
+            f"""
+            MATCH (n:Entity {{uuid: $uuid}})
+            WHERE {tenant_scope_cypher("n")}
+            RETURN {fence_key_cypher("n")} AS fence_key
+            """,
+            {"uuid": uuid, **tenant_scope_params(ns or None)},
+        )
+        fence_key = str(fence_rows[0].get("fence_key") or "").strip() if fence_rows else ""
+        if not fence_key:
+            return False
+        record_departures([Departure(str(uuid), fence_key, KIND_NODE)])
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})

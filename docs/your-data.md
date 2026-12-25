@@ -35,7 +35,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid |
 | Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item (see below) |
-| Usage, registries, leases, queues | `llm_usage_events` (tokens, model, may hold prompt text in error fields), client and session registries, scheduler leases, pending actions, `erasure_subjects` | Sidecar SQLite | Never pruned | `llm_usage_events` by episode via erasure; the rest has no removal path |
+| Usage, registries, leases, queues | `llm_usage_events` (tokens, model, may hold prompt text in error fields), client and session registries, scheduler leases, pending actions, `erasure_subjects`, `departed_subjects` | Sidecar SQLite | Never pruned | `llm_usage_events` by episode via erasure; the rest has no removal path |
 | OAuth and client state | `client_tokens.db` (SHA-256 token hashes), `menhir_oauth_as.db` (OAuth clients, auth codes, refresh tokens), signing key | OAuth directory | Auth codes 120 s; refresh tokens 30 days; stale unused clients 24 h; revoked clients stay | `revoke_client` (soft) |
 | `.env` | API keys and secrets | See above | Until you remove it | Delete the file |
 | Logs | `server.log`, `server.err.log`, `server.access.log`, which may include memory text | Log directory | Rotated: 5 MB x 3 backups each | Delete the files |
@@ -207,10 +207,17 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   these notes: the store clears them as they are written, and its upgrade cleared older ones.
 - A namespace erase does not reach history text that is stored only under the uuid of an item
   that is already gone (#895).
+- **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo
+  leaves the graph other than by an explicit erase, menhir now keeps that item's id, its
+  namespace name, a kind label and a timestamp in the SQLite sidecar (`departed_subjects`).
+  Only ids and namespace names are kept, never memory text. These rows are never pruned, and
+  they stay after that namespace is erased. Recording this does not change what any erase
+  removes.
 - A check note names the memory it was written about. When that memory was merged into another
   memory, the note still names the merged-away memory, so deleting the surviving memory leaves
   the note.
-- `merge_audit`, `llm_usage_events`, the registries and `erasure_subjects` are never pruned.
+- `merge_audit`, `llm_usage_events`, the registries, `erasure_subjects` and
+  `departed_subjects` are never pruned.
   Erased ids stay in `erasure_subjects` permanently.
 - **Saved lab runs.** Recall Lab and Extraction Lab do not save runs. The first start of this
   version deletes the runs older versions saved; if that fails, Menhir logs a warning, starts

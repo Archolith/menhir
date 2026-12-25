@@ -407,8 +407,8 @@
     "query": 11
   },
   "src/menhir/infrastructure/candidate_repository.py": {
-    "driver": 6,
-    "query": 5
+    "driver": 7,
+    "query": 6
   },
   "src/menhir/infrastructure/candidate_write_repository.py": {
     "query": 1
@@ -505,7 +505,7 @@
   "src/menhir/infrastructure/episode_maintenance.py": {
     "construction": 1,
     "driver": 5,
-    "query": 15
+    "query": 16
   },
   "src/menhir/infrastructure/episode_stamping.py": {
     "driver": 1,
@@ -606,7 +606,7 @@
     "schema": 1
   },
   "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py": {
-    "query": 23
+    "query": 24
   },
   "src/menhir/infrastructure/falkor_backend/misc.py": {
     "query": 4
@@ -664,7 +664,7 @@
     "query": 4
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py": {
-    "query": 8
+    "query": 9
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py": {
     "query": 8
@@ -940,8 +940,8 @@
     "query": 2
   },
   "src/menhir/infrastructure/todo_repository_read.py": {
-    "driver": 4,
-    "query": 4
+    "driver": 5,
+    "query": 5
   },
   "src/menhir/infrastructure/todo_repository_search.py": {
     "driver": 3,
