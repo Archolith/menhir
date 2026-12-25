@@ -283,26 +283,30 @@ class _CallResolver(MemberChainMixin):
         if method or target.file == self.rel_path:
             return method
         built = ref if self._type_declares(*ref) else self.js_modules.built_from(ref)
-        if built is not None:
-            return self._ts_class_method(built, callee)
-        # An imported object, not a class: the one function of that name in the file that makes it.
+        if built is not None and (method := self._ts_class_method(built, callee)) is not None:
+            return method
+        # An object, or a class whose parent is unclear: the one function of that name in the file that makes it.
         return _unique([
             *self.index.methods_by_name.get(target.file, {}).get(callee, []),
             *filter(None, [self.index.functions.get(target.file, {}).get(callee)]),
         ]) or ""
 
-    def _ts_class_method(self, cls: JsRef | None, callee: str) -> str:
-        """The method *callee* of the class *cls*, or of the nearest class it extends."""
+    def _ts_class_method(self, cls: JsRef | None, callee: str) -> str | None:
+        """The method *callee* of the class *cls* or of the nearest class it extends, None when a parent is unclear."""
         seen: set[JsRef] = set()
         while cls is not None and cls not in seen:
             seen.add(cls)
             if method := self.index.find_method(cls.path, cls.name, callee):
                 return method
+            if self.js_modules.has_member(cls, callee):
+                # An abstract class's methods are stored without the class. Others are a field or past the cap.
+                abstract = not self._type_declares(*cls)
+                return self.index.find_method(cls.path, "", callee) if abstract else ""
             imports = self.index.file_imports.get(cls.path)
             if imports is not None and callee in imports.class_fields.get(cls.name, ()):
                 return ""  # a field hides what the parent calls so
             cls = self.js_modules.parent(cls)
-        return ""
+        return None if cls is None else ""
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
@@ -423,9 +427,11 @@ def _field_binding(binding: Binding, file: str) -> Binding:
 
 def _this_class(node: Node, name: str, data: bytes) -> str:
     """The class of `const x = this` or `self = this`, "" where `this` is no instance of a named one."""
-    value, parent = node.child_by_field_name("value"), node.parent
+    target, value, parent = node.child_by_field_name("name"), node.child_by_field_name("value"), node.parent
     if value is None or value.type != "this" or parent is None:
         return ""
+    if target is None or target.type != "identifier":
+        return ""  # `const { x } = this` is a field
     if name != "self" and parent.children[0].type != "const":
         return ""  # may hold something else later
     while parent is not None and parent.type != "class_body":
@@ -553,7 +559,7 @@ class _CallEdgeWalker:
         """A JS/TS declarator that is a `require` carries its import targets; `self = this` its class."""
         if node.type == "variable_declarator":
             if own := _this_class(node, name, self.data):
-                return Binding(targets=frozenset({ImportTarget(self.rel_path, own)}))
+                return Binding(type=own, targets=frozenset({ImportTarget(self.rel_path, own)}))
             targets = self.file_imports.targets(("require", str(node.start_byte)), name)
             if targets:
                 return Binding(targets=frozenset(targets))

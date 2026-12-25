@@ -187,11 +187,11 @@ class MemberChainMixin:
         targets = self._imports_of(from_file).type_targets(qualifier)
         if any(not target.file for target in targets):
             return []  # outside the repository: a candidate of its own, never this class
-        # `N.Type` of an exported namespace `N` is not the class `Type` beside `N`.
+        # `N.Type` of an exported namespace `N` is a class in `N`, not one beside it.
         found = [
             (target.file, name) if target.name else self._ts_exported(target.file, name)
             for target in targets
-            if not (target.name and self.js_modules.is_top_level_class(JsRef(target.file, name)))
+            if not target.name or self.js_modules.in_namespace(JsRef(target.file, target.name), name)
         ]
         return [(file, cls) for file, cls in found if file and self._type_declares(file, cls)]
 
@@ -244,12 +244,12 @@ class MemberChainMixin:
     def _root_type(self, owner: str, frames: Frames) -> tuple[str, str] | None:
         """`(written type, declaring file)` of the root binding, else None.
 
-        A binding with import targets, a smart-pointer (pointee) root, an unknown type
-        or an unbound name resolves nothing.
+        An import, a smart-pointer (pointee) root, an unknown type or an unbound name
+        resolves nothing; `self = this` has both a type and a target.
         """
         binding = lookup(frames, owner)
         if binding is not None:
-            if binding.targets or binding.pointee or not binding.type:
+            if binding.pointee or not binding.type:
                 return None
             return binding.type, binding.file or self.rel_path
         typ = self.file_types.get(owner, "")

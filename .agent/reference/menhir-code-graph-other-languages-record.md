@@ -255,14 +255,20 @@ C++), calls into Python files left out, compared with `main` at `4851b9084`:
 - These are counts, not recall or precision, because no compiler was used as the reference.
 - Known wrong links that `main` does not draw, from constructed cases: a nested Java type whose outer class
   differs, a field of a C++ class when two namespaces hold a class of that name, and a TypeScript class whose
-  static method has the name of a method it inherits or of an instance method the call meant. Searching only the declaring file fixed the C++ case but
-  removed 232 links in Cataclysm-DDA.
+  static method has the name of a method it inherits or of an instance method the call meant. Searching only
+  the declaring file fixed the C++ case but removed 232 links in Cataclysm-DDA. An override made by
+  assignment (`this.run = make()`, `A.prototype.run = ..`) is not seen, so the parent's method is linked. So
+  is a `module.exports` method replaced in a rare form: destructuring, `delete`, a second key of the same
+  name, a comment inside the assignment, or another file.
 - Known wrong links that `main` draws too: a method called on an imported value that is neither a class nor
   made by `new` goes to the only function of that name in its file, so `list.map()` on an exported array can
-  reach an unrelated `map` there.
+  reach an unrelated `map` there. The same holds for a class whose parent is an expression, a value or in a
+  namespace of the file.
 - Known right links that `main` draws and this does not: a static call on a class inside a namespace of the
-  same file, a function of a namespace merged with a class, and a file that imports its own object through
-  another module.
+  same file, a function of a namespace merged with a class, a file that imports its own object through
+  another module, methods given to a constructor or added to a class (`new Vue({ methods })`,
+  `Object.assign(Api.prototype, ..)`), a class whose name a class inside a function also has when that one
+  has a field of the method's name, and `self` set as `this as A`, `this!`, `(this)` or after its declaration.
 
 ## Limits
 
