@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 from menhir.infrastructure.project_scanner_core import SymbolEntry
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
+from menhir.infrastructure.polyglot_treesitter_c_linkage import CLinkage
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _node_text, _sym_path, lang_for_path,
 )
@@ -53,6 +54,7 @@ class PolyglotSymbolIndex:
     jvm_declared: dict[str, set[str]] = field(default_factory=dict)
     unindexed_files: frozenset[str] = frozenset()  # past the project symbol cap, so none stored
     rust_enums: dict[str, set[str]] = field(default_factory=dict)  # file -> enum names
+    c_linkage: CLinkage = field(default_factory=CLinkage)
     classes: dict[str, dict[str, str]] = field(default_factory=dict)  # file -> name or Outer.Inner -> symbol path
 
     def find_function(self, file: str, name: str) -> str:
@@ -100,6 +102,7 @@ def build_symbol_index(
         jvm_declared,
         frozenset(unindexed_files),
         _rust_enum_names(symbols),
+        CLinkage.build(file_imports or {}),
         _classes_by_file(symbols),
     )
 

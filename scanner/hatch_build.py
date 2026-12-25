@@ -23,6 +23,7 @@ MODULES = (
     "infrastructure.path_containment",
     "infrastructure.polyglot_treesitter",
     "infrastructure.polyglot_treesitter_bindings",
+    "infrastructure.polyglot_treesitter_c_linkage",
     "infrastructure.polyglot_treesitter_call_resolve",
     "infrastructure.polyglot_treesitter_chain",
     "infrastructure.polyglot_treesitter_core",

@@ -59,11 +59,13 @@ def _go_file_vars(root: Node, data: bytes) -> dict[str, str]:
                       for c in spec.children if c.type == "identifier")
 _C_FILE_VAR_CONTAINERS = _sset("declaration_list namespace_definition linkage_specification")
 def _c_file_var_declarations(node: Node) -> Iterable[Node]:
-    for child in _named_children(node):
+    stack = _named_children(node)[::-1]
+    while stack:  # a long `#elif` chain nests one level per branch
+        child = stack.pop()
         if child.type == "declaration":
             yield child
         elif child.type in _C_FILE_VAR_CONTAINERS or child.type.startswith("preproc_"):
-            yield from _c_file_var_declarations(child)
+            stack.extend(reversed(_named_children(child)))
 def _c_file_vars(root: Node, data: bytes, lang: str) -> dict[str, str]:
     return _var_table((name, make_binding(_child_text_by_field(child, "type", data), lang).type)
                       for child in _c_file_var_declarations(root)

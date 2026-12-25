@@ -33,7 +33,9 @@ class FileImports:
     """What one file's import statements bind, per scope (`()` for every language but Rust).
 
     `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
-    types are not included.
+    types are not included. `c_functions` maps the functions a C/C++ file defines at its top level to
+    whether every definition says `static`; `c_prototypes` names the ones it declares without
+    `static`, which may be defined in any other file of the program.
     """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
@@ -44,6 +46,8 @@ class FileImports:
     class_fields: dict[str, dict[str, str]] = field(default_factory=dict)
     top_level_types: set[str] = field(default_factory=set)
     direct_files: dict[Scope, set[str]] = field(default_factory=dict)
+    c_functions: dict[str, bool] = field(default_factory=dict)
+    c_prototypes: set[str] = field(default_factory=set)
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""
