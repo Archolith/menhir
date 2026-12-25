@@ -101,21 +101,44 @@ def departures_for_node(
     return tuple(out)
 
 
+def _departure_keys(props: Mapping[str, Any], fence_key: str) -> tuple[str, ...]:
+    """The fence key, plus ``group_id``'s key when it names a different silo.
+
+    A namespace erase selects a node either by raw ``group_id`` or by its silo key, so a
+    node whose nonblank ``group_id`` disagrees with its fence key departs under both.
+    """
+    group_id = props.get("group_id")
+    if props.get("namespace") is None or group_id is None or not str(group_id).strip():
+        return (fence_key,)
+    other = normalize_namespace(group_id)
+    return (fence_key,) if other == fence_key else (fence_key, other)
+
+
 def departures_from_node(
     subject_uuid: str,
     labels: Iterable[str],
     properties: Mapping[str, Any],
 ) -> tuple[Departure, ...]:
-    """Departures for a node read as labels plus raw (decoded) properties."""
+    """Departures for a node read as labels plus raw (decoded) properties.
+
+    A node whose nonblank ``group_id`` names a different silo than its fence key departs
+    under BOTH keys -- the fence key first, then ``normalize_namespace(group_id)`` --
+    because a namespace erase selects it by either the raw ``group_id`` or the silo key.
+    """
     props = properties or {}
-    key = fence_key_from_properties(props)
-    if _EPISODIC_LABEL not in tuple(labels or ()):
-        return departures_for_node(subject_uuid, namespace=key)
-    return departures_for_node(
-        subject_uuid,
-        namespace=key,
-        reserved_twin_uuids=props.get("reserved_twin_uuids") or (),
-        resolved_episode_uuid=props.get("resolved_episode_uuid"),
+    keys = _departure_keys(props, fence_key_from_properties(props))
+    episodic = _EPISODIC_LABEL in tuple(labels or ())
+    twins = (props.get("reserved_twin_uuids") or ()) if episodic else ()
+    resolved = props.get("resolved_episode_uuid") if episodic else None
+    return tuple(
+        departure
+        for key in keys
+        for departure in departures_for_node(
+            subject_uuid,
+            namespace=key,
+            reserved_twin_uuids=twins,
+            resolved_episode_uuid=resolved,
+        )
     )
 
 
@@ -248,3 +271,21 @@ def fetch_departures(
             return []
         conn.row_factory = sqlite3.Row
         return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+
+def fetch_departed_uuids(conn: sqlite3.Connection, keys: Iterable[str]) -> set[str]:
+    """Every recorded subject uuid whose namespace is one of ``keys``.
+
+    A missing ``departed_subjects`` table reads as empty, like :func:`fetch_departures`;
+    any other SQLite error propagates rather than masquerading as "no departures".
+    """
+    wanted = sorted({key for key in keys if isinstance(key, str) and key})
+    if not wanted or not _has_table(conn, "departed_subjects"):
+        return set()
+    placeholders = ",".join("?" for _ in wanted)
+    rows = conn.execute(
+        "SELECT DISTINCT subject_uuid FROM departed_subjects "
+        f"WHERE namespace IN ({placeholders})",
+        wanted,
+    ).fetchall()
+    return {str(row[0]) for row in rows if row and row[0]}

@@ -16,9 +16,7 @@ from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
     _JVM_LANGS,
-    _TS_JS_LANGS,
 )
-from menhir.infrastructure.polyglot_treesitter_js import JsRef
 from menhir.infrastructure.polyglot_treesitter_scope import (
     Binding,
     Frames,
@@ -27,7 +25,6 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
 )
 
 if TYPE_CHECKING:
-    from menhir.infrastructure.polyglot_treesitter_js import JsModules
     from menhir.infrastructure.polyglot_treesitter_resolve import PolyglotSymbolIndex
 
 
@@ -40,7 +37,6 @@ class MemberChainMixin:
     index: PolyglotSymbolIndex
     imported: tuple[str, ...]
     file_types: dict[str, str]
-    js_modules: JsModules
 
     if TYPE_CHECKING:
         def _binding_method(self, binding: Binding, callee: str, op: str) -> str | None:
@@ -69,13 +65,13 @@ class MemberChainMixin:
     ) -> str | None:
         """`this.x.m()`/`recv.x.m()` read own fields; `a.b.m()` reads one declared field.
 
-        Java/Kotlin/TS dotted qualifiers name a type only when their root is not a value;
+        Java/Kotlin dotted qualifiers name a type only when their root is not a value;
         a longer chain is never guessed; C/C++ keeps the `a::B::f()` qualified rule.
         """
         if self.lang in _C_CPP_LANGS and op == "::":
             return self._last_segment(callee, chain[-1])
         if (
-            (self.lang in _JVM_LANGS or self.lang in _TS_JS_LANGS)
+            self.lang in _JVM_LANGS
             and len(chain) >= 2
             and not self._chain_root_is_value(chain[0], recv_var, frames)
         ):
@@ -101,8 +97,6 @@ class MemberChainMixin:
         """`(declaring file, class name)` this written type names by full name."""
         if self.lang in _JVM_LANGS:
             return self._jvm_type_candidates(typ, from_file)
-        if self.lang in _TS_JS_LANGS:
-            return self._ts_dotted_candidates(typ, from_file)
         return []
 
     def _jvm_type_candidates(self, typ: str, from_file: str) -> list[tuple[str, str]]:
@@ -179,26 +173,6 @@ class MemberChainMixin:
                     out.append((file, classes[-1]))
         return list(dict.fromkeys(out))
 
-    def _ts_dotted_candidates(self, typ: str, from_file: str) -> list[tuple[str, str]]:
-        """TS `ns.Type`: only when `ns` is an import binding, then look Type up there."""
-        qualifier, _, name = typ.partition(".")
-        if not qualifier or not name:
-            return []
-        targets = self._imports_of(from_file).type_targets(qualifier)
-        if any(not target.file for target in targets):
-            return []  # outside the repository: a candidate of its own, never this class
-        # `N.Type` of an exported namespace `N` is a class in `N`, not one beside it.
-        found = [
-            (target.file, name) if target.name else self._ts_exported(target.file, name)
-            for target in targets
-            if not target.name or self.js_modules.in_namespace(JsRef(target.file, target.name), name)
-        ]
-        return [(file, cls) for file, cls in found if file and self._type_declares(file, cls)]
-
-    def _ts_exported(self, file: str, name: str) -> tuple[str, str]:
-        """`(file, name)` of what a TS/JS module exports as *name*, `("", "")` when unknown."""
-        ref = self.js_modules.exported(file, name)
-        return (ref.path, ref.name) if ref is not None else ("", "")
 
     def _type_declares(self, file: str, name: str) -> bool:
         """Whether *file* declares a class named *name*, nested classes included."""
@@ -259,7 +233,7 @@ class MemberChainMixin:
 
     def _type_fields(self, typ: str, root_file: str) -> tuple[dict[str, str], str] | None:
         """`(fields, declaring file)` of the one class `typ` names, else None."""
-        if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
+        if self.lang in _JVM_LANGS:
             found = [
                 (fields, file)
                 for file, cls in self._type_candidates(typ, root_file)
@@ -270,7 +244,7 @@ class MemberChainMixin:
         if self.lang == "go" and "." in typ:
             qualifier, name = typ.rsplit(".", 1)
         imports = self._imports_of(root_file)
-        targets = imports.type_targets(qualifier or name)
+        targets = imports.targets((), qualifier or name)
         if targets:
             found = [
                 (fields, target.file)
@@ -291,8 +265,6 @@ class MemberChainMixin:
         """The files that may declare an unqualified type written in *root_file*."""
         if self.lang == "go":
             files = [root_file, *self._go_package_files(root_file)]
-        elif self.lang in _TS_JS_LANGS:
-            files = [root_file]
         else:
             files = [root_file, *self.imported]
         return list(dict.fromkeys(files))

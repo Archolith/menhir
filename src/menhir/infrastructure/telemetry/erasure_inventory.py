@@ -676,6 +676,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operation_subjects", "subject_uuid"),
         ("graph_operation_subjects_backfill", "done_at"),
         ("graph_operation_subjects_backfill_wide", "done_at"),
+        ("departed_subjects_backfill", "done_at"),
         # erasure_subjects -- identifiers (uuids, namespace keys) and timestamps only
         ("erasure_subjects", "op_id"),
         ("erasure_subjects", "subject_type"),
@@ -726,7 +727,9 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
 #: Subject types the denylist (and the closure row-delete) treats as erased closure items.
 #: FLAGGED_UUID and CONTEXT_HOLDER_UUID are live shared items: they are column-purged but never
 #: denylisted and never row-deleted.
-CLOSURE_SUBJECT_TYPES: tuple[str, ...] = ("NODE_UUID", "EPISODE_UUID", "DERIVED_UUID")
+CLOSURE_SUBJECT_TYPES: tuple[str, ...] = (
+    "NODE_UUID", "EPISODE_UUID", "DERIVED_UUID", "DEPARTED_UUID",
+)
 
 #: Columns a CONTEXT_HOLDER_UUID purge may blank (plan 3.5): prompt/provider text that can embed
 #: closure text. Keyed by the holder's episode_uuid; no other column of that row is touched.

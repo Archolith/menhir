@@ -64,7 +64,8 @@ def _rows(db: Path) -> list[tuple[Any, ...]]:
 )
 def test_namespace_mapping_matches_fence_key_cypher(properties, expected) -> None:
     assert fence_key_from_properties(properties) == expected
-    (departure,) = departures_from_node("u1", ["Entity"], properties)
+    # The fence key comes first; a differing group_id adds a second row (#895).
+    departure = departures_from_node("u1", ["Entity"], properties)[0]
     assert departure == Departure("u1", expected, KIND_NODE)
 
 
@@ -746,3 +747,68 @@ def test_orphan_cleanup_crashed_between_record_and_delete_keeps_the_record_and_r
     assert _rows(isolated_telemetry_db) == recorded, "the departure outlives the failed delete"
     assert repo.cleanup_orphan_episodes("s1") == 1
     assert _rows(isolated_telemetry_db) == recorded, "the retry adds no duplicate"
+
+
+# 8 --------------------------------------------------------------------------- group_id silo key
+def test_a_node_whose_group_id_names_another_silo_departs_under_both_keys() -> None:
+    props = {"namespace": "ns-a", "group_id": "tenant-g"}
+    assert departures_from_node("u1", ["Entity"], props) == (
+        Departure("u1", "ns-a", KIND_NODE),
+        Departure("u1", "tenant-g", KIND_NODE),
+    )
+
+
+def test_an_episodic_node_whose_group_id_names_another_silo_departs_under_both_keys() -> None:
+    props = {
+        "namespace": "ns-a",
+        "group_id": "tenant-g",
+        "reserved_twin_uuids": ["twin-1"],
+        "resolved_episode_uuid": "res-1",
+    }
+    assert departures_from_node("q-1", ["Episodic"], props) == (
+        Departure("q-1", "ns-a", KIND_NODE),
+        Departure("twin-1", "ns-a", KIND_TWIN),
+        Departure("res-1", "ns-a", KIND_RESOLVED_EPISODE),
+        Departure("q-1", "tenant-g", KIND_NODE),
+        Departure("twin-1", "tenant-g", KIND_TWIN),
+        Departure("res-1", "tenant-g", KIND_RESOLVED_EPISODE),
+    )
+
+
+def test_a_blank_namespace_with_a_group_id_departs_under_default_and_the_group_id() -> None:
+    props = {"namespace": "", "group_id": "g"}
+    assert departures_from_node("u1", ["Entity"], props) == (
+        Departure("u1", "default", KIND_NODE),
+        Departure("u1", "g", KIND_NODE),
+    )
+
+
+@pytest.mark.parametrize(
+    "properties",
+    [
+        {"namespace": " ns-a ", "group_id": "ns-a"},
+        {"namespace": "ns-a", "group_id": ""},
+        {"namespace": "ns-a", "group_id": "  "},
+        {"namespace": "ns-a"},
+        {"group_id": "tenant-g"},
+        {"namespace": None, "group_id": "tenant-g"},
+    ],
+)
+def test_matching_or_missing_names_keep_a_single_key(properties) -> None:
+    expected = fence_key_from_properties(properties)
+    assert departures_from_node("u1", ["Entity"], properties) == (
+        Departure("u1", expected, KIND_NODE),
+    )
+
+
+def test_a_differing_group_id_records_departures_under_both_keys(
+    isolated_telemetry_db: Path,
+) -> None:
+    departures = departures_from_node(
+        "u1", ["Entity"], {"namespace": "ns-a", "group_id": "tenant-g"}
+    )
+    assert record_departures(departures, db_path=isolated_telemetry_db) == 2
+    assert sorted(_rows(isolated_telemetry_db)) == [
+        ("u1", "ns-a", KIND_NODE),
+        ("u1", "tenant-g", KIND_NODE),
+    ]

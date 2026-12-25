@@ -6,6 +6,7 @@ Part of menhir.infrastructure.polyglot_treesitter; the module paths come from
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -68,8 +69,7 @@ from menhir.infrastructure.polyglot_treesitter_symbols import _extract_rust_type
 from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
-    from menhir.infrastructure.polyglot_treesitter_js import JsModules
-    from tree_sitter import Node
+        from tree_sitter import Node
 
 
 def _index_file_set(index: PolyglotSymbolIndex) -> set[str]:
@@ -109,11 +109,10 @@ class _RustCallResolver(_CallResolver):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
-        js_modules: JsModules,
         file_set: set[str],
         module_items: RustModuleItems | None = None,
     ) -> None:
-        super().__init__("rust", rel_path, file_imports, index, imported, file_types, js_modules)
+        super().__init__("rust", rel_path, file_imports, index, imported, file_types)
         self.module_items = module_items if module_items is not None else RustModuleItems()
         self.file_set = file_set
         self.crate_root = rust_crate_root_parts(rel_path, file_set)
@@ -444,6 +443,17 @@ class _RustCallResolver(_CallResolver):
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class _RustContext:
+    """What surrounds a node: its function, its class, its `use` scope and the names in scope."""
+
+    caller_sym: str = ""
+    class_ctx: str = ""
+    rust_scope: tuple[str, ...] = ()
+    frames: Frames = ()
+    own_fields: dict[str, Binding] | None = None
+
+
 class _RustCallEdgeWalker(_CallEdgeWalker):
     """Walks one Rust file, recording call edges under the Rust scoping rules."""
 
@@ -458,29 +468,30 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         super().__init__("rust", data, rel_path, tl_lookup, method_lookup, resolver)
         self.rust_resolver = resolver
 
-    def walk_rust(
-        self,
-        node: Node,
-        caller_sym: str = "",
-        class_ctx: str = "",
-        rust_scope: tuple[str, ...] = (),
-        frames: Frames = (),
-        own_fields: dict[str, Binding] | None = None,
-    ) -> None:
-        enclosing = frames[-1] if frames else None
-        frames = self._rust_child_frames(node, frames)
-        rust_scope = self._rust_child_scope(node, rust_scope)
-        class_ctx, own_fields = self._rust_owner_fields(node, class_ctx, own_fields)
-        caller_sym = self._rust_caller_sym(node, caller_sym, class_ctx)
+    def walk_rust(self, root: Node) -> None:
+        """Visit the file depth first; what a node declares is bound once its children are done."""
+        visits: list[tuple[Node, _RustContext, bool]] = [(root, _RustContext(), False)]
+        while visits:
+            node, context, leaving = visits.pop()
+            if leaving:
+                self._rust_bind_declared(node, context.frames[-1])
+                continue
+            if context.frames:
+                visits.append((node, context, True))
+            inner = self._enter_rust_node(node, context)
+            visits.extend((child, inner, False) for child in reversed(node.children))
+
+    def _enter_rust_node(self, node: Node, context: _RustContext) -> _RustContext:
+        """Record the call *node* makes, if any; the context its children are visited in."""
+        frames = self._rust_child_frames(node, context.frames)
+        rust_scope = self._rust_child_scope(node, context.rust_scope)
+        class_ctx, own_fields = self._rust_owner_fields(node, context.class_ctx, context.own_fields)
+        caller_sym = self._rust_caller_sym(node, context.caller_sym, class_ctx)
         if caller_sym and node.type == "call_expression":
             self._record_rust_call(
                 node, caller_sym, class_ctx, frames, own_fields, rust_scope
             )
-        for child in node.children:
-            self.walk_rust(
-                child, caller_sym, class_ctx, rust_scope, frames, own_fields
-            )
-        self._rust_bind_declared(node, enclosing)
+        return _RustContext(caller_sym, class_ctx, rust_scope, frames, own_fields)
 
     def _rust_child_frames(self, node: Node, frames: Frames) -> Frames:
         """The frames in force inside *node*, after its scope and parameter entry."""
@@ -501,7 +512,9 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         class_ctx: str,
         own_fields: dict[str, Binding] | None,
     ) -> tuple[str, dict[str, Binding] | None]:
-        """The class and own fields an `impl` block gives its children."""
+        """The class and own fields an `impl` block or a trait gives its children."""
+        if node.type == "trait_item":
+            return _child_text(node, "name", self.data), {}
         if node.type != "impl_item":
             return class_ctx, own_fields
         type_node = node.child_by_field_name("type")
@@ -519,11 +532,9 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         return self._caller_symbol(fn_name, class_ctx) or caller_sym
 
     def _rust_bind_declared(
-        self, node: Node, enclosing: dict[str, Binding] | None
+        self, node: Node, enclosing: dict[str, Binding]
     ) -> None:
         """A nested name is visible to the frame its enclosing node opened."""
-        if enclosing is None:
-            return
         decls = declared_bindings(node, self.data, "rust")
         if decls:
             enclosing.update(decls)
@@ -568,7 +579,6 @@ def extract_rust_call_edges(
     file_imports: FileImports | None,
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
-    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -585,7 +595,6 @@ def extract_rust_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, "rust"),
-        js_modules,
         file_set,
         rust_module_items(tree, data, rust_scope_at, _use_declaration_locals),
     )

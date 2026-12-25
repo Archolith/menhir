@@ -21,6 +21,7 @@ from menhir.infrastructure.departed_subjects import (
     ensure_schema as ensure_departed_subjects_schema,
     record_departures,
 )
+from menhir.infrastructure.departed_subjects_backfill import backfill_departures_once
 from menhir.infrastructure.graph_operations_erasure_watermark import (
     ERASURE_CHECKED_KINDS,
     ErasureWatermark,
@@ -236,12 +237,19 @@ class _GraphOperationsPrepareMixin:
                 # here, outside `prepare`'s transaction, so recording a departure inside that
                 # transaction never meets a missing table.
                 ensure_departed_subjects_schema(conn)
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS departed_subjects_backfill "
+                    "(done_at TEXT NOT NULL)"
+                )
                 self._backfill_participant_locks(conn)
                 self._backfill_operation_subjects(conn, "graph_operation_subjects_backfill")
                 self._backfill_operation_subjects(
                     conn, "graph_operation_subjects_backfill_wide"
                 )
+                # The schema commits first: the backfill below commits page by page, so its
+                # scan never holds the write lock against another process.
                 conn.commit()
+                backfill_departures_once(conn)
             self._initialized = True
 
     def _backfill_operation_subjects(self, conn: sqlite3.Connection, marker: str) -> None:

@@ -1,7 +1,7 @@
-"""Scoped call-edge resolution for the non-Rust polyglot languages.
+"""Scoped call-edge resolution for the polyglot languages other than Rust and TypeScript/JavaScript.
 
 Part of menhir.infrastructure.polyglot_treesitter; Rust call resolution lives in
-`polyglot_treesitter_rust_calls` and is dispatched by the facade.
+`polyglot_treesitter_rust_calls` and TypeScript/JavaScript in `polyglot_treesitter_js_calls`; the facade picks one.
 
 A call edge exists only when the language's scoping rules name one definition: a name that is
 explicitly bound and whose target does not hold that definition gets no edge, never a file or
@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
@@ -23,7 +24,6 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
     _IMPLICIT_THIS_LANGS,
     _JVM_LANGS,
-    _TS_JS_LANGS,
     _child_text_by_field,
     _first_child_of_types,
     _node_text,
@@ -31,7 +31,6 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_fields_of
 from menhir.infrastructure.polyglot_treesitter_file_vars import file_variable_types
-from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_resolve import (
     HIDDEN,
     PolyglotSymbolIndex,
@@ -42,7 +41,6 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
     Binding,
     Frames,
     declared_bindings,
-    hoisted_bindings,
     kotlin_package_call,
     lookup,
     make_binding,
@@ -62,20 +60,20 @@ if TYPE_CHECKING:
 
 _FIELD_FRAME_LANGS = _C_CPP_LANGS | {"java", "kotlin"}
 _SEPARATORS = ("::", "->", ".")
+_JAVA_CONSTRUCTORS = ("constructor_declaration", "compact_constructor_declaration")
+_JAVA_TYPES = ("class_declaration", "record_declaration", "interface_declaration", "enum_declaration")
 _CLASS_CONTEXT_TYPES = frozenset({
     "class_declaration", "class", "record_declaration", "object_declaration",
     "class_specifier", "struct_specifier", "object_literal", "class_body",
-    "function_definition", "method_declaration",
+    "function_definition", "method_declaration", "interface_declaration", "enum_declaration",
 })
 _FUNCTION_CONTEXT_TYPES = frozenset({
-    "function_declaration", "generator_function_declaration", "method_definition",
-    "variable_declarator", "method_declaration", "function_definition",
+    "function_declaration", "method_declaration", "function_definition", *_JAVA_CONSTRUCTORS,
 })
 # Not `function_declarator`: a prototype's or function type's parameter names stay in its list.
 _C_PARAMETER_TYPES = frozenset({"lambda_expression", "function_definition"})
 _C_DECLARED_TYPES = frozenset({"declaration", "parameter_list", "identifier"})
 #: Functions with a `this` of their own. A method has one too, of its class or its object.
-_OWN_THIS = frozenset({"function_declaration", "generator_function_declaration", "function_expression", "function", "generator_function"})
 
 
 class _CallResolver(MemberChainMixin):
@@ -89,7 +87,6 @@ class _CallResolver(MemberChainMixin):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
-        js_modules: JsModules,
     ) -> None:
         self.lang = lang
         self.rel_path = rel_path
@@ -97,7 +94,6 @@ class _CallResolver(MemberChainMixin):
         self.index = index
         self.imported = imported
         self.file_types = file_types
-        self.js_modules = js_modules
 
     def resolve(
         self,
@@ -151,7 +147,15 @@ class _CallResolver(MemberChainMixin):
         decided, hit = self._package_function(callee, package_call)
         if decided:
             return hit
+        if self.lang == "c":
+            decided, file = self.index.c_linkage.file_of(callee, self.rel_path, self._included)
+            if decided:
+                return self.index.functions.get(file, {}).get(callee)
         return self._open_function(callee)
+
+    @cached_property
+    def _included(self) -> set[str]:
+        return self.index.c_linkage.included_by(self.rel_path)
 
     def _bare_symbol(self, target: ImportTarget) -> str:
         """The exact definition a bound name names: a member of `owner`, else a function."""
@@ -159,15 +163,8 @@ class _CallResolver(MemberChainMixin):
             return HIDDEN
         if target.owner:
             return self.index.find_method(target.file, target.owner, target.name)
-        if self.lang in _TS_JS_LANGS:
-            return self._ts_function(target.file, target.name)
         return self.index.find_function(target.file, target.name)
 
-    def _ts_function(self, file: str, name: str) -> str:
-        """A function of *file*, or a method written in its `module.exports = { .. }`."""
-        if self.js_modules.is_object_method(JsRef(file, name)):
-            return self.index.find_function(file, name) or self.index.find_method(file, "", name)
-        return self.index.find_function(file, name)
 
     def _open_function(self, callee: str) -> str | None:
         """A top-level function of exactly one open file; a `static` C function of a companion
@@ -267,51 +264,53 @@ class _CallResolver(MemberChainMixin):
         """The exact symbol `Q.f` names: a module's top-level function, else a method."""
         if not target.file:
             return HIDDEN
-        if self.lang in _TS_JS_LANGS:
-            return self._ts_imported_symbol(target, callee)
         if not target.name:
             return self.index.find_function(target.file, callee)
         return self.index.find_method(target.file, target.name, callee)
 
-    def _ts_imported_symbol(self, target: ImportTarget, callee: str) -> str:
-        """`x.f` for an imported `x`: what the module exports as f, or a method of the class x."""
-        if not target.name:
-            file, name = self._ts_exported(target.file, callee)
-            return self._ts_function(file, name) if file else ""
-        ref = JsRef(target.file, target.name)
-        method = self.index.find_method(target.file, target.name, callee)
-        if method or target.file == self.rel_path:
-            return method
-        built = ref if self._type_declares(*ref) else self.js_modules.built_from(ref)
-        if built is not None and (method := self._ts_class_method(built, callee)) is not None:
-            return method
-        # An object, or a class whose parent is unclear: the one function of that name in the file that makes it.
-        return _unique([
-            *self.index.methods_by_name.get(target.file, {}).get(callee, []),
-            *filter(None, [self.index.functions.get(target.file, {}).get(callee)]),
-        ]) or ""
-
-    def _ts_class_method(self, cls: JsRef | None, callee: str) -> str | None:
-        """The method *callee* of the class *cls* or of the nearest class it extends, None when a parent is unclear."""
-        seen: set[JsRef] = set()
-        while cls is not None and cls not in seen:
-            seen.add(cls)
-            if method := self.index.find_method(cls.path, cls.name, callee):
-                return method
-            if self.js_modules.has_member(cls, callee):
-                # An abstract class's methods are stored without the class. Others are a field or past the cap.
-                abstract = not self._type_declares(*cls)
-                return self.index.find_method(cls.path, "", callee) if abstract else ""
-            imports = self.index.file_imports.get(cls.path)
-            if imports is not None and callee in imports.class_fields.get(cls.name, ()):
-                return ""  # a field hides what the parent calls so
-            cls = self.js_modules.parent(cls)
-        return None if cls is None else ""
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
             return None
-        return self.index.methods.get(self.rel_path, {}).get((class_ctx, callee))
+        own = self.index.methods.get(self.rel_path, {}).get((class_ctx, callee))
+        if own is None and self.lang == "go":  # the methods of one type can be in every file of its package
+            return self._package_type_methods(class_ctx, callee, self.rel_path)
+        return own
+
+    def _dot_imported_method(self, callee: str, typ: str) -> str | None:
+        """Go: a method of a type that `import . "pkg"` brings in, unless the package has that type itself."""
+        key = self._package_key()
+        own = self.index.package_files.get(key, ()) if key is not None else ()
+        if any(typ in self.index.classes.get(file, {}) for file in own):
+            return None
+        return _unique([p for f in sorted(self.file_imports.open_in(())) if (p := self.index.find_method(f, typ, callee))])
+
+    def made_class(self, name: str, class_ctx: str) -> str | None:
+        """The class that `new name()` makes, or a Kotlin `name()` that is no function."""
+        if self.lang in _JVM_LANGS:
+            return self._inner_class(name, class_ctx) or self._exact(
+                self._jvm_class(file, cls, name) for file, cls in self._type_candidates(name, self.rel_path)
+            )
+        return _unique([p for file in (self.rel_path, *self.imported) if (p := self.index.find_class(file, name))])
+
+    def _inner_class(self, name: str, class_ctx: str) -> str | None:
+        """The class *name* of the class that the call stands in, or of one around that."""
+        own = self.index.classes.get(self.rel_path, {})
+        outers = [class_ctx] if class_ctx else []
+        for outer in outers:
+            if found := own.get(f"{outer}.{name}"):
+                return found
+            outers += [o for k in own if k.endswith(f".{outer}") and (o := k.rpartition(".")[0]) not in outers]
+        return None
+
+    def _jvm_class(self, file: str, cls: str, written: str) -> str:
+        """`Outer.Inner` is the nested class. `Inner` alone is one only when an import says so."""
+        outer = written.rpartition(".")[0].rpartition(".")[2]
+        own = self.index.classes.get(file, {})
+        found = own.get(f"{outer}.{cls}") or own.get(cls) or self.index.find_class(file, cls)
+        if found or not self.file_imports.targets((), written):
+            return found
+        return _unique([path for key, path in own.items() if key.endswith(f".{cls}")]) or ""
 
     # --- types ---------------------------------------------------------------------------------
 
@@ -322,9 +321,9 @@ class _CallResolver(MemberChainMixin):
 
         Go keeps the type's package qualifier and resolves the package through the
         declaring file's binding; an unqualified Go field type is searched in the
-        declaring file's package. Java/Kotlin/TS names resolve by their full name.
+        declaring file's package. Java/Kotlin names resolve by their full name.
         """
-        if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
+        if self.lang in _JVM_LANGS:
             return self._type_methods(typ, callee, declaring_file)
         qualifier = ""
         if self.lang == "go" and "." in typ:
@@ -332,12 +331,14 @@ class _CallResolver(MemberChainMixin):
         imports = self.file_imports
         if declaring_file:
             imports = self.index.file_imports.get(declaring_file, imports)
-        targets = imports.type_targets(qualifier or typ)
+        targets = imports.targets((), qualifier or typ)
         if targets:
             return self._exact(self._typed_method(t, typ, callee) for t in targets)
         if qualifier:
             return None  # a Go package this file does not import from the repo
-        if declaring_file and self.lang == "go":
+        if self.lang == "go":
+            if not declaring_file:
+                return self._own_method(callee, typ) or self._dot_imported_method(callee, typ)
             return self._package_type_methods(typ, callee, declaring_file)
         return self._type_methods(typ, callee, declaring_file)
 
@@ -358,20 +359,16 @@ class _CallResolver(MemberChainMixin):
         """A method of the imported type: the target records the type's original name."""
         if not target.file:
             return HIDDEN
-        if not target.name and self.lang in _TS_JS_LANGS:
-            return ""  # a module is not a type
         return self.index.find_method(target.file, target.name or typ, callee)
 
     def _type_methods(
         self, typ: str, callee: str, declaring_file: str = ""
     ) -> str | None:
-        if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
+        if self.lang in _JVM_LANGS:
             candidates = self._type_candidates(typ, declaring_file or self.rel_path)
             return self._exact(
                 self.index.find_method(file, cls, callee) for file, cls in candidates
             )
-        if self.lang in _TS_JS_LANGS:  # an import shows only the names it binds
-            return self.index.find_method(declaring_file or self.rel_path, typ, callee) or None
         paths: list[str] = []
         for file in (self.rel_path, *self.imported):
             sp = self.index.find_method(file, typ, callee)
@@ -425,20 +422,15 @@ def _field_binding(binding: Binding, file: str) -> Binding:
     return replace(binding, file=file) if file else binding
 
 
-def _this_class(node: Node, name: str, data: bytes) -> str:
-    """The class of `const x = this` or `self = this`, "" where `this` is no instance of a named one."""
-    target, value, parent = node.child_by_field_name("name"), node.child_by_field_name("value"), node.parent
-    if value is None or value.type != "this" or parent is None:
-        return ""
-    if target is None or target.type != "identifier":
-        return ""  # `const { x } = this` is a field
-    if name != "self" and parent.children[0].type != "const":
-        return ""  # may hold something else later
-    while parent is not None and parent.type != "class_body":
-        if parent.type in _OWN_THIS or (parent.type == "method_definition" and parent.parent.type == "object"):
-            return ""
-        parent = parent.parent
-    return _child_text_by_field(parent.parent, "name", data) if parent is not None else ""
+@dataclass(frozen=True, slots=True)
+class _Context:
+    """What surrounds a node: its function, its class and the names in scope."""
+
+    caller_sym: str = ""
+    class_ctx: str = ""
+    recv_var: str = ""
+    frames: Frames = ()
+    own_fields: dict[str, Binding] | None = None
 
 
 class _CallEdgeWalker:
@@ -464,39 +456,40 @@ class _CallEdgeWalker:
         self.edges: list[CallEdge] = []
         self._seen: set[tuple[str, str]] = set()
 
-    def walk(
-        self,
-        node: Node,
-        caller_sym: str = "",
-        class_ctx: str = "",
-        recv_var: str = "",
-        frames: Frames = (),
-        own_fields: dict[str, Binding] | None = None,
-    ) -> None:
-        enclosing = frames[-1] if frames else None
-        enclosing_sym = caller_sym
-        kind = node.type
+    def walk(self, root: Node) -> None:
+        """Visit the file depth first; what a node declares is bound once its children are done."""
+        visits: list[tuple[Node, _Context, bool]] = [(root, _Context(), False)]
+        while visits:
+            node, context, leaving = visits.pop()
+            if leaving:
+                self._bind_declared(node, context)
+                continue
+            if context.frames:
+                visits.append((node, context, True))
+            inner = self._enter_node(node, context)
+            visits.extend((child, inner, False) for child in reversed(node.named_children))
+
+    def _enter_node(self, node: Node, context: _Context) -> _Context:
+        """Record the call *node* makes, if any; the context its children are visited in."""
+        kind, frames = node.type, context.frames
         if resets_scope(node, self.lang):
             frames = ()
         if opens_scope(node, self.lang):
             frames = frames + ({},)
         class_ctx, recv_var, own_fields, frames = self._class_scope(
-            node, kind, class_ctx, recv_var, own_fields, frames
+            node, kind, context.class_ctx, context.recv_var, context.own_fields, frames
         )
-        caller_sym = self._function_scope(node, kind, class_ctx, caller_sym)
+        caller_sym = self._function_scope(node, kind, class_ctx, context.caller_sym)
         frames = self._enter(node, frames, caller_sym)
         if caller_sym and kind in ("call_expression", "method_invocation"):
             self._record_call(node, caller_sym, class_ctx, recv_var, frames, own_fields)
-        for child in node.named_children:
-            self.walk(child, caller_sym, class_ctx, recv_var, frames, own_fields)
-        decls = self._declared(node, kind)
-        if decls and enclosing is not None:
-            enclosing.update(
-                {
-                    name: self._local_fn_binding(name, binding, enclosing_sym)
-                    for name, binding in decls
-                }
-            )
+        elif caller_sym and kind in ("object_creation_expression", "new_expression"):
+            self._record_new(node, caller_sym, class_ctx)
+        return _Context(caller_sym, class_ctx, recv_var, frames, own_fields)
+
+    def _bind_declared(self, node: Node, context: _Context) -> None:
+        for name, binding in self._declared(node, node.type):
+            context.frames[-1][name] = self._local_fn_binding(name, binding, context.caller_sym)
 
     def _class_scope(
         self,
@@ -542,10 +535,6 @@ class _CallEdgeWalker:
         if kind in _C_PARAMETER_TYPES or self.lang not in _C_CPP_LANGS:
             for name, binding in parameter_bindings(node, self.data, self.lang):
                 frame[name] = binding
-        if self.lang in _TS_JS_LANGS:
-            for hoist_node, name, binding in hoisted_bindings(node, self.data, self.lang):
-                hoisted = self._hoisted_binding(hoist_node, name, binding)
-                frame[name] = self._local_fn_binding(name, hoisted, caller_sym)
         if self.lang == "kotlin" and kind == "function_declaration":
             parent = node.parent
             if parent is not None and parent.type not in ("source_file", "class_body"):
@@ -555,15 +544,6 @@ class _CallEdgeWalker:
                     frame[name] = self._local_fn_binding(name, Binding(local_fn=True), caller_sym)
         return frames
 
-    def _hoisted_binding(self, node: Node, name: str, binding: Binding) -> Binding:
-        """A JS/TS declarator that is a `require` carries its import targets; `self = this` its class."""
-        if node.type == "variable_declarator":
-            if own := _this_class(node, name, self.data):
-                return Binding(type=own, targets=frozenset({ImportTarget(self.rel_path, own)}))
-            targets = self.file_imports.targets(("require", str(node.start_byte)), name)
-            if targets:
-                return Binding(targets=frozenset(targets))
-        return binding
 
     def _local_fn_binding(self, name: str, binding: Binding, enclosing: str) -> Binding:
         """A locally defined function names this file's symbol of that name, when the file's
@@ -593,9 +573,7 @@ class _CallEdgeWalker:
     def _declared_class_name(self, node: Node) -> str | None:
         """The written name of a class-like declaration, None when the node declares none."""
         nt, lang, data = node.type, self.lang, self.data
-        if lang in _TS_JS_LANGS and nt in ("class_declaration", "class"):
-            return _child_text_by_field(node, "name", data)
-        if lang == "java" and nt in ("class_declaration", "record_declaration"):
+        if lang == "java" and nt in _JAVA_TYPES:
             return _child_text_by_field(node, "name", data)
         if lang == "kotlin" and nt in ("class_declaration", "object_declaration"):
             ident = _first_child_of_types(node, ("type_identifier", "simple_identifier"))
@@ -640,7 +618,7 @@ class _CallEdgeWalker:
     def _fields_of(self, name: str, node: Node | None = None) -> dict[str, Binding] | None:
         """The field frame of a named class or an anonymous class node."""
         lang = self.lang
-        if name and lang in _TS_JS_LANGS | {"java", "kotlin"}:
+        if name and lang in _JVM_LANGS:
             table = self.file_imports.class_fields.get(name)
             if table is not None:
                 return {key: make_binding(text, lang) for key, text in table.items()}
@@ -698,19 +676,11 @@ class _CallEdgeWalker:
 
     def _function_context(self, node: Node, class_ctx: str) -> tuple[str, str]:
         nt, lang, data = node.type, self.lang, self.data
-        if lang in _TS_JS_LANGS and nt in (
-            "function_declaration", "generator_function_declaration", "method_definition",
-        ):
-            return _child_text_by_field(node, "name", data), class_ctx
-        if lang in _TS_JS_LANGS and nt == "variable_declarator" and not class_ctx:
-            val = node.child_by_field_name("value")
-            if val is not None and val.type in ("arrow_function", "function_expression", "function"):
-                return _child_text_by_field(node, "name", data), class_ctx
         if lang == "kotlin" and nt == "function_declaration":
             ident = _first_child_of_types(node, ("simple_identifier",))
             name = _node_text(ident, data).strip() if ident is not None else ""
             return name, class_ctx
-        if lang == "java" and nt == "method_declaration":
+        if lang == "java" and nt in ("method_declaration", *_JAVA_CONSTRUCTORS):
             return _child_text_by_field(node, "name", data), class_ctx
         if lang == "go" and nt in ("function_declaration", "method_declaration"):
             return _child_text_by_field(node, "name", data), class_ctx
@@ -742,10 +712,24 @@ class _CallEdgeWalker:
         target = self.resolver.resolve(
             callee, chain, op, class_ctx, recv_var, frames, own_fields, package_call
         )
+        if (
+            target is None and self.lang == "kotlin" and not chain and callee[:1].isupper()
+            and lookup(frames, callee) is None
+        ):
+            target = self.resolver.made_class(callee, class_ctx)  # Kotlin has no `new`
+        self._add(caller_sym, target)
+
+    def _record_new(self, node: Node, caller_sym: str, class_ctx: str) -> None:
+        """`new Listener() { .. }` makes a class of its own, and `Listener` may be an interface."""
+        written = _child_text_by_field(node, "type", self.data)
+        if "::" not in written and _first_child_of_types(node, ("class_body",)) is None:
+            name = make_binding(written, self.lang).type or ""
+            self._add(caller_sym, self.resolver.made_class(name, class_ctx))
+
+    def _add(self, caller_sym: str, target: str | None) -> None:
         if target and target != caller_sym and (caller_sym, target) not in self._seen:
             self._seen.add((caller_sym, target))
             self.edges.append(CallEdge(caller_path=caller_sym, callee_path=target))
-
 
 
 def extract_polyglot_call_edges(
@@ -755,7 +739,6 @@ def extract_polyglot_call_edges(
     file_imports: FileImports | None,
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
-    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -771,7 +754,6 @@ def extract_polyglot_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, lang),
-        js_modules,
     )
     walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver)
     walker.walk(tree.root_node)

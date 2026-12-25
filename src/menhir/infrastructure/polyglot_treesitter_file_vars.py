@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
-    _TS_JS_LANGS,
     _child_text_by_field,
     _first_child_of_types,
 )
@@ -19,9 +18,6 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
     _named_children,
     _sset,
     _text,
-    _ts_pattern_binding,
-    _ts_pattern_names,
-    _ts_type_raw,
     make_binding,
 )
 
@@ -32,8 +28,6 @@ def file_variable_types(root: Node, data: bytes, lang: str) -> dict[str, str]:
     """Written types of file-level variables only; a clash drops the name."""
     if lang == "go":
         return _go_file_vars(root, data)
-    if lang in _TS_JS_LANGS:
-        return _ts_file_vars(root, data, lang)
     if lang in _C_CPP_LANGS:
         return _c_file_vars(root, data, lang)
     if lang == "kotlin":
@@ -63,30 +57,15 @@ def _go_file_vars(root: Node, data: bytes) -> dict[str, str]:
                       for child in _named_children(root) if child.type in ("var_declaration", "const_declaration")
                       for spec in _go_specs(child)
                       for c in spec.children if c.type == "identifier")
-def _ts_file_vars(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    def declarators() -> Iterable[Node]:
-        for child in _named_children(root):
-            decls = [child] if child.type in ("lexical_declaration", "variable_declaration") else []
-            if child.type == "export_statement":
-                decls = [c for c in _named_children(child) if c.type in ("lexical_declaration", "variable_declaration")]
-            for decl in decls:
-                for vd in _named_children(decl):
-                    if vd.type == "variable_declarator":
-                        yield vd
-    def entries() -> Iterable[tuple[str, str]]:
-        for vd in declarators():
-            name_node = vd.child_by_field_name("name")
-            binding = _ts_pattern_binding(name_node, _ts_type_raw(vd, data), lang)
-            for name in _ts_pattern_names(name_node, data):
-                yield name, binding.type
-    return _var_table(entries())
 _C_FILE_VAR_CONTAINERS = _sset("declaration_list namespace_definition linkage_specification")
 def _c_file_var_declarations(node: Node) -> Iterable[Node]:
-    for child in _named_children(node):
+    stack = _named_children(node)[::-1]
+    while stack:  # a long `#elif` chain nests one level per branch
+        child = stack.pop()
         if child.type == "declaration":
             yield child
         elif child.type in _C_FILE_VAR_CONTAINERS or child.type.startswith("preproc_"):
-            yield from _c_file_var_declarations(child)
+            stack.extend(reversed(_named_children(child)))
 def _c_file_vars(root: Node, data: bytes, lang: str) -> dict[str, str]:
     return _var_table((name, make_binding(_child_text_by_field(child, "type", data), lang).type)
                       for child in _c_file_var_declarations(root)

@@ -38,6 +38,7 @@ Semantics:
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 from collections.abc import Mapping
@@ -168,8 +169,8 @@ def namespace_bounds_missing_tables(
 
 # SUBJECT_TYPE values (``erasure_subjects.subject_type``) feeding each purge bucket.
 _OP_BUCKET_TYPES: dict[str, tuple[str, ...]] = {
-    "node": ("NODE_UUID", "DERIVED_UUID", "EPISODE_UUID", "FLAGGED_UUID"),
-    "episode": ("NODE_UUID", "DERIVED_UUID", "EPISODE_UUID"),
+    "node": ("NODE_UUID", "DERIVED_UUID", "DEPARTED_UUID", "EPISODE_UUID", "FLAGGED_UUID"),
+    "episode": ("NODE_UUID", "DERIVED_UUID", "DEPARTED_UUID", "EPISODE_UUID"),
     "namespace": ("NAMESPACE",),
     "session": ("SESSION_ID",),
 }
@@ -239,8 +240,10 @@ def _in_values(
     """The right-hand side of ``key IN (...)`` and its params, or None when no subject exists.
 
     Op mode returns a subquery over ``erasure_subjects`` (one bound op id); in-memory mode
-    returns one placeholder per value. ``present`` is the set of subject types the op holds
-    (None means unknown: assume every bucket is populated).
+    binds the subject set as ONE JSON array expanded by ``json_each``, so the statement's
+    bound-variable count stays at one however many subjects there are (SQLite caps them).
+    ``present`` is the set of subject types the op holds (None means unknown: assume every
+    bucket is populated).
     """
     if subjects.op_id is not None:
         bucket = _bucket_for(key_column)
@@ -260,7 +263,7 @@ def _in_values(
     values = _subject_set_for(key_column, subjects, holders=holders)
     if not values:
         return None
-    return ",".join("?" for _ in values), list(values)
+    return "SELECT value FROM json_each(?)", [json.dumps(list(values))]
 
 
 def _present_types(conn: sqlite3.Connection, subjects: ErasureSubjects) -> "frozenset[str] | None":

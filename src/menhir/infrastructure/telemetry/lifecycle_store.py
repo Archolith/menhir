@@ -503,7 +503,8 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                         """
                         SELECT 1 FROM erasure_subjects
                         WHERE subject_type IN
-                            ('NODE_UUID', 'DERIVED_UUID', 'EPISODE_UUID', 'FLAGGED_UUID')
+                            ('NODE_UUID', 'DERIVED_UUID', 'EPISODE_UUID', 'FLAGGED_UUID',
+                             'DEPARTED_UUID')
                           AND subject_value = ?
                         LIMIT 1
                         """,
