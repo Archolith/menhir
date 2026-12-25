@@ -1,13 +1,12 @@
 """Worker-to-Neo4j URI selection used by tests/conftest.py pytest_configure."""
-from types import SimpleNamespace
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from tests._neo4j_worker_uri import (
-    apply_worker_uri,
-    forbid_worker_replacement,
-    select_worker_uri,
-)
+from tests._neo4j_worker_uri import apply_worker_uri, select_worker_uri
 
 URIS = "bolt://a:7687,bolt://b:7687,bolt://c:7687"
 
@@ -54,19 +53,42 @@ def test_apply_leaves_uri_untouched_without_list(uris: str | None) -> None:
     assert env["MENHIR_TEST_NEO4J_URI"] == "bolt://keep:7687"
 
 
-@pytest.mark.parametrize(
-    ("uris", "given", "expected"),
-    [(URIS, None, "0"), (URIS, "2", "2"), (None, None, None), (" , ", None, None)],
-)
-def test_a_crashed_worker_is_not_replaced_when_each_has_a_database(
-    uris: str | None, given: str | None, expected: str | None
-) -> None:
-    option = SimpleNamespace(maxworkerrestart=given)
-    forbid_worker_replacement(option, {} if uris is None else {"MENHIR_TEST_NEO4J_URIS": uris})
-    assert option.maxworkerrestart == expected
+INNER_CONFTEST = """
+import os
+from tests._neo4j_worker_uri import configure_worker_database
+
+def pytest_configure(config):
+    configure_worker_database(config, os.environ)
+"""
+
+# Every worker records its database while collecting. One worker then dies, once.
+INNER_TEST = """
+import os, pathlib, pytest
+LOG = pathlib.Path(__file__).parent
+WORKER = os.environ["PYTEST_XDIST_WORKER"]
+(LOG / WORKER).write_text(os.environ["MENHIR_TEST_NEO4J_URI"])
+
+@pytest.mark.parametrize("n", range(4))
+def test_it(n):
+    if not (LOG / "dead").exists():
+        (LOG / "dead").write_text(WORKER)
+        os._exit(1)
+"""
 
 
-def test_no_restart_option_without_xdist() -> None:
-    option = SimpleNamespace()
-    forbid_worker_replacement(option, {"MENHIR_TEST_NEO4J_URIS": URIS})
-    assert not hasattr(option, "maxworkerrestart")
+def test_a_replacement_worker_takes_over_the_dead_workers_database(tmp_path: Path) -> None:
+    """Two workers and three databases: by number, the replacement gw2 would get the unused third."""
+    (tmp_path / "conftest.py").write_text(INNER_CONFTEST, encoding="utf-8")
+    (tmp_path / "test_inner.py").write_text(INNER_TEST, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    env["MENHIR_TEST_NEO4J_URIS"] = URIS
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "-p", "no:cacheprovider",
+         f"--rootdir={tmp_path}", str(tmp_path / "test_inner.py")],
+        cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True, timeout=50,
+    )
+    assert "replacing crashed worker" in done.stdout, done.stdout + done.stderr
+    assert done.returncode == 1
+    used = {name: (tmp_path / name).read_text() for name in ("gw0", "gw1", "gw2")}
+    assert used["gw0"] != used["gw1"]
+    assert used["gw2"] == used[(tmp_path / "dead").read_text()]
