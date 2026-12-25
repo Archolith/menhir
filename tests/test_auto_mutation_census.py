@@ -237,6 +237,130 @@ CLASSIFIED = {
         ("replay-only", "#469 ingest-reextract deletes the namespace twins before the ordered rebuild"),
 }
 
+#: Which function records the departure for a CLASSIFIED delete key (#895): the qualification
+#: is ``<rel>::<qualname>`` in the census corpus, and it must contain a ``record_departures``
+#: call or a ``prepare(... departures=...)`` call. A delete builder's recorder is its caller
+#: (the coordinator that prepares the delete), so the value may name a different function.
+RECORDED_BY: dict[str, str] = {
+    _I + "consolidation_queries_decay.py::DecayMixin.bridge_and_delete":
+        "services/delete_coordinator.py::DeleteCoordinator._run",
+    _I + "consolidation_queries_session.py::SessionMixin.delete_entities_returning_uuids":
+        "services/delete_coordinator.py::DeleteCoordinator._run",
+    _I + "correlation_queries_merge.py::CorrelationMergeMixin.merge_entity":
+        "services/merge_coordinator.py::MergeCoordinator._run_saga",
+    _I + "episode_maintenance.py::EpisodeMaintenanceRepository.cleanup_orphan_episodes":
+        _I + "episode_maintenance.py::EpisodeMaintenanceRepository.cleanup_orphan_episodes",
+    _I + "candidate_repository.py::CandidateRepository.reject_candidate":
+        _I + "candidate_repository.py::CandidateRepository.reject_candidate",
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.undo_split_entity":
+        "services/split_coordinator.py::SplitCoordinator._run_undo",
+    _I + "todo_repository_read.py::TodoReadMixin.delete_todo":
+        _I + "todo_repository_read.py::TodoReadMixin.delete_todo",
+    _I + "falkor_backend/_consolidation_cypher_gates.py::bridge_and_delete_falkor":
+        "services/delete_coordinator.py::DeleteCoordinator._run",
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_entities_returning_uuids_falkor":
+        "services/delete_coordinator.py::DeleteCoordinator._run",
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
+        _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate",
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorEpisodeMaintenanceRepository._orphan_query":
+        _I + "falkor_backend/lifecycle_and_repairs.py::"
+              "FalkorEpisodeMaintenanceRepository.cleanup_orphan_episodes",
+    _I + "falkor_backend/todos_and_artifacts_todo_read.py::FalkorTodoReadMixin.delete_todo":
+        _I + "falkor_backend/todos_and_artifacts_todo_read.py::FalkorTodoReadMixin.delete_todo",
+    _I + "neo4j_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
+        _I + "neo4j_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode",
+    _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode":
+        _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode",
+    # Its other callers (failed publish, startup sweep) keep the queue node, which still names the
+    # twin in reserved_twin_uuids. Only the replay reset also deletes that queue node.
+    _I + "falkor.py::_CLEANUP_UNLINKED_TWIN_CYPHER":
+        _I + "falkor_backend/timeline_replay.py::TimelineReplayMixin.reset_incomplete_replay_episode",
+    _I + "namespace_rebuild_erase.py::EDGE_CYPHER":
+        _I + "namespace_rebuild_erase.py::erase_namespace_for_rebuild",
+    _I + "namespace_rebuild_erase.py::ENTITY_CYPHER":
+        _I + "namespace_rebuild_erase.py::erase_namespace_for_rebuild",
+    _I + "namespace_rebuild_erase.py::RESET_CYPHER":
+        _I + "namespace_rebuild_erase.py::erase_namespace_for_rebuild",
+}
+
+_ERASURE = (
+    "explicit erasure / derived cleanup / rederive: the erase records its own subjects "
+    "(erasure_subjects) before it destroys them"
+)
+_REBUILD = "projection/View/assertion/evidence-version rebuild or preparation report: computed or bookkeeping"
+_CODE_INDEX = "code index cleanup: no namespace and no memory history to find"
+_TWIN = (
+    "twin delete: the surviving Episodic queue node keeps the twin's uuid in "
+    "reserved_twin_uuids, so the erase finds it through the queue node"
+)
+_NO_CALLER = "no caller in src (asserted by test_the_uncalled_deletes_have_no_caller_in_src)"
+
+#: CLASSIFIED delete key -> written reason why it needs no recorder of its own.
+EXEMPT: dict[str, str] = {
+    _I + "consolidation_queries_session.py::SessionMixin.delete_session_nodes": _NO_CALLER,
+    _I + "falkor_backend/_consolidation_cypher_session.py::delete_session_nodes_falkor": _NO_CALLER,
+    _I + "base/work_artifact_base_declarations.py::DeclarationMixin.delete_artifact": _NO_CALLER,
+    _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
+        _NO_CALLER,
+    _I + "correlation_queries_snapshots.py::CorrelationSnapshotMixin.restore_merge_snapshot":
+        "unmerge restore: deletes only the edges the merge created (verified)",
+    _I + "correlation_queries_split.py::CorrelationSplitMixin.split_entity":
+        "entity split: deletes only the moved edges off the original node (verified)",
+    _I + "episode_lifecycle_claim.py::EpisodeClaimMixin.clear_uncompleted_twin_link": _TWIN,
+    _I + "falkor_backend/_correlation_and_episodes_cypher.py::clear_uncompleted_twin_link_falkor":
+        _TWIN,
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
+        _ERASURE,
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._view_cleanup_block": _ERASURE,
+    _I + "memory_queries_erasure.py::MemoryErasureMixin._absent_note_delete_statement": _ERASURE,
+    _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
+        _ERASURE,
+    _I + "erasure_receipts.py::clear_receipt": _ERASURE + "; receipts are not memory",
+    _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace": _ERASURE,
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_purge_namespace_body": _ERASURE,
+    _I + "falkor_backend/_turn_evidence_cypher_purge.py::_delete_selected": _ERASURE,
+    _I + "memory_queries_derived.py::DerivedErasureMixin._derived_edge_body":
+        _ERASURE + "; derived-edge cleanup",
+    _I + "memory_queries_derived.py::DerivedErasureMixin._derived_entity_write":
+        _ERASURE + "; derived-entity cleanup",
+    _I + "memory_queries_rederive.py::DerivedRederiveMixin.apply_derived_rederive":
+        _ERASURE + "; derived rederive",
+    _I + "typed_assertion_models.py::_record_cypher": _REBUILD,
+    _I + "cypher.py::Cypher._render_op": _REBUILD + "; renders a query string, never deletes",
+    _I + "evidence_lifecycle_schema.py::_REPOINT_PUBLICATIONS_CYPHER": _REBUILD,
+    _I + "projection_lifecycle_repository_writes.py::_ProjectionLifecycleWritesMixin.record_preparation_report":
+        _REBUILD,
+    _I + "falkor_backend/projection_lifecycle_retained.py::ProjectionRetainedMixin.record_preparation_report":
+        _REBUILD,
+    _I + "reversion_repository.py::_RETIRE_SET": _REBUILD,
+    _I + "scalar_view_repository.py::ScalarViewRepositoryMixin.draw_scalar_history_entries": _REBUILD,
+    _I + "scalar_view_repository.py::ScalarViewRepositoryMixin.draw_scalar_state_provenance_edges":
+        _REBUILD,
+    _I + "schema.py::get_scalar_state_activation_queries": _REBUILD,
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
+        _REBUILD,
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
+        _REBUILD,
+    _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
+        _REBUILD,
+    _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.rebind_split_assertions":
+        _REBUILD + "; moves a claim's owner edge after a committed operator split",
+    _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.restore_rebound_assertions":
+        _REBUILD,
+    _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
+        _REBUILD,
+    "snapshot/view_root.py::purge_root": _REBUILD,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi": _CODE_INDEX,
+    _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols": _CODE_INDEX,
+}
+
 _DELETE_RE = re.compile(r"DETACH\s+DELETE|(?<![A-Za-z_])DELETE\s+(?!FROM\b)[a-z_(]")
 
 
@@ -611,3 +735,121 @@ class C:
 '''
     assert find_delete_scopes(src, "x.py") == {
         "x.py::Q", "x.py::C.CONST", "x.py::C.builder", "x.py::C.literal"}
+
+
+# --------------------------------------------------------------------------- departure recorders
+# Every CLASSIFIED delete must EITHER be recorded by a function that writes the departing uuid
+# and its namespace (``record_departures`` or ``prepare(... departures=...)``) OR carry a
+# written exemption reason.
+def records_departures(func: ast.AST) -> bool:
+    """True when this function (nested closures included) records a departure before deleting."""
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _attr_or_name(node.func)
+        if name == "record_departures":
+            return True
+        if name == "prepare" and any(kw.arg == "departures" for kw in node.keywords):
+            return True
+    return False
+
+
+def recorder_problems(
+    classified: dict[str, object],
+    recorders: dict[str, str],
+    exempt: dict[str, str],
+    nodes: dict[str, ast.AST],
+) -> list[str]:
+    """Missing, unknown or stale recorder/exemption entries and recorders that do not record."""
+    problems: list[str] = []
+    for key in sorted(classified):
+        recorder = recorders.get(key)
+        exemption = exempt.get(key)
+        if recorder and exemption:
+            problems.append(f"{key}: has both a recorder and an exemption")
+        elif recorder:
+            func = nodes.get(recorder)
+            if func is None:
+                problems.append(f"{key}: recorder {recorder} is not a function in src")
+            elif not records_departures(func):
+                problems.append(
+                    f"{key}: recorder {recorder} neither calls record_departures nor "
+                    "prepares with departures="
+                )
+        elif exemption:
+            if not str(exemption).strip():
+                problems.append(f"{key}: exemption has no written reason")
+        else:
+            problems.append(f"{key}: no recorder and no exemption")
+    for label, mapping in (("recorder", recorders), ("exemption", exempt)):
+        for key in sorted(set(mapping) - set(classified)):
+            problems.append(f"{key}: {label} for a key CLASSIFIED no longer lists")
+    return problems
+
+
+def test_every_classified_delete_records_a_departure_or_is_exempt():
+    problems = recorder_problems(CLASSIFIED, RECORDED_BY, EXEMPT, _function_nodes())
+    assert problems == [], problems
+
+
+def test_the_uncalled_deletes_have_no_caller_in_src():
+    """delete_session_nodes / delete_artifact / purge_scalar_state_nodes have no caller in src.
+
+    Their exemptions rely on that, so gaining a caller fails HERE first. The one call site is
+    the adapter delegate forwarding to the repository it wraps; a call TO that delegate method
+    is caught by the same name scan.
+    """
+    names = {"delete_session_nodes", "delete_artifact", "purge_scalar_state_nodes"}
+    sites = {
+        f"{rel}::{qualname}"
+        for rel, source in _sources()
+        for qualname, func in _functions(_census_corpus.parse(source))
+        for node in _own_nodes(func)
+        if isinstance(node, ast.Call) and _attr_or_name(node.func) in names
+    }
+    assert sites == {
+        (
+            "infrastructure/memory_graph_adapter_consolidation.py::"
+            "ConsolidationMixin.delete_session_nodes"
+        )
+    }
+
+
+def test_selftest_delete_without_recorder_or_exemption_fails():
+    problems = recorder_problems({"x.py::Sweeper.sweep": object()}, {}, {}, {})
+    assert len(problems) == 1 and "no recorder and no exemption" in problems[0], problems
+
+
+def test_selftest_named_recorder_that_does_not_record_fails():
+    src = """
+class Sweeper:
+    def sweep(self):
+        return self.graph_adapter.bridge_and_delete("x")
+    def quiet(self):
+        return self.graph_adapter.bridge_and_delete("x")
+    def loud(self):
+        record_departures([])
+        return self.graph_adapter.bridge_and_delete("x")
+    def prepared(self):
+        self.journal.prepare(kind="ENTITY_DELETE", departures=[], request_json="{}")
+"""
+    nodes = {f"x.py::{q}": f for q, f in _functions(_census_corpus.parse(src))}
+    problems = recorder_problems(
+        {"x.py::Sweeper.sweep": object()},
+        {"x.py::Sweeper.sweep": "x.py::Sweeper.quiet"},
+        {},
+        nodes,
+    )
+    assert len(problems) == 1 and "neither calls record_departures" in problems[0], problems
+    assert recorder_problems(
+        {"x.py::Sweeper.sweep": object()},
+        {"x.py::Sweeper.sweep": "x.py::Sweeper.loud"},
+        {},
+        nodes,
+    ) == []
+    assert recorder_problems(
+        {"x.py::Sweeper.sweep": object()},
+        {"x.py::Sweeper.sweep": "x.py::Sweeper.prepared"},
+        {},
+        nodes,
+    ) == []

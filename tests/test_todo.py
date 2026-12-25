@@ -148,7 +148,21 @@ def test_close_todo_issues_match_set_cypher() -> None:
 
 @pytest.mark.unit
 def test_delete_todo_returns_true_when_deleted() -> None:
-    neo4j = _StubNeo4j(responses=[[{"found": 1}]])
+    neo4j = _StubNeo4j(
+        responses=[
+            # delete_todo reads the todo (and any reminder) with its fence key before deleting:
+            # this first response answers that read, the second answers the mutation.
+            [
+                {
+                    "todo_uuid": "some-uuid",
+                    "todo_namespace": "default",
+                    "reminder_uuid": None,
+                    "reminder_namespace": "default",
+                }
+            ],
+            [{"found": 1}],
+        ]
+    )
     repo = TodoRepository(neo4j)
 
     assert repo.delete_todo("some-uuid") is True

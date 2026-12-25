@@ -30,6 +30,7 @@ from typing import Any
 from menhir.domain import merge_snapshot as ms
 from menhir.domain.memory_types import get_policy
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.departed_subjects import departures_from_snapshot_node
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.services import auto_mutation_policy as amp
 from menhir.services.merge_coordinator import _canonical
@@ -275,6 +276,13 @@ class DeleteCoordinator:
 
         # PREPARED -- durable before anything is destroyed (invariant 3). If this fails, nothing is
         # deleted: a delete may only proceed once its recovery record exists.
+        # `snapshots` is also where each item's namespace comes from (#895): the journal row has
+        # no namespace and the node is gone by the time an erase would need it.
+        departures = [
+            departure
+            for uuid in present
+            for departure in departures_from_snapshot_node(snapshots[uuid])
+        ]
         token = oo.new_claim_token()
         try:
             snapshot_json = ms.dumps(snapshot_payload, enforce_size_limit=False)
@@ -286,6 +294,7 @@ class DeleteCoordinator:
                 before_snapshot_json=snapshot_json,
                 op_id=op_id,
                 owner_token=token,
+                departures=departures,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("%s abstained: PREPARE failed: %s", kind, exc)

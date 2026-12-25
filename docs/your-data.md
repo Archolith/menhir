@@ -206,6 +206,10 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   these notes: the store clears them as they are written, and its upgrade cleared older ones.
 - A namespace erase does not reach history text that is stored only under the uuid of an item
   that is already gone (#895).
+- **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo
+  leaves the graph, menhir now keeps that item's id, its namespace name, a kind label and a
+  timestamp in the SQLite sidecar (`departed_subjects`). Only ids and namespace names are
+  kept, never memory text. Recording this does not change what any erase removes.
 - A check note names the memory it was written about. When that memory was merged into another
   memory, the note still names the merged-away memory, so deleting the surviving memory leaves
   the note.

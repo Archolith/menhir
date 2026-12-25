@@ -54,6 +54,10 @@ class _StubCandidateRepo:
         params = params or {}
         self.calls.append({"query": query, "params": params})
 
+        # CandidateRepository.reject_candidate reads the node's fence key before deleting it.
+        if "AS fence_key" in query:
+            return [{"fence_key": "default"}] if str(params.get("uuid")) in self._CANDIDATE_ROWS else []
+
         # Explorer's own read-only listing query (unaffected by SSOT-05 -- Explorer
         # still reads directly; only mutations now route through CandidateService).
         if "MATCH (n:Entity)" in query and "n.scope = 'CANDIDATE'" in query:

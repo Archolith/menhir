@@ -36,6 +36,7 @@ from menhir.domain.merge_identity import pair_key as _pair_key
 from menhir.infrastructure import merge_pair_decisions as mpd
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.correlation_queries_merge import MERGE_REFUSED_BY_FENCE
+from menhir.infrastructure.departed_subjects import departures_from_snapshot_node
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 from menhir.services import auto_mutation_policy as amp
@@ -610,6 +611,10 @@ class MergeCoordinator:
         token = oo.new_claim_token()
 
         # PREPARED -- the snapshot becomes durable HERE, before any mutation (invariant 3).
+        # The absorbed node's namespace is recorded in the same transaction (#895): the journal
+        # row is keyed by uuid only, and once the merge lands the node is gone from the graph.
+        absorbed_node = snapshot["body"]["absorbed"]
+        departures = departures_from_snapshot_node(absorbed_node)
         try:
             self.journal.prepare(
                 operation_kind="ENTITY_MERGE",
@@ -621,6 +626,7 @@ class MergeCoordinator:
                 op_id=op_id,
                 owner_token=token,
                 erasure_watermark=watermark,
+                departures=departures,
             )
         except Exception as exc:  # noqa: BLE001 -- includes GraphOperationError (pair fenced)
             logger.warning("merge %s <- %s abstained: PREPARE failed: %s",

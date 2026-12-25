@@ -42,6 +42,7 @@ from menhir.domain.merge_eligibility import NodeSignals
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure import merge_pair_decisions as mpd
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.departed_subjects import Departure, KIND_NODE
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_erasure_watermark import ErasureWatermark
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
@@ -990,6 +991,9 @@ class SplitCoordinator:
                 reverses_op_id=split_id,
                 op_id=undo_op_id,
                 owner_token=token,
+                # The undo deletes node N (the split's new entity); its namespace is the one the
+                # forward request carried, recorded with the journal row (#895).
+                departures=[Departure(record.new_uuid, str(request["namespace"]), KIND_NODE)],
             )
         except Exception as exc:  # noqa: BLE001
             return _refused(PREPARE_FAILED, {"error": str(exc)})
