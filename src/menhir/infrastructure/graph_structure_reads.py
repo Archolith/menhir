@@ -47,7 +47,8 @@ class GraphStructureReads:
                    n.files_eligible   AS eligible,
                    n.files_indexed    AS indexed,
                    n.partial_index    AS partial,
-                   n.files_symbols_truncated AS without_symbols
+                   n.files_symbols_truncated AS without_symbols,
+                   n.files_unfollowed_imports AS unfollowed_imports
             """,
             {"p": project_name},
         )
@@ -62,6 +63,7 @@ class GraphStructureReads:
             "files_indexed": r.get("indexed"),
             "partial_index": bool(r.get("partial")),
             "files_symbols_truncated": int(r.get("without_symbols") or 0),
+            "files_unfollowed_imports": int(r.get("unfollowed_imports") or 0),
         }
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:

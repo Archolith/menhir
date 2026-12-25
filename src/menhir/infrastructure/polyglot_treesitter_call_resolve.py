@@ -31,6 +31,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_fields_of
 from menhir.infrastructure.polyglot_treesitter_file_vars import file_variable_types
+from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_resolve import (
     HIDDEN,
     PolyglotSymbolIndex,
@@ -86,6 +87,7 @@ class _CallResolver(MemberChainMixin):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
+        js_modules: JsModules,
     ) -> None:
         self.lang = lang
         self.rel_path = rel_path
@@ -93,6 +95,7 @@ class _CallResolver(MemberChainMixin):
         self.index = index
         self.imported = imported
         self.file_types = file_types
+        self.js_modules = js_modules
 
     def resolve(
         self,
@@ -154,7 +157,15 @@ class _CallResolver(MemberChainMixin):
             return HIDDEN
         if target.owner:
             return self.index.find_method(target.file, target.owner, target.name)
+        if self.lang in _TS_JS_LANGS:
+            return self._ts_function(target.file, target.name)
         return self.index.find_function(target.file, target.name)
+
+    def _ts_function(self, file: str, name: str) -> str:
+        """A function of *file*, or a method written in its `module.exports = { .. }`."""
+        if self.js_modules.is_object_method(JsRef(file, name)):
+            return self.index.find_function(file, name) or self.index.find_method(file, "", name)
+        return self.index.find_function(file, name)
 
     def _open_function(self, callee: str) -> str | None:
         """A top-level function of exactly one open file; a `static` C function of a companion
@@ -254,9 +265,30 @@ class _CallResolver(MemberChainMixin):
         """The exact symbol `Q.f` names: a module's top-level function, else a method."""
         if not target.file:
             return HIDDEN
+        if self.lang in _TS_JS_LANGS:
+            return self._ts_imported_symbol(target, callee)
         if not target.name:
             return self.index.find_function(target.file, callee)
         return self.index.find_method(target.file, target.name, callee)
+
+    def _ts_imported_symbol(self, target: ImportTarget, callee: str) -> str:
+        """`x.f` for an imported `x`: what the module exports as f, or a method of the class x."""
+        if not target.name:
+            file, name = self._ts_exported(target.file, callee)
+            return self._ts_function(file, name) if file else ""
+        method = self.index.find_method(target.file, target.name, callee)
+        if method or target.file == self.rel_path or self._type_declares(target.file, target.name):
+            return method
+        built = self.js_modules.built_from(JsRef(target.file, target.name))
+        if built:
+            hit = self._method_of_type(built, callee, target.file)
+            if hit or not self._type_declares(target.file, built):
+                return hit or ""
+        # An imported object, not a class: the one function of that name in the file that makes it.
+        return _unique([
+            *self.index.methods_by_name.get(target.file, {}).get(callee, []),
+            *filter(None, [self.index.functions.get(target.file, {}).get(callee)]),
+        ]) or ""
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
@@ -308,6 +340,8 @@ class _CallResolver(MemberChainMixin):
         """A method of the imported type: the target records the type's original name."""
         if not target.file:
             return HIDDEN
+        if not target.name and self.lang in _TS_JS_LANGS:
+            return ""  # a module is not a type
         return self.index.find_method(target.file, target.name or typ, callee)
 
     def _type_methods(
@@ -685,6 +719,7 @@ def extract_polyglot_call_edges(
     file_imports: FileImports | None,
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
+    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -700,6 +735,7 @@ def extract_polyglot_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, lang),
+        js_modules,
     )
     walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver)
     walker.walk(tree.root_node)

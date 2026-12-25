@@ -247,6 +247,8 @@ class QueryStructureTool(BaseTextTool):
             "files_indexed": _meta.get("files_indexed"),
             "partial_index": bool(_meta.get("partial_index")),
         }
+        if query_type in _IMPORT_QUERY_TYPES and _scripts_may_import(path.split(",")):
+            coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
         neg = _negative_qualifier(coverage)
 
         stale_root = _root_missing(projects, project)
@@ -275,6 +277,8 @@ class QueryStructureTool(BaseTextTool):
             raise
         except ValueError as e:
             raise McpToolRefusal(str(e), code="invalid_argument") from e
+        if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _unfollowed_imports(coverage)):
+            text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
         return stale_banner + notes + text
 
     async def _dispatch(
@@ -405,7 +409,7 @@ class QueryStructureTool(BaseTextTool):
                     "blast_radius",
                     {"file_paths": file_paths, "namespace": namespace or None},
                 )
-                return _format_blast_radius(result, project)
+                return _format_blast_radius(_scope_unfollowed(result, file_paths), project)
 
             if query_type == "affected_tests":
                 if not path:
@@ -414,7 +418,7 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "affected_tests", {"file_paths": file_paths}
                 )
-                return _format_affected_tests(result, neg=neg)
+                return _format_affected_tests(_scope_unfollowed(result, file_paths), neg=neg)
 
             if query_type == "symbols":
                 result = await backend.query_structure(
@@ -461,6 +465,25 @@ class QueryStructureTool(BaseTextTool):
 _NORMALIZED_QUERY_TYPES = frozenset({"files", "imports", "tests", "symbols", "context"})
 _PREFIX_QUERY_TYPES = frozenset({"files", "symbols"})
 _MULTI_PATH_QUERY_TYPES = frozenset({"blast_radius", "affected_tests"})
+#: Their answers come from import links, so an import that was not followed can leave a gap.
+_IMPORT_QUERY_TYPES = frozenset({"imports", "tests", "context", "blast_radius", "affected_tests"})
+#: Those that list links as they are; the other two word their own warning.
+_LISTED_IMPORT_TYPES = frozenset({"imports", "tests", "context"})
+#: Files that no TypeScript, JavaScript or page import can name.
+_NOT_FOR_SCRIPTS = (
+    ".py", ".pyi", ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
+)
+
+
+def _scripts_may_import(paths: list[str]) -> bool:
+    return any(not p.strip().lower().endswith(_NOT_FOR_SCRIPTS) for p in paths)
+
+
+def _scope_unfollowed(data: dict, paths: list[str]) -> dict:
+    """*data* without the count of unfollowed imports when none of them can concern *paths*."""
+    if _scripts_may_import(paths) or not data.get("coverage"):
+        return data
+    return {**data, "coverage": {**data["coverage"], "files_unfollowed_imports": 0}}
 
 
 def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, dict[str, str]]:
@@ -578,7 +601,18 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so this is not "
             "evidence of absence."
         )
+    if unfollowed := _unfollowed_imports(cov):
+        return f" — NOTE: {unfollowed}, so this is not evidence of absence. Search the code for the file's name."
     return " (project fully indexed)"
+
+
+def _unfollowed_imports(coverage: dict | None) -> str:
+    """How many files import project code that no link shows, as a clause, or ""."""
+    count = (coverage or {}).get("files_unfollowed_imports") or 0
+    if not count:
+        return ""
+    files = "1 file imports" if count == 1 else f"{count} files import"
+    return f"{files} project code in a way Menhir could not follow"
 
 
 def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
@@ -613,6 +647,24 @@ def _transitive_lines(files: list[str]) -> list[str]:
     lines.extend(f"  <<- {f}" for f in files[:_DOWNSTREAM_SHOWN])
     if hidden > 0:
         lines.append(f"  ... and {hidden} more. To follow a branch, query imports on a file above.")
+    return lines
+
+
+def _gap_lines(data: dict) -> list[str]:
+    """What the index of a fully scanned project still leaves out of a blast radius."""
+    lines = []
+    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
+    if left_out:
+        lines.append(
+            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
+            "calls from them may not be listed. The file and test lists do include those files."
+        )
+    unfollowed = _unfollowed_imports(data.get("coverage"))
+    if unfollowed and data["affected_tests"]:  # with no test found, that line says so
+        lines.append(
+            f"\n{unfollowed}, so files that use a changed file may be missing above. "
+            "Search the code for its name."
+        )
     return lines
 
 
@@ -744,13 +796,7 @@ def _append_blast_cross_project_and_callers(data: dict, lines: list[str]) -> Non
             )
 
     lines.extend(_uncertain_caller_lines(data))
-
-    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
-    if left_out:
-        lines.append(
-            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
-            "calls from them may not be listed. The file and test lists do include those files."
-        )
+    lines.extend(_gap_lines(data))
 
 
 def _append_blast_memories_and_todos(data: dict, lines: list[str]) -> None:
@@ -857,6 +903,8 @@ def _append_selector_warnings(data: dict, lines: list[str]) -> None:
     caveat = _coverage_caveat(data)
     if caveat:
         lines.append(f"\n{caveat} Run the full suite before relying on this list.")
+    if unfollowed := _unfollowed_imports(data.get("coverage")):
+        lines.append(f"\n{unfollowed}, so tests may be missing from this list.")
     if data.get("depth_truncated"):
         lines.append(
             f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "

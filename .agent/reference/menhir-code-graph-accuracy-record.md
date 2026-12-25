@@ -252,29 +252,9 @@ count for the changed functions. Measured on Menhir at `3632abc7`, functions and
 - Files past the symbol cap have no recorded calls. Their calls count for a function without a caller,
   but do not show as further callers of one that has some.
 
-## Other languages, after the scoping rules
-
-#1523 and #1524 replaced guessing by name with scoping rules for the Tree-sitter languages. Scanner output
-on 17 repositories (TypeScript, JavaScript, Java, Kotlin, Go, Rust, C++), Python links left out, compared
-with `main` at `3632abc78`:
-
-| Call links | Before | After | Gone | New |
-|---|---|---|---|---|
-| All 17 repositories | 41,708 | 47,668 | 183 | 6,143 |
-
-- Of the 183, a reviewer read 140 against the source: about 100 were right. The other 43 are in
-  Cataclysm-DDA and were not read.
-- 33 of the right ones are calls on `const x = new C()` or on an exported instance. TS/JS counts only a
-  written type, because inferring the class kept producing wrong links in constructed cases.
-- The new links were not checked one by one. There is no reference like pyright here, so these figures are
-  counts, not recall or precision.
-- Known wrong links `main` does not draw, from constructed cases: a nested Java type whose outer class
-  differs, and a field of a C++ class when two namespaces hold a class of that name. Searching only the
-  declaring file fixed the C++ case but removed 232 links in Cataclysm-DDA.
-
 ## Limits
 
-- The recall and precision figures cover one repository and one language, Python.
+- One repository and one language. Nothing here measures the Tree-sitter languages.
 - pyright is a reference, not proof. It returned no target at 5,774 call sites (9%), mostly untyped
   values, so real recall is lower than the figures for every row.
 - Nothing here shows that better links help an agent finish a task. #445 and an agent A/B would.

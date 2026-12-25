@@ -27,6 +27,7 @@ Each reference is indexed here once.
 | [`r1-hybrid-candidate-generation.md`](r1-hybrid-candidate-generation.md) | The attributed hybrid mechanism and its measured non-graduation verdict. |
 | [`menhir-falkordblite-compatibility.md`](menhir-falkordblite-compatibility.md) | Issue #109 embedded-backend measurements, transaction blockers and unqualified acceptance gates. |
 | [`menhir-code-graph-accuracy-record.md`](menhir-code-graph-accuracy-record.md) | Measured call links, test selection and answer size of the structure scanner. Read before changing call resolution, the file cap or blast-radius output. |
+| [`menhir-code-graph-other-languages-record.md`](menhir-code-graph-other-languages-record.md) | Measured call and import links of the Tree-sitter scanner on TypeScript and Go, with ranked fixes. Read before changing that scanner or adding SCIP. |
 | [`menhir-recall-experiment-record.md`](menhir-recall-experiment-record.md) | Everything tried on recall ranking and no-answer detection, what it showed, and what is still open. Read before proposing a recall change. |
 | [`menhir-recall-real-similarity-test-plan-2026-11-05.md`](menhir-recall-real-similarity-test-plan-2026-11-05.md) | Full test of name and summary cosine against rank scores, with its registered rules. |
 | [`menhir-recall-no-match-signal-plan-2026-11-06.md`](menhir-recall-no-match-signal-plan-2026-11-06.md) | Full tests of whether a signal or a reader can tell that memory holds no answer. |

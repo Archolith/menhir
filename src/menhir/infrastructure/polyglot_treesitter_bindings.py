@@ -13,12 +13,6 @@ from dataclasses import dataclass, field
 
 Scope = tuple[str, ...]
 
-# A bound name standing for the target file's default export (`import x from './m'`): the local
-# name is not the name written there, and a file that has no default function or class binds
-# nothing, so the local name never falls back to a definition that merely shares it.
-DEFAULT_EXPORT = "\0default"
-
-
 @dataclass(frozen=True)
 class ImportTarget:
     """One definition a bound local name can name.
@@ -39,9 +33,8 @@ class FileImports:
     """What one file's import statements bind, per scope (`()` for every language but Rust).
 
     `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
-    types are not included. `default_export` names the local function or class the file
-    default-exports, `""` when its default export is anything else. `inner_types` names the types
-    a TS/JS file declares below its top level.
+    types are not included. `inner_types` names the types a TS/JS file declares below its top
+    level.
     """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
@@ -52,7 +45,6 @@ class FileImports:
     class_fields: dict[str, dict[str, str]] = field(default_factory=dict)
     top_level_types: set[str] = field(default_factory=set)
     direct_files: dict[Scope, set[str]] = field(default_factory=dict)
-    default_export: str = ""
     inner_types: frozenset[str] = frozenset()
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:

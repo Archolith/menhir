@@ -68,6 +68,7 @@ from menhir.infrastructure.polyglot_treesitter_symbols import _extract_rust_type
 from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.polyglot_treesitter_js import JsModules
     from tree_sitter import Node
 
 
@@ -108,10 +109,11 @@ class _RustCallResolver(_CallResolver):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
+        js_modules: JsModules,
         file_set: set[str],
         module_items: RustModuleItems | None = None,
     ) -> None:
-        super().__init__("rust", rel_path, file_imports, index, imported, file_types)
+        super().__init__("rust", rel_path, file_imports, index, imported, file_types, js_modules)
         self.module_items = module_items if module_items is not None else RustModuleItems()
         self.file_set = file_set
         self.crate_root = rust_crate_root_parts(rel_path, file_set)
@@ -566,6 +568,7 @@ def extract_rust_call_edges(
     file_imports: FileImports | None,
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
+    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -582,6 +585,7 @@ def extract_rust_call_edges(
         index,
         tuple(sorted(imported_files or ())),
         file_variable_types(tree.root_node, data, "rust"),
+        js_modules,
         file_set,
         rust_module_items(tree, data, rust_scope_at, _use_declaration_locals),
     )

@@ -957,7 +957,8 @@ def test_ts_named_namespace_and_require_bindings_keep_their_edges(tmp_path: Path
     assert _callees(scan, "src/destructured.js::go") == {
         "src/foo.js::foo", "src/foo.js::f",
     }
-    assert _callees(scan, "src/required.js::go") == {"src/foo.js::foo", "src/foo.js::f"}
+    # The module is an object, so `foo()` calls nothing in it; only `foo.f()` does.
+    assert _callees(scan, "src/required.js::go") == {"src/foo.js::f"}
 
 
 def test_java_class_import_never_reaches_a_sibling_class(tmp_path: Path) -> None:
@@ -1229,11 +1230,12 @@ def _rust_import_targets(tmp_path: Path, source: str) -> set[str]:
 def _rust_import_names(
     tmp_path: Path, rel_paths: list[str]
 ) -> dict[str, dict[str, set[str]]]:
-    from menhir.infrastructure.polyglot_treesitter import extract_polyglot_imports
+    from menhir.infrastructure.polyglot_treesitter import JsModules, extract_polyglot_imports
     from menhir.infrastructure.project_scanner import FileEntry
 
     _, file_imports = extract_polyglot_imports(
-        tmp_path, [FileEntry(p) for p in rel_paths], lambda p: p.read_text(encoding="utf-8")
+        tmp_path, [FileEntry(p) for p in rel_paths], lambda p: p.read_text(encoding="utf-8"),
+        JsModules(tmp_path, rel_paths, Path.read_text),
     )
     # Rust's name binding is still `local name -> target files`; project the new model onto it.
     return {
@@ -1565,13 +1567,14 @@ def test_rust_build_rs_is_a_normal_module_without_cargo_toml_beside_it(
     assert _callees(scan, "src/build.rs::build") == {"src/config.rs::X"}
     assert _callees(scan, "src/cmd/build.rs::build_cmd") == {"src/cmd/common.rs::X"}
 
-    from menhir.infrastructure.polyglot_treesitter import extract_polyglot_imports
+    from menhir.infrastructure.polyglot_treesitter import JsModules, extract_polyglot_imports
     from menhir.infrastructure.project_scanner import FileEntry
 
     edges, _ = extract_polyglot_imports(
         tmp_path,
         [FileEntry("src/build.rs"), FileEntry("src/build/steps.rs")],
         lambda path: path.read_text(encoding="utf-8"),
+        JsModules(tmp_path, (), Path.read_text),
     )
     assert {e.target_path for e in edges if e.source_path == "src/build.rs"} == {
         "src/build/steps.rs"

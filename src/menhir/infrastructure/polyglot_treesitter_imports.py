@@ -12,93 +12,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from menhir.infrastructure.project_scanner_core import FileEntry, ImportEdge
 from menhir.infrastructure.polyglot_treesitter_bindings import (
-    DEFAULT_EXPORT, FileImports, ImportTarget, Scope,
-)
-from menhir.infrastructure.polyglot_treesitter_exports import (
-    _ts_js_default_export_name,
+    FileImports, ImportTarget, Scope,
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_field_table
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
+from menhir.infrastructure.polyglot_treesitter_js import JsModules, required_specifier
 from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
 from menhir.infrastructure.polyglot_treesitter_scope import ts_inner_type_names
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
 
 if TYPE_CHECKING:
     from tree_sitter import Node
-
-
-def _resolve_ts_js_specifier(
-    importer: str, specifier: str, file_set: set[str]
-) -> str | None:
-    if not specifier.startswith("."):
-        return None
-    base_dir = os.path.dirname(importer)
-    joined = os.path.normpath(os.path.join(base_dir, specifier)).replace("\\", "/")
-    if joined.startswith("./"):
-        joined = joined[2:]
-    candidates = [joined]
-    # Strip .js/.mjs/.cjs mapped to .ts/.tsx in ESM TypeScript projects
-    stem = re.sub(r"\.(mjs|cjs|js|jsx)$", "", joined)
-    for ext in (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"):
-        candidates.append(joined + ext)
-        if stem != joined:
-            candidates.append(stem + ext)
-    for idx in ("index.ts", "index.tsx", "index.js", "index.jsx"):
-        candidates.append(f"{joined}/{idx}")
-    for cand in candidates:
-        if cand in file_set and cand != importer:
-            return cand
-    return None
-
-
-def _extract_ts_js_imports_from_tree(
-    tree: Any, data: bytes
-) -> list[tuple[str, list[str]]]:
-    """Return list of (specifier, [local_imported_names])."""
-    out: list[tuple[str, list[str]]] = []
-
-    def walk(node: Any) -> None:
-        nt = node.type
-        if nt in ("import_statement", "export_statement"):
-            src = node.child_by_field_name("source")
-            if src is not None:
-                spec = _node_text(src, data).strip().strip("'\"")
-                names: list[str] = []
-                _collect_ts_import_names(node, data, names)
-                out.append((spec, names))
-            return
-        if nt == "call_expression":
-            fn = node.child_by_field_name("function")
-            if fn is not None and _node_text(fn, data).strip() == "require":
-                args = node.child_by_field_name("arguments")
-                if args is not None:
-                    for ch in args.children:
-                        if ch.type == "string":
-                            spec = _node_text(ch, data).strip().strip("'\"")
-                            out.append((spec, []))
-                            break
-        for ch in node.children:
-            walk(ch)
-
-    walk(tree.root_node)
-    return out
-
-
-def _collect_ts_import_names(node: Any, data: bytes, names: list[str]) -> None:
-    if node.type == "import_specifier":
-        alias = node.child_by_field_name("alias")
-        name = node.child_by_field_name("name")
-        target = alias or name
-        if target is not None:
-            names.append(_node_text(target, data).strip())
-        return
-    if node.type == "identifier" and node.parent is not None and node.parent.type == "import_clause":
-        names.append(_node_text(node, data).strip())
-        return
-    for ch in node.children:
-        _collect_ts_import_names(ch, data, names)
 
 
 _TS_REQUIRE_TOP_LEVEL = frozenset(("lexical_declaration", "variable_declaration", "export_statement"))
@@ -115,10 +41,10 @@ def _ts_js_require_scope(declarator: Node) -> Scope:
 
 
 def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[Scope, str, list[tuple[str, str]]]]:
-    """Return `(scope, specifier, [(local name, defined name)])`; `""` defined names the module.
+    """Return `(scope, specifier, [(local name, name in the other module)])`.
 
-    `{a as b}` binds b -> a, `* as ns` binds ns -> the module, a default import binds the local
-    name to the target file's default export, `const f = require('./m').f` binds f -> f of './m',
+    The other module's name is `*` for the module itself and `default` for its default export.
+    `{a as b}` binds b -> a, `const f = require('./m').f` binds f -> f of './m',
     `require('./m').f()` binds the module as it is written, and `export ... from` binds nothing.
     """
     out: list[tuple[Scope, str, list[tuple[str, str]]]] = []
@@ -126,7 +52,8 @@ def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[Scope, str, l
     while stack:
         node = stack.pop()
         if node.type == "import_statement":
-            src = node.child_by_field_name("source")
+            clause = _first_child_of_types(node, ("import_require_clause",)) or node
+            src = clause.child_by_field_name("source")
             names = _ts_import_clause_bindings(node, data)
             if src is not None and names:
                 out.append(((), _node_text(src, data).strip().strip("'\""), names))
@@ -139,12 +66,16 @@ def _collect_ts_js_bindings(tree: Node, data: bytes) -> list[tuple[Scope, str, l
         elif node.type == "call_expression":
             called = _require_member_call(node, data)
             if called:
-                out.append(((), called[0], [(called[1], "")]))
+                out.append(((), called[0], [(called[1], "*")]))
         stack.extend(node.children)
     return out
 
 
 def _ts_import_clause_bindings(node: Node, data: bytes) -> list[tuple[str, str]]:
+    required = _first_child_of_types(node, ("import_require_clause",))  # import x = require("y")
+    if required is not None:
+        ident = _first_child_of_types(required, ("identifier",))
+        return [(_node_text(ident, data).strip(), "*")] if ident is not None else []
     clause = _first_child_of_types(node, ("import_clause",))
     if clause is None:
         return []
@@ -152,15 +83,15 @@ def _ts_import_clause_bindings(node: Node, data: bytes) -> list[tuple[str, str]]
     for child in clause.children:
         if child.type == "identifier":
             local = _node_text(child, data).strip()
-            out.append((local, DEFAULT_EXPORT))
+            out.append((local, "default"))
         elif child.type == "namespace_import":
             ident = _first_child_of_types(child, ("identifier",))
             if ident is not None:
-                out.append((_node_text(ident, data).strip(), ""))
+                out.append((_node_text(ident, data).strip(), "*"))
         elif child.type == "named_imports":
             for spec in child.children:
                 if spec.type == "import_specifier":
-                    defined = _child_text_by_field(spec, "name", data)
+                    defined = _child_text_by_field(spec, "name", data).strip("'\"")
                     local = _child_text_by_field(spec, "alias", data) or defined
                     out.append((local, defined))
     return out
@@ -169,28 +100,15 @@ def _ts_import_clause_bindings(node: Node, data: bytes) -> list[tuple[str, str]]
 def _require_specifier(declarator: Node, data: bytes) -> tuple[str, str]:
     """`(specifier, member)` of `const x = require('./x')` / `= require('./x').foo`, else `("", "")`.
 
-    The member is the property a `require('./x').foo` reads; `""` means the module itself.
+    The member is the property a `require('./x').foo` reads; `*` means the module itself. An
+    `await import('./x')` names a module as a `require` does.
     """
     value = declarator.child_by_field_name("value")
     if value is not None and value.type == "member_expression":
-        spec = _require_call_specifier(value.child_by_field_name("object"), data)
+        spec = required_specifier(value.child_by_field_name("object"), data)
         member = _child_text_by_field(value, "property", data)
         return (spec, member) if spec else ("", "")
-    return _require_call_specifier(value, data), ""
-
-
-def _require_call_specifier(node: Node | None, data: bytes) -> str:
-    """The specifier of a `require('./x')` call node, `""` when *node* is not such a call."""
-    if node is None or node.type != "call_expression":
-        return ""
-    fn = node.child_by_field_name("function")
-    if fn is None or _node_text(fn, data).strip() != "require":
-        return ""
-    args = node.child_by_field_name("arguments")
-    for child in args.children if args is not None else ():
-        if child.type == "string":
-            return _node_text(child, data).strip().strip("'\"")
-    return ""
+    return required_specifier(value, data), "*"
 
 
 def _require_member_call(node: Node, data: bytes) -> tuple[str, str] | None:
@@ -202,14 +120,14 @@ def _require_member_call(node: Node, data: bytes) -> tuple[str, str] | None:
     if fn is None or fn.type != "member_expression":
         return None
     obj = fn.child_by_field_name("object")
-    spec = _require_call_specifier(obj, data)
+    spec = required_specifier(obj, data)
     return (spec, _node_text(obj, data).strip()) if spec else None
 
 
 def _require_pattern_bindings(
-    name_node: Node | None, data: bytes, member: str = ""
+    name_node: Node | None, data: bytes, member: str = "*"
 ) -> list[tuple[str, str]]:
-    """`const foo = require(x)` names the module and foo itself; `{a, b: c}` names a and c.
+    """`const foo = require(x)` names the module; `{a, b: c}` names its a and b.
 
     `const foo = require(x).member` names that member only: it binds as `{member: foo}` would.
     """
@@ -217,15 +135,13 @@ def _require_pattern_bindings(
         return []
     if name_node.type == "identifier":
         local = _node_text(name_node, data).strip()
-        if member:
-            return [(local, member)]
-        return [(local, ""), (local, local)]
-    if name_node.type != "object_pattern" or member:
+        return [(local, member)]
+    if name_node.type != "object_pattern" or member != "*":
         return []
     out: list[tuple[str, str]] = []
     for child in name_node.children:
         if child.type == "pair_pattern":
-            defined = _child_text_by_field(child, "key", data)
+            defined = _child_text_by_field(child, "key", data).strip("'\"")
             local = _without_default(child.child_by_field_name("value"), data)
             if defined and local:
                 out.append((local, defined))
@@ -389,12 +305,14 @@ def extract_polyglot_imports(
     root: Path,
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
+    js_modules: JsModules,
 ) -> tuple[list[ImportEdge], dict[str, FileImports]]:
     """Extract intra-repo ImportEdges and per-file name bindings for all Tier-1 non-Python files.
 
     A bound local name maps to `ImportTarget`s, not to plain files: one Go package, Kotlin
     package or Java package import binds a name to every file of the package, each holding the
-    original name the local name stands for (#1523).
+    original name the local name stands for (#1523). *js_modules* reads every TypeScript and
+    JavaScript file first, because a name can pass through files that re-export it.
     """
     if not is_treesitter_available():
         return [], {}
@@ -414,6 +332,11 @@ def extract_polyglot_imports(
             seen_edges.add(key)
             edges.append(ImportEdge(source_path=src, target_path=tgt))
 
+    for rel_path, (lang, tree, data) in index.parsed.items():
+        if lang in _TS_JS_LANGS:
+            for tgt in js_modules.add(rel_path, tree, data):
+                add_edge(rel_path, tgt)
+
     file_imports: dict[str, FileImports] = {}
     for rel_path, (lang, tree, data) in index.parsed.items():
         bound = FileImports(
@@ -421,8 +344,8 @@ def extract_polyglot_imports(
         )
         bound.class_fields = class_field_table(tree.root_node, data, lang)
         if lang in _TS_JS_LANGS:
-            bound.default_export = _ts_js_default_export_name(tree.root_node, data)
             bound.inner_types = ts_inner_type_names(tree.root_node, data)
+            _bind_ts_js(rel_path, tree, data, js_modules, bound)
         file_imports[rel_path] = bound
         _bind_file_imports(
             rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module
@@ -442,9 +365,7 @@ def _bind_file_imports(
     index: _ParsedFiles,
     go_module: str,
 ) -> None:
-    if lang in _TS_JS_LANGS:
-        _bind_ts_js(rel_path, tree, data, file_set, add_edge, bound)
-    elif lang in _JVM_LANGS:
+    if lang in _JVM_LANGS:
         _bind_jvm(rel_path, lang, tree, data, add_edge, bound, index)
     elif lang == "go":
         _bind_go(rel_path, tree, data, add_edge, bound, index, go_module)
@@ -455,20 +376,16 @@ def _bind_file_imports(
 
 
 def _bind_ts_js(
-    rel_path: str, tree: Node, data: bytes, file_set: set[str],
-    add_edge: Callable[[str, str], None], bound: FileImports,
+    rel_path: str, tree: Node, data: bytes, js_modules: JsModules, bound: FileImports
 ) -> None:
-    for spec, _names in _extract_ts_js_imports_from_tree(tree, data):
-        tgt = _resolve_ts_js_specifier(rel_path, spec, file_set)
-        if tgt:
-            add_edge(rel_path, tgt)
+    """Bind each imported name to the file that defines it, followed through re-exports."""
     for scope, spec, names in _collect_ts_js_bindings(tree, data):
-        tgt = _resolve_ts_js_specifier(rel_path, spec, file_set)
-        for local, defined in names:
-            if tgt:
-                bound.bind(scope, local, ImportTarget(tgt, defined))
-            else:
+        for local, name in names:
+            ref = js_modules.meaning(rel_path, spec, name)
+            if ref is None:
                 bound.bind_external(scope, local)
+            else:
+                bound.bind(scope, local, ImportTarget(ref.path, "" if ref.name == "*" else ref.name))
 
 
 def _bind_jvm(

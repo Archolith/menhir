@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 from menhir.infrastructure.project_scanner_core import SymbolEntry
-from menhir.infrastructure.polyglot_treesitter_bindings import DEFAULT_EXPORT, FileImports
+from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _node_text, lang_for_path,
 )
@@ -56,22 +56,11 @@ class PolyglotSymbolIndex:
 
     def find_function(self, file: str, name: str) -> str:
         """The symbol path, "" when *file* has no such function, HIDDEN when it cannot be told."""
-        return self.functions.get(file, {}).get(self.defined_name(file, name)) or self._absent(file)
+        return self.functions.get(file, {}).get(name) or self._absent(file)
 
     def find_method(self, file: str, cls: str, name: str) -> str:
         """As `find_function`, for the method *name* of *cls*."""
-        defined = self.defined_name(file, cls)
-        return self.methods.get(file, {}).get((defined, name)) or self._absent(file)
-
-    def defined_name(self, file: str, name: str) -> str:
-        """The name *file* defines for a bound name: its default export for `DEFAULT_EXPORT`.
-
-        A file whose default export is no local function or class defines nothing under it.
-        """
-        if name != DEFAULT_EXPORT:
-            return name
-        bound = self.file_imports.get(file)
-        return bound.default_export if bound is not None else ""
+        return self.methods.get(file, {}).get((cls, name)) or self._absent(file)
 
     def _absent(self, file: str) -> str:
         return HIDDEN if file in self.unindexed_files else ""

@@ -26,6 +26,7 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
 )
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.polyglot_treesitter_js import JsModules
     from menhir.infrastructure.polyglot_treesitter_resolve import PolyglotSymbolIndex
 
 
@@ -38,6 +39,7 @@ class MemberChainMixin:
     index: PolyglotSymbolIndex
     imported: tuple[str, ...]
     file_types: dict[str, str]
+    js_modules: JsModules
 
     if TYPE_CHECKING:
         def _binding_method(self, binding: Binding, callee: str, op: str) -> str | None:
@@ -184,11 +186,14 @@ class MemberChainMixin:
         targets = self._imports_of(from_file).type_targets(qualifier)
         if any(not target.file for target in targets):
             return []  # outside the repository: a candidate of its own, never this class
-        return [
-            (target.file, name)
-            for target in targets
-            if target.file and self._type_declares(target.file, name)
-        ]
+        found = [(target.file, name) if target.name else self._ts_exported(target.file, name)
+                 for target in targets]
+        return [(file, cls) for file, cls in found if file and self._type_declares(file, cls)]
+
+    def _ts_exported(self, file: str, name: str) -> tuple[str, str]:
+        """`(file, name)` of what a TS/JS module exports as *name*, `("", "")` when unknown."""
+        ref = self.js_modules.exported(file, name)
+        return (ref.path, ref.name) if ref is not None else ("", "")
 
     def _type_declares(self, file: str, name: str) -> bool:
         """Whether *file* declares a class named *name*, nested classes included."""
@@ -307,7 +312,7 @@ class MemberChainMixin:
             imports = self.file_imports
         if imports is None:
             return None
-        return imports.class_fields.get(self.index.defined_name(file, name))
+        return imports.class_fields.get(name)
 
     def _last_segment(self, callee: str, last: str) -> str | None:
         """The C/C++ `a::B::f()` rule: the last segment itself is the type."""

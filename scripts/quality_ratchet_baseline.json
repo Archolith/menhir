@@ -347,7 +347,7 @@
       "src/menhir/infrastructure/openai_request_policy.py": 1,
       "src/menhir/infrastructure/personal_memory_queries.py": 1,
       "src/menhir/infrastructure/polyglot_treesitter_core.py": 6,
-      "src/menhir/infrastructure/polyglot_treesitter_imports.py": 8,
+      "src/menhir/infrastructure/polyglot_treesitter_imports.py": 5,
       "src/menhir/infrastructure/polyglot_treesitter_resolve.py": 1,
       "src/menhir/infrastructure/polyglot_treesitter_symbols.py": 6,
       "src/menhir/infrastructure/project_identity_binding.py": 8,

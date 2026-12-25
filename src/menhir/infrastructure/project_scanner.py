@@ -452,6 +452,7 @@ class ProjectScanner:
             root, file_entries, stack_roots, result.import_sources_unread, python_calls.add
         )
         from menhir.infrastructure.polyglot_treesitter import (
+            JsModules,
             build_symbol_index,
             extract_polyglot_call_edges,
             extract_polyglot_imports,
@@ -466,8 +467,10 @@ class ProjectScanner:
                 result.import_sources_unread.append(path.relative_to(root).as_posix())
                 raise
 
+        js_modules = JsModules(root, (f.rel_path for f in file_entries), _read_text_for_scan)
         # Maps each non-Python file to its FileImports: scoped name bindings (#1523).
-        poly_imports, poly_import_names = extract_polyglot_imports(root, file_entries, read)
+        poly_imports, poly_import_names = extract_polyglot_imports(root, file_entries, read, js_modules)
+        result.files_unfollowed_imports = len(js_modules.unfollowed)
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
             for e in poly_imports:
@@ -550,6 +553,7 @@ class ProjectScanner:
                             poly_import_names.get(fe.rel_path),
                             tl_lookup,
                             method_lookup,
+                            js_modules,
                             imported_files=imports_by_src.get(fe.rel_path),
                             symbol_index=poly_index,
                         )
