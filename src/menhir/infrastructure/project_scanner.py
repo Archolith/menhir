@@ -468,7 +468,8 @@ class ProjectScanner:
                 raise
 
         js_modules = JsModules(root, (f.rel_path for f in file_entries), _read_text_for_scan)
-        poly_imports, import_name_map = extract_polyglot_imports(root, file_entries, read, js_modules)
+        # Maps each non-Python file to its FileImports: scoped name bindings (#1523).
+        poly_imports, poly_import_names = extract_polyglot_imports(root, file_entries, read, js_modules)
         result.files_unfollowed_imports = len(js_modules.unfollowed)
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
@@ -476,7 +477,6 @@ class ProjectScanner:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
-
         result.test_edges = _detect_test_edges(file_entries, result.imports)
         result.endpoints = _detect_endpoints(root, file_entries, stack)
         result.cross_project_refs = _detect_cross_project_refs(
@@ -519,7 +519,10 @@ class ProjectScanner:
                     tl_lookup[(sym.file_path, sym.name)] = path
                 elif sym.kind == "method":
                     method_lookup[(sym.file_path, sym.parent, sym.name)] = path
-            poly_index = build_symbol_index(tl_lookup, method_lookup)
+            poly_index = build_symbol_index(
+                tl_lookup, method_lookup, poly_import_names, result.symbols,
+                without_symbols,
+            )
             imports_by_src: dict[str, set[str]] = {}
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
@@ -547,7 +550,7 @@ class ProjectScanner:
                             poly_text,
                             fe.rel_path,
                             poly_lang,
-                            import_name_map.get(fe.rel_path, {}),
+                            poly_import_names.get(fe.rel_path),
                             tl_lookup,
                             method_lookup,
                             js_modules,
