@@ -16,6 +16,7 @@ After upgrading:
 - `menhir saga complete-erasure OP_ID --by NAME` shows what finishing one would delete. Adding `--apply` runs it. A namespace erase left by 0.3.22 also needs `--include-newer`, which deletes everything now in the namespace, so save what you want to keep first. A reset left by 0.3.22 finishes as an erase: later writes that reuse its old retry keys are refused.
 - `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently. It cannot find an older version that is not linked to an erased View.
 - Each local project is rescanned once. On Neo4j, saving the first index of a large project into a new database could stall for minutes; it now takes seconds (#1700).
+- 0.4.0 installs a Neo4j Python driver older than 6.4, and downgrades a newer one. Drivers 6.4.0 and 6.4.1, which a fresh install of 0.3.22 can pick up, can hang a request forever when several writes run at once (#1704).
 
 What an erase still leaves behind is listed in `docs/your-data.md`.
 
