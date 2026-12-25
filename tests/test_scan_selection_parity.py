@@ -10,6 +10,8 @@ from __future__ import annotations
 import dataclasses
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -331,3 +333,67 @@ def test_git_timeout_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         ProjectScanner().scan(tmp_path)
     with pytest.raises(ObservationScanError, match="Git index"):
         scan_observation(tmp_path)
+
+
+@contextmanager
+def _denied(*directories: Path) -> Iterator[None]:
+    """Make the operating system refuse to list each directory, then restore it."""
+    if os.name == "nt":
+        who = subprocess.run(
+            [os.path.join(os.environ["SYSTEMROOT"], "System32", "whoami.exe"),
+             "/user", "/fo", "csv", "/nh"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        sid = who.strip().rsplit(",", 1)[1].strip('"')
+
+    def change(directory: Path, *, deny: bool) -> None:
+        if os.name == "nt":
+            action = ["/deny", f"*{sid}:(RD)"] if deny else ["/remove:d", f"*{sid}"]
+            subprocess.run(["icacls", str(directory), *action], check=True, capture_output=True)
+        else:
+            directory.chmod(0 if deny else 0o755)
+
+    changed: list[Path] = []
+    try:
+        for directory in directories:
+            change(directory, deny=True)
+            changed.append(directory)
+        try:
+            for directory in directories:
+                os.listdir(directory)
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this account can list any directory (root)")
+        yield
+    finally:
+        for directory in changed:
+            change(directory, deny=False)
+
+
+@pytest.mark.parametrize("root_rel", [".", "sub"])
+@pytest.mark.parametrize("denied", ["src/protected", "only/deep"])
+def test_an_unreadable_untracked_directory_refuses(
+    tmp_path: Path, denied: str, root_rel: str
+) -> None:
+    """Git only warns about it, so a silent scan would prune every file indexed from it."""
+    _git(tmp_path, "init")
+    root = tmp_path / root_rel
+    _write(root, "src/keep.py", "def keep(): pass\n")
+    _write(root, f"{denied}/a.py", "def a(): pass\n")
+    with _denied(root / denied):
+        with pytest.raises(OSError, match="could not traverse"):
+            ProjectScanner().scan(root)
+        with pytest.raises(ObservationScanError, match="could not traverse"):
+            scan_observation(root)
+    assert f"{denied}/a.py" in {f.rel_path for f in ProjectScanner().scan(root).files}
+
+
+def test_an_unreadable_directory_the_scan_skips_does_not_refuse(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    _write(tmp_path, ".gitignore", "data/\n")
+    _write(tmp_path, "a.py", "def a(): pass\n")
+    _write(tmp_path, "data/b.py", "ignored\n")
+    _write(tmp_path, "node_modules/c.js", "skipped by name\n")
+    with _denied(tmp_path / "data", tmp_path / "node_modules"):
+        _assert_scan(tmp_path, [".gitignore", "a.py"], 0, [], [])

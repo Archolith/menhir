@@ -39,6 +39,7 @@ def run_git_strict(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]
     }
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_NO_LAZY_FETCH"] = "1"
+    env["LC_ALL"] = "C"  # the file scan reads a warning's text
     return subprocess.run(  # nosec B603 B607 - fixed argv, no shell
         ["git", "--no-optional-locks", *_HARDENING, *args],
         cwd=str(root),

@@ -332,6 +332,12 @@ class ProjectScanner:
                     continue
                 if not rules.directory_selected(full_d, rel_d):
                     continue
+                if git is not None and rel_d in git.unreadable:
+                    # As in _walk_error: Git left this subtree out of its file list.
+                    raise OSError(
+                        f"Project scan could not traverse {full_d}: Git could not open it. "
+                        "Make it readable or add it to .gitignore"
+                    )
                 kept_dirs.append(d)
             dirnames[:] = kept_dirs
 
