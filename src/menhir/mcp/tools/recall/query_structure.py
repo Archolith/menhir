@@ -613,6 +613,45 @@ def _transitive_lines(files: list[str]) -> list[str]:
     return lines
 
 
+#: Functions named in each group of uncertain callers before the rest become a count.
+_UNCERTAIN_SHOWN = 10
+
+
+def _uncertain_caller_lines(data: dict) -> list[str]:
+    """Say which changed functions may have callers the index cannot name."""
+    rows = data.get("uncertain_callers") or []
+
+    def named(chosen: list[dict]) -> str:
+        # Few uses first: a name used hundreds of times says little about one function.
+        chosen = sorted(chosen, key=lambda r: r["uses"])
+        names = ", ".join(
+            f"{r['function']} ({r['uses']})" if r["uses"] else r["function"] for r in chosen[:_UNCERTAIN_SHOWN]
+        )
+        hidden = len(chosen) - _UNCERTAIN_SHOWN
+        return names + (f" and {hidden} more" if hidden > 0 else "")
+
+    uncalled = [r for r in rows if r["uses"] and not r["has_caller"]]
+    more_calls = [r for r in rows if r["uses"] and r["has_caller"]]
+    unused = [r for r in rows if not r["uses"]]
+    lines = []
+    if uncalled or more_calls:
+        lines.append(
+            "\nCallers not certain (uses of the name that could not be tied to one function). "
+            "Search for the name before you change or remove it:"
+        )
+    if uncalled:
+        lines.append(f"  No caller found, but the name is used: {named(uncalled)}")
+    if more_calls:
+        lines.append(f"  More calls possible: {named(more_calls)}")
+    # A file left out by the file cap was not read, so it may hold the only use.
+    if unused and not (data.get("coverage") or {}).get("partial_index"):
+        lines.append(
+            "\nNo caller and no other use of the name found (unused, or reached by a framework or a name "
+            f"built at run time): {named(unused)}"
+        )
+    return lines
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
@@ -669,6 +708,8 @@ def _format_blast_radius(data: dict, project: str) -> str:
             lines.append(
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
+
+    lines.extend(_uncertain_caller_lines(data))
 
     left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
     if left_out:

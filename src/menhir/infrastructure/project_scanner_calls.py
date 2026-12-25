@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 from menhir.infrastructure.project_scanner_core import CallEdge, _read_text_for_scan
 from menhir.infrastructure.project_scanner_imports import _PyModuleIndex, _parse_python
+from menhir.infrastructure.project_scanner_name_uses import _PyNameUses
 
 _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -305,6 +306,7 @@ class _PyCallResolver:
     def __init__(self, index: _PyModuleIndex) -> None:
         self._index = index
         self._modules: dict[str, _ModuleFacts] = {}
+        self.name_uses = _PyNameUses(index.paths)
         self._members: dict[tuple[str, str], _Ref | None] = {}
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
@@ -316,6 +318,7 @@ class _PyCallResolver:
 
     def add(self, path: str, tree: ast.Module, text: str) -> None:
         self._modules[path] = _module_facts(tree, text)
+        self.name_uses.add(path, tree)
 
     # --- names ------------------------------------------------------------------------------------
 
@@ -654,6 +657,8 @@ class _PyCallResolver:
                 callee = self.value(path, inner.func, env)
                 if callee and callee.kind in ("function", "class"):
                     yield callee.path, callee.parent, callee.name
+                elif callee is None:
+                    self.name_uses.add_unmatched(path, inner.func)
 
     def edges(self, source: Path, path: str, symbols: dict[tuple[str, str, str], str]) -> list[CallEdge]:
         """CALLS edges out of one file between the project's *symbols*, (file, class, name) -> symbol path."""
@@ -675,7 +680,9 @@ class _PyCallResolver:
                 if len(callees) >= _MAX_CALLS_PER_SYMBOL:
                     break
                 callee = symbols.get(target)
-                if callee and callee != caller:
+                if callee == caller:
+                    self.name_uses.uses[node.name] -= 1  # calling itself is not a use by other code
+                elif callee:
                     callees[callee] = None
         return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
 

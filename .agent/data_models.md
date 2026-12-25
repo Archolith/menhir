@@ -419,7 +419,10 @@ Traversal, stat, or required-file read failures abort the scan before publicatio
 5,000-file cap records partial coverage and cannot authorize pruning unseen paths. When it binds,
 data files are dropped first, then tests, then source. A project also holds at most 20,000 symbols:
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
-the project node's `files_symbols_truncated`.
+the project node's `files_symbols_truncated`. The project node's `name_uses` holds one
+`"<name> <uses> <calls with no certain target>"` entry per Python function name whose callers the
+CALLS edges may not all show; `blast_radius` reads it. A scan that could not read a file keeps the
+stored list.
 Partial scans also preserve unseen symbols from older file rows without timestamps. Skipped
 fingerprint reads and binding refreshes match the claimed project identity, so one project's
 scan cannot refresh another same-name project. Transported scan payloads must include

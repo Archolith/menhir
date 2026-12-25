@@ -532,6 +532,53 @@ class GraphStructureReads:
             if r.get("uuid")
         ]
 
+    def _uncertain_callers(self, project: str, file_paths: list[str]) -> list[dict[str, Any]]:
+        """Python functions in *file_paths* whose callers the links do not show, or may not all show.
+
+        ``uses`` is how often the name is used in code no link accounts for: every use when the function
+        has no caller, else the calls whose target was not certain. Zero means nothing uses the name.
+        Empty for a project indexed before the names were counted.
+        """
+        rows = self._store.execute(
+            """
+            UNWIND $paths AS changed_path
+            MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
+            WHERE changed_path ENDS WITH '.py' AND f.structure_role <> 'test'
+            MATCH (f)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
+            WHERE s.symbol_kind <> 'class' AND NOT s.name STARTS WITH '__'
+            OPTIONAL MATCH (s)<-[:CALLS]-(caller:Entity {structure_role: 'symbol', structure_project: $p})
+            RETURN changed_path AS path, s.name AS name, s.symbol_parent AS parent, count(caller) AS callers
+            ORDER BY path, parent, name
+            """,
+            {"p": project, "paths": file_paths},
+        )
+        if not rows:
+            return []
+        stored = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+            WHERE n.name_uses IS NOT NULL
+            RETURN [row IN n.name_uses WHERE split(row, ' ')[0] IN $names] AS name_uses
+            """,
+            {"p": project, "names": sorted({str(r["name"]) for r in rows})},
+        )
+        if not stored:
+            return []
+        counts = {name: (int(uses), int(calls)) for name, uses, calls in (row.split(" ") for row in stored[0]["name_uses"])}
+        found = []
+        for r in rows:
+            uses, unmatched = counts.get(str(r["name"]), (0, 0))
+            has_caller = int(r["callers"]) > 0
+            if has_caller and not unmatched:
+                continue
+            found.append({
+                "function": f"{r['parent']}.{r['name']}" if r.get("parent") else str(r["name"]),
+                "file": str(r["path"]),
+                "has_caller": has_caller,
+                "uses": unmatched if has_caller else uses,
+            })
+        return found
+
     def query_blast_radius(
         self,
         project: str,
@@ -788,6 +835,7 @@ class GraphStructureReads:
             "open_todos": open_todos,
             "function_callers": function_callers,
             "function_callers_truncated": function_callers_truncated,
+            "uncertain_callers": self._uncertain_callers(project, file_paths),
             "max_depth": max_depth,
             "depth_truncated": depth_truncated,
             "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
