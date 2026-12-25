@@ -1,3 +1,9 @@
+## 2026-12-24 - Refresh the SBOM, the third-party license list and the model record
+
+- `sbom.json` now matches the locked runtime dependencies. It was missing 17 packages, among them `onnxruntime`, `tokenizers`, `huggingface-hub`, `tree-sitter` and `detect-secrets`, and listed old versions of 7 others, including `pydantic`.
+- `THIRD-PARTY-LICENSES.txt` is regenerated from `uv.lock` and lists 123 packages, up from 111. The new ones are the tree-sitter packages, `detect-secrets` and the packages of the optional `falkor` extra.
+- `docs/model-governance.md` now lists the two anchored-time models (`MENHIR_ANCHORED_TIME_MODEL`, `MENHIR_ANCHORED_TIME_ATTACH_MODEL`).
+
 ## 2026-12-24 - Change: recall shows a memory whose value was replaced instead of hiding it (#1672, #1252)
 
 - `src/menhir/domain/scalar_view_suppression.py`: `HIDE_REPLACED_MEMORIES` is off, so a "now" question no longer leaves out a memory that states an older value. The label with the newer value is not in yet. This reverses the default kept in #568. It changes recall only for values stored with the uuid of the episode that mentions the memory (older or directly ingested data); for values learned from a user's message the hiding never worked. The step stays in the code, unused, until a reader test decides whether to delete it.
