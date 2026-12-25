@@ -135,6 +135,15 @@ class DerivedErasureMixin(MemoryQueryBase):
         "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
     ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER), dialect)
 
+    #: The live target's own fact edges, about to go with it (#895).
+    _LIVE_TARGET_EDGES = (
+        """OPTIONAL MATCH (:Entity {uuid: $node_uuid})-[inc:RELATES_TO]-()
+        WITH hit_edges, [x IN collect(DISTINCT inc) WHERE x IS NOT NULL] AS node_edges"""
+    )
+    #: Target gone: nothing here deletes the node, so a node re-created under the same uuid after
+    #: the existence check must keep its edges.
+    _ABSENT_TARGET_EDGES = "WITH hit_edges, [] AS node_edges"
+
     # Derived-fact cleanup (#423). Fact edges first: strip erased episodes, delete emptied edges,
     # flag survivors. The entity step reads the stripped edges, so this must run before it.
     @classmethod
@@ -148,14 +157,26 @@ class DerivedErasureMixin(MemoryQueryBase):
           AND any(u IN coalesce(fe.episodes, []) WHERE u IN $erased_uuids)
           __EDGE_NS_FILTER__
         WITH [x IN collect(DISTINCT fe) WHERE x IS NOT NULL] AS hit_edges
-        WITH [x IN hit_edges
-              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) = 0
-             ] AS dead_edges,
+        // #895: an Entity's own RELATES_TO edges are dropped by its DETACH DELETE in this
+        // statement whatever their fact, episodes or namespace say. Count them as deleted and
+        // never scrub or flag an edge about to vanish.
+        __TARGET_EDGES__
+        WITH hit_edges, node_edges,
+             [x IN node_edges | coalesce(x.uuid, __EID_X__)] AS node_edge_uuids
+        WITH node_edges, node_edge_uuids,
              [x IN hit_edges
-              WHERE size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) > 0
+              WHERE NOT coalesce(x.uuid, __EID_X__) IN node_edge_uuids
+                AND size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) = 0
+             ] AS dead_hit_edges,
+             [x IN hit_edges
+              WHERE NOT coalesce(x.uuid, __EID_X__) IN node_edge_uuids
+                AND size([u IN coalesce(x.episodes, []) WHERE NOT u IN $erased_uuids]) > 0
              ] AS live_edges
-        WITH dead_edges, live_edges,
-             [x IN dead_edges | coalesce(x.uuid, __EID_X__)] AS edges_deleted_uuids,
+        // A target edge without a uuid is dropped but not recorded: the ids go into the erase
+        // receipt, and an engine id must never be stored.
+        WITH dead_hit_edges + node_edges AS dead_edges, live_edges,
+             [x IN dead_hit_edges | coalesce(x.uuid, __EID_X__)]
+             + [x IN node_edges WHERE x.uuid IS NOT NULL | x.uuid] AS edges_deleted_uuids,
              [x IN live_edges | coalesce(x.uuid, __EID_X__)] AS edges_flagged_uuids
         // Owner ruling 2026-11-09: scrub at erase. The text may restate the erased episode; the
         // rederive job rebuilds it from the remaining sources ('' keeps Graphiti's str field valid).
@@ -193,13 +214,15 @@ class DerivedErasureMixin(MemoryQueryBase):
         )
         FOREACH (x IN dead_edges | DELETE x)
         // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
-        // was deleted or scrubbed, or when an erased episode caused it (the cause edge may never
-        // have persisted).
+        // was deleted or scrubbed, when an erased episode caused it (the cause edge may never
+        // have persisted), or when one of its endpoint entities is erased (#895).
+        // The brackets are required: FalkorDB reads `x IN a + b` as `(x IN a) + b`, always true.
         WITH edges_deleted_uuids, edges_flagged_uuids
         OPTIONAL MATCH (c:EdgeInvalidationConflict)
-        WHERE (c.kept_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
-               OR c.cause_edge_uuid IN edges_deleted_uuids + edges_flagged_uuids
-               OR any(u IN coalesce(c.cause_episode_uuids, []) WHERE u IN $erased_uuids))
+        WHERE (c.kept_edge_uuid IN (edges_deleted_uuids + edges_flagged_uuids)
+               OR c.cause_edge_uuid IN (edges_deleted_uuids + edges_flagged_uuids)
+               OR any(u IN coalesce(c.cause_episode_uuids, []) WHERE u IN $erased_uuids)
+               OR any(u IN coalesce(c.endpoint_uuids, []) WHERE u IN $erased_uuids))
           __CONFLICT_NS_FILTER__
         WITH edges_deleted_uuids, edges_flagged_uuids,
              [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS conflicts
@@ -242,7 +265,10 @@ class DerivedErasureMixin(MemoryQueryBase):
     @classmethod
     @functools.cache
     def _derived_edge_call(cls, dialect: CypherDialect) -> str:
-        return "\n            CALL {" + cls._derived_edge_scoped_body(dialect) + "}\n"
+        body = cls._derived_edge_scoped_body(dialect).replace(
+            "__TARGET_EDGES__", cls._LIVE_TARGET_EDGES
+        )
+        return "\n            CALL {" + body + "}\n"
 
     # Target gone: its fact edges and its absorbed blocks (CF-332) can still carry the text. One
     # statement, so the holder scrub commits with the edge scrub.
@@ -270,6 +296,8 @@ class DerivedErasureMixin(MemoryQueryBase):
         return cls._derived_edge_body(dialect).replace("__EDGE_NS_FILTER__", "").replace(
             "__CONFLICT_NS_FILTER__", ""
         ).replace("__ENDED_BY_NS_FILTER__", "").replace(
+            "__TARGET_EDGES__", cls._ABSENT_TARGET_EDGES
+        ).replace(
             cls._DERIVED_EDGE_RETURN,
             cls._absent_holder_tail(dialect).replace("__HOLDER_NS_FILTER__", ""),
         )
@@ -279,6 +307,8 @@ class DerivedErasureMixin(MemoryQueryBase):
     def _derived_edge_only_scoped_statement(cls, dialect: CypherDialect) -> str:
         """Target gone, caller scoped: only edges and holders in the caller's namespace (F4)."""
         return cls._derived_edge_scoped_body(dialect).replace(
+            "__TARGET_EDGES__", cls._ABSENT_TARGET_EDGES
+        ).replace(
             cls._DERIVED_EDGE_RETURN,
             cls._absent_holder_tail(dialect).replace(
                 "__HOLDER_NS_FILTER__", cls._DERIVED_EDGE_NS_FILTER.replace("fe.", "h.")
@@ -390,30 +420,67 @@ class DerivedErasureMixin(MemoryQueryBase):
                          rr.last_attempt_at = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.last_attempt_at ELSE null END,
                          rr.status = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.status ELSE 'pending' END
         )
-        FOREACH (e IN doomed | DETACH DELETE e)
         // CF-327: a raw capture is the erased episode's full text; delete it even when its
-        // MENTIONS link is missing (legacy two-statement writer).
-        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        // MENTIONS link is missing (legacy two-statement writer). Resolved before any delete so
+        // its dropped fact edges are cleaned up with the doomed entities' (#895).
+        WITH unknown_n, doomed, entities_deleted_uuids, entities_flagged_uuids
         OPTIONAL MATCH (rc:Entity)
         WHERE rc.raw_capture_for IN $erased_uuids AND NOT rc.uuid IN entities_deleted_uuids
           __RC_NS_FILTER__
-        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids,
+        WITH unknown_n, doomed, entities_deleted_uuids, entities_flagged_uuids,
              [x IN collect(DISTINCT rc) WHERE x IS NOT NULL] AS rcs
-        WITH unknown_n, rcs, entities_deleted_uuids + [x IN rcs | x.uuid] AS entities_deleted_uuids,
+        WITH unknown_n, doomed, rcs,
+             entities_deleted_uuids + [x IN rcs | x.uuid] AS entities_deleted_uuids,
              [u IN entities_flagged_uuids WHERE NOT u IN [x IN rcs | x.uuid]]
                  AS entities_flagged_uuids
-        FOREACH (x IN rcs | DETACH DELETE x)
-        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids
+        // #895: every RELATES_TO edge incident to a deleted entity or raw capture is dropped by
+        // its DETACH DELETE (null fact, unknown episodes and any namespace included). Collect
+        // those edges before the nodes go, so records naming an edge or an endpoint entity can
+        // be removed.
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids,
+             doomed + rcs AS gone
+        UNWIND CASE WHEN size(gone) = 0 THEN [null] ELSE gone END AS d
+        OPTIONAL MATCH (d)-[inc:RELATES_TO]-()
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, gone,
+             collect(DISTINCT inc) AS incident_edges
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids,
+             [x IN incident_edges WHERE x.uuid IS NOT NULL | x.uuid] AS dropped_edge_uuids,
+             gone
+        FOREACH (x IN gone | DETACH DELETE x)
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, dropped_edge_uuids
+        OPTIONAL MATCH (c:EdgeInvalidationConflict)
+        WHERE (c.kept_edge_uuid IN dropped_edge_uuids
+               OR c.cause_edge_uuid IN dropped_edge_uuids
+               OR any(u IN coalesce(c.endpoint_uuids, []) WHERE u IN entities_deleted_uuids))
+          __CONFLICT_NS_FILTER__
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, dropped_edge_uuids,
+             [x IN collect(DISTINCT c) WHERE x IS NOT NULL] AS dropped_conflicts
+        FOREACH (x IN dropped_conflicts | DETACH DELETE x)
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, dropped_edge_uuids,
+             size(dropped_conflicts) AS dropped_conflicts_deleted
+        OPTIONAL MATCH (:Entity)-[en:RELATES_TO]->(:Entity)
+        WHERE (en.ended_by_episode IN $erased_uuids OR en.ended_by_edge IN dropped_edge_uuids)
+          __ENDED_BY_NS_FILTER__
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, dropped_edge_uuids,
+             dropped_conflicts_deleted,
+             [x IN collect(DISTINCT en) WHERE x IS NOT NULL] AS ended_by_edges
+        FOREACH (x IN ended_by_edges |
+            REMOVE x.ended_by_reason, x.ended_by_episode, x.ended_by_edge
+        )
+        WITH unknown_n, entities_deleted_uuids, entities_flagged_uuids, dropped_edge_uuids,
+             dropped_conflicts_deleted
         __HOLDER_SCRUB__
         RETURN unknown_n AS derived_unknown_provenance, entities_deleted_uuids,
                entities_flagged_uuids
                + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid]
-               AS entities_flagged_uuids
+               AS entities_flagged_uuids,
+               dropped_edge_uuids, dropped_conflicts_deleted
         """
     ).replace(
         "__HOLDER_SCRUB__",
         cls._holder_scrub_fragment(dialect).replace("__DELETED__", "entities_deleted_uuids").replace(
             "__CARRY__", "unknown_n, entities_deleted_uuids, entities_flagged_uuids,"
+            " dropped_edge_uuids, dropped_conflicts_deleted,"
         ).replace(
             # toStringOrNull types the list as strings; Cypher's checker rejects `'...' + u`
             # over the cascade's computed lists otherwise.
@@ -426,9 +493,13 @@ class DerivedErasureMixin(MemoryQueryBase):
     @classmethod
     @functools.cache
     def _scoped_derived_entity_write(cls, dialect: CypherDialect) -> str:
-        return cls._derived_entity_write(dialect).replace(
-            "__HOLDER_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "h.")
-        ).replace("__RC_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+        return (
+            cls._derived_entity_write(dialect)
+            .replace("__HOLDER_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "h."))
+            .replace("__RC_NS_FILTER__", cls._DERIVED_ENTITY_NS_FILTER.replace("e.", "rc."))
+            .replace("__CONFLICT_NS_FILTER__", cls._DERIVED_CONFLICT_NS_FILTER)
+            .replace("__ENDED_BY_NS_FILTER__", cls._DERIVED_ENDED_BY_NS_FILTER)
+        )
 
     @classmethod
     @functools.cache

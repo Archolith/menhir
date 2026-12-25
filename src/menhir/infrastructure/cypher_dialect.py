@@ -41,6 +41,8 @@ Differences with no renderer, because the query's shape has to change, not one e
   Read the keys first, then use ``remove_keys`` or ``keep_only_keys``.
 * plain ``DELETE n`` on a node that still has relationships: Neo4j refuses, FalkorDB detaches.
   Do not rely on the refusal as a guard.
+* ``x IN a + b``: FalkorDB reads it as ``(x IN a) + b``, a list that ``WHERE`` takes as true, so
+  the filter matches every row. Write ``x IN (a + b)``.
 
 Not differences (checked live, do not adapt): a ``;`` inside a ``//`` comment, and
 ``NOT x IN list`` precedence and NULL handling, behave the same on both engines.

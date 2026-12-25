@@ -26,7 +26,7 @@ class HolderSelector(str, Enum):
     PROVENANCE_EDGE = "provenance_edge"  # MENTIONS / RETENTION_SOURCE from an erased episode
     EPISODES_LIST = "episodes_list"  # the item's own ``episodes`` provenance list
     EDGE_UUID_REF = "edge_uuid_ref"  # references a deleted or flagged edge by uuid
-    PROVENANCE_LIST = "provenance_list"  # a uuid list property such as ``absorbed_from``
+    PROVENANCE_LIST = "provenance_list"  # a uuid list property such as absorbed_from / endpoint_uuids
     SOURCE_UUID = "source_uuid"  # a scalar back-reference such as ``raw_capture_for``
     NEEDLE = "needle"  # no structural link; found by an exact uuid needle in serialized text
     UNCLASSIFIED = "unclassified"  # holder selection not designed yet (see ``finding``)
@@ -145,7 +145,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "last_value", "last_display",
         # Structure-graph project bookkeeping.
         "files_discovered", "files_eligible", "files_indexed", "partial_index",
-        "files_symbols_truncated",
+        "files_symbols_truncated", "name_uses", "name_uses_partial",
         "scan_fingerprint", "scanner_schema", "symbols_truncated",
         # Episode processing fields the cascade tombstone writes.
         "processing_state", "processing_stage", "processing_substage",
@@ -198,7 +198,10 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     ),
     TextHolder(
         "EdgeInvalidationConflict", "node", ("kept_fact", "cause_fact"),
-        # cause_episode_uuids (CF-331): the cause edge may never have persisted.
+        # Found by its edge uuid refs (kept/cause edge; cause may never have persisted, CF-331),
+        # or as a provenance list: cause_episode_uuids (the erased cause episode), and
+        # endpoint_uuids (every entity endpoint of the kept and cause facts, #895, found when an
+        # endpoint Entity is erased even if the cause edge was never saved).
         (HolderSelector.EDGE_UUID_REF, HolderSelector.PROVENANCE_LIST), EraseAction.DELETE_WITH_OP,
     ),
     TextHolder(

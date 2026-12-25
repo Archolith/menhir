@@ -30,6 +30,7 @@ from menhir.infrastructure.project_scanner_core import (
     DirEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     TestEdge,
     EndpointEntry,
     CrossProjectRef,
@@ -141,6 +142,7 @@ __all__ = [
     'EndpointEntry',
     'FileEntry',
     'ImportEdge',
+    'NameUse',
     'NestedRepo',
     'ProjectScanResult',
     'ProjectScanner',
@@ -553,6 +555,10 @@ class ProjectScanner:
                         )
                     )
 
+        result.name_uses = python_calls.name_uses.rows(
+            [s for s in result.symbols if s.file_path.endswith(".py")], result.call_edges,
+            {f.rel_path for f in result.files if f.role == "test"},
+        )
         result.import_sources_unread = sorted(set(result.import_sources_unread))
 
         # A file disappearing after traversal is not evidence that it was deleted from the

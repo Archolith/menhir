@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections import Counter
 
 from menhir.domain.structure_paths import (
     is_absolute_spelling,
@@ -615,6 +616,49 @@ def _transitive_lines(files: list[str]) -> list[str]:
     return lines
 
 
+#: Functions named in each group of uncertain callers before the rest become a count.
+_UNCERTAIN_SHOWN = 10
+
+
+def _uncertain_caller_lines(data: dict) -> list[str]:
+    """Say which changed functions may have callers the index cannot name."""
+    rows = data.get("uncertain_callers", [])
+    if rows is None:
+        return [
+            "\nFunctions whose callers are not certain are not listed: this project was indexed before "
+            "Menhir counted them. Re-scan with ingest_project(path=..., force=True)."
+        ]
+    repeated = {name for name, count in Counter(r["function"] for r in rows).items() if count > 1}
+
+    def label(row: dict) -> str:
+        name = f"{row['file']}::{row['function']}" if row["function"] in repeated else row["function"]
+        return f"{name} ({row['uses']})" if row["uses"] else name
+
+    def named(chosen: list[dict]) -> str:
+        # Few uses first: a name used hundreds of times says little about one function.
+        chosen = sorted(chosen, key=lambda r: r["uses"])
+        names = ", ".join(map(label, chosen[:_UNCERTAIN_SHOWN]))
+        hidden = len(chosen) - _UNCERTAIN_SHOWN
+        return names + (f" and {hidden} more" if hidden > 0 else "")
+
+    uncalled = [r for r in rows if r["uses"] and not r["has_caller"]]
+    more_calls = [r for r in rows if r["uses"] and r["has_caller"]]
+    unused = [r for r in rows if not r["uses"]]
+    lines = []
+    if uncalled or more_calls:
+        lines.append("\nCallers not certain. Search for the name before you change or remove one of these:")
+    if uncalled:
+        lines.append(f"  No caller found (uses of the name): {named(uncalled)}")
+    if more_calls:
+        lines.append(f"  More callers possible (uses with no known caller): {named(more_calls)}")
+    if unused:
+        lines.append(
+            "\nNo caller and no other use of the name found (unused, or reached by a framework or a name "
+            f"built at run time): {named(unused)}"
+        )
+    return lines
+
+
 def _format_blast_radius(data: dict, project: str) -> str:
     refusal = _unindexed_refusal(data, project, "blast radius")
     if refusal:
@@ -698,6 +742,8 @@ def _append_blast_cross_project_and_callers(data: dict, lines: list[str]) -> Non
             lines.append(
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
+
+    lines.extend(_uncertain_caller_lines(data))
 
     left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
     if left_out:
