@@ -119,11 +119,16 @@ Entities are shared: one entity can be supported by many memories. One only the 
 supports is deleted. One other memories also support is kept, its summary and fact text are blanked
 and it is flagged for re-derivation from the remaining sources.
 
-Two limits remain. Data stored before provenance was recorded cannot be matched to the memory, so
+These limits remain. Data stored before provenance was recorded cannot be matched to the memory, so
 it is left in place and the reply says `erased_incomplete`; the same reply covers other steps that
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
-model-written paraphrase of the erased memory does not survive in re-derived text. To remove
-everything, delete the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier).
+model-written paraphrase of the erased memory does not survive in re-derived text. Text merged into
+another memory that was later compressed can stay in that summary (#902), and erasing only a typed
+assertion leaves the turn it came from, so the claim can come back (#903).
+
+Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most,
+but it misses history text stored only under the id of an item that was already gone (#895). The
+full list is in [what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet).
 
 ## Known limitation: source grounding by scalar kind
 

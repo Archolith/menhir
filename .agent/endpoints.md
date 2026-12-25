@@ -839,7 +839,8 @@ WorkArtifacts, evidence projections or Graphiti twins.
 Concept id: `mcp.tool.delete_namespace`
 Required tier: `operator`
 
-Tear down a throwaway/eval namespace silo. Refuses the default/shared namespace.
+Tear down a throwaway/eval namespace silo. Refuses the default/shared namespace and a name with
+spaces around it.
 Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
 structure graph. Results carry `by_label`, `complete` and `incomplete_reasons` (reason codes).
 `complete` is the field to check: an empty `incomplete_reasons` does not prove the erase was

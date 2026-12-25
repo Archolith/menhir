@@ -1,5 +1,0 @@
-## 2026-12-22 - A reset and an erase no longer continue each other (ADR 0028 decision 5)
-
-- `src/menhir/services/erasure_coordinator.py`, `src/menhir/core/backend_runtime_data_ops_delete.py`, `src/menhir/core/backend_runtime_data_ops_admin.py` and `src/menhir/api/routes_handlers.py`: A namespace operation now stores whether it is an erase or a reset, so one that is finished later stays what it was. `reset_namespace` and `POST /api/phase3/reset` store a reset. `delete_namespace` always stores an erase. The route now calls `reset_namespace`, which trims the name before it counts, so a name with spaces around it no longer slips past the 200-node limit.
-- `src/menhir/services/erasure_resend.py`: While one is unfinished, a request of the other kind is now refused with `other_erase_unfinished` and deletes nothing: a reset over an unfinished erase, and an erase over an unfinished reset. Before, it continued the unfinished one. The message says so. A row from before this change counts as an erase.
-- `tests/test_erasure_reset_mode.py`: Add tests for each case.

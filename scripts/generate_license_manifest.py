@@ -39,6 +39,8 @@ _OFF_PLATFORM: dict[str, tuple[str, str]] = {
     "secretstorage": ("BSD-3-Clause", "https://github.com/mitya57/secretstorage"),
     # emscripten-only transport of httpx2 (via huggingface-hub, from the `rerank` extra's tokenizers)
     "httpx2-jsfetch": ("BSD-3-Clause", "https://pypi.org/project/httpx2-jsfetch/"),
+    # `falkor` extra; no Windows wheel. As declared by the 0.11.0 Linux wheel.
+    "falkordblite": ("BSD License", "https://github.com/FalkorDB/falkordblite"),
 }
 
 _NORM = lambda s: re.sub(r"[-_.]+", "-", s).lower()  # noqa: E731  (PEP 503)

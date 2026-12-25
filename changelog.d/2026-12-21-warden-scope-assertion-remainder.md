@@ -1,6 +1,0 @@
-## 2026-12-21 - Close remaining S3.4 warden, scope, and assertion-pipeline audit items (#1371)
-
-- `src/menhir/domain/warden.py`: Format `ContradictionWarden` non-CURRENT flag reason from `ctx.intent.value` so `QueryIntent.CONFLICT` reports `"contradiction under conflict intent"` instead of `"historical"`.
-- `src/menhir/domain/oracles.py`: Alias `SCOPE_KEYS` to canonical `SCOPE_DIMENSIONS` from `menhir.domain.scope`.
-- `src/menhir/services/recall_support_rehydration.py` and `src/menhir/services/recall_pipeline_run.py`: Add `_resolve_file_context_with_project` and propagate the inferred project from `file_context` resolution into `query_project` for the warden frontier, shadow facet, and oracle shadow passes when `file_context_project` is omitted (`S3.4.2 F04`).
-- `tests/domain/test_warden.py`, `tests/test_assertion_pipeline.py`, and `tests/test_recall_service.py`: Add regression tests covering `CONFLICT` intent reason, `ATTENUATE+FLAG` label preservation, `REFUSE+ATTENUATE`, `FLAG` tie order, `SCOPE_KEYS == SCOPE_DIMENSIONS`, `wardens=[]` preserving safety defaults, duplicate candidate deduplication, unknown executor IDs, and inferred `query_project` propagation to `_apply_frontier`.

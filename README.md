@@ -551,8 +551,8 @@ To prove the whole path without leaving test data behind, write into a throwaway
 recall from it, then delete that namespace. Deleting a single memory removes the episode and
 its projections, and deletes or blanks the entities and fact edges extracted from it (see
 [known limitations](#known-limitations)). The namespace teardown removes the
-namespace's memories and derived graph data, but it refuses `default` and does not remove TODOs,
-WorkArtifacts or the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
+namespace's memories, derived graph data, TODOs and WorkArtifacts, but it refuses `default` and
+does not remove the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
 
 Namespace deletion requires the operator tier, and `menhir setup` does not write an operator key
 -- `.env` has no `MENHIR_OPERATOR_KEY` line at all, only a comment naming it. Add one, then restart
@@ -740,12 +740,17 @@ These are known gaps in 0.3.22, each with a planned fix:
 - **Erasure can leave some derived text behind.** `delete_memory` removes the memory, its
   episode, evidence turns, projections and scalar assertions. Since 0.3.9, entities and facts
   extracted from it are handled by provenance (#423). One only that memory supports is deleted. One
-  other memories also support is blanked and re-derived from them. Two gaps remain:
+  other memories also support is blanked and re-derived from them. The main gaps:
   - Older data with no recorded provenance is left in place, and the reply says
     `erased_incomplete` (as it does for other steps that could not finish, such as unaddressable
     sidecar rows).
   - Nothing yet verifies that a model-written paraphrase of the erased memory doesn't survive in
     re-derived text.
+  - If conflict resolution merged the memory's text into another memory and that memory was later
+    compressed, the compressed summary can keep it (#902).
+  - Erasing only a typed assertion leaves the turn it came from, so the claim can come back (#903).
+  - Erasing a namespace misses history text stored only under the id of an item that was already
+    gone (#895).
 
   `delete_namespace` removes a namespace's memories, TODOs and WorkArtifacts, but refuses
   `default`. To remove data from `default`, page its ids with `list_namespace_memories` and erase
