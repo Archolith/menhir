@@ -470,6 +470,7 @@ class ProjectWriteMixin:
                 p.files_indexed = $indexed,
                 p.partial_index = $partial,
                 p.files_symbols_truncated = $without_symbols,
+                p.files_unfollowed_imports = $unfollowed_imports,
                 p.name_uses = $name_uses,
                 p.name_uses_partial = $name_uses_partial,
                 p.indexed_commit = $commit,
@@ -483,6 +484,7 @@ class ProjectWriteMixin:
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
              "indexed": scan.files_indexed, "partial": scan.partial_index,
              "without_symbols": len(scan.truncated_symbol_files),
+             "unfollowed_imports": scan.files_unfollowed_imports,
              "name_uses": None if scan.name_uses is None
              else [f"{n.name} {n.uses} {n.unmatched}" for n in scan.name_uses],
              # A file left out or not read may hold the only use of a name.

@@ -13,80 +13,9 @@ from menhir.infrastructure.project_scanner import FileEntry, ImportEdge
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field,
 )
+from menhir.infrastructure.polyglot_treesitter_js import JsModules
 from menhir.infrastructure.polyglot_treesitter_resolve import _resolve_rust_use
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
-
-def _resolve_ts_js_specifier(
-    importer: str, specifier: str, file_set: set[str]
-) -> str | None:
-    if not specifier.startswith("."):
-        return None
-    base_dir = os.path.dirname(importer)
-    joined = os.path.normpath(os.path.join(base_dir, specifier)).replace("\\", "/")
-    if joined.startswith("./"):
-        joined = joined[2:]
-    candidates = [joined]
-    # Strip .js/.mjs/.cjs mapped to .ts/.tsx in ESM TypeScript projects
-    stem = re.sub(r"\.(mjs|cjs|js|jsx)$", "", joined)
-    for ext in (".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"):
-        candidates.append(joined + ext)
-        if stem != joined:
-            candidates.append(stem + ext)
-    for idx in ("index.ts", "index.tsx", "index.js", "index.jsx"):
-        candidates.append(f"{joined}/{idx}")
-    for cand in candidates:
-        if cand in file_set and cand != importer:
-            return cand
-    return None
-
-
-def _extract_ts_js_imports_from_tree(
-    tree: Any, data: bytes
-) -> list[tuple[str, list[str]]]:
-    """Return list of (specifier, [local_imported_names])."""
-    out: list[tuple[str, list[str]]] = []
-
-    def walk(node: Any) -> None:
-        nt = node.type
-        if nt in ("import_statement", "export_statement"):
-            src = node.child_by_field_name("source")
-            if src is not None:
-                spec = _node_text(src, data).strip().strip("'\"")
-                names: list[str] = []
-                _collect_ts_import_names(node, data, names)
-                out.append((spec, names))
-            return
-        if nt == "call_expression":
-            fn = node.child_by_field_name("function")
-            if fn is not None and _node_text(fn, data).strip() == "require":
-                args = node.child_by_field_name("arguments")
-                if args is not None:
-                    for ch in args.children:
-                        if ch.type == "string":
-                            spec = _node_text(ch, data).strip().strip("'\"")
-                            out.append((spec, []))
-                            break
-        for ch in node.children:
-            walk(ch)
-
-    walk(tree.root_node)
-    return out
-
-
-def _collect_ts_import_names(node: Any, data: bytes, names: list[str]) -> None:
-    if node.type == "import_specifier":
-        alias = node.child_by_field_name("alias")
-        name = node.child_by_field_name("name")
-        target = alias or name
-        if target is not None:
-            names.append(_node_text(target, data).strip())
-        return
-    if node.type == "identifier" and node.parent is not None and node.parent.type == "import_clause":
-        names.append(_node_text(node, data).strip())
-        return
-    for ch in node.children:
-        _collect_ts_import_names(ch, data, names)
-
 
 def _extract_jvm_package_and_imports(
     tree: Any, data: bytes, lang: str
@@ -166,8 +95,13 @@ def extract_polyglot_imports(
     root: Path,
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
+    js_modules: JsModules,
 ) -> tuple[list[ImportEdge], dict[str, dict[str, str]]]:
-    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files."""
+    """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files.
+
+    TypeScript and JavaScript names go to *js_modules* instead of the map: one can stand for a name
+    that another file defines under a different name.
+    """
     if not is_treesitter_available():
         return [], {}
 
@@ -222,10 +156,8 @@ def extract_polyglot_imports(
 
     for rel_path, (lang, tree, data) in parsed_cache.items():
         if lang in _TS_JS_LANGS:
-            for spec, names in _extract_ts_js_imports_from_tree(tree, data):
-                tgt = _resolve_ts_js_specifier(rel_path, spec, file_set)
-                if tgt:
-                    add_edge(rel_path, tgt, names)
+            for tgt in js_modules.add(rel_path, tree, data):
+                add_edge(rel_path, tgt)
 
         elif lang in _JVM_LANGS:
             _, imps = _extract_jvm_package_and_imports(tree, data, lang)
