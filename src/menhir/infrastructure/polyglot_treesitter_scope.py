@@ -6,11 +6,11 @@ Internal to menhir.infrastructure; not re-exported by any facade.
 from __future__ import annotations
 
 import re
-from collections.abc import Container, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
+from menhir.infrastructure.polyglot_treesitter_bindings import ImportTarget
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _TS_JS_LANGS, _child_text_by_field, _first_child_of_types, _node_text,
 )
@@ -31,7 +31,6 @@ class Binding:
     targets: frozenset[ImportTarget] = frozenset()
     file: str = ""
     local_fn: bool = False  # names a function defined in this file
-    made: bool = False  # the type is the class of an untyped `const x = new C()`
 Frame = dict[str, Binding]
 Frames = tuple[Frame, ...]
 Bindings = list[tuple[str, Binding]]
@@ -251,6 +250,8 @@ def _kotlin_function_parameters(params: Node | None, data: bytes) -> Bindings:
         if child.type in ("parameter", "variable_declaration", "multi_variable_declaration"):
             entries = _kotlin_variable_bindings(child, data)
             out += [(name, Binding(invokable=False)) for name, _ in entries] if vararg else entries
+        if child.type.endswith("comment"):
+            continue
         vararg = child.type == "parameter_modifiers" and "vararg" in _text(child, data).split()
     return out
 def _kotlin_parameters(node: Node, data: bytes) -> Bindings:
@@ -295,32 +296,6 @@ def _ts_pattern_binding(pattern: Node | None, raw: str, lang: str) -> Binding:
     if raw and pattern is not None and pattern.type == "identifier":
         return make_binding(raw, lang)
     return Binding()
-def ts_new_class(node: Node, data: bytes) -> str:
-    """The class `new C()` names when it is the whole value of *node*, else `""`."""
-    value = node.child_by_field_name("value")
-    made = value.child_by_field_name("constructor") if value is not None and value.type == "new_expression" else None
-    return ts_class_name(_text(made, data))
-def ts_variable_binding(node: Node, data: bytes, lang: str) -> Binding:
-    """A declarator's written type; an untyped `const x = new C()` has the class it creates."""
-    name_node = node.child_by_field_name("name")
-    if name_node is None or name_node.type != "identifier":
-        return Binding()
-    raw = _ts_type_raw(node, data)
-    if raw:
-        return make_binding(raw, lang)
-    parent = node.parent
-    if parent is None or _child_text_by_field(parent, "kind", data) != "const":
-        return Binding()
-    made = ts_new_class(node, data)
-    return Binding(type=made, made=True) if made else Binding()
-def ts_file_classes(root: Node, data: bytes, bound: FileImports) -> frozenset[str]:
-    """The names a TS/JS file may create with `new`: its imports and its top-level classes."""
-    declared = [c for child in root.children for c in (child.children if child.type == "export_statement" else (child,))]
-    own = {_child_text_by_field(c, "name", data) for c in declared if c.type == "class_declaration"}
-    return frozenset(own | set(bound.names.get((), {}))) - {""}
-def ts_known_class(name: str, classes: Container[str]) -> bool:
-    """Whether the first part of *name* is in *classes*: a file's imports and top-level classes."""
-    return name.split(".", 1)[0] in classes
 def _ts_param_entries(node: Node, data: bytes, lang: str) -> Bindings:
     wrapped = node.type in ("required_parameter", "optional_parameter")
     pattern = node.child_by_field_name("pattern") if wrapped else node
@@ -633,6 +608,19 @@ def _rust_declared(node: Node, data: bytes) -> Bindings:
             return _rust_pattern_bindings(node.parent.child_by_field_name("pattern"), "", data)
     return []
 
+_TS_TYPE_DECLARATIONS = _sset("class class_declaration abstract_class_declaration interface_declaration type_alias_declaration enum_declaration internal_module")
+def inner_type_names(root: Node, data: bytes, lang: str) -> frozenset[str]:
+    """The types a TS/JS file declares below its top level: in a function, a block or a namespace."""
+    names: set[str] = set()
+    top = [c for child in root.children for c in (child.children if child.type in ("export_statement", "expression_statement") else (child,))]
+    stack = [c for node in top for c in node.children] if lang in _TS_JS_LANGS else []
+    while stack:
+        node = stack.pop()
+        if node.type in _TS_TYPE_DECLARATIONS:
+            names.add(_child_text_by_field(node, "name", data))
+        stack.extend(node.named_children)
+    return frozenset(names)
+
 def hoisted_bindings(node: Node, data: bytes, lang: str) -> list[tuple[Node, str, Binding]]:
     """JS/TS names that cover their whole block or function from its start."""
     if lang not in _TS_JS_LANGS:
@@ -642,7 +630,7 @@ def hoisted_bindings(node: Node, data: bytes, lang: str) -> list[tuple[Node, str
     return _ts_block_hoisted(node, data, lang) if node.type in _TS_HOIST_BLOCKS else []
 def _ts_vd_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
     name_node = node.child_by_field_name("name")
-    binding = ts_variable_binding(node, data, lang)
+    binding = _ts_pattern_binding(name_node, _ts_type_raw(node, data), lang)
     if _ts_function_value(node):
         binding = replace(binding, local_fn=True)
     return [(node, name, binding) for name in _ts_pattern_names(name_node, data) if name and name != "_"]
@@ -665,11 +653,11 @@ def _ts_declarators_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
 def _ts_block_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
     """A block names its direct `const`/`let`/`function`/`class` declarations from its start.
 
-    All cases of a `switch` share one block; a classic `for` names its header's declarations.
+    All cases of a `switch` share one block, a namespace also names what it exports, and a classic `for` names its header's declarations.
     """
     out: Hoisted = []
     for child in _named_children(node):
-        if child.type in ("switch_case", "switch_default"):
+        if child.type in ("switch_case", "switch_default", "export_statement"):
             out += _ts_block_hoisted(child, data, lang)
         elif child.type in ("lexical_declaration", "variable_declaration"):
             out += _ts_declarators_hoisted(child, data, lang)

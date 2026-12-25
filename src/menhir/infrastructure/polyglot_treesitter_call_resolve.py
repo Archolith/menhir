@@ -42,14 +42,13 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
     Frames,
     declared_bindings,
     hoisted_bindings,
+    inner_type_names,
     kotlin_package_call,
     lookup,
     make_binding,
     opens_scope,
     parameter_bindings,
     resets_scope,
-    ts_known_class,
-    ts_file_classes,
 )
 from menhir.infrastructure.polyglot_treesitter_symbols import (
     _extract_c_declarator_name,
@@ -88,6 +87,7 @@ class _CallResolver(MemberChainMixin):
         index: PolyglotSymbolIndex,
         imported: tuple[str, ...],
         file_types: dict[str, str],
+        inner_types: frozenset[str] = frozenset(),
     ) -> None:
         self.lang = lang
         self.rel_path = rel_path
@@ -95,6 +95,7 @@ class _CallResolver(MemberChainMixin):
         self.index = index
         self.imported = imported
         self.file_types = file_types
+        self.inner_types = inner_types
 
     def resolve(
         self,
@@ -258,7 +259,7 @@ class _CallResolver(MemberChainMixin):
             return HIDDEN
         if not target.name:
             return self.index.find_function(target.file, callee)
-        return self.index.find_method(target.file, target.name, callee) or self._exported_value_method(target, callee)
+        return self.index.find_method(target.file, target.name, callee)
 
     def _own_method(self, callee: str, class_ctx: str) -> str | None:
         if not class_ctx:
@@ -274,8 +275,12 @@ class _CallResolver(MemberChainMixin):
 
         Go keeps the type's package qualifier and resolves the package through the
         declaring file's binding; an unqualified Go field type is searched in the
-        declaring file's package. Java/Kotlin/TS names resolve by their full name.
+        declaring file's package. Java/Kotlin/TS names resolve by their full name. A name this
+        TS file imports and also declares in an inner scope could be either, so it gives none.
         """
+        root = typ.split(".", 1)[0]
+        if root in self.inner_types and declaring_file in ("", self.rel_path) and self.file_imports.targets((), root):
+            return None
         if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
             return self._type_methods(typ, callee, declaring_file)
         qualifier = ""
@@ -384,7 +389,6 @@ class _CallEdgeWalker:
         tl_lookup: dict[tuple[str, str], str],
         method_lookup: dict[tuple[str, str, str], str],
         resolver: _CallResolver,
-        classes: frozenset[str] = frozenset(),
     ) -> None:
         self.lang = lang
         self.data = data
@@ -392,7 +396,6 @@ class _CallEdgeWalker:
         self.tl_lookup = tl_lookup
         self.method_lookup = method_lookup
         self.resolver = resolver
-        self.classes = classes
         self.index = resolver.index
         self.file_imports = resolver.file_imports
         self.edges: list[CallEdge] = []
@@ -480,7 +483,6 @@ class _CallEdgeWalker:
             for hoist_node, name, binding in hoisted_bindings(node, self.data, self.lang):
                 hoisted = self._hoisted_binding(hoist_node, name, binding)
                 frame[name] = self._local_fn_binding(name, hoisted, caller_sym)
-            self._drop_unknown_classes(frames)
         if self.lang == "kotlin" and kind == "function_declaration":
             parent = node.parent
             if parent is not None and parent.type not in ("source_file", "class_body"):
@@ -489,15 +491,6 @@ class _CallEdgeWalker:
                 if name:
                     frame[name] = self._local_fn_binding(name, Binding(local_fn=True), caller_sym)
         return frames
-
-    def _drop_unknown_classes(self, frames: Frames) -> None:
-        """`const x = new C()` has a type only when C is the file's own or imported class here."""
-        for name, binding in frames[-1].items():
-            if binding.made and (
-                lookup(frames, binding.type.split(".", 1)[0]) is not None
-                or not ts_known_class(binding.type, self.classes)
-            ):
-                frames[-1][name] = Binding()
 
     def _hoisted_binding(self, node: Node, name: str, binding: Binding) -> Binding:
         """A JS/TS declarator that is a `require` carries its import targets."""
@@ -705,19 +698,15 @@ def extract_polyglot_call_edges(
     if tree is None:
         return []
     index = symbol_index or build_symbol_index(tl_lookup, method_lookup)
-    bound = file_imports or FileImports()
-    classes = (
-        ts_file_classes(tree.root_node, data, bound)
-        if lang in _TS_JS_LANGS else frozenset()
-    )
     resolver = _CallResolver(
         lang,
         rel_path,
-        bound,
+        file_imports or FileImports(),
         index,
         tuple(sorted(imported_files or ())),
-        file_variable_types(tree.root_node, data, lang, classes),
+        file_variable_types(tree.root_node, data, lang),
+        inner_type_names(tree.root_node, data, lang),
     )
-    walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver, classes)
+    walker = _CallEdgeWalker(lang, data, rel_path, tl_lookup, method_lookup, resolver)
     walker.walk(tree.root_node)
     return walker.edges

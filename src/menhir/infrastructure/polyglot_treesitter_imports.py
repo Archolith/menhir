@@ -15,14 +15,13 @@ from menhir.infrastructure.polyglot_treesitter_bindings import (
     DEFAULT_EXPORT, FileImports, ImportTarget, Scope,
 )
 from menhir.infrastructure.polyglot_treesitter_exports import (
-    _ts_js_default_export_name, exported_value_types,
+    _ts_js_default_export_name,
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_field_table
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
 from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
-from menhir.infrastructure.polyglot_treesitter_scope import ts_file_classes
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
 
 if TYPE_CHECKING:
@@ -426,9 +425,6 @@ def extract_polyglot_imports(
         _bind_file_imports(
             rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module
         )
-        if lang in _TS_JS_LANGS:
-            classes = ts_file_classes(tree.root_node, data, bound)
-            bound.exported_values = exported_value_types(tree.root_node, data, lang, classes)
 
     return edges, file_imports
 

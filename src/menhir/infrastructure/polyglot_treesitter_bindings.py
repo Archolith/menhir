@@ -40,8 +40,7 @@ class FileImports:
 
     `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
     types are not included. `default_export` names the local function or class the file
-    default-exports, `""` when its default export is anything else. `exported_values` gives the
-    class of each typed value a TS/JS file exports (`export const api = new Api()`).
+    default-exports, `""` when its default export is anything else.
     """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
@@ -53,7 +52,6 @@ class FileImports:
     top_level_types: set[str] = field(default_factory=set)
     direct_files: dict[Scope, set[str]] = field(default_factory=dict)
     default_export: str = ""
-    exported_values: dict[str, str] = field(default_factory=dict)
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""

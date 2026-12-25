@@ -12,13 +12,12 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
+from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
     _JVM_LANGS,
     _TS_JS_LANGS,
 )
-from menhir.infrastructure.polyglot_treesitter_resolve import HIDDEN
 from menhir.infrastructure.polyglot_treesitter_scope import (
     Binding,
     Frames,
@@ -307,24 +306,6 @@ class MemberChainMixin:
         if imports is None:
             return None
         return imports.class_fields.get(self.index.defined_name(file, name))
-
-    def _exported_value_method(self, target: ImportTarget, callee: str) -> str:
-        """The method an imported TS/JS value names through its class, `""` when it is no typed value.
-
-        The class is read where the value is declared; one not found there stays HIDDEN.
-        """
-        imports = self._imports_of(target.file)
-        typ = imports.exported_values.get(target.name, "")
-        if not typ:
-            return ""
-        if "." in typ:
-            candidates = self._type_candidates(typ, target.file)
-        elif targets := imports.targets((), typ):
-            candidates = [(found.file, found.name or typ) for found in targets]
-        else:
-            candidates = [(target.file, typ)]
-        paths = (self.index.find_method(file, cls, callee) if file else HIDDEN for file, cls in candidates)
-        return self._exact(paths) or HIDDEN
 
     def _last_segment(self, callee: str, last: str) -> str | None:
         """The C/C++ `a::B::f()` rule: the last segment itself is the type."""
