@@ -30,12 +30,12 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Candidates and flags | Low-trust candidates; `user_flagged` markers | Neo4j nodes and properties | Candidates until reviewed; flagged memories are exempt from decay | `delete_memory`; `unflag_memory` |
 | Code-structure graph | File and symbol names, paths, signatures, first-line docstrings, README first paragraph | Neo4j, shared group (empty `group_id`) | Refreshed every 30 minutes by default; rescans prune stale entries | No tool |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
-| Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; `menhir erasure-backfill` for legacy rows |
-| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts` | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace |
+| Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; the one-time unmatched history clear blanks unmatched rows (below); `menhir erasure-backfill` for legacy rows |
+| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts` | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; the one-time unmatched history clear blanks unmatched `failure_events` rows (below) |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
-| Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid |
-| Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item (see below) |
-| Usage, registries, leases, queues | `llm_usage_events` (tokens, model, may hold prompt text in error fields), client and session registries, scheduler leases, pending actions, `erasure_subjects`, `departed_subjects`, the `departed_subjects_backfill` marker | Sidecar SQLite | Never pruned | `llm_usage_events` by episode via erasure; a namespace erase uses `departed_subjects` to purge that namespace's history, but these rows themselves stay; the rest has no removal path |
+| Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid; the one-time unmatched history clear blanks unmatched rows (below) |
+| Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item; the one-time unmatched history clear blanks unmatched closed delete snapshots and errors (see below) |
+| Usage, registries, leases, queues | `llm_usage_events` (tokens, model, may hold prompt text in error fields), client and session registries, scheduler leases, pending actions, `erasure_subjects`, `departed_subjects`, the `departed_subjects_backfill` marker | Sidecar SQLite | Never pruned | `llm_usage_events` by episode via erasure; a namespace erase uses `departed_subjects` to purge that namespace's history; the one-time unmatched history clear also blanks unmatched `llm_usage_events` and `pending_actions` text (below); these rows themselves stay and the rest has no removal path |
 | OAuth and client state | `client_tokens.db` (SHA-256 token hashes), `menhir_oauth_as.db` (OAuth clients, auth codes, refresh tokens), signing key | OAuth directory | Auth codes 120 s; refresh tokens 30 days; stale unused clients 24 h; revoked clients stay | `revoke_client` (soft) |
 | `.env` | API keys and secrets | See above | Until you remove it | Delete the file |
 | Logs | `server.log`, `server.err.log`, `server.access.log`, which may include memory text | Log directory | Rotated: 5 MB x 3 backups each | Delete the files |
@@ -89,7 +89,9 @@ namespace delete and unmerge do not depend on either switch.
   notes that carry the namespace in its preview, in `deleted` and against `max_nodes`; older notes
   written without a namespace are deleted with their memory but are not counted. It refuses
   `default`, the shared structure group and a name with spaces around it, and `max_nodes` is a
-  blast-radius guard, not a backup. Use `dry_run=true` first; it lists the counts per label.
+  blast-radius guard, not a backup. Use `dry_run=true` first; it lists the counts per label. Its
+  `not_covered` also lists unattributed undo-merge history; a real erase is then not complete (see
+  [One-time clear of unmatched history](#one-time-clear-of-unmatched-history)).
 - **`list_namespace_memories(namespace="default", kind="memory")`** and
   **`delete_memories(node_uuids, dry_run=True)`** are how to remove data from `default`, which
   `delete_namespace` refuses. Both need the operator tier. The listing pages a namespace's memories,
@@ -164,6 +166,32 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   namespace erase is not recognised; and after an erase, startup reconciliation can register
   documents still on disk again.
 
+## One-time clear of unmatched history
+
+Once after an upgrade, a background job blanks the text of history rows about items that are gone
+from the graph and whose namespace was never recorded. It covers `memory_revisions`,
+`lifecycle_actions`, `pending_actions`, `failure_events`, `episode_task_events`,
+`lifecycle_events`, `llm_usage_events` and closed delete rows of `graph_operations`. It is
+irreversible.
+
+It keeps:
+- rows about items still in the graph (nodes, relationships, reserved or resolved episodes);
+- rows about items with a recorded namespace (`departed_subjects` or `erasure_subjects`), and
+  items named by a journal row that has not finished;
+- rows naming several items, unless every one of them is unmatched;
+- undo-merge and undo-split data (`merge_audit` snapshots and merge or split journal rows);
+- rows older than the graph's oldest item;
+- rows from the hour before the first run or later.
+
+If there is no such row, as on a new install, the job is finished at once. Otherwise it waits
+and retries at the next start if the graph is empty, younger than that cutoff, changed
+or unreadable, or the `departed_subjects` backfill has not finished.
+
+The `delete_namespace` reply adds `undo-merge history that no longer names its namespace` to
+`not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
+checked` when the check cannot finish. This applies to `dry_run` and a real erase; a real erase's
+`complete` is then false. Nothing else about the reply changes.
+
 ## What deletion does not remove yet
 
 - **Derived items with unknown provenance.** When an entity's facts have no recorded source
@@ -212,7 +240,9 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   keeps its history. If the departed list or the graph liveness check cannot be read, the erase
   deletes nothing before it starts, or stops before the graph delete and is retried. A dry run
   counts these items and writes nothing for them. Old history that nothing can match to a
-  namespace is still left, because only the uuid is stored. A snapshot of another delete or merge
+  namespace is left by a namespace erase, because only the uuid is stored; the
+  [one-time clear](#one-time-clear-of-unmatched-history) blanks the text of such rows about items
+  that are gone and not recorded anywhere. A snapshot of another delete or merge
   that is still unfinished during the erase is not cleared by it; a later erase of the same
   namespace clears it. Erasing a single memory is unchanged.
 - **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo

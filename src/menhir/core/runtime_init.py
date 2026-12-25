@@ -25,8 +25,24 @@ from menhir.core.runtime_core import logger, INIT_TIMEOUT
 from menhir.core.runtime_saga import (
     SagaRecoveryNotWriteReady, _saga_write_admission_refused, _run_startup_saga_observe, _saga_recovery_is_armed,
 )
-from menhir.core.runtime_scheduler import _start_scheduler, _run_orphan_recovery_in_background
-from menhir.core.runtime_shutdown import _cleanup_built_artifacts, _shutdown_runtime
+from menhir.core.runtime_scheduler import (
+    _start_scheduler, _run_orphan_recovery_in_background, _run_unmatched_history_clear_in_background,
+)
+from menhir.core.runtime_shutdown import (
+    _cleanup_built_artifacts, _shutdown_runtime, _stop_unmatched_history_clear_task,
+)
+
+
+def _start_unmatched_history_clear(built: object) -> None:
+    """Start the background clear; a failure to start warns and never fails startup."""
+    try:
+        _state.unmatched_history_clear_task = asyncio.create_task(
+            _run_unmatched_history_clear_in_background(built),
+            name="menhir-unmatched-history-clear",
+        )
+    except Exception:
+        logger.warning("unmatched history clear did not start", exc_info=True)
+
 
 async def _initialize_services(
     settings: MemorySettings | None = None,
@@ -198,6 +214,7 @@ async def _initialize_services(
         # Reuse the canonical shutdown order (ingest/recall workers -> Graphiti -> graph backend)
         # so an embedded FalkorDBLite lock/server is never stranded when init fails or cancels.
         if _state.built is not built:
+            await _stop_unmatched_history_clear_task()
             await _cleanup_built_artifacts(built)
         raise
     if candidate_readonly:
@@ -219,6 +236,7 @@ async def _initialize_services(
         _run_orphan_recovery_in_background(built, session.session_id),
         name="menhir-orphan-recovery",
     )
+    _start_unmatched_history_clear(built)
     logger.info(
         "[init done] session=%s, orphan_recovery=background",
         session.session_id,

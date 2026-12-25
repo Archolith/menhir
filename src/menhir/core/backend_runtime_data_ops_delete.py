@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 from menhir.domain.namespace import DEFAULT_NAMESPACE, namespace_to_group_id
+from menhir.services.unattributed_undo import unattributed_undo_notes
 from .tenancy import pinned_namespace
 
 logger = logging.getLogger("menhir.core.backend_runtime_data_ops")
@@ -95,14 +96,18 @@ class NamespaceDeleteMixin:
                 logger.warning("delete_namespace by_label count failed", exc_info=True)
 
         if dry_run:
+            not_covered = [
+                "structure graph (shared group, not namespace-scoped)",
+                "default namespace (refused, never erased by this tool)",
+            ]
+            not_covered += await self._off_loop(
+                unattributed_undo_notes, self.built.graph_adapter
+            )
             return {
                 "namespace": namespace,
                 "node_count": int(node_count),
                 "by_label": dict(by_label or {}),
-                "not_covered": [
-                    "structure graph (shared group, not namespace-scoped)",
-                    "default namespace (refused, never erased by this tool)",
-                ],
+                "not_covered": not_covered,
                 "max_nodes": max_nodes,
                 "would_delete": bool(would_delete),
                 "dry_run": True,
@@ -159,7 +164,10 @@ class NamespaceDeleteMixin:
             )
 
         unaddressable = outcome.get("unaddressable") or []
-        not_covered = outcome.get("not_covered") or []
+        not_covered = list(outcome.get("not_covered") or [])
+        not_covered += await self._off_loop(
+            unattributed_undo_notes, self.built.graph_adapter
+        )
         if unaddressable or not_covered:
             logger.warning(
                 "erasure %s for namespace %s did not remove everything: unaddressable=%s "

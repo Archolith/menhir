@@ -966,6 +966,21 @@ A dry run reads the same sources and writes nothing.
 The uuids an erase purges this way are recorded in `erasure_subjects` as subject type
 `DEPARTED_UUID`: purged and denylisted like `NODE_UUID`, but never a graph delete target.
 
+## unmatched_history_clear (SQLite sidecar, #895)
+
+The one-row state of the one-time clear of unmatched history text
+(`infrastructure/unmatched_history.py`, `services/unmatched_history_clear.py`). It records the
+window the clear runs inside and whether it finished, so a retry reuses the first run's cutoff
+and store identity. Classified in `infrastructure/telemetry/erasure_inventory.py` as non-content.
+
+| column | type | notes |
+| --- | --- | --- |
+| `id` | INTEGER PRIMARY KEY | fixed to `1` by a `CHECK` |
+| `started_at` | TEXT NOT NULL | ISO timestamp when the first run claimed the row |
+| `cutoff` | TEXT NOT NULL | ISO timestamp one hour before `started_at`; rows with a time before it may be cleared |
+| `store_identity` | TEXT NOT NULL | JSON-encoded graph store identity the clear was claimed on; a different identity stops the run |
+| `done_at` | TEXT | ISO timestamp when the clear finished; NULL until then, and a set value makes later starts skip it |
+
 ## Domain Types (Python)
 
 ### `MemorySession`

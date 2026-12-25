@@ -11,6 +11,8 @@ from menhir.infrastructure.live_node_rows import (
     LIVE_NODE_UUID_CHUNK_SIZE as _LIVE_NODE_UUID_CHUNK_SIZE,
     collected_uuids as _collected_uuids,
     reserved_episode_uuids as _reserved_episode_uuids,
+    strict_collected_uuids as _strict_collected_uuids,
+    strict_oldest_value as _strict_oldest_value,
 )
 
 
@@ -103,6 +105,52 @@ class SchemaNamespaceMixin:
                 params={"uuids": chunk},
             ))
         return found
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` some relationship of any type carries as ``r.uuid``.
+
+        One untyped directed match; this is a full relationship scan per chunk.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH ()-[r]->() WHERE r.uuid IN $uuids "
+                "RETURN collect(DISTINCT r.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` any Episodic node names as reserved or resolved.
+
+        No namespace or group filter: a reserved twin or resolved episode may be anywhere.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH (n:Episodic) "
+                "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+                " + [n.resolved_episode_uuid]) AS reserved "
+                "WITH reserved WHERE reserved IN $uuids "
+                "RETURN collect(DISTINCT reserved) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def oldest_item_created_at(self) -> str | None:
+        """Oldest ``created_at`` over Entity and Episodic nodes, as a string."""
+        return _strict_oldest_value(self._store.execute(
+            "MATCH (n) WHERE (n:Entity OR n:Episodic) AND n.created_at IS NOT NULL "
+            "RETURN min(toString(n.created_at)) AS oldest",
+        ))
 
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None

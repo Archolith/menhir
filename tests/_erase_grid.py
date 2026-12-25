@@ -698,11 +698,11 @@ _SIDECAR_NAMESPACE_GONE = gone(
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
-    "(erasure_inventory.py:354-385; erasure_purge.py:384-400, 776-804)."
+    "(erasure_inventory.py:361-392; erasure_purge.py:384-400, 776-804)."
 )
 _SIDECAR_REPLAY_ALL = gone(
     "The replay index matches subject_uuid via graphiti_replay_subjects and namespace for "
-    "namespace erases (erasure_inventory.py:386-411; erasure_purge.py:384-400)."
+    "namespace erases (erasure_inventory.py:393-418; erasure_purge.py:384-400)."
 )
 _SIDECAR_RECEIPT = (
     kept(
@@ -717,7 +717,7 @@ _SIDECAR_RECEIPT = (
 
 _SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py:342-352); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_inventory.py:349-359); a uuid-keyed erase supplies no namespace subject "
     "(erasure_coordinator.py:153-168), so the purge skips it (erasure_purge.py:223-231, 358-422).",
     "target",
 )

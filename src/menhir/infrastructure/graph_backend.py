@@ -868,6 +868,15 @@ class GraphBackend(ABC):
     def live_node_uuids(self, uuids: list[str]) -> set[str]:
         raise GraphOperationNotImplemented(self.name, "live_node_uuids")
 
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_relationship_uuids")
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "reserved_episode_uuids_among")
+
+    def oldest_item_created_at(self) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "oldest_item_created_at")
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:

@@ -11,10 +11,11 @@ from contextlib import suppress
 from functools import partial
 from time import perf_counter
 from menhir.infrastructure.graph_backend import runtime_graph_backend
-from menhir.infrastructure.telemetry import record_lifecycle_event
+from menhir.infrastructure.telemetry import default_telemetry_db_path, record_lifecycle_event
 from menhir.infrastructure.view_embedder import make_view_embedder, view_embedder_version
 from menhir.services import MaintenanceScheduler
 from menhir.services.embedding_identity import embedder_model_name
+from menhir.services.unmatched_history_clear import run_unmatched_history_clear_async
 from .runtime_support import _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_saga import _record_projection_report
@@ -277,3 +278,24 @@ async def _run_orphan_recovery_in_background(built: object, session_id: str) -> 
         current = asyncio.current_task()
         if _state.orphan_recovery_task is current:
             _state.orphan_recovery_task = None
+
+
+async def _run_unmatched_history_clear_in_background(built: object) -> None:
+    started_at = perf_counter()
+    try:
+        status = await run_unmatched_history_clear_async(
+            built.graph_adapter, default_telemetry_db_path()
+        )
+        logger.info(
+            "[post-init done] unmatched_history_clear=%s elapsed_ms=%d",
+            status,
+            int((perf_counter() - started_at) * 1000),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.warning("unmatched history clear failed in background — skipping", exc_info=True)
+    finally:
+        current = asyncio.current_task()
+        if _state.unmatched_history_clear_task is current:
+            _state.unmatched_history_clear_task = None

@@ -85,6 +85,28 @@ async def _cleanup_built_artifacts(built: object) -> None:
             logger.exception("Neo4j driver close failed")
 
 
+async def _stop_unmatched_history_clear_task() -> None:
+    """Cancel the background clear and wait for its worker thread before closing connections."""
+    task = _state.unmatched_history_clear_task
+    if isinstance(task, asyncio.Task) and not task.done():
+        task.cancel()
+        await _wait_for_task(task)
+    _state.unmatched_history_clear_task = None
+
+
+async def _wait_for_task(task: asyncio.Task[None]) -> None:
+    """Wait until ``task`` finishes, even when this waiter is cancelled again."""
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+        except Exception:
+            return
+    if not task.cancelled():
+        task.exception()
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -94,6 +116,7 @@ async def _shutdown_runtime() -> None:
             with suppress(asyncio.CancelledError):
                 await orphan_task
             _state.orphan_recovery_task = None
+        await _stop_unmatched_history_clear_task()
         await _stop_scheduler()
         await _cleanup_built_artifacts(built)
     finally:

@@ -1,0 +1,16 @@
+## 2026-12-25 - Clear unmatched history text once at upgrade (#895)
+
+- A background job runs once after upgrade and blanks the text of history rows about items that
+  are gone from the graph and whose namespace was never recorded: `memory_revisions`,
+  `lifecycle_actions`, `pending_actions`, `failure_events`, `episode_task_events`,
+  `lifecycle_events`, `llm_usage_events` and closed delete rows of `graph_operations`. This is
+  irreversible.
+- It keeps rows about items still in the graph, items with a recorded namespace, rows naming
+  several items unless all are unmatched, undo-merge and undo-split data, rows older than the
+  graph's oldest item, and rows from the hour before the first run or later.
+- It waits and retries at the next start if the graph is empty, younger than that cutoff, changed
+  or unreadable, or the `departed_subjects` backfill has not finished.
+- `delete_namespace` now adds `undo-merge history that no longer names its namespace` to
+  `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
+  checked` when the check cannot finish. This applies to `dry_run` and a real erase, and a real
+  erase's `complete` is then false. Nothing else about the reply changes.

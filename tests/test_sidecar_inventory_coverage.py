@@ -30,6 +30,7 @@ from menhir.infrastructure.telemetry.recall_store_query_log import (
     initialize_recall_query_log_schema,
 )
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
+from menhir.infrastructure.unmatched_history import ensure_schema
 
 SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "menhir"
 
@@ -172,6 +173,8 @@ INITIALIZERS = [
     ("SchedulerLeaseStore._ensure_ready", _init_scheduler_leases),
     # erasure_residue_waiver: created lazily by the operator waiver action.
     ("record_residue_waiver", _with_conn(_waiver)),
+    # unmatched_history.py: the one-time clear's own state row (#895).
+    ("unmatched_history.ensure_schema", _with_conn(ensure_schema)),
 ]
 
 
