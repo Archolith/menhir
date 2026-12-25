@@ -131,6 +131,8 @@ class CleanupMixin:
             {"path": path, "keep": sorted(keep.get(path, ()))}
             for path in (scanned_paths if sources is None else sources)
         ]
+        # `b` has no label on purpose. With `:Entity`, Neo4j can start from the path index on `b` and
+        # visit every scanned file once per source: minutes at 5,000 files. Only entities have these edges.
         deleted = 0
         for owner in self._owner_arms("a", project_id):
             rows = self.neo4j.execute(
@@ -138,7 +140,7 @@ class CleanupMixin:
                 UNWIND $sources AS source
                 MATCH (a:Entity {{structure_path: source.path}})
                 WHERE {owner}
-                MATCH (a)-[r:{rel_type}]->(b:Entity)
+                MATCH (a)-[r:{rel_type}]->(b)
                 WHERE NOT b.structure_path IN source.keep
                   AND b.structure_path IN $scanned
                 DELETE r
