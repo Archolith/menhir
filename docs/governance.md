@@ -60,7 +60,8 @@ Environment introspection also does not provide distribution-artifact hashes. A
 hash-bearing inventory requires hash-pinned build inputs.
 
 Regenerate from a clean environment that holds the locked runtime dependencies but not Menhir
-itself, which would write the local checkout path into the file:
+itself, which would write the local checkout path into the file. Run it in a POSIX shell (Git Bash on
+Windows), after regenerating `THIRD-PARTY-LICENSES.txt`, because the SBOM embeds that file:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=<clean-venv> uv sync --frozen --no-dev --no-install-project

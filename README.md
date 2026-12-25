@@ -551,8 +551,8 @@ To prove the whole path without leaving test data behind, write into a throwaway
 recall from it, then delete that namespace. Deleting a single memory removes the episode and
 its projections, and deletes or blanks the entities and fact edges extracted from it (see
 [known limitations](#known-limitations)). The namespace teardown removes the
-namespace's memories and derived graph data, but it refuses `default` and does not remove TODOs,
-WorkArtifacts or the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
+namespace's memories, derived graph data, TODOs and WorkArtifacts, but it refuses `default` and
+does not remove the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
 
 Namespace deletion requires the operator tier, and `menhir setup` does not write an operator key
 -- `.env` has no `MENHIR_OPERATOR_KEY` line at all, only a comment naming it. Add one, then restart
