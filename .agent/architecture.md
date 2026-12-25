@@ -238,6 +238,8 @@ Direction:
   mode (`ls-files` tracked plus untracked-not-ignored, when the root is in a work tree that does
   not ignore it) or walk mode (root's `.gitignore`), then symlink, secret-name, unrepresentable
   name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
+  `infrastructure/project_scanner_calls.py` resolves Python call links: one read of each file for its
+  definitions, imports and types, one for its calls. It links only a target it is sure of.
   `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
   parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON

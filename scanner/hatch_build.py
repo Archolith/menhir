@@ -27,6 +27,7 @@ MODULES = (
     "infrastructure.polyglot_treesitter_resolve",
     "infrastructure.polyglot_treesitter_symbols",
     "infrastructure.project_scanner",
+    "infrastructure.project_scanner_calls",
     "infrastructure.project_scanner_classification",
     "infrastructure.project_scanner_core",
     "infrastructure.project_scanner_dependencies",

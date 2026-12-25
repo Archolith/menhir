@@ -47,7 +47,7 @@ class StructureWritesMixin:
     _rows_per_statement: int | None = 2000
 
     def _row_chunks(self, rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
-        size = self._rows_per_statement or len(rows)
+        size = self._rows_per_statement or max(len(rows), 1)
         for start in range(0, len(rows), size):
             yield rows[start:start + size]
 
@@ -400,7 +400,7 @@ class StructureWritesMixin:
         user_id: str,
         now: str,
     ) -> None:
-        """Write a CALLS edge between two project entities.
+        """Write a CALLS edge between two project entities, one per mechanism (#908).
 
         Creates the target project entity if it doesn't exist yet.
         """
@@ -408,9 +408,9 @@ class StructureWritesMixin:
             _INFERRED_PROJECT_TARGET_CYPHER
             + f"""
             MATCH (source:Entity {{structure_project: $source_name, structure_path: '.', structure_role: 'project'}})
-            MERGE (source)-[r:CALLS]->(target)
-            ON CREATE SET r.source = 'project-scan', r.mechanism = $mechanism, r.evidence = $evidence, r.created_at = {self._edge_clock_expression}
-            ON MATCH SET r.mechanism = $mechanism, r.evidence = $evidence
+            MERGE (source)-[r:CALLS {{mechanism: $mechanism}}]->(target)
+            ON CREATE SET r.source = 'project-scan', r.evidence = $evidence, r.created_at = {self._edge_clock_expression}
+            ON MATCH SET r.evidence = $evidence
             """,
             {
                 "source_name": source_project,

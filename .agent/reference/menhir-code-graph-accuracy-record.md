@@ -7,7 +7,7 @@ artifact_status: COMPLETE
 
 # Code graph accuracy record
 
-Last updated 2026-12-24.
+Last updated 2026-12-25.
 
 Measured accuracy of the structure scanner, kept so a scanner change can be compared with what came
 before it. Consumers: #1487 (scanner quality), #445 (benchmark against change history), #908, #1353.
@@ -19,9 +19,10 @@ here. This note authorizes no implementation.
 - The 2,000-file cap dropped 1,281 of Menhir's own 3,281 eligible files, mostly tests. `affected_tests`
   then returned the full list for 6 of 1,057 source files. For 720 it returned a short list with no
   warning. Fixed: see [After the first two fixes](#after-the-first-two-fixes).
-- The Python call graph has no wrong links that the reference could find, but it misses 35% of the
-  real ones. The largest gaps are calls on another object and constructor calls.
-- Six resolution rules, with no guessing by name, took recall from 64.5% to 96.9% in a prototype.
+- The Python call graph had no wrong links in `src/` that the reference could find, but it missed 35% of
+  the real ones. The largest gaps are calls on another object and constructor calls.
+- Resolution rules, with no guessing by name, took recall from 64.5% to 97.9%. Built: see
+  [After the call-link rules](#after-the-call-link-rules).
 - `blast_radius` had no limit on its transitive list, which was about 90% of the text. Fixed too.
 
 ## Setup
@@ -64,7 +65,7 @@ test and a partial index printed no caveat. `blast_radius` does print one.
 
 ## Call links
 
-| Kind of call | Real links | Found today | Missed |
+| Kind of call | Real links | Found before the rules | Missed |
 |---|---|---|---|
 | Plain name | 8,706 | 8,018 | 688 |
 | Method on another object | 1,923 | 0 | 1,923 |
@@ -178,11 +179,54 @@ The file cap is 5,000 because a remote client must fit its scan in a 32 MB uploa
 still does not fit is rescanned with a lower symbol cap, which keeps every file and test link. A made-up project of 6,001 files kept
 all 3,000 source files and 1,999 of 2,700 tests, dropped its 300 data files first, and was marked partial.
 
+## After the call-link rules
+
+The rules are in `project_scanner_calls.py`. Beyond the prototype they cover imports inside functions,
+dotted imports, star re-exports, `super()`, `with ... as` and Python's order of base classes. A name with
+two different values, a parameter that hides an import, a base class from outside the project and a call
+on a property's result all get no link. A value annotated as a project class or something else
+(`Store | dict`) does count as the project class, as it does for pyright.
+
+| Reference sample | Real links | Found before | Found now | Not confirmed now |
+|---|---|---|---|---|
+| Menhir `src/`, all files | 14,594 | 9,420 (64.5%) | 14,290 (97.9%) | 53 of 14,343 |
+| Menhir `tests/`, 159 files at random | 6,737 | 3,525 (52.3%) | 6,511 (96.6%) | 23 of 6,534 |
+| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,308 (94.7%) | 76 of 4,384 |
+
+- The last row is code the rules were not written on, so it is the one to expect elsewhere.
+- pyright names no function at most of the unconfirmed calls: `alias = helper`, `cls(...)`, a module from
+  `importlib` or code for another platform. The rest were read by hand. None was wrong, except that at 2
+  calls behind an `isinstance` check pyright names the subclass's method and Menhir the base class's.
+- That sample found two wrong rules during development: base classes searched depth first, and a property's
+  setter hiding its getter. Both are fixed and tested.
+- 130 of the 304 links still missed in `src/` point at a nested function, which has no node. The rest are
+  mostly methods on values without a type, such as the items of a list.
+- 223 symbols with a caller show none, down from 2,105.
+- 41 links in the `tests/` sample were wrong before and are gone. They pointed at a pytest fixture where
+  the test calls its own parameter of the same name.
+- Calls inside nested functions and classes now all count for the outer function (#1353).
+
+| On Menhir's own repository | Before | After |
+|---|---|---|
+| Call links stored, under the same 20,000-symbol cap | 18,793 | 31,053 |
+| Upload from a remote client | 8.5 MB | 10.4 MB |
+| Scan time, last two pairs of runs | 19.0, 19.4 s | 24.0, 25.2 s |
+| Peak memory of the scan process | 61 MB | 168 MB |
+| Median / 90th percentile `blast_radius` answer, characters | 3,242 / 9,481 | 3,916 / 10,577 |
+| Answers over 24,000 characters | 9 | 11 |
+
+The limit on callees per function is 100, up from 50. One function in `src/` calls 89 others and another
+52, and the old limit would have dropped links they already had.
+
+On Neo4j a call link costs about 2 KB of transaction memory, or 5 KB when its function replaces an older
+copy. That comes from publishing 3,900 symbols with 3,900, 7,800 and 15,600 links in CI: 96, 105 and
+122 MB the first time, and 153, 174 and 211 MB on a rewrite. For Menhir's extra 12,260 links that is an
+estimated 27 MB and 61 MB, on top of the figures in the table of the previous section. Publishing the
+same scan again took 2 MB.
+
 ## Limits
 
 - One repository and one language. Nothing here measures the Tree-sitter languages.
 - pyright is a reference, not proof. It returned no target at 5,774 call sites (9%), mostly untyped
   values, so real recall is lower than the figures for every row.
-- The prototype was written and scored on the same code, so expect less on another project.
 - Nothing here shows that better links help an agent finish a task. #445 and an agent A/B would.
-- `src/` callers only. Calls from tests were scanned but not scored.
