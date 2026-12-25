@@ -638,7 +638,7 @@ class GraphStructureReads:
         """
         for _ in range(_CONSISTENT_READ_TRIES):
             before = self._revision(project)
-            answer = self._blast_radius(project, file_paths, max_depth, namespace)
+            answer = self._blast_radius(project, file_paths, max_depth, namespace=namespace)
             if self._revision(project) == before:
                 break
         return answer
