@@ -123,9 +123,9 @@ dependencies, and nested project relationships. A watcher checks indexed project
 `query_structure` can answer local questions about a module, but its more useful coding
 queries follow a proposed change through the graph:
 
-- `blast_radius` walks reverse imports transitively, reports function-level callers and
-  cross-project references, maps affected tests, and returns memories anchored to the
-  affected files
+- `blast_radius` walks reverse imports transitively, reports function-level callers (for Python,
+  also where they are not certain) and cross-project references, maps affected tests, and
+  returns memories anchored to the affected files
 - `affected_tests` narrows the result to relevant test files and produces a minimal
   `pytest` command
 - `context` gathers a file's symbols, imports, importers, tests, and linked memories

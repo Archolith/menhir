@@ -108,14 +108,14 @@ improvements.
 ## 6. What Menhir Should Borrow
 
 Ranked. Evidence is Menhir's own repository at `9f482ba7`. Items 1 and 2 were built in the same change
-as this comparison, and item 3 after it; the accuracy record has the figures before and after.
+as this comparison, and items 3 and 4 after it; the accuracy record has the figures before and after.
 
 | # | Improvement | What it fixes | Evidence | Size |
 |---|---|---|---|---|
 | 1 | **Index every test.** Raise the file cap, rank data files below tests, and warn when a test list comes from a partial index. | `affected_tests` leaves out tests without saying so. | 1,193 of 1,527 test modules are dropped. The list is complete for 6 of 1,057 source files; 720 are short with no warning. | Small |
 | 2 | **Limit the `blast_radius` list.** Show the first 20 transitive files and a count, as `affected_tests` does. | Answers too long to read. Item 1 makes them longer. | 225 of 1,057 answers pass 24,000 characters. With both changes the median falls from 6,153 to 3,336. | Small |
 | 3 | **Follow the calls Menhir skips.** Constructors, re-exports, `module.function()`, base-class methods and typed receivers. | Callers missing from impact answers. | Found links rose from 64.5% to 97.9% in `src/`, and from 50.3% to 94.7% on code the rules were not written on. | Medium |
-| 4 | **Say what was not resolved.** Count unresolved calls per file and show the count when callers are few or none. | Silence that reads as "nothing calls this". | 2,105 of 6,539 called symbols showed no caller before item 3, and 223 after it. | Medium |
+| 4 | **Say what was not resolved.** For a changed function, show how often its name is used where no call link says who by. | Silence that reads as "nothing calls this". | All 90 functions outside tests that pyright shows a call to and Menhir shows no caller for are now marked. | Medium |
 | 5 | **Accept a SCIP index for other languages.** Optional, per file, with its hash and commit recorded. | Weak links outside Python. | None yet: Menhir's Tree-sitter languages have not been measured. | Large |
 
 Notes on order:
