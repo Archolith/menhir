@@ -244,6 +244,8 @@ class QueryStructureTool(BaseTextTool):
             "files_indexed": _meta.get("files_indexed"),
             "partial_index": bool(_meta.get("partial_index")),
         }
+        if query_type in _IMPORT_QUERY_TYPES:
+            coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
         neg = _negative_qualifier(coverage)
 
         stale_root = _root_missing(projects, project)
@@ -458,6 +460,8 @@ class QueryStructureTool(BaseTextTool):
 _NORMALIZED_QUERY_TYPES = frozenset({"files", "imports", "tests", "symbols", "context"})
 _PREFIX_QUERY_TYPES = frozenset({"files", "symbols"})
 _MULTI_PATH_QUERY_TYPES = frozenset({"blast_radius", "affected_tests"})
+#: Their answers come from import links, so an import that was not followed can leave a gap.
+_IMPORT_QUERY_TYPES = frozenset({"imports", "tests", "blast_radius", "affected_tests"})
 
 
 def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, dict[str, str]]:
@@ -575,7 +579,18 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so this is not "
             "evidence of absence."
         )
+    if unfollowed := _unfollowed_imports(cov):
+        return f" — NOTE: {unfollowed}, so this is not evidence of absence. Search the code for the file's name."
     return " (project fully indexed)"
+
+
+def _unfollowed_imports(coverage: dict | None) -> str:
+    """How many files import project code that no link shows, as a clause, or ""."""
+    count = (coverage or {}).get("files_unfollowed_imports") or 0
+    if not count:
+        return ""
+    files = "1 file imports" if count == 1 else f"{count} files import"
+    return f"{files} project code in a way Menhir could not follow"
 
 
 def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
@@ -610,6 +625,24 @@ def _transitive_lines(files: list[str]) -> list[str]:
     lines.extend(f"  <<- {f}" for f in files[:_DOWNSTREAM_SHOWN])
     if hidden > 0:
         lines.append(f"  ... and {hidden} more. To follow a branch, query imports on a file above.")
+    return lines
+
+
+def _gap_lines(data: dict) -> list[str]:
+    """What the index of a fully scanned project still leaves out of a blast radius."""
+    lines = []
+    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
+    if left_out:
+        lines.append(
+            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
+            "calls from them may not be listed. The file and test lists do include those files."
+        )
+    unfollowed = _unfollowed_imports(data.get("coverage"))
+    if unfollowed and data["affected_tests"]:  # with no test found, that line says so
+        lines.append(
+            f"\n{unfollowed}, so files that use a changed file may be missing above. "
+            "Search the code for its name."
+        )
     return lines
 
 
@@ -670,12 +703,7 @@ def _format_blast_radius(data: dict, project: str) -> str:
                 f"  {fc['caller_file']}::{fc['caller']} → calls {fc['callee']}"
             )
 
-    left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
-    if left_out:
-        lines.append(
-            f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
-            "calls from them may not be listed. The file and test lists do include those files."
-        )
+    lines.extend(_gap_lines(data))
 
     memories = data.get("related_memories", [])
     if memories:
@@ -766,6 +794,8 @@ def _format_affected_tests(data: dict, *, neg: str = "") -> str:
     caveat = _coverage_caveat(data)
     if caveat:
         lines.append(f"\n{caveat} Run the full suite before relying on this list.")
+    if unfollowed := _unfollowed_imports(data.get("coverage")):
+        lines.append(f"\n{unfollowed}, so tests may be missing from this list.")
     if data.get("depth_truncated"):
         lines.append(
             f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "

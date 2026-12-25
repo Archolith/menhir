@@ -207,6 +207,43 @@ def test_fully_indexed_project_may_assert_absence() -> None:
     assert "fully indexed" in out
 
 
+@pytest.mark.parametrize("query_type", ["blast_radius", "affected_tests", "imports", "tests"])
+def test_an_import_that_was_not_followed_leaves_no_all_clear(query_type: str) -> None:
+    """#1487: every file was indexed, but 3 of them import project code through an unknown alias."""
+    coverage = {"known": True, "partial_index": False, "files_unfollowed_imports": 3}
+    data = {
+        "blast_radius": _blast(coverage=coverage),
+        "affected_tests": {"changed_files": ["a.ts"], "affected_source_files": [], "test_files": [],
+                           "test_command": "npm test", "coverage": coverage},
+        "imports": {"imports": [], "imported_by": []},
+        "tests": [],
+    }[query_type]
+    out = _run(_backend(_projects(files_unfollowed_imports=3), data),
+               query_type=query_type, project="p1", path="a.ts")
+    assert "fully indexed" not in out
+    assert "3 files import project code in a way Menhir could not follow, so this is not evidence of absence" in out
+
+
+def test_a_list_that_an_unfollowed_import_may_shorten_says_so() -> None:
+    from menhir.mcp.tools.recall.query_structure import _format_affected_tests, _format_blast_radius
+
+    coverage = {"known": True, "partial_index": False, "files_unfollowed_imports": 1}
+    radius = _format_blast_radius(
+        _blast(coverage=coverage, affected_tests=[{"test": "a.test.ts", "covers": "a.ts"}]), "p1"
+    )
+    assert "1 file imports project code in a way Menhir could not follow, so files that use a changed" in radius
+    tests = _format_affected_tests({
+        "changed_files": ["a.ts"], "affected_source_files": [], "test_files": ["a.test.ts"],
+        "test_command": "npx vitest run a.test.ts", "coverage": coverage,
+    })
+    assert "so tests may be missing from this list" in tests
+
+
+def test_unfollowed_imports_do_not_qualify_a_list_of_files() -> None:
+    out = _run(_backend(_projects(files_unfollowed_imports=3), []), query_type="files", project="p1", path="x")
+    assert "could not follow" not in out
+
+
 def test_unindexed_path_refuses_instead_of_reporting_zero() -> None:
     data = _blast(unindexed_paths=["ghost.py"])
     raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(

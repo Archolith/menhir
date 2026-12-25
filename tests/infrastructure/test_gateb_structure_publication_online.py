@@ -771,6 +771,23 @@ def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
     assert publish(["src/a.py"]) == only_source
 
 
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_the_count_of_unfollowed_imports_is_stored_and_replaced(graph):
+    """#1487: impact answers read it from the coverage, and the tool from the project list."""
+    repo, adapter, name, root, claim = graph
+    for count in (3, 0):
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(ProjectScanResult(
+            name=name, root_path=root, stack="node", description="fixture",
+            files=[FileEntry(rel_path="src/a.ts", file_mtime=1.0)], files_unfollowed_imports=count,
+            files_discovered=1, files_eligible=1, files_indexed=1, scan_fingerprint=f"unfollowed-{token}",
+            project_id=claim.project_id, identity_generation=claim.generation, scan_generation=token,
+        ), "s", "u")
+        writer = StructureGraphWriter(repo)
+        assert writer.query_blast_radius(name, ["src/a.ts"])["coverage"]["files_unfollowed_imports"] == count
+        assert [p["files_unfollowed_imports"] for p in adapter.list_structure_projects() if p["name"] == name] == [count]
+
+
 def _publish_calls(graph, files: dict[str, list[str]], calls: list[tuple[str, str]], **overrides) -> None:
     """Publish *files* (path -> function names) with *calls* between `path::name` symbols."""
     _repo, adapter, name, root, claim = graph

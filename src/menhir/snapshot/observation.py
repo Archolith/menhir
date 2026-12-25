@@ -69,7 +69,7 @@ CAP_HASH = 256  # scan fingerprint
 _PARSERS = ("tree-sitter", "tree-sitter-language-pack")
 # Release, pre-release, post-release and local version suffixes (for example 3.13.0rc1, 0.8.1.post1).
 _VERSION = r"[0-9]+(?:\.[0-9]+){1,3}[0-9A-Za-z.+-]{0,32}"
-_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files"}
+_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files", "unfollowed_imports"}
 _FLAT = {"dependencies": CAP_NAME, "truncated": CAP_PATH, "unread": CAP_PATH}
 # Column kinds: a string cap, "b" bool, "i" bounded non-negative int, "f" finite float.
 _ROWS: dict[str, tuple[Any, ...]] = {
@@ -256,6 +256,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
             "eligible": scan.files_eligible,
             "indexed": scan.files_indexed,
             "omitted_files": scan.omitted_files,
+            "unfollowed_imports": scan.files_unfollowed_imports,
         },
     }
 
@@ -358,6 +359,7 @@ def _validate(data: dict[str, Any]) -> None:
     _require(isinstance(counts, dict) and counts.keys() == _COVERAGE)
     _require(all(type(v) is int and 0 <= v < MAX_INT for v in counts.values()))
     _require(counts["discovered"] >= counts["eligible"] >= counts["indexed"] == len(files))
+    _require(counts["unfollowed_imports"] <= len(files))
 
 
 def encode_observation(scan: ProjectScanResult) -> bytes:
@@ -440,6 +442,7 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             indexed_repository=body["repository"],
             indexed_dirty=body["dirty"],
             omitted_files=coverage["omitted_files"],
+            files_unfollowed_imports=coverage["unfollowed_imports"],
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None

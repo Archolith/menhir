@@ -2,13 +2,14 @@
   "schema": 1,
   "id": "S5.1.2",
   "title": "Polyglot Tree-sitter extraction",
-  "responsibility": "Pure-Python Tree-sitter structural extraction for Tier-1 non-Python files: language detection and parser cache, import extraction/resolution (TypeScript/JavaScript require and ESM, JVM imports, Go imports/modules, Rust use/mod, C/C++ includes), symbol extraction (classes/interfaces/structs/enums/functions/methods with a 60-symbol file cap), call-edge resolution (imported symbols, class/self scope, declared receiver types, unique targets only), and symbol-index building. Consumed by ProjectScanner.scan for polyglot imports, symbols and call edges. The modules are pure extraction: no writes, no network, tree-sitter absence or parse failure degrades to empty results.",
+  "responsibility": "Pure-Python Tree-sitter structural extraction for Tier-1 non-Python files: language detection and parser cache, import extraction/resolution (TypeScript/JavaScript ESM, require and import(), through tsconfig aliases, repository packages and re-exports; JVM imports, Go imports/modules, Rust use/mod, C/C++ includes), symbol extraction (classes/interfaces/structs/enums/functions/methods with a 60-symbol file cap), call-edge resolution (imported symbols, class/self scope, declared receiver types, unique targets only), and symbol-index building. Consumed by ProjectScanner.scan for polyglot imports, symbols and call edges. The modules are pure extraction: no writes, no network, tree-sitter absence or parse failure degrades to empty results.",
   "parent": "S5.1",
   "risk": "medium",
   "owns": [
     "src/menhir/infrastructure/polyglot_treesitter.py",
     "src/menhir/infrastructure/polyglot_treesitter_core.py",
     "src/menhir/infrastructure/polyglot_treesitter_imports.py",
+    "src/menhir/infrastructure/polyglot_treesitter_js.py",
     "src/menhir/infrastructure/polyglot_treesitter_symbols.py",
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py"
   ],
@@ -24,19 +25,20 @@
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py#build_symbol_index",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#lang_for_path",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#is_treesitter_available",
-    "src/menhir/infrastructure/polyglot_treesitter_imports.py#_resolve_ts_js_specifier",
+    "src/menhir/infrastructure/polyglot_treesitter_js.py#JsModules",
     "src/menhir/infrastructure/polyglot_treesitter_imports.py#_resolve_c_include",
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py#_resolve_rust_use",
     "src/menhir/infrastructure/polyglot_treesitter_resolve.py#_declared_types",
     "src/menhir/infrastructure/polyglot_treesitter_core.py#_parse_tree"
   ],
   "tests": [
-    "tests/test_polyglot_treesitter_scanner.py"
+    "tests/test_polyglot_treesitter_scanner.py",
+    "tests/test_js_import_links.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:77-87); extract_polyglot_imports returns ([], {}) when unavailable (polyglot_treesitter_imports.py:171-172); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:122-133); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_resolve.py:186-188). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:466-472, 503-509)."
+      "text": "Availability and parse degradation: is_treesitter_available caches the tree_sitter_language_pack import (polyglot_treesitter_core.py:77-87); extract_polyglot_imports returns ([], {}) when unavailable (polyglot_treesitter_imports.py:105-106); _parse_tree returns (None, b'') when unavailable, minified, or on parse exception (polyglot_treesitter_core.py:122-133); extract_polyglot_symbols returns ([], False) on tree None (polyglot_treesitter_symbols.py:20-22); extract_polyglot_call_edges returns [] on tree None (polyglot_treesitter_resolve.py:188-190). The scanner skips files with lang_for_path None and catches OSError around polyglot reads (project_scanner.py:466-472, 503-509)."
     },
     {
       "id": "I2",
@@ -44,27 +46,27 @@
     },
     {
       "id": "I3",
-      "text": "Import extraction gating and dedup: extract_polyglot_imports indexes supported files, reads through the injected read_text_fn and skips OSError (polyglot_treesitter_imports.py:174-200), pre-indexes JVM files by package.stem and package and Go non-test files by directory (:180-206), and reads go.mod with OSError yielding '' (polyglot_treesitter_symbols.py:213-225). add_edge skips empty/self targets and dedups by (source, target) (polyglot_treesitter_imports.py:210-221); external or unresolved specifiers/imports produce no edge. The scanner merges only pairs not already present (project_scanner.py:448-453)."
+      "text": "Import extraction gating and dedup: extract_polyglot_imports indexes supported files, reads through the injected read_text_fn and skips OSError (polyglot_treesitter_imports.py:108-134), pre-indexes JVM files by package.stem and package and Go non-test files by directory (:114-140), and reads go.mod with OSError yielding '' (polyglot_treesitter_symbols.py:213-225). add_edge skips empty/self targets and dedups by (source, target) (polyglot_treesitter_imports.py:144-155); external or unresolved specifiers/imports produce no edge. The scanner merges only pairs not already present (project_scanner.py:471-477)."
     },
     {
       "id": "I4",
-      "text": "TypeScript/JavaScript imports: _extract_ts_js_imports_from_tree handles import/export sources and require() string arguments (polyglot_treesitter_imports.py:43-73); _resolve_ts_js_specifier resolves only specifiers starting with '.', trying extension and index-file candidates against file_set (:19-40). Non-relative specifiers yield no edge; local names are mapped except '*', '_' and '.' (:217-221)."
+      "text": "TypeScript/JavaScript imports: JsModules.add records one file's imports and exports and returns the files it imports, from import and re-export sources, require() and import() with a string (polyglot_treesitter_js.py#_specifiers). A relative specifier tries extension and index-file candidates among the scanned files (#JsModules._file_at). Others resolve through paths/baseUrl of the nearest tsconfig.json or jsconfig.json with extends and same-folder references, package.json imports, and packages of the same workspace through exports. A name is followed through re-exports to the file that defines it, and has no target when two star exports offer it. A manifest or config that the scan refuses counts as absent; any other read failure ends the scan. Files whose import surely means project code but has no known target, and .astro/.svelte/.vue files, are counted in ProjectScanResult.files_unfollowed_imports."
     },
     {
       "id": "I5",
-      "text": "JVM imports: _extract_jvm_package_and_imports regexes package and import declarations (polyglot_treesitter_imports.py:91-116). '.*' imports edge to every file in the package; exact FQN edges to jvm_by_fqn with the last segment as local name; symbol-in-class form edges to file(s) in the parent package with the symbol name (:230-247). Unresolved imports yield no edge."
+      "text": "JVM imports: _extract_jvm_package_and_imports regexes package and import declarations (polyglot_treesitter_imports.py:20-45). '.*' imports edge to every file in the package; exact FQN edges to jvm_by_fqn with the last segment as local name; symbol-in-class form edges to file(s) in the parent package with the symbol name (:162-179). Unresolved imports yield no edge."
     },
     {
       "id": "I6",
-      "text": "Go imports: _test.go files edge to all non-test files in the same directory (polyglot_treesitter_imports.py:251-254). Import paths under go_module map to that directory, the exact module maps to the root directory, otherwise the first repo directory (dict order) that the import path ends with is used (not a uniqueness check); edges go to all files in the resolved directory with the alias, and unmatched imports are skipped (:255-270)."
+      "text": "Go imports: _test.go files edge to all non-test files in the same directory (polyglot_treesitter_imports.py:183-186). Import paths under go_module map to that directory, the exact module maps to the root directory, otherwise the first repo directory (dict order) that the import path ends with is used (not a uniqueness check); edges go to all files in the resolved directory with the alias, and unmatched imports are skipped (:187-202)."
     },
     {
       "id": "I7",
-      "text": "Rust imports: _extract_rust_uses captures use_declaration text and mod foo; without a body as self::foo (polyglot_treesitter_imports.py:141-162). _resolve_rust_use accepts only crate/self/super prefixes, expands {a, b} groups, tries the longest module prefix as mod_rel.rs then mod_rel/mod.rs, and uses brace items as local names, or the unresolved trailing segment when the path was cut short, else none (polyglot_treesitter_resolve.py:20-58). Other prefixes (e.g. std::) yield no edge."
+      "text": "Rust imports: _extract_rust_uses captures use_declaration text and mod foo; without a body as self::foo (polyglot_treesitter_imports.py:70-91). _resolve_rust_use accepts only crate/self/super prefixes, expands {a, b} groups, tries the longest module prefix as mod_rel.rs then mod_rel/mod.rs, and uses brace items as local names, or the unresolved trailing segment when the path was cut short, else none (polyglot_treesitter_resolve.py:21-59). Other prefixes (e.g. std::) yield no edge."
     },
     {
       "id": "I8",
-      "text": "C/C++ includes: _extract_c_includes captures quoted and angle preproc_include paths (polyglot_treesitter_imports.py:295-315). _resolve_c_include tries importer-relative, raw normalised, include/ and include/uapi/ candidates, then a unique suffix match (:318-330). Including a header also adds the first sibling implementation companion .c/.cpp/.cc/.cxx when present (:284-289). Unresolved includes yield no edge."
+      "text": "C/C++ includes: _extract_c_includes captures quoted and angle preproc_include paths (polyglot_treesitter_imports.py:227-247). _resolve_c_include tries importer-relative, raw normalised, include/ and include/uapi/ candidates, then a unique suffix match (:250-262). Including a header also adds the first sibling implementation companion .c/.cpp/.cc/.cxx when present (:216-221). Unresolved includes yield no edge."
     },
     {
       "id": "I9",
@@ -72,7 +74,7 @@
     },
     {
       "id": "I10",
-      "text": "Call-resolution precision: extract_polyglot_call_edges builds/uses a symbol index, computes _declared_types as a file-wide written-type map with clashing names dropped (polyglot_treesitter_resolve.py:190-192, 130-166), and resolve_callee checks imported bare/qualified symbols, class/self scope, declared receiver type, then same-file or uniquely-imported functions (:201-249). _unique returns a target only when all candidate paths agree (polyglot_treesitter_resolve.py:89-90); call sites are recorded only inside a known caller and edges are deduplicated (:196-199, :328-333). Unknown, untyped or ambiguous receivers produce no edge."
+      "text": "Call-resolution precision: extract_polyglot_call_edges builds/uses a symbol index, computes _declared_types as a file-wide written-type map with clashing names dropped (polyglot_treesitter_resolve.py:192-194, 131-167), and resolve_callee checks imported bare/qualified symbols, class/self scope, declared receiver type, then same-file or uniquely-imported functions (:235-285); for TypeScript and JavaScript a name from another file counts only when the file imports it (resolve_js_callee, :203-233). _unique returns a target only when all candidate paths agree (polyglot_treesitter_resolve.py:90-91); call sites are recorded only inside a known caller and edges are deduplicated (:198-201, :364-369). Unknown, untyped or ambiguous receivers produce no edge."
     },
     {
       "id": "I11",

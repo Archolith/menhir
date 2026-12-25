@@ -49,7 +49,8 @@ class ReadsProvenanceMixin:
                    coalesce(properties(n)['root_path'], '') AS root_path,
                    properties(n)['files_eligible'] AS files_eligible,
                    properties(n)['files_indexed'] AS files_indexed,
-                   coalesce(properties(n)['partial_index'], false) AS partial_index
+                   coalesce(properties(n)['partial_index'], false) AS partial_index,
+                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports
             ORDER BY name
             """,
         )
@@ -62,6 +63,7 @@ class ReadsProvenanceMixin:
                 "files_eligible": r.get("files_eligible"),
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
+                "files_unfollowed_imports": r.get("files_unfollowed_imports"),
                 "last_write": (
                     {
                         "by": r.get("lw_by"),

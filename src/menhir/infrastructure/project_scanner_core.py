@@ -202,6 +202,8 @@ class ProjectScanResult:
     # Files listed in `files` whose imports, calls or project references this scan could not read (vanished mid-scan,
     # refused as an out-of-root link). Their stored edges are not evidence-free to prune (#680).
     import_sources_unread: list[str] = field(default_factory=list)
+    # Files that import project code in a way the scanner cannot follow to a file, so what they use is unknown.
+    files_unfollowed_imports: int = 0
     # Coverage accounting. Three counts, not one ratio: `files_indexed / files_discovered`
     # would mark every project permanently partial once documentation is intentionally
     # excluded. Truncation is `files_indexed < files_eligible`.
@@ -274,6 +276,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v18 (#1487): TypeScript and JavaScript imports follow path aliases, packages in the repository and re-exports.
 # v17 (#908, #1353): Python call links follow types, constructors, re-exports and nested functions.
 # v16 (#1487): the file cap is 5,000 and drops data files before tests; 20,000 symbols per project.
 # v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
@@ -281,7 +284,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 17
+SCANNER_SCHEMA_VERSION = 18
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

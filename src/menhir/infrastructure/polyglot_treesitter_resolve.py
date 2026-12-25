@@ -13,6 +13,7 @@ from menhir.infrastructure.project_scanner import CallEdge
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _C_CPP_LANGS, _SELF_RECEIVERS, _IMPLICIT_THIS_LANGS, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
+from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
 from menhir.infrastructure.polyglot_treesitter_symbols import (
     _extract_c_declarator_name, _extract_go_receiver_name, _extract_go_receiver_type, _extract_rust_type_name,
 )
@@ -173,6 +174,7 @@ def extract_polyglot_call_edges(
     file_import_names: dict[str, str],
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
+    js_modules: JsModules,
     imported_files: set[str] | None = None,
     symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
@@ -198,12 +200,46 @@ def extract_polyglot_call_edges(
             seen.add((caller, callee))
             edges.append(CallEdge(caller_path=caller, callee_path=callee))
 
+    def resolve_js_callee(callee_name: str, obj_name: str, class_ctx: str, plain: bool) -> str | None:
+        """The same rule for TypeScript and JavaScript, where every name from another file is imported.
+
+        *plain* is False when the receiver is itself a member (`a.b.run()`), so its name is not a variable.
+        """
+        def method(owner: JsRef | None) -> str | None:
+            return index.methods.get(owner.path, {}).get((owner.name, callee_name)) if owner else None
+
+        def member_of_value(owner: JsRef | None) -> str | None:
+            """An imported object, not a class: the one function of that name in the file that makes it."""
+            if owner is None or any(cls == owner.name for cls, _ in index.methods.get(owner.path, {})):
+                return None
+            return _unique([
+                *index.methods_by_name.get(owner.path, {}).get(callee_name, []),
+                *filter(None, [index.functions.get(owner.path, {}).get(callee_name)]),
+            ])
+
+        if obj_name in _SELF_RECEIVERS or (class_ctx and obj_name == class_ctx):
+            return method(JsRef(rel_path, class_ctx))
+        if not obj_name or (plain and js_modules.is_imported(rel_path, obj_name)):
+            name = obj_name or callee_name
+            if not js_modules.is_imported(rel_path, name):
+                return index.functions.get(rel_path, {}).get(name)
+            ref = js_modules.imported(rel_path, name)
+            if obj_name and (ref is None or ref.name != "*"):
+                return method(ref) or member_of_value(ref)
+            if obj_name and ref is not None:  # import * as x; x.run()
+                ref = js_modules.exported(ref.path, callee_name)
+            return index.functions.get(ref.path, {}).get(ref.name) if ref else None
+        typ = declared.get(obj_name, obj_name)
+        return method(js_modules.imported(rel_path, typ) if js_modules.is_imported(rel_path, typ) else JsRef(rel_path, typ))
+
     def resolve_callee(
-        callee_name: str, obj_name: str, class_ctx: str, recv_var: str = ""
+        callee_name: str, obj_name: str, class_ctx: str, recv_var: str = "", plain: bool = True
     ) -> str | None:
+        if lang in _TS_JS_LANGS:
+            return resolve_js_callee(callee_name, obj_name, class_ctx, plain)
         is_self = obj_name in _SELF_RECEIVERS or (bool(recv_var) and obj_name == recv_var)
-        # 1. Bare call of an explicitly imported symbol (`import { recordEntry } from './ledger'`)
-        #    or a Java/Kotlin static import (`import static x.RepositoryUtils.toContainsLike`)
+        # 1. Bare call of an explicitly imported symbol, such as a Java/Kotlin static import
+        #    (`import static x.RepositoryUtils.toContainsLike`)
         if not obj_name and callee_name in file_import_names:
             tgt_file = file_import_names[callee_name]
             hit = index.functions.get(tgt_file, {}).get(callee_name)
@@ -211,7 +247,7 @@ def extract_polyglot_call_edges(
             if hit:
                 return hit
         # 2. Call qualified by an imported module, package or class (`ledger.recordEntry`,
-        #    `cli.CLIError`, `Foo.bar` after `import x.Foo`)
+        #    `Foo.bar` after `import x.Foo`)
         if obj_name and not is_self and obj_name in file_import_names:
             tgt_file = file_import_names[obj_name]
             hit = index.functions.get(tgt_file, {}).get(callee_name)
@@ -248,28 +284,28 @@ def extract_polyglot_call_edges(
             sp for f in imported if (sp := index.functions.get(f, {}).get(callee_name))
         ])
 
-    def extract_call_target(call_node: Any) -> tuple[str, str]:
-        """Return (callee_name, qualifier_obj_name) from a call AST node."""
+    def extract_call_target(call_node: Any) -> tuple[str, str, bool]:
+        """Return (callee_name, qualifier_obj_name, whether the qualifier is one plain name)."""
         if lang == "java" and call_node.type == "method_invocation":
             name = _child_text_by_field(call_node, "name", data)
             obj = _child_text_by_field(call_node, "object", data)
-            return name, obj
+            return name, obj, True
         fn_node = call_node.child_by_field_name("function")
         if fn_node is None and call_node.children:
             fn_node = call_node.children[0]
         if fn_node is None:
-            return "", ""
+            return "", "", True
         raw = _node_text(fn_node, data).strip()
         if "::" in raw:
             parts = raw.rsplit("::", 1)
-            return parts[1].strip(), parts[0].rsplit("::", 1)[-1].strip()
+            return parts[1].strip(), parts[0].rsplit("::", 1)[-1].strip(), True
         if "->" in raw:
             parts = raw.rsplit("->", 1)
-            return parts[1].strip(), parts[0].rsplit("->", 1)[-1].strip()
+            return parts[1].strip(), parts[0].rsplit("->", 1)[-1].strip(), True
         if "." in raw:
             parts = raw.rsplit(".", 1)
-            return parts[1].strip(), parts[0].rsplit(".", 1)[-1].strip()
-        return raw, ""
+            return parts[1].strip(), parts[0].rsplit(".", 1)[-1].strip(), "." not in parts[0]
+        return raw, "", True
 
     def walk(node: Any, caller_sym: str = "", class_ctx: str = "", recv_var: str = "") -> None:
         nt = node.type
@@ -326,9 +362,9 @@ def extract_polyglot_call_edges(
 
         # Record call sites inside a known caller
         if next_caller and nt in ("call_expression", "method_invocation"):
-            callee_name, obj_name = extract_call_target(node)
+            callee_name, obj_name, plain = extract_call_target(node)
             if callee_name:
-                target = resolve_callee(callee_name, obj_name, next_class, next_recv)
+                target = resolve_callee(callee_name, obj_name, next_class, next_recv, plain)
                 if target:
                     add_edge(next_caller, target)
 

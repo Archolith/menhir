@@ -1,0 +1,273 @@
+"""TypeScript and JavaScript imports that need the project's configuration to follow (#1487)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from menhir.infrastructure.polyglot_treesitter import is_treesitter_available
+from menhir.infrastructure.project_scanner import ProjectScanner, ProjectScanResult
+
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(not is_treesitter_available(), reason="tree-sitter-language-pack not installed"),
+]
+
+
+def _scan(root: Path, files: dict[str, str | dict]) -> ProjectScanResult:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+    return ProjectScanner().scan(root, name="demo")
+
+
+def _imports(scan: ProjectScanResult, source: str) -> set[str]:
+    return {e.target_path for e in scan.imports if e.source_path == source}
+
+
+def _calls(scan: ProjectScanResult) -> set[tuple[str, str]]:
+    return {(c.caller_path, c.callee_path) for c in scan.call_edges}
+
+
+LOAD = "export function load() { return 1; }\n"
+USE = "export function use() { return load(); }\n"
+
+
+# --- tsconfig ---------------------------------------------------------------------------------------
+
+
+def test_a_path_alias_links_the_import_and_the_call(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        # Comments and trailing commas are normal in this file, and "//" can stand in a string.
+        "tsconfig.json": '{ // aliases\n "compilerOptions": { "outDir": "http://x", "paths": { "@/*": ["./src/*"], }, }, }',
+        "src/data/api.ts": LOAD,
+        "src/page.tsx": 'import { load } from "@/data/api";\n' + USE,
+    })
+    assert _imports(scan, "src/page.tsx") == {"src/data/api.ts"}
+    assert ("src/page.tsx::use", "src/data/api.ts::load") in _calls(scan)
+    assert scan.files_unfollowed_imports == 0
+
+
+@pytest.mark.parametrize(
+    "configs",
+    [
+        {"tsconfig.json": {"compilerOptions": {"baseUrl": "./src", "paths": {"~lib/*": ["lib/*"]}}}},
+        {"jsconfig.json": {"compilerOptions": {"paths": {"~lib/*": ["missing/*", "src/lib/*"]}}}},
+        {
+            "tsconfig.json": {"extends": ["./config/other", "./config/base.json"]},
+            "config/other.json": {"compilerOptions": {"paths": {"x": ["y"]}}},
+            "config/base.json": {"compilerOptions": {"paths": {"~lib/*": ["../src/lib/*"]}}},
+        },
+        {
+            "tsconfig.json": {"files": [], "references": [{"path": "./tsconfig.app.json"}]},
+            "tsconfig.app.json": {"compilerOptions": {"paths": {"~lib/*": ["${configDir}/src/lib/*"]}}},
+        },
+    ],
+    ids=["base url", "second target", "extends", "references"],
+)
+def test_where_an_alias_can_be_configured(tmp_path: Path, configs: dict[str, str | dict]) -> None:
+    scan = _scan(tmp_path, {**configs, "src/lib/a.ts": LOAD, "src/b.ts": 'import { load } from "~lib/a";\n' + USE})
+    assert _imports(scan, "src/b.ts") == {"src/lib/a.ts"}
+
+
+def test_the_nearest_config_and_the_longest_pattern_decide(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "tsconfig.json": {"compilerOptions": {"paths": {"@/*": ["./src/*"], "@/ui/*": ["./ui/*"]}}},
+        "app/tsconfig.json": {"compilerOptions": {"paths": {"@/*": ["./own/*"]}}},
+        "src/ui/button.ts": LOAD, "ui/button.ts": LOAD, "app/own/ui/button.ts": LOAD,
+        "src/a.ts": 'import "@/ui/button";', "app/b.ts": 'import "@/ui/button";',
+    })
+    assert _imports(scan, "src/a.ts") == {"ui/button.ts"}
+    assert _imports(scan, "app/b.ts") == {"app/own/ui/button.ts"}
+
+
+def test_an_alias_does_not_reach_outside_the_project(tmp_path: Path) -> None:
+    scan = _scan(tmp_path / "repo", {
+        "tsconfig.json": {"compilerOptions": {"paths": {"@other/*": ["../other/*"], "/x/*": ["/etc/*"]}}},
+        "other/a.ts": LOAD, "b.ts": 'import "@other/a"; import "/x/a";',
+    })
+    assert _imports(scan, "b.ts") == set()
+    assert scan.files_unfollowed_imports == 0
+
+
+def test_a_config_loop_ends(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {"tsconfig.json": {"extends": "./tsconfig.json"}, "a.ts": 'import "react";'})
+    assert scan.imports == []
+
+
+# --- packages in the repository -----------------------------------------------------------------------
+
+
+def _monorepo(manifest: dict, *, version: str = "workspace:*", workspace: str = "pnpm") -> dict[str, str | dict]:
+    return {
+        **({"pnpm-workspace.yaml": "packages:\n  - 'packages/*'  # members\nsaveExact: true\n"} if workspace == "pnpm"
+           else {"package.json": {"name": "root", "workspaces": ["packages/*"]}}),
+        "packages/core/package.json": {"name": "@demo/core", **manifest},
+        "packages/core/src/index.ts": 'export * from "./load";\n',
+        "packages/core/src/load.ts": LOAD,
+        "packages/app/package.json": {"name": "app", "dependencies": {"@demo/core": version}},
+        "packages/app/main.ts": 'import { load } from "@demo/core";\n' + USE,
+    }
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {"exports": {".": {"types": "./dist/types/index.d.ts", "default": "./dist/index.js"}}},
+        {"exports": {"demo-source": "./src/index.ts", "default": "./out/bundle.js"}},
+        {"exports": "./src/index.js"},
+        {"main": "dist/index.js"},
+        {"types": "./src/index.ts", "main": "./bundle.js"},
+        {},
+    ],
+    ids=["built exports", "own condition", "one export", "main", "types", "nothing"],
+)
+def test_a_workspace_package_leads_to_its_source(tmp_path: Path, manifest: dict) -> None:
+    scan = _scan(tmp_path, _monorepo(manifest))
+    assert _imports(scan, "packages/app/main.ts") == {"packages/core/src/index.ts"}
+    assert ("packages/app/main.ts::use", "packages/core/src/load.ts::load") in _calls(scan)
+
+
+def test_a_package_subpath_follows_exports(tmp_path: Path) -> None:
+    files = _monorepo({"exports": {"./*": {"source": "./src/*.js"}, "./private/*": None}})
+    files["packages/app/main.ts"] = 'import { load } from "@demo/core/load";\n' + USE
+    files["packages/app/other.ts"] = 'import "@demo/core/private/load";\n'
+    scan = _scan(tmp_path, files)
+    assert _imports(scan, "packages/app/main.ts") == {"packages/core/src/load.ts"}
+    assert _imports(scan, "packages/app/other.ts") == set()
+
+
+def test_a_published_version_is_not_the_repository_copy(tmp_path: Path) -> None:
+    """pnpm links a member only for `workspace:`; npm and Yarn also link one for a plain version."""
+    pnpm = _scan(tmp_path / "pnpm", _monorepo({}, version="^1.0.0"))
+    assert _imports(pnpm, "packages/app/main.ts") == set()
+    assert pnpm.files_unfollowed_imports == 0
+    npm = _scan(tmp_path / "npm", _monorepo({}, version="^1.0.0", workspace="npm"))
+    assert _imports(npm, "packages/app/main.ts") == {"packages/core/src/index.ts"}
+
+
+def test_a_folder_outside_the_workspace_gets_the_published_package(tmp_path: Path) -> None:
+    files = _monorepo({})
+    files["docs/package.json"] = {"name": "docs"}
+    files["docs/a.ts"] = 'import "@demo/core";'
+    assert _imports(_scan(tmp_path, files), "docs/a.ts") == set()
+
+
+def test_package_imports_and_self_reference(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "package.json": {"name": "me", "exports": {"./load": "./dist/load.js"}, "imports": {"#lib/*": "./src/*.js"}},
+        "src/load.ts": LOAD,
+        "a.ts": 'import "me/load";', "b.ts": 'import "#lib/load";',
+    })
+    assert _imports(scan, "a.ts") == _imports(scan, "b.ts") == {"src/load.ts"}
+
+
+# --- names --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("importing", "barrel"),
+    [
+        ('import { load } from "./barrel";', 'export { load } from "./load";'),
+        ('import { load } from "./barrel";', 'import { load } from "./load";\nexport { load };'),
+        ('import { fetchIt as load } from "./barrel";', 'export { load as fetchIt } from "./load";'),
+        ('import load from "./barrel";', 'export { load as default } from "./load";'),
+        ('import load from "./barrel";', 'import { load as x } from "./load";\nexport default x;'),
+        ('import { load } from "./barrel";', 'export * from "./loop";\nexport * from "./load";'),
+        ('const { load } = require("./barrel");', 'export { load } from "./load";'),
+    ],
+)
+def test_a_name_is_followed_through_re_exports(tmp_path: Path, importing: str, barrel: str) -> None:
+    scan = _scan(tmp_path, {
+        "load.ts": LOAD, "barrel.ts": barrel, "loop.ts": 'export * from "./barrel";', "main.ts": f"{importing}\n{USE}",
+    })
+    assert ("main.ts::use", "load.ts::load") in _calls(scan)
+
+
+def test_calls_through_a_namespace(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "load.ts": LOAD, "barrel.ts": 'export * as inner from "./load";\nexport * from "./load";',
+        "main.ts": 'import * as api from "./barrel";\nimport { inner } from "./barrel";\n'
+                   "export function a() { return api.load(); }\nexport function b() { return inner.load(); }\n",
+    })
+    assert {("main.ts::a", "load.ts::load"), ("main.ts::b", "load.ts::load")} <= _calls(scan)
+
+
+def test_a_renamed_class_is_followed_for_a_typed_receiver(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "scene.ts": "export class Scene {\n  static of() { return 1; }\n  draw() { return 1; }\n}\n",
+        "barrel.ts": 'export { Scene as Stage } from "./scene";',
+        "main.ts": 'import { Stage as S } from "./barrel";\n'
+                   "export function a(s: S) { return s.draw(); }\nexport function b() { return S.of(); }\n",
+    })
+    assert {("main.ts::a", "scene.ts::Scene.draw"), ("main.ts::b", "scene.ts::Scene.of")} <= _calls(scan)
+
+
+def test_a_name_two_modules_export_has_no_target(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "a.ts": LOAD, "b.ts": LOAD, "barrel.ts": 'export * from "./a";\nexport * from "./b";',
+        "main.ts": 'import { load } from "./barrel";\n' + USE,
+    })
+    assert _calls(scan) == set()
+
+
+def test_a_name_that_was_not_imported_is_not_looked_up_in_imported_files(tmp_path: Path) -> None:
+    """`load` is a local value here. The old rule linked it to the only imported file that defines one."""
+    scan = _scan(tmp_path, {
+        "load.ts": LOAD + "export function make() { return { load }; }\n",
+        "main.ts": 'import { make } from "./load";\nexport function use() { const { load } = make(); load(); }\n',
+    })
+    assert _calls(scan) == {("main.ts::use", "load.ts::make")}
+
+
+def test_a_member_that_shares_an_imported_name_is_not_the_import(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "store.ts": "export class store {\n  static save() { return 1; }\n}\n",
+        "main.ts": 'import * as store from "./other";\nexport function use(x: any) { return x.store.save(); }\n',
+        "other.ts": "export function save() { return 1; }\n",
+    })
+    assert _calls(scan) == set()
+
+
+def test_dynamic_imports_are_linked(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {"load.ts": LOAD, "main.ts": 'export async function use() { await import("./load"); }\n'})
+    assert _imports(scan, "main.ts") == {"load.ts"}
+
+
+# --- what could not be followed -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("source", "unfollowed"),
+    [
+        ('import "@/data/api";', 1),  # no such npm name, and no config says where it is
+        ('import "#internal";', 1),
+        ('import "react"; import "@scope/pkg/deep"; import "node:fs";', 0),
+        ('import "./generated"; import "./style.css";', 0),  # the path is known, so no indexed file is hidden
+    ],
+)
+def test_unfollowed_imports_are_counted(tmp_path: Path, source: str, unfollowed: int) -> None:
+    scan = _scan(tmp_path, {"src/data/api.ts": LOAD, "src/a.ts": source})
+    assert scan.files_unfollowed_imports == unfollowed
+
+
+def test_a_workspace_package_with_no_known_entry_is_counted(tmp_path: Path) -> None:
+    assert _scan(tmp_path, _monorepo({"exports": {".": "./lib/bundle.js"}})).files_unfollowed_imports == 1
+
+
+def test_pages_whose_imports_are_not_read_are_counted(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {"a.astro": "---\nimport './b';\n---\n", "b.ts": LOAD, "c.vue": "<script></script>"})
+    assert scan.files_unfollowed_imports == 2
+
+
+def test_an_ignored_config_is_not_read(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        ".gitignore": "tsconfig.json\n",
+        "tsconfig.json": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}},
+        "src/a.ts": LOAD, "b.ts": 'import "@/a";',
+    })
+    assert _imports(scan, "b.ts") == set()
+    assert scan.files_unfollowed_imports == 1

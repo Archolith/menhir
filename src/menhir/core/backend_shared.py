@@ -175,4 +175,5 @@ def _project_scan_from_dict(payload: dict[str, Any]) -> ProjectScanResult:
         import_sources_unread=[
             str(item) for item in payload.get("import_sources_unread", []) or []
         ],
+        files_unfollowed_imports=int(payload.get("files_unfollowed_imports") or 0),
     )
