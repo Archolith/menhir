@@ -64,6 +64,10 @@ class MemoryQueryMixin:
         """
         return self._backend.fetch_node_namespaces(uuids)
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` still exist in the graph, across every label."""
+        return self._backend.live_node_uuids(uuids)
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
@@ -75,6 +79,12 @@ class MemoryQueryMixin:
         would delete graph nodes whose sidecar content it never recorded a subject for.
         """
         return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        """Return the twin and resolved-episode uuids the namespace erase selects."""
+        return self._backend.namespace_reserved_episode_uuids(group_id, namespace=namespace)
 
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None

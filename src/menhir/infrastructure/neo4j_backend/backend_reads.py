@@ -8,6 +8,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.graph_repository_contracts import TypedAssertionRepositoryContract
+from menhir.infrastructure.live_node_rows import (
+    LIVE_NODE_UUID_CHUNK_SIZE as _LIVE_NODE_UUID_CHUNK_SIZE,
+    collected_uuids as _collected_uuids,
+    reserved_episode_uuids as _reserved_episode_uuids,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.correlation_queries import CorrelationRepository
@@ -326,6 +331,20 @@ class BackendReadsMixin:
             if r.get("uuid") and r.get("namespace")
         }
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _collected_uuids(self._store.execute(
+                "MATCH (n) WHERE n.uuid IN $uuids "
+                "RETURN collect(DISTINCT n.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
@@ -345,6 +364,30 @@ class BackendReadsMixin:
             params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        from menhir.domain.namespace import normalize_namespace
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
+        rows = self._store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n:Episodic "
+            "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+            " + [n.resolved_episode_uuid]) AS reserved "
+            "WITH reserved WHERE reserved IS NOT NULL "
+            "RETURN DISTINCT reserved AS uuid",
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
+        )
+        return _reserved_episode_uuids(rows)
 
     def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
         """Every node the namespace delete and the turn purge would remove (ADR 0028 decision 6)."""

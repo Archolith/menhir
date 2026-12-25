@@ -180,6 +180,8 @@ def _backend_with_adapter(delete_count: int = 5, node_count: int | None = None):
         # AttributeError into an empty member set and erased anyway, so these tests asserted a
         # successful deletion over a subject set that was never actually collected (CF-165).
         capture_namespace_uuids=MagicMock(return_value=[]),
+        live_node_uuids=MagicMock(return_value=set()),
+        namespace_reserved_episode_uuids=MagicMock(return_value=[]),
     )
     backend = RuntimeProvider(built=SimpleNamespace(graph_adapter=adapter), process_session=None)
     return backend, adapter

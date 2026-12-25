@@ -18,7 +18,7 @@ import uuid as uuidlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
-from typing import Any, Callable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import (
@@ -62,6 +62,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     namespace_bounds_missing_tables,
     purge_content,
 )
+from menhir.services.erasure_departed import departed_for_namespace
 from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
 from menhir.services.erasure_lost_inventory import (
     MISSING_SUBJECTS_ERROR,
@@ -349,15 +350,12 @@ class ErasureCoordinator:
             else None
         )
         if member_uuids is None or (lists_members and members is None):
-            return {
-                "reason": MEMBERSHIP_CAPTURE_FAILED,
-                "namespace": group_id,
-                "scoped_namespace": namespace,
-                "diagnostics": {
-                    "error": "namespace membership could not be enumerated; erasure abstained "
-                    "rather than deleting the graph that is the only source of the subject set"
-                },
-            }
+            return _membership_failed(group_id, namespace)
+        departed_preflight, preflight_error = self._departed_preflight(
+            group_id, namespace, member_uuids, dry_run=dry_run
+        )
+        if departed_preflight is None:
+            return _membership_failed(group_id, namespace, error=preflight_error)
 
         subject_rows: list[tuple[str, str]] = [("NAMESPACE", group_id)]
         if namespace and namespace != group_id:
@@ -366,6 +364,16 @@ class ErasureCoordinator:
         if members is not None:
             subject_rows.extend(_member_subjects(members))
         namespaces = {group_id} | ({namespace} if namespace else set())
+        departed_uuids: set[str] = set()
+        departed_step: Callable[[], set[str]] | None = None
+        relist: Callable[[], NamespaceMembers | None] | None = None
+        if dry_run:
+            departed_uuids = set(departed_preflight)
+            subject_rows.extend(("DEPARTED_UUID", u) for u in sorted(departed_uuids))
+        else:
+            departed_step, relist = self._departed_step_and_relist(
+                group_id, namespace, member_uuids, lists_members=lists_members
+            )
         mode = RESET_MODE if reset else ERASE_MODE
         on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] = describe_unfinished
         if continue_unfinished:
@@ -394,7 +402,8 @@ class ErasureCoordinator:
         return self._run(
             subjects=subject_rows,
             purge=_subjects_for_uuids(
-                set(member_uuids), namespaces=frozenset(n for n in namespaces if n)
+                set(member_uuids) | departed_uuids,
+                namespaces=frozenset(n for n in namespaces if n),
             ),
             request={
                 "targets": [],
@@ -415,10 +424,9 @@ class ErasureCoordinator:
                 )
             ) if erasure_fence is not None else None,
             attempt_fence=attempt_fence,
-            relist=(
-                partial(self._capture_members, group_id, namespace) if lists_members else None
-            ),
+            relist=relist,
             on_unresolved=on_unresolved,
+            departed=departed_step,
         )
 
     def _target_namespace_keys(self, uuids: list[str]) -> list[str]:
@@ -463,6 +471,7 @@ class ErasureCoordinator:
         attempt_fence: ErasureFenceRepository | None = None,
         relist: Callable[[], NamespaceMembers | None] | None = None,
         on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] | None = None,
+        departed: Callable[[], set[str]] | None = None,
     ) -> dict[str, Any]:
         if dry_run:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -544,6 +553,7 @@ class ErasureCoordinator:
                 seal=first_seal,
                 attempt_fence=attempt_fence,
                 relist=relist,
+                departed=departed,
             )
 
     @contextlib.contextmanager
@@ -810,6 +820,7 @@ class ErasureCoordinator:
         attempt_fence: ErasureFenceRepository | None = None,
         relist: Callable[[], NamespaceMembers | None] | None = None,
         members: NamespaceMembers | None = None,
+        departed: Callable[[], set[str]] | None = None,
     ) -> dict[str, Any]:
         """Seal, delete graph state, release, purge the sidecar, verify, then transition.
 
@@ -869,6 +880,17 @@ class ErasureCoordinator:
                 }
                 if relist is not None:
                     self._record_relisted(op_id, owner_token, relist())
+            if departed is not None:
+                rows = [
+                    ("DEPARTED_UUID", str(u))
+                    for u in sorted({str(u) for u in (departed() or ()) if u})
+                ]
+                if attempt is not None:
+                    self._record_owned(op_id, owner_token, rows)
+                elif rows:
+                    with contextlib.closing(self._connect()) as conn, conn:
+                        self.subjects.record_subjects(op_id, rows, conn=conn)
+                        conn.commit()
             graph_deleted = int(delete_graph(op_id, closure, **guard) or 0)
             # Freeze the namespace purge boundary at the seal instant, BEFORE the record write and
             # so before the fence release below. Everything queued for the namespace must land first
@@ -1496,6 +1518,9 @@ class ErasureCoordinator:
                 replace_invalid_record=replace_invalid_record,
                 attempt_fence=attempt_fence,
                 members=members,
+                departed=self._replay_departed_step(
+                    group, scope, node_uuids, namespace_done=namespace_done
+                ),
             )
         if report is not None:
             report.update(result)
@@ -2126,6 +2151,106 @@ class ErasureCoordinator:
                 type(exc).__name__,
             )
             return None
+
+    def _departed_preflight(
+        self,
+        group_id: str,
+        namespace: str | None,
+        member_uuids: Iterable[str],
+        *,
+        dry_run: bool,
+    ) -> tuple[set[str] | None, str | None]:
+        """Departed uuids for this erase, or the error type name when they cannot be read.
+
+        The error type alone: the message and the namespace name can both identify erased content.
+        """
+        try:
+            found = self._departed_uuids(
+                group_id, namespace, member_uuids, dry_run=dry_run
+            )
+        except AttributeError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "erasure: could not read departed history (%s); abstaining before any graph "
+                "deletion",
+                type(exc).__name__,
+            )
+            return None, type(exc).__name__
+        return found, None
+
+    def _departed_step_and_relist(
+        self,
+        group_id: str,
+        namespace: str | None,
+        member_uuids: Iterable[str],
+        *,
+        lists_members: bool,
+    ) -> tuple[Callable[[], set[str]], Callable[[], NamespaceMembers | None] | None]:
+        """The departed-uuid step of an erase, and the member relist it excludes from that purge.
+
+        The relist is ``None`` unless the attempt fence lists members. When it does, every uuid it
+        lists is recorded as a ``NODE_UUID`` member, so the departed step leaves it out.
+        """
+        relisted_uuids = set(member_uuids)
+
+        def capture_relisted_members() -> NamespaceMembers | None:
+            listed = self._capture_members(group_id, namespace)
+            if listed is not None:
+                relisted_uuids.update(listed.node_uuids)
+            return listed
+
+        relist = capture_relisted_members if lists_members else None
+        return partial(self._departed_uuids, group_id, namespace, relisted_uuids), relist
+
+    def _replay_departed_step(
+        self,
+        group: str | None,
+        scope: str | None,
+        node_uuids: Iterable[str],
+        *,
+        namespace_done: bool,
+    ) -> Callable[[], set[str]] | None:
+        """The departed-uuid step of a replay; none for a namespace whose graph step is recorded."""
+        if group is None or namespace_done:
+            return None
+        return partial(self._departed_uuids, group, scope, node_uuids)
+
+    def _departed_uuids(
+        self,
+        group_id: str,
+        namespace: str | None,
+        member_uuids: Iterable[str],
+        *,
+        dry_run: bool = False,
+    ) -> set[str]:
+        """Sidecar history uuids for items that already left this namespace (#895)."""
+        return departed_for_namespace(
+            self.graph_adapter,
+            self.journal.db_path,
+            group_id,
+            namespace,
+            member_uuids=member_uuids,
+            dry_run=dry_run,
+        )
+
+
+def _membership_failed(
+    group_id: str, namespace: str | None, *, error: str | None = None
+) -> dict[str, Any]:
+    """The abstain reply when namespace membership or departed history could not be read."""
+    return {
+        "reason": MEMBERSHIP_CAPTURE_FAILED,
+        "namespace": group_id,
+        "scoped_namespace": namespace,
+        "diagnostics": {
+            "error": error
+            or (
+                "namespace membership could not be enumerated; erasure abstained "
+                "rather than deleting the graph that is the only source of the subject set"
+            )
+        },
+    }
 
 
 def _member_subjects(members: NamespaceMembers) -> list[tuple[str, str]]:

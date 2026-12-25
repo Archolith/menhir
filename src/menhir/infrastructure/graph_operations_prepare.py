@@ -21,6 +21,7 @@ from menhir.infrastructure.departed_subjects import (
     ensure_schema as ensure_departed_subjects_schema,
     record_departures,
 )
+from menhir.infrastructure.departed_subjects_backfill import backfill_departures_once
 from menhir.infrastructure.graph_operations_erasure_watermark import (
     ERASURE_CHECKED_KINDS,
     ErasureWatermark,
@@ -236,11 +237,16 @@ class _GraphOperationsPrepareMixin:
                 # here, outside `prepare`'s transaction, so recording a departure inside that
                 # transaction never meets a missing table.
                 ensure_departed_subjects_schema(conn)
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS departed_subjects_backfill "
+                    "(done_at TEXT NOT NULL)"
+                )
                 self._backfill_participant_locks(conn)
                 self._backfill_operation_subjects(conn, "graph_operation_subjects_backfill")
                 self._backfill_operation_subjects(
                     conn, "graph_operation_subjects_backfill_wide"
                 )
+                backfill_departures_once(conn)
                 conn.commit()
             self._initialized = True
 

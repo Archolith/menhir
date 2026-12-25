@@ -937,9 +937,12 @@ guard to make an old snapshot pass.
 ## departed_subjects (SQLite sidecar, #895)
 
 Which namespace an item belonged to before it left the graph. SQLite history rows
-(`merge_audit`, `memory_revisions`, …) are keyed by graph uuid and carry no namespace, so
-once the node is merged, deleted or reset away a namespace erase can no longer resolve it.
-This table is that lookup, written before the graph delete.
+(`merge_audit`, `memory_revisions`, and so on) are keyed by graph uuid and carry no namespace,
+so once the node is merged, deleted or reset away a namespace erase can no longer resolve it.
+This table is that lookup, written before the graph delete. A namespace erase reads it, plus
+the uuids reserved by the namespace's Episodic queue nodes, to purge the sidecar history of
+items that already left that namespace, but only after checking they are really gone: a uuid
+still live in the graph elsewhere keeps its history.
 
 | column | type | notes |
 | --- | --- | --- |
@@ -949,8 +952,18 @@ This table is that lookup, written before the graph delete.
 | `recorded_at` | TEXT NOT NULL | ISO timestamp |
 
 Primary key `(subject_uuid, namespace)`, inserted with `INSERT OR IGNORE`, so a retried
-delete adds no duplicate. Identifiers and namespaces only — never memory text. Classified in
+delete adds no duplicate. Identifiers and namespaces only, never memory text. Classified in
 `infrastructure/telemetry/erasure_inventory.py` as non-content.
+
+Older journal and merge-audit rows that still name their node's namespace are read back into
+this table by `infrastructure/departed_subjects_backfill.py`. That backfill runs at two points:
+once when the journal is first opened, guarded by the one-row marker table
+`departed_subjects_backfill(done_at)`, whose `done_at` TEXT row commits in the same
+transaction so a failed run retries at the next readiness check; and again at every namespace
+erase, unguarded and idempotent. A dry run reads the same sources and writes nothing.
+
+The uuids an erase purges this way are recorded in `erasure_subjects` as subject type
+`DEPARTED_UUID`: purged and denylisted like `NODE_UUID`, but never a graph delete target.
 
 ## Domain Types (Python)
 

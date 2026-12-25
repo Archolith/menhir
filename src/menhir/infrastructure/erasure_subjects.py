@@ -38,6 +38,8 @@ from menhir.clock import utc_now_iso as _utc_now_iso
 # 6). It has no sidecar text to purge, so ``record_subjects`` stores it with ``purged_at`` already
 # set: every "unpurged" reader ignores it, also in an older version. It never enters
 # CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+# DEPARTED_UUID: a node that already left the graph before a namespace erase; its sidecar
+# history is purged and denylisted, but it is never a graph delete target.
 # INVENTORY_RESTORED: marker recorded in the same call that restores an operator-named subject
 # when a row's recorded subjects were missing. Value is the fixed text ``memory`` or ``namespace``.
 # Born purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
@@ -45,7 +47,8 @@ INVENTORY_RESTORED = "INVENTORY_RESTORED"
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", INVENTORY_RESTORED,
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
+        INVENTORY_RESTORED,
     }
 )
 
@@ -107,7 +110,7 @@ def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
                             "SELECT DISTINCT subject_value FROM erasure_subjects "
                             # CF-335: a flagged live item's node-keyed rows quote the
                             # erased text until its column purge finishes.
-                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID', 'EPISODE_UUID') "
+                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID', 'DEPARTED_UUID', 'EPISODE_UUID') "
                             f"AND purged_at IS NULL AND subject_value IN ({placeholders})",
                             chunk,
                         ).fetchall()
