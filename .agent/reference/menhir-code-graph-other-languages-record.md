@@ -227,7 +227,13 @@ function of an imported file.
   alias that only a bundler knows still goes unnoticed unless it starts with `@/`, `~/`, `#` or `$lib/`.
 - npm and Yarn link a workspace package only when its version fits the range that is asked for, and pnpm
   only for `workspace:` or when `pnpm-workspace.yaml` says so. Otherwise there is no link.
-- Scan time did not change measurably: 10.8 to 14.2 s before and 10.7 to 11.0 s after on Excalidraw.
+- Scan time did not change measurably: 9.2 to 9.3 s before and after on Excalidraw, run in turn.
+- Neo4j memory, with a made-up project of Excalidraw's size (1,410 files, 4,732 symbols) and the 512 MB heap of
+  `deploy/docker-compose.full.yml`: a first publication went from 126 to 133 MB, and replacing every row, as
+  the scan after this update does once, from 181 to 192 MB. With 10,000 call links it took 207 MB and passed.
+- With the 384 MB heap of the CI database that replacement passed with the old links and failed with the new
+  ones, twice, while committing. Neo4j then had to be restarted, so a server that small is not safe for a
+  project of this size.
 
 ## Limits
 
