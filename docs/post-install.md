@@ -142,8 +142,8 @@ weekday, status, boolean) are English patterns, and values stored before 0.3.1 a
 [source grounding by scalar kind](personal-memory-readiness.md#known-limitation-source-grounding-by-scalar-kind)).
 Erasing a memory deletes the entities and fact edges only it supports and blanks shared ones for
 re-derivation; data with no recorded provenance is left and the reply says `erased_incomplete`
-(#423; see
-[erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge)).
+(#423). Other gaps remain, including after a namespace erase (#895; see
+[what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet)).
 
 ## 1b. Or do it in one step
 

@@ -169,6 +169,12 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
+- **Merged text in a compressed memory.** Conflict resolution can merge one memory's text into
+  another. If the surviving memory was then compressed, erasing the merged-in memory leaves the
+  compressed summary as it is, and that summary can restate the erased text (#902).
+- **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
+  from, so a later consolidation run can record the claim again (#903). To prevent that, erase the
+  turn or the memory instead.
 - Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
   values and subject names are removed from every version (current, superseded and retired),
   including text that came from other memories. A current-value or value-history View
@@ -194,7 +200,7 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   session only and carries no namespace, so no erase reaches it. Current versions do not keep
   these notes: the store clears them as they are written, and its upgrade cleared older ones.
 - A namespace erase does not reach history text that is stored only under the uuid of an item
-  that is already gone.
+  that is already gone (#895).
 - A check note names the memory it was written about. When that memory was merged into another
   memory, the note still names the merged-away memory, so deleting the surviving memory leaves
   the note.
