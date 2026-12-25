@@ -281,6 +281,8 @@ class MemberChainMixin:
         """The files that may declare an unqualified type written in *root_file*."""
         if self.lang == "go":
             files = [root_file, *self._go_package_files(root_file)]
+        elif self.lang in _TS_JS_LANGS:
+            files = [root_file]
         else:
             files = [root_file, *self.imported]
         return list(dict.fromkeys(files))

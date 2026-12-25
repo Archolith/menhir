@@ -608,7 +608,7 @@ def _rust_declared(node: Node, data: bytes) -> Bindings:
             return _rust_pattern_bindings(node.parent.child_by_field_name("pattern"), "", data)
     return []
 
-_TS_TYPE_DECLARATIONS = _sset("class class_declaration abstract_class_declaration interface_declaration type_alias_declaration enum_declaration internal_module")
+_TS_TYPE_DECLARATIONS = _sset("class class_declaration abstract_class_declaration interface_declaration type_alias_declaration enum_declaration internal_module module type_parameter")
 def ts_inner_type_names(root: Node, data: bytes) -> frozenset[str]:
     """The types a TS/JS file declares below its top level: in a function, a block or a namespace."""
     names: set[str] = set()
@@ -617,8 +617,13 @@ def ts_inner_type_names(root: Node, data: bytes) -> frozenset[str]:
     while stack:
         node = stack.pop()
         if node.type in _TS_TYPE_DECLARATIONS:
-            names.add(_child_text_by_field(node, "name", data))
+            names.update(_child_text_by_field(node, "name", data).split("."))
+        elif node.type == "import_alias":
+            names.add(_text(_first_child_of_types(node, ("identifier",)), data))
         stack.extend(node.named_children)
+    for node in top:  # `namespace A.ns {}` declares `ns` inside `A`
+        if node.type in ("internal_module", "module"):
+            names.update(_child_text_by_field(node, "name", data).split(".")[1:])
     return frozenset(names)
 
 def hoisted_bindings(node: Node, data: bytes, lang: str) -> list[tuple[Node, str, Binding]]:
@@ -663,8 +668,10 @@ def _ts_block_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
             out += _ts_declarators_hoisted(child, data, lang)
         elif child.type in ("function_declaration", "generator_function_declaration"):
             out += _ts_named_hoisted(child, data, Binding(local_fn=True))
-        elif child.type == "class_declaration":
+        elif child.type in ("class_declaration", "internal_module"):
             out += _ts_named_hoisted(child, data, Binding())
+        elif child.type == "expression_statement":  # a namespace without `export`
+            out += [e for c in _named_children(child) if c.type == "internal_module" for e in _ts_named_hoisted(c, data, Binding())]
     return out
 def _ts_var_loop_hoisted(node: Node, data: bytes) -> Hoisted:
     """`for (var x of xs)`: a `var` loop variable covers its whole function."""

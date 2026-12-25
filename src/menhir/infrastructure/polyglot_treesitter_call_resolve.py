@@ -289,7 +289,7 @@ class _CallResolver(MemberChainMixin):
             return None  # a Go package this file does not import from the repo
         if declaring_file and self.lang == "go":
             return self._package_type_methods(typ, callee, declaring_file)
-        return self._type_methods(typ, callee)
+        return self._type_methods(typ, callee, declaring_file)
 
     def _package_type_methods(self, typ: str, callee: str, declaring_file: str) -> str | None:
         """A method of a Go type of the declaring file's package."""
@@ -318,6 +318,8 @@ class _CallResolver(MemberChainMixin):
             return self._exact(
                 self.index.find_method(file, cls, callee) for file, cls in candidates
             )
+        if self.lang in _TS_JS_LANGS:  # an import shows only the names it binds
+            return self.index.find_method(declaring_file or self.rel_path, typ, callee) or None
         paths: list[str] = []
         for file in (self.rel_path, *self.imported):
             sp = self.index.find_method(file, typ, callee)
