@@ -32,6 +32,7 @@ from menhir.infrastructure.project_scanner_core import (
     EndpointEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     NestedRepo,
     ProjectScanResult,
     SymbolEntry,
@@ -80,6 +81,7 @@ _ROWS: dict[str, tuple[Any, ...]] = {
     "imports": (CAP_PATH, CAP_PATH),
     "tests": (CAP_PATH, CAP_PATH),
     "calls": (CAP_SYMBOL_PATH, CAP_SYMBOL_PATH),
+    "names": (CAP_NAME, "i", "i"),
     "references": (CAP_NAME, CAP_LABEL, CAP_TEXT),
     "nested": (CAP_PATH, CAP_NAME),
 }
@@ -245,6 +247,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
         "imports": sorted([i.source_path, i.target_path] for i in scan.imports),
         "tests": sorted([t.test_path, t.source_path] for t in scan.test_edges),
         "calls": sorted([c.caller_path, c.callee_path] for c in scan.call_edges),
+        "names": sorted([n.name, n.uses, n.unmatched] for n in scan.name_uses or []),
         "references": sorted(
             [ref.target_project, ref.mechanism, r(ref.evidence)] for ref in scan.cross_project_refs
         ),
@@ -431,6 +434,7 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             ],
             truncated_symbol_files=list(body["truncated"]),
             call_edges=[CallEdge(*row) for row in body["calls"]],
+            name_uses=[NameUse(*row) for row in body["names"]],
             import_sources_unread=list(body["unread"]),
             files_discovered=coverage["discovered"],
             files_eligible=coverage["eligible"],

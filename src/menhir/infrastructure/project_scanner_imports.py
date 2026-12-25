@@ -238,9 +238,10 @@ def _analyze_python_imports(
     files: list[FileEntry],
     roots: dict[str, list[StackRoot]] | None = None,
     unread: list[str] | None = None,
-    on_tree: Callable[[str, ast.Module, str], None] | None = None,
+    on_tree: Callable[[str, ast.Module | None, str], None] | None = None,
 ) -> list[ImportEdge]:
-    """IMPORTS edges from one `ast` read of every `.py` file, each tree also handed to *on_tree*.
+    """IMPORTS edges from one `ast` read of every `.py` file, each tree (None if it cannot be parsed) also
+    handed to *on_tree*.
 
     Runs on every Python file whatever the root stack (#681): a monorepo with no root signal
     still has Python in it.
@@ -265,7 +266,7 @@ def _analyze_python_imports(
                 unread.append(f.rel_path)
             continue
         tree = _parse_python(text)
-        if tree is not None and on_tree is not None:
+        if on_tree is not None:
             on_tree(f.rel_path, tree, text)
         if f.role == "config":
             continue

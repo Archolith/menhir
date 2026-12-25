@@ -687,7 +687,7 @@
     "query": 4
   },
   "src/menhir/infrastructure/graph_structure_reads.py": {
-    "query": 22
+    "query": 24
   },
   "src/menhir/infrastructure/graphiti_client_add_episode.py": {
     "driver": 5,

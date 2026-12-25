@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 from menhir.infrastructure.project_scanner_core import CallEdge, _read_text_for_scan
 from menhir.infrastructure.project_scanner_imports import _PyModuleIndex, _parse_python
+from menhir.infrastructure.project_scanner_name_uses import _PyNameUses
 
 _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -74,6 +75,8 @@ class _ImportedName(NamedTuple):
     alias: ast.alias
 
 
+#: ((file, class, name) of a project symbol, the expression that calls it)
+_Call = tuple[tuple[str, str, str], ast.expr]
 #: What a name is bound to; None is something not known.
 _Binding = _Value | _ImportedName | None
 
@@ -305,6 +308,7 @@ class _PyCallResolver:
     def __init__(self, index: _PyModuleIndex) -> None:
         self._index = index
         self._modules: dict[str, _ModuleFacts] = {}
+        self.name_uses = _PyNameUses(index.paths)
         self._members: dict[tuple[str, str], _Ref | None] = {}
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
@@ -314,8 +318,13 @@ class _PyCallResolver:
         self._partial_types: dict[tuple[str, str, str], _Ref | None] = {}  # decided from one, until it is done
         self._depth = 0
 
-    def add(self, path: str, tree: ast.Module, text: str) -> None:
+    def add(self, path: str, tree: ast.Module | None, text: str) -> None:
+        """Read one file; *tree* is None when it cannot be parsed."""
+        if tree is None:
+            self.name_uses.add_text(text)
+            return
         self._modules[path] = _module_facts(tree, text)
+        self.name_uses.add(path, tree)
 
     # --- names ------------------------------------------------------------------------------------
 
@@ -633,15 +642,15 @@ class _PyCallResolver:
 
     # --- calls ------------------------------------------------------------------------------------
 
-    def calls(self, path: str, node: _FunctionNode, owner: str | None) -> Iterator[tuple[str, str, str]]:
-        """(file, class, name) of every project symbol *node* calls, in source order.
+    def calls(self, path: str, node: _FunctionNode, owner: str | None) -> Iterator[_Call]:
+        """Every call *node* makes to a project symbol, in source order.
 
         A function or class defined inside *node* is not a symbol, so its calls count as calls of *node* (#1353).
         """
         body = list(_within(node.body))
         yield from self._calls_in(path, body, self.scope(path, node, owner, body, {}))
 
-    def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[tuple[str, str, str]]:
+    def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[_Call]:
         for inner in nodes:
             if isinstance(inner, _FUNCTIONS):
                 # Its decorators and defaults run here, its body in a scope of its own.
@@ -653,7 +662,9 @@ class _PyCallResolver:
             elif isinstance(inner, ast.Call):
                 callee = self.value(path, inner.func, env)
                 if callee and callee.kind in ("function", "class"):
-                    yield callee.path, callee.parent, callee.name
+                    yield (callee.path, callee.parent, callee.name), inner.func
+                elif callee is None:
+                    self.name_uses.add_unmatched(path, inner.func)
 
     def edges(self, source: Path, path: str, symbols: dict[tuple[str, str, str], str]) -> list[CallEdge]:
         """CALLS edges out of one file between the project's *symbols*, (file, class, name) -> symbol path."""
@@ -671,12 +682,14 @@ class _PyCallResolver:
                 continue
             # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
             callees = found.setdefault(caller, {})  # a property and its setter are one symbol
-            for target in self.calls(path, node, owner):
-                if len(callees) >= _MAX_CALLS_PER_SYMBOL:
-                    break
+            for target, called in self.calls(path, node, owner):
                 callee = symbols.get(target)
-                if callee and callee != caller:
+                if callee == caller:
+                    self.name_uses.drop_own_call(path, called, node.name)
+                elif callee in callees or (callee and len(callees) < _MAX_CALLS_PER_SYMBOL):
                     callees[callee] = None
+                else:
+                    self.name_uses.add_unmatched(path, called)
         return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
 
 
