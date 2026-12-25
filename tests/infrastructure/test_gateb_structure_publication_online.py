@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import asyncio
+import faulthandler
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -672,6 +673,9 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from tests._falkor_indexes import build_installed_indexes
 
+    # pytest.ini dumps every stack at 45 s to explain a hang. This test may run longer, and a dump while
+    # its main thread is busy can crash the interpreter, so it has its own time limit only.
+    faulthandler.cancel_dump_traceback_later()
     repo, adapter, name, root, claim = graph
     if isinstance(repo, FalkorLiteRepository):
         build_installed_indexes(repo)
