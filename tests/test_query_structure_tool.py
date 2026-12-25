@@ -239,6 +239,37 @@ def test_a_list_that_an_unfollowed_import_may_shorten_says_so() -> None:
     assert "so tests may be missing from this list" in tests
 
 
+@pytest.mark.parametrize(
+    ("query_type", "data"),
+    [
+        ("imports", {"imports": ["b.ts"], "imported_by": ["c.ts"]}),
+        ("tests", [{"test": "a.test.ts", "source": "a.ts"}]),
+        ("context", {"path": "a.ts", "symbols": [], "imported_by": ["c.ts"]}),
+    ],
+)
+def test_links_listed_as_they_are_say_that_some_may_be_missing(query_type: str, data: object) -> None:
+    def ask(path: str) -> str:
+        return _run(_backend(_projects(files_unfollowed_imports=3), data),
+                    query_type=query_type, project="p1", path=path)
+
+    assert "so files that import or test this may be missing above" in ask("a.ts")
+    assert "could not follow" not in ask("a.py")
+
+
+@pytest.mark.parametrize("query_type", ["blast_radius", "affected_tests"])
+def test_an_unfollowed_script_import_says_nothing_about_python(query_type: str) -> None:
+    coverage = {"known": True, "partial_index": False, "files_unfollowed_imports": 3}
+    data = {
+        "blast_radius": _blast(coverage=coverage),
+        "affected_tests": {"changed_files": ["a.py"], "affected_source_files": [], "test_files": [],
+                           "test_command": "pytest", "coverage": coverage},
+    }[query_type]
+    out = _run(_backend(_projects(files_unfollowed_imports=3), data),
+               query_type=query_type, project="p1", path="a.py")
+    assert "project fully indexed" in out
+    assert "could not follow" not in out
+
+
 def test_unfollowed_imports_do_not_qualify_a_list_of_files() -> None:
     out = _run(_backend(_projects(files_unfollowed_imports=3), []), query_type="files", project="p1", path="x")
     assert "could not follow" not in out

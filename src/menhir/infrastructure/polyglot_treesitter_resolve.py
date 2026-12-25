@@ -106,11 +106,11 @@ _TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:(?:\.|::)[A-Za-z_][A-Za-z0-9_
 _TYPE_QUALIFIERS = frozenset({"const", "mut", "dyn", "impl", "struct", "class", "volatile"})
 
 
-def _type_name(text: str) -> str:
-    """`*hybrid.Searcher` -> `Searcher`, `: Store` -> `Store`, `&mut Foo` -> `Foo`."""
+def _type_name(text: str, *, qualified: bool = False) -> str:
+    """`*hybrid.Searcher` -> `Searcher`, or all of it when *qualified*. `&mut Foo` -> `Foo`."""
     for m in _TYPE_NAME.finditer(text):
         if m.group(0) not in _TYPE_QUALIFIERS:
-            return re.split(r"\.|::", m.group(0))[-1]
+            return m.group(0) if qualified else re.split(r"\.|::", m.group(0))[-1]
     return ""
 
 
@@ -128,7 +128,7 @@ def _decl_name(node: Any, data: bytes) -> str:
     return ""
 
 
-def _declared_types(root: Any, data: bytes) -> dict[str, str]:
+def _declared_types(root: Any, data: bytes, *, qualified: bool = False) -> dict[str, str]:
     """Map each name declared with a written type in this file to that type's simple name.
 
     File-wide, not scoped: a name declared with two different types is dropped, so an
@@ -156,7 +156,7 @@ def _declared_types(root: Any, data: bytes) -> dict[str, str]:
                 continue
             name_node, type_node = ids[0], types[0]
         name = _decl_name(name_node, data)
-        typ = _type_name(_node_text(type_node, data))
+        typ = _type_name(_node_text(type_node, data), qualified=qualified)
         if not name or not typ:
             continue
         if found.get(name, typ) != typ:
@@ -191,7 +191,7 @@ def extract_polyglot_call_edges(
 
     index = symbol_index or build_symbol_index(tl_lookup, method_lookup)
     imported = tuple(sorted(imported_files or ()))
-    declared = _declared_types(tree.root_node, data)
+    declared = _declared_types(tree.root_node, data, qualified=lang in _TS_JS_LANGS)
     edges: list[CallEdge] = []
     seen: set[tuple[str, str]] = set()
 
@@ -217,20 +217,19 @@ def extract_polyglot_call_edges(
                 *filter(None, [index.functions.get(owner.path, {}).get(callee_name)]),
             ])
 
+        def function(ref: JsRef | None) -> str | None:
+            return index.functions.get(ref.path, {}).get(ref.name) if ref else None
+
         if obj_name in _SELF_RECEIVERS or (class_ctx and obj_name == class_ctx):
             return method(JsRef(rel_path, class_ctx))
-        if not obj_name or (plain and js_modules.is_imported(rel_path, obj_name)):
-            name = obj_name or callee_name
-            if not js_modules.is_imported(rel_path, name):
-                return index.functions.get(rel_path, {}).get(name)
-            ref = js_modules.imported(rel_path, name)
-            if obj_name and (ref is None or ref.name != "*"):
-                return method(ref) or member_of_value(ref)
-            if obj_name and ref is not None:  # import * as x; x.run()
-                ref = js_modules.exported(ref.path, callee_name)
-            return index.functions.get(ref.path, {}).get(ref.name) if ref else None
-        typ = declared.get(obj_name, obj_name)
-        return method(js_modules.imported(rel_path, typ) if js_modules.is_imported(rel_path, typ) else JsRef(rel_path, typ))
+        if not obj_name:
+            return function(js_modules.named(rel_path, callee_name))
+        if plain and js_modules.is_imported(rel_path, obj_name):
+            ref = js_modules.imported(rel_path, obj_name)
+            if ref is not None and ref.name == "*":  # import * as x; x.run()
+                return function(js_modules.exported(ref.path, callee_name))
+            return method(ref) or member_of_value(ref)
+        return method(js_modules.named(rel_path, declared.get(obj_name, obj_name)))
 
     def resolve_callee(
         callee_name: str, obj_name: str, class_ctx: str, recv_var: str = "", plain: bool = True

@@ -149,6 +149,53 @@ def test_a_published_version_is_not_the_repository_copy(tmp_path: Path) -> None:
     assert _imports(npm, "packages/app/main.ts") == {"packages/core/src/index.ts"}
 
 
+@pytest.mark.parametrize(
+    ("version", "linked", "unfollowed"),
+    [
+        ("^2.0.0", 1, 0), ("~2.1", 1, 0), (">= 2.0.0 <3", 1, 0), ("1.x || 2.x", 1, 0), ("2.1.3", 1, 0), ("*", 1, 0),
+        ("^1.0.0", 0, 0), ("<2.1.3", 0, 0), ("npm:@fork/core@2.1.3", 0, 0), ("someone/core", 0, 0),
+        ("git+ssh://git@example.org/core.git", 0, 0),
+        ("latest", 0, 1),  # nothing in the repository says which version that is
+        ("file:../core", 1, 0),
+    ],
+)
+def test_npm_links_a_member_only_for_a_version_that_fits(
+    tmp_path: Path, version: str, linked: int, unfollowed: int
+) -> None:
+    scan = _scan(tmp_path, _monorepo({"version": "2.1.3"}, version=version, workspace="npm"))
+    assert len(_imports(scan, "packages/app/main.ts")) == linked
+    assert scan.files_unfollowed_imports == unfollowed
+
+
+def test_a_workspace_alias_and_an_inline_member_list(tmp_path: Path) -> None:
+    files = _monorepo({}) | {"pnpm-workspace.yaml": 'packages: ["packages/*", \'tools\']\n'}
+    assert _imports(_scan(tmp_path / "a", files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
+    files["packages/app/package.json"] = {"name": "app", "dependencies": {"core": "workspace:@demo/core@*"}}
+    files["packages/app/main.ts"] = 'import { load } from "core";\n' + USE
+    assert _imports(_scan(tmp_path / "b", files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
+
+
+def test_a_workspace_dependency_that_is_not_found_is_counted(tmp_path: Path) -> None:
+    files = _monorepo({}) | {"pnpm-workspace.yaml": "packages:\n  - packages/app\n"}
+    scan = _scan(tmp_path, files)
+    assert _imports(scan, "packages/app/main.ts") == set()
+    assert scan.files_unfollowed_imports == 1
+
+
+def test_members_listed_with_braces(tmp_path: Path) -> None:
+    files = _monorepo({}, workspace="npm") | {"package.json": {"name": "root", "workspaces": ["packages/{core,app}"]}}
+    assert _imports(_scan(tmp_path, files), "packages/app/main.ts") == {"packages/core/src/index.ts"}
+
+
+def test_an_alias_to_build_output_leads_to_its_source(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "tsconfig.json": {"compilerOptions": {"paths": {"@core/*": ["./core/dist/*"]}}},
+        "core/src/load.ts": LOAD, "a.ts": 'import "@core/load";', "b.ts": 'import "@core/generated";',
+    })
+    assert _imports(scan, "a.ts") == {"core/src/load.ts"}
+    assert scan.files_unfollowed_imports == 1  # b.ts: something under core/ was built into that file
+
+
 def test_a_folder_outside_the_workspace_gets_the_published_package(tmp_path: Path) -> None:
     files = _monorepo({})
     files["docs/package.json"] = {"name": "docs"}
@@ -185,6 +232,51 @@ def test_a_name_is_followed_through_re_exports(tmp_path: Path, importing: str, b
         "load.ts": LOAD, "barrel.ts": barrel, "loop.ts": 'export * from "./barrel";', "main.ts": f"{importing}\n{USE}",
     })
     assert ("main.ts::use", "load.ts::load") in _calls(scan)
+
+
+def test_modules_that_re_export_each_other_give_the_same_answer_in_any_order(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "load.ts": LOAD, "loop.ts": 'export * from "./barrel";',
+        "barrel.ts": 'export * from "./loop";\nexport * from "./load";',
+        "a.ts": 'import { load } from "./loop";\n' + USE, "b.ts": 'import { load } from "./barrel";\n' + USE,
+        "c.ts": 'import { load } from "./loop";\n' + USE,
+    })
+    assert _calls(scan) == {(f"{f}.ts::use", "load.ts::load") for f in "abc"}
+
+
+@pytest.mark.parametrize(
+    ("module", "main"),
+    [
+        ("function load() {}\nmodule.exports = load;", "const load = require('./m');\n" + USE),
+        ("function load() {}\nexports = module.exports = load;", "import load from './m';\n" + USE),
+        ("function load() {}\nmodule.exports = { load };", "const { load } = require('./m');\n" + USE),
+        ("function load() {}\nmodule.exports = { load };", "const load = require('./m').load;\n" + USE),
+        ("function load() {}\nmodule.exports = { load };",
+         "export function use() { const { load } = require('./m'); return load(); }"),
+        ("export function load() {}",
+         "export async function use() { const { load } = await import('./m'); return load(); }"),
+    ],
+    ids=["whole module", "default import", "object", "property", "inside a function", "awaited import"],
+)
+def test_common_js_and_nested_imports(tmp_path: Path, module: str, main: str) -> None:
+    scan = _scan(tmp_path, {"m.js": module, "main.js": main})
+    assert _calls(scan) == {("main.js::use", "m.js::load")}
+
+
+def test_a_class_that_is_the_whole_module(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "foo.js": "class Foo {\n  static bar() { return 1; }\n}\nmodule.exports = Foo;\n",
+        "main.js": "const Foo = require('./foo');\nexport function use() { return Foo.bar(); }\n",
+    })
+    assert _calls(scan) == {("main.js::use", "foo.js::Foo.bar")}
+
+
+def test_a_type_named_through_a_namespace(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "scene.ts": "export class Scene {\n  draw() { return 1; }\n}\n",
+        "main.ts": "import * as api from './scene';\nexport function use(s: api.Scene) { return s.draw(); }\n",
+    })
+    assert _calls(scan) == {("main.ts::use", "scene.ts::Scene.draw")}
 
 
 def test_calls_through_a_namespace(tmp_path: Path) -> None:
@@ -259,7 +351,11 @@ def test_a_workspace_package_with_no_known_entry_is_counted(tmp_path: Path) -> N
 
 
 def test_pages_whose_imports_are_not_read_are_counted(tmp_path: Path) -> None:
-    scan = _scan(tmp_path, {"a.astro": "---\nimport './b';\n---\n", "b.ts": LOAD, "c.vue": "<script></script>"})
+    scan = _scan(tmp_path, {
+        "a.astro": "---\nimport './b';\n---\n", "b.ts": LOAD,
+        "c.vue": "<script>\nimport { ref } from 'vue';\n</script>",  # uses nothing of the project
+        "d.svelte": "<script>\nimport { load } from '$lib/load';\n</script>",
+    })
     assert scan.files_unfollowed_imports == 2
 
 

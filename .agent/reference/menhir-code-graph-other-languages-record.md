@@ -201,8 +201,9 @@ index. Items 1 to 6 need only the source. Measure again after them.
 
 TypeScript and JavaScript imports now follow `paths` and `baseUrl` in `tsconfig.json` or `jsconfig.json`,
 `extends` and references included, and the names of packages in the same workspace through their `exports`.
-Names are followed through re-exports and renames to the function they stand for. `import()` counts as an
-import. A bare name that was not imported no longer takes the function of an imported file.
+Names are followed through re-exports and renames to the function they stand for. `import()` and
+`require` count as imports, also inside a function. A bare name that was not imported no longer takes the
+function of an imported file.
 
 | Before, after | Private front end | Hono | Excalidraw |
 |---|---|---|---|
@@ -211,7 +212,7 @@ import. A bare name that was not imported no longer takes the function of an imp
 | ... none shown | 76, 22 | 1, 0 | 15, 0 |
 | Files with a test: all listed | 54, 158 of 158 | 123, 183 of 183 | 63, 580 of 580 |
 | Call links found | 40.9%, 59.4% | 54.1%, 57.1% | 36.7%, 56.8% |
-| Wrong call links | 0, 0 of 894 | 12, 7 of 901 | 8, 5 of 6,423 |
+| Wrong call links | 0, 0 of 894 | 12, 7 of 901 | 8, 5 of 6,424 |
 | Called functions that show no caller | 481, 402 of 922 | 354, 344 of 790 | 1,843, 1,604 of 3,693 |
 
 - Caddy's links are unchanged.
@@ -222,8 +223,10 @@ import. A bare name that was not imported no longer takes the function of an imp
   `t` from `useI18n()`, and three were wrong.
 - When an import surely names project code but no configuration says which file, or a page such as `.astro`
   imports code that Menhir does not read, the answers say how many files that applies to and no longer say
-  "fully indexed". That is 34 files in the front end, all pages, none in Hono and 2 in Excalidraw. An
+  "fully indexed". That is 26 files in the front end, all pages, none in Hono and 2 in Excalidraw. An
   alias that only a bundler knows still goes unnoticed unless it starts with `@/`, `~/`, `#` or `$lib/`.
+- npm and Yarn link a workspace package only when its version fits the range that is asked for, and pnpm
+  only for `workspace:`. In other cases the published package is used, and there is no link.
 - Scan time did not change measurably: 10.8 to 14.2 s before and 10.7 to 11.0 s after on Excalidraw.
 
 ## Limits

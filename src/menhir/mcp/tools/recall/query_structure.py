@@ -244,7 +244,7 @@ class QueryStructureTool(BaseTextTool):
             "files_indexed": _meta.get("files_indexed"),
             "partial_index": bool(_meta.get("partial_index")),
         }
-        if query_type in _IMPORT_QUERY_TYPES:
+        if query_type in _IMPORT_QUERY_TYPES and _scripts_may_import(path.split(",")):
             coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
         neg = _negative_qualifier(coverage)
 
@@ -274,6 +274,8 @@ class QueryStructureTool(BaseTextTool):
             raise
         except ValueError as e:
             raise McpToolRefusal(str(e), code="invalid_argument") from e
+        if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _unfollowed_imports(coverage)):
+            text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
         return stale_banner + notes + text
 
     async def _dispatch(
@@ -404,7 +406,7 @@ class QueryStructureTool(BaseTextTool):
                     "blast_radius",
                     {"file_paths": file_paths, "namespace": namespace or None},
                 )
-                return _format_blast_radius(result, project)
+                return _format_blast_radius(_scope_unfollowed(result, file_paths), project)
 
             if query_type == "affected_tests":
                 if not path:
@@ -413,7 +415,7 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "affected_tests", {"file_paths": file_paths}
                 )
-                return _format_affected_tests(result, neg=neg)
+                return _format_affected_tests(_scope_unfollowed(result, file_paths), neg=neg)
 
             if query_type == "symbols":
                 result = await backend.query_structure(
@@ -461,7 +463,24 @@ _NORMALIZED_QUERY_TYPES = frozenset({"files", "imports", "tests", "symbols", "co
 _PREFIX_QUERY_TYPES = frozenset({"files", "symbols"})
 _MULTI_PATH_QUERY_TYPES = frozenset({"blast_radius", "affected_tests"})
 #: Their answers come from import links, so an import that was not followed can leave a gap.
-_IMPORT_QUERY_TYPES = frozenset({"imports", "tests", "blast_radius", "affected_tests"})
+_IMPORT_QUERY_TYPES = frozenset({"imports", "tests", "context", "blast_radius", "affected_tests"})
+#: Those that list links as they are; the other two word their own warning.
+_LISTED_IMPORT_TYPES = frozenset({"imports", "tests", "context"})
+#: Files that no TypeScript, JavaScript or page import can name.
+_NOT_FOR_SCRIPTS = (
+    ".py", ".pyi", ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
+)
+
+
+def _scripts_may_import(paths: list[str]) -> bool:
+    return any(not p.strip().lower().endswith(_NOT_FOR_SCRIPTS) for p in paths)
+
+
+def _scope_unfollowed(data: dict, paths: list[str]) -> dict:
+    """*data* without the count of unfollowed imports when none of them can concern *paths*."""
+    if _scripts_may_import(paths) or not data.get("coverage"):
+        return data
+    return {**data, "coverage": {**data["coverage"], "files_unfollowed_imports": 0}}
 
 
 def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, dict[str, str]]:
