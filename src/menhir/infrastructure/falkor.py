@@ -835,15 +835,13 @@ def _project_publication_statement(
     if type(scan.scan_generation) is not int or scan.scan_generation < 1:
         raise ValueError("project publication requires a positive scan generation")
     reads: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = []
-    paths: set[str] = set()
 
     class ReadCapture:
         def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
             rows = []
             for row in repository.execute(_exact_mtime_query(query), params):
-                if not row.get("path") or row["path"] in paths:
-                    raise ValueError("ambiguous structural mtime identity")
-                paths.add(row["path"])
+                if not row.get("path"):
+                    raise ValueError("structural mtime row has no path")
                 mtime = row["whole"] + row["fraction"] / _MTIME_FRACTION_SCALE
                 rows.append({"path": row["path"], "mtime": mtime})
             reads.append((query, dict(params), sorted(rows, key=lambda row: (row["path"], row["mtime"]))))

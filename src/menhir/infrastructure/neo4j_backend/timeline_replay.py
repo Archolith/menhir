@@ -349,6 +349,7 @@ class TimelineReplayMixin:
                 MATCH (p:Entity {structure_role: 'project'})
                 WHERE p.root_path IS NOT NULL AND p.structure_project_id IS NOT NULL
                 OPTIONAL MATCH (n:Entity {structure_project_id: p.structure_project_id})
+                WHERE coalesce(n.structure_role, '') <> 'removed_file'
                 RETURN p.structure_project_id AS id, p.structure_project AS name,
                        p.root_path AS root, toString(p.last_accessed) AS last_scan, count(n) AS entities
                 """,

@@ -484,6 +484,9 @@ class IndexMixin:
         Keyed on identity (see `_owner_arms`): addressing this by name meant a renamed project
         read back zero mtimes and was treated as a first-ever scan, which is how the rename
         orphaned its own file entities (#99).
+
+        A path stored on more than one row gets 0.0, so it counts as changed: the rows are merged
+        later in the publish, and neither time says whether the kept row's symbols are current.
         """
         mtimes: dict[str, float] = {}
         for owner in self._owner_arms("n", project_id):
@@ -499,5 +502,6 @@ class IndexMixin:
             )
             for r in rows:
                 if r.get("path"):
-                    mtimes[str(r["path"])] = float(r["mtime"])
+                    path = str(r["path"])
+                    mtimes[path] = 0.0 if path in mtimes else float(r["mtime"])
         return mtimes

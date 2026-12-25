@@ -8,9 +8,11 @@ prove gone. Run against real Neo4j and FalkorDB with ``pytest --run-online``.
 from __future__ import annotations
 
 import os
+import threading
 import time
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -19,8 +21,13 @@ import pytest
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_instant import decode_instant
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-from menhir.infrastructure.project_scanner import ProjectScanner, ProjectScanResult
+from menhir.infrastructure.project_scanner import (
+    SCANNER_SCHEMA_VERSION,
+    ProjectScanner,
+    ProjectScanResult,
+)
 from menhir.infrastructure.structure_write_fence import IdentityClaim
 
 pytestmark = [pytest.mark.online]
@@ -191,11 +198,14 @@ def _seed_row(
     project_id: str | None,
     role: str = "file",
     identity_source: str | None = None,
+    source: str | None = None,
+    mtime: float | None = None,
 ) -> str:
     """Plant one structure row as an earlier writer left it; returns the row's uuid.
 
-    Seeded rows carry no ``file_mtime``: ``get_file_mtimes`` reads unstamped rows under the name
-    too, so a planted mtime would turn the publisher's first scan into an incremental diff.
+    A seeded row carries no ``file_mtime`` unless *mtime* is given: ``get_file_mtimes`` reads
+    unstamped rows under the name too, so a planted mtime would turn the publisher's first scan
+    into an incremental diff.
     """
     row_uuid = str(uuid.uuid4())
     query = (
@@ -216,6 +226,12 @@ def _seed_row(
     if identity_source is not None:
         assignments.append("n.identity_source = $src")
         params["src"] = identity_source
+    if source is not None:
+        assignments.append("n.source = $source")
+        params["source"] = source
+    if mtime is not None:
+        assignments.append("n.file_mtime = $mtime")
+        params["mtime"] = mtime
     if assignments:
         query += " SET " + ", ".join(assignments)
     engine.execute(query, params)
@@ -1109,3 +1125,228 @@ def test_b_republishing_n_changes_no_uuid_edge_or_symbol(engine_repo, tmp_path) 
         assert any(kind == "DEFINES" for _, kind, _ in edges_before), edges_before
     finally:
         _drop_names(engine_repo, [name], [a_id, b_id])
+
+
+# ---------------------------------------------------------------------------
+# Case 9 -- a scanned document moves, an ingested one stays; two stored times count as changed
+# ---------------------------------------------------------------------------
+
+
+def test_b_publishes_n_and_moves_its_scanned_document_past_its_ingested_one(
+    engine_repo, tmp_path
+) -> None:
+    """B's scanned document moves to N with its uuid and links; its ingested document stays."""
+    suffix = uuid.uuid4().hex[:10]
+    name_m, name_n = f"c9-m-doc-{suffix}", f"c9-n-doc-{suffix}"
+    a_id, b_id = f"c9-a-{suffix}", f"c9-b-{suffix}"
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, ".agent/README.md", "# Orientation\n")
+    seeded: list[str] = []
+    try:
+        _bound_identity(engine_repo, a_id, str(root))
+        _transfer(engine_repo, old=a_id, new=b_id, root=root)
+        scanned_doc = _seed_row(
+            engine_repo,
+            name_m,
+            ".agent/README.md",
+            project_id=b_id,
+            role="document",
+            source="project-scan",
+        )
+        weight = 0.5
+        memory_uuid, todo_uuid = _seed_memory_links(engine_repo, scanned_doc, weight=weight)
+        seeded.extend([memory_uuid, todo_uuid])
+        ingested_doc = _seed_row(
+            engine_repo,
+            name_m,
+            "docs/guide.md",
+            project_id=b_id,
+            role="document",
+            source="document-ingest",
+        )
+
+        _publish_through_adapter(engine_repo, root, name_n, _claim_for(b_id, root))
+
+        assert [r for r in _rows(engine_repo, name_n) if r["role"] == "project"], (
+            "B's publish of N must succeed"
+        )
+        scanned = [
+            r
+            for name in (name_m, name_n)
+            for r in _rows(engine_repo, name)
+            if r["path"] == ".agent/README.md"
+        ]
+        assert [(r["uuid"], r["id"], r["role"]) for r in scanned] == [
+            (scanned_doc, b_id, "document")
+        ]
+        assert _anchored_to(engine_repo, [name_m, name_n], ".agent/README.md") == {
+            (memory_uuid, weight, b_id)
+        }
+        assert _references_file(engine_repo, [name_m, name_n], ".agent/README.md") == {
+            (todo_uuid, b_id)
+        }
+        assert [(r["path"], r["uuid"], r["id"]) for r in _rows(engine_repo, name_m)] == [
+            ("docs/guide.md", ingested_doc, b_id)
+        ]
+    finally:
+        _drop_names(engine_repo, [name_m, name_n], [a_id, b_id])
+        _drop_seeded(engine_repo, seeded)
+
+
+def test_case8_case9_scanned_document_moves_under_the_structure_path_constraint(
+    neo4j_adopt_repo, tmp_path
+) -> None:
+    """The scanned document case, run on Neo4j under the structure path constraint."""
+    test_b_publishes_n_and_moves_its_scanned_document_past_its_ingested_one(
+        neo4j_adopt_repo, tmp_path
+    )
+
+
+def test_b_replaces_symbols_when_its_own_and_an_unstamped_row_share_a_path(
+    engine_repo, tmp_path
+) -> None:
+    """Two rows stamping one scanned path count as changed, so B's symbols replace the old one."""
+    suffix = uuid.uuid4().hex[:10]
+    name_m, name_n = f"c9-m-mtime-{suffix}", f"c9-n-mtime-{suffix}"
+    b_id = f"c9-b-{suffix}"
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, "core.py", "def shared():\n    pass\n")
+    try:
+        _bound_identity(engine_repo, b_id, str(root))
+        scanned_mtime = next(
+            entry.file_mtime
+            for entry in ProjectScanner().scan(root, name=name_n).files
+            if entry.rel_path == "core.py"
+        )
+        b_row = _seed_row(engine_repo, name_m, "core.py", project_id=b_id, mtime=1.0)
+        _seed_extra_symbol(
+            engine_repo, name_m, "core.py::extra", row_uuid=b_row, project_id=b_id
+        )
+        _seed_row(engine_repo, name_n, "core.py", project_id=None, mtime=scanned_mtime)
+        project_row = _seed_project_row(
+            engine_repo, name_n, b_id, identity_source="direct"
+        )
+        engine_repo.execute(
+            "MATCH (n:Entity {uuid: $uuid}) SET n.scanner_schema = $schema",
+            {"uuid": project_row, "schema": SCANNER_SCHEMA_VERSION},
+        )
+
+        _publish_through_adapter(engine_repo, root, name_n, _claim_for(b_id, root))
+
+        rows = [r for r in _rows(engine_repo, name_n) if r["path"] == "core.py"]
+        assert [(r["uuid"], r["id"]) for r in rows] == [(b_row, b_id)]
+        symbols = _defined_symbols(engine_repo, b_row)
+        assert sorted(s["path"] for s in symbols) == ["core.py::shared"]
+    finally:
+        _drop_names(engine_repo, [name_m, name_n], [b_id])
+
+
+# ---------------------------------------------------------------------------
+# Case 10 -- a rival link waits on the adoption's lock and never vanishes
+# ---------------------------------------------------------------------------
+
+
+class _Call:
+    """One callable on its own thread, joined only with a deadline."""
+
+    def __init__(self, what: str, run: Callable[[], object]) -> None:
+        self.what = what
+        self._run = run
+        self.result: object = None
+        self.error: Exception | None = None
+        self.thread = threading.Thread(target=self._body, daemon=True)
+
+    def _body(self) -> None:
+        try:
+            self.result = self._run()
+        except Exception as error:  # reported to the caller instead of vanishing in the thread
+            self.error = error
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def join(self, timeout: float = 30.0) -> None:
+        self.thread.join(timeout)
+        assert not self.thread.is_alive(), f"timed out waiting for {self.what}"
+
+
+def test_a_link_attempted_while_adopt_holds_the_lock_links_nothing(
+    test_neo4j_repo, tmp_path, monkeypatch
+) -> None:
+    """The adoption locks the losing row until commit, so a rival link cannot vanish with it."""
+    engine = test_neo4j_repo
+    suffix = uuid.uuid4().hex[:10]
+    name = f"c10-lock-{suffix}"
+    a_id, b_id = f"c10-a-{suffix}", f"c10-b-{suffix}"
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, "core.py", "def shared():\n    pass\n")
+    seeded: list[str] = []
+    locked, release = threading.Event(), threading.Event()
+    original_execute_write = Neo4jRepository.execute_write
+    original_tx_execute = Neo4jTransaction.execute
+    old_row = ""
+
+    def bounded(self, work, *, timeout_s=None):
+        return original_execute_write(self, work, timeout_s=timeout_s or 20.0)
+
+    def spy(self, query, params=None, *, timeout_s=None):
+        rows = original_tx_execute(self, query, params, timeout_s=timeout_s)
+        if "[r:REFERENCES_FILE]->(old)" in query:
+            locked.set()
+            assert release.wait(20), "the test never released the publish"
+        return rows
+
+    try:
+        _bound_identity(engine, a_id, str(root))
+        _transfer(engine, old=a_id, new=b_id, root=root)
+        kept_row = _seed_row(engine, name, "core.py", project_id=b_id)
+        old_row = _seed_row(engine, name, "core.py", project_id=a_id)
+        monkeypatch.setattr(Neo4jRepository, "execute_write", bounded)
+        monkeypatch.setattr(Neo4jTransaction, "execute", spy)
+
+        publish = _Call(
+            "the publish",
+            lambda: _publish_through_adapter(engine, root, name, _claim_for(b_id, root)),
+        )
+        publish.start()
+        assert locked.wait(20), "the adoption never reached its REFERENCES_FILE move"
+
+        memory = str(uuid.uuid4())
+        seeded.append(memory)
+
+        def link_it():
+            def work(tx):
+                rows = tx.execute(
+                    """MATCH (n:Entity {uuid: $old})
+                    CREATE (m:Entity {uuid: $m})-[:ANCHORED_TO {weight: 0.5}]->(n)
+                    RETURN count(*) AS linked""",
+                    {"old": old_row, "m": memory},
+                )
+                return int(rows[0]["linked"]) if rows else 0
+
+            return engine.execute_write(work, timeout_s=5.0)
+
+        link = _Call("the link transaction", link_it)
+        link.start()
+        time.sleep(0.5)
+        assert link.thread.is_alive(), "the link must be waiting on the adoption's lock"
+        release.set()
+        publish.join(40)
+        link.join(40)
+
+        assert publish.error is None, publish.error
+        rows = [r for r in _rows(engine, name) if r["path"] == "core.py"]
+        assert [(r["id"], r["uuid"]) for r in rows] == [(b_id, kept_row)], rows
+        assert old_row not in {r["uuid"] for r in rows}
+        if link.error is None:
+            assert link.result == 0, "the rival link committed against a row the publish deleted"
+        linked = engine.execute(
+            "MATCH (m:Entity {uuid: $m})-[:ANCHORED_TO]->() RETURN count(*) AS c",
+            {"m": memory},
+        )[0]["c"]
+        assert int(linked) == 0, "a committed link vanished with the deleted row"
+    finally:
+        release.set()
+        monkeypatch.undo()
+        _drop_names(engine, [name], [a_id, b_id])
+        _drop_seeded(engine, seeded)

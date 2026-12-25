@@ -22,6 +22,7 @@ from menhir.infrastructure.project_scanner import (
     ImportEdge,
     ProjectScanner,
     ProjectScanResult,
+    SymbolEntry,
     _detect_test_edges,
 )
 from menhir.infrastructure.structure_queries import (
@@ -685,6 +686,42 @@ def test_an_unread_file_is_not_a_prune_source() -> None:
     for _q, params in prunes:
         assert "a.py" not in params["sources"]
         assert "a.py" in params["scanned"]  # still a valid target
+
+
+def test_a_first_capped_scan_keeps_an_unread_files_symbols() -> None:
+    """A capped first scan leaves the unread file's symbols alone and marks it outdated."""
+    neo = _Recording()
+    scan = _scan(
+        files_eligible=10,
+        symbols=[
+            SymbolEntry("a.py", "kept", "function", 1, "def kept():", "", ""),
+            SymbolEntry("b.py", "rewritten", "function", 1, "def rewritten():", "", ""),
+        ],
+    )
+    scan.import_sources_unread = ["a.py"]
+    StructureGraphWriter(neo4j=neo).write_project(scan, "s", "u")
+
+    deletes = [
+        params for query, params in neo.calls if "DETACH DELETE sym" in query
+    ]
+    assert deletes
+    assert all("a.py" not in params.get("paths", []) for params in deletes)
+    assert any("b.py" in params.get("paths", []) for params in deletes)
+    marks = [
+        params
+        for query, params in neo.calls
+        if "SET f.file_mtime = 0.0, f.symbols_truncated = true" in query
+    ]
+    assert any("a.py" in params["paths"] for params in marks)
+    # The writer MERGEs only the readable file's symbol row, not the unread file's.
+    symbol_rows = [
+        row
+        for query, params in neo.calls
+        if "n.symbol_kind = row.symbol_kind" in query
+        for row in params.get("rows", [])
+    ]
+    assert any(row["structure_path"] == "b.py::rewritten" for row in symbol_rows)
+    assert all(row["structure_path"] != "a.py::kept" for row in symbol_rows)
 
 
 def test_a_file_that_vanishes_during_the_import_pass_is_recorded_unread(tmp_path: Path) -> None:

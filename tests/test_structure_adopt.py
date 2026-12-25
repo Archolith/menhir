@@ -13,6 +13,8 @@ from menhir.infrastructure.project_scanner import (
     DirEntry,
     FileEntry,
     ProjectScanResult,
+    SCANNER_SCHEMA_VERSION,
+    SymbolEntry,
 )
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_queries_adopt import AdoptMixin
@@ -227,8 +229,34 @@ def test_adopt_statement_order_merges_duplicates_before_stamping() -> None:
         assert indices[label] < indices["delete losing row"], label
 
 
+def test_the_losing_rows_are_locked_after_the_move_before_any_link_read() -> None:
+    """The lock runs once, after the publisher's rows move and before any statement reads old's links."""
+    statements = AdoptMixin._adopt_statements()
+    compacted = [_compact(query) for query in statements]
+    assert "SET own.structure_project = $project" in compacted[0]
+    locks = [
+        i
+        for i, query in enumerate(compacted)
+        if "SET old.structure_role = old.structure_role" in query
+    ]
+    assert len(locks) == 1
+    markers = (
+        "DETACH DELETE s",
+        "SET kept.dirty_at",
+        "MATCH (source)-[r:ANCHORED_TO]->(old)",
+        "MATCH (source)-[r:REFERENCES_FILE]->(old)",
+        "MATCH (source)-[r:CALLS]->(old)",
+        "MATCH (source)-[r:CONTAINS_REPO]->(old)",
+        "DETACH DELETE old",
+    )
+    for marker in markers:
+        hits = [i for i, query in enumerate(compacted) if marker in query]
+        assert len(hits) == 1, marker
+        assert 0 < locks[0] < hits[0], marker
+
+
 def test_duplicate_statements_match_the_publishers_rows_under_other_names() -> None:
-    """The publisher's code rows move to the name first; each merge also reads its documents."""
+    """The publisher's scanned rows move to the name first; ingested documents stay under other names."""
     statements = AdoptMixin._adopt_statements()
     own = (
         "MATCH (own:Entity {structure_project_id: $project_id}) "
@@ -237,7 +265,8 @@ def test_duplicate_statements_match_the_publishers_rows_under_other_names() -> N
     assert len(statements) > 2
     move, *merges, stamp = map(_compact, statements)
     assert move.endswith(
-        "AND own.structure_role <> 'document' SET own.structure_project = $project"
+        "AND (own.structure_role <> 'document' OR own.source = 'project-scan') "
+        "SET own.structure_project = $project"
     )
     for query in (move, *merges):
         assert own in query
@@ -350,3 +379,35 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
         "SET o.structure_project_id = $project_id, o.file_mtime = null" in query
         for query in executed
     )
+
+
+def test_publication_planning_rewrites_symbols_of_a_path_stored_on_both_owner_arms() -> None:
+    """A path returned by both owner arms is changed, so its symbols are written although one time matches."""
+    claim = _publication_claim("adopt-project-id")
+    scan = _publication_scan("adopt-project", claim)
+    scan.symbols = [
+        SymbolEntry("src/main.py", "main", "function", 1, "def main():", "", "")
+    ]
+
+    class _BothArms(_PlanningRepository):
+        def execute(self, query, params=None):
+            whole = 1 if "IS NULL" in query else 2  # the unstamped arm holds the scanned time
+            row = {"path": "src/main.py", "whole": whole, "fraction": 0}
+            if "AS schema" in query:  # a current schema, so only the file times decide
+                return [{"schema": SCANNER_SCHEMA_VERSION}]
+            return [row] if "AS fraction" in query else []
+
+    repository = _BothArms([])
+
+    _statement, parameters = falkor._project_publication_statement(
+        repository, claim, scan, "session", "user"
+    )
+
+    written = [
+        row
+        for value in parameters.values()
+        if isinstance(value, dict)
+        for row in value.get("rows", [])
+        if row.get("structure_role") == "symbol"
+    ]
+    assert [row["structure_path"] for row in written] == ["src/main.py::main"]

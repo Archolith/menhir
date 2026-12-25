@@ -12,7 +12,6 @@ from menhir.infrastructure.cypher_dialect import dialect_for
 # The role of a row whose file is gone. Such a row has no symbols, no code links and no stored time.
 REMOVED_FILE_ROLE = "removed_file"
 
-_FILE_ROLES = ["file", "entrypoint", "config", "test"]
 _KEPT_LINKS = "['ANCHORED_TO', 'REFERENCES_FILE']"
 
 

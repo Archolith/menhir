@@ -15,8 +15,9 @@ Invariants (Hook Center):
 - Deterministic: no LLM, no structure rebuild here. Dirty marking is a property write; a later scan /
   recall consumes it.
 
-The "stale" signal (the whole point): a memory `(sem)-[a:ANCHORED_TO]->(f:file)` is STALE when
+The "stale" signal (the whole point): a memory `(sem)-[a:ANCHORED_TO]->(f)` is STALE when
 `f.structure_dirty` and `f.dirty_at > a.created_at` — the file changed after the memory was anchored.
+`f` is any row that stands for a path (`_STALE_ROLES`), including a removed file.
 """
 
 from __future__ import annotations
@@ -42,13 +43,16 @@ from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 
 logger = logging.getLogger(__name__)
 
+# A removed file can come back under any of these roles, and keeps its change mark.
+_STALE_ROLES = ["file", "entrypoint", "config", "test", "document", "directory", REMOVED_FILE_ROLE]
+
 _DIRTY_FILES_MATCH = """
 MATCH (f:Entity {structure_role: 'file'})
 WHERE f.structure_dirty = true AND ($project IS NULL OR f.structure_project = $project)
 """
 _STALE_ANCHORS_MATCH = f"""
 MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
-WHERE f.structure_role IN ['file', 'directory', '{REMOVED_FILE_ROLE}']
+WHERE f.structure_role IN {_STALE_ROLES}
   AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND NOT {memory_retired_cypher("sem", native=False)}
@@ -57,7 +61,7 @@ WHERE f.structure_role IN ['file', 'directory', '{REMOVED_FILE_ROLE}']
 """
 _STALE_ANCHORS_MATCH_NATIVE = f"""
 MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
-WHERE f.structure_role IN ['file', 'directory', '{REMOVED_FILE_ROLE}']
+WHERE f.structure_role IN {_STALE_ROLES}
   AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND ($project IS NULL OR f.structure_project = $project)

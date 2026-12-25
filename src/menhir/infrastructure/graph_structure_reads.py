@@ -415,6 +415,7 @@ class GraphStructureReads:
         rows = self._store.execute(
             """
             MATCH (f:Entity {structure_project: $p, structure_path: $path})
+            WHERE coalesce(f.structure_role, '') <> 'removed_file'
             CALL {
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)

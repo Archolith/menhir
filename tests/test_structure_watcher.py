@@ -252,6 +252,39 @@ class TestRefreshStructureGraphs:
         assert result["scanned"] == 0
         assert "scan_error" in result["details"][0]["status"]
 
+    async def test_stored_fingerprint_from_a_scan_with_an_unread_file_is_rescanned(
+        self, tmp_path, monkeypatch
+    ):
+        """A stored scan with an unread file does not hide the next scan that can read it."""
+        from menhir.infrastructure import project_scanner
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        source = project_dir / "src" / "app.ts"
+        source.parent.mkdir(parents=True)
+        source.write_text("export function hello(): number { return 1 }\n")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        real_read = project_scanner._read_text_for_scan
+
+        def unreadable(path):
+            if Path(path) == source:
+                raise OSError("unreadable")
+            return real_read(path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(project_scanner, "_read_text_for_scan", unreadable)
+            stored = project_scanner.ProjectScanner().scan(project_dir, "my-proj").scan_fingerprint
+
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(project_dir)}],
+            _fingerprints={"my-proj": stored},
+        )
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert len(adapter._write_calls) == 1
+
     async def test_first_ingest_no_stored_fingerprint(self, tmp_path):
         """When no fingerprint is stored (first scan), project should be scanned."""
         from menhir.services.scheduler_tasks import refresh_structure_graphs

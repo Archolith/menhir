@@ -370,6 +370,55 @@ def test_a_returning_file_keeps_its_row_links_and_symbols(engine_repo, tmp_path)
         _drop_uuids(engine_repo, seeded)
 
 
+@pytest.mark.parametrize(
+    ("rel_path", "content"),
+    [
+        ("pyproject.toml", "[project]\nname = 'p'\n"),
+        ("tests/test_alpha.py", "def test_alpha():\n    assert True\n"),
+        ("main.py", "def main():\n    return 0\n"),
+    ],
+    ids=["config", "test", "entrypoint"],
+)
+def test_a_returning_config_test_or_entrypoint_file_keeps_its_role_and_stays_stale(
+    engine_repo, tmp_path, rel_path: str, content: str
+) -> None:
+    """A returning config, test or entrypoint file gets its role back and stays reported stale."""
+    name, project_id = _fresh("c1-role")
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, "pkg/other.py", "def omega():\n    return 2\n")  # the tree is never empty
+    _write_file(root, rel_path, content)
+    claim = _identity(engine_repo, project_id, root)
+    seeded: list[str] = []
+    try:
+        _publish_tree(engine_repo, root, name, claim)
+        row = _one_row(engine_repo, name, rel_path)
+        role = str(row["role"])
+        assert role in ("config", "test", "entrypoint"), role
+        row_uuid = str(row["uuid"])
+        memory = _seed_memory(engine_repo, f"{rel_path} must not change")
+        seeded.append(memory)
+        assert _anchor(engine_repo, memory, row_uuid) == 1
+        _set_anchor_created_at(engine_repo, memory, EARLIER)
+        assert _stale_memories(engine_repo, name) == [], "a fresh anchor is not stale yet"
+
+        (root / rel_path).unlink()
+        _publish_tree(engine_repo, root, name, claim)
+        assert _one_row(engine_repo, name, rel_path)["role"] == "removed_file"
+
+        _write_file(root, rel_path, content)
+        _publish_tree(engine_repo, root, name, claim)
+        back = _one_row(engine_repo, name, rel_path)
+        assert back["role"] == role
+        assert back["uuid"] == row_uuid
+        stale = _stale_memories(engine_repo, name)
+        assert [(str(r["memory_uuid"]), str(r["path"])) for r in stale] == [
+            (memory, rel_path)
+        ]
+    finally:
+        _drop_names(engine_repo, [name], [project_id])
+        _drop_uuids(engine_repo, seeded)
+
+
 @pytest.mark.parametrize("known_before", [True, False], ids=["returned", "new"])
 def test_a_file_that_could_not_be_read_gets_its_symbols_from_the_next_scan(
     engine_repo, tmp_path, known_before: bool
@@ -500,6 +549,21 @@ def test_a_file_that_never_returns_stays_out_of_every_reader(engine_repo, tmp_pa
         assert reader.which_paths_indexed(name, ["pkg/core.py", "pkg/other.py"]) == {
             "pkg/other.py"
         }
+        assert "error" in reader.query_context(name, "pkg/core.py")
+        assert "error" not in reader.query_context(name, "pkg/other.py")
+        candidates = [
+            entry
+            for entry in build_graph_backend(engine_repo).list_project_identity_candidates()
+            if entry["id"] == project_id
+        ]
+        assert len(candidates) == 1, candidates
+        counted = engine_repo.execute(
+            """MATCH (n:Entity {structure_project_id: $id})
+            WHERE coalesce(n.structure_role, '') <> 'removed_file'
+            RETURN count(n) AS entities""",
+            {"id": project_id},
+        )[0]["entities"]
+        assert int(candidates[0]["entities"]) == int(counted), candidates
 
         assert [e["path"] for e in _anchor_edges(engine_repo, memory)] == ["pkg/core.py"]
         stale = _stale_memories(engine_repo, name)

@@ -202,7 +202,7 @@ def test_stale_detection_accepts_a_retired_file_row():
     fake = FakeNeo4j()
     ToolEventRepository(fake).stale_anchored_memories(project="menhir")
     query = fake.executed[-1][0]
-    assert "f.structure_role IN ['file', 'directory', 'removed_file']" in query
+    assert "f.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document', 'directory', 'removed_file']" in query
     assert "f:Entity {structure_role" not in query
 
 

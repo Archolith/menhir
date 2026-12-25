@@ -109,7 +109,7 @@ class ProjectWriteMixin:
             # symbols may lack file_mtime, so an empty mtime map does not prove that no
             # previously indexed files exist outside this capped view.
             changed_paths = (
-                {entry.rel_path for entry in scan.files} if scan.partial_index else None
+                {entry.rel_path for entry in scan.files} - unread if scan.partial_index else None
             )
             deleted_paths = set()
 

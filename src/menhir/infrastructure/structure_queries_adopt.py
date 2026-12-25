@@ -15,13 +15,14 @@ _ADOPTABLE = """
     WHERE o.structure_role IS NOT NULL AND NOT coalesce(o.structure_project_id, '') IN bound_ids
 """
 
-# The publisher's code rows left under another name. A scan MERGEs on the name, so without this it would
-# add a second row with the same id and path, which the unique constraint refuses. The publication guard
-# has proved there is no project row there. Documents may be filed under any name, so they stay.
+# The publisher's scanned rows left under another name. A scan MERGEs on the name, so without this it
+# would add a second row with the same id and path, which the unique constraint refuses. The publication
+# guard has proved there is no project row there. Ingested documents may be filed under any name, so
+# they stay.
 _MOVE_OWN_ROWS = """
     MATCH (own:Entity {structure_project_id: $project_id})
     WHERE own.structure_path IS NOT NULL AND own.structure_project <> $project
-      AND own.structure_role <> 'document'
+      AND (own.structure_role <> 'document' OR own.source = 'project-scan')
     SET own.structure_project = $project
 """
 
@@ -81,6 +82,9 @@ class AdoptMixin:
 
         return [
             _MOVE_OWN_ROWS,
+            # Lock the losing rows before their links are read: on Neo4j a link committed between the
+            # moves and the delete would otherwise be deleted with the row.
+            _DUPLICATES + "    SET old.structure_role = old.structure_role\n",
             # A name-keyed edge write can link both file rows to one live symbol, so keep that one.
             _DUPLICATES
             + """
