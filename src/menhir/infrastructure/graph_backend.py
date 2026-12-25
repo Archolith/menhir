@@ -865,10 +865,18 @@ class GraphBackend(ABC):
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         raise GraphOperationNotImplemented(self.name, "fetch_node_namespaces")
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_node_uuids")
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "namespace_reserved_episode_uuids")
 
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None

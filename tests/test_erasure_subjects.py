@@ -13,7 +13,9 @@ from menhir.infrastructure.erasure_subjects import (
     SUBJECT_TYPES,
     ErasureSubjectError,
     ErasureSubjectStore,
+    suppressed_node_uuids,
 )
+from menhir.infrastructure.telemetry.store import McpTelemetryStore
 
 SCHEMA_COLUMNS = {
     "id",
@@ -165,7 +167,67 @@ def test_subject_types_cover_required_kinds():
     # DERIVED_UUID (#423): derived entities/facts an erasure removed; purge-only, never replayed.
     # FLAGGED_UUID / CONTEXT_HOLDER_UUID (rebuild plan v2 §3.5): content-column purge only.
     # GRAPH_MEMBER (ADR 0028 decision 6): member list of a namespace erase; stored already purged.
+    # DEPARTED_UUID (#895): a node gone before a namespace erase; purge-only, never a graph delete.
     assert SUBJECT_TYPES == {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "INVENTORY_RESTORED",
+        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
+        "INVENTORY_RESTORED",
     }
+
+
+@pytest.mark.unit
+def test_record_departed_uuid_is_stored_unpurged(tmp_path):
+    store = _store(tmp_path)
+    assert store.record_subjects("op-1", [("DEPARTED_UUID", "departed-1")]) == 1
+    rows = store.fetch_subjects("op-1", subject_type="DEPARTED_UUID")
+    assert [r["subject_value"] for r in rows] == ["departed-1"]
+    assert rows[0]["purged_at"] is None
+    assert {r["subject_value"] for r in store.fetch_subjects("op-1", unpurged_only=True)} == {
+        "departed-1"
+    }
+
+
+@pytest.mark.unit
+def test_departed_uuid_is_denylisted_like_derived_uuid(tmp_path):
+    store = _store(tmp_path)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("CREATE TABLE graph_operations (op_id TEXT, operation_kind TEXT)")
+        conn.execute("INSERT INTO graph_operations VALUES ('op-1', 'EXPLICIT_ERASURE')")
+        conn.commit()
+    pairs = [("DEPARTED_UUID", "departed-1"), ("DERIVED_UUID", "derived-1")]
+    assert store.record_subjects("op-1", pairs) == 2
+    with sqlite3.connect(store.db_path) as conn:
+        denied = {
+            row[0]
+            for row in conn.execute("SELECT subject_value FROM erased_subject_denylist")
+        }
+    assert denied == {"departed-1", "derived-1"}
+
+
+@pytest.mark.unit
+def test_suppressed_node_uuids_reports_unpurged_departed_uuid(tmp_path):
+    store = _store(tmp_path)
+    store.record_subjects("op-1", [("DEPARTED_UUID", "departed-1")])
+    assert suppressed_node_uuids(store.db_path, ["departed-1", "other"]) == {"departed-1"}
+    store.mark_purged("op-1", subject_type="DEPARTED_UUID")
+    assert suppressed_node_uuids(store.db_path, ["departed-1", "other"]) == frozenset()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", ["EXPLICIT_ERASURE", "ENTITY_DELETE"])
+def test_departed_uuid_refuses_revision_writes_like_derived_uuid(tmp_path, kind):
+    store = _store(tmp_path)
+    telemetry = McpTelemetryStore(db_path=store.db_path)
+    telemetry._ensure_ready()
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("CREATE TABLE graph_operations (op_id TEXT, operation_kind TEXT)")
+        conn.execute("INSERT INTO graph_operations VALUES ('op-1', ?)", (kind,))
+        conn.commit()
+    for subject_type in ("DERIVED_UUID", "DEPARTED_UUID"):
+        value = f"{subject_type.lower()}-1"
+        store.record_subjects("op-1", [(subject_type, value)])
+        assert telemetry.record_memory_revision_unless_erased(
+            node_uuid=value, field="content", old_value="a", new_value="b", changed_by="ingest"
+        ) is False
+    with sqlite3.connect(store.db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM memory_revisions").fetchone()[0] == 0

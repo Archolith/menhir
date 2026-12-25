@@ -169,6 +169,12 @@ class _Graph:
     def capture_namespace_uuids(self, group_id, *, namespace=None):
         return list(self.member_lists[0])
 
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id, *, namespace=None):
+        return []
+
     def capture_namespace_members(self, group_id, *, namespace=None):
         self._hook("list")
         listed = self.member_lists[0]

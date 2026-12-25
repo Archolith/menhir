@@ -21,8 +21,11 @@ from menhir.services.erasure_request import EraseName
 #: Fixed observed_error when a row has no erasable subject ever recorded.
 MISSING_SUBJECTS_ERROR = "subject inventory is missing"
 
-#: Born-purged subject types that are not something an erase can work from.
-_NON_ERASABLE = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED})
+#: Subject types that are not something an erase can work from: the born-purged GRAPH_MEMBER and
+#: INVENTORY_RESTORED markers, plus DEPARTED_UUID. A departed node left the graph before the
+#: namespace erase: it is history found along the way, not the erase's target, so it cannot say
+#: what an erase was for.
+_NON_ERASABLE = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED, "DEPARTED_UUID"})
 
 _MEMORY = "memory"
 _NAMESPACE = "namespace"

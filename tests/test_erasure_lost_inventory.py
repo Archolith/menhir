@@ -11,6 +11,7 @@ from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.erasure_subjects import INVENTORY_RESTORED
 from menhir.infrastructure.graph_operations_namespace_block import NamespaceEraseUnfinishedError
 from menhir.services import saga_operator as ops
+from menhir.services.erasure_lost_inventory import erasable_subjects, is_erasable
 from menhir.services.erasure_request import EraseName
 from menhir.services.saga_reconcile_outcomes import DRIFTED, REPLAYED, SKIPPED
 from tests.test_erasure_attempt_replay import _ReplayRig
@@ -355,3 +356,11 @@ def test_dry_run_with_right_name_leaves_inventory_and_row_unchanged(tmp_path, ki
     assert rig.row() == before_row
     assert rig.sql("SELECT * FROM erasure_subjects ORDER BY id") == before
     assert rig.graph.events == []
+
+
+def test_departed_uuid_subject_is_not_erasable():
+    departed = {"subject_type": "DEPARTED_UUID", "subject_value": "d"}
+    node = {"subject_type": "NODE_UUID", "subject_value": "m-1"}
+    assert is_erasable(departed) is False
+    assert erasable_subjects([departed]) == []
+    assert erasable_subjects([departed, node]) == [node]
