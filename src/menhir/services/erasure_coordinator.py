@@ -220,7 +220,13 @@ class ErasureCoordinator:
                     "purged": {},
                 }
         twin_lookup = getattr(self.graph_adapter, "episodic_twin_uuids", None)
-        twins = [str(t) for t in (twin_lookup(node_uuid) if callable(twin_lookup) else []) if t]
+        twins: list[str] = []
+        if callable(twin_lookup):
+            # The scope bounds a target that is already gone, which has no namespace to check.
+            found_twins = (
+                twin_lookup(node_uuid, caller_namespace=scope) if scope else twin_lookup(node_uuid)
+            )
+            twins = [str(t) for t in (found_twins or []) if t]
         evidence_lookup = getattr(self.graph_adapter, "erasure_evidence_uuids", None)
         evidence: list[str] = []
         if callable(evidence_lookup):
