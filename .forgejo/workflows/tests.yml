@@ -499,7 +499,7 @@ jobs:
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
-          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_heap_max__size: 512m
           NEO4J_server_memory_pagecache_size: 128m
         ports:
           - 7687
@@ -513,7 +513,7 @@ jobs:
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
-          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_heap_max__size: 512m
           NEO4J_server_memory_pagecache_size: 128m
         ports:
           - 7687
@@ -527,7 +527,7 @@ jobs:
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
-          NEO4J_server_memory_heap_max__size: 384m
+          NEO4J_server_memory_heap_max__size: 512m
           NEO4J_server_memory_pagecache_size: 128m
         ports:
           - 7687
