@@ -1,3 +1,18 @@
+## 2026-12-25 - v0.4.0: erases that survive crashes and retries, an embedded FalkorDBLite backend, a people registry and project sync
+
+Before upgrading from 0.3.22:
+
+- Finish every unfinished namespace erase and reset. One left over can need an operator to finish it with `menhir saga complete-erasure`, and that namespace's derived writes stay blocked until then.
+- Stop every server on the older version before starting this one. Older versions ignore the new erase records and can open fences that are still held.
+- Update remote clients together with the server: a server refuses a scan sent by an older scanner. Each local project is rescanned once.
+- Old recall-history rows that never recorded a namespace lose their query text on upgrade.
+
+After upgrading, `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently.
+
+What an erase still leaves behind is listed in `docs/your-data.md`.
+
+- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. No dependency changes in this commit.
+
 ## 2026-12-24 - Refresh the SBOM, the third-party license list and the model record
 
 - `sbom.json` now matches the locked runtime dependencies. It was missing 17 packages, among them `onnxruntime`, `tokenizers`, `huggingface-hub`, `tree-sitter` and `detect-secrets`, and listed old versions of 7 others, including `pydantic`.
