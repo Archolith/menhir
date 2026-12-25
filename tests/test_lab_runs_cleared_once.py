@@ -67,7 +67,9 @@ def test_later_opens_delete_nothing(tmp_path: Path) -> None:
     assert _counts(path) == [1, 1]
 
 
-def test_a_failed_open_keeps_the_clear_due(tmp_path: Path) -> None:
+def test_a_failed_clear_opens_the_store_and_stays_due(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     path = tmp_path / "telemetry.sqlite"
     _older_sidecar(path)
     with closing(sqlite3.connect(path)) as conn:
@@ -77,9 +79,10 @@ def test_a_failed_open_keeps_the_clear_due(tmp_path: Path) -> None:
         )
         conn.commit()
 
-    with pytest.raises(sqlite3.Error):
-        McpTelemetryStore(path).fetch_recall_lab_runs()
+    assert len(McpTelemetryStore(path).fetch_recall_lab_runs()) == 1
     assert _counts(path) == [1, 1]
+    assert "Could not delete saved lab runs" in caplog.text
+    assert "private words" not in caplog.text
 
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("DROP TRIGGER refuse")

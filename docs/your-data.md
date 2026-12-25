@@ -212,8 +212,10 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
 - `merge_audit`, `llm_usage_events`, the registries and `erasure_subjects` are never pruned.
   Erased ids stay in `erasure_subjects` permanently.
 - **Saved lab runs.** Recall Lab and Extraction Lab do not save runs. The first start of this
-  version deletes the runs older versions saved. If an older version still runs against the same
-  sidecar after that, a run it saves stays until the diagnostic retention window ends.
+  version deletes the runs older versions saved; if that fails, Menhir logs a warning, starts
+  anyway and tries again at the next start. If an older version still runs against the same sidecar
+  after that, a run it saves stays until its namespace is erased or the diagnostic retention window
+  ends. Erasing one memory does not remove it.
 - Log files may contain memory text and are never rewritten.
 - Backups are not touched by erasure.
 - No tool deletes a single fact edge, a TODO, or a WorkArtifact.

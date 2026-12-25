@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from menhir.infrastructure.paths import telemetry_db_path
-from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
+from menhir.infrastructure.telemetry.schema_migrations import (
+    clear_saved_lab_runs_once,
+    ensure_lineage_columns,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -390,6 +393,15 @@ class McpTelemetryStore(
                 # this module is budgeted as a thin connection+schema owner.
                 ensure_lineage_columns(conn)
                 conn.commit()
+                try:
+                    clear_saved_lab_runs_once(conn)
+                except sqlite3.Error as exc:
+                    # Erases need this store, so old lab runs must not keep it closed.
+                    conn.rollback()
+                    logger.warning(
+                        "Could not delete saved lab runs in %s; the next start tries again: %s",
+                        self.db_path, exc,
+                    )
             self._initialized = True
 
 
