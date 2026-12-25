@@ -354,14 +354,15 @@ EXEMPT: dict[str, str] = {
     _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
         _REBUILD,
     "snapshot/view_root.py::purge_root": _REBUILD,
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi": _CODE_INDEX,
+    _I + "structure_queries_retire.py::RetireMixin._retire_rows": _CODE_INDEX,
+    _I + "structure_queries_retire.py::RetireMixin._collect_removed_files": _CODE_INDEX,
+    _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements": _CODE_INDEX,
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols": _CODE_INDEX,
 }
 
