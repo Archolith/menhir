@@ -10,4 +10,5 @@
 - `polyglot_treesitter_rust_calls.py`, `polyglot_treesitter_rust_uses.py`, `polyglot_treesitter_rust_types.py` (new): Rust `use` through another `use`, globs included, works in any order; written type paths resolve through bindings, with no crate-root fallback; a method from an `impl` in an imported file is found; a `fn` beside a `use` of the same name wins, and a call gets no edge when either has `#[cfg]`.
 - `affected_tests` also covers changed test files that no selection runs, names selected tests with no known runner, and no longer adds a root `pytest` for paths missing from the index. A graph not scanned since the update has no stack recorded and keeps that `pytest`.
 - In a project past the 20,000-symbol cap, a call gets no edge when the scanner finds that a file without stored functions could also hold the definition. The per-file cap (60 functions, 200 for Python) has no such check.
-- The scanner schema is now 18, so each project is scanned in full once after the update.
+- The scanner schema is now 18, so each project is scanned in full once after the update. Remote clients must update: a server refuses a scan sent by an older scanner.
+- The `query_structure` description changed; connected clients see it only after they reconnect.
