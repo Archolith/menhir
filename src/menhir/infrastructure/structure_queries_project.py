@@ -43,8 +43,8 @@ class ProjectWriteMixin:
         entity_count = 0
         edge_count = 0
         # #99. Read once and thread it through every read-back and every prune below, so the rows
-        # this scan deletes are the rows the identity gate authorised it to write -- rather than
-        # whatever currently answers to the same display name.
+        # this scan retires or deletes are the rows the identity gate authorised it to write --
+        # rather than whatever currently answers to the same display name.
         project_id = getattr(scan, "project_id", None)
 
         unread = set(getattr(scan, "import_sources_unread", None) or [])
@@ -207,7 +207,7 @@ class ProjectWriteMixin:
         #
         # GUARDED ON A NON-TRUNCATED SCAN. Unlike directories, files are subject to
         # `_MAX_KEY_FILES`. When the cap binds, `scan.files` is a TRUNCATED view, and a
-        # set-difference against it would delete every eligible file the cap happened to
+        # set-difference against it would retire every eligible file the cap happened to
         # drop -- turning a capacity limit into data loss. Pruning is therefore skipped
         # entirely while `partial_index` is true; a truncated scan is not evidence of
         # absence here either.
@@ -240,11 +240,12 @@ class ProjectWriteMixin:
         # written through the same batch MERGE as files but carry the `document` role, which
         # the multi-role file prune above deliberately excludes: `ingest_document` writes the
         # same role with absolute-path keys and the `document-ingest` source label, and those
-        # are not the scan's to delete. Restricting the prune to STRUCTURE_SOURCE (passed as a
-        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote. Same capacity rule: a truncated scan is
-        # not evidence of absence. An empty keep-list on a complete scan means the project has
-        # no orientation docs any more, and every stale one goes -- the single-role prune's
-        # documented semantics, shared with endpoints and dependencies.
+        # are not the scan's to retire. Restricting the prune to STRUCTURE_SOURCE (passed as a
+        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote.
+        # Same capacity rule: a truncated scan is not evidence of absence. An empty keep-list on
+        # a complete scan means the project has no orientation docs any more, and every stale
+        # one is retired -- the single-role prune's documented semantics, shared with endpoints
+        # and dependencies.
         if not scan.partial_index:
             stale_docs = self._delete_stale_role_entities(
                 scan.name,
@@ -418,8 +419,8 @@ class ProjectWriteMixin:
                     scan.name,
                 )
 
-        # 11d. Symbols kept from an earlier scan because their file could not be read.
-        if stale_symbols := sorted(unread & set(stored_mtimes)):
+        # 11d. The symbols of a file that could not be read are old, or missing for a new or returned file.
+        if stale_symbols := sorted(unread & set(scan_mtime_map)):
             self._mark_symbols_outdated(scan.name, stale_symbols, project_id)
 
         # 12. Symbols: delete stale + write new (DETACH DELETE also removes stale CALLS edges)
@@ -462,6 +463,11 @@ class ProjectWriteMixin:
             )
             if stale_calls:
                 logger.info("Pruned %d stale CALLS edges for project=%s", stale_calls, scan.name)
+
+        # 13c. Collect retired file/directory rows that nothing points at (#910). Only a complete
+        #      scan can prove every path was seen, so a partial scan keeps all retired rows.
+        if not scan.partial_index:
+            self._collect_removed_files(scan.name, project_id)
 
         # This is the completion marker for the entire structural transaction. A failed
         # entity/edge/prune statement never publishes a new fingerprint, coverage or Beacon

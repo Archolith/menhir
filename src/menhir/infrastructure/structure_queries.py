@@ -50,6 +50,7 @@ from menhir.infrastructure.structure_queries_adopt import AdoptMixin
 from menhir.infrastructure.structure_queries_project import ProjectWriteMixin
 from menhir.infrastructure.structure_queries_index import IndexMixin
 from menhir.infrastructure.structure_queries_cleanup import CleanupMixin
+from menhir.infrastructure.structure_queries_retire import RetireMixin
 from menhir.infrastructure.structure_queries_reads import StructureReadMixin
 from menhir.infrastructure.structure_queries_writes import StructureWritesMixin
 
@@ -89,6 +90,7 @@ class StructureGraphWriter(
     ProjectWriteMixin,
     IndexMixin,
     CleanupMixin,
+    RetireMixin,
     StructureReadMixin,
     StructureWritesMixin,
 ):

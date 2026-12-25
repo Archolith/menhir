@@ -170,8 +170,6 @@ CLASSIFIED = {
         ("derived", "scalar projection rebuild"),
     _I + "schema.py::get_scalar_state_activation_queries":
         ("derived", "scalar state activation"),
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities":
-        ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges":
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges":
@@ -184,8 +182,10 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
-        ("derived", "code index rebuild"),
+    _I + "structure_queries_retire.py::RetireMixin._retire_rows":
+        ("derived", "code index rebuild; retires file, directory and document rows (#910)"),
+    _I + "structure_queries_retire.py::RetireMixin._collect_removed_files":
+        ("derived", "code index rebuild; collects retired rows after a complete scan (#910)"),
     _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements":
         ("derived", "code index rebuild; publish merges duplicate structure rows of one path"),
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":

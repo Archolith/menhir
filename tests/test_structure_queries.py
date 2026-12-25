@@ -655,6 +655,8 @@ class TestStructureGraphWriter:
         for query, _ in neo4j.calls:
             if "RETURN count(p) AS updated" in query:
                 continue  # completion marker updates the project merged above
+            if "'removed_file'" in query:
+                continue  # retire and collect only change rows an earlier scan merged (#910)
             if "Entity" in query and ("SET" in query or "CREATE" in query):
                 assert "MERGE" in query, f"Expected MERGE in: {query[:80]}"
 
@@ -1158,11 +1160,17 @@ class TestStalePruning:
             "p", ["file", "entrypoint", "config", "test"], ["a.py"]
         )
 
-        q, params = neo.calls[-1]
-        assert "n.structure_role IN $roles" in q
-        assert params["roles"] == ["file", "entrypoint", "config", "test"]
-        assert params["keep"] == ["a.py"]
-        assert "sym" in q, "orphaned symbols must go with the file"
+        assert len(neo.calls) == 2
+        sym_delete, retire = neo.calls
+        for q, params in neo.calls:
+            assert "n.structure_role IN $roles" in q
+            assert params["roles"] == ["file", "entrypoint", "config", "test"]
+            assert params["keep"] == ["a.py"]
+        assert "sym" in sym_delete[0] and "DETACH DELETE sym" in sym_delete[0], (
+            "orphaned symbols must go with the file"
+        )
+        assert "removed_file" in retire[0] and "DELETE r" in retire[0]
+        assert "DETACH DELETE n" not in retire[0]
 
     def test_multi_role_prune_respects_empty_keep_list(self):
         writer, neo = self._writer()
@@ -1270,11 +1278,14 @@ class TestTruncatedScanNeverPrunesFiles:
             for q, params in neo.calls
             if "structure_role: $role" in q and "DETACH DELETE" in q
         }
-        assert role_prunes == {"endpoint", "dependency", "document"}
+        assert role_prunes == {"endpoint", "dependency"}
 
     def test_complete_scan_prunes_scanner_documents_but_never_ingested_ones(self):
         """PR #125 F5: the `document` role the scanner writes for `.agent` orientation docs
-        was never pruned, so a deleted `.agent/architecture.md` lived in the graph forever."""
+        was never pruned, so a deleted `.agent/architecture.md` lived in the graph forever.
+
+        #910: scanner documents are now retired instead of DETACH DELETEd.
+        """
         from menhir.infrastructure.project_scanner import FileEntry
 
         writer, neo = self._writer()
@@ -1294,9 +1305,7 @@ class TestTruncatedScanNeverPrunesFiles:
         doc_prunes = [
             (q, params)
             for q, params in neo.calls
-            if "structure_role: $role" in q
-            and "DETACH DELETE" in q
-            and params.get("role") == "document"
+            if "n.structure_role = $role" in q and params.get("role") == "document"
         ]
         assert len(doc_prunes) >= 1
         for q, params in doc_prunes:
@@ -1305,6 +1314,8 @@ class TestTruncatedScanNeverPrunesFiles:
             # source='document-ingest' and must survive every rescan.
             assert "n.source = $source" in q
             assert params["source"] == "project-scan"
+        assert any("removed_file" in q for q, _ in doc_prunes)
+        assert not any("DETACH DELETE n" in q for q, _ in doc_prunes)
 
     def test_complete_scan_with_no_documents_prunes_every_scanner_document(self):
         """Zero must be expressible: a project that removed its whole `.agent` set."""
@@ -1321,11 +1332,12 @@ class TestTruncatedScanNeverPrunesFiles:
         writer.write_project(scan, session_id="s", user_id="u")
 
         doc_prunes = [
-            params
+            (q, params)
             for q, params in neo.calls
-            if "structure_role: $role" in q and params.get("role") == "document"
+            if "n.structure_role = $role" in q and params.get("role") == "document"
         ]
-        assert doc_prunes and all(p["keep"] == [] for p in doc_prunes)
+        assert doc_prunes
+        assert all(params["keep"] == [] for _, params in doc_prunes)
 
     def test_partial_scan_never_prunes_scanner_documents(self):
         from menhir.infrastructure.project_scanner import FileEntry
@@ -1372,6 +1384,104 @@ class TestTruncatedScanNeverPrunesFiles:
         assert "DETACH DELETE" not in q, (
             "must delete the edge only, never the child project"
         )
+
+
+class TestRetireRemovedFiles:
+    """#910: file rows are retired so memory/todo links survive, then collected."""
+
+    def _writer(self):
+        neo = RecordingNeo4j()
+        return StructureGraphWriter(neo), neo
+
+    def test_delete_file_entities_retires_instead_of_deleting(self):
+        writer, neo = self._writer()
+
+        assert writer._delete_file_entities("p", ["a.py"]) is None
+
+        assert len(neo.calls) == 2
+        sym_delete, retire = neo.calls
+        for q, params in neo.calls:
+            assert "n.structure_path IN $paths" in q
+            assert params["paths"] == ["a.py"]
+        assert "DETACH DELETE sym" in sym_delete[0]
+        assert "removed_file" in retire[0]
+        assert "DETACH DELETE n" not in retire[0]
+
+    def test_document_role_retires_even_with_empty_keep(self):
+        writer, neo = self._writer()
+
+        writer._delete_stale_role_entities(
+            "p", "document", [], source="project-scan"
+        )
+
+        assert len(neo.calls) == 2
+        for q, params in neo.calls:
+            assert "n.structure_role = $role" in q
+            assert "NOT (n.structure_path IN $keep)" in q
+            assert "n.source = $source" in q
+            assert params["role"] == "document"
+            assert params["keep"] == []
+            assert params["source"] == "project-scan"
+        assert "removed_file" in neo.calls[1][0]
+
+    def test_dependency_and_endpoint_still_detach_delete(self):
+        for role in ("dependency", "endpoint"):
+            writer, neo = self._writer()
+            writer._delete_stale_role_entities("p", role, [])
+            assert len(neo.calls) == 1
+            q, params = neo.calls[0]
+            assert "DETACH DELETE n" in q
+            assert params["role"] == role
+
+    def test_directories_retire_linked_rows_before_deleting(self):
+        writer, neo = self._writer()
+
+        writer._delete_stale_directories("p", ["src"])
+
+        assert len(neo.calls) == 3
+        for q, params in neo.calls[:2]:
+            assert "n.structure_role = 'directory'" in q
+            assert "ANCHORED_TO" in q and "REFERENCES_FILE" in q
+            assert params["keep"] == ["src"]
+        assert "removed_file" in neo.calls[1][0]
+        delete_q, _ = neo.calls[2]
+        assert "MATCH (d:Entity" in delete_q and "DETACH DELETE d" in delete_q
+
+    def test_empty_keep_prunes_still_do_nothing(self):
+        writer, neo = self._writer()
+        assert writer._delete_stale_role_entities_multi("p", ["file"], []) == 0
+        assert writer._delete_stale_directories("p", []) == 0
+        assert neo.calls == []
+
+    def _spy_collect(self, writer, neo):
+        seen = []
+        writer._collect_removed_files = lambda *a: seen.append((a, len(neo.calls)))
+        return seen
+
+    def test_write_project_collects_once_after_complete_scan_before_completion(self):
+        writer, neo = self._writer()
+        seen = self._spy_collect(writer, neo)
+        scan = _make_scan()
+
+        writer.write_project(scan, session_id="s", user_id="u")
+
+        assert len(seen) == 1
+        args, position = seen[0]
+        assert args == ("test-project", None)
+        completion_at = next(
+            i for i, (q, _) in enumerate(neo.calls) if "RETURN count(p) AS updated" in q
+        )
+        assert position == completion_at
+
+    def test_write_project_skips_collect_on_partial_scan(self):
+        writer, neo = self._writer()
+        seen = self._spy_collect(writer, neo)
+        scan = _make_scan(files_discovered=100, files_eligible=100, files_indexed=1)
+        assert scan.partial_index is True
+
+        writer.write_project(scan, session_id="s", user_id="u")
+
+        assert seen == []
 
 
 class TestPartialIndexPruneGating:

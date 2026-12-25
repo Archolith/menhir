@@ -654,6 +654,11 @@ COPIERS: tuple[CopierEntry, ...] = (
         "between the two rows of one path",
     ),
     CopierEntry(
+        _I + "structure_queries_retire", "RetireMixin._retire_rows",
+        "nothing: a removed file's row is retired", Gate.EXEMPT,
+        "structure graph, not memory: sets a role constant and an empty test runner",
+    ),
+    CopierEntry(
         _I + "schema", "_node_defaults_queries",
         "default values for missing properties", Gate.EXEMPT,
         "one-off schema migration of defaults (session_id, user_id, edge_count, emotions); "

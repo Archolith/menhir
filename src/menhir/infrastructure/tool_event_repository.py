@@ -38,6 +38,7 @@ from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 
 logger = logging.getLogger(__name__)
 
@@ -46,16 +47,18 @@ MATCH (f:Entity {structure_role: 'file'})
 WHERE f.structure_dirty = true AND ($project IS NULL OR f.structure_project = $project)
 """
 _STALE_ANCHORS_MATCH = f"""
-MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
-WHERE f.structure_dirty = true
+MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
+WHERE f.structure_role IN ['file', 'directory', '{REMOVED_FILE_ROLE}']
+  AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND NOT {memory_retired_cypher("sem", native=False)}
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
 """
 _STALE_ANCHORS_MATCH_NATIVE = f"""
-MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
-WHERE f.structure_dirty = true
+MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
+WHERE f.structure_role IN ['file', 'directory', '{REMOVED_FILE_ROLE}']
+  AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}

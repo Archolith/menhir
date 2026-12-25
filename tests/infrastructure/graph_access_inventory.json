@@ -877,8 +877,8 @@
     "query": 1
   },
   "src/menhir/infrastructure/structure_queries_cleanup.py": {
-    "driver": 10,
-    "query": 10
+    "driver": 8,
+    "query": 8
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
@@ -893,6 +893,10 @@
     "construction": 13,
     "driver": 19,
     "query": 6
+  },
+  "src/menhir/infrastructure/structure_queries_retire.py": {
+    "driver": 5,
+    "query": 4
   },
   "src/menhir/infrastructure/structure_queries_writes.py": {
     "driver": 13,
