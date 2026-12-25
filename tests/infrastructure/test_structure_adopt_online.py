@@ -17,7 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from neo4j.exceptions import TransientError
 
+import menhir.infrastructure.neo4j as neo4j_module
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_instant import decode_instant
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -1270,10 +1272,21 @@ class _Call:
         assert not self.thread.is_alive(), f"timed out waiting for {self.what}"
 
 
-def test_a_link_attempted_while_adopt_holds_the_lock_links_nothing(
+def _anchor_targets(engine, memory: str) -> list[str]:
+    rows = engine.execute(
+        "MATCH (:Entity {uuid: $m})-[:ANCHORED_TO]->(n) RETURN n.uuid AS uuid", {"m": memory}
+    )
+    return [str(r["uuid"]) for r in rows]
+
+
+def test_a_link_attempted_while_adopt_holds_the_lock_never_vanishes(
     test_neo4j_repo, tmp_path, monkeypatch
 ) -> None:
-    """The adoption locks the losing row until commit, so a rival link cannot vanish with it."""
+    """The adoption locks the losing row until commit, so a rival link cannot vanish with it.
+
+    The rival waits and then finds no row, or Neo4j sees the two as a deadlock and may abort
+    the publish; the rival then commits first, and the retried publish must move its link.
+    """
     engine = test_neo4j_repo
     suffix = uuid.uuid4().hex[:10]
     name = f"c10-lock-{suffix}"
@@ -1338,15 +1351,64 @@ def test_a_link_attempted_while_adopt_holds_the_lock_links_nothing(
         rows = [r for r in _rows(engine, name) if r["path"] == "core.py"]
         assert [(r["id"], r["uuid"]) for r in rows] == [(b_id, kept_row)], rows
         assert old_row not in {r["uuid"] for r in rows}
-        if link.error is None:
-            assert link.result == 0, "the rival link committed against a row the publish deleted"
-        linked = engine.execute(
-            "MATCH (m:Entity {uuid: $m})-[:ANCHORED_TO]->() RETURN count(*) AS c",
-            {"m": memory},
-        )[0]["c"]
-        assert int(linked) == 0, "a committed link vanished with the deleted row"
+        committed = link.error is None and link.result == 1
+        assert _anchor_targets(engine, memory) == ([kept_row] if committed else []), (
+            "a committed link must end on the kept row"
+        )
     finally:
         release.set()
         monkeypatch.undo()
         _drop_names(engine, [name], [a_id, b_id])
         _drop_seeded(engine, seeded)
+
+
+def test_a_link_committed_before_a_retried_adoption_moves_to_the_kept_row(
+    test_neo4j_repo, tmp_path, monkeypatch
+) -> None:
+    """A publish aborted by a deadlock reads the links again, so one committed meanwhile survives."""
+    engine = test_neo4j_repo
+    suffix = uuid.uuid4().hex[:10]
+    name = f"c10-retry-{suffix}"
+    a_id, b_id = f"c10-ra-{suffix}", f"c10-rb-{suffix}"
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, "core.py", "def shared():\n    pass\n")
+    memory = str(uuid.uuid4())
+    original_tx_execute = Neo4jTransaction.execute
+    aborted: list[str] = []
+    linked: list[int] = []
+    old_row = ""
+
+    def abort_once(self, query, params=None, *, timeout_s=None):
+        rows = original_tx_execute(self, query, params, timeout_s=timeout_s)
+        if "DETACH DELETE old" in query and not aborted:
+            aborted.append(query)
+            raise TransientError("simulated deadlock")
+        return rows
+
+    def link_between_attempts(exc, attempt, *, label) -> None:
+        rows = engine.execute(
+            """MATCH (n:Entity {uuid: $old})
+            CREATE (m:Entity {uuid: $m})-[:ANCHORED_TO {weight: 0.5}]->(n)
+            RETURN count(*) AS linked""",
+            {"old": old_row, "m": memory},
+        )
+        linked.append(int(rows[0]["linked"]))
+
+    try:
+        _bound_identity(engine, a_id, str(root))
+        _transfer(engine, old=a_id, new=b_id, root=root)
+        kept_row = _seed_row(engine, name, "core.py", project_id=b_id)
+        old_row = _seed_row(engine, name, "core.py", project_id=a_id)
+        monkeypatch.setattr(Neo4jTransaction, "execute", abort_once)
+        monkeypatch.setattr(neo4j_module, "_record_and_backoff", link_between_attempts)
+
+        _publish_through_adapter(engine, root, name, _claim_for(b_id, root))
+
+        assert linked == [1], "the rival link must commit once, between the two attempts"
+        rows = [r for r in _rows(engine, name) if r["path"] == "core.py"]
+        assert [(r["id"], r["uuid"]) for r in rows] == [(b_id, kept_row)], rows
+        assert _anchor_targets(engine, memory) == [kept_row]
+    finally:
+        monkeypatch.undo()
+        _drop_names(engine, [name], [a_id, b_id])
+        _drop_seeded(engine, [memory])
