@@ -46,7 +46,8 @@ DEFAULT = Store()
 def _links(root: Path, body: str, **files: str) -> set[str]:
     """What `use.py` calls, as `caller -> callee`, both without the package path."""
     sources = {
-        "pyproject.toml": "[project]\nname='p'\n", "pkg/__init__.py": "from .lib import helper as exported\n",
+        "pyproject.toml": "[project]\nname='p'\n", "pkg/__init__.py": "from .lib import helper as exported\nfrom .app import app\n",
+        "pkg/app.py": "from flask import Flask\napp = Flask()\ndef run(): ...\n",
         "pkg/lib.py": _LIB, "use.py": body, **{k.replace("__", "/", 1) + ".py": v for k, v in files.items()},
     }
     for path, text in sources.items():
@@ -96,9 +97,13 @@ def test_a_call_is_linked_through(tmp_path: Path, body: str, callee: str) -> Non
         "def f(s):\n    s.get()\n",
         "def f():\n    helper()\n",
         "from pkg.lib import Store\ndef f(s: Store):\n    s.parent()\n",
+        "from pkg import app\ndef f():\n    app.run()\n",
+        "from pkg.lib import Store\ncurrent = Store()\ndef swap(x):\n    global current\n    current = x()\ndef f():\n    current.get()\n",
+        "from pkg.lib import helper\ndef f(x):\n    match x:\n        case {'a': 1, **helper}:\n            helper()\n",
         "from elsewhere import Thing\nfrom pkg.lib import Store\nclass S(Thing, Store): ...\ndef f(s: S):\n    s.get()\n",
     ],
-    ids=["parameter", "loop", "two-values", "reassigned", "untyped", "no-import", "property", "outside-base"],
+    ids=["parameter", "loop", "two-values", "reassigned", "untyped", "no-import", "property",
+         "same-name-submodule", "global", "match-rest", "outside-base"],
 )
 def test_a_call_that_is_not_certain_gets_no_link(tmp_path: Path, body: str) -> None:
     assert _links(tmp_path, body) == set()
@@ -124,6 +129,40 @@ class Service(Store):
 """
     assert _links(tmp_path, body) == {
         "Service.get -> Store.get", "Service.run -> Store.get", "Service.run -> Base.ping",
+    }
+
+
+def test_the_last_star_import_that_exports_a_name_wins(tmp_path: Path) -> None:
+    links = _links(
+        tmp_path, "from pkg.a import *\nfrom pkg.b import *\nfrom pkg.c import *\ndef f():\n    x()\n",
+        pkg__a="def x(): ...\n", pkg__b="def x(): ...\n", pkg__c="__all__ = ['y']\ndef x(): ...\n",
+    )
+    assert links == {"f -> x"}
+    edges = ProjectScanner().scan(tmp_path).call_edges
+    assert [e.callee_path for e in edges if e.caller_path == "use.py::f"] == ["pkg/b.py::x"]
+
+
+def test_a_class_inside_a_method_does_not_change_the_outer_class(tmp_path: Path) -> None:
+    body = """
+from pkg.lib import Base, Store
+class Outer(Base):
+    def __init__(self):
+        self.store = Store()
+    @classmethod
+    def build(cls):
+        class Inner(Unknown):
+            def __init__(self):
+                self.store = Base()
+                super().ping()
+    def later(self):
+        def done(store):
+            self.kept = store
+    def run(self):
+        self.store.get()
+        self.kept.get()
+"""
+    assert _links(tmp_path, body + "store = Store()\n") == {
+        "Outer.__init__ -> Store", "Outer.build -> Base", "Outer.run -> Store.get",
     }
 
 
@@ -200,23 +239,27 @@ class A:
     assert calls.count(("use.py::A.v", "pkg/lib.py::helper")) == 1
 
 
-@pytest.mark.parametrize("step", ["imports", "calls"])
+@pytest.mark.parametrize(
+    ("module", "reader"),
+    [("_imports", "_read_text_for_scan"), ("", "_extract_symbols"), ("_calls", "_read_text_for_scan")],
+    ids=["imports", "symbols", "calls"],
+)
 def test_a_file_that_vanishes_for_one_read_is_recorded_unread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: str, reader: str
 ) -> None:
     """An editor's save can hide a file for an instant; the scan must neither fail nor claim it read it."""
-    module = importlib.import_module(f"menhir.infrastructure.project_scanner_{step}")
-    read = module._read_text_for_scan
+    target = importlib.import_module(f"menhir.infrastructure.project_scanner{module}")
+    read = getattr(target, reader)
     gone = [True]
 
-    def flicker(path: Path) -> str:
+    def flicker(path: Path, *rest: str) -> object:
         if gone and Path(path).name == "a.py":
             gone.clear()
             raise FileNotFoundError(path)
-        return read(path)
+        return read(path, *rest)
 
     (tmp_path / "a.py").write_text("class A:\n    def f(self):\n        self.g()\n    def g(self): ...\n", encoding="utf-8")
-    monkeypatch.setattr(module, "_read_text_for_scan", flicker)
+    monkeypatch.setattr(target, reader, flicker)
 
     assert ProjectScanner().scan(tmp_path).import_sources_unread == ["a.py"]
 

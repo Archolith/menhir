@@ -238,7 +238,7 @@ def _analyze_python_imports(
     files: list[FileEntry],
     roots: dict[str, list[StackRoot]] | None = None,
     unread: list[str] | None = None,
-    on_tree: Callable[[str, ast.Module], None] | None = None,
+    on_tree: Callable[[str, ast.Module, str], None] | None = None,
 ) -> list[ImportEdge]:
     """IMPORTS edges from one `ast` read of every `.py` file, each tree also handed to *on_tree*.
 
@@ -266,7 +266,7 @@ def _analyze_python_imports(
             continue
         tree = _parse_python(text)
         if tree is not None and on_tree is not None:
-            on_tree(f.rel_path, tree)
+            on_tree(f.rel_path, tree, text)
         if f.role == "config":
             continue
         for imp in _python_imports(text, tree):

@@ -184,13 +184,14 @@ all 3,000 source files and 1,999 of 2,700 tests, dropped its 300 data files firs
 The rules are in `project_scanner_calls.py`. Beyond the prototype they cover imports inside functions,
 dotted imports, star re-exports, `super()`, `with ... as` and Python's order of base classes. A name with
 two different values, a parameter that hides an import, a base class from outside the project and a call
-on a property's result all get no link.
+on a property's result all get no link. A value annotated as a project class or something else
+(`Store | dict`) does count as the project class, as it does for pyright.
 
 | Reference sample | Real links | Found before | Found now | Not confirmed now |
 |---|---|---|---|---|
 | Menhir `src/`, all files | 14,594 | 9,420 (64.5%) | 14,290 (97.9%) | 53 of 14,343 |
 | Menhir `tests/`, 159 files at random | 6,737 | 3,525 (52.3%) | 6,511 (96.6%) | 23 of 6,534 |
-| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,310 (94.7%) | 79 of 4,389 |
+| `_pytest`, `oauthlib` and `pip/_internal`, 257 files | 4,551 | 2,287 (50.3%) | 4,309 (94.7%) | 79 of 4,388 |
 
 - The last row is code the rules were not written on, so it is the one to expect elsewhere.
 - pyright names no function at most of the unconfirmed calls: `alias = helper`, `cls(...)`, a module from
@@ -209,7 +210,7 @@ on a property's result all get no link.
 |---|---|---|
 | Call links stored, under the same 20,000-symbol cap | 18,793 | 31,053 |
 | Upload from a remote client | 8.5 MB | 10.4 MB |
-| Scan time, two pairs of runs | 28.5 s, 20.3 s | 31.3 s, 23.7 s |
+| Scan time, four pairs of runs | 28.5, 20.3, 18.7, 18.9 s | 31.3, 23.7, 24.2, 22.7 s |
 | Peak memory of the scan process | 61 MB | 168 MB |
 | Median / 90th percentile `blast_radius` answer, characters | 3,242 / 9,481 | 3,916 / 10,577 |
 | Answers over 24,000 characters | 9 | 11 |

@@ -451,9 +451,14 @@ class ProjectScanner:
             lang_for_path,
         )
 
-        poly_imports, import_name_map = extract_polyglot_imports(
-            root, file_entries, _read_text_for_scan
-        )
+        def read(path: Path) -> str:
+            try:
+                return _read_text_for_scan(path)
+            except OSError:
+                result.import_sources_unread.append(path.relative_to(root).as_posix())
+                raise
+
+        poly_imports, import_name_map = extract_polyglot_imports(root, file_entries, read)
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
             for e in poly_imports:
@@ -469,11 +474,12 @@ class ProjectScanner:
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
         def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
-            if fe.rel_path.endswith(".py"):
-                return _extract_symbols(str(root / fe.rel_path), fe.rel_path)
             try:
+                if fe.rel_path.endswith(".py"):
+                    return _extract_symbols(str(root / fe.rel_path), fe.rel_path)
                 poly_text = _read_text_for_scan(root / fe.rel_path)
             except OSError:
+                result.import_sources_unread.append(fe.rel_path)
                 return [], False
             return extract_polyglot_symbols(poly_text, fe.rel_path, lang_for_path(fe.rel_path) or "")
 

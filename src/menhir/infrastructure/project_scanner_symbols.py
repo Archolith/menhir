@@ -229,14 +229,12 @@ def _extract_symbols(abs_path: str, rel_path: str) -> tuple[list[SymbolEntry], b
 
     Returns (symbols, truncated) where truncated is True if the per-file cap was hit.
     Skips files >2 MB or >10k lines (generated code, data files) and files with syntax errors.
+    Raises OSError for a file that cannot be read.
     """
-    try:
-        if _getsize_for_scan(abs_path) > _MAX_FILE_BYTES:
-            logger.debug("Skipping symbol extraction for oversized file: %s", rel_path)
-            return [], False
-        source = _read_text_for_scan(abs_path)
-    except OSError:
+    if _getsize_for_scan(abs_path) > _MAX_FILE_BYTES:
+        logger.debug("Skipping symbol extraction for oversized file: %s", rel_path)
         return [], False
+    source = _read_text_for_scan(abs_path)
 
     if source.count("\n") > 10_000:
         logger.debug("Skipping symbol extraction for large file: %s", rel_path)
