@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.project_scanner_core import SymbolEntry
 
@@ -178,6 +179,17 @@ def _signature(node: Node, data: bytes) -> str:
         return _first_line(node, data)
     raw = data[node.start_byte : body.start_byte].decode("utf-8", errors="replace")
     return " ".join(raw.split())[:160]
+
+
+def _walk_nodes(root: Node, enter: Callable[[Node], Iterable[Node]]) -> None:
+    """Visit *root* and the nodes *enter* returns for it, depth first and in order.
+
+    Generated tables and long macro bodies nest thousands of levels deep, past Python's recursion
+    limit, so nothing that walks a whole file may recurse.
+    """
+    stack = [root]
+    while stack:
+        stack.extend(reversed(list(enter(stack.pop()))))
 
 
 def _child_text_by_field(node: Any, field: str, data: bytes) -> str:

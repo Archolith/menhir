@@ -6,6 +6,7 @@ Part of menhir.infrastructure.polyglot_treesitter; the module paths come from
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -442,6 +443,17 @@ class _RustCallResolver(_CallResolver):
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class _RustContext:
+    """What surrounds a node: its function, its class, its `use` scope and the names in scope."""
+
+    caller_sym: str = ""
+    class_ctx: str = ""
+    rust_scope: tuple[str, ...] = ()
+    frames: Frames = ()
+    own_fields: dict[str, Binding] | None = None
+
+
 class _RustCallEdgeWalker(_CallEdgeWalker):
     """Walks one Rust file, recording call edges under the Rust scoping rules."""
 
@@ -456,29 +468,30 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         super().__init__("rust", data, rel_path, tl_lookup, method_lookup, resolver)
         self.rust_resolver = resolver
 
-    def walk_rust(
-        self,
-        node: Node,
-        caller_sym: str = "",
-        class_ctx: str = "",
-        rust_scope: tuple[str, ...] = (),
-        frames: Frames = (),
-        own_fields: dict[str, Binding] | None = None,
-    ) -> None:
-        enclosing = frames[-1] if frames else None
-        frames = self._rust_child_frames(node, frames)
-        rust_scope = self._rust_child_scope(node, rust_scope)
-        class_ctx, own_fields = self._rust_owner_fields(node, class_ctx, own_fields)
-        caller_sym = self._rust_caller_sym(node, caller_sym, class_ctx)
+    def walk_rust(self, root: Node) -> None:
+        """Visit the file depth first; what a node declares is bound once its children are done."""
+        visits: list[tuple[Node, _RustContext, bool]] = [(root, _RustContext(), False)]
+        while visits:
+            node, context, leaving = visits.pop()
+            if leaving:
+                self._rust_bind_declared(node, context.frames[-1])
+                continue
+            if context.frames:
+                visits.append((node, context, True))
+            inner = self._enter_rust_node(node, context)
+            visits.extend((child, inner, False) for child in reversed(node.children))
+
+    def _enter_rust_node(self, node: Node, context: _RustContext) -> _RustContext:
+        """Record the call *node* makes, if any; the context its children are visited in."""
+        frames = self._rust_child_frames(node, context.frames)
+        rust_scope = self._rust_child_scope(node, context.rust_scope)
+        class_ctx, own_fields = self._rust_owner_fields(node, context.class_ctx, context.own_fields)
+        caller_sym = self._rust_caller_sym(node, context.caller_sym, class_ctx)
         if caller_sym and node.type == "call_expression":
             self._record_rust_call(
                 node, caller_sym, class_ctx, frames, own_fields, rust_scope
             )
-        for child in node.children:
-            self.walk_rust(
-                child, caller_sym, class_ctx, rust_scope, frames, own_fields
-            )
-        self._rust_bind_declared(node, enclosing)
+        return _RustContext(caller_sym, class_ctx, rust_scope, frames, own_fields)
 
     def _rust_child_frames(self, node: Node, frames: Frames) -> Frames:
         """The frames in force inside *node*, after its scope and parameter entry."""
@@ -519,11 +532,9 @@ class _RustCallEdgeWalker(_CallEdgeWalker):
         return self._caller_symbol(fn_name, class_ctx) or caller_sym
 
     def _rust_bind_declared(
-        self, node: Node, enclosing: dict[str, Binding] | None
+        self, node: Node, enclosing: dict[str, Binding]
     ) -> None:
         """A nested name is visible to the frame its enclosing node opened."""
-        if enclosing is None:
-            return
         decls = declared_bindings(node, self.data, "rust")
         if decls:
             enclosing.update(decls)

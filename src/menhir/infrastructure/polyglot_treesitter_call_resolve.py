@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
@@ -146,7 +147,15 @@ class _CallResolver(MemberChainMixin):
         decided, hit = self._package_function(callee, package_call)
         if decided:
             return hit
+        if self.lang == "c":
+            decided, file = self.index.c_linkage.file_of(callee, self.rel_path, self._included)
+            if decided:
+                return self.index.functions.get(file, {}).get(callee)
         return self._open_function(callee)
+
+    @cached_property
+    def _included(self) -> set[str]:
+        return self.index.c_linkage.included_by(self.rel_path)
 
     def _bare_symbol(self, target: ImportTarget) -> str:
         """The exact definition a bound name names: a member of `owner`, else a function."""
@@ -413,6 +422,17 @@ def _field_binding(binding: Binding, file: str) -> Binding:
     return replace(binding, file=file) if file else binding
 
 
+@dataclass(frozen=True, slots=True)
+class _Context:
+    """What surrounds a node: its function, its class and the names in scope."""
+
+    caller_sym: str = ""
+    class_ctx: str = ""
+    recv_var: str = ""
+    frames: Frames = ()
+    own_fields: dict[str, Binding] | None = None
+
+
 class _CallEdgeWalker:
     """Walks one parsed file and records a CallEdge for each call the rules resolve."""
 
@@ -436,41 +456,40 @@ class _CallEdgeWalker:
         self.edges: list[CallEdge] = []
         self._seen: set[tuple[str, str]] = set()
 
-    def walk(
-        self,
-        node: Node,
-        caller_sym: str = "",
-        class_ctx: str = "",
-        recv_var: str = "",
-        frames: Frames = (),
-        own_fields: dict[str, Binding] | None = None,
-    ) -> None:
-        enclosing = frames[-1] if frames else None
-        enclosing_sym = caller_sym
-        kind = node.type
+    def walk(self, root: Node) -> None:
+        """Visit the file depth first; what a node declares is bound once its children are done."""
+        visits: list[tuple[Node, _Context, bool]] = [(root, _Context(), False)]
+        while visits:
+            node, context, leaving = visits.pop()
+            if leaving:
+                self._bind_declared(node, context)
+                continue
+            if context.frames:
+                visits.append((node, context, True))
+            inner = self._enter_node(node, context)
+            visits.extend((child, inner, False) for child in reversed(node.named_children))
+
+    def _enter_node(self, node: Node, context: _Context) -> _Context:
+        """Record the call *node* makes, if any; the context its children are visited in."""
+        kind, frames = node.type, context.frames
         if resets_scope(node, self.lang):
             frames = ()
         if opens_scope(node, self.lang):
             frames = frames + ({},)
         class_ctx, recv_var, own_fields, frames = self._class_scope(
-            node, kind, class_ctx, recv_var, own_fields, frames
+            node, kind, context.class_ctx, context.recv_var, context.own_fields, frames
         )
-        caller_sym = self._function_scope(node, kind, class_ctx, caller_sym)
+        caller_sym = self._function_scope(node, kind, class_ctx, context.caller_sym)
         frames = self._enter(node, frames, caller_sym)
         if caller_sym and kind in ("call_expression", "method_invocation"):
             self._record_call(node, caller_sym, class_ctx, recv_var, frames, own_fields)
         elif caller_sym and kind in ("object_creation_expression", "new_expression"):
             self._record_new(node, caller_sym, class_ctx)
-        for child in node.named_children:
-            self.walk(child, caller_sym, class_ctx, recv_var, frames, own_fields)
-        decls = self._declared(node, kind)
-        if decls and enclosing is not None:
-            enclosing.update(
-                {
-                    name: self._local_fn_binding(name, binding, enclosing_sym)
-                    for name, binding in decls
-                }
-            )
+        return _Context(caller_sym, class_ctx, recv_var, frames, own_fields)
+
+    def _bind_declared(self, node: Node, context: _Context) -> None:
+        for name, binding in self._declared(node, node.type):
+            context.frames[-1][name] = self._local_fn_binding(name, binding, context.caller_sym)
 
     def _class_scope(
         self,
