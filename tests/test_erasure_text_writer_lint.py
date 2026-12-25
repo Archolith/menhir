@@ -32,6 +32,7 @@ from typing import NamedTuple
 import pytest
 
 from menhir.infrastructure.graph_text_inventory import (
+    NO_TEXT_RECORD_TYPES,
     inventoried_labels,
     inventoried_pairs,
     is_text_property,
@@ -1139,3 +1140,256 @@ def test_statement_fence_evidence_needs_every_part_in_every_text_statement(
     sites = collect_text_writers([_write_tree(tmp_path, body)])
     assert sites
     assert all(("stmt_fence" in s.gate_evidence) is (missing == "") for s in sites)
+
+
+# --- Unit 6: offline check B, every created record type is classified -------------------------
+
+#: Record types graphiti_core itself creates. Community and Saga are never caused by Menhir:
+#: Menhir never calls build_communities/update_communities (no reference in src/menhir; the one
+#: add_episode call at graphiti_client_add_episode.py:726-733 passes no update_communities, which
+#: defaults to False at graphiti_core/graphiti.py:1999, and build_communities is only reached from
+#: that flag at graphiti_core/graphiti.py:2386 or the explicit method at graphiti_core/graphiti.py:2764),
+#: and it never passes saga to add_episode (graphiti_client_add_episode.py:726-733 omits it; the
+#: default is saga=None at graphiti_core/graphiti.py:2006, and SagaNode is created only by
+#: _get_or_create_saga at graphiti_core/graphiti.py:778-779 from the isinstance(saga, str) branch
+#: at graphiti_core/graphiti.py:1531-1538).
+_GRAPHITI_CORE_RECORD_TYPES: frozenset[str] = frozenset(
+    {
+        "Community",
+        "Entity",
+        "Episodic",
+        "Saga",
+        "HAS_EPISODE",
+        "HAS_MEMBER",
+        "MENTIONS",
+        "NEXT_EPISODE",
+        "RELATES_TO",
+    }
+)
+
+#: Create sites whose type the static scanner cannot resolve: (path, function) -> why the site is
+#: still safe. Every unresolved CREATE/MERGE/SET-label site must be listed here or the check fails.
+_UNRESOLVED_CREATE_SITES: dict[tuple[str, str], str] = {
+    (
+        "src/menhir/infrastructure/base/work_artifact_base_relationships.py",
+        "RelationshipMixin.link_artifacts",
+    ): "relationship type comes from the fixed ARTIFACT_RELATIONS whitelist",
+    (
+        "src/menhir/infrastructure/correlation_queries_core.py",
+        "<module>",
+    ): "FalkorDB snapshot restore substitutes a saved relationship type parameter",
+    (
+        "src/menhir/infrastructure/correlation_queries_snapshots.py",
+        "CorrelationSnapshotMixin.restore_merge_snapshot",
+    ): "native restore emits one literal pattern per validated saved relationship type",
+    (
+        "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py",
+        "FalkorTodoLifecycleMixin._lifecycle_transition",
+    ): "relationship type comes from the fixed todo link/supersession whitelist",
+    (
+        "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+        "FalkorTodoReadMixin.link_memory_to_todo",
+    ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
+    (
+        "src/menhir/infrastructure/structure_queries_writes.py",
+        "StructureWritesMixin._write_edges_batch",
+    ): "relationship type is one of the compile-time structure edge kinds",
+    (
+        "src/menhir/infrastructure/todo_repository_lifecycle.py",
+        "TodoLifecycleMixin._lifecycle_transition",
+    ): "relationship type comes from the fixed todo link/supersession whitelist",
+    (
+        "src/menhir/infrastructure/todo_repository_links.py",
+        "TodoLinksMixin.link_memory_to_todo",
+    ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
+    (
+        "src/menhir/snapshot/snapshot_structure.py",
+        "write_snapshot_structure",
+    ): "relationship type comes from the structure scan's fixed relation set",
+    (
+        "src/menhir/infrastructure/view_write_repository_write.py",
+        "ViewWriteVersionMixin._write_version",
+    ): "node label is the View label passed into the write plan",
+}
+
+_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
+_LABEL_TOKEN = r"(?:`[^`]+`|" + _IDENT + r"|\$\([^)]*\))"
+_CREATED_NODE_RE = re.compile(
+    r"(?<![A-Za-z0-9_$])\(\s*(?:" + _IDENT + r"\s*)?"
+    r"((?::\s*" + _LABEL_TOKEN + r")+)"
+)
+_CREATED_REL_RE = re.compile(
+    r"\[\s*(?:" + _IDENT + r"\s*)?:\s*([^\]]+)\]"
+)
+_SET_LABEL_RE = re.compile(
+    r"^\s*(" + _IDENT + r")\s*(:\s*" + _LABEL_TOKEN + r"(?:\s*:\s*" + _LABEL_TOKEN + r")*)"
+)
+_LABEL_IN_SPEC_RE = re.compile(r":\s*(`[^`]+`|" + _IDENT + r"|\$\([^)]*\))")
+
+
+class CreatedRecordType(NamedTuple):
+    kind: str  # "node" or "relationship"
+    label: str  # record type, or "?" when the scanner could not resolve it
+    raw: str  # unnormalized token from the Cypher text
+    path: str
+    function: str
+    line: int
+
+
+def _normalized_record_type(token: str) -> str | None:
+    token = token.strip().strip("`")
+    if not token:
+        return None
+    if token.startswith("$") or _PH in token or token.startswith("__"):
+        return "?"
+    if not token[0].isupper():
+        return None
+    return token
+
+
+def _created_from_text(text: str) -> list[tuple[str, str, int]]:
+    """Every (kind, raw type, char offset) created by CREATE/MERGE/SET-label in *text*."""
+    blank = _blank_strings(text)
+    depth = _depths(blank)
+    found: list[tuple[str, str, int]] = []
+    for kw, start, end, reg_depth in _regions(blank, depth):
+        segment = blank[start:end]
+        if kw in ("CREATE", "MERGE"):
+            if kw == "CREATE" and re.match(
+                r"\s*(INDEX|CONSTRAINT|DATABASE|USER|ROLE)\b", segment
+            ):
+                continue
+            for match in _CREATED_NODE_RE.finditer(segment):
+                for token in _LABEL_IN_SPEC_RE.findall(match.group(1)):
+                    found.append(("node", token, start + match.start(1)))
+            for match in _CREATED_REL_RE.finditer(segment):
+                spec = match.group(1).split("{")[0].split("*")[0]
+                for part in re.split(r"[|:]", spec):
+                    if part.strip():
+                        found.append(
+                            ("relationship", part.strip(), start + match.start(1))
+                        )
+        elif "SET" in kw:
+            for offset, item in _split_top(segment, reg_depth, depth, start):
+                match = _SET_LABEL_RE.match(item)
+                if match:
+                    for token in _LABEL_IN_SPEC_RE.findall(match.group(2)):
+                        found.append(
+                            ("node", token, start + offset + match.start(2))
+                        )
+    return found
+
+
+def collect_created_record_types(roots: object) -> list[CreatedRecordType]:
+    """Collect every node label and relationship type created by the given source roots."""
+    index = _build_index(roots)
+    resolver = _Resolver(index)
+    created: list[CreatedRecordType] = []
+
+    def scan(mod: object, function: str, units: list[tuple[str, int]]) -> None:
+        for text, base_line in units:
+            for kind, raw, offset in _created_from_text(text):
+                label = _normalized_record_type(raw)
+                if label is None:
+                    continue
+                line = base_line + text.count("\n", 0, offset)
+                created.append(
+                    CreatedRecordType(
+                        kind, label, raw, mod.rel, function, line
+                    )
+                )
+
+    for mod in index.values():
+        for scope in _scopes(mod):
+            if scope.node is None:
+                continue
+            scan(mod, scope.qualname, _units(scope.stmts, mod, resolver, scope.cls))
+        module_scope = next(s for s in _scopes(mod) if s.node is None)
+        units = _units(module_scope.stmts, mod, resolver, "")
+        for name, node in mod.consts.items():
+            if (mod.name, name) in resolver.used:
+                continue
+            text = resolver.eval(node, mod, "")
+            if text is not None:
+                units.append((text, getattr(node, "lineno", 0)))
+        for (class_name, name), node in mod.class_consts.items():
+            if (mod.name, f"{class_name}.{name}") in resolver.used:
+                continue
+            text = resolver.eval(node, mod, class_name)
+            if text is not None:
+                units.append((text, getattr(node, "lineno", 0)))
+        scan(mod, "<module>", units)
+    return created
+
+
+def _record_type_problems(roots: object) -> list[str]:
+    created = collect_created_record_types(roots)
+    inventory = set(inventoried_labels())
+    no_text = set(NO_TEXT_RECORD_TYPES)
+    problems: list[str] = []
+    for name in sorted(inventory & no_text):
+        problems.append(f"record type listed in both inventory and NO_TEXT: {name}")
+    for entry in created:
+        if entry.label == "?":
+            site = (entry.path, entry.function)
+            if site not in _UNRESOLVED_CREATE_SITES:
+                problems.append(
+                    f"unresolved created {entry.kind} label {entry.raw!r} at "
+                    f"{entry.path}:{entry.line} ({entry.function})"
+                )
+        elif entry.label not in inventory and entry.label not in no_text:
+            problems.append(
+                f"unclassified created {entry.kind} {entry.label} at "
+                f"{entry.path}:{entry.line} ({entry.function})"
+            )
+    created_labels = {entry.label for entry in created if entry.label != "?"}
+    for name in sorted((inventory | no_text) - created_labels):
+        if name not in _GRAPHITI_CORE_RECORD_TYPES:
+            problems.append(
+                f"stale classified record type {name}: not created by src/menhir "
+                "and not a graphiti_core type"
+            )
+    return problems
+
+
+def test_every_created_record_type_is_classified():
+    """Every label and relationship type created by src/menhir is classified.
+
+    Limit: this check catches a NEW created label/relationship type (or a new SET n:Label), but it
+    does not catch a new text PROPERTY on an already classified non-Entity type.
+    """
+    problems = _record_type_problems([REPO / "src" / "menhir"])
+    assert problems == [], "\n".join(problems)
+
+
+def test_created_record_check_reports_a_new_label(tmp_path: Path) -> None:
+    body = "def w(neo):\n    neo.execute('CREATE (n:NewRecordLabel {uuid: $u})')\n"
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NewRecordLabel" in report
+
+
+def test_created_record_check_reports_a_new_relationship_type(tmp_path: Path) -> None:
+    body = (
+        "def w(neo):\n"
+        "    neo.execute('CREATE (a:Entity)-[:NEW_REL_TYPE]->(b:Entity)')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NEW_REL_TYPE" in report
+
+
+def test_created_record_check_reports_a_set_label(tmp_path: Path) -> None:
+    body = (
+        "def w(neo):\n"
+        "    neo.execute('MATCH (n:Entity {uuid: $u}) SET n:NewSetLabel')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NewSetLabel" in report
+
+
+def test_created_record_check_reports_an_unresolvable_label(tmp_path: Path) -> None:
+    body = (
+        "def w(neo, label):\n"
+        "    neo.execute(f'CREATE (n:{label} {{uuid: $u}})')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "unresolved created" in report
