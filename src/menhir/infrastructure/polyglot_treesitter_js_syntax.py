@@ -1,0 +1,536 @@
+"""What a TypeScript or JavaScript file defines, read from its syntax tree.
+
+Part of menhir.infrastructure.polyglot_treesitter. `js_definitions` finds the symbols and the code that belongs
+to each. `read_facts` notes the types that are written down and the expressions that values come from, so that
+`polyglot_treesitter_js_calls` can work out what a call leads to.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+if TYPE_CHECKING:
+    from tree_sitter import Node
+
+DECLARATIONS = ("lexical_declaration", "variable_declaration")
+CLASSES = ("class_declaration", "abstract_class_declaration", "class")
+FUNCTIONS = ("arrow_function", "function_expression", "generator_function", "function")
+FUNCTION_DECLARATIONS = ("function_declaration", "generator_function_declaration")
+_FIELDS = ("public_field_definition", "field_definition")
+#: Calls that give back their first argument with something around it, so the variable is that function.
+_WRAPPERS = frozenset({
+    "cache", "debounce", "forwardRef", "lazy", "memo", "memoize", "observer", "once", "throttle", "useCallback",
+    "useEffectEvent",
+})
+#: Generic types that stand for the type inside them when one of its members is used.
+_TRANSPARENT = frozenset({"NonNullable", "Partial", "Readonly", "Required"})
+_EXPORTED_MEMBER = re.compile(r"(?:module\.)?exports\.([\w$]+)")
+_MAX_NESTING = 8
+
+#: An expression that a value can come from, as nested tuples: ("name", x), ("member", object, name),
+#: ("call", function), ("new", class), ("await", e), ("type", name), ("module", specifier),
+#: ("function", return type), ("object", members, spreads), ("shape", types of members) and ("super",).
+#: None is anything else.
+Expr = tuple[Any, ...]
+
+
+class JsDefinition(NamedTuple):
+    """A symbol, and the functions whose calls are its calls."""
+
+    name: str
+    kind: str  # class, function or method, as in SymbolEntry
+    parent: str  # the class, or the object as in `api.cards`
+    node: Node
+    code: tuple[Node, ...] = ()
+
+
+class JsValue(NamedTuple):
+    """The written type of a variable or field ("" without one), and the expression it starts as."""
+
+    type: str
+    value: Expr | None = None
+
+
+@dataclass
+class JsType:
+    """A class, an interface or a type alias."""
+
+    concrete: bool = False  # a class, which `new` can make
+    bases: tuple[str, ...] = ()
+    fields: dict[str, JsValue] = field(default_factory=dict)
+    methods: dict[str, str] = field(default_factory=dict)  # name -> return type
+    getters: dict[str, str] = field(default_factory=dict)  # name -> type of the value
+
+
+@dataclass
+class JsFacts:
+    """What the top level of a file defines."""
+
+    values: dict[str, JsValue] = field(default_factory=dict)
+    types: dict[str, JsType] = field(default_factory=dict)
+    #: What `Menu.Item = Item` and `Object.assign(Menu, { Item })` add to a name.
+    added: dict[str, dict[str, Expr | None]] = field(default_factory=dict)
+
+
+# --- small readers --------------------------------------------------------------------------------
+
+
+def text_of(node: Node | None, data: bytes) -> str:
+    return data[node.start_byte:node.end_byte].decode("utf-8", errors="replace") if node is not None else ""
+
+
+def string_of(node: Node | None, data: bytes) -> str:
+    if node is None or node.type not in ("string", "template_string"):
+        return ""
+    return text_of(node, data).strip().strip("'\"`")
+
+
+def field_text(node: Node, name: str, data: bytes) -> str:
+    return text_of(node.child_by_field_name(name), data).strip()
+
+
+def key_of(node: Node, data: bytes) -> str:
+    """The name of a member in a class or an object, or "" for a computed one."""
+    key = node.child_by_field_name("key") or node.child_by_field_name("name") or node.child_by_field_name("property")
+    return "" if key is None or key.type == "computed_property_name" else text_of(key, data).strip("'\"")
+
+
+def required(node: Node | None, data: bytes) -> str:
+    """The specifier of a `require("x")` or `import("x")` call, awaited or not, or ""."""
+    if node is not None and node.type == "await_expression":
+        node = node.children[-1]
+    if node is None or node.type != "call_expression":
+        return ""
+    function, arguments = node.child_by_field_name("function"), node.child_by_field_name("arguments")
+    if function is None or arguments is None or text_of(function, data).strip() not in ("require", "import"):
+        return ""
+    return next((found for c in arguments.children if (found := string_of(c, data))), "")
+
+
+def unwrap(node: Node | None) -> Node | None:
+    """*node* without parentheses, `!`, `satisfies` and `as`."""
+    while node is not None and node.type in (
+        "parenthesized_expression", "non_null_expression", "satisfies_expression", "as_expression",
+    ):
+        node = next((c for c in node.children if c.is_named and c.type != "comment"), None)
+    return node
+
+
+def type_of(node: Node | None, data: bytes) -> str:
+    """The one named type an annotation gives, or "". `Promise<X>` is `~X`, and `X | null` is `X`."""
+    if node is None:
+        return ""
+    if node.type in ("type_annotation", "parenthesized_type", "readonly_type"):
+        return type_of(next((c for c in node.children if c.is_named), None), data)
+    if node.type in ("type_identifier", "nested_type_identifier", "identifier", "this_type"):
+        return text_of(node, data)
+    if node.type == "union_type":
+        found = [t for c in _union(node) if text_of(c, data) not in ("null", "undefined") for t in (type_of(c, data),)]
+        return found[0] if len(set(found)) == 1 else ""
+    if node.type == "generic_type":
+        name = field_text(node, "name", data)
+        arguments = node.child_by_field_name("type_arguments")
+        if name not in _TRANSPARENT and name != "Promise":
+            return name
+        inner = type_of(next((c for c in arguments.children if c.is_named), None) if arguments else None, data)
+        return f"~{inner}" if inner and name == "Promise" else inner
+    return ""
+
+
+def _union(node: Node) -> Iterator[Node]:
+    for child in node.children:
+        if child.type == "union_type":
+            yield from _union(child)
+        elif child.is_named:
+            yield child
+
+
+def annotation(node: Node, data: bytes) -> str:
+    return type_of(node.child_by_field_name("type"), data)
+
+
+def typed_as(node: Node, data: bytes) -> Expr | None:
+    """The written type of a variable or parameter, also when it is spelled out as `{ store: Store }`."""
+    if name := annotation(node, data):
+        return ("type", name)
+    written = node.child_by_field_name("type")
+    shape = next((c for c in written.children if c.type == "object_type"), None) if written is not None else None
+    if shape is None:
+        return None
+    return ("shape", {key_of(m, data): annotation(m, data) for m in shape.children if m.type == "property_signature"})
+
+
+def returned(function: Node, data: bytes) -> str:
+    return type_of(function.child_by_field_name("return_type"), data)
+
+
+# --- expressions ----------------------------------------------------------------------------------
+
+
+def expression(node: Node | None, data: bytes, depth: int = 0) -> Expr | None:
+    """*node* as an `Expr`, or None for an expression that is not followed."""
+    if node is None or depth > _MAX_NESTING:
+        return None
+    kind = node.type
+    if kind in ("identifier", "this", "shorthand_property_identifier"):
+        return ("name", text_of(node, data))
+    if kind == "super":
+        return ("super",)
+    if kind in ("parenthesized_expression", "non_null_expression", "satisfies_expression", "as_expression"):
+        return _cast(node, data, depth)
+    if kind == "member_expression":
+        inner = expression(node.child_by_field_name("object"), data, depth + 1)
+        return ("member", inner, field_text(node, "property", data)) if inner else None
+    if kind == "await_expression":
+        inner = expression(node.children[-1], data, depth + 1)
+        return ("await", inner) if inner else None
+    if kind == "new_expression":
+        inner = expression(node.child_by_field_name("constructor"), data, depth + 1)
+        return ("new", inner) if inner else None
+    if kind == "call_expression":
+        return _call(node, data, depth)
+    if kind in FUNCTIONS:
+        return ("function", returned(node, data))
+    return None
+
+
+def _cast(node: Node, data: bytes, depth: int) -> Expr | None:
+    inner = [c for c in node.children if c.is_named and c.type != "comment"]
+    if node.type == "as_expression" and len(inner) > 1 and (name := type_of(inner[1], data)):
+        return ("type", name)
+    return expression(inner[0], data, depth + 1) if inner else None
+
+
+def _call(node: Node, data: bytes, depth: int) -> Expr | None:
+    if specifier := required(node, data):
+        return ("module", specifier)
+    function = node.child_by_field_name("function")
+    awaited = function is not None and function.type == "await_expression"  # `await load<T>()` is read this way
+    inner = expression(function.children[-1] if awaited and function is not None else function, data, depth + 1)
+    if inner is None:
+        return None
+    return ("await", ("call", inner)) if awaited else ("call", inner)
+
+
+def value_expression(node: Node | None, data: bytes, depth: int = 0) -> Expr | None:
+    """The expression a top-level variable starts as. Also reads object literals and wrapped functions."""
+    node = unwrap(node) if node is not None and node.type != "as_expression" else node
+    core = unwrap(node)
+    if core is None or depth > _MAX_NESTING:
+        return None
+    if core.type == "object":
+        return _object_expression(core, data, depth)
+    if core.type == "call_expression":
+        if (base := assigned_base(core, data)) is not None:
+            return value_expression(base, data, depth + 1)
+        if _wrapped(core, data) is not None:
+            return ("function", "")
+    return expression(core if core.type in FUNCTIONS else node, data)
+
+
+def _object_expression(node: Node, data: bytes, depth: int) -> Expr:
+    members: dict[str, Expr | None] = {}
+    spreads = []
+    for part in node.children:
+        if part.type == "spread_element":
+            spreads.append(expression(part.children[-1], data))
+        elif part.type == "shorthand_property_identifier":
+            members[text_of(part, data)] = expression(part, data)
+        elif part.type == "method_definition":
+            members[key_of(part, data)] = ("function", returned(part, data))
+        elif part.type == "pair":
+            members[key_of(part, data)] = value_expression(part.child_by_field_name("value"), data, depth + 1)
+    return ("object", members, tuple(spreads))
+
+
+def _arguments(call: Node) -> list[Node]:
+    arguments = call.child_by_field_name("arguments")
+    return [a for c in arguments.children if (a := unwrap(c)) is not None] if arguments is not None else []
+
+
+def assigned_base(call: Node, data: bytes) -> Node | None:
+    """`Menu` of `Object.assign(Menu, { Item })`."""
+    if field_text(call, "function", data) != "Object.assign":
+        return None
+    return next((a for a in _arguments(call) if a.is_named), None)
+
+
+def _wrapped(call: Node, data: bytes, top: bool = True) -> list[Node] | None:
+    """The functions that *call* wraps, or None when its result is not taken to be a function.
+
+    `memo(...)` and the like always give one. At the *top* of a file so does a plain call that is given a
+    function to work with, such as `create((set) => ...)`. `items.map((i) => ...)` does not.
+    """
+    if (base := assigned_base(call, data)) is not None:
+        return [base] if base.type in FUNCTIONS else None
+    function = call.child_by_field_name("function")
+    if function is None:
+        return None
+    given = [a for a in _arguments(call) if a.type in FUNCTIONS]
+    name = field_text(function, "property", data) if function.type == "member_expression" else text_of(function, data)
+    if name in _WRAPPERS:
+        inner = [f for a in _arguments(call) if a.type == "call_expression" for f in _wrapped(a, data) or ()]
+        return given or inner
+    return given if given and top and function.type == "identifier" else None
+
+
+# --- definitions ----------------------------------------------------------------------------------
+
+
+def js_definitions(root: Node, data: bytes) -> list[JsDefinition]:
+    """Every symbol of a file. What stands inside a function that is a symbol belongs to that one."""
+    found: list[JsDefinition] = []
+    _define(root, data, found)
+    return found
+
+
+def _define(node: Node, data: bytes, found: list[JsDefinition]) -> None:
+    kind = node.type
+    if kind in CLASSES:
+        _define_class(node, field_text(node, "name", data), node, data, found)
+    elif kind in ("interface_declaration", "type_alias_declaration", "enum_declaration"):
+        name = field_text(node, "name", data)
+        found.append(JsDefinition(name, "class", "", node))
+        for body in _object_types(node):
+            found.extend(
+                JsDefinition(key_of(m, data), "method", name, m) for m in body.children if m.type == "method_signature"
+            )
+    elif kind in FUNCTION_DECLARATIONS:
+        found.append(JsDefinition(field_text(node, "name", data) or "default", "function", "", node, (node,)))
+    elif kind == "variable_declarator":
+        name = node.child_by_field_name("name")
+        if name is not None and name.type == "identifier":
+            _define_value(node.child_by_field_name("value"), text_of(name, data), "", node, data, found)
+        else:
+            _define_children(node, data, found)
+    elif kind == "export_statement" and (value := default_export(node)) is not None:
+        _define_value(value, "default", "", node, data, found)
+    elif kind == "assignment_expression" and (target := exported_target(node, data)):
+        _define_value(node.child_by_field_name("right"), target, "", node, data, found)
+    else:
+        _define_children(node, data, found)
+
+
+def _define_children(node: Node, data: bytes, found: list[JsDefinition]) -> None:
+    for child in node.children:
+        _define(child, data, found)
+
+
+def default_export(node: Node) -> Node | None:
+    """The value of `export default <value>`, unless it is a declaration with a name of its own."""
+    declared = node.child_by_field_name("declaration")
+    if declared is not None and any(c.type == "default" for c in node.children):
+        return declared if declared.type in CLASSES and declared.child_by_field_name("name") is None else None
+    return node.child_by_field_name("value")
+
+
+def exported_target(node: Node, data: bytes) -> str:
+    """`run` for `exports.run = ...`, and `exports` for `module.exports = {...}`."""
+    left = field_text(node, "left", data)
+    if left == "module.exports":
+        right = unwrap(node.child_by_field_name("right"))
+        return "exports" if right is not None and right.type == "object" else ""
+    match = _EXPORTED_MEMBER.fullmatch(left)
+    return match[1] if match else ""
+
+
+def _define_value(
+    value: Node | None, name: str, parent: str, node: Node, data: bytes, found: list[JsDefinition]
+) -> None:
+    core = unwrap(value)
+    if core is None:
+        return
+    kind = "method" if parent else "function"
+    if core.type in FUNCTIONS:
+        found.append(JsDefinition(name, kind, parent, node, (core,)))
+    elif core.type in CLASSES:
+        _define_class(core, name, node, data, found)
+    elif core.type == "object":
+        _define_members(core, f"{parent}.{name}" if parent else name, data, found)
+    elif core.type == "call_expression":
+        wrapped = _wrapped(core, data, _at_top(node))
+        objects = [a for a in _arguments(core) if a.type == "object"]
+        if wrapped is not None:
+            found.append(JsDefinition(name, kind, parent, node, tuple(wrapped)))
+        elif objects and not parent:  # const action = register({ perform() {...} })
+            for given in objects:
+                _define_members(given, name, data, found)
+        else:
+            _define_children(core, data, found)
+    else:
+        _define_children(core, data, found)
+
+
+def _at_top(node: Node) -> bool:
+    """Whether *node* is one of the file's own declarations, not one in a block or a callback."""
+    parent = node.parent
+    while parent is not None and parent.type in (*DECLARATIONS, "export_statement", "expression_statement"):
+        parent = parent.parent
+    return parent is None or parent.type == "program"
+
+
+def _define_members(node: Node, parent: str, data: bytes, found: list[JsDefinition]) -> None:
+    for part in node.children:
+        name = key_of(part, data) if part.type in ("method_definition", "pair") else ""
+        if not name or parent.count(".") > _MAX_NESTING:
+            continue
+        if part.type == "method_definition":
+            found.append(JsDefinition(name, "method", parent, part, (part,)))
+        else:
+            _define_value(part.child_by_field_name("value"), name, parent, part, data, found)
+
+
+def _define_class(node: Node, name: str, declaration: Node, data: bytes, found: list[JsDefinition]) -> None:
+    if not name:
+        return
+    found.append(JsDefinition(name, "class", "", declaration))
+    for member in _members(node):
+        if member.type == "method_definition":
+            found.append(JsDefinition(key_of(member, data), "method", name, member, (member,)))
+        elif member.type == "abstract_method_signature":
+            found.append(JsDefinition(key_of(member, data), "method", name, member))
+        elif member.type in _FIELDS:
+            value = unwrap(member.child_by_field_name("value"))
+            if value is not None and value.type in FUNCTIONS:
+                found.append(JsDefinition(key_of(member, data), "method", name, member, (value,)))
+
+
+def _members(node: Node) -> list[Node]:
+    body = node.child_by_field_name("body")
+    return body.children if body is not None else []
+
+
+def _object_types(node: Node) -> list[Node]:
+    """The `{ ... }` parts of an interface or a type alias."""
+    if node.type == "interface_declaration":
+        body = node.child_by_field_name("body")
+        return [body] if body is not None else []
+    value = node.child_by_field_name("value")
+    parts = [] if value is None else value.children if value.type == "intersection_type" else [value]
+    return [p for p in parts if p.type == "object_type"]
+
+
+# --- facts ----------------------------------------------------------------------------------------
+
+
+def read_facts(root: Node, data: bytes) -> JsFacts:
+    facts = JsFacts()
+    for statement in root.children:
+        node = statement
+        if node.type == "export_statement":
+            if (value := default_export(node)) is not None:
+                _note(facts, "default", value, data)
+            node = node.child_by_field_name("declaration") or node
+        if node.type == "ambient_declaration":
+            node = next((c for c in node.children if c.is_named), node)
+        _note_statement(facts, node, data)
+    return facts
+
+
+def _note_statement(facts: JsFacts, node: Node, data: bytes) -> None:
+    if node.type == "expression_statement" and node.children[0].type == "assignment_expression":
+        _note_assignment(facts, node.children[0], data)
+    elif node.type in DECLARATIONS:
+        for declarator in (c for c in node.children if c.type == "variable_declarator"):
+            name = declarator.child_by_field_name("name")
+            if name is not None and name.type == "identifier":
+                value = declarator.child_by_field_name("value")
+                _note(facts, text_of(name, data), value, data, annotation(declarator, data))
+    elif node.type in FUNCTION_DECLARATIONS or node.type == "function_signature":
+        value_type = ("function", returned(node, data))
+        facts.values[field_text(node, "name", data) or "default"] = JsValue("", value_type)
+    elif node.type in CLASSES:
+        facts.types[field_text(node, "name", data) or "default"] = _class_facts(node, data)
+    elif node.type in ("interface_declaration", "type_alias_declaration"):
+        _note_type(facts, node, data)
+
+
+def _note_assignment(facts: JsFacts, node: Node, data: bytes) -> None:
+    value = node.child_by_field_name("right")
+    if name := exported_target(node, data):
+        _note(facts, name, value, data)
+        return
+    owner, _, member = field_text(node, "left", data).partition(".")
+    if owner.isidentifier() and member.isidentifier():
+        facts.added.setdefault(owner, {})[member] = value_expression(value, data)
+
+
+def _note(facts: JsFacts, name: str, value: Node | None, data: bytes, annotated: str = "") -> None:
+    core = unwrap(value)
+    if core is not None and core.type in CLASSES:
+        facts.types[name] = _class_facts(core, data)
+    else:
+        facts.values[name] = JsValue(annotated, value_expression(value, data))
+        if core is not None and core.type == "call_expression" and assigned_base(core, data) is not None:
+            for given in _arguments(core)[1:]:
+                members = value_expression(given, data)
+                if members and members[0] == "object":
+                    facts.added.setdefault(name, {}).update(members[1])
+
+
+def _note_type(facts: JsFacts, node: Node, data: bytes) -> None:
+    """An interface or alias. Interfaces of one name add up, also to a class of that name."""
+    found = facts.types.setdefault(field_text(node, "name", data), JsType())
+    bases = [type_of(c, data) for clause in node.children if clause.type == "extends_type_clause"
+             for c in clause.children if c.is_named]
+    if node.type == "type_alias_declaration" and (value := node.child_by_field_name("value")) is not None:
+        parts = value.children if value.type == "intersection_type" else [value]
+        bases = [type_of(p, data) for p in parts if p.is_named]
+    found.bases += tuple(b for b in bases if b)
+    for body in _object_types(node):
+        for member in body.children:
+            if member.type == "method_signature":
+                found.methods.setdefault(key_of(member, data), returned(member, data))
+            elif member.type == "property_signature":
+                found.fields.setdefault(key_of(member, data), JsValue(annotation(member, data)))
+
+
+def _class_facts(node: Node, data: bytes) -> JsType:
+    found = JsType(True, tuple(_extended(node, data)))
+    for member in _members(node):
+        name = key_of(member, data)
+        if member.type in _FIELDS:
+            found.fields[name] = JsValue(annotation(member, data), expression(member.child_by_field_name("value"), data))
+        elif member.type in ("method_definition", "abstract_method_signature"):
+            if any(c.type == "get" for c in member.children):
+                found.getters[name] = returned(member, data)
+            elif not any(c.type == "set" for c in member.children):
+                found.methods[name] = returned(member, data)
+            if name == "constructor":
+                _constructor_fields(member, data, found)
+    return found
+
+
+def _extended(node: Node, data: bytes) -> Iterator[str]:
+    for heritage in (c for c in node.children if c.type == "class_heritage"):
+        for clause in heritage.children:
+            value = clause.child_by_field_name("value") if clause.type == "extends_clause" else clause
+            if value is not None and value.type in ("identifier", "member_expression"):
+                yield text_of(value, data)
+
+
+def _constructor_fields(node: Node, data: bytes, found: JsType) -> None:
+    """Fields a constructor declares as parameters, or sets from one or from `new X()`."""
+    types: dict[str, str] = {}
+    parameters = node.child_by_field_name("parameters")
+    for parameter in parameters.children if parameters is not None else ():
+        name = field_text(parameter, "pattern", data)
+        types[name] = annotation(parameter, data) if name else ""
+        if any(c.type in ("accessibility_modifier", "override_modifier", "readonly") for c in parameter.children):
+            found.fields[name] = JsValue(types[name])
+    body = node.child_by_field_name("body")
+    for statement in body.children if body is not None else ():
+        assigned = statement.children[0] if statement.type == "expression_statement" else None
+        if assigned is None or assigned.type != "assignment_expression":
+            continue
+        left, value = field_text(assigned, "left", data), expression(assigned.child_by_field_name("right"), data)
+        name = left.removeprefix("this.")
+        if name == left or "." in name or (name in found.fields and found.fields[name] != JsValue("")):
+            continue
+        if value and value[0] == "name":
+            found.fields[name] = JsValue(types.get(value[1], ""))
+        elif value and value[0] == "new":
+            found.fields[name] = JsValue("", value)

@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 from menhir.infrastructure.project_scanner import SymbolEntry, _read_text_for_scan
+from menhir.infrastructure.polyglot_treesitter_js_syntax import js_definitions
 from menhir.infrastructure.polyglot_treesitter_core import (
     _MAX_SYMBOLS_PER_FILE, _TS_JS_LANGS, _C_CPP_LANGS, _parse_tree, _node_text, _signature, _child_text_by_field, _first_child_of_types,
 )
@@ -46,35 +47,18 @@ def extract_polyglot_symbols(
         )
         return True
 
+    if lang in _TS_JS_LANGS:
+        for found in js_definitions(tree.root_node, data):
+            if not add_sym(found.name, found.kind, found.node, found.parent):
+                break
+        return symbols, truncated
+
     def walk(node: Any, class_ctx: str = "") -> None:
         if truncated:
             return
         nt = node.type
 
-        if lang in _TS_JS_LANGS:
-            if nt in ("class_declaration", "class", "interface_declaration", "type_alias_declaration", "enum_declaration"):
-                name = _child_text_by_field(node, "name", data)
-                if add_sym(name, "class", node, parent=class_ctx):
-                    for ch in node.children:
-                        walk(ch, class_ctx=name or class_ctx)
-                return
-            if nt in ("function_declaration", "generator_function_declaration"):
-                name = _child_text_by_field(node, "name", data)
-                add_sym(name, "method" if class_ctx else "function", node, parent=class_ctx)
-                return
-            if nt == "method_definition":
-                name = _child_text_by_field(node, "name", data)
-                if name and name != "constructor":
-                    add_sym(name, "method", node, parent=class_ctx)
-                return
-            if nt == "variable_declarator" and not class_ctx:
-                val = node.child_by_field_name("value")
-                if val is not None and val.type in ("arrow_function", "function_expression", "function"):
-                    name = _child_text_by_field(node, "name", data)
-                    add_sym(name, "function", node)
-                    return
-
-        elif lang == "kotlin":
+        if lang == "kotlin":
             if nt in ("class_declaration", "object_declaration", "interface_declaration"):
                 ident = _first_child_of_types(node, ("type_identifier", "simple_identifier"))
                 name = _node_text(ident, data).strip() if ident is not None else ""
@@ -95,7 +79,7 @@ def extract_polyglot_symbols(
                     for ch in node.children:
                         walk(ch, class_ctx=name or class_ctx)
                 return
-            if nt == "method_declaration":
+            if nt in ("method_declaration", "constructor_declaration", "compact_constructor_declaration"):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "method", node, parent=class_ctx)
                 return
@@ -104,6 +88,11 @@ def extract_polyglot_symbols(
             if nt == "type_spec":
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "class", node)
+                declared = node.child_by_field_name("type")
+                if declared is not None and declared.type == "interface_type":
+                    for ch in declared.children:
+                        if ch.type in ("method_elem", "method_spec"):  # the name depends on the grammar's version
+                            add_sym(_child_text_by_field(ch, "name", data), "method", ch, parent=name)
                 return
             if nt == "function_declaration":
                 name = _child_text_by_field(node, "name", data)
@@ -120,6 +109,9 @@ def extract_polyglot_symbols(
             if nt in ("struct_item", "enum_item", "trait_item"):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "class", node)
+                if nt == "trait_item":
+                    for ch in node.children:
+                        walk(ch, class_ctx=name)
                 return
             if nt == "impl_item":
                 t_node = node.child_by_field_name("type")
@@ -127,7 +119,7 @@ def extract_polyglot_symbols(
                 for ch in node.children:
                     walk(ch, class_ctx=impl_type or class_ctx)
                 return
-            if nt == "function_item":
+            if nt == "function_item" or (nt == "function_signature_item" and class_ctx):
                 name = _child_text_by_field(node, "name", data)
                 add_sym(name, "method" if class_ctx else "function", node, parent=class_ctx)
                 return

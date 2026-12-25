@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from menhir.infrastructure.project_scanner import FileEntry, ImportEdge
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field,
@@ -16,6 +16,9 @@ from menhir.infrastructure.polyglot_treesitter_core import (
 from menhir.infrastructure.polyglot_treesitter_js import JsModules
 from menhir.infrastructure.polyglot_treesitter_resolve import _resolve_rust_use
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
+
+if TYPE_CHECKING:
+    from tree_sitter import Tree
 
 def _extract_jvm_package_and_imports(
     tree: Any, data: bytes, lang: str
@@ -45,8 +48,14 @@ def _extract_jvm_package_and_imports(
     return package, imports
 
 
+def _go_package_name(tree: Tree, data: bytes) -> str:
+    """`caddy` for `package caddy`. An import path can end in something else, such as `/v2`."""
+    clause = next((c for c in tree.root_node.children if c.type == "package_clause"), None)
+    return _node_text(clause.children[-1], data).strip() if clause is not None else ""
+
+
 def _extract_go_imports(tree: Any, data: bytes) -> list[tuple[str, str]]:
-    """Return list of (import_path, local_alias_or_pkg_name)."""
+    """Return list of (import_path, the name it is given here or "")."""
     out: list[tuple[str, str]] = []
 
     def walk(node: Any) -> None:
@@ -56,8 +65,6 @@ def _extract_go_imports(tree: Any, data: bytes) -> list[tuple[str, str]]:
             if path_node is not None:
                 imp_path = _node_text(path_node, data).strip().strip('"`')
                 alias = _node_text(name_node, data).strip() if name_node is not None else ""
-                if not alias:
-                    alias = imp_path.rsplit("/", 1)[-1]
                 out.append((imp_path, alias))
             return
         for ch in node.children:
@@ -96,19 +103,23 @@ def extract_polyglot_imports(
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
     js_modules: JsModules,
-) -> tuple[list[ImportEdge], dict[str, dict[str, str]]]:
+) -> tuple[list[ImportEdge], dict[str, dict[str, str]], dict[str, str]]:
     """Extract intra-repo ImportEdges and local-name maps for all Tier-1 non-Python files.
+
+    The last value names the package of each Go, Java and Kotlin file. Its files use each other without an
+    import. In the maps, the name of a Go package from outside the project stands for "".
 
     TypeScript and JavaScript names go to *js_modules* instead of the map: one can stand for a name
     that another file defines under a different name.
     """
     if not is_treesitter_available():
-        return [], {}
+        return [], {}, {}
 
     file_set = {f.rel_path for f in files}
     edges: list[ImportEdge] = []
     seen_edges: set[tuple[str, str]] = set()
     import_name_map: dict[str, dict[str, str]] = {}
+    packages: dict[str, str] = {}
 
     # Pre-index JVM files by (package, stem) and Go files by directory
     jvm_by_fqn: dict[str, str] = {}
@@ -135,9 +146,13 @@ def extract_polyglot_imports(
         if lang in _JVM_LANGS:
             pkg, _ = _extract_jvm_package_and_imports(tree, data, lang)
             stem = os.path.splitext(os.path.basename(fe.rel_path))[0]
+            packages[fe.rel_path] = pkg or os.path.dirname(fe.rel_path)
             if pkg:
                 jvm_by_fqn[f"{pkg}.{stem}"] = fe.rel_path
                 jvm_by_pkg.setdefault(pkg, []).append(fe.rel_path)
+
+        elif lang == "go":  # `foo_test` beside `foo` is a package of its own
+            packages[fe.rel_path] = f"{os.path.dirname(fe.rel_path)}/{_go_package_name(tree, data)}"
 
     go_module = _read_go_module_path(root)
 
@@ -197,9 +212,11 @@ def extract_polyglot_imports(
                             rel_dir = cand_dir
                             break
                     else:
+                        if alias not in ("_", "."):  # a package from elsewhere: known, and not in the project
+                            import_name_map.setdefault(rel_path, {})[alias or imp_path.rsplit("/", 1)[-1]] = ""
                         continue
                 for tgt in go_by_dir.get(rel_dir, ()):
-                    add_edge(rel_path, tgt, [alias])
+                    add_edge(rel_path, tgt, [alias or packages.get(tgt, "").rsplit("/", 1)[-1]])
 
         elif lang == "rust":
             for use_expr in _extract_rust_uses(tree, data):
@@ -221,7 +238,7 @@ def extract_polyglot_imports(
                                 add_edge(rel_path, companion)
                                 break
 
-    return edges, import_name_map
+    return edges, import_name_map, packages
 
 
 def _extract_c_includes(tree: Any, data: bytes) -> list[str]:

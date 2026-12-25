@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger("menhir.infrastructure.polyglot_treesitter")
 
 
-_MAX_SYMBOLS_PER_FILE = 60
+#: The same as for a Python file (`_SYMBOL_PER_FILE_CAP`).
+_MAX_SYMBOLS_PER_FILE = 200
 
 
 EXT_TO_LANG: dict[str, str] = {

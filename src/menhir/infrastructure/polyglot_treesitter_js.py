@@ -19,6 +19,16 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from menhir.infrastructure.polyglot_treesitter_js_syntax import (
+    DECLARATIONS,
+    FUNCTIONS,
+    JsFacts,
+    key_of,
+    read_facts,
+    required,
+    string_of,
+    text_of,
+)
 from menhir.infrastructure.project_scanner_core import ScanPathRefused
 
 if TYPE_CHECKING:
@@ -50,6 +60,7 @@ _COMPARATOR = re.compile(r"(\^|~|>=|<=|>|<|=|)v?(?:(\d+)|[xX*])(?:\.(?:(\d+)|[xX
 #: Text that a file needs to import a module below its top level.
 _NESTED_IMPORT = re.compile(rb"\b(?:require|import)\s*\(|\b(?:module|namespace)\b[^;\n]*\{")
 
+_NO_FACTS = JsFacts()
 #: The whole module, as `import * as x` binds it.
 _NAMESPACE = "*"
 
@@ -66,26 +77,17 @@ class _Import(NamedTuple):
     name: str  # what the other module calls it: a name, "default" or "*"
 
 
-class _Nested(NamedTuple):
-    """A name that a block of a function binds to a module, and the bytes of that block."""
-
-    start: int
-    end: int
-    name: str
-    found: _Import
-
-
 @dataclass
 class _Module:
-    """What one file imports and exports."""
+    """What one file imports, exports and defines."""
 
     imports: dict[str, _Import] = field(default_factory=dict)  # local name -> what it stands for
-    nested: list[_Nested] = field(default_factory=list)
     local_exports: dict[str, str] = field(default_factory=dict)  # exported name -> local name, "" if it has none
     re_exports: dict[str, _Import] = field(default_factory=dict)  # exported name -> `export {..} from`
     stars: list[str] = field(default_factory=list)  # specifiers of `export * from`
     has_exports: bool = False
     whole: str = ""  # the local name that `module.exports = name` or `export = name` makes the module
+    facts: JsFacts = field(default_factory=JsFacts)
 
 
 @dataclass(frozen=True)
@@ -269,7 +271,8 @@ class JsModules:
         module = self._modules[path] = _Module()
         for node in tree.root_node.children:
             _read_statement(node, data, module)
-        specifiers = _read_nested(tree.root_node, data, module)
+        module.facts = read_facts(tree.root_node, data)
+        specifiers = _specifiers(tree.root_node, data)
         targets = [self.target(path, specifier) for specifier in specifiers]
         return [t for t in dict.fromkeys(targets) if t]
 
@@ -281,29 +284,24 @@ class JsModules:
 
     # --- names ------------------------------------------------------------------------------------
 
-    def _import(self, path: str, name: str, at: int) -> _Import | None:
-        """What *path* imports as *name* for code at byte *at*. The innermost block wins."""
+    def facts(self, path: str) -> JsFacts:
+        """What *path* defines at its top level."""
         module = self._modules.get(path)
-        if module is None:
-            return None
-        inner = [n for n in module.nested if n.name == name and n.start <= at < n.end]
-        return max(inner).found if inner else module.imports.get(name)
+        return module.facts if module is not None else _NO_FACTS
 
-    def is_imported(self, path: str, name: str, at: int = -1) -> bool:
-        return self._import(path, name, at) is not None
+    def module(self, path: str, specifier: str) -> JsRef | None:
+        """What `await import(specifier)` or `require(specifier)` gives in *path*."""
+        return self._follow(path, _Import(specifier, _NAMESPACE))
 
-    def imported(self, path: str, name: str, at: int = -1) -> JsRef | None:
-        """What *name*, imported by *path*, is defined as in the project."""
-        found = self._import(path, name, at)
-        return self._follow(path, found) if found else None
-
-    def named(self, path: str, name: str, at: int = -1) -> JsRef | None:
-        """What *name* means at byte *at* of *path*. `x.Type` is `Type` of the module imported as `x`."""
+    def named(self, path: str, name: str) -> JsRef | None:
+        """What *name* means at the top level of *path*. `x.Type` is `Type` of the module imported as `x`."""
+        module = self._modules.get(path)
         space, _, member = name.rpartition(".")
+        found = module.imports.get(space or name) if module is not None else None
+        ref = self._follow(path, found) if found else None
         if space:
-            ref = self.imported(path, space, at)
             return self.exported(ref.path, member) if ref and ref.name == _NAMESPACE else None
-        return self.imported(path, name, at) if self.is_imported(path, name, at) else JsRef(path, name)
+        return ref if found else JsRef(path, name)
 
     def exported(self, path: str, name: str) -> JsRef | None:
         """What *path* exports as *name*, followed to the file that defines it."""
@@ -680,36 +678,8 @@ def _pnpm_members(text: str) -> list[str]:
 
 # --- syntax ---------------------------------------------------------------------------------------
 
-_DECLARATIONS = ("lexical_declaration", "variable_declaration")
-
-
-def _text(node: Node | None, data: bytes) -> str:
-    return data[node.start_byte:node.end_byte].decode("utf-8", errors="replace") if node is not None else ""
-
-
-def _string(node: Node | None, data: bytes) -> str:
-    if node is None or node.type not in ("string", "template_string"):
-        return ""
-    return _text(node, data).strip().strip("'\"`")
-
-
-def _required(node: Node | None, data: bytes) -> str:
-    """The specifier of a `require("x")` or `import("x")` call, awaited or not, or ""."""
-    if node is not None and node.type == "await_expression":
-        node = node.children[-1]
-    if node is None or node.type != "call_expression":
-        return ""
-    function, arguments = node.child_by_field_name("function"), node.child_by_field_name("arguments")
-    if function is None or arguments is None or _text(function, data).strip() not in ("require", "import"):
-        return ""
-    return next((found for c in arguments.children if (found := _string(c, data))), "")
-
-
-def _read_nested(root: Node, data: bytes, module: _Module) -> list[str]:
-    """Every module a file names in an import, a re-export, a `require` or an `import()`.
-
-    The names that a block binds to one, as in `const { x } = await import("y")`, go to *module*.
-    """
+def _specifiers(root: Node, data: bytes) -> list[str]:
+    """Every module a file names in an import, a re-export, a `require` or an `import()`."""
     specifiers: list[str] = []
     nested = _NESTED_IMPORT.search(data) is not None  # walking every node takes a third of the scan
     stack = [root]
@@ -719,29 +689,24 @@ def _read_nested(root: Node, data: bytes, module: _Module) -> list[str]:
             specifiers.append(found)
             if node.type != "call_expression":
                 continue
-        parent = node.parent
-        if parent is not None and parent.type == "statement_block" and node.type in _DECLARATIONS:
-            inner = _Module()
-            _read_require(node, data, inner)
-            module.nested.extend(_Nested(parent.start_byte, parent.end_byte, *i) for i in inner.imports.items())
-        if nested or parent is None or node.type == "import_statement":
+        if nested or node.parent is None or node.type == "import_statement":
             stack.extend(reversed(node.children))
     return specifiers
 
 
 def _named_module(node: Node, data: bytes) -> str:
     if node.type in ("import_statement", "export_statement", "import_require_clause"):
-        return _string(node.child_by_field_name("source"), data)
-    return _required(node, data) if node.type == "call_expression" else ""
+        return string_of(node.child_by_field_name("source"), data)
+    return required(node, data) if node.type == "call_expression" else ""
 
 
 def _pairs(clause: Node, data: bytes, kind: str) -> Iterator[tuple[str, str]]:
     """(name, alias or name) of each `a as b` in an import or export clause."""
     for node in clause.children:
         if node.type == kind:
-            name = _text(node.child_by_field_name("name"), data).strip("'\"")
+            name = text_of(node.child_by_field_name("name"), data).strip("'\"")
             alias = node.child_by_field_name("alias")
-            yield name, _text(alias, data).strip("'\"") if alias is not None else name
+            yield name, text_of(alias, data).strip("'\"") if alias is not None else name
 
 
 def _read_statement(node: Node, data: bytes, module: _Module) -> None:
@@ -749,7 +714,7 @@ def _read_statement(node: Node, data: bytes, module: _Module) -> None:
         _read_import(node, data, module)
     elif node.type == "export_statement":
         _read_export(node, data, module)
-    elif node.type in _DECLARATIONS:
+    elif node.type in DECLARATIONS:
         _read_require(node, data, module)
     elif node.type == "expression_statement":
         _read_module_exports(node.children[0], data, module)
@@ -760,22 +725,25 @@ def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
     assigned = False
     while node.type == "assignment_expression":
         left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
-        assigned = assigned or _text(left, data) == "module.exports"
+        assigned = assigned or text_of(left, data) == "module.exports"
         if right is None:
             return
         node = right
     if not assigned:
         return
     if node.type != "object":
-        module.whole = _text(node if node.type == "identifier" else node.child_by_field_name("name"), data)
+        module.whole = text_of(node if node.type == "identifier" else node.child_by_field_name("name"), data)
         return
-    for part in node.children:  # module.exports = { run, stop: halt }
+    for part in node.children:  # module.exports = { run, stop: halt, start() {...} }
         if part.type == "shorthand_property_identifier":
-            module.local_exports[_text(part, data)] = _text(part, data)
-        elif part.type == "pair":
+            module.local_exports[text_of(part, data)] = text_of(part, data)
+        elif part.type in ("pair", "method_definition"):
+            name = key_of(part, data)
             value = part.child_by_field_name("value")
-            local = _text(value, data) if value is not None and value.type == "identifier" else ""
-            module.local_exports[_text(part.child_by_field_name("key"), data).strip("'\"")] = local
+            if part.type == "method_definition" or (value is not None and value.type in FUNCTIONS):
+                module.local_exports[name] = f"exports.{name}"  # the symbol stands under that object
+            else:
+                module.local_exports[name] = text_of(value, data) if value and value.type == "identifier" else ""
 
 
 def _read_import(node: Node, data: bytes, module: _Module) -> None:
@@ -783,17 +751,17 @@ def _read_import(node: Node, data: bytes, module: _Module) -> None:
         if clause.type == "import_require_clause":  # import x = require("y")
             name = next((c for c in clause.children if c.type == "identifier"), None)
             if name is not None:
-                module.imports[_text(name, data)] = _Import(
-                    _string(clause.child_by_field_name("source"), data), _NAMESPACE
+                module.imports[text_of(name, data)] = _Import(
+                    string_of(clause.child_by_field_name("source"), data), _NAMESPACE
                 )
-    specifier = _string(node.child_by_field_name("source"), data)
+    specifier = string_of(node.child_by_field_name("source"), data)
     for clause in (c for c in node.children if c.type == "import_clause"):
         for part in clause.children:
             if part.type == "identifier":
-                module.imports[_text(part, data)] = _Import(specifier, "default")
+                module.imports[text_of(part, data)] = _Import(specifier, "default")
             elif part.type == "namespace_import":
                 name = next(c for c in part.children if c.type == "identifier")
-                module.imports[_text(name, data)] = _Import(specifier, _NAMESPACE)
+                module.imports[text_of(name, data)] = _Import(specifier, _NAMESPACE)
             elif part.type == "named_imports":
                 for name, local in _pairs(part, data, "import_specifier"):
                     module.imports[local] = _Import(specifier, name)
@@ -806,38 +774,38 @@ def _read_require(node: Node, data: bytes, module: _Module) -> None:
         value = declarator.child_by_field_name("value")
         member = _NAMESPACE
         if value is not None and value.type == "member_expression":  # require("y").name
-            member = _text(value.child_by_field_name("property"), data)
+            member = text_of(value.child_by_field_name("property"), data)
             value = value.child_by_field_name("object")
-        specifier = _required(value, data)
+        specifier = required(value, data)
         if not specifier or target is None:
             continue
         if target.type == "identifier":
-            module.imports[_text(target, data)] = _Import(specifier, member)
+            module.imports[text_of(target, data)] = _Import(specifier, member)
         if member != _NAMESPACE:
             continue
         for part in target.children if target.type == "object_pattern" else ():
             if part.type == "shorthand_property_identifier_pattern":
-                name = _text(part, data)
+                name = text_of(part, data)
                 module.imports[name] = _Import(specifier, name)
             elif part.type == "pair_pattern":
                 key, local = part.child_by_field_name("key"), part.child_by_field_name("value")
                 if local.type == "identifier":
-                    module.imports[_text(local, data)] = _Import(specifier, _text(key, data).strip("'\""))
+                    module.imports[text_of(local, data)] = _Import(specifier, text_of(key, data).strip("'\""))
 
 
 def _read_export(node: Node, data: bytes, module: _Module) -> None:
     module.has_exports = True
-    source = _string(node.child_by_field_name("source"), data)
+    source = string_of(node.child_by_field_name("source"), data)
     kinds = {c.type for c in node.children}
     for clause in node.children:
         _read_export_clause(clause, data, source, module)
     if "=" in kinds:  # export = x
-        module.whole = next((_text(c, data) for c in node.children if c.type == "identifier"), "")
+        module.whole = next((text_of(c, data) for c in node.children if c.type == "identifier"), "")
     if "*" in kinds and source:
         module.stars.append(source)
     value = node.child_by_field_name("value")
     if value is not None:  # export default x, or an object that only this name stands for
-        module.local_exports["default"] = _text(value, data) if value.type == "identifier" else "default"
+        module.local_exports["default"] = text_of(value, data) if value.type == "identifier" else "default"
     declaration = node.child_by_field_name("declaration")
     for name in _declared_names(declaration, data) if declaration is not None else ():
         module.local_exports["default" if "default" in kinds else name] = name
@@ -845,7 +813,7 @@ def _read_export(node: Node, data: bytes, module: _Module) -> None:
 
 def _read_export_clause(clause: Node, data: bytes, source: str, module: _Module) -> None:
     if clause.type == "namespace_export":  # export * as x from "y"
-        module.re_exports[_text(clause.children[-1], data).strip("'\"")] = _Import(source, _NAMESPACE)
+        module.re_exports[text_of(clause.children[-1], data).strip("'\"")] = _Import(source, _NAMESPACE)
     for name, exported in _pairs(clause, data, "export_specifier") if clause.type == "export_clause" else ():
         if source:
             module.re_exports[exported] = _Import(source, name)
@@ -854,11 +822,11 @@ def _read_export_clause(clause: Node, data: bytes, source: str, module: _Module)
 
 
 def _declared_names(declaration: Node, data: bytes) -> Iterator[str]:
-    if declaration.type in _DECLARATIONS:
+    if declaration.type in DECLARATIONS:
         declarations = [c for c in declaration.children if c.type == "variable_declarator"]
     else:
         declarations = [declaration]
     for node in declarations:
         name = node.child_by_field_name("name")
         if name is not None and name.type in ("identifier", "type_identifier"):
-            yield _text(name, data)
+            yield text_of(name, data)

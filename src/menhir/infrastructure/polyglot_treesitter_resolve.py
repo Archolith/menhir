@@ -8,15 +8,19 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from menhir.infrastructure.project_scanner import CallEdge
 from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _C_CPP_LANGS, _SELF_RECEIVERS, _IMPLICIT_THIS_LANGS, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
 )
-from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRef
+from menhir.infrastructure.polyglot_treesitter_js import JsModules
+from menhir.infrastructure.polyglot_treesitter_js_calls import JsCalls
 from menhir.infrastructure.polyglot_treesitter_symbols import (
     _extract_c_declarator_name, _extract_go_receiver_name, _extract_go_receiver_type, _extract_rust_type_name,
 )
+
+if TYPE_CHECKING:
+    from tree_sitter import Node
 
 def _resolve_rust_use(
     importer: str,
@@ -70,11 +74,18 @@ class PolyglotSymbolIndex:
     functions: dict[str, dict[str, str]]  # file -> name -> symbol path
     methods: dict[str, dict[tuple[str, str], str]]  # file -> (class, name) -> symbol path
     methods_by_name: dict[str, dict[str, list[str]]]  # file -> name -> symbol paths
+    classes: dict[str, dict[str, str]]  # file -> name -> symbol path
+    packages: dict[str, str]  # Go, Java or Kotlin file -> its package
+    package_functions: dict[str, dict[str, list[str]]]  # package -> name -> symbol paths
+    package_methods: dict[str, dict[tuple[str, str], list[str]]]
+    package_classes: dict[str, dict[str, list[str]]]
 
 
 def build_symbol_index(
     tl_lookup: dict[tuple[str, str], str],
     method_lookup: dict[tuple[str, str, str], str],
+    class_lookup: dict[tuple[str, str], str],
+    packages: dict[str, str],
 ) -> PolyglotSymbolIndex:
     functions: dict[str, dict[str, str]] = {}
     methods: dict[str, dict[tuple[str, str], str]] = {}
@@ -84,7 +95,21 @@ def build_symbol_index(
     for (fp, cls, name), sp in method_lookup.items():
         methods.setdefault(fp, {})[(cls, name)] = sp
         by_name.setdefault(fp, {}).setdefault(name, []).append(sp)
-    return PolyglotSymbolIndex(functions, methods, by_name)
+    classes: dict[str, dict[str, str]] = {}
+    for (fp, name), sp in class_lookup.items():
+        classes.setdefault(fp, {})[name] = sp
+    return PolyglotSymbolIndex(
+        functions, methods, by_name, classes, packages,
+        _by_package(functions, packages), _by_package(methods, packages), _by_package(classes, packages),
+    )
+
+
+def _by_package[K](table: dict[str, dict[K, str]], packages: dict[str, str]) -> dict[str, dict[K, list[str]]]:
+    found: dict[str, dict[K, list[str]]] = {}
+    for path, package in packages.items():
+        for key, symbol in table.get(path, {}).items():
+            found.setdefault(package, {}).setdefault(key, []).append(symbol)
+    return found
 
 
 def _unique(paths: list[str]) -> str | None:
@@ -101,6 +126,18 @@ _DECL_NODE_TYPES = frozenset({
 
 
 _TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:(?:\.|::)[A-Za-z_][A-Za-z0-9_]*)*")
+
+
+_FUNCTION_NODE_TYPES = frozenset({
+    "function_declaration", "method_declaration", "constructor_declaration", "compact_constructor_declaration",
+    "function_item", "function_definition",
+})
+
+
+_GO_DECLARATIONS = frozenset({"field_declaration", "parameter_declaration", "var_spec"})
+
+
+_JAVA_TYPES = ("class_declaration", "record_declaration", "interface_declaration", "enum_declaration")
 
 
 _TYPE_QUALIFIERS = frozenset({"const", "mut", "dyn", "impl", "struct", "class", "volatile"})
@@ -128,43 +165,56 @@ def _decl_name(node: Any, data: bytes) -> str:
     return ""
 
 
-def _declared_types(root: Any, data: bytes, *, qualified: bool = False) -> dict[str, str]:
-    """Map each name declared with a written type in this file to that type's simple name.
+def _declared_types(root: Node, data: bytes, *, inside: bool, skip: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Map each name declared under *root* to the name of its written type.
 
-    File-wide, not scoped: a name declared with two different types is dropped, so an
-    ambiguous receiver gets no edge rather than a guessed one.
+    A name with no written type, or with two, maps to "": it hides one of the same name further out, and a
+    call on it gets no edge rather than a guessed one. *inside* says whether to look into functions.
     """
     found: dict[str, str] = {}
-    clashes: set[str] = set()
     stack = [root]
     while stack:
         node = stack.pop()
-        stack.extend(node.children)
-        if node.type not in _DECL_NODE_TYPES:
-            continue
-        type_node = node.child_by_field_name("type")
-        name_node = (
-            node.child_by_field_name("name")
-            or node.child_by_field_name("pattern")
-            or node.child_by_field_name("declarator")
-        )
-        if type_node is None or name_node is None:
-            # Kotlin: `simple_identifier ':' user_type` children with no field names.
-            ids = [c for c in node.children if c.type == "simple_identifier"]
-            types = [c for c in node.children if c.type in ("user_type", "nullable_type")]
-            if not ids or not types:
-                continue
-            name_node, type_node = ids[0], types[0]
-        name = _decl_name(name_node, data)
-        typ = _type_name(_node_text(type_node, data), qualified=qualified)
-        if not name or not typ:
-            continue
-        if found.get(name, typ) != typ:
-            clashes.add(name)
-        found[name] = typ
-    for name in clashes:
-        found.pop(name, None)
+        if inside or node.type not in _FUNCTION_NODE_TYPES:
+            stack.extend(node.children)
+        for name, typ in _declarations(node, data) if node.type not in skip else ():
+            found[name] = typ if found.get(name, typ) == typ else ""
     return found
+
+
+def _declarations(node: Node, data: bytes) -> list[tuple[str, str]]:
+    """(name, written type or "") of each name that *node* declares."""
+    if node.type in ("short_var_declaration", "range_clause"):
+        return _go_declarations(node, data)
+    if node.type not in _DECL_NODE_TYPES:
+        return []
+    type_node = node.child_by_field_name("type")
+    names = node.children_by_field_name("name") or [
+        n for f in ("pattern", "declarator") if (n := node.child_by_field_name(f)) is not None
+    ]
+    if not names:  # Kotlin: `simple_identifier ':' user_type` children with no field names
+        names = [c for c in node.children if c.type == "simple_identifier"][:1]
+        type_node = _first_child_of_types(node, ("user_type", "nullable_type"))
+    if type_node is None and node.type == "variable_declarator":
+        return []  # Java: the declaration around it has the type
+    # Go names a type of another package `http.Handler`, which is not a `Handler` of this one.
+    qualified = node.type in _GO_DECLARATIONS
+    typ = _type_name(_node_text(type_node, data), qualified=qualified) if type_node is not None else ""
+    return [(name, typ) for n in names if (name := _decl_name(n, data))]
+
+
+def _go_declarations(node: Node, data: bytes) -> list[tuple[str, str]]:
+    """`x := Store{}` and `x := &Store{}` say what x is. Any other `:=` only says that x is a new name."""
+    left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+    names = [_node_text(c, data) for c in left.children if c.is_named] if left is not None else []
+    values = [c for c in right.children if c.is_named] if right is not None and right.type == "expression_list" else []
+    types = []
+    for value in values if len(values) == len(names) else ():
+        made = value.child_by_field_name("operand") if value.type == "unary_expression" else value
+        is_new = made is not None and made.type == "composite_literal"
+        types.append(_type_name(_child_text_by_field(made, "type", data), qualified=True) if is_new else "")
+    types += [""] * (len(names) - len(types))
+    return [(name, typ) for name, typ in zip(names, types, strict=True) if name != "_"]
 
 
 def extract_polyglot_call_edges(
@@ -172,26 +222,21 @@ def extract_polyglot_call_edges(
     rel_path: str,
     lang: str,
     file_import_names: dict[str, str],
-    tl_lookup: dict[tuple[str, str], str],
-    method_lookup: dict[tuple[str, str, str], str],
+    index: PolyglotSymbolIndex,
     js_modules: JsModules,
     imported_files: set[str] | None = None,
-    symbol_index: PolyglotSymbolIndex | None = None,
 ) -> list[CallEdge]:
     """Extract intra-project CallEdges for one non-Python file using Tree-sitter.
 
     Resolution follows the Python scanner's rule: a call gets an edge only when its target is
     known, never by matching a method name. `obj.method()` on a receiver whose type is unknown
     (a field, a local, a parameter) gets no edge, so `buffer.getDouble()` is not attributed to
-    the caller's own `getDouble`.
+    the caller's own `getDouble`. Making an object calls its class.
     """
     tree, data = _parse_tree(text, lang)
     if tree is None:
         return []
 
-    index = symbol_index or build_symbol_index(tl_lookup, method_lookup)
-    imported = tuple(sorted(imported_files or ()))
-    declared = _declared_types(tree.root_node, data, qualified=lang in _TS_JS_LANGS)
     edges: list[CallEdge] = []
     seen: set[tuple[str, str]] = set()
 
@@ -200,55 +245,68 @@ def extract_polyglot_call_edges(
             seen.add((caller, callee))
             edges.append(CallEdge(caller_path=caller, callee_path=callee))
 
-    def resolve_js_callee(callee_name: str, obj_name: str, class_ctx: str, plain: bool, at: int) -> str | None:
-        """The same rule for TypeScript and JavaScript, where every name from another file is imported.
+    if lang in _TS_JS_LANGS:
+        for edge in JsCalls(rel_path, tree.root_node, data, js_modules, index).edges():
+            add_edge(*edge)
+        return edges
 
-        *plain* is False when the receiver is itself a member (`a.b.run()`), so its name is not a variable.
-        *at* is the byte where the call stands.
-        """
-        def method(owner: JsRef | None) -> str | None:
-            return index.methods.get(owner.path, {}).get((owner.name, callee_name)) if owner else None
+    imported = tuple(sorted(imported_files or ()))
+    package = index.packages.get(rel_path, "")
+    functions = index.functions.get(rel_path, {})
+    methods = index.methods.get(rel_path, {})
+    #: What fields and the file's own variables hold. In Go a field is only reached through its struct.
+    fields = _declared_types(tree.root_node, data, inside=False)
+    outer = _declared_types(
+        tree.root_node, data, inside=False, skip=frozenset({"field_declaration"} if lang == "go" else ())
+    )
 
-        def member_of_value(owner: JsRef | None) -> str | None:
-            """An imported object, not a class: the one function of that name in the file that makes it."""
-            if owner is None or any(cls == owner.name for cls, _ in index.methods.get(owner.path, {})):
-                return None
-            return _unique([
-                *index.methods_by_name.get(owner.path, {}).get(callee_name, []),
-                *filter(None, [index.functions.get(owner.path, {}).get(callee_name)]),
-            ])
+    def nearest[K](
+        table: dict[str, dict[K, str]], in_package: dict[str, dict[K, list[str]]], key: K
+    ) -> str | None:
+        """*key* in this file, else in its package, else in exactly one imported file. Go has no such import."""
+        hit = table.get(rel_path, {}).get(key) or _unique(in_package.get(package, {}).get(key, []))
+        if hit or lang == "go":
+            return hit
+        return _unique([sp for f in imported if (sp := table.get(f, {}).get(key))])
 
-        def function(ref: JsRef | None) -> str | None:
-            return index.functions.get(ref.path, {}).get(ref.name) if ref else None
+    def in_go_package(name: str) -> str:
+        """The project package that *name* was imported as, or "" for one from elsewhere."""
+        return index.packages.get(file_import_names.get(name, ""), "")
 
-        if obj_name in _SELF_RECEIVERS or (class_ctx and obj_name == class_ctx):
-            return method(JsRef(rel_path, class_ctx))
-        if not obj_name:
-            return function(js_modules.named(rel_path, callee_name, at))
-        if plain and js_modules.is_imported(rel_path, obj_name, at):
-            ref = js_modules.imported(rel_path, obj_name, at)
-            if ref is not None and ref.name == "*":  # import * as x; x.run()
-                return function(js_modules.exported(ref.path, callee_name))
-            return method(ref) or member_of_value(ref)
-        return method(js_modules.named(rel_path, declared.get(obj_name, obj_name), at))
+    def method_of(typ: str, name: str) -> str | None:
+        qualifier, _, simple = typ.rpartition(".")
+        if qualifier:
+            return _unique(index.package_methods.get(in_go_package(qualifier), {}).get((simple, name), []))
+        return nearest(index.methods, index.package_methods, (typ, name))
+
+    def resolve_class(name: str) -> str | None:
+        """The class that `new name()` makes."""
+        if name not in functions and name in file_import_names:
+            return index.classes.get(file_import_names[name], {}).get(name)
+        return nearest(index.classes, index.package_classes, name)
 
     def resolve_callee(
-        callee_name: str, obj_name: str, class_ctx: str, recv_var: str = "", plain: bool = True, at: int = -1
+        callee_name: str, receiver: str, class_ctx: str, recv_var: str, types: dict[str, str]
     ) -> str | None:
-        if lang in _TS_JS_LANGS:
-            return resolve_js_callee(callee_name, obj_name, class_ctx, plain, at)
-        is_self = obj_name in _SELF_RECEIVERS or (bool(recv_var) and obj_name == recv_var)
+        obj_name = re.split(r"\.|::|->", receiver)[-1].strip()
+        plain = obj_name == receiver
+        is_self = obj_name in _SELF_RECEIVERS or (bool(recv_var) and receiver == recv_var)
+        # A parameter or variable that holds a function hides the function of that name, except in Java
+        if not obj_name and lang != "java" and callee_name in types and callee_name not in outer:
+            return None
         # 1. Bare call of an explicitly imported symbol, such as a Java/Kotlin static import
         #    (`import static x.RepositoryUtils.toContainsLike`)
-        if not obj_name and callee_name in file_import_names:
+        if not obj_name and callee_name in file_import_names and lang != "go":
             tgt_file = file_import_names[callee_name]
             hit = index.functions.get(tgt_file, {}).get(callee_name)
             hit = hit or _unique(index.methods_by_name.get(tgt_file, {}).get(callee_name, []))
             if hit:
                 return hit
         # 2. Call qualified by an imported module, package or class (`ledger.recordEntry`,
-        #    `Foo.bar` after `import x.Foo`)
-        if obj_name and not is_self and obj_name in file_import_names:
+        #    `Foo.bar` after `import x.Foo`), unless a local name hides it
+        if obj_name and not is_self and obj_name in file_import_names and not (plain and obj_name in types):
+            if lang == "go":
+                return _unique(index.package_functions.get(in_go_package(obj_name), {}).get(callee_name, []))
             tgt_file = file_import_names[obj_name]
             hit = index.functions.get(tgt_file, {}).get(callee_name)
             hit = hit or index.methods.get(tgt_file, {}).get((obj_name, callee_name))
@@ -260,83 +318,69 @@ def extract_polyglot_call_edges(
             or obj_name == class_ctx
             or (not obj_name and lang in _IMPLICIT_THIS_LANGS)
         ):
-            hit = index.methods.get(rel_path, {}).get((class_ctx, callee_name))
+            hit = method_of(class_ctx, callee_name)
             if hit:
                 return hit
         if is_self:
             return None
-        # 4. Receiver of known type: a type-qualified call (`Type::make()`, `Type.of()`), or a
-        #    name declared in this file with a written type (`Ledger ledger`, `store: TokenStore`,
-        #    `searcher *hybrid.Searcher`). The method must exist on that type in this file or an
-        #    imported one, exactly once. An untyped receiver resolves to nothing.
+        # 4. Receiver of known type: a type-qualified call (`Type::make()`, `Type.of()`), or a name
+        #    declared with a written type in this function, or a field (`Ledger ledger`,
+        #    `searcher *hybrid.Searcher`). The method must exist on that type, exactly once. An untyped
+        #    receiver resolves to nothing.
         if obj_name:
-            typ = declared.get(obj_name, obj_name)
-            return _unique([
-                sp
-                for f in (rel_path, *imported)
-                if (sp := index.methods.get(f, {}).get((typ, callee_name)))
-            ])
-        # 5. Bare call: same-file function, else a function defined in exactly one imported file
-        hit = index.functions.get(rel_path, {}).get(callee_name)
-        if hit:
-            return hit
-        return _unique([
-            sp for f in imported if (sp := index.functions.get(f, {}).get(callee_name))
-        ])
+            return method_of((types if plain else fields).get(obj_name, obj_name), callee_name)
+        # 5. Bare call: a function of this file or package, or of exactly one imported file
+        return nearest(index.functions, index.package_functions, callee_name)
 
-    def extract_call_target(call_node: Any) -> tuple[str, str, bool]:
-        """Return (callee_name, qualifier_obj_name, whether the qualifier is one plain name)."""
+    def extract_call_target(call_node: Any) -> tuple[str, str]:
+        """Return (callee_name, the receiver as written) from a call AST node."""
         if lang == "java" and call_node.type == "method_invocation":
             name = _child_text_by_field(call_node, "name", data)
             obj = _child_text_by_field(call_node, "object", data)
-            return name, obj, True
+            return name, obj
         fn_node = call_node.child_by_field_name("function")
         if fn_node is None and call_node.children:
             fn_node = call_node.children[0]
         if fn_node is None:
-            return "", "", True
+            return "", ""
         raw = _node_text(fn_node, data).strip()
         if "::" in raw:
             parts = raw.rsplit("::", 1)
-            return parts[1].strip(), parts[0].rsplit("::", 1)[-1].strip(), True
+            return parts[1].strip(), parts[0].strip()
         if "->" in raw:
             parts = raw.rsplit("->", 1)
-            return parts[1].strip(), parts[0].rsplit("->", 1)[-1].strip(), True
+            return parts[1].strip(), parts[0].strip()
         if "." in raw:
             parts = raw.rsplit(".", 1)
-            return parts[1].strip(), parts[0].rsplit(".", 1)[-1].strip(), "." not in parts[0]
-        return raw, "", True
+            return parts[1].strip(), parts[0].strip()
+        return raw, ""
 
-    def walk(node: Any, caller_sym: str = "", class_ctx: str = "", recv_var: str = "") -> None:
+    def walk(node: Any, types: dict[str, str], caller_sym: str = "", class_ctx: str = "", recv_var: str = "") -> None:
         nt = node.type
         next_caller = caller_sym
         next_class = class_ctx
         next_recv = recv_var
 
         # Enter class / impl scope
-        if lang in _TS_JS_LANGS and nt in ("class_declaration", "class"):
-            next_class = _child_text_by_field(node, "name", data) or class_ctx
-        elif lang == "kotlin" and nt in ("class_declaration", "object_declaration"):
+        if lang == "kotlin" and nt in ("class_declaration", "object_declaration"):
             ident = _first_child_of_types(node, ("type_identifier", "simple_identifier"))
             next_class = _node_text(ident, data).strip() if ident is not None else class_ctx
-        elif lang == "java" and nt in ("class_declaration", "record_declaration"):
+        elif lang == "java" and nt in _JAVA_TYPES:
             next_class = _child_text_by_field(node, "name", data) or class_ctx
         elif lang == "rust" and nt == "impl_item":
             t_node = node.child_by_field_name("type")
             next_class = _extract_rust_type_name(t_node, data) if t_node is not None else class_ctx
+        elif lang == "rust" and nt == "trait_item":
+            next_class = _child_text_by_field(node, "name", data)
 
         # Enter function / method scope
         fn_name = ""
-        if lang in _TS_JS_LANGS and nt in ("function_declaration", "generator_function_declaration", "method_definition"):
-            fn_name = _child_text_by_field(node, "name", data)
-        elif lang in _TS_JS_LANGS and nt == "variable_declarator" and not class_ctx:
-            val = node.child_by_field_name("value")
-            if val is not None and val.type in ("arrow_function", "function_expression", "function"):
-                fn_name = _child_text_by_field(node, "name", data)
-        elif lang == "kotlin" and nt == "function_declaration":
+        if lang == "kotlin" and nt == "function_declaration":
             ident = _first_child_of_types(node, ("simple_identifier",))
             fn_name = _node_text(ident, data).strip() if ident is not None else ""
-        elif lang == "java" and nt == "method_declaration":
+        elif lang == "java" and nt in (
+            "method_declaration", "constructor_declaration", "compact_constructor_declaration",
+        ):
             fn_name = _child_text_by_field(node, "name", data)
         elif lang == "go" and nt in ("function_declaration", "method_declaration"):
             fn_name = _child_text_by_field(node, "name", data)
@@ -355,21 +399,25 @@ def extract_polyglot_call_edges(
                 next_class = qual_cls
 
         if fn_name:
-            if next_class and (rel_path, next_class, fn_name) in method_lookup:
-                next_caller = method_lookup[(rel_path, next_class, fn_name)]
-            elif (rel_path, fn_name) in tl_lookup:
-                next_caller = tl_lookup[(rel_path, fn_name)]
+            types = outer | _declared_types(node, data, inside=True)
+            next_caller = methods.get((next_class, fn_name)) or functions.get(fn_name) or next_caller
 
         # Record call sites inside a known caller
         if next_caller and nt in ("call_expression", "method_invocation"):
-            callee_name, obj_name, plain = extract_call_target(node)
+            callee_name, receiver = extract_call_target(node)
             if callee_name:
-                target = resolve_callee(callee_name, obj_name, next_class, next_recv, plain, node.start_byte)
+                target = resolve_callee(callee_name, receiver, next_class, next_recv, types)
+                if target is None and lang == "kotlin" and not receiver:  # Kotlin has no `new`
+                    target = resolve_class(callee_name)
                 if target:
                     add_edge(next_caller, target)
+        elif next_caller and nt in ("object_creation_expression", "new_expression"):
+            # `new Listener() { ... }` makes a class of its own, and Listener may be an interface.
+            if _first_child_of_types(node, ("class_body",)) is None:
+                add_edge(next_caller, resolve_class(_type_name(_child_text_by_field(node, "type", data))) or "")
 
         for ch in node.children:
-            walk(ch, caller_sym=next_caller, class_ctx=next_class, recv_var=next_recv)
+            walk(ch, types, caller_sym=next_caller, class_ctx=next_class, recv_var=next_recv)
 
-    walk(tree.root_node)
+    walk(tree.root_node, outer)
     return edges

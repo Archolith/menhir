@@ -468,7 +468,7 @@ class ProjectScanner:
                 raise
 
         js_modules = JsModules(root, (f.rel_path for f in file_entries), _read_text_for_scan)
-        poly_imports, import_name_map = extract_polyglot_imports(root, file_entries, read, js_modules)
+        poly_imports, import_name_map, packages = extract_polyglot_imports(root, file_entries, read, js_modules)
         result.files_unfollowed_imports = len(js_modules.unfollowed)
         if poly_imports:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
@@ -509,6 +509,7 @@ class ProjectScanner:
         if result.symbols:
             tl_lookup: dict[tuple[str, str], str] = {}
             method_lookup: dict[tuple[str, str, str], str] = {}
+            class_lookup: dict[tuple[str, str], str] = {}
             python_symbols: dict[tuple[str, str, str], str] = {}
             for sym in result.symbols:
                 path = _sym_path(sym)
@@ -519,7 +520,9 @@ class ProjectScanner:
                     tl_lookup[(sym.file_path, sym.name)] = path
                 elif sym.kind == "method":
                     method_lookup[(sym.file_path, sym.parent, sym.name)] = path
-            poly_index = build_symbol_index(tl_lookup, method_lookup)
+                elif sym.kind == "class":
+                    class_lookup.setdefault((sym.file_path, sym.name), path)
+            poly_index = build_symbol_index(tl_lookup, method_lookup, class_lookup, packages)
             imports_by_src: dict[str, set[str]] = {}
             for imp_edge in result.imports:
                 imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
@@ -548,11 +551,9 @@ class ProjectScanner:
                             fe.rel_path,
                             poly_lang,
                             import_name_map.get(fe.rel_path, {}),
-                            tl_lookup,
-                            method_lookup,
+                            poly_index,
                             js_modules,
                             imported_files=imports_by_src.get(fe.rel_path),
-                            symbol_index=poly_index,
                         )
                     )
 
