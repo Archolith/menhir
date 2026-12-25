@@ -15,6 +15,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _TS_JS_LANGS, _child_text_by_field, _first_child_of_types, _node_text,
 )
 from menhir.infrastructure.polyglot_treesitter_resolve import _decl_name, _type_name
+from menhir.infrastructure.polyglot_treesitter_rust_types import rust_type_path
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -89,7 +90,11 @@ def make_binding(written: str, lang: str) -> Binding:
         return Binding(type=name, invokable=not name)
     if lang in _TS_JS_LANGS:
         return Binding() if raw in ("let", "const", "var") else Binding(type=_type_name(raw))
+    if lang == "rust":
+        return Binding(type=rust_type_path(raw))
     return Binding(type=_type_name(raw))
+
+
 def _named_children(node: Node) -> list[Node]:
     return list(node.named_children)
 def _field_children(node: Node, field: str) -> list[Node]:
@@ -139,6 +144,31 @@ def resets_scope(node: Node, lang: str) -> bool:
     if lang == "rust":
         return node.type == "function_item"
     return lang in _C_CPP_LANGS and node.type in ("class_specifier", "struct_specifier")
+
+_KOTLIN_MEMBER_SCOPES = _sset(
+    "lambda_literal anonymous_function object_literal class_body class_declaration "
+    "object_declaration companion_object"
+)
+
+
+def kotlin_package_call(node: Node) -> bool:
+    """Whether a Kotlin call may name a function of another file of the same package.
+
+    Only a call of a top-level function that declares no receiver can: a call inside
+    a class, object, lambda, anonymous or local function may name a receiver's member first.
+    """
+    current = node.parent
+    while current is not None:
+        kind = current.type
+        if kind in _KOTLIN_MEMBER_SCOPES:
+            return False
+        if kind == "function_declaration":
+            outer = current.parent
+            if outer is None or outer.type != "source_file":
+                return False
+            return current.child_by_field_name("receiver") is None
+        current = current.parent
+    return False
 
 def parameter_bindings(node: Node, data: bytes, lang: str) -> list[tuple[str, Binding]]:
     """Names declared by a function-like node's own parameter list."""
@@ -402,10 +432,30 @@ def declared_bindings(node: Node, data: bytes, lang: str) -> list[tuple[str, Bin
     if lang in _C_CPP_LANGS:
         return _c_declared(node, data, lang)
     return _rust_declared(node, data) if lang == "rust" else []
+
+
+def _go_literal_type(node: Node | None, data: bytes) -> str:
+    """The written type of a Go `&` operand or composite literal, when it names one."""
+    if (
+        node is not None
+        and node.type == "unary_expression"
+        and _text(node.child_by_field_name("operator"), data) == "&"
+    ):
+        node = node.child_by_field_name("operand")
+    typ = node.child_by_field_name("type") if node is not None and node.type == "composite_literal" else None
+    return _text(typ, data) if typ is not None and typ.type in ("type_identifier", "qualified_type") else ""
+
+
 def _go_declared(node: Node, data: bytes) -> Bindings:
     kind = node.type
     if kind == "short_var_declaration":
-        return _many(_go_names(node.child_by_field_name("left"), data), Binding())
+        names = _go_names(node.child_by_field_name("left"), data)
+        right = node.child_by_field_name("right")
+        values = _named_children(right) if right is not None else []
+        if len(names) != len(values):
+            return _many(names, Binding())
+        return [(n, make_binding(_go_literal_type(v, data), "go")) for n, v in zip(names, values)
+                if n and n != "_"]
     if kind in ("var_spec", "const_spec"):
         return _many((_text(c, data) for c in node.children if c.type == "identifier"), make_binding(_child_text_by_field(node, "type", data), "go"))
     if kind in ("var_declaration", "const_declaration"):
@@ -520,10 +570,23 @@ def _c_declared(node: Node, data: bytes, lang: str) -> Bindings:
             if _same_node(decl, node):
                 return _many(_c_decl_names(node, data), make_binding(_child_text_by_field(node.parent, "type", data), lang))
     return []
+
+
+def _rust_let_type(node: Node, data: bytes) -> str:
+    """The type a Rust `let` writes, or the struct name of the value it binds."""
+    written = _child_text_by_field(node, "type", data)
+    if written:
+        return written
+    value = node.child_by_field_name("value")
+    if value is not None and value.type == "struct_expression":
+        return _child_text_by_field(value, "name", data)
+    return ""
+
+
 def _rust_declared(node: Node, data: bytes) -> Bindings:
     kind = node.type
     if kind == "let_declaration":
-        return _rust_pattern_bindings(node.child_by_field_name("pattern"), _child_text_by_field(node, "type", data), data)
+        return _rust_pattern_bindings(node.child_by_field_name("pattern"), _rust_let_type(node, data), data)
     if kind == "let_condition":
         return _rust_pattern_bindings(node.child_by_field_name("pattern"), "", data)
     if node.parent is not None:
@@ -612,82 +675,3 @@ def _ts_function_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
     out: Hoisted = []
     _ts_visit_var_hoist(body, data, lang, out)
     return out
-
-def file_variable_types(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    """Written types of file-level variables only; a clash drops the name."""
-    if lang == "go":
-        return _go_file_vars(root, data)
-    if lang in _TS_JS_LANGS:
-        return _ts_file_vars(root, data, lang)
-    if lang in _C_CPP_LANGS:
-        return _c_file_vars(root, data, lang)
-    if lang == "kotlin":
-        return _kotlin_file_vars(root, data)
-    return _rust_file_vars(root, data) if lang == "rust" else {}
-def _var_table(pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
-    """Written types; names with none are omitted and conflicting types are dropped."""
-    types: dict[str, str] = {}
-    dropped: set[str] = set()
-    for name, typ in pairs:
-        if not name or name == "_" or not typ or name in dropped:
-            continue
-        if name not in types:
-            types[name] = typ
-        elif types[name] != typ:
-            types.pop(name)
-            dropped.add(name)
-    return types
-def _go_specs(decl: Node) -> Iterable[Node]:
-    for child in _named_children(decl):
-        if child.type in ("var_spec", "const_spec"):
-            yield child
-        elif child.type in ("var_spec_list", "const_spec_list"):
-            yield from (spec for spec in _named_children(child) if spec.type in ("var_spec", "const_spec"))
-def _go_file_vars(root: Node, data: bytes) -> dict[str, str]:
-    return _var_table((_text(c, data), make_binding(_child_text_by_field(spec, "type", data), "go").type)
-                      for child in _named_children(root) if child.type in ("var_declaration", "const_declaration")
-                      for spec in _go_specs(child)
-                      for c in spec.children if c.type == "identifier")
-def _ts_file_vars(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    def declarators() -> Iterable[Node]:
-        for child in _named_children(root):
-            decls = [child] if child.type in ("lexical_declaration", "variable_declaration") else []
-            if child.type == "export_statement":
-                decls = [c for c in _named_children(child) if c.type in ("lexical_declaration", "variable_declaration")]
-            for decl in decls:
-                for vd in _named_children(decl):
-                    if vd.type == "variable_declarator":
-                        yield vd
-    def entries() -> Iterable[tuple[str, str]]:
-        for vd in declarators():
-            name_node = vd.child_by_field_name("name")
-            binding = _ts_pattern_binding(name_node, _ts_type_raw(vd, data), lang)
-            for name in _ts_pattern_names(name_node, data):
-                yield name, binding.type
-    return _var_table(entries())
-_C_FILE_VAR_CONTAINERS = _sset("declaration_list namespace_definition linkage_specification")
-def _c_file_var_declarations(node: Node) -> Iterable[Node]:
-    for child in _named_children(node):
-        if child.type == "declaration":
-            yield child
-        elif child.type in _C_FILE_VAR_CONTAINERS or child.type.startswith("preproc_"):
-            yield from _c_file_var_declarations(child)
-def _c_file_vars(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    return _var_table((name, make_binding(_child_text_by_field(child, "type", data), lang).type)
-                      for child in _c_file_var_declarations(root)
-                      for decl in _c_declarators(child) if not _c_is_function_decl(decl)
-                      for name in _c_decl_names(decl, data))
-def _kotlin_file_vars(root: Node, data: bytes) -> dict[str, str]:
-    return _var_table((name, binding.type)
-                      for child in _named_children(root) if child.type == "property_declaration"
-                      for variable in (_first_child_of_types(child, ("variable_declaration",)),) if variable is not None
-                      for name, binding in _kotlin_variable_bindings(variable, data))
-def _rust_file_vars(root: Node, data: bytes) -> dict[str, str]:
-    def entries() -> Iterable[tuple[str, str]]:
-        for child in _named_children(root):
-            if child.type in ("static_item", "const_item"):
-                name_node = child.child_by_field_name("name") or _first_child_of_types(child, ("identifier",))
-                name = _text(name_node, data)
-                yield (name.removeprefix("r#"),
-                       make_binding(_child_text_by_field(child, "type", data), "rust").type)
-    return _var_table(entries())

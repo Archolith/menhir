@@ -1,4 +1,4 @@
-"""Rust name binding, module paths, and call-edge resolution.
+"""Rust name binding and module paths; `polyglot_treesitter_rust_calls` resolves the calls.
 
 Part of menhir.infrastructure.polyglot_treesitter; the facade and import binding
 delegate Rust work here.
@@ -9,33 +9,16 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
-from menhir.infrastructure.polyglot_treesitter_call_resolve import (
-    _CallEdgeWalker,
-    _CallResolver,
+from menhir.infrastructure.polyglot_treesitter_rust_uses import (
+    ModulePath,
+    PendingLeaf,
+    resolve_leftovers,
+    resolve_through_bindings,
 )
-from menhir.infrastructure.polyglot_treesitter_core import (
-    _SELF_RECEIVERS,
-    _parse_tree,
-)
-from menhir.infrastructure.polyglot_treesitter_resolve import (
-    PolyglotSymbolIndex,
-    build_symbol_index,
-)
-from menhir.infrastructure.polyglot_treesitter_scope import (
-    Binding,
-    Frames,
-    declared_bindings,
-    file_variable_types,
-    lookup,
-    make_binding,
-    opens_scope,
-    resets_scope,
-)
-from menhir.infrastructure.polyglot_treesitter_symbols import _extract_rust_type_name
-from menhir.infrastructure.project_scanner_core import CallEdge
 
 if TYPE_CHECKING:
     from tree_sitter import Node, Tree
@@ -108,6 +91,11 @@ def _scope_id(node: Node) -> str:
 
 def _is_mod_scope_id(element: str) -> bool:
     return element.startswith("declaration_list:")
+
+
+def _is_module_body_scope(scope: tuple[str, ...]) -> bool:
+    """Whether *scope* is a module body's own scope rather than a block inside a function."""
+    return not scope or _is_mod_scope_id(scope[-1])
 
 
 def rust_scope_at(node: Node) -> tuple[str, ...]:
@@ -650,6 +638,7 @@ def _bind_use_node(
     crate_root: tuple[str, ...],
     file_module: tuple[str, ...],
     pending: list[_InlineSuperTask],
+    leftovers: list[PendingLeaf],
 ) -> None:
     scope = rust_scope_at(node)
     inline_names = _inline_module_names(node, data)
@@ -663,7 +652,7 @@ def _bind_use_node(
         )
         if resolved is None and leaf.segments[0] not in ("crate", "self", "super"):
             if not leaf.is_glob:
-                bound.bind_external(scope, leaf.local)
+                leftovers.append(PendingLeaf(scope, leaf.segments, leaf.local))
             continue
         if resolved is None:
             _bind_unresolved_inline_super(
@@ -688,13 +677,14 @@ def bind_rust_imports(
     crate_root = rust_crate_root_parts(rel_path, file_set)
     file_module = rust_module_parts(rel_path, file_set)
     pending: list[_InlineSuperTask] = []
+    leftovers: list[PendingLeaf] = []
     stack = [tree.root_node]
     while stack:
         node = stack.pop()
         if node.type == "use_declaration":
             _bind_use_node(
                 rel_path, node, data, file_set, add_edge, bound,
-                crate_root, file_module, pending,
+                crate_root, file_module, pending, leftovers,
             )
             continue
         if node.type == "mod_item" and node.child_by_field_name("body") is None:
@@ -703,400 +693,53 @@ def bind_rust_imports(
                 crate_root, file_module,
             )
         stack.extend(node.children)
+    unresolved = resolve_leftovers(
+        leftovers,
+        partial(_resolve_leftover, rel_path, file_set, crate_root, bound),
+        partial(_apply_leftover_leaf, rel_path, add_edge, bound),
+    )
+    for leaf in unresolved:
+        bound.bind_external(leaf.scope, leaf.local)
     pending.sort(key=lambda task: len(task.scope))
     for task in pending:
         _bind_inline_super_task(rel_path, task, bound)
 
 
-# --- call resolution ------------------------------------------------------------------------
-
-
-def _index_file_set(index: PolyglotSymbolIndex) -> set[str]:
-    return set(index.functions) | set(index.methods) | set(index.methods_by_name)
-
-
-def _rust_call_target(node: Node, data: bytes) -> tuple[str, list[str], str]:
-    fn_node = node.child_by_field_name("function")
-    if fn_node is None and node.children:
-        fn_node = node.children[0]
-    if fn_node is None:
-        return "", [], ""
-    while fn_node is not None and fn_node.type == "generic_function":
-        inner = fn_node.child_by_field_name("function")
-        if inner is None:
-            break
-        fn_node = inner
-    raw = _text(fn_node, data).strip()
-    if fn_node.type == "field_expression":
-        head, tail = raw.rsplit(".", 1) if "." in raw else ("", raw)
-        chain = [_clean_name(part) for part in head.split(".") if part.strip()]
-        return _clean_name(tail), chain, "."
-    if "::" in raw:
-        head, tail = raw.rsplit("::", 1)
-        chain = [_clean_name(part) for part in head.split("::") if part.strip()]
-        return _clean_name(tail), chain, "::"
-    return _clean_name(raw), [], ""
-
-
-class _RustCallResolver(_CallResolver):
-    """Rust call resolution with module/block scopes and full paths."""
-
-    def __init__(
-        self,
-        rel_path: str,
-        file_imports: FileImports,
-        index: PolyglotSymbolIndex,
-        imported: tuple[str, ...],
-        file_types: dict[str, str],
-        file_set: set[str],
-        root_functions: frozenset[str] = frozenset(),
-    ) -> None:
-        super().__init__("rust", rel_path, file_imports, index, imported, file_types)
-        self.root_functions = root_functions
-        self.file_set = file_set
-        self.crate_root = rust_crate_root_parts(rel_path, file_set)
-        self.file_module = rust_module_parts(rel_path, file_set)
-
-    def resolve_rust(
-        self,
-        callee: str,
-        chain: list[str],
-        separator: str,
-        class_ctx: str,
-        frames: Frames,
-        own_fields: dict[str, Binding] | None,
-        rust_scope: tuple[str, ...],
-        inline_names: tuple[str, ...],
-    ) -> str | None:
-        if separator == ".":
-            return self._field_call(
-                callee, chain, class_ctx, frames, own_fields, rust_scope
-            )
-        if separator == "::" and chain:
-            if chain == ["Self"]:
-                return self._own_method(callee, class_ctx)
-            if len(chain) > 1 or chain[0] in ("crate", "self", "super"):
-                return self._path_call(callee, chain, rust_scope, inline_names)
-            return self._qualified_bound_call(callee, chain[0], rust_scope)
-        return self._bare_call(callee, frames, rust_scope)
-
-    def _lookup_targets(
-        self, rust_scope: tuple[str, ...], name: str
-    ) -> set[ImportTarget]:
-        return _lookup_targets(self.file_imports, rust_scope, name)
-
-    def _type_methods_scoped(
-        self, typ: str, callee: str, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        paths: list[str] = []
-        own = self.index.find_method(self.rel_path, typ, callee)
-        if own:
-            paths.append(own)
-        for file in _visible_open_files(self.file_imports, rust_scope):
-            hit = self.index.find_method(file, typ, callee)
-            if hit:
-                paths.append(hit)
-        return self._exact(paths)
-
-    def _method_of_type_scoped(
-        self, typ: str, callee: str, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        targets = self._lookup_targets(rust_scope, typ)
-        if targets:
-            return self._exact(self._typed_method(t, typ, callee) for t in targets)
-        return self._type_methods_scoped(typ, callee, rust_scope)
-
-    def _field_call(
-        self,
-        callee: str,
-        chain: list[str],
-        class_ctx: str,
-        frames: Frames,
-        own_fields: dict[str, Binding] | None,
-        rust_scope: tuple[str, ...],
-    ) -> str | None:
-        last = chain[-1]
-        if len(chain) == 1 and last in _SELF_RECEIVERS:
-            return self._own_method(callee, class_ctx)
-        if len(chain) == 2 and chain[0] in _SELF_RECEIVERS:
-            field = own_fields.get(chain[1]) if own_fields else None
-            if field is None or not field.type:
-                return None
-            return self._method_of_type_scoped(field.type, callee, rust_scope)
-        if len(chain) > 1:
-            binding = lookup(frames, last)
-            typ = (binding.type if binding is not None else "") or (
-                self.file_types.get(last) or last
-            )
-            return self._method_of_type_scoped(typ, callee, rust_scope)
-        binding = lookup(frames, last)
-        if binding is not None:
-            return self._binding_method(binding, callee, rust_scope)
-        typ = self.file_types.get(last)
-        if typ:
-            return self._method_of_type_scoped(typ, callee, rust_scope)
-        targets = self._lookup_targets(rust_scope, last)
-        if targets:
-            return self._exact(self._qualified_target_symbol(t, callee) for t in targets)
-        if last == class_ctx:
-            return self._own_method(callee, class_ctx)
-        return self._type_methods_scoped(last, callee, rust_scope)
-
-    def _binding_method(
-        self, binding: Binding, callee: str, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        if binding.targets:
-            return self._exact(
-                self._qualified_target_symbol(t, callee) for t in binding.targets
-            )
-        if not binding.type:
-            return None
-        return self._method_of_type_scoped(binding.type, callee, rust_scope)
-
-    def _qualified_target_symbol(self, target: ImportTarget, callee: str) -> str:
-        if not target.name:
-            return self.index.find_function(target.file, callee)
-        return self.index.find_method(target.file, target.name, callee)
-
-    def _qualified_bound_call(
-        self, callee: str, qualifier: str, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        targets = self._lookup_targets(rust_scope, qualifier)
-        if targets:
-            return self._exact(
-                self._qualified_target_symbol(t, callee) for t in targets
-            )
-        return self._type_methods_scoped(qualifier, callee, rust_scope)
-
-    def _bound_function(self, target: ImportTarget) -> str:
-        if target.owner or not target.name:
-            return ""
-        return self.index.find_function(target.file, target.name)
-
-    def _open_function_scoped(
-        self, callee: str, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        paths: list[str] = []
-        for file in (self.rel_path, *_visible_open_files(self.file_imports, rust_scope)):
-            hit = self.index.find_function(file, callee)
-            if hit:
-                paths.append(hit)
-        return self._exact(paths)
-
-    def _bare_call(
-        self, callee: str, frames: Frames, rust_scope: tuple[str, ...]
-    ) -> str | None:
-        binding = lookup(frames, callee)
-        if binding is not None:
-            if binding.targets:
-                return self._exact(self._bound_function(t) for t in binding.targets)
-            return None
-        own = self.index.functions.get(self.rel_path, {}).get(callee)
-        targets = self._lookup_targets(rust_scope, callee)
-        if targets:
-            # Rust rejects a root `use` and a root `fn` naming the same value, so beside such a
-            # function the binding is a module or type (`use std::process; fn process()`).
-            if callee in self.root_functions and targets == self.file_imports.targets((), callee):
-                return own
-            return self._exact(self._bound_function(t) for t in targets)
-        if own:
-            return own
-        return self._open_function_scoped(callee, rust_scope)
-
-    def _resolve_chain(
-        self,
-        chain: list[str],
-        rust_scope: tuple[str, ...],
-        inline_names: tuple[str, ...],
-    ) -> _ResolvedPath | None:
-        current_module = self.file_module + inline_names
-        first = chain[0]
-        if first in ("crate", "self", "super"):
-            return _resolve_path_segments(
-                self.rel_path, self.file_set, tuple(chain),
-                current_module, self.crate_root,
-            )
-        targets = self._lookup_targets(rust_scope, first)
-        if targets:
-            module_targets = [
-                target for target in targets
-                if not target.name and target.file
-            ]
-            if not module_targets:
-                return None
-            results = {
-                _resolve_from_module_target(
-                    target.file, tuple(chain[1:]), self.crate_root,
-                    self.file_set, self.rel_path,
-                )
-                for target in module_targets
-            }
-            return next(iter(results)) if len(results) == 1 else None
-        return _resolve_from_base(
-            self.crate_root, tuple(chain), self.crate_root,
-            self.file_set, self.rel_path,
-        )
-
-    def _path_call(
-        self,
-        callee: str,
-        chain: list[str],
-        rust_scope: tuple[str, ...],
-        inline_names: tuple[str, ...],
-    ) -> str | None:
-        resolved = self._resolve_chain(chain, rust_scope, inline_names)
-        if resolved is None:
-            return None
-        if not resolved.items:
-            return self.index.functions.get(resolved.file, {}).get(callee)
-        if len(resolved.items) == 1:
-            return self.index.methods.get(resolved.file, {}).get(
-                (resolved.items[0], callee)
-            )
-        return None
-
-
-class _RustCallEdgeWalker(_CallEdgeWalker):
-    """Walks one Rust file, recording call edges under the Rust scoping rules."""
-
-    def __init__(
-        self,
-        data: bytes,
-        rel_path: str,
-        tl_lookup: dict[tuple[str, str], str],
-        method_lookup: dict[tuple[str, str, str], str],
-        resolver: _RustCallResolver,
-    ) -> None:
-        super().__init__("rust", data, rel_path, tl_lookup, method_lookup, resolver)
-        self.rust_resolver = resolver
-
-    def walk_rust(
-        self,
-        node: Node,
-        caller_sym: str = "",
-        class_ctx: str = "",
-        rust_scope: tuple[str, ...] = (),
-        frames: Frames = (),
-        own_fields: dict[str, Binding] | None = None,
-    ) -> None:
-        enclosing = frames[-1] if frames else None
-        frames = self._rust_child_frames(node, frames)
-        rust_scope = self._rust_child_scope(node, rust_scope)
-        class_ctx, own_fields = self._rust_owner_fields(node, class_ctx, own_fields)
-        caller_sym = self._rust_caller_sym(node, caller_sym, class_ctx)
-        if caller_sym and node.type == "call_expression":
-            self._record_rust_call(
-                node, caller_sym, class_ctx, frames, own_fields, rust_scope
-            )
-        for child in node.children:
-            self.walk_rust(
-                child, caller_sym, class_ctx, rust_scope, frames, own_fields
-            )
-        self._rust_bind_declared(node, enclosing)
-
-    def _rust_child_frames(self, node: Node, frames: Frames) -> Frames:
-        """The frames in force inside *node*, after its scope and parameter entry."""
-        if resets_scope(node, "rust"):
-            frames = ()
-        if opens_scope(node, "rust"):
-            frames = frames + ({},)
-        return self._enter(node, frames)
-
-    def _rust_child_scope(
-        self, node: Node, rust_scope: tuple[str, ...]
-    ) -> tuple[str, ...]:
-        return rust_scope + (_scope_id(node),) if _is_scope_node(node) else rust_scope
-
-    def _rust_owner_fields(
-        self,
-        node: Node,
-        class_ctx: str,
-        own_fields: dict[str, Binding] | None,
-    ) -> tuple[str, dict[str, Binding] | None]:
-        """The class and own fields an `impl` block gives its children."""
-        if node.type != "impl_item":
-            return class_ctx, own_fields
-        type_node = node.child_by_field_name("type")
-        if type_node is not None:
-            class_ctx = _extract_rust_type_name(type_node, self.data) or class_ctx
-        return class_ctx, self._rust_fields(class_ctx)
-
-    def _rust_caller_sym(self, node: Node, caller_sym: str, class_ctx: str) -> str:
-        """The symbol of the function a `function_item` opens."""
-        if node.type != "function_item":
-            return caller_sym
-        fn_name = _child_text(node, "name", self.data)
-        if not fn_name:
-            return caller_sym
-        return self._caller_symbol(fn_name, class_ctx) or caller_sym
-
-    def _rust_bind_declared(
-        self, node: Node, enclosing: dict[str, Binding] | None
-    ) -> None:
-        """A nested name is visible to the frame its enclosing node opened."""
-        if enclosing is None:
-            return
-        decls = declared_bindings(node, self.data, "rust")
-        if decls:
-            enclosing.update(decls)
-
-    def _rust_fields(self, class_ctx: str) -> dict[str, Binding]:
-        table = self.file_imports.class_fields.get(class_ctx) if class_ctx else None
-        if not table:
-            return {}
-        return {name: make_binding(text, "rust") for name, text in table.items()}
-
-    def _record_rust_call(
-        self,
-        node: Node,
-        caller_sym: str,
-        class_ctx: str,
-        frames: Frames,
-        own_fields: dict[str, Binding] | None,
-        rust_scope: tuple[str, ...],
-    ) -> None:
-        callee, chain, separator = _rust_call_target(node, self.data)
-        if not callee:
-            return
-        inline_names = _inline_module_names(node, self.data)
-        target = self.rust_resolver.resolve_rust(
-            callee, chain, separator, class_ctx, frames, own_fields,
-            rust_scope, inline_names,
-        )
-        if target and target != caller_sym and (caller_sym, target) not in self._seen:
-            self._seen.add((caller_sym, target))
-            self.edges.append(CallEdge(caller_path=caller_sym, callee_path=target))
-
-
-def extract_rust_call_edges(
-    text: str,
+def _resolve_module_path(
     rel_path: str,
-    file_imports: FileImports | None,
-    tl_lookup: dict[tuple[str, str], str],
-    method_lookup: dict[tuple[str, str, str], str],
-    imported_files: set[str] | None = None,
-    symbol_index: PolyglotSymbolIndex | None = None,
-) -> list[CallEdge]:
-    """Extract intra-project Rust CallEdges for one file."""
-    tree, data = _parse_tree(text, "rust")
-    if tree is None:
-        return []
-    index = symbol_index or build_symbol_index(tl_lookup, method_lookup)
-    bound = file_imports or FileImports()
-    file_set = set(bound.file_set) if bound.file_set else _index_file_set(index)
-    resolver = _RustCallResolver(
-        rel_path,
-        bound,
-        index,
-        tuple(sorted(imported_files or ())),
-        file_variable_types(tree.root_node, data, "rust"),
-        file_set,
-        frozenset(
-            _clean_name(_child_text(child, "name", data))
-            for child in tree.root_node.children
-            if child.type == "function_item"
-        ),
+    crate_root: tuple[str, ...],
+    file_set: frozenset[str] | set[str],
+    file: str,
+    rest: tuple[str, ...],
+) -> ModulePath | None:
+    """The module path *rest* names inside the module file *file*."""
+    found = _resolve_from_module_target(file, rest, crate_root, file_set, rel_path)
+    return ModulePath(found.file, found.items)
+
+
+def _resolve_leftover(
+    rel_path: str,
+    file_set: frozenset[str] | set[str],
+    crate_root: tuple[str, ...],
+    bound: FileImports,
+    pending: PendingLeaf,
+) -> ModulePath | None:
+    """The module path *pending* names through what its first segment is bound to."""
+    return resolve_through_bindings(
+        pending,
+        _lookup_targets(bound, pending.scope, pending.segments[0]),
+        partial(_resolve_module_path, rel_path, crate_root, file_set),
     )
-    walker = _RustCallEdgeWalker(data, rel_path, tl_lookup, method_lookup, resolver)
-    walker.walk_rust(tree.root_node)
-    return walker.edges
+
+
+def _apply_leftover_leaf(
+    rel_path: str,
+    add_edge: Callable[[str, str], None],
+    bound: FileImports,
+    pending: PendingLeaf,
+    path: ModulePath,
+) -> None:
+    """Bind one resolved leftover the way `_apply_leaf` binds a leaf naming another file."""
+    add_edge(rel_path, path.file)
+    if pending.local:
+        bound.bind(pending.scope, pending.local, _import_target(path.file, path.items))

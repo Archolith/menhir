@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 from menhir.infrastructure.project_scanner_core import SymbolEntry
-from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
+from menhir.infrastructure.polyglot_treesitter_bindings import DEFAULT_EXPORT, FileImports
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _node_text, lang_for_path,
 )
@@ -29,8 +29,14 @@ class PolyglotSymbolIndex:
     imported file of each source file; on a 936-file Kotlin repo that was the largest single cost.
 
     `package_functions` holds the same-package function lookup (#1523): a package key ->
-    function name -> {file: symbol path}. `static_functions` holds the C/C++ functions whose
-    signature says `static`: an includer cannot reach those.
+    function name -> {file: symbol path}. `static_functions` holds the C/C++ names whose every
+    definition in the file says `static`: only a companion source's own translation unit reaches
+    those, never an includer that opened it through its header alone. `private_functions` holds
+    the Kotlin names whose every definition in the file says `private`: another file of the
+    package never reaches those. `jvm_types` holds the JVM package lookup: package name ->
+    top-level type name -> files declaring it, where a Java and a Kotlin file of one package
+    share an entry. `jvm_declared` holds, per file, every class name it declares, nested
+    classes included.
     """
 
     functions: dict[str, dict[str, str]]  # file -> name -> symbol path
@@ -40,17 +46,32 @@ class PolyglotSymbolIndex:
         default_factory=dict
     )
     static_functions: dict[str, set[str]] = field(default_factory=dict)
+    private_functions: dict[str, set[str]] = field(default_factory=dict)
     file_imports: dict[str, FileImports] = field(default_factory=dict)
     package_files: dict[tuple[str, ...], list[str]] = field(default_factory=dict)
+    jvm_types: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    jvm_declared: dict[str, set[str]] = field(default_factory=dict)
     unindexed_files: frozenset[str] = frozenset()  # past the project symbol cap, so none stored
+    rust_enums: dict[str, set[str]] = field(default_factory=dict)  # file -> enum names
 
     def find_function(self, file: str, name: str) -> str:
         """The symbol path, "" when *file* has no such function, HIDDEN when it cannot be told."""
-        return self.functions.get(file, {}).get(name) or self._absent(file)
+        return self.functions.get(file, {}).get(self.defined_name(file, name)) or self._absent(file)
 
     def find_method(self, file: str, cls: str, name: str) -> str:
         """As `find_function`, for the method *name* of *cls*."""
-        return self.methods.get(file, {}).get((cls, name)) or self._absent(file)
+        defined = self.defined_name(file, cls)
+        return self.methods.get(file, {}).get((defined, name)) or self._absent(file)
+
+    def defined_name(self, file: str, name: str) -> str:
+        """The name *file* defines for a bound name: its default export for `DEFAULT_EXPORT`.
+
+        A file whose default export is no local function or class defines nothing under it.
+        """
+        if name != DEFAULT_EXPORT:
+            return name
+        bound = self.file_imports.get(file)
+        return bound.default_export if bound is not None else ""
 
     def _absent(self, file: str) -> str:
         return HIDDEN if file in self.unindexed_files else ""
@@ -71,15 +92,20 @@ def build_symbol_index(
     for (fp, cls, name), sp in method_lookup.items():
         methods.setdefault(fp, {})[(cls, name)] = sp
         by_name.setdefault(fp, {}).setdefault(name, []).append(sp)
+    jvm_types, jvm_declared = _jvm_class_index(file_imports, methods)
     return PolyglotSymbolIndex(
         functions,
         methods,
         by_name,
         _package_function_index(functions, file_imports),
         _static_function_names(symbols),
+        _private_function_names(symbols),
         file_imports if file_imports is not None else {},
         _package_file_index(file_imports),
+        jvm_types,
+        jvm_declared,
         frozenset(unindexed_files),
+        _rust_enum_names(symbols),
     )
 
 
@@ -94,8 +120,8 @@ def _package_key(file: str, file_imports: FileImports) -> tuple[str, ...] | None
     lang = lang_for_path(file)
     if lang == "go":
         return ("go", os.path.dirname(file), file_imports.package)
-    if lang == "kotlin":
-        return ("kotlin", file_imports.package)
+    if lang in ("kotlin", "java"):
+        return (lang, file_imports.package)
     return None
 
 
@@ -131,13 +157,73 @@ def _package_file_index(
     return out
 
 
+def _jvm_class_index(
+    file_imports: dict[str, FileImports] | None,
+    methods: dict[str, dict[tuple[str, str], str]],
+) -> tuple[dict[str, dict[str, list[str]]], dict[str, set[str]]]:
+    """JVM package -> top-level type -> files, and file -> every class it declares.
+
+    A Java and a Kotlin file of one package share an entry. Nested classes are left out of the
+    type lookup but kept in the per-file declared set. Built once per scan.
+    """
+    types: dict[str, dict[str, list[str]]] = {}
+    declared: dict[str, set[str]] = {
+        file: {cls for cls, _name in table} for file, table in methods.items()
+    }
+    for file, bound in (file_imports or {}).items():
+        declared.setdefault(file, set()).update(bound.class_fields)
+        if bound.package and lang_for_path(file) in ("java", "kotlin"):
+            by_name = types.setdefault(bound.package, {})
+            for name in bound.top_level_types:
+                by_name.setdefault(name, []).append(file)
+    return types, {file: names for file, names in declared.items() if names}
+
+
 def _static_function_names(symbols: Iterable[SymbolEntry] | None) -> dict[str, set[str]]:
-    """C/C++ functions whose own signature says `static`: not visible to an includer."""
+    """C/C++ functions whose every definition in the file says `static`.
+
+    A name defined both statically and publicly in one file is still reachable by that name: only
+    a name that is static throughout is invisible to an includer.
+    """
+    return _modifier_function_names(symbols, _C_CPP_LANGS, "static")
+
+
+def _private_function_names(symbols: Iterable[SymbolEntry] | None) -> dict[str, set[str]]:
+    """Kotlin functions whose every definition in the file says `private`.
+
+    A name also defined publicly in that file stays visible: only a name that is private
+    throughout is invisible to another file of the package.
+    """
+    return _modifier_function_names(symbols, frozenset({"kotlin"}), "private")
+
+
+def _modifier_function_names(
+    symbols: Iterable[SymbolEntry] | None, langs: frozenset[str], modifier: str
+) -> dict[str, set[str]]:
+    """Functions of *langs* files whose every definition's signature says *modifier*."""
+    totals: dict[tuple[str, str], int] = {}
+    marked: dict[tuple[str, str], int] = {}
+    for sym in symbols or ():
+        if sym.kind != "function" or lang_for_path(sym.file_path) not in langs:
+            continue
+        key = (sym.file_path, sym.name)
+        totals[key] = totals.get(key, 0) + 1
+        if modifier in sym.signature.split():
+            marked[key] = marked.get(key, 0) + 1
+    out: dict[str, set[str]] = {}
+    for key, total in totals.items():
+        if marked.get(key, 0) == total:
+            out.setdefault(key[0], set()).add(key[1])
+    return out
+
+
+def _rust_enum_names(symbols: Iterable[SymbolEntry] | None) -> dict[str, set[str]]:
+    """Rust files' enum names: their class symbols whose signature says `enum`."""
     out: dict[str, set[str]] = {}
     for sym in symbols or ():
-        if sym.kind != "function" or lang_for_path(sym.file_path) not in _C_CPP_LANGS:
+        if sym.kind != "class" or lang_for_path(sym.file_path) != "rust":
             continue
-        if "static" in sym.signature.split():
+        if "enum" in sym.signature.split():
             out.setdefault(sym.file_path, set()).add(sym.name)
     return out
 
@@ -162,10 +248,10 @@ _TYPE_QUALIFIERS = frozenset({"const", "mut", "dyn", "impl", "struct", "class", 
 
 
 def _type_name(text: str) -> str:
-    """`*hybrid.Searcher` -> `Searcher`, `: Store` -> `Store`, `&mut Foo` -> `Foo`."""
+    """`*hybrid.Searcher` -> `hybrid.Searcher`, `ns::T` -> `T`, `: Store` -> `Store`."""
     for m in _TYPE_NAME.finditer(text):
         if m.group(0) not in _TYPE_QUALIFIERS:
-            return re.split(r"\.|::", m.group(0))[-1]
+            return m.group(0).rsplit("::", 1)[-1]
     return ""
 
 

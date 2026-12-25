@@ -1,7 +1,7 @@
 """Scoped call-edge resolution for the non-Rust polyglot languages.
 
 Part of menhir.infrastructure.polyglot_treesitter; Rust call resolution lives in
-`polyglot_treesitter_rust` and is dispatched by the facade.
+`polyglot_treesitter_rust_calls` and is dispatched by the facade.
 
 A call edge exists only when the language's scoping rules name one definition: a name that is
 explicitly bound and whose target does not hold that definition gets no edge, never a file or
@@ -10,15 +10,19 @@ method that merely shares the name.
 from __future__ import annotations
 
 import os
-import re
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
+from menhir.infrastructure.polyglot_treesitter_chain import (
+    MemberChainMixin,
+    split_receivers,
+)
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS,
     _IMPLICIT_THIS_LANGS,
+    _JVM_LANGS,
     _TS_JS_LANGS,
     _child_text_by_field,
     _first_child_of_types,
@@ -26,6 +30,7 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _parse_tree,
 )
 from menhir.infrastructure.polyglot_treesitter_fields import class_fields_of
+from menhir.infrastructure.polyglot_treesitter_file_vars import file_variable_types
 from menhir.infrastructure.polyglot_treesitter_resolve import (
     HIDDEN,
     PolyglotSymbolIndex,
@@ -36,8 +41,8 @@ from menhir.infrastructure.polyglot_treesitter_scope import (
     Binding,
     Frames,
     declared_bindings,
-    file_variable_types,
     hoisted_bindings,
+    kotlin_package_call,
     lookup,
     make_binding,
     opens_scope,
@@ -56,7 +61,6 @@ if TYPE_CHECKING:
 
 _FIELD_FRAME_LANGS = _C_CPP_LANGS | {"java", "kotlin"}
 _SEPARATORS = ("::", "->", ".")
-_RECEIVER_SPLIT = re.compile(r"::|->|\.")
 _CLASS_CONTEXT_TYPES = frozenset({
     "class_declaration", "class", "record_declaration", "object_declaration",
     "class_specifier", "struct_specifier", "object_literal", "class_body",
@@ -71,7 +75,7 @@ _C_PARAMETER_TYPES = frozenset({"lambda_expression", "function_definition"})
 _C_DECLARED_TYPES = frozenset({"declaration", "parameter_list", "identifier"})
 
 
-class _CallResolver:
+class _CallResolver(MemberChainMixin):
     """Resolves one call site in one file under the language's scoping rules."""
 
     def __init__(
@@ -99,9 +103,10 @@ class _CallResolver:
         recv_var: str,
         frames: Frames,
         own_fields: dict[str, Binding] | None,
+        package_call: bool = False,
     ) -> str | None:
         if not chain:
-            return self._bare(callee, class_ctx, frames)
+            return self._bare(callee, class_ctx, frames, package_call)
         if len(chain) == 1:
             return self._qualified(callee, chain[0], op, class_ctx, recv_var, frames)
         return self._member_chain(callee, chain, op, class_ctx, recv_var, frames, own_fields)
@@ -120,7 +125,9 @@ class _CallResolver:
             return binding.invokable
         return True
 
-    def _bare(self, callee: str, class_ctx: str, frames: Frames) -> str | None:
+    def _bare(
+        self, callee: str, class_ctx: str, frames: Frames, package_call: bool
+    ) -> str | None:
         binding = lookup(frames, callee)
         if binding is not None and self._hides_bare(binding):
             if binding.targets:
@@ -136,29 +143,33 @@ class _CallResolver:
         hit = self.index.functions.get(self.rel_path, {}).get(callee)
         if hit:
             return hit
-        decided, hit = self._package_function(callee)
+        decided, hit = self._package_function(callee, package_call)
         if decided:
             return hit
         return self._open_function(callee)
 
     def _bare_symbol(self, target: ImportTarget) -> str:
         """The exact definition a bound name names: a member of `owner`, else a function."""
+        if not target.file:
+            return HIDDEN
         if target.owner:
             return self.index.find_method(target.file, target.owner, target.name)
         return self.index.find_function(target.file, target.name)
 
     def _open_function(self, callee: str) -> str | None:
-        """A top-level function of exactly one open file; a `static` C function is not open."""
+        """A top-level function of exactly one open file; a `static` C function of a companion
+        source reached only through its header is not open."""
         paths: list[str] = []
+        hidden = self.file_imports.open_in((), companion_only=True) - {self.rel_path}
         for file in (self.rel_path, *self.file_imports.open_in(())):
-            if callee in self.index.static_functions.get(file, ()):
+            if file in hidden and callee in self.index.static_functions.get(file, ()):
                 continue
             sp = self.index.find_function(file, callee)
             if sp:
                 paths.append(sp)
         return _unique(paths)
 
-    def _package_function(self, callee: str) -> tuple[bool, str | None]:
+    def _package_function(self, callee: str, package_call: bool) -> tuple[bool, str | None]:
         """`(decided, path)`: a function of the same declared package; several decide nothing."""
         key = self._package_key()
         if key is None:
@@ -167,12 +178,16 @@ class _CallResolver:
         paths = [
             sp for file, sp in table.items()
             if file != self.rel_path and self._package_file_visible(file)
+            and callee not in self.index.private_functions.get(file, ())
         ]
         if not paths:
             return False, None
+        if self.lang == "kotlin":
+            return True, _unique(paths) if package_call else None
         return True, _unique(paths)
 
     def _package_key(self) -> tuple[str, ...] | None:
+        """The same-package key this file's language scopes by, else None."""
         package = self.file_imports.package
         if not package:
             return None
@@ -209,6 +224,8 @@ class _CallResolver:
         targets = self.file_imports.targets((), q)
         if targets:
             return self._exact(self._qualified_symbol(t, callee) for t in targets)
+        if self.lang in _C_CPP_LANGS and op != "::":
+            return None
         if q == class_ctx:
             return self._own_method(callee, class_ctx)
         return self._type_methods(q, callee)
@@ -228,36 +245,10 @@ class _CallResolver:
             return binding.pointee if op == "->" else None
         return binding.type
 
-    def _member_chain(
-        self,
-        callee: str,
-        chain: list[str],
-        op: str,
-        class_ctx: str,
-        recv_var: str,
-        frames: Frames,
-        own_fields: dict[str, Binding] | None,
-    ) -> str | None:
-        """`this.x.m()` / `recv.x.m()` read the own fields only; longer chains keep the old rule."""
-        if len(chain) == 2:
-            owner = chain[0]
-            if owner == "this" or (recv_var and owner == recv_var and lookup(frames, owner) is None):
-                field = own_fields.get(chain[1]) if own_fields else None
-                if field is None:
-                    return None
-                return self._binding_method(field, callee, op)
-        last = chain[-1]
-        binding = lookup(frames, last)
-        if binding is not None and binding.type:
-            typ = binding.type
-        elif self.file_types.get(last):
-            typ = self.file_types[last]
-        else:
-            typ = last
-        return self._method_of_type(typ, callee)
-
     def _qualified_symbol(self, target: ImportTarget, callee: str) -> str:
         """The exact symbol `Q.f` names: a module's top-level function, else a method."""
+        if not target.file:
+            return HIDDEN
         if not target.name:
             return self.index.find_function(target.file, callee)
         return self.index.find_method(target.file, target.name, callee)
@@ -276,8 +267,10 @@ class _CallResolver:
 
         Go keeps the type's package qualifier and resolves the package through the
         declaring file's binding; an unqualified Go field type is searched in the
-        declaring file's package.
+        declaring file's package. Java/Kotlin/TS names resolve by their full name.
         """
+        if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
+            return self._type_methods(typ, callee, declaring_file)
         qualifier = ""
         if self.lang == "go" and "." in typ:
             qualifier, typ = typ.rsplit(".", 1)
@@ -308,9 +301,18 @@ class _CallResolver:
 
     def _typed_method(self, target: ImportTarget, typ: str, callee: str) -> str:
         """A method of the imported type: the target records the type's original name."""
+        if not target.file:
+            return HIDDEN
         return self.index.find_method(target.file, target.name or typ, callee)
 
-    def _type_methods(self, typ: str, callee: str) -> str | None:
+    def _type_methods(
+        self, typ: str, callee: str, declaring_file: str = ""
+    ) -> str | None:
+        if self.lang in _JVM_LANGS or (self.lang in _TS_JS_LANGS and "." in typ):
+            candidates = self._type_candidates(typ, declaring_file or self.rel_path)
+            return self._exact(
+                self.index.find_method(file, cls, callee) for file, cls in candidates
+            )
         paths: list[str] = []
         for file in (self.rel_path, *self.imported):
             sp = self.index.find_method(file, typ, callee)
@@ -320,13 +322,16 @@ class _CallResolver:
 
     @staticmethod
     def _exact(paths: Iterable[str]) -> str | None:
-        """Across targets: one distinct path resolves, several or none do not."""
+        """Across targets: one distinct path resolves, several or none do not.
+
+        A target outside the repository maps to HIDDEN, so beside a definition it stays ambiguous.
+        """
         distinct = list(dict.fromkeys(p for p in paths if p))
         return distinct[0] if len(distinct) == 1 and distinct[0] != HIDDEN else None
 
 
 def _chain(text: str) -> list[str]:
-    return [part.strip() for part in _RECEIVER_SPLIT.split(text) if part.strip()]
+    return split_receivers(text)
 
 
 def _last_separator(raw: str) -> tuple[int, str]:
@@ -656,8 +661,9 @@ class _CallEdgeWalker:
         callee, chain, op = _call_target(node, self.data, self.lang)
         if not callee:
             return
+        package_call = self.lang == "kotlin" and kotlin_package_call(node)
         target = self.resolver.resolve(
-            callee, chain, op, class_ctx, recv_var, frames, own_fields
+            callee, chain, op, class_ctx, recv_var, frames, own_fields, package_call
         )
         if target and target != caller_sym and (caller_sym, target) not in self._seen:
             self._seen.add((caller_sym, target))

@@ -226,6 +226,22 @@ CASES = {
         "g.cpp": '#include "g.hpp"\nbool grp::contains(int g) { return true; }\n',
         "u.cpp": '#include "g.hpp"\nvoid run(int grp) { grp::contains(grp); }\n'},
         ["u.cpp::run>g.cpp::grp.contains"]),
+    # --- an unbound C/C++ receiver resolves only through `::`
+    "cpp_dot_unbound_receiver": ({
+        "cfg.h": "class Cfg {\npublic:\n  void load();\n};\n",
+        "cfg.cpp": '#include "cfg.h"\nvoid Cfg::load() {}\n',
+        "main.cpp": '#include "cfg.h"\nvoid run() { Cfg.load(); }\n'},
+        []),
+    "cpp_arrow_unbound_receiver": ({
+        "cfg.h": "class Cfg {\npublic:\n  void load();\n};\n",
+        "cfg.cpp": '#include "cfg.h"\nvoid Cfg::load() {}\n',
+        "main.cpp": '#include "cfg.h"\nvoid run() { Cfg->load(); }\n'},
+        []),
+    "cpp_colon_unbound_receiver": ({
+        "cfg.h": "class Cfg {\npublic:\n  void load();\n};\n",
+        "cfg.cpp": '#include "cfg.h"\nvoid Cfg::load() {}\n',
+        "main.cpp": '#include "cfg.h"\nvoid run() { Cfg::load(); }\n'},
+        ["main.cpp::run>cfg.cpp::Cfg.load"]),
     # --- a prototype's or function type's parameter names stay in their own list
     "cpp_prototype_param_vs_field": ({
         "ab.hpp": "class Alpha {\npublic:\n  void go() {}\n};\nclass Beta {\npublic:\n  void go() {}\n};\n",
@@ -268,6 +284,524 @@ CASES = {
         "src/a.ts": "export function save() {}\n",
         "src/m.ts": "import { save } from './a';\nexport function go(o: any) {\n  for (let save = 0; save < 3; save++) {}\n  save();\n}\n"},
         ["src/m.ts::go>src/a.ts::save"]),
+    # --- a `static` C/C++ function is unreachable only through a header's companion source
+    "c_static_inline_header_function": ({
+        "util.h": "static inline int clamp(int v, int lo, int hi) {\n  return v < lo ? lo : (v > hi ? hi : v);\n}\n",
+        "main.c": '#include "util.h"\nint run(void) {\n  return clamp(5, 0, 3);\n}\n'},
+        ["main.c::run>util.h::clamp"]),
+    "cpp_static_and_inline_header_functions": ({
+        "util.hpp": "static inline int clampi(int v) { return v; }\ninline int twice(int v) { return v * 2; }\n",
+        "main.cpp": '#include "util.hpp"\nint run() {\n  return clampi(1) + twice(2);\n}\n'},
+        ["main.cpp::run>util.hpp::clampi", "main.cpp::run>util.hpp::twice"]),
+    "c_direct_include_of_a_source_keeps_its_static_function": ({
+        "parser.c": "static int parse_digit(char c) {\n  return c - '0';\n}\nint parse(const char *s) {\n  return parse_digit(s[0]);\n}\n",
+        "test_parser.c": '#include "parser.c"\nint test_digit(void) {\n  return parse_digit(\'7\');\n}\n'},
+        ["parser.c::parse>parser.c::parse_digit", "test_parser.c::test_digit>parser.c::parse_digit"]),
+    "c_static_function_of_a_standalone_header": ({
+        "u.h": "static int once(void) {\n  return 1;\n}\n",
+        "m.c": '#include "u.h"\nint run(void) {\n  return once();\n}\n'},
+        ["m.c::run>u.h::once"]),
+    "cpp_static_overload_beside_a_public_one": ({
+        "cal.h": "int clipped(int d);\n",
+        "cal.cpp": '#include "cal.h"\nstatic int clipped(int n, int t) {\n  return n - t;\n}\nint clipped(int d) {\n  return clipped(d, 1);\n}\n',
+        "msg.cpp": '#include "cal.h"\nint show() {\n  return clipped(3);\n}\n'},
+        ["msg.cpp::show>cal.cpp::clipped"]),
+    # --- Go explicit import alias and literal-typed locals
+    "go_import_alias_equals_dir": ({
+        **GO,
+        "config/config.go": "package cfg\n\nfunc Load() {}\n",
+        "api/api.go": 'package api\n\nimport config "ex.com/d/config"\n\nfunc Run() {\n\tconfig.Load()\n}\n'},
+        ["api/api.go::Run>config/config.go::Load"]),
+    "go_import_unaliased_declared_package": ({
+        **GO,
+        "config/config.go": "package cfg\n\nfunc Load() {}\n",
+        "api/api.go": 'package api\n\nimport "ex.com/d/config"\n\nfunc Run() {\n\tcfg.Load()\n}\n'},
+        ["api/api.go::Run>config/config.go::Load"]),
+    "go_short_var_struct_literal": ({
+        **GO, **STORE_GO,
+        "api/api.go": 'package api\n\nimport "ex.com/d/store"\n\nfunc Run() {\n\ts := store.Store{}\n\ts.Get(1)\n}\n'},
+        ["api/api.go::Run>store/store.go::Store.Get"]),
+    "go_short_var_addr_struct_literal": ({
+        **GO, **STORE_GO,
+        "api/api.go": 'package api\n\nimport "ex.com/d/store"\n\nfunc Run() {\n\ts := &store.Store{}\n\ts.Get(1)\n}\n'},
+        ["api/api.go::Run>store/store.go::Store.Get"]),
+    "go_short_var_slice_literal": ({
+        **GO, **STORE_GO,
+        "api/api.go": 'package api\n\nimport "ex.com/d/store"\n\nfunc Run() {\n\ts := []store.Store{}\n\ts.Get(1)\n}\n'},
+        []),
+    "go_short_var_same_package_literal": ({
+        **GO, **STORE_GO,
+        "store/run.go": "package store\n\ntype Local struct{}\n\nfunc (s *Local) Get() {}\n\nfunc Run() {\n\ts := Local{}\n\ts.Get(1)\n}\n"},
+        ["store/run.go::Run>store/run.go::Local.Get"]),
+    "go_short_var_positional_literals": ({
+        **GO,
+        "store/store.go": "package store\n\ntype Store struct{}\n\nfunc (s *Store) Get() {}\n\ntype Cache struct{}\n\nfunc (c *Cache) Get() {}\n",
+        "api/api.go": 'package api\n\nimport "ex.com/d/store"\n\nfunc Run() {\n\ta, b := store.Cache{}, store.Store{}\n\ta.Get()\n\tb.Get()\n}\n'},
+        ["api/api.go::Run>store/store.go::Cache.Get", "api/api.go::Run>store/store.go::Store.Get"]),
+    "go_short_var_mismatched_counts": ({
+        **GO,
+        "store/store.go": "package store\n\ntype Store struct{}\n\nfunc (s *Store) Get() {}\n\nfunc Pair() (Store, int) { return Store{}, 0 }\n",
+        "api/api.go": 'package api\n\nimport "ex.com/d/store"\n\nfunc Run() {\n\ta, b := store.Pair()\n\ta.Get()\n}\n'},
+        ["api/api.go::Run>store/store.go::Pair"]),
+    # --- Rust struct-literal (no written type) local
+    "rust_let_struct_literal": ({
+        **CARGO,
+        "src/lib.rs": "struct A;\nstruct B;\n\nimpl A {\n    fn go(&self) {}\n}\n\nimpl B {\n    fn go(&self) {}\n}\n\npub fn run() {\n    let x = A {};\n    x.go();\n}\n"},
+        ["src/lib.rs::run>src/lib.rs::A.go"]),
+    # --- one field step for `a.b.m()`, no guessing for longer chains
+    "go_field_chain_one_step": ({
+        **GO,
+        "store/store.go": (
+            "package store\n\n"
+            "type C struct{}\n\nfunc (c *C) M() {}\n\n"
+            "type Z struct{}\n\nfunc (z *Z) M() {}\n\n"
+            "type B struct {\n\tc *C\n}\n\nfunc (b *B) M() {}\n\n"
+            "type A struct {\n\tb *B\n}\n"
+        ),
+        "store/run.go": (
+            "package store\n\n"
+            "func Go(a *A) {\n\ta.b.M()\n}\n\n"
+            "func Unknown(x interface{}) {\n\tx.b.M()\n}\n\n"
+            "func Unbound() {\n\tx.b.M()\n}\n\n"
+            "func Deep(a *A) {\n\ta.b.c.M()\n}\n"
+        ),
+    }, ["store/run.go::Go>store/store.go::B.M"]),
+    "java_field_chain_one_step": ({
+        **JV,
+        J + "x/C.java": "package x;\npublic class C { public void m() {} }\n",
+        J + "x/Z.java": "package x;\npublic class Z { public void m() {} }\n",
+        J + "x/B.java": "package x;\npublic class B { public C c; public void m() {} }\n",
+        J + "x/A.java": "package x;\npublic class A { public B b; }\n",
+        J + "y/S.java": (
+            "package y;\nimport x.A;\nimport x.B;\nimport x.C;\nimport x.Z;\n"
+            "public class S {\n"
+            "  void go(A a) { a.b.m(); }\n"
+            "  void unknown(Object x) { x.b.m(); }\n"
+            "  void unbound() { x.b.m(); }\n"
+            "  void deep(A a) { a.b.c.m(); }\n"
+            "}\n"
+        ),
+    }, ["src/y/S.java::S.go>src/x/B.java::B.m"]),
+    "java_field_chain_external_root_no_guess": ({
+        **JV,
+        J + "x/client.java": "package x;\npublic class client { public void send() {} }\n",
+        J + "y/T.java": (
+            "package y;\nimport x.client;\n"
+            "public class T {\n"
+            "  void go(External other) { other.client.send(); }\n"
+            "}\n"
+        ),
+    }, []),
+    "kotlin_field_chain_one_step": ({
+        **KT,
+        J + "x/C.kt": "package x\n\nclass C {\n    fun m() {}\n}\n",
+        J + "x/Z.kt": "package x\n\nclass Z {\n    fun m() {}\n}\n",
+        J + "x/B.kt": "package x\n\nclass B {\n    val c: C = C()\n    fun m() {}\n}\n",
+        J + "x/A.kt": "package x\n\nclass A {\n    val b: B = B()\n}\n",
+        J + "y/S.kt": (
+            "package y\n\nimport x.A\nimport x.B\nimport x.C\n\n"
+            "class S {\n"
+            "    fun go(a: A) {\n        a.b.m()\n    }\n"
+            "    fun unknown(x: Any) {\n        x.b.m()\n    }\n"
+            "    fun unbound() {\n        x.b.m()\n    }\n"
+            "    fun deep(a: A) {\n        a.b.c.m()\n    }\n"
+            "}\n"
+        ),
+    }, ["src/y/S.kt::S.go>src/x/B.kt::B.m"]),
+    "ts_field_chain_one_step": ({
+        **TS,
+        "src/b.ts": (
+            "export class C {\n  m() {}\n}\n"
+            "export class Z {\n  m() {}\n}\n"
+            "export class B {\n  c: C;\n  m() {}\n}\n"
+        ),
+        "src/a.ts": (
+            "import { B } from './b';\n"
+            "export class A {\n  b: B;\n}\n"
+        ),
+        "src/load.ts": (
+            "import { A } from './a';\n"
+            "export function go(a: A) {\n  a.b.m();\n}\n"
+            "export function unknown(x: any) {\n  x.b.m();\n}\n"
+            "export function unbound() {\n  x.b.m();\n}\n"
+            "export function deep(a: A) {\n  a.b.c.m();\n}\n"
+        ),
+    }, ["src/load.ts::go>src/b.ts::B.m"]),
+    "cpp_field_chain_one_step": ({
+        "ab.hpp": (
+            "class C {\npublic:\n  void m() {}\n};\n"
+            "class Z {\npublic:\n  void m() {}\n};\n"
+            "class B {\npublic:\n  C c;\n  void m() {}\n};\n"
+            "class A {\npublic:\n  B b;\n};\n"
+        ),
+        "m.cpp": (
+            '#include "ab.hpp"\n'
+            "void go(A a) {\n  a.b.m();\n}\n"
+            "void unknown(Unknown& x) {\n  x.b.m();\n}\n"
+            "void unbound() {\n  x.b.m();\n}\n"
+            "void deep(A a) {\n  a.b.c.m();\n}\n"
+        ),
+    }, ["m.cpp::go>ab.hpp::B.m"]),
+    # --- Kotlin: a same-package function in another file answers only a receiver-free caller
+    "kt_same_package_expression_body_caller": ({**KT,
+        J + "a/A.kt": "package a\n\nfun helper(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun use(): Int = helper()\n"},
+        ["src/a/B.kt::use>src/a/A.kt::helper"]),
+    "kt_same_package_stops_before_star_import": ({**KT,
+        J + "a/A.kt": "package a\n\nfun helper(): Int = 1\n",
+        J + "b/X.kt": "package b\n\nfun helper(): Int = 2\n",
+        J + "a/B.kt": "package a\n\nimport b.*\n\nclass C { fun use(): Int = helper() }\n"},
+        []),
+    "kt_inherited_member_vs_same_package_fun": ({**KT,
+        J + "a/Base.kt": "package a\n\nopen class Base {\n    open fun run() {}\n}\n",
+        J + "a/Sub.kt": "package a\n\nclass Sub : Base() {\n    fun go() { run() }\n}\n",
+        J + "a/Top.kt": "package a\n\nfun run() {}\n"},
+        []),
+    # --- Kotlin: only a receiver-free top-level call reaches another file's same-package function
+    "kt_package_fun_top_level_caller": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun use(): Int {\n    return other()\n}\n"},
+        ["src/a/B.kt::use>src/a/A.kt::other"]),
+    "kt_package_fun_in_class_method": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nclass B {\n    fun use(): Int = other()\n}\n"},
+        []),
+    "kt_package_fun_in_extension_function": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun String.use(): Int = other()\n"},
+        []),
+    "kt_package_fun_in_with_lambda": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun use(x: Int) {\n    with(x) { other() }\n}\n"},
+        []),
+    "kt_package_fun_in_anonymous_object": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun use() {\n    val o = object : T {\n        fun g() { other() }\n    }\n}\n"},
+        []),
+    "kt_package_fun_two_visible_definitions": ({**KT,
+        J + "a/A.kt": "package a\n\nfun other(): Int = 1\n",
+        J + "a/C.kt": "package a\n\nfun other(): Int = 2\n",
+        J + "a/B.kt": "package a\n\nfun use(): Int {\n    return other()\n}\n"},
+        []),
+    "kt_package_fun_private_in_other_file": ({**KT,
+        J + "a/A.kt": "package a\n\nprivate fun other(): Int = 1\n",
+        J + "a/B.kt": "package a\n\nfun use(): Int {\n    return other()\n}\n"},
+        []),
+    "kt_package_fun_private_does_not_make_two": ({**KT,
+        J + "a/A.kt": "package a\n\nprivate fun other(): Int = 1\n",
+        J + "a/C.kt": "package a\n\nfun other(): Int = 2\n",
+        J + "a/B.kt": "package a\n\nfun use(): Int {\n    return other()\n}\n"},
+        ["src/a/B.kt::use>src/a/C.kt::other"]),
+    # --- Java/Kotlin dotted types and qualifiers match only the full class name
+    "java_dotted_package_qualifier_full_name": ({**JV,
+        J + "x/Foo.java": "package x;\npublic class Foo { public static void create() {} }\n",
+        J + "z/Foo.java": "package z;\npublic class Foo { public static void create() {} }\n",
+        J + "y/Svc.java": "package y;\nimport x.Foo;\npublic class Svc {\n  void go() { z.Foo.create(); }\n}\n"},
+        ["src/y/Svc.java::Svc.go>src/z/Foo.java::Foo.create"]),
+    "java_external_qualified_type_never_matches_last_segment": ({**JV,
+        J + "x/Files.java": "package x;\npublic class Files { public static void delete() {} }\n",
+        J + "y/Svc.java": "package y;\nimport x.Files;\npublic class Svc {\n  void go() { java.nio.file.Files.delete(); }\n}\n"},
+        []),
+    "java_nested_type_same_package": ({**JV,
+        J + "a/O.java": "package a;\npublic class O {\n  public static class B {\n    public static void mk() {}\n  }\n}\n",
+        J + "a/Use.java": "package a;\npublic class Use {\n  void go() { O.B.mk(); }\n}\n"},
+        ["src/a/Use.java::Use.go>src/a/O.java::B.mk"]),
+    "java_qualified_parameter_type_full_name": ({**JV,
+        J + "x/Foo.java": "package x;\npublic class Foo { public void work() {} }\n",
+        J + "z/Foo.java": "package z;\npublic class Foo { public void work() {} }\n",
+        J + "y/Svc.java": "package y;\nimport x.Foo;\npublic class Svc {\n  void good(z.Foo x) { x.work(); }\n  void bad(java.util.Foo x) { x.work(); }\n}\n"},
+        ["src/y/Svc.java::Svc.good>src/z/Foo.java::Foo.work"]),
+    "kt_dotted_package_qualifier_full_name": ({**KT,
+        J + "x/Foo.kt": "package x\n\nclass Foo {\n    companion object {\n        fun create() {}\n    }\n}\n",
+        J + "z/Foo.kt": "package z\n\nclass Foo {\n    companion object {\n        fun create() {}\n    }\n}\n",
+        J + "y/Svc.kt": "package y\n\nimport x.Foo\n\nclass Svc {\n    fun go() { z.Foo.create() }\n}\n"},
+        ["src/y/Svc.kt::Svc.go>src/z/Foo.kt::Foo.create"]),
+    "kt_dotted_parameter_type_full_name": ({**KT,
+        J + "x/Foo.kt": "package x\n\nclass Foo {\n    fun work() {}\n}\n",
+        J + "z/Foo.kt": "package z\n\nclass Foo {\n    fun work() {}\n}\n",
+        J + "y/Svc.kt": "package y\n\nimport x.Foo\n\nclass Svc {\n    fun good(x: z.Foo) { x.work() }\n    fun bad(x: java.util.Foo) { x.work() }\n}\n"},
+        ["src/y/Svc.kt::Svc.good>src/z/Foo.kt::Foo.work"]),
+    "kt_nested_type_same_package": ({**KT,
+        J + "a/O.kt": "package a\n\nclass O {\n    object B {\n        fun mk() {}\n    }\n}\n",
+        J + "a/Use.kt": "package a\n\nfun go() { O.B.mk() }\n"},
+        ["src/a/Use.kt::go>src/a/O.kt::B.mk"]),
+    # --- TS: `ns.Type` resolves only when `ns` is an import binding
+    "ts_ns_type_resolves_only_through_import_binding": ({**TS,
+        "src/types.ts": "export class Type {\n  work() {}\n  static create() {}\n}\n",
+        "src/use.ts": (
+            "import * as ns from './types';\n"
+            "export function good(x: ns.Type) { x.work(); }\n"
+            "export function bad(y: other.Type) { y.work(); }\n"
+            "export function qualifierGood() { ns.Type.create(); }\n"
+            "export function qualifierBad() { other.Type.create(); }\n"
+        )},
+        ["src/use.ts::good>src/types.ts::Type.work",
+         "src/use.ts::qualifierGood>src/types.ts::Type.create"]),
+    # --- JVM simple-type precedence: explicit import, own file, same package, star import
+    "java_star_import_nested_type_same_package": ({**JV,
+        J + "a/Outer.java": "package a;\npublic class Outer {\n  public static class Config { public void load() {} }\n}\n",
+        J + "a/Use.java": "package a;\nimport ext.*;\npublic class Use {\n  void go() {\n    Config c = null;\n    c.load();\n  }\n}\n"},
+        []),
+    "java_star_import_top_level_type_same_package": ({**JV,
+        J + "a/Outer.java": "package a;\npublic class Outer {\n  public static class Config { public void load() {} }\n}\n",
+        J + "a/Config.java": "package a;\npublic class Config { public void load() {} }\n",
+        J + "a/Use.java": "package a;\nimport ext.*;\npublic class Use {\n  void go() {\n    Config c = null;\n    c.load();\n  }\n}\n"},
+        ["src/a/Use.java::Use.go>src/a/Config.java::Config.load"]),
+    "java_same_package_type_beats_star_import": ({**JV,
+        J + "a/Config.java": "package a;\npublic class Config { public void load() {} }\n",
+        J + "b/Config.java": "package b;\npublic class Config { public void load() {} }\n",
+        J + "a/Use.java": "package a;\nimport b.*;\npublic class Use {\n  void go() {\n    Config c = null;\n    c.load();\n  }\n}\n"},
+        ["src/a/Use.java::Use.go>src/a/Config.java::Config.load"]),
+    "kt_star_import_nested_type_same_package": ({**KT,
+        J + "a/Outer.kt": "package a\n\nclass Outer {\n    class Config {\n        fun load() {}\n    }\n}\n",
+        J + "a/Use.kt": "package a\n\nimport ext.*\n\nclass Use {\n    fun go(c: Config) {\n        c.load()\n    }\n}\n"},
+        []),
+    "kt_star_import_top_level_type_same_package": ({**KT,
+        J + "a/Outer.kt": "package a\n\nclass Outer {\n    class Config {\n        fun load() {}\n    }\n}\n",
+        J + "a/Config.kt": "package a\n\nclass Config {\n    fun load() {}\n}\n",
+        J + "a/Use.kt": "package a\n\nimport ext.*\n\nclass Use {\n    fun go(c: Config) {\n        c.load()\n    }\n}\n"},
+        ["src/a/Use.kt::Use.go>src/a/Config.kt::Config.load"]),
+    "kt_same_package_type_beats_star_import": ({**KT,
+        J + "a/Config.kt": "package a\n\nclass Config {\n    fun load() {}\n}\n",
+        J + "b/Config.kt": "package b\n\nclass Config {\n    fun load() {}\n}\n",
+        J + "a/Use.kt": "package a\n\nimport b.*\n\nclass Use {\n    fun go(c: Config) {\n        c.load()\n    }\n}\n"},
+        ["src/a/Use.kt::Use.go>src/a/Config.kt::Config.load"]),
+    # --- a C/C++ `::` qualifier names a type, never a local or file variable of that name
+    "cpp_colon_qualifier_local_of_same_name": ({
+        "box.hpp": "namespace ns {\nclass Box {\npublic:\n  static void make();\n};\n}\nclass Other {\npublic:\n  static void make();\n};\n",
+        "box.cpp": '#include "box.hpp"\nvoid ns::Box::make() {}\nvoid Other::make() {}\n',
+        "main.cpp": '#include "box.hpp"\nvoid run() {\n  Other Box;\n  ns::Box::make();\n}\n'},
+        ["main.cpp::run>box.cpp::Box.make"]),
+    # --- a name bound to an external target and a repo target names neither: no edge
+    "ts_external_import_beside_repo_import": ({**TS,
+        "src/a.ts": "export function load() {}\n",
+        "src/m.ts": "import { load } from 'ext';\nimport { load } from './a';\nexport function run() { load(); }\n"},
+        []),
+    "ts_repo_import_only": ({**TS,
+        "src/a.ts": "export function load() {}\n",
+        "src/m.ts": "import { load } from './a';\nexport function run() { load(); }\n"},
+        ["src/m.ts::run>src/a.ts::load"]),
+    "java_external_import_beside_repo_import": ({**JV,
+        J + "x/Repo.java": "package x;\npublic class Repo { public void save() {} }\n",
+        J + "y/S.java": "package y;\nimport x.Repo;\nimport ext.Repo;\npublic class S {\n  void go(Repo r) { r.save(); }\n}\n"},
+        []),
+    "java_repo_import_only": ({**JV,
+        J + "x/Repo.java": "package x;\npublic class Repo { public void save() {} }\n",
+        J + "y/S.java": "package y;\nimport x.Repo;\npublic class S {\n  void go(Repo r) { r.save(); }\n}\n"},
+        ["src/y/S.java::S.go>src/x/Repo.java::Repo.save"]),
+    "rust_external_use_beside_repo_use": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\n",
+        "src/a.rs": "pub fn work() {}\n",
+        "src/b.rs": '#[cfg(feature = "ext")]\nuse ext::work;\n#[cfg(not(feature = "ext"))]\nuse crate::a::work;\npub fn run() { work(); }\n'},
+        []),
+    "rust_repo_use_only": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\n",
+        "src/a.rs": "pub fn work() {}\n",
+        "src/b.rs": "use crate::a::work;\npub fn run() { work(); }\n"},
+        ["src/b.rs::run>src/a.rs::work"]),
+    "rust_external_module_beside_repo_module": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\n",
+        "src/a.rs": "pub fn work() {}\n",
+        "src/b.rs": '#[cfg(feature = "ext")]\nuse ext::m;\n#[cfg(not(feature = "ext"))]\nuse crate::a as m;\npub fn run() { m::work(); }\n'},
+        []),
+    "rust_repo_module_only": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\n",
+        "src/a.rs": "pub fn work() {}\n",
+        "src/b.rs": "use crate::a as m;\npub fn run() { m::work(); }\n"},
+        ["src/b.rs::run>src/a.rs::work"]),
+    # --- a default import and `require('./m').foo` bind the target's own definition
+    "ts_default_fn_other_local_name": ({**TS,
+        "src/server.ts": "export default function createServer() { return 1; }\n",
+        "src/app.ts": "import make from './server';\nexport function run() { make(); }\n"},
+        ["src/app.ts::run>src/server.ts::createServer"]),
+    "ts_default_class_static_other_local_name": ({**TS,
+        "src/store.ts": "export default class Store {\n  static open() { return 1; }\n}\n",
+        "src/app.ts": "import Repo from './store';\nexport function run() { Repo.open(); }\n"},
+        ["src/app.ts::run>src/store.ts::Store.open"]),
+    "ts_default_object_not_local_name": ({**TS,
+        "src/server.ts": "export function make() { return 1; }\nexport default { make };\n",
+        "src/app.ts": "import make from './server';\nexport function run() { make(); }\n"},
+        []),
+    "js_require_member_assigned": ({**TS,
+        "lib/x.js": "function foo() { return 1; }\nmodule.exports = { foo };\n",
+        "lib/y.js": "const foo = require('./x').foo;\nfunction run() { foo(); }\n"},
+        ["lib/y.js::run>lib/x.js::foo"]),
+    "js_require_member_direct_call": ({**TS,
+        "lib/x.js": "function foo() { return 1; }\nmodule.exports = { foo };\n",
+        "lib/y.js": "function run() { require('./x').foo(); }\n"},
+        ["lib/y.js::run>lib/x.js::foo"]),
+    "js_require_member_external_beside_repo": ({**TS,
+        "lib/x.js": "function foo() { return 1; }\nmodule.exports = { foo };\n",
+        "lib/y.js": "function foo() { return 2; }\nfunction run() { require('ext').foo(); }\n"},
+        []),
+    # --- Rust: `use` through another `use`, and an own `fn` beside a `use` of its name
+    "rust_use_chain_module_leaf_first": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub struct User;\nimpl User {\n    pub fn new() -> User { User }\n}\n",
+        "src/svc.rs": "use crate::models;\nuse models::User;\npub fn run() { let u = User::new(); }\n"},
+        ["src/svc.rs::run>src/models.rs::User.new"]),
+    "rust_use_chain_module_leaf_second": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub struct User;\nimpl User {\n    pub fn new() -> User { User }\n}\n",
+        "src/svc.rs": "use models::User;\nuse crate::models;\npub fn run() { let u = User::new(); }\n"},
+        ["src/svc.rs::run>src/models.rs::User.new"]),
+    "rust_use_chain_module_alias": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub struct User;\nimpl User {\n    pub fn new() -> User { User }\n}\n",
+        "src/svc.rs": "use crate::models as m;\nuse m::User;\npub fn run() { let u = User::new(); }\n"},
+        ["src/svc.rs::run>src/models.rs::User.new"]),
+    "rust_use_chain_cfg_alias_between_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod plat;\npub mod svc;\n",
+        "src/plat.rs": "pub mod unix;\npub mod windows;\n",
+        "src/plat/unix.rs": "pub struct Handle;\nimpl Handle {\n    pub fn open() {}\n}\n",
+        "src/plat/windows.rs": "pub struct Handle;\nimpl Handle {\n    pub fn open() {}\n}\n",
+        "src/svc.rs": "use crate::plat as p;\n#[cfg(unix)]\nuse p::unix as imp;\nuse imp::Handle;\n#[cfg(windows)]\nuse p::windows as imp;\npub fn run() { Handle::open(); }\n"},
+        []),
+    "rust_use_chain_cfg_alias_between_reversed_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod plat;\npub mod svc;\n",
+        "src/plat.rs": "pub mod unix;\npub mod windows;\n",
+        "src/plat/unix.rs": "pub struct Handle;\nimpl Handle {\n    pub fn open() {}\n}\n",
+        "src/plat/windows.rs": "pub struct Handle;\nimpl Handle {\n    pub fn open() {}\n}\n",
+        "src/svc.rs": "use crate::plat as p;\n#[cfg(windows)]\nuse p::windows as imp;\nuse imp::Handle;\n#[cfg(unix)]\nuse p::unix as imp;\npub fn run() { Handle::open(); }\n"},
+        []),
+    "ts_default_class_field_step": ({**TS, **CLIENT_TS,
+        "src/box.ts": "import { ApiClient } from './client';\nexport default class Box {\n  client: ApiClient;\n}\n",
+        "src/m.ts": "import B from './box';\nexport function go(b: B) { b.client.get('1'); }\n"},
+        ["src/m.ts::go>src/client.ts::ApiClient.get"]),
+    "rust_use_cycle_terminates_without_edge": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\npub mod svc;\n",
+        "src/a.rs": "pub fn b() {}\n",
+        "src/b.rs": "pub fn a() {}\n",
+        "src/svc.rs": "use a::b;\nuse b::a;\npub fn run() { a(); b(); }\n"},
+        []),
+    "rust_use_chain_through_external_name": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub struct User;\nimpl User {\n    pub fn new() -> User { User }\n}\n",
+        "src/svc.rs": "use ext::models;\nuse models::User;\npub fn run() { let u = User::new(); }\n"},
+        []),
+    "rust_own_fn_beside_use_at_root": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub fn work() {}\n",
+        "src/svc.rs": "use crate::models::work;\nfn work() {}\npub fn run() { work(); }\n"},
+        ["src/svc.rs::run>src/svc.rs::work"]),
+    "rust_own_fn_beside_use_in_inline_mod": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub fn work() {}\n",
+        "src/svc.rs": "mod inner {\n    use crate::models::work;\n    fn work() {}\n    pub fn run() { work(); }\n}\n"},
+        ["src/svc.rs::run>src/svc.rs::work"]),
+    "rust_own_fn_cfg_on_fn": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub fn work() {}\n",
+        "src/svc.rs": 'use crate::models::work;\n#[cfg(feature = "a")]\nfn work() {}\npub fn run() { work(); }\n'},
+        []),
+    "rust_own_fn_cfg_on_use": ({**CARGO,
+        "src/lib.rs": "pub mod models;\npub mod svc;\n",
+        "src/models.rs": "pub fn work() {}\n",
+        "src/svc.rs": '#[cfg(feature = "a")]\nuse crate::models::work;\nfn work() {}\npub fn run() { work(); }\n'},
+        []),
+    "rust_block_use_shadows_own_fn": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod svc;\n",
+        "src/a.rs": "pub fn other() {}\n",
+        "src/svc.rs": "fn work() {}\npub fn run() {\n    use crate::a::other as work;\n    work();\n}\n"},
+        ["src/svc.rs::run>src/a.rs::other"]),
+    # --- Rust: a module-qualified type keeps its path, a chain starts at a child module
+    "rust_mod_qualified_param": ({**CARGO,
+        "src/lib.rs": "pub mod config;\npub mod svc;\n",
+        "src/config.rs": "pub struct Config;\nimpl Config { pub fn validate(&self) {} }\n",
+        "src/svc.rs": "use crate::config;\npub fn run(c: &config::Config) { c.validate(); }\n"},
+        ["src/svc.rs::run>src/config.rs::Config.validate"]),
+    "rust_mod_decl_qualified_param": ({**CARGO,
+        "src/main.rs": "mod config;\nfn run(c: config::Config) { c.validate(); }\nfn main() {}\n",
+        "src/config.rs": "pub struct Config;\nimpl Config { pub fn validate(&self) {} }\n"},
+        ["src/main.rs::run>src/config.rs::Config.validate"]),
+    "rust_mod_qualified_field": ({**CARGO,
+        "src/lib.rs": "pub mod config;\npub mod svc;\n",
+        "src/config.rs": "pub struct Config;\nimpl Config { pub fn validate(&self) {} }\n",
+        "src/svc.rs": "use crate::config;\npub struct Svc { cfg: config::Config }\nimpl Svc { pub fn run(&self) { self.cfg.validate(); } }\n"},
+        ["src/svc.rs::Svc.run>src/config.rs::Config.validate"]),
+    "rust_crate_path_param": ({**CARGO,
+        "src/lib.rs": "pub mod config;\npub mod svc;\n",
+        "src/config.rs": "pub struct Config;\nimpl Config { pub fn validate(&self) {} }\n",
+        "src/svc.rs": "pub fn run(c: &crate::config::Config) { c.validate(); }\n"},
+        ["src/svc.rs::run>src/config.rs::Config.validate"]),
+    "rust_mod_alias_enum_glob": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod b;\n",
+        "src/a.rs": "pub struct A;\nimpl A { pub fn go(&self) {} }\npub fn mk() {}\n",
+        "src/b.rs": "use super::a::{self, mk};\npub fn run(x: &a::A) { mk(); a::mk(); x.go(); }\n"},
+        ["src/b.rs::run>src/a.rs::mk", "src/b.rs::run>src/a.rs::A.go"]),
+    "rust_extern_crate_path": ({**CARGO,
+        "src/lib.rs": "pub mod config;\npub mod settings;\n",
+        "src/config.rs": "pub struct Config;\nimpl Config { pub fn builder() -> Config { Config } }\n",
+        "src/settings.rs": "pub fn load() { let s = config::Config::builder(); }\n"},
+        []),
+    "rust_extern_crate_path_mod": ({**CARGO,
+        "src/lib.rs": "pub mod log;\npub mod svc;\n",
+        "src/log.rs": "pub mod fmt;\n",
+        "src/log/fmt.rs": "pub fn init() {}\n",
+        "src/svc.rs": "pub fn load() { log::fmt::init(); }\n"},
+        []),
+    "rust_external_type_path_same_name": ({**CARGO,
+        "src/lib.rs": "pub mod client;\npub mod svc;\n",
+        "src/client.rs": "pub struct Client;\nimpl Client { pub fn get(&self) {} }\n",
+        "src/svc.rs": "use crate::client::Client;\npub fn load(c: &reqwest::Client) { c.get(); }\n"},
+        []),
+    "rust_mod_child_call_without_use": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub fn run() { a::f(); }\n",
+        "src/a.rs": "pub fn f() {}\n"},
+        ["src/lib.rs::run>src/a.rs::f"]),
+    # --- Rust: an impl in another imported file, one field step, enum variant literals
+    "rust_trait_impl_other_file": ({**CARGO,
+        "src/lib.rs": "pub mod store;\npub mod query;\npub mod svc;\n",
+        "src/store.rs": "pub struct Store;\n",
+        "src/query.rs": "use crate::store::Store;\nimpl Store { pub fn find(&self) {} }\npub struct Q;\n",
+        "src/svc.rs": "use crate::store::Store;\nuse crate::query::Q;\npub fn go(s: &Store, q: Q) { s.find(); }\n"},
+        ["src/svc.rs::go>src/query.rs::Store.find"]),
+    "rust_trait_impl_two_files_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod store;\npub mod a;\npub mod b;\npub mod svc;\n",
+        "src/store.rs": "pub struct Store;\n",
+        "src/a.rs": "use crate::store::Store;\nimpl Store { pub fn find(&self) {} }\npub struct X;\n",
+        "src/b.rs": "use crate::store::Store;\nimpl Store { pub fn find(&self) {} }\npub struct Y;\n",
+        "src/svc.rs": "use crate::store::Store;\nuse crate::a::X;\nuse crate::b::Y;\npub fn go(s: &Store) { s.find(); }\n"},
+        []),
+    "rust_one_field_step": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod svc;\n",
+        "src/a.rs": "pub struct A { pub b: B }\npub struct B;\nimpl B { pub fn m(&self) {} }\n",
+        "src/svc.rs": "use crate::a::A;\npub fn run(a: &A) { a.b.m(); }\n"},
+        ["src/svc.rs::run>src/a.rs::B.m"]),
+    "rust_two_field_steps_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod svc;\n",
+        "src/a.rs": "pub struct A { pub b: B }\npub struct B { pub c: C }\npub struct C;\nimpl C { pub fn m(&self) {} }\n",
+        "src/svc.rs": "use crate::a::A;\npub fn run(a: &A) { a.b.c.m(); }\n"},
+        []),
+    "rust_field_named_like_local_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod svc;\n",
+        "src/a.rs": "pub struct A { pub b: u32 }\npub struct B;\nimpl B { pub fn m(&self) {} }\n",
+        "src/svc.rs": "use crate::a::{A, B};\npub fn run(a: &A, b: &B) { a.b.m(); }\n"},
+        []),
+    "rust_field_type_from_declaring_file": ({**CARGO,
+        "src/lib.rs": "pub mod a;\npub mod real;\npub mod fake;\npub mod svc;\n",
+        "src/a.rs": "use crate::real::B;\npub struct A { pub b: B }\n",
+        "src/real.rs": "pub struct B;\nimpl B { pub fn m(&self) {} }\n",
+        "src/fake.rs": "pub struct B;\nimpl B { pub fn m(&self) {} }\n",
+        "src/svc.rs": "use crate::a::A;\nuse crate::fake::B;\npub fn run(a: &A) { a.b.m(); }\n"},
+        ["src/svc.rs::run>src/real.rs::B.m"]),
+    "rust_enum_struct_pattern": ({**CARGO,
+        "src/lib.rs": "pub mod e;\npub mod svc;\n",
+        "src/e.rs": "pub enum Msg { Move { x: i32 } }\nimpl Msg { pub fn apply(&self) {} }\n",
+        "src/svc.rs": "use crate::e::Msg;\npub fn run() { let v = Msg::Move { x: 1 }; v.apply(); }\n"},
+        ["src/svc.rs::run>src/e.rs::Msg.apply"]),
+    "rust_variant_named_like_struct_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod e;\npub mod m;\npub mod svc;\n",
+        "src/e.rs": "pub enum Msg { Move { x: i32 } }\nimpl Msg { pub fn apply(&self) {} }\n",
+        "src/m.rs": "pub struct Move;\nimpl Move { pub fn apply(&self) {} }\n",
+        "src/svc.rs": "use crate::e::Msg;\nuse crate::m::Move;\npub fn one() { let v = Msg::Move { x: 1 }; v.apply(); }\npub fn two() { let v = other_crate::Msg::Move { x: 1 }; v.apply(); }\n"},
+        ["src/svc.rs::one>src/e.rs::Msg.apply"]),
+    "rust_impl_on_same_named_other_type_no_edge": ({**CARGO,
+        "src/lib.rs": "pub mod store;\npub mod other;\npub mod svc;\n",
+        "src/store.rs": "pub struct Store;\n",
+        "src/other.rs": "pub struct Store;\nimpl Store { pub fn find(&self) {} }\npub struct Q;\n",
+        "src/svc.rs": "use crate::store::Store;\nuse crate::other::Q;\npub fn go(s: &Store, q: Q) { s.find(); }\n"},
+        []),
 }
 
 
@@ -298,6 +832,10 @@ CAPPED = {
         "m.cpp": '#include "inc/a.hpp"\n#include "inc/b.hpp"\nvoid run(two::Box x) { x.open(); }\n',
         "inc/a.hpp": "namespace one { class Box { public: void open() {} }; }\n",
         "inc/b.hpp": "namespace two { class Box { public: void open() {} }; }\n"}, 3),
+    "java_top_level_type_past_cap": ({
+        "Use.java": "package p;\npublic class Use {\n  void go() {\n    Config c = null;\n    c.load();\n  }\n}\n",
+        "p/a.java": "package p;\npublic class Config { public void load() {} }\n",
+        "p/b.java": "package p;\npublic class Config { public void load() {} }\n"}, 4),
 }
 
 

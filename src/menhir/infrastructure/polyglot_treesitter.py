@@ -53,7 +53,7 @@ from menhir.infrastructure.polyglot_treesitter_resolve import (
 from menhir.infrastructure.polyglot_treesitter_call_resolve import (
     extract_polyglot_call_edges as _extract_non_rust_call_edges,
 )
-from menhir.infrastructure.polyglot_treesitter_rust import (
+from menhir.infrastructure.polyglot_treesitter_rust_calls import (
     extract_rust_call_edges,
 )
 

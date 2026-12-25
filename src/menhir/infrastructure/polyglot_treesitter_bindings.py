@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 
 Scope = tuple[str, ...]
 
+# A bound name standing for the target file's default export (`import x from './m'`): the local
+# name is not the name written there, and a file that has no default function or class binds
+# nothing, so the local name never falls back to a definition that merely shares it.
+DEFAULT_EXPORT = "\0default"
+
 
 @dataclass(frozen=True)
 class ImportTarget:
@@ -31,7 +36,12 @@ class ImportTarget:
 
 @dataclass
 class FileImports:
-    """What one file's import statements bind, per scope (`()` for every language but Rust)."""
+    """What one file's import statements bind, per scope (`()` for every language but Rust).
+
+    `top_level_types` names the Java/Kotlin type declarations at the file's top level; nested
+    types are not included. `default_export` names the local function or class the file
+    default-exports, `""` when its default export is anything else.
+    """
 
     names: dict[Scope, dict[str, set[ImportTarget]]] = field(default_factory=dict)
     open_files: dict[Scope, set[str]] = field(default_factory=dict)
@@ -39,6 +49,9 @@ class FileImports:
     file_set: frozenset[str] = frozenset()
     parent_visible: set[Scope] = field(default_factory=set)
     class_fields: dict[str, dict[str, str]] = field(default_factory=dict)
+    top_level_types: set[str] = field(default_factory=set)
+    direct_files: dict[Scope, set[str]] = field(default_factory=dict)
+    default_export: str = ""
 
     def bind(self, scope: Scope, local: str, target: ImportTarget) -> None:
         """Bind *local* in *scope* to *target*; several targets mean an ambiguous name."""
@@ -49,16 +62,27 @@ class FileImports:
         """Record that *local* names something no scanned file holds."""
         self.bind(scope, local, ImportTarget("", local))
 
-    def open_file(self, scope: Scope, file: str) -> None:
-        """Make *file*'s top-level functions visible unqualified in *scope*."""
-        if file:
-            self.open_files.setdefault(scope, set()).add(file)
+    def open_file(self, scope: Scope, file: str, companion: bool = False) -> None:
+        """Make *file*'s top-level functions visible unqualified in *scope*.
+
+        *companion* opens a header's implementation source, reached only through that header: a
+        direct include of the same file in this scope, in either order, takes that mark away.
+        """
+        if not file:
+            return
+        self.open_files.setdefault(scope, set()).add(file)
+        if not companion:
+            self.direct_files.setdefault(scope, set()).add(file)
 
     def targets(self, scope: Scope, local: str) -> set[ImportTarget]:
         return self.names.get(scope, {}).get(local, set())
 
-    def open_in(self, scope: Scope) -> set[str]:
-        return self.open_files.get(scope, set())
+    def open_in(self, scope: Scope, companion_only: bool = False) -> set[str]:
+        """The files opened in *scope*; *companion_only* keeps those reached through a header."""
+        files = self.open_files.get(scope, set())
+        if not companion_only:
+            return files
+        return files - self.direct_files.get(scope, set())
 
     def expose_parent(self, scope: Scope) -> None:
         """Make the enclosing module scope visible from *scope* (`use super::*`)."""
