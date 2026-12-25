@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 _TYPE_PATH = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*")
 _TYPE_QUALIFIERS = frozenset({"const", "mut", "dyn", "impl", "struct", "class", "volatile"})
 _PLAIN_FIELD_TYPE = re.compile(
-    r"^(?:&\s*(?:'[A-Za-z_][A-Za-z0-9_]*\s*)?(?:mut\s+)?)*"
+    r"^(?:&\s*(?:'[A-Za-z_][A-Za-z0-9_]*(?:\s+mut\s+|\s+|(?=&))|mut\s+)?)*"
     r"([A-Za-z_][A-Za-z0-9_]*)$"
 )
 
