@@ -161,10 +161,18 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     if reason == "erased_incomplete":
         return _describe_incomplete(node_uuid, outcome)
     if reason == "erased":
-        message = (
-            f"Erased memory {node_uuid}: the graph node, all its relationships, and {purged} "
-            "stored record(s) of its content."
-        )
+        if int(outcome.get("graph_deleted") or 0) > 0:
+            message = (
+                f"Erased memory {node_uuid}: the graph node, all its relationships, and "
+                f"{purged} stored record(s) of its content."
+            )
+        else:
+            # The node itself was gone (a merge removes what it absorbs); what this erase
+            # provably did is the derived work reported below. Never claim a node was erased.
+            message = (
+                f"Memory {node_uuid} was already absent from the graph; data derived from it "
+                "was removed or hidden."
+            )
         derived = outcome.get("derived") or {}
         entities_deleted = int(derived.get("entities_deleted") or 0)
         edges_deleted = int(derived.get("edges_deleted") or 0)

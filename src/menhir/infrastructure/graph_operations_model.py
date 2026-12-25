@@ -75,6 +75,21 @@ _PARTICIPANT_KINDS = (
 _LOCK_RELEASE_STATES = frozenset({"COMMITTED", "REVERSED", "FAILED"})
 
 
+def encodes_utf8(value: object) -> bool:
+    """True only for a ``str`` that SQLite can store as TEXT (no lone surrogates).
+
+    One definition for the whole erasure path: the journal reopen, the coordinator's request
+    reader and the legacy backfills must agree on which stored strings are damaged.
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str]:
     """Participant UUIDs an operation must fence, derived from its request payload.
 
@@ -98,9 +113,16 @@ def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str
     if operation_kind in _PARTICIPANT_DELETE_KINDS:
         seen: dict[str, None] = {}
         # fence_uuids: derived entities an erasure may delete (#423); fenced, never deleted by uuid.
-        for t in [*(request.get("targets") or []), *(request.get("fence_uuids") or [])]:
-            if t:
-                seen.setdefault(str(t), None)
+        # Each field is read as a list only: a string or object there is a damaged request, and
+        # iterating it would turn "m-1" into three bogus locks. An item a lock row cannot store
+        # (a non-string, an empty string, a lone-surrogate string) is not a participant either.
+        for field in ("targets", "fence_uuids"):
+            values = request.get(field)
+            if not isinstance(values, list):
+                continue
+            for t in values:
+                if t and encodes_utf8(t):
+                    seen.setdefault(t, None)
         return list(seen)
     return []
 
@@ -115,7 +137,7 @@ def _participants_from_request_json(operation_kind: str, request_json: str | Non
         return []
     try:
         request = json.loads(request_json)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return []
     if not isinstance(request, dict):
         return []

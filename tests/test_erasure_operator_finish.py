@@ -336,6 +336,7 @@ def test_the_messages_state_the_real_retry_schedule(journal):
 
 @pytest.mark.parametrize("column", ["last_error", "request_json"])
 def test_clear_review_refuses_a_row_it_cannot_read(journal, column):
+    stored = b"\xffA"
     op_id = _quarantined_erasure(journal)
     with contextlib.closing(sqlite3.connect(journal.db_path)) as conn, conn:
         conn.execute(
@@ -346,7 +347,12 @@ def test_clear_review_refuses_a_row_it_cannot_read(journal, column):
     result = ops.clear_review(journal, op_id, to_state="COMMITTED", by="me")
 
     assert result["refused"] and not result["ok"]
-    assert column in result["reason"]
+    if column == "last_error":
+        assert column in result["reason"]
+    else:
+        assert "request_json" not in result["reason"]
+        assert stored.decode("utf-8", "replace") not in result["reason"]
+        assert repr(stored) not in result["reason"]
     with contextlib.closing(sqlite3.connect(journal.db_path)) as conn:
         state = conn.execute("SELECT state FROM graph_operations WHERE op_id = ?", (op_id,))
         assert state.fetchone() == ("NEEDS_REVIEW",)

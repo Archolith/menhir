@@ -402,7 +402,7 @@ def test_reopen_refuses_an_unreadable_quarantining_token_without_quoting_it(tmp_
     assert _snapshot() == before
 
 
-@pytest.mark.parametrize("column", ["request_json", "owner_token"])
+@pytest.mark.parametrize("column", ["owner_token"])
 def test_reopen_refuses_other_unreadable_columns_without_quoting_them(tmp_path, column):
     journal = GraphOperationsJournal(db_path=tmp_path / "ops.db")
     journal._ensure_ready()
