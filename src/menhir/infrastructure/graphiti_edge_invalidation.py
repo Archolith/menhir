@@ -81,6 +81,10 @@ ON CREATE SET c.uuid = row.uuid, c.namespace = row.namespace, c.reason = row.rea
     c.kept_fact = row.kept_fact, c.cause_fact = row.cause_fact, c.kept_by = row.kept_by,
     c.status = 'unresolved', c.created_at = datetime()
 SET c.last_seen_at = datetime(), c.seen_count = coalesce(c.seen_count, 0) + 1,
+    // #895: every endpoint entity of both facts, so erasing one finds the record even when
+    // the cause edge was never stored (the edge-uuid lookup cannot find that).
+    c.endpoint_uuids = coalesce(c.endpoint_uuids, [])
+        + [u IN coalesce(row.endpoint_uuids, []) WHERE NOT u IN coalesce(c.endpoint_uuids, [])],
     // CF-331: every episode that caused a sighting, so erasing any of them finds the record.
     c.cause_episode_uuids = CASE
         WHEN row.cause_episode_uuid IS NULL
@@ -116,6 +120,8 @@ class KeptEdge:
     cause_fact: str
     cause_source: str
     kept_by: str = "authority"
+    #: Endpoint entity uuids of both facts (#895), so an Entity erase finds the record.
+    endpoint_uuids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -300,6 +306,22 @@ class MenhirEdgeInvalidationHook:
         return answer
 
 
+def _endpoint_uuids(*edges: object) -> tuple[str, ...]:
+    """The distinct non-empty endpoint entity uuids of ``edges``, in first-seen order."""
+    found: list[str] = []
+    for edge in edges:
+        for value in (
+            getattr(edge, "source_node_uuid", None),
+            getattr(edge, "target_node_uuid", None),
+        ):
+            if value is None:
+                continue
+            text = str(value)
+            if text and text not in found:
+                found.append(text)
+    return tuple(found)
+
+
 def _kept_edge(context: Any, reason: str, cause_source: str | None, kept_by: str) -> KeptEdge:
     target, cause = context.target_edge, context.cause_edge
     return KeptEdge(
@@ -311,6 +333,7 @@ def _kept_edge(context: Any, reason: str, cause_source: str | None, kept_by: str
         cause_fact=str(getattr(cause, "fact", "") or ""),
         cause_source=str(cause_source or ""),
         kept_by=kept_by,
+        endpoint_uuids=_endpoint_uuids(target, cause),
     )
 
 
@@ -360,7 +383,7 @@ def kept_conflict_rows(
     kept: list[KeptEdge], cause_episode_uuid: str | None = None
 ) -> list[dict[str, Any]]:
     """One row per distinct (kept edge, cause edge); the uuid is derived, so writes are idempotent."""
-    rows: dict[str, dict[str, str]] = {}
+    rows: dict[str, dict[str, Any]] = {}
     for item in kept:
         scope = f"{item.kept_group_id}:" if item.kept_group_id else ""
         uid = str(
@@ -369,6 +392,7 @@ def kept_conflict_rows(
                 f"menhir:edge-conflict:{scope}{item.kept_edge_uuid}:{item.cause_edge_uuid}",
             )
         )
+        endpoints = list(dict.fromkeys(u for u in (item.endpoint_uuids or ()) if u))
         row = {
             "uuid": uid,
             "kept_edge_uuid": item.kept_edge_uuid,
@@ -379,13 +403,19 @@ def kept_conflict_rows(
             "cause_source": item.cause_source,
             "kept_fact": item.kept_fact,
             "cause_fact": item.cause_fact,
+            "endpoint_uuids": endpoints,
         }
         if cause_episode_uuid:
             row["cause_episode_uuid"] = cause_episode_uuid
         if item.kept_by != "authority":
             # Absent means authority, so pre-2a records and rows read the same way.
             row["kept_by"] = item.kept_by
-        rows.setdefault(uid, row)
+        existing = rows.setdefault(uid, row)
+        if existing is not row:
+            # A repeat sighting of the same pair unions the endpoints it saw (#895).
+            for endpoint in endpoints:
+                if endpoint not in existing["endpoint_uuids"]:
+                    existing["endpoint_uuids"].append(endpoint)
     return list(rows.values())
 
 

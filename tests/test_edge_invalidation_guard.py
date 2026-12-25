@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -11,9 +12,12 @@ import pytest
 from graphiti_core.edge_invalidation import EdgeInvalidationDecision, EdgeInvalidationReason
 
 from menhir.infrastructure import graphiti_edge_invalidation as guard
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.graphiti_client import GraphitiClient
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.graphiti_edge_invalidation import (
     KEPT_CONFLICT_CYPHER,
+    KEPT_CONFLICT_CYPHER_NATIVE,
     InvalidationGuardState,
     KeptEdge,
     MenhirEdgeInvalidationHook,
@@ -291,6 +295,7 @@ def test_kept_conflict_rows_maps_fields_including_group_id():
         "cause_source": "agent_inference",
         "kept_fact": "lives in Paris",
         "cause_fact": "lives in Rome",
+        "endpoint_uuids": [],
     }
     assert row["uuid"]
 
@@ -499,3 +504,91 @@ def test_class_with_neither_param_nor_kwargs_is_refused():
 
     with pytest.raises(RuntimeError, match="edge_invalidation_hook"):
         invalidation_hook_kwargs(Neither, object())
+
+
+# ---- #895: endpoint entity ids on kept-conflict records ----
+
+@pytest.mark.unit
+def test_kept_edge_stores_both_facts_endpoints_without_empties_or_duplicates():
+    edge_t = SimpleNamespace(
+        uuid="T", source_node_uuid="a", target_node_uuid="b", fact="f", group_id="ns"
+    )
+    edge_c = SimpleNamespace(
+        uuid="C", source_node_uuid="b", target_node_uuid="", fact="g", group_id="ns"
+    )
+    kept = guard._kept_edge(ctx(edge_t, edge_c), "contradiction", "user", "error")
+    assert kept.endpoint_uuids == ("a", "b")
+
+
+@pytest.mark.unit
+async def test_kept_edge_records_endpoints_for_the_keep():
+    state = new_state("claude-code")
+    result = await decide(
+        MenhirEdgeInvalidationHook(FakeDriver({"T": "user"})),
+        ctx(edge("T", "t1", "t2"), edge("C", "c1", "t2")),
+        state,
+    )
+    assert result is KEEP
+    assert state.kept[0].endpoint_uuids == ("t1", "t2", "c1")
+
+
+@pytest.mark.unit
+def test_kept_conflict_rows_carry_and_union_endpoint_uuids_for_the_same_key():
+    first = KeptEdge(
+        reason="contradiction", kept_edge_uuid="K", kept_group_id="ns", kept_fact="f",
+        cause_edge_uuid="C", cause_fact="g", cause_source="user", endpoint_uuids=("a", "b"),
+    )
+    second = KeptEdge(
+        reason="contradiction", kept_edge_uuid="K", kept_group_id="ns", kept_fact="f",
+        cause_edge_uuid="C", cause_fact="g", cause_source="user",
+        endpoint_uuids=("b", "c", ""),
+    )
+    (row,) = kept_conflict_rows([first, second])
+    assert row["endpoint_uuids"] == ["a", "b", "c"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cypher", [KEPT_CONFLICT_CYPHER, KEPT_CONFLICT_CYPHER_NATIVE])
+def test_conflict_write_merges_endpoint_uuids_on_both_engines(cypher):
+    assert "c.endpoint_uuids = coalesce(c.endpoint_uuids, [])" in cypher
+    assert "[u IN coalesce(row.endpoint_uuids, [])" in cypher
+    assert "c.endpoint_uuids" in cypher.split("SET c.last_seen_at", 1)[1]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR], ids=["neo4j", "falkor"])
+def test_derived_erase_statements_find_conflicts_by_endpoint_and_clear_ended_by(dialect):
+    edge_forms = [
+        MemoryQueryRepository._derived_edge_call(dialect),
+        MemoryQueryRepository._derived_edge_only_statement(dialect),
+        MemoryQueryRepository._derived_edge_only_scoped_statement(dialect),
+    ]
+    entity_form = MemoryQueryRepository._derived_entity_call(dialect)
+    for text in [*edge_forms, entity_form]:
+        assert "__" not in text.replace("__typename", "")
+        assert "endpoint_uuids" in text
+        assert (
+            "REMOVE x.ended_by_reason, x.ended_by_episode, x.ended_by_edge"
+            in " ".join(text.split())
+        )
+    for text in edge_forms:
+        assert "any(u IN coalesce(c.endpoint_uuids, []) WHERE u IN $erased_uuids)" in text
+    assert (
+        "any(u IN coalesce(c.endpoint_uuids, []) WHERE u IN entities_deleted_uuids)"
+        in entity_form
+    )
+    assert "dropped_edge_uuids" in entity_form and "dropped_conflicts_deleted" in entity_form
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dialect", [NEO4J, FALKOR], ids=["neo4j", "falkor"])
+def test_derived_erase_filters_bracket_a_concatenated_list(dialect):
+    # FalkorDB reads `x IN a + b` as `(x IN a) + b`, which WHERE takes as true: every row matches.
+    for text in (
+        MemoryQueryRepository._derived_edge_call(dialect),
+        MemoryQueryRepository._derived_edge_only_statement(dialect),
+        MemoryQueryRepository._derived_edge_only_scoped_statement(dialect),
+        MemoryQueryRepository._derived_entity_call(dialect),
+    ):
+        code = re.sub(r"//[^\n]*", "", text)
+        assert not re.findall(r"\w+\.\w+ IN [$\w]+\s*\+", code)

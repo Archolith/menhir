@@ -622,7 +622,10 @@ class MemoryErasureMixin(MemoryQueryBase):
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
                  event_assertions_deleted, event_heads_deleted,
-                 edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                 edges_deleted_uuids + dropped_edge_uuids AS all_edges_deleted_uuids,
+                 [u IN edges_flagged_uuids WHERE NOT u IN dropped_edge_uuids]
+                     AS edges_flagged_uuids,
+                 conflicts_deleted + dropped_conflicts_deleted AS all_conflicts_deleted,
                  entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             UNWIND CASE WHEN size(source_keys) = 0 THEN [null] ELSE source_keys END AS source_key
             OPTIONAL MATCH (h:TypedAssertionHead {{source_key: source_key}})
@@ -631,16 +634,18 @@ class MemoryErasureMixin(MemoryQueryBase):
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
                  event_assertions_deleted, event_heads_deleted,
-                 edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                 all_edges_deleted_uuids, edges_flagged_uuids, all_conflicts_deleted,
                  entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             FOREACH (h IN orphan_heads | DETACH DELETE h)
-            {receipt_clause("edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids", "derived_unknown_provenance")}
+            {receipt_clause("all_edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids", "derived_unknown_provenance")}
             RETURN assertions_deleted, memory_touched, repairs,
                    size([h IN orphan_heads WHERE h IS NOT NULL]) AS heads_deleted,
                    dependent_views_retired, dependent_views_scrubbed,
                    view_repairs_created, watermarks_reset,
                    event_assertions_deleted, event_heads_deleted,
-                   edges_deleted_uuids, edges_flagged_uuids, conflicts_deleted,
+                   all_edges_deleted_uuids AS edges_deleted_uuids,
+                   edges_flagged_uuids,
+                   all_conflicts_deleted AS conflicts_deleted,
                    entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             """,
             params={
