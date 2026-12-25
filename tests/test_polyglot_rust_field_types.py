@@ -6,7 +6,9 @@ import time
 
 import pytest
 
+from menhir.infrastructure.polyglot_treesitter import _get_parser, is_treesitter_available
 from menhir.infrastructure.polyglot_treesitter_rust_types import resolve_rust_field_type, rust_type_path
+from menhir.infrastructure.polyglot_treesitter_rust_uses import rust_module_items
 
 pytestmark = pytest.mark.unit
 
@@ -37,3 +39,16 @@ def test_parentheses_around_a_type_are_read_to_a_limit() -> None:
     started = time.perf_counter()
     assert rust_type_path("(" * 8000 + "B" + ")" * 8000) == ""
     assert time.perf_counter() - started < 2
+
+
+@pytest.mark.skipif(not is_treesitter_available(), reason="tree-sitter-language-pack not installed")
+def test_module_items_are_read_in_linear_time_past_a_nested_type() -> None:
+    # Looking up the parent of every node, not only of items, took about 6 s.
+    data = b"fn g(x: " + b"(" * 8000 + b"A" + b")" * 8000 + b") {}\n"
+    parser = _get_parser("rust")
+    assert parser is not None
+    tree = parser.parse(data)
+    started = time.perf_counter()
+    items = rust_module_items(tree, data, lambda node: (), lambda node, text: ())
+    assert time.perf_counter() - started < 2
+    assert items.bodies[()].fns == {"g"}

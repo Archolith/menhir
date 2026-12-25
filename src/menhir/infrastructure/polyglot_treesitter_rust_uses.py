@@ -174,7 +174,7 @@ def rust_module_items(
     while stack:
         node = stack.pop()
         stack.extend(node.children)
-        if not _in_module_body(node) or node.type not in ("function_item", "use_declaration"):
+        if node.type not in ("function_item", "use_declaration") or not _in_module_body(node):
             continue
         names = _declared_names(node, data, use_locals)
         if not names:
