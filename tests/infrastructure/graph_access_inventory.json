@@ -500,7 +500,7 @@
   },
   "src/menhir/infrastructure/episode_lifecycle_twins.py": {
     "driver": 17,
-    "query": 11
+    "query": 12
   },
   "src/menhir/infrastructure/episode_maintenance.py": {
     "construction": 1,

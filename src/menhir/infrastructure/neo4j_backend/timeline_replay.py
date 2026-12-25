@@ -171,6 +171,11 @@ class TimelineReplayMixin:
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
 
+    def clear_old_repair_receipts(self) -> int:
+        from menhir.infrastructure.view_erase_cleanup import clear_old_receipts
+
+        return clear_old_receipts(self._store)
+
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
 

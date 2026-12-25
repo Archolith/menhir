@@ -249,11 +249,9 @@ _EPISODIC = (
         ":Episodic (memory_queries_erasure.py:745-747, 123).",
         "target",
     ),
-    gap(
-        "A leftover :Episodic twin with resolved_episode_uuid naming the absent target is not "
-        "found: episodic_twin_uuids requires the target node to exist "
-        "(episode_lifecycle_twins.py:39-52).",
-        "absent_twin",
+    gone(
+        "A leftover queue node whose resolved_episode_uuid names the absent target is resolved "
+        "into the erase targets (episode_lifecycle_twins.py:77-104) and deleted."
     ),
     gone(
         "Namespace erase deletes every :Episodic in the silo "
@@ -408,7 +406,9 @@ _TURN_EVIDENCE = (
         "(memory_queries_erasure.py:59-69), the absent branch cleans only Views, notes, derived "
         "edges and raw captures (memory_queries_erasure.py:124-133, 177-226), and the cascade "
         "deletes a TurnEvidence only when its turn_id equals the target uuid "
-        "(memory_queries_erasure.py:635-636, 691, 747, 844).",
+        "(memory_queries_erasure.py:635-636, 691, 747, 844). Once the Episodic is gone nothing in "
+        "the graph names the turn, so its id must be recorded when the Episodic leaves. A turn "
+        "still linked to a leftover queue node is resolved through that node and deleted.",
         "turn",
     ),
     gone(
@@ -630,13 +630,11 @@ _PUBLICATION_INTENT = (
         gone("Namespace erase deletes the intent by its group_id (namespace_erase_scope.py:20)."),
     ) * 2,
 )
-_VIEW_REPAIR_LEFT = gap(
-    "Receipts written before the erase writers stopped storing names keep them in view_key, "
-    "predicate, domain and the claimed_ copies; an erase only merges its own receipt "
-    "(memory_queries_erasure.py:492-520), and only the operator command view_erase_cleanup "
-    "blanks old ones (cli/__init__.py:149). Receipts written today hold no names: they keep "
-    "view_key only for scalar kinds, where it is namespace, uuid and a slot hash, and nothing "
-    "writes view_predicate or view_domain on a View since the event-history lane was removed.",
+_VIEW_REPAIR_LEFT = kept(
+    "An erase does not touch receipts written before the erase writers stopped storing names; "
+    "every normal start clears them (bootstrap.py:490), which the grid checks after the erases. "
+    "Receipts written today hold no names: they keep view_key only for scalar kinds, where it is "
+    "namespace, uuid and a slot hash.",
     "old_receipt",
 )
 _VIEW_REPAIR = (
@@ -729,18 +727,22 @@ _SIDECAR_NAMESPACE_ONLY = (
     _SIDECAR_NAMESPACE_GONE,
     _SIDECAR_NAMESPACE_GONE,
 )
+_SIDECAR_LAB_LEFT = kept(
+    "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
+    "this version deletes the runs older versions saved (schema_migrations.py:565), so the planter "
+    "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
+    "target",
+)
+_SIDECAR_LAB_RUNS = (_SIDECAR_LAB_LEFT,) * 3 + (_SIDECAR_NAMESPACE_GONE,) * 2
 _SIDECAR_ALL_GONE = (_SIDECAR_ALL,) * len(ERASE_KINDS)
 
 
 # --------------------------------------------------------------------------- registry accessor
 def _sidecar_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
     table, _discriminator, _column = row
-    namespace_only = {
-        "recall_lab_runs",
-        "recall_query_log",
-        "extraction_lab_runs",
-    }
-    if table in namespace_only:
+    if table in ("recall_lab_runs", "extraction_lab_runs"):
+        return _SIDECAR_LAB_RUNS
+    if table == "recall_query_log":
         return _SIDECAR_NAMESPACE_ONLY
     if table == "recall_receipts":
         return _SIDECAR_RECEIPT
@@ -940,6 +942,7 @@ class _GraphPlanter:
         self._foreign_edge: str | None = None
         self._absorbed_entity: str | None = None
         self._main_active = self._wanted(self._main_scenario())
+        self._absent_twin_active = self.kind == "absent" and self._wanted("absent_twin")
         self._assertions_active = self._wanted(self._assertion_scenario())
 
     def _main_scenario(self) -> str:
@@ -1326,29 +1329,40 @@ class _GraphPlanter:
 
     # ---------------------------------------------------------------- TurnEvidence
 
+    def _plant_turn(
+        self, episode_uuid: str, variant: str, *, scenario: str | None = None
+    ) -> None:
+        """A captured turn that ``episode_uuid`` was admitted on."""
+        marker = self._mk("TurnEvidence", "", "text", variant)
+        turn_id = str(uuidlib.uuid4())
+        self._node(
+            "TurnEvidence",
+            {
+                "uuid": turn_id,
+                "turn_id": turn_id,
+                "turn_key": "grid:" + turn_id,
+                "text": marker,
+                "namespace": self.ns,
+                "group_id": self.ns,
+                "role": "user",
+            },
+        )
+        self._rel(
+            episode_uuid, turn_id, "ADMITTED_ON",
+            {"uuid": str(uuidlib.uuid4())},
+            source_labels="Episodic", target_labels="TurnEvidence",
+        )
+        self._emit(
+            "TurnEvidence", "", "text", variant, marker, ("TurnEvidence",), turn_id,
+            scenario=scenario,
+        )
+
     def _plant_turn_evidence(self) -> None:
-        marker = self._mk("TurnEvidence", "", "text", "turn")
         if self.kind in ("memory", "absent"):
-            turn_id = str(uuidlib.uuid4())
-            self._node(
-                "TurnEvidence",
-                {
-                    "uuid": turn_id,
-                    "turn_id": turn_id,
-                    "turn_key": "grid:" + turn_id,
-                    "text": marker,
-                    "namespace": self.ns,
-                    "group_id": self.ns,
-                    "role": "user",
-                },
-            )
-            self._rel(
-                self.gone, turn_id, "ADMITTED_ON",
-                {"uuid": str(uuidlib.uuid4())},
-                source_labels="Episodic", target_labels="TurnEvidence",
-            )
-            uuid = turn_id
-        elif self.kind == "entity":
+            self._plant_turn(self.gone, "turn")
+            return
+        marker = self._mk("TurnEvidence", "", "text", "turn")
+        if self.kind == "entity":
             turn_id = str(
                 uuidlib.uuid5(TURN_ID_NAMESPACE, "cand:" + self.entity)
             )
@@ -1873,29 +1887,6 @@ class _GraphPlanter:
     # ---------------------------------------------------------------- absent-only graph
 
     def _plant_absent_main(self) -> None:
-        # Episodic: a leftover twin whose resolved_episode_uuid names the absent target.
-        twin = str(uuidlib.uuid4())
-        ep_markers = self._text_markers(
-            "Episodic", "", ("content", "source_description", "name"), "absent_twin"
-        )
-        self._node(
-            "Episodic",
-            {
-                "uuid": twin,
-                "name": ep_markers["name"],
-                "content": ep_markers["content"],
-                "source_description": ep_markers["source_description"],
-                "processing_state": "DONE",
-                "resolved_episode_uuid": self.gone,
-                "namespace": self.ns,
-                "group_id": self.ns,
-            },
-        )
-        for prop in ("content", "source_description", "name"):
-            self._emit(
-                "Episodic", "", prop, "absent_twin", ep_markers[prop], ("Episodic",), twin
-            )
-
         # Raw capture left behind for the absent target (main variant).
         rc = str(uuidlib.uuid4())
         self._rc_main = rc
@@ -2129,6 +2120,34 @@ class _GraphPlanter:
         self._plant_publication_intent()
         self._plant_view_repair()
 
+    def _plant_absent_twin(self) -> None:
+        """A queue node whose Graphiti episode, the absent target, was erased without it."""
+        twin = str(uuidlib.uuid4())
+        markers = self._text_markers(
+            "Episodic", "", ("content", "source_description", "name"), "absent_twin"
+        )
+        self._node(
+            "Episodic",
+            {
+                "uuid": twin,
+                **markers,
+                "processing_state": "READY",
+                "resolved_episode_uuid": self.gone,
+                "namespace": self.ns,
+                "group_id": self.ns,
+            },
+        )
+        for prop, marker in markers.items():
+            self._emit(
+                "Episodic", "", prop, "absent_twin", marker, ("Episodic",), twin,
+                scenario="absent_twin",
+            )
+        self._plant_turn(twin, "turn_via_twin", scenario="absent_twin")
+        if not self._main_active:
+            # The erased episode's own turn, which nothing in the graph links to any more.
+            self._plant_absent_target_episode()
+            self._plant_turn(self.gone, "turn", scenario="absent_twin")
+
     def _plant_absent_target_episode(self) -> None:
         # The absent target is removed by raw Cypher before the erase; plant it only so the
         # ADMITTED_ON turn evidence can link to it before remove_absent_target deletes it.
@@ -2165,6 +2184,8 @@ class _GraphPlanter:
                 self._plant_evidence()
                 self._plant_publication_intent()
                 self._plant_view_repair()
+        if self._absent_twin_active:
+            self._plant_absent_twin()
         self._plant_assertions()
         return self.records
 
@@ -2178,8 +2199,8 @@ def plant_graph(
 ) -> PlantBatch:
     """Plant every compatible (non-NA) graph holder for ``erase_kind`` together.
 
-    ``scenario`` narrows to one scenario name ("absent", "absent_assertions" or the kind
-    itself) so a caller can build the assertion-free absent run first.  With
+    ``scenario`` narrows to one scenario name ("absent", "absent_assertions", "absent_twin"
+    or the kind itself) so a caller can build the assertion-free absent run first.  With
     ``scenario=None`` every scenario is planted.  The returned batch exposes the planted
     records and their uuids/box rows; calling it again with another ctx plants an
     unrelated survivor set with distinct markers.

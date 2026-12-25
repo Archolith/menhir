@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from menhir.core.bootstrap import _clear_old_repair_receipts
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -51,6 +52,7 @@ _SCENARIOS = (
     pytest.param("entity", "entity", id="entity"),
     pytest.param("absent", "absent", id="absent"),
     pytest.param("absent", "absent_assertions", id="absent_assertions"),
+    pytest.param("absent", "absent_twin", id="absent_twin"),
     pytest.param("namespace", "namespace", id="namespace"),
     pytest.param("namespace_after_loss", "namespace_after_loss", id="namespace_after_loss"),
 )
@@ -134,6 +136,7 @@ _FIRST_REASON = {
     "entity": "erased",
     "absent": "graph_already_absent",
     "absent_assertions": "erased",
+    "absent_twin": "erased",
     "namespace": "erased",
     "namespace_after_loss": "erased",
 }
@@ -350,7 +353,7 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
     problems: list[str] = []
 
     graph_batch = plant_graph(rig.repo, ctx, erase_kind, scenario=scenario)
-    if scenario in ("absent", "absent_assertions"):
+    if erase_kind == "absent":
         remove_absent_target(rig.repo, ctx)
 
     graph_pre: list[GraphRecord] | None = None
@@ -391,13 +394,16 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
             if problem:
                 problems.append("pre-scan sidecar: " + problem)
 
-    if scenario == "absent":
+    if scenario in ("absent", "absent_twin"):
         keys = rig.adapter.erase_target_namespace_keys(ctx.memory_uuid)
         if keys != []:
             problems.append(
                 "absent setup: erase_target_namespace_keys resolved "
                 f"{keys!r}; the absent branch would not be used"
             )
+        leftover = rig.adapter.episodic_twin_uuids(ctx.memory_uuid)
+        if bool(leftover) != (scenario == "absent_twin"):
+            problems.append(f"{scenario} setup: leftover queue nodes resolved: {leftover!r}")
     elif scenario == "absent_assertions":
         keys = rig.adapter.erase_target_namespace_keys(ctx.memory_uuid)
         if not keys:
@@ -465,6 +471,15 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
             f"[{_found_text(dict(scan.found_by_box))}]; second "
             f"[{_found_text(dict(scan2.found_by_box))}]"
         )
+    # The next start clears the old receipts an erase leaves.
+    _clear_old_repair_receipts(rig.adapter.backend)
+    graph_started = graph_records(rig.repo)
+    problems.extend(
+        f"still present after a start: {_box_text(record.box_row)}"
+        for record in main_records
+        if record.holder == "ViewProjectionRepair"
+        and planted_marker_hits(graph_started, (), record.marker, record.value_kind)
+    )
     scan_failures = list(scan.failure_lines)
     if not scan2.ok and scan2.found_by_box != scan.found_by_box:
         scan_failures.extend(

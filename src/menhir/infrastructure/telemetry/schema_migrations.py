@@ -469,6 +469,8 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
     ensure_replay_observation_schema(conn)
     ensure_erasure_denylist(conn)
 
+    conn.execute("CREATE TABLE IF NOT EXISTS lab_runs_cleared (done_at TEXT NOT NULL)")
+
 
 def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
     """Tables of the retained Graphiti observation store (#469, Phase 3).
@@ -550,4 +552,25 @@ def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-__all__ = ["ensure_lineage_columns", "ensure_replay_observation_schema"]
+def clear_saved_lab_runs_once(conn: sqlite3.Connection) -> None:
+    """Delete the lab runs older versions saved, once per sidecar (#895), and commit.
+
+    They can quote a memory, no erase of one memory can find them, and nothing saves new ones.
+    Its own transaction, after the schema commit: a clear that fails must not close the store.
+    """
+    if conn.execute("SELECT 1 FROM lab_runs_cleared LIMIT 1").fetchone():
+        return
+    for table in ("recall_lab_runs", "extraction_lab_runs"):
+        if _table_columns(conn, table):
+            conn.execute(f"DELETE FROM {table}")
+    conn.execute(
+        "INSERT INTO lab_runs_cleared (done_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+    )
+    conn.commit()
+
+
+__all__ = [
+    "clear_saved_lab_runs_once",
+    "ensure_lineage_columns",
+    "ensure_replay_observation_schema",
+]

@@ -97,6 +97,9 @@ def test_legacy_reopen_rewrites_null_and_empty_even_with_trigger_already_install
     with closing(sqlite3.connect(path)) as conn:
         # Use the actual table shape, but deliberately seed an older fixture with no schema trigger.
         conn.execute(table_sql)
+        # The one-time clear already ran here (#895); these rows came from an older version since.
+        conn.execute("CREATE TABLE lab_runs_cleared (done_at TEXT NOT NULL)")
+        conn.execute("INSERT INTO lab_runs_cleared (done_at) VALUES ('t')")
         _seed_legacy_rows(conn)
     before = _rows(path)
     assert [namespace for _, namespace, _, _ in before] == [None, None, "", "default", "FixtureTeam", "fixtureteam"]

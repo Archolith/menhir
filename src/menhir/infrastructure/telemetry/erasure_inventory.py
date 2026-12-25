@@ -630,6 +630,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # extraction_lab_runs
         ("extraction_lab_runs", "recorded_at"),
         ("extraction_lab_runs", "namespace"),
+        ("lab_runs_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),
