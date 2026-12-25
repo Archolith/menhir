@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
+from typing import Any
 
 URIS_ENV = "MENHIR_TEST_NEO4J_URIS"
 URI_ENV = "MENHIR_TEST_NEO4J_URI"
@@ -28,3 +29,13 @@ def apply_worker_uri(env: MutableMapping[str, str]) -> str | None:
     if chosen is not None:
         env[URI_ENV] = chosen
     return chosen
+
+
+def forbid_worker_replacement(option: Any, env: Mapping[str, str]) -> None:
+    """Stop xdist from replacing a crashed worker while each worker has its own database.
+
+    The replacement gets the next number (gw3 of three), which wraps round to a database a live
+    worker is using, and the two wipe each other. An explicit --max-worker-restart still wins.
+    """
+    if select_worker_uri(env.get(URIS_ENV), None) and getattr(option, "maxworkerrestart", "") is None:
+        option.maxworkerrestart = "0"
