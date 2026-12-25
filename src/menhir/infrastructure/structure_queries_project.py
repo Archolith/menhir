@@ -62,7 +62,7 @@ class ProjectWriteMixin:
             }
             stored_cut = self.stored_truncated_paths(scan.name, project_id)
             # `_mark_symbols_outdated` clears the time of a file nobody edited.
-            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut}
+            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
@@ -72,8 +72,7 @@ class ProjectWriteMixin:
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
             # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
             changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
-            # A file that could not be read keeps its stored symbols; its cleared time has the next scan
-            # rewrite them.
+            # A file that could not be read keeps its stored symbols until the next scan (step 11d).
             changed_paths -= unread
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
@@ -180,7 +179,7 @@ class ProjectWriteMixin:
                 "structure_role": f.role,
                 "name": f.rel_path.split("/")[-1],
                 "content": f.description or f.rel_path,
-                "file_mtime": 0.0 if f.rel_path in unread else f.file_mtime,
+                "file_mtime": f.file_mtime,
                 "structure_stack_root": getattr(f, "stack_root", "") or "",
                 "structure_test_runner": getattr(f, "test_runner", "") or "",
                 "session_id": session_id,
@@ -411,6 +410,10 @@ class ProjectWriteMixin:
                     stale_repos,
                     scan.name,
                 )
+
+        # 11d. Symbols kept from an earlier scan because their file could not be read.
+        if stale_symbols := sorted(unread & set(stored_mtimes)):
+            self._mark_symbols_outdated(scan.name, stale_symbols, project_id)
 
         # 12. Symbols: delete stale + write new (DETACH DELETE also removes stale CALLS edges)
         #     Incremental: only touch symbols for files whose mtime changed.

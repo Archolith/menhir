@@ -819,6 +819,12 @@ def test_a_call_the_scan_no_longer_finds_is_removed_from_an_unchanged_file(graph
     )
     _publish_calls(graph, files, [], unread=["a.py", "b.py"])
     assert _stored_calls(graph) == {(f, h), (e, g)}
+    _publish_calls(graph, files, [(f, h), (e, g)])
+    heat = repo.execute(
+        "MATCH (n:Entity {structure_project: $n, structure_role: 'file'}) "
+        "RETURN max(coalesce(n.hot_count, 0)) AS heat", {"n": name},
+    )
+    assert heat == [{"heat": 0}], "nobody edited a file"
 
     _publish_calls(graph, files, [])
     assert _stored_calls(graph) == set()

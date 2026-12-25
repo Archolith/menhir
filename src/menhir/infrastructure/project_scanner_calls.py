@@ -150,7 +150,7 @@ def _assignments(node: ast.AST) -> Iterator[_Assignment]:
         pairs = [(node.target, node.value)]
     elif isinstance(node, ast.withitem) and node.optional_vars is not None:
         pairs = [(node.optional_vars, node)]
-    elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+    elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension, ast.AugAssign)):
         pairs = [(node.target, _UNKNOWN)]
     for target, value in pairs:
         if isinstance(target, (ast.Name, ast.Attribute)):

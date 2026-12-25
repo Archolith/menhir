@@ -180,6 +180,14 @@ def test_the_last_star_import_that_exports_a_name_wins(tmp_path: Path) -> None:
     assert [e.callee_path for e in edges if e.caller_path == "use.py::f"] == ["pkg/b.py::x"]
 
 
+def test_an_extended_all_is_not_taken_as_complete(tmp_path: Path) -> None:
+    links = _links(
+        tmp_path, "from pkg.a import *\ndef f():\n    x()\n",
+        pkg__a="__all__ = ['y']\n__all__ += ['x']\ndef x(): ...\n",
+    )
+    assert links == {"f -> x"}
+
+
 def test_a_class_inside_a_method_does_not_change_the_outer_class(tmp_path: Path) -> None:
     body = """
 from pkg.lib import Base, Store
