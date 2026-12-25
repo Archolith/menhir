@@ -24,6 +24,8 @@ _PLAIN_FIELD_TYPE = re.compile(
 )
 
 _REFERENCE = re.compile(r"^(?:&|\*const\b|\*mut\b|mut\b|'[A-Za-z_]\w*|\s)*")
+#: Each pair of parentheses around a type rereads the text; a type nested deeper names nothing.
+_MAX_TYPE_PARENTHESES = 16
 
 
 def rust_type_path(written: str) -> str:
@@ -34,7 +36,11 @@ def rust_type_path(written: str) -> str:
     an array, a tuple or a `<T as Trait>::Out` path names nothing.
     """
     text = _REFERENCE.sub("", written.strip(), count=1)
+    depth = 0
     while is_one_group(text, "("):
+        depth += 1
+        if depth > _MAX_TYPE_PARENTHESES:
+            return ""
         text = _REFERENCE.sub("", text[1:-1].strip(), count=1)
         if len(split_top_level(text, ",")) > 1:
             return ""

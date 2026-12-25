@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from menhir.infrastructure.polyglot_treesitter_rust_types import resolve_rust_field_type
+from menhir.infrastructure.polyglot_treesitter_rust_types import resolve_rust_field_type, rust_type_path
 
 pytestmark = pytest.mark.unit
 
@@ -29,4 +29,11 @@ def test_repeated_references_are_read_in_linear_time() -> None:
     written = "&'A" + "mut &'A" * 24 + "["
     started = time.perf_counter()
     assert resolve_rust_field_type(written, "src/a.rs", None, {"A"}) is None
+    assert time.perf_counter() - started < 2
+
+
+def test_parentheses_around_a_type_are_read_to_a_limit() -> None:
+    assert rust_type_path("&(((m::B)))") == "m::B"
+    started = time.perf_counter()
+    assert rust_type_path("(" * 8000 + "B" + ")" * 8000) == ""
     assert time.perf_counter() - started < 2

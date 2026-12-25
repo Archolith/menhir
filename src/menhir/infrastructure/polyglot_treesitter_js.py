@@ -56,7 +56,7 @@ _EXPORTS_SET = re.compile(rb"\bmodule\.exports\s*=(?!=)")
 #: `exports` given to a call such as `Object.assign`, kept under another name, or set by a computed one.
 _EXPORTS_MIXED = re.compile(
     rb"""\(\s*(?:module\.)?exports\s*,|=\s*module\.exports\b(?!\s*[=.\[(])|\bmodule\s*\["""
-    rb"""|\bexports\s*\[(?!\s*["'])[^\]]*\]\s*=(?!=)"""
+    rb"""|\bexports\s*\[(?!\s*["'])[^\[\]]*\]\s*=(?!=)"""
 )
 
 #: The whole module, as `import * as x` binds it.

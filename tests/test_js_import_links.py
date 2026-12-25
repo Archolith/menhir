@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -428,3 +429,11 @@ def test_an_ignored_config_is_not_read(tmp_path: Path) -> None:
     })
     assert _imports(scan, "b.ts") == set()
     assert scan.files_unfollowed_imports == 1
+
+
+def test_repeated_open_exports_brackets_are_read_in_linear_time(tmp_path: Path) -> None:
+    # Reading each open bracket to the end of the file took about 10 s.
+    source = "module.exports = { f() {} };\n/*" + "exports[\n" * 60_000 + "*/\n"
+    started = time.perf_counter()
+    _scan(tmp_path, {"a.js": source})
+    assert time.perf_counter() - started < 5
