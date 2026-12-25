@@ -177,8 +177,12 @@ class JsCalls:
     def _this(self, definition: JsDefinition | None, node: Node) -> _Found | None:
         if definition is None or not definition.parent:
             return None
-        if definition.parent not in self._modules.facts(self._path).types:
+        made = self._modules.facts(self._path).types.get(definition.parent)
+        if made is None:
             return _Found("literal", self._path, definition.parent)
+        if node.type == "method_definition" and node.parent is not None and node.parent.parent is not None:
+            if node.parent.type == "class_body" and node.parent.parent.start_byte != made.start:
+                return None  # a class in a block, with the name of one at the top
         static = any(c.type == "static" for c in node.children)
         return _Found("class" if static else "instance", self._path, definition.parent)
 
@@ -193,10 +197,12 @@ class JsCalls:
         name = text_of(node.child_by_field_name("name"), self._data)
         full = definition.path if definition is not None else name
         inner = _Scope("", node.start_byte, node.end_byte)
-        known = _Found("instance", self._path, full) if full in self._modules.facts(self._path).types else None
-        self._bind("this", inner, node, None, known)
-        if scope.start >= 0:
-            self._bind(name, scope, node, None, _Found("class", self._path, full) if definition else None)
+        top = self._modules.facts(self._path).types.get(full)
+        is_top = top is not None and top.start == node.start_byte
+        self._bind("this", inner, node, None, _Found("instance", self._path, full) if is_top else None)
+        if scope.start >= 0:  # not the class of that name at the top of the file, if there is one
+            is_known = definition is not None and (is_top or top is None)
+            self._bind(name, scope, node, None, _Found("class", self._path, full) if is_known else None)
 
     def _enter_block(self, node: Node, scope: _Scope) -> _Scope:
         inner = scope._replace(start=node.start_byte, end=node.end_byte)
@@ -351,6 +357,8 @@ class JsCalls:
             return _Found("class", ref.path, ref.name) if made and made.concrete else None
         kind = value.value[0] if value.value else ""
         if kind == "function" and value.value:
+            if rest:  # `exports.run = function () {...}` beside a `run` of the file's own
+                return _Found("function", ref.path, rest, first, value.value[1])
             return _Found("function", ref.path, ref.name, returns=value.value[1])
         if kind == "object":
             return _Found("object", ref.path, ref.name)
@@ -381,7 +389,10 @@ class JsCalls:
             return self._thing(ref, steps - 1) if ref else None
         if owner.kind == "literal" and (owner.name, name) in self._index.methods.get(owner.path, {}):
             return _Found("function", owner.path, name, owner.name)
-        added = self._modules.facts(owner.path).added.get(owner.name, {}) if not owner.owner else {}
+        facts = self._modules.facts(owner.path)
+        if owner.kind != "instance" and not owner.owner and facts.changed.get(owner.name, set()) & {name, "*"}:
+            return None
+        added = facts.added.get(owner.name, {}) if not owner.owner else {}
         if name in added and owner.kind != "instance":
             return self._value(added[name], owner.path, -1, steps - 1)
         if owner.kind in ("object", "literal"):
@@ -408,8 +419,9 @@ class JsCalls:
         return self._value(value.value, path, -1, steps - 1)
 
     def _object_member(self, owner: _Found, name: str, steps: int) -> _Found | None:
-        first, *nested = owner.name.split(".")
-        value = self._modules.facts(owner.path).values.get(first)
+        values = self._modules.facts(owner.path).values
+        first, *nested = (owner.name,) if owner.name in values else owner.name.split(".")
+        value = values.get(first)
         if value is None:
             return None
         if value.type and not nested:  # `const api: Api = {...}`: the type is what its users see
@@ -423,13 +435,25 @@ class JsCalls:
             return None
         member = literal[1].get(name)
         if member is None:
-            spreads = (self._value(s, owner.path, -1, steps - 1) for s in literal[2] if name not in literal[1])
-            return next((m for s in spreads if s and (m := self._member(s, name, steps - 1))), None)
+            return self._spread_member(literal[2], owner.path, name, steps - 1) if name not in literal[1] else None
         if member[0] == "function":
             return _Found("function", owner.path, name, owner.name, member[1], owner)
         if member[0] == "object":
             return _Found("object", owner.path, f"{owner.name}.{name}")
         return self._value(member, owner.path, -1, steps - 1)
+
+    def _spread_member(self, spreads: tuple[Expr | None, ...], path: str, name: str, steps: int) -> _Found | None:
+        """*name* of `{ ...a, ...b }`: the last one that has it. One that is not known may have it."""
+        for spread in reversed(spreads):
+            found = self._value(spread, path, -1, steps)
+            if found is None:
+                return None
+            member = self._member(found, name, steps)
+            value = self._modules.facts(found.path).values.get(found.name)
+            without = value is not None and value.value and value.value[0] == "object" and name not in value.value[1]
+            if member is not None or not without:
+                return member
+        return None
 
     def _bases(self, found: _Found) -> Iterator[_Found]:
         facts = self._modules.facts(found.path).types.get(found.name, JsType())

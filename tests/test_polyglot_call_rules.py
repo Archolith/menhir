@@ -193,6 +193,11 @@ def _js(root: Path, module: str, body: str = "") -> set[str]:
         ("exports = module.exports = { run() {} };", {"exports.run"}),
         ("module.exports = exports = { run() {} };", {"exports.run"}),
         ("exports.run = exports.go = function () {};", {"run"}),
+        ("exports.run = exports.go = exports.x = void 0;\nfunction run() {}\nexports.run = run;", {"run"}),
+        ("function a() {}\nexports.run = a;\nexports.run = function () {};", {"run"}),
+        ("function a() {}\nexports.run = a;\nif (x) { exports.run = b; }", set()),
+        ("function run() {}\nmodule.exports = create();", set()),
+        ("function run() {}\nexports.run = function () { run(); };", {"exports.run"}),
     ],
 )
 def test_common_js_exports(tmp_path: Path, module: str, called: set[str]) -> None:
@@ -228,10 +233,73 @@ function inside() { api.go(); }
         "let f = a; for (f of o) {} f();",
         "f(); }\nlet f: () => void = a;\nfunction set() { f = b;",
         "f(); }\nlet f = a;\n[f] = [b];\nfunction set() {",
+        "o.f(); }\nconst o2 = { f: a };\nfunction set() { o2.f = b; }\nfunction more() { o2.f();",
+        "api.f(); }\nconst api = { f: a };\nfunction set() { api.f = b;",
+        "api.f(); }\nconst api = { f: a };\nfunction set() { api[x] = b;",
+        "api.f(); }\nconst api = { f: a };\nObject.assign(api, other);\nfunction set() {",
+        "api.f(); }\nconst api = Object.assign({ f: a }, other);\nfunction set() {",
+        "api.f(); }\nconst api = { ...{ f: a }, ...other() };\nfunction set() {",
     ],
 )
 def test_a_name_that_is_set_again_is_unknown(tmp_path: Path, body: str) -> None:
     assert _ts(tmp_path, f"function a() {{}}\nfunction b() {{}}\nexport function use(o) {{ {body} }}\n") == set()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Object.assign({ f: a }, { f: b })", "{ ...first, ...second }", "{ ...second, ...empty }", "{ f: a };\napi.f = b"],
+)
+def test_the_last_value_of_a_member_wins(tmp_path: Path, value: str) -> None:
+    text = "function a() {}\nfunction b() {}\nconst first = { f: a };\nconst second = { f: b };\nconst empty = {};\n"
+    assert _ts(tmp_path, f"{text}const api = {value};\nexport function use() {{ api.f(); }}\n") == {"b"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "x = new A(); set() { this.x = new B(); }",
+        "constructor(o) { this.x = new A(); this.x = o.x; }",
+        "constructor() { this.x = new A(); } set() { if (y) { this.x = new B(); } }",
+        "constructor(A) { this.x = new A(); }",
+        "constructor() { const A = pick(); this.x = new A(); }",
+    ],
+)
+def test_a_field_that_may_hold_something_else_is_unknown(tmp_path: Path, body: str) -> None:
+    text = f"class A {{ go() {{}} }}\nclass B {{ go() {{}} }}\nclass S {{ {body} use() {{ this.x.go(); }} }}\n"
+    assert _ts(tmp_path, text, caller="S.use") == set()
+
+
+def test_overloads_that_return_different_types(tmp_path: Path) -> None:
+    text = """
+class A { go() {} }
+class B { go() {} }
+interface R { get(k: 'a'): A; get(k: 'b'): B; one(k: 'a'): A; one(k: 'b'): A }
+declare function pick(k: 'a'): A;
+declare function pick(k: 'b'): B;
+function same(k: 'a'): A;
+function same(k: any) {}
+export function use(r: R) { r.get('b').go(); pick('a').go(); }
+export function known(r: R) { r.one('b').go(); same('a').go(); }
+"""
+    assert _ts(tmp_path, text) == {"R.get"}
+    assert _ts(tmp_path, text, caller="known") == {"R.one", "A.go", "same"}
+
+
+def test_a_class_in_a_block_is_not_the_one_at_the_top(tmp_path: Path) -> None:
+    text = """
+class A { go() {} }
+describe('y', () => {
+  class A { stop() { this.go(); } }
+  function use() { new A().go(); }
+});
+"""
+    scan = _scan(tmp_path, {"main.ts": text})
+    assert not _calls(scan, "main.ts::use") and not _calls(scan, "main.ts::A.stop")
+
+
+@pytest.mark.parametrize("text", ["cli" + ".opt(1)" * 2000 + ";", 'export const s = "x"' + ' + "x"' * 3000 + ";"])
+def test_a_long_expression_does_not_stop_the_scan(tmp_path: Path, text: str) -> None:
+    assert "run" in _symbols(_scan(tmp_path, {"main.ts": f"{text}\nexport function run() {{}}\n"}), "main.ts")
 
 
 def test_methods_of_an_object_without_a_name(tmp_path: Path) -> None:
@@ -365,6 +433,21 @@ def test_nested_classes_are_made(tmp_path: Path) -> None:
     })
     assert _calls(scan, "app/A.java::A.use") == _calls(scan, "app/B.java::B.use") == {"app/A.java::A.In"}
     assert not _calls(scan, "app/B.java::B.none")
+
+
+def test_a_nested_class_and_one_of_the_same_name(tmp_path: Path) -> None:
+    scan = _scan(tmp_path, {
+        "app/A.java": "package app;\nclass A { static class In {} class Deep { void use() { new In(); new A.In(); } } }\n"
+                      "class In {}\nclass C { void use() { new In(); } }\n",
+        "app/A.kt": "package k\nclass A { class In\n fun use() { In() } }\nclass In\nfun use() { In() }\n",
+        "b/B.java": "package b;\nimport app.A.In;\nclass B { void use() { new In(); } }\n",
+        "c/C.java": "package c;\nclass X { static class In {} }\nclass Y { void use() { new In(); } }\n",
+    })
+    assert _calls(scan, "app/A.java::Deep.use") == {"app/A.java::A.In"}
+    assert _calls(scan, "app/A.java::C.use") == {"app/A.java::In"}
+    assert _calls(scan, "app/A.kt::A.use") == {"app/A.kt::A.In"}
+    assert _calls(scan, "app/A.kt::use") == {"app/A.kt::In"}
+    assert not _calls(scan, "c/C.java::Y.use")
 
 
 def test_kotlin_constructors_and_functions_of_one_package(tmp_path: Path) -> None:

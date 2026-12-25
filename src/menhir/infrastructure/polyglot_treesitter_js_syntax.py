@@ -42,6 +42,7 @@ _EXPORTS_MIXED = re.compile(
 )
 _EXPORTED_MEMBER = re.compile(r"(?:module\.)?exports\.([\w$]+)")
 _MAX_NESTING = 8
+_EXPORTS = ("exports.", "exports[", "module.exports")
 _SETTING = ("assignment_expression", "augmented_assignment_expression", "for_in_statement")
 _HOLDERS = ("export_statement", "expression_statement", "ambient_declaration")
 
@@ -79,6 +80,7 @@ class JsType:
     """A class, an interface or a type alias. What a class itself holds is under `static x`."""
 
     concrete: bool = False  # a class, which `new` can make
+    start: int = -1  # where that class is written
     bases: tuple[str, ...] = ()
     fields: dict[str, JsValue] = field(default_factory=dict)
     methods: dict[str, str] = field(default_factory=dict)  # name -> return type
@@ -97,6 +99,12 @@ class JsFacts:
     inner_types: frozenset[str] = frozenset()
     #: Names that an assignment sets somewhere in the file, so a `let` among them is not what it starts as.
     set_again: frozenset[str] = frozenset()
+    #: What code in a function or a block sets on an object: `api.run = b` gives api -> run. `*` is any member.
+    changed: dict[str, set[str]] = field(default_factory=dict)
+    #: What `exports.x = ...` gives each name: a name of the file, or "" when that is unclear.
+    exported: dict[str, str] = field(default_factory=dict)
+    is_common_js: bool = False  # it sets `exports` somewhere
+    declared: set[str] = field(default_factory=set)
 
 
 # --- small readers --------------------------------------------------------------------------------
@@ -315,11 +323,12 @@ def _wrapped(call: Node, data: bytes, top: bool = True) -> list[Node] | None:
 def js_definitions(root: Node, data: bytes) -> list[JsDefinition]:
     """Every symbol of a file. What stands inside a function that is a symbol belongs to that one."""
     found: list[JsDefinition] = []
-    _define(root, data, found)
+    _define_children(root, data, found)
     return found
 
 
-def _define(node: Node, data: bytes, found: list[JsDefinition]) -> None:
+def _define(node: Node, data: bytes, found: list[JsDefinition]) -> bool:
+    """Add what *node* defines. False when it defines nothing itself, so what stands in it may."""
     kind = node.type
     if kind in CLASSES:
         _define_class(node, field_text(node, "name", data), node, data, found)
@@ -340,14 +349,45 @@ def _define(node: Node, data: bytes, found: list[JsDefinition]) -> None:
     elif kind == "export_statement" and (value := default_export(node)) is not None:
         _define_value(value, "default", "", node, data, found)
     elif kind == "assignment_expression" and (target := exported_target(node, data)):
-        _define_value(_assignment(node, data)[1], target, "", node, data, found)
+        inner: list[JsDefinition] = []
+        _define_value(_assignment(node, data)[1], target, "", node, data, inner)
+        found.extend(_inside("exports", inner) if target in _declared(_root(node), data) else inner)
     else:
-        _define_children(node, data, found)
+        return False
+    return True
 
 
 def _define_children(node: Node, data: bytes, found: list[JsDefinition]) -> None:
-    for child in node.children:
-        _define(child, data, found)
+    stack = list(reversed(node.children))
+    while stack:
+        child = stack.pop()
+        if not _define(child, data, found):
+            stack.extend(reversed(child.children))
+
+
+def _inside(space: str, inner: list[JsDefinition]) -> Iterator[JsDefinition]:
+    """*inner* as members of *space*."""
+    for one in inner:
+        parent = f"{space}.{one.parent}" if one.parent else space
+        yield one._replace(parent=parent, kind="class" if one.kind == "class" else "method")
+
+
+def _root(node: Node) -> Node:
+    while node.parent is not None:
+        node = node.parent
+    return node
+
+
+def _declared(root: Node, data: bytes) -> set[str]:
+    """The names that the file's own functions, classes and variables have at its top level."""
+    names = set()
+    for statement in root.children:
+        node = statement.child_by_field_name("declaration") or statement
+        if node.type in DECLARATIONS:
+            names.update(field_text(c, "name", data) for c in node.children if c.type == "variable_declarator")
+        elif node.type in (*FUNCTION_DECLARATIONS, *CLASSES):
+            names.add(field_text(node, "name", data))
+    return names
 
 
 def _define_type(node: Node, data: bytes, found: list[JsDefinition]) -> None:
@@ -365,11 +405,7 @@ def _define_namespace(node: Node, data: bytes, found: list[JsDefinition]) -> Non
     inner: list[JsDefinition] = []
     _define_children(node, data, inner)
     space = "" if name is None or name.type == "string" else text_of(name, data)
-    for one in inner:
-        if space:
-            parent = f"{space}.{one.parent}" if one.parent else space
-            one = one._replace(parent=parent, kind="class" if one.kind == "class" else "method")
-        found.append(one)
+    found.extend(_inside(space, inner) if space else inner)
 
 
 def default_export(node: Node) -> Node | None:
@@ -512,10 +548,12 @@ def _object_types(node: Node) -> list[Node]:
 
 
 def read_facts(root: Node, data: bytes) -> JsFacts:
-    inner_types, set_again = _read_blocks(root, data)
-    facts = JsFacts(inner_types=inner_types, set_again=set_again)
+    facts = _read_blocks(root, data)
+    facts.declared = _declared(root, data)
     _read_statements(facts, root, data)
     _forget_replaced(facts, data)
+    for name in facts.changed.get("exports", set()) | facts.changed.get("module.exports", set()):
+        facts.exported[name] = ""  # set in a function or an `if`
     return facts
 
 
@@ -533,24 +571,61 @@ def _read_statements(facts: JsFacts, body: Node, data: bytes) -> None:
         _note_statement(facts, node, data)
 
 
-def _read_blocks(root: Node, data: bytes) -> tuple[frozenset[str], frozenset[str]]:
-    """Types that a function, a block or a namespace declares, and the names that are set anywhere."""
+def _read_blocks(root: Node, data: bytes) -> JsFacts:
+    """What needs a look at the whole file: types below the top level, and what is set there."""
     names: set[str] = set()
     set_again: set[str] = set()
+    changed: dict[str, set[str]] = {}
+    is_common_js = False
     top = [c for s in root.children for c in (s.children if s.type in _HOLDERS else (s,))]
-    stack = [c for node in top for c in ((node,) if node.type in _SETTING else node.children)]
+    at_top = {node.id for node in top}
+    stack = list(top)
     while stack:
         node = stack.pop()
+        stack.extend(node.named_children)
         set_again.update(names_set(node, data))
+        if node.type == "assignment_expression" and field_text(node, "left", data).startswith(_EXPORTS):
+            is_common_js = True
+        if node.id in at_top:
+            continue
         if node.type in _TYPE_DECLARATIONS:
             names.update(field_text(node, "name", data).split("."))
         elif node.type == "import_alias":
             names.add(next((text_of(c, data) for c in node.children if c.type == "identifier"), ""))
-        stack.extend(node.named_children)
+        elif not _is_part_of(node, at_top) and (found := _member_set(node, data)):
+            changed.setdefault(found[0], set()).add(found[1])
     for node in top:  # `namespace A.ns {}` declares `ns` inside `A`
         if node.type in NAMESPACES:
             names.update(field_text(node, "name", data).split(".")[1:])
-    return frozenset(names), frozenset(set_again)
+    return JsFacts(inner_types=frozenset(names), set_again=frozenset(set_again), changed=changed, is_common_js=is_common_js)
+
+
+def _member_set(node: Node, data: bytes) -> tuple[str, str] | None:
+    """("api", "run") for `api.run = b`, and ("api", "*") for `api[x] = b` and `Object.assign(api, ...)`."""
+    if node.type == "call_expression":
+        base = assigned_base(node, data)
+        return (text_of(base, data), "*") if base is not None and _is_statement(node) else None
+    left = node.child_by_field_name("left") if node.type in _SETTING else None
+    if left is None or left.type not in ("member_expression", "subscript_expression"):
+        return None
+    return _set_on(left, data)
+
+
+def _is_part_of(node: Node, statements: set[int]) -> bool:
+    """Whether *node* is a later part of `a = b = c`, where that is one of *statements*."""
+    while node.type == "assignment_expression" and node.parent is not None:
+        node = node.parent
+    return node.type == "expression_statement" and node.children[0].id in statements
+
+
+def _set_on(left: Node, data: bytes) -> tuple[str, str]:
+    index = left.child_by_field_name("index")
+    name = string_of(index, data) if index is not None else field_text(left, "property", data)
+    return field_text(left, "object", data), name or "*"
+
+
+def _is_statement(node: Node) -> bool:
+    return node.parent is not None and node.parent.type == "expression_statement"
 
 
 def _forget_replaced(facts: JsFacts, data: bytes) -> None:
@@ -579,19 +654,15 @@ def _note_namespace(facts: JsFacts, node: Node, data: bytes) -> None:
 
 
 def _note_statement(facts: JsFacts, node: Node, data: bytes) -> None:
-    if node.type == "expression_statement" and node.children[0].type == "assignment_expression":
-        _note_assignment(facts, node.children[0], data)
+    if node.type == "expression_statement":
+        _note_expression(facts, node.children[0], data)
     elif node.type in DECLARATIONS:
-        for declarator in (c for c in node.children if c.type == "variable_declarator"):
-            name = declarator.child_by_field_name("name")
-            if name is not None and name.type == "identifier":
-                value = declarator.child_by_field_name("value")
-                if node.children[0].type != "const" and text_of(name, data) in facts.set_again:
-                    value = None
-                _note(facts, text_of(name, data), value, data, annotation(declarator, data))
+        _note_variables(facts, node, data)
     elif node.type in FUNCTION_DECLARATIONS or node.type == "function_signature":
-        value_type = ("function", returned(node, data))
-        facts.values[field_text(node, "name", data) or "default"] = JsValue("", value_type)
+        name = field_text(node, "name", data) or "default"
+        before = facts.values.get(name, JsValue("")).value
+        overload = before[1] if before and before[0] == "function" else None
+        facts.values[name] = JsValue("", ("function", _overloaded(overload, node, data)))
     elif node.type in CLASSES:
         facts.types[field_text(node, "name", data) or "default"] = _class_facts(node, data)
     elif node.type in ("interface_declaration", "type_alias_declaration"):
@@ -600,17 +671,48 @@ def _note_statement(facts: JsFacts, node: Node, data: bytes) -> None:
         _note_namespace(facts, node, data)
 
 
+def _note_expression(facts: JsFacts, node: Node, data: bytes) -> None:
+    if node.type == "assignment_expression":
+        _note_assignment(facts, node, data)
+    elif node.type == "call_expression" and (base := assigned_base(node, data)) is not None:
+        if base.type == "identifier":
+            _note_added(facts, text_of(base, data), node, data)
+
+
+def _note_variables(facts: JsFacts, node: Node, data: bytes) -> None:
+    for declarator in (c for c in node.children if c.type == "variable_declarator"):
+        name = declarator.child_by_field_name("name")
+        if name is not None and name.type == "identifier":
+            value = declarator.child_by_field_name("value")
+            if node.children[0].type != "const" and text_of(name, data) in facts.set_again:
+                value = None
+            _note(facts, text_of(name, data), value, data, annotation(declarator, data))
+
+
+def _overloaded(before: str | None, function: Node, data: bytes) -> str:
+    """The return type of a function whose earlier overloads return *before*, "" when they differ."""
+    given = returned(function, data)
+    if before is None or before == given:
+        return given
+    return "" if function.child_by_field_name("return_type") is not None else before
+
+
 def _note_assignment(facts: JsFacts, node: Node, data: bytes) -> None:
     value = _assignment(node, data)[1]
-    if name := exported_target(node, data):
-        if value is not None and value.type == "identifier":
-            return  # `_Module.local_exports` has it
-        # A name of the file's own stays what it is there: `const api = a(); exports.api = b();`
-        _note(facts, f"exports.{name}" if name in facts.values or name in facts.types else name, value, data)
+    name = exported_target(node, data)
+    if not name:
+        owner, _, member = field_text(node, "left", data).partition(".")
+        if owner.isidentifier() and member.isidentifier():
+            facts.added.setdefault(owner, {})[member] = value_expression(value, data)
         return
-    owner, _, member = field_text(node, "left", data).partition(".")
-    if owner.isidentifier() and member.isidentifier():
-        facts.added.setdefault(owner, {})[member] = value_expression(value, data)
+    exported = [m[1] for left in _assignment(node, data)[0] if (m := _EXPORTED_MEMBER.fullmatch(left))]
+    if value is not None and value.type == "identifier":
+        facts.exported.update(dict.fromkeys(exported, text_of(value, data)))
+        return
+    # A name of the file's own stays what it is there: `const api = a(); exports.api = b();`
+    key = f"exports.{name}" if name in facts.declared else name
+    _note(facts, key, value, data)
+    facts.exported.update(dict.fromkeys(exported, key))
 
 
 def _note(facts: JsFacts, name: str, value: Node | None, data: bytes, annotated: str = "") -> None:
@@ -623,10 +725,17 @@ def _note(facts: JsFacts, name: str, value: Node | None, data: bytes, annotated:
     else:
         facts.values[name] = JsValue(annotated, value_expression(value, data))
         if core is not None and core.type == "call_expression" and assigned_base(core, data) is not None:
-            for given in _arguments(core)[1:]:
-                members = value_expression(given, data)
-                if members and members[0] == "object":
-                    facts.added.setdefault(name, {}).update(members[1])
+            _note_added(facts, name, core, data)
+
+
+def _note_added(facts: JsFacts, name: str, call: Node, data: bytes) -> None:
+    """`Object.assign(name, { Item })`. An argument that is not read may replace any member."""
+    for given in [a for a in _arguments(call) if a.is_named][1:]:
+        members = value_expression(given, data)
+        if members and members[0] == "object" and not members[2]:
+            facts.added.setdefault(name, {}).update(members[1])
+        else:
+            facts.changed.setdefault(name, set()).add("*")
 
 
 def _note_type(facts: JsFacts, node: Node, data: bytes) -> None:
@@ -641,19 +750,22 @@ def _note_type(facts: JsFacts, node: Node, data: bytes) -> None:
     for body in _object_types(node):
         for member in body.children:
             if member.type == "method_signature":
-                found.methods.setdefault(key_of(member, data), returned(member, data))
+                name = key_of(member, data)
+                found.methods[name] = _overloaded(found.methods.get(name), member, data)
             elif member.type == "property_signature":
                 found.fields.setdefault(key_of(member, data), JsValue(annotation(member, data)))
 
 
 def _class_facts(node: Node, data: bytes) -> JsType:
-    found = JsType(True, tuple(_extended(node, data)))
+    found = JsType(True, node.start_byte, tuple(_extended(node, data)))
+    started: set[str] = set()  # fields with a value where they are declared
     for member in _members(node):
         name = key_of(member, data)
         if any(c.type == "static" for c in member.children):
             name = f"static {name}"
         if member.type in FIELDS:
             found.fields[name] = JsValue(annotation(member, data), expression(member.child_by_field_name("value"), data))
+            started.update({name} if found.fields[name].value else ())
         elif member.type in ("method_definition", "abstract_method_signature"):
             if any(c.type == "get" for c in member.children):
                 found.getters[name] = returned(member, data)
@@ -661,7 +773,25 @@ def _class_facts(node: Node, data: bytes) -> JsType:
                 found.methods[name] = returned(member, data)
             if name == "constructor":
                 _constructor_fields(member, data, found)
+    for name, times in _fields_set(node, data).items():
+        value = found.fields.get(name)
+        if value is not None and not value.type and times > (0 if name in started else 1):
+            found.fields[name] = JsValue("")
     return found
+
+
+def _fields_set(node: Node, data: bytes) -> dict[str, int]:
+    """How often `this.x = ...` stands in a class, by name."""
+    times: dict[str, int] = {}
+    stack = list(_members(node))
+    while stack:
+        part = stack.pop()
+        stack.extend(part.named_children)
+        if part.type in _SETTING and (left := part.child_by_field_name("left")) is not None:
+            owner, name = _set_on(left, data) if left.type == "member_expression" else ("", "")
+            if owner == "this":
+                times[name] = times.get(name, 0) + 1
+    return times
 
 
 def _extended(node: Node, data: bytes) -> Iterator[str]:
@@ -682,6 +812,7 @@ def _constructor_fields(node: Node, data: bytes, found: JsType) -> None:
         if any(c.type in ("accessibility_modifier", "override_modifier", "readonly") for c in parameter.children):
             found.fields[name] = JsValue(types[name])
     body = node.child_by_field_name("body")
+    own = _names_declared(parameters, data) | _names_declared(body, data)
     for statement in body.children if body is not None else ():
         assigned = statement.children[0] if statement.type == "expression_statement" else None
         if assigned is None or assigned.type != "assignment_expression":
@@ -693,4 +824,21 @@ def _constructor_fields(node: Node, data: bytes, found: JsType) -> None:
         if value and value[0] == "name":
             found.fields[name] = JsValue(types.get(value[1], ""))
         elif value and value[0] == "new":
-            found.fields[name] = JsValue("", value)
+            made = field_text(assigned.child_by_field_name("right"), "constructor", data).partition(".")[0]
+            found.fields[name] = JsValue("", None if made in own else value)
+
+
+def _names_declared(node: Node | None, data: bytes) -> set[str]:
+    """The parameters and variables written in *node*."""
+    names: set[str] = set()
+    stack = [node] if node is not None else []
+    while stack:
+        part = stack.pop()
+        if part.type in ("required_parameter", "optional_parameter", "variable_declarator"):
+            pattern = part.child_by_field_name("pattern") or part.child_by_field_name("name")
+            names.update(re.findall(r"[\w$]+", text_of(pattern, data)))
+        elif part.type == "identifier" and part.parent is not None and part.parent.type == "formal_parameters":
+            names.add(text_of(part, data))
+        stack.extend(part.named_children)
+    return names
+

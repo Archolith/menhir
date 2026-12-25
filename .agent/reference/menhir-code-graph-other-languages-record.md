@@ -329,6 +329,11 @@ does not need SCIP.
 - Known limits: a union of two classes gives no link, a type that is declared again inside a function or namespace is
   not followed anywhere in that file, and what a call to an unknown function returns has no type.
 - Kotlin, Java, Rust and C++ projects were not measured. For them only unit tests show that the additions work.
+- Neo4j memory, for a made-up project of Excalidraw's new size (5,928 symbols, 10,563 call links) and the 512 MB
+  heap: a first publication takes 170 MB and replacing every row 260 MB, up from 133 and 192 MB with the old
+  counts. With 15,000 call links it is 278 MB. The 384 MB heap of the CI database was already too small for a
+  project of this size and was not tried again.
+- Excalidraw scans in 11.9 to 12.4 s, against 11.4 to 12.8 s before, run in turn.
 - The most functions stored in one project is 5,951, against the project cap of 20,000.
 
 ## Limits

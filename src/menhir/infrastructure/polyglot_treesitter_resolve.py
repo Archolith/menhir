@@ -53,7 +53,7 @@ class PolyglotSymbolIndex:
     jvm_declared: dict[str, set[str]] = field(default_factory=dict)
     unindexed_files: frozenset[str] = frozenset()  # past the project symbol cap, so none stored
     rust_enums: dict[str, set[str]] = field(default_factory=dict)  # file -> enum names
-    classes: dict[str, dict[str, str]] = field(default_factory=dict)  # file -> name -> symbol path
+    classes: dict[str, dict[str, str]] = field(default_factory=dict)  # file -> name or Outer.Inner -> symbol path
 
     def find_function(self, file: str, name: str) -> str:
         """The symbol path, "" when *file* has no such function, HIDDEN when it cannot be told."""
@@ -106,15 +106,10 @@ def build_symbol_index(
 
 def _classes_by_file(symbols: Iterable[SymbolEntry] | None) -> dict[str, dict[str, str]]:
     classes: dict[str, dict[str, str]] = {}
-    nested: dict[tuple[str, str], list[str]] = {}
     for sym in symbols or ():
         if sym.kind == "class":
             name = f"{sym.parent}.{sym.name}" if sym.parent else sym.name
             classes.setdefault(sym.file_path, {})[name] = _sym_path(sym)
-            nested.setdefault((sym.file_path, sym.name), []).append(_sym_path(sym))
-    for (file, name), paths in nested.items():  # a nested class goes by its own name when the file has one such
-        if (only := _unique(paths)) is not None:
-            classes[file].setdefault(name, only)
     return classes
 
 

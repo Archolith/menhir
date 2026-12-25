@@ -24,7 +24,6 @@ from menhir.infrastructure.polyglot_treesitter_js_syntax import (
     CLASSES,
     FUNCTIONS,
     JsFacts,
-    exported_target,
     field_text,
     key_of,
     read_facts,
@@ -90,6 +89,7 @@ class _Module:
     stars: list[str] = field(default_factory=list)  # specifiers of `export * from`
     has_exports: bool = False
     whole: str = ""  # the local name that `module.exports = name` or `export = name` makes the module
+    loose: set[str] = field(default_factory=set)  # names of a `let x = require("y")`
     facts: JsFacts = field(default_factory=JsFacts)
 
     def bind(self, name: str, found: _Import) -> None:
@@ -279,9 +279,9 @@ class JsModules:
         for node in tree.root_node.children:
             _read_statement(node, data, module)
         module.facts = read_facts(tree.root_node, data)
-        for key in (*module.facts.values, *module.facts.types):
-            if key.startswith("exports."):  # `exports.api = b()` beside an `api` of the file's own
-                module.local_exports[key.removeprefix("exports.")] = key
+        module.local_exports.update(module.facts.exported)
+        for name in module.loose & module.facts.set_again:
+            module.imports[name] = _Import("", "")
         specifiers = _specifiers(tree.root_node, data)
         targets = [self.target(path, specifier) for specifier in specifiers]
         return [t for t in dict.fromkeys(targets) if t]
@@ -341,8 +341,8 @@ class JsModules:
             return self._local(path, module.whole, seen)
         if name == "default":  # CommonJS has none, and its importers get the whole module
             return None if module.has_exports else JsRef(path, _NAMESPACE)
-        if not module.has_exports:
-            return JsRef(path, name)  # CommonJS: `exports.name` is taken to be the function of that name
+        if not module.has_exports:  # nothing says what CommonJS exports: a plain script gives its own names
+            return None if module.facts.is_common_js else JsRef(path, name)
         starred = {self._exported(t, name, seen) for s in module.stars if (t := self.target(path, s))} - {None}
         return starred.pop() if len(starred) == 1 else None
 
@@ -739,7 +739,7 @@ def _read_statement(node: Node, data: bytes, module: _Module) -> None:
 
 def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
     """`module.exports = name`, also as `exports = module.exports = name`."""
-    assigned, statement = False, node
+    assigned = False
     while node.type == "assignment_expression":
         left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
         assigned = assigned or text_of(left, data) == "module.exports"
@@ -747,8 +747,6 @@ def _read_module_exports(node: Node, data: bytes, module: _Module) -> None:
             return
         node = right
     if not assigned:
-        if node.type == "identifier" and (name := exported_target(statement, data)):  # exports.run = run
-            module.local_exports[name] = text_of(node, data)
         return
     if node.type != "object":
         written = "exports" if node.type in (*FUNCTIONS, *CLASSES) else ""
@@ -798,18 +796,24 @@ def _read_require(node: Node, data: bytes, module: _Module) -> None:
         specifier = required(value, data)
         if not specifier or target is None:
             continue
+        if node.children[0].type != "const":
+            module.loose.update(re.findall(r"[\w$]+", text_of(target, data)))
         if target.type == "identifier":
             module.bind(text_of(target, data), _Import(specifier, member))
-        if member != _NAMESPACE:
-            continue
-        for part in target.children if target.type == "object_pattern" else ():
-            if part.type == "shorthand_property_identifier_pattern":
-                name = text_of(part, data)
-                module.bind(name, _Import(specifier, name))
-            elif part.type == "pair_pattern":
-                key, local = part.child_by_field_name("key"), part.child_by_field_name("value")
-                if local.type == "identifier":
-                    module.bind(text_of(local, data), _Import(specifier, text_of(key, data).strip("'\"")))
+        elif member == _NAMESPACE and target.type == "object_pattern":
+            _read_taken(target, specifier, data, module)
+
+
+def _read_taken(pattern: Node, specifier: str, data: bytes, module: _Module) -> None:
+    """The names in `const { a, b: c } = require("y")`."""
+    for part in pattern.children:
+        if part.type == "shorthand_property_identifier_pattern":
+            name = text_of(part, data)
+            module.bind(name, _Import(specifier, name))
+        elif part.type == "pair_pattern":
+            key, local = part.child_by_field_name("key"), part.child_by_field_name("value")
+            if local.type == "identifier":
+                module.bind(text_of(local, data), _Import(specifier, text_of(key, data).strip("'\"")))
 
 
 def _read_export(node: Node, data: bytes, module: _Module) -> None:

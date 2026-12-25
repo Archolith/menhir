@@ -268,11 +268,32 @@ class _CallResolver(MemberChainMixin):
             return self._package_type_methods(class_ctx, callee, self.rel_path)
         return own
 
-    def made_class(self, name: str) -> str | None:
+    def made_class(self, name: str, class_ctx: str) -> str | None:
         """The class that `new name()` makes, or a Kotlin `name()` that is no function."""
         if self.lang in _JVM_LANGS:
-            return self._exact(self.index.find_class(file, cls) for file, cls in self._type_candidates(name, self.rel_path))
+            return self._inner_class(name, class_ctx) or self._exact(
+                self._jvm_class(file, cls, name) for file, cls in self._type_candidates(name, self.rel_path)
+            )
         return _unique([p for file in (self.rel_path, *self.imported) if (p := self.index.find_class(file, name))])
+
+    def _inner_class(self, name: str, class_ctx: str) -> str | None:
+        """The class *name* of the class that the call stands in, or of one around that."""
+        own = self.index.classes.get(self.rel_path, {})
+        outers = [class_ctx] if class_ctx else []
+        for outer in outers:
+            if found := own.get(f"{outer}.{name}"):
+                return found
+            outers += [o for k in own if k.endswith(f".{outer}") and (o := k.rpartition(".")[0]) not in outers]
+        return None
+
+    def _jvm_class(self, file: str, cls: str, written: str) -> str:
+        """`Outer.Inner` is the nested class. `Inner` alone is one only when an import says so."""
+        outer = written.rpartition(".")[0].rpartition(".")[2]
+        own = self.index.classes.get(file, {})
+        found = own.get(f"{outer}.{cls}") or own.get(cls) or self.index.find_class(file, cls)
+        if found or not self.file_imports.targets((), written):
+            return found
+        return _unique([path for key, path in own.items() if key.endswith(f".{cls}")]) or ""
 
     # --- types ---------------------------------------------------------------------------------
 
@@ -431,7 +452,7 @@ class _CallEdgeWalker:
         if caller_sym and kind in ("call_expression", "method_invocation"):
             self._record_call(node, caller_sym, class_ctx, recv_var, frames, own_fields)
         elif caller_sym and kind in ("object_creation_expression", "new_expression"):
-            self._record_new(node, caller_sym)
+            self._record_new(node, caller_sym, class_ctx)
         for child in node.named_children:
             self.walk(child, caller_sym, class_ctx, recv_var, frames, own_fields)
         decls = self._declared(node, kind)
@@ -668,14 +689,15 @@ class _CallEdgeWalker:
             target is None and self.lang == "kotlin" and not chain and callee[:1].isupper()
             and lookup(frames, callee) is None
         ):
-            target = self.resolver.made_class(callee)  # Kotlin has no `new`
+            target = self.resolver.made_class(callee, class_ctx)  # Kotlin has no `new`
         self._add(caller_sym, target)
 
-    def _record_new(self, node: Node, caller_sym: str) -> None:
+    def _record_new(self, node: Node, caller_sym: str, class_ctx: str) -> None:
         """`new Listener() { .. }` makes a class of its own, and `Listener` may be an interface."""
         written = _child_text_by_field(node, "type", self.data)
         if "::" not in written and _first_child_of_types(node, ("class_body",)) is None:
-            self._add(caller_sym, self.resolver.made_class(make_binding(written, self.lang).type or ""))
+            name = make_binding(written, self.lang).type or ""
+            self._add(caller_sym, self.resolver.made_class(name, class_ctx))
 
     def _add(self, caller_sym: str, target: str | None) -> None:
         if target and target != caller_sym and (caller_sym, target) not in self._seen:
