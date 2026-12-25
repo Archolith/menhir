@@ -13,8 +13,14 @@ import json
 import sqlite3
 import time
 import uuid as uuidlib
+from collections.abc import Sequence
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.departed_subjects import (
+    Departure,
+    ensure_schema as ensure_departed_subjects_schema,
+    record_departures,
+)
 from menhir.infrastructure.graph_operations_erasure_watermark import (
     ERASURE_CHECKED_KINDS,
     ErasureWatermark,
@@ -226,6 +232,10 @@ class _GraphOperationsPrepareMixin:
                     "CREATE TABLE IF NOT EXISTS graph_operation_subjects_backfill_wide "
                     "(done_at TEXT NOT NULL)"
                 )
+                # departed_subjects (#895): the namespace a departing node belonged to. Created
+                # here, outside `prepare`'s transaction, so recording a departure inside that
+                # transaction never meets a missing table.
+                ensure_departed_subjects_schema(conn)
                 self._backfill_participant_locks(conn)
                 self._backfill_operation_subjects(conn, "graph_operation_subjects_backfill")
                 self._backfill_operation_subjects(
@@ -344,11 +354,18 @@ class _GraphOperationsPrepareMixin:
         conn: sqlite3.Connection | None = None,
         owner_token: str | None = None,
         erasure_watermark: ErasureWatermark | None = None,
+        departures: Sequence[Departure] = (),
     ) -> str:
         """Insert a PREPARED operation and return its op_id.
 
         ``expected_after_sha256`` is the postcondition fingerprint frozen at PREPARE
         (plan E1); it is immutable afterwards -- ``mark_committed`` never rewrites it.
+
+        ``departures`` are the uuids and namespaces of the items this operation is about to
+        remove from the graph (#895). They are recorded in the SAME transaction as the journal
+        row, before commit, so a delete may never commit unless the durable ``uuid ->
+        namespace`` record of what it destroys did too. Recording an item that then survives
+        is harmless.
 
         Pass ``conn`` to enlist this insert in a caller-owned SQLite transaction so the
         operation row and its Metric receipt commit atomically (plan E2). When ``conn`` is
@@ -445,13 +462,26 @@ class _GraphOperationsPrepareMixin:
                 "VALUES (?, ?)",
                 [(op_id, s) for s in sorted(subjects)],
             )
+            if departures:
+                # Same transaction as the journal row: a delete must never commit without a
+                # durable record of which namespace each departing uuid belonged to (#895).
+                record_departures(departures, conn=connection)
             if owns:
                 connection.commit()
         except sqlite3.IntegrityError as exc:
-            raise self._classify_conflict(
+            conflict = self._classify_conflict(
                 connection, operation_kind, target_key, target_uuid, batch_id,
                 op_id, participants, exc,
-            ) from exc
+            )
+            if owns:
+                connection.rollback()
+            raise conflict from exc
+        except BaseException:
+            # Any other failure rolls back the WHOLE prepare -- journal row, locks, claims and
+            # departures -- on a connection this call owns.
+            if owns:
+                connection.rollback()
+            raise
         finally:
             if owns:
                 connection.close()

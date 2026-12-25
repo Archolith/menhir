@@ -25,6 +25,13 @@ from menhir.infrastructure.cypher import (
     RETRY_STATE_RESET_SET,
     non_derived_view_cypher,
 )
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    Departure,
+    departures_for_rows,
+    record_departures,
+)
+from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
@@ -242,6 +249,21 @@ class FalkorCandidateRepository:
         whose episode another reject is erasing, is never deleted out from under it.
         """
         ns = str(namespace).strip() if namespace is not None else ""
+        # Read the node's fence key under the caller's tenant scope BEFORE the delete, and record
+        # the namespace it belonged to (#895). A missing node records nothing and deletes
+        # nothing, and a recording failure propagates rather than deleting without a record.
+        fence_rows = self._repo.execute(
+            f"""
+            MATCH (n:Entity {{uuid: $uuid}})
+            WHERE {tenant_scope_cypher("n")}
+            RETURN {fence_key_cypher("n")} AS fence_key
+            """,
+            {"uuid": uuid, **tenant_scope_params(ns or None)},
+        )
+        fence_key = str(fence_rows[0].get("fence_key") or "").strip() if fence_rows else ""
+        if not fence_key:
+            return False
+        record_departures([Departure(str(uuid), fence_key, KIND_NODE)])
         # Falkor writes are serialized per process (embedded store + exclusive file lock), so no
         # Neo4j-style _REVIEW_LOCK is needed here.
         rows = self._repo.execute(
@@ -876,7 +898,29 @@ class FalkorEpisodeMaintenanceRepository:
             return len(
                 self.fetch_orphan_episode_uuids(session_id=session_id, min_age_days=age_days)
             )
-        rows = self._orphan_query(session_id=session_id, min_age_days=age_days, delete=True)
+        # Read the eligible rows with the SAME predicate, record where each departing node
+        # belongs BEFORE deleting it (#895), then delete only still-matching rows whose uuid
+        # was recorded. A recording failure deletes nothing.
+        candidates = self._orphan_query(
+            session_id=session_id, min_age_days=age_days, delete=False
+        )
+        departures = departures_for_rows(candidates or [])
+        if not departures:
+            return 0
+        try:
+            record_departures(departures)
+        except Exception:  # noqa: BLE001 -- without a durable record nothing is deleted
+            logging.getLogger(__name__).warning(
+                "cleanup_orphan_episodes recorded no departures; deleting nothing", exc_info=True
+            )
+            return 0
+        recorded = [d.subject_uuid for d in departures if d.kind == KIND_NODE]
+        rows = self._orphan_query(
+            session_id=session_id,
+            min_age_days=age_days,
+            delete=True,
+            recorded_uuids=recorded,
+        )
         if not rows:
             return 0
         deleted_uuids = [str(u) for u in (rows[0].get("deleted_uuids") or []) if u]
@@ -891,7 +935,12 @@ class FalkorEpisodeMaintenanceRepository:
         return deleted
 
     def _orphan_query(
-        self, *, session_id: str | None, min_age_days: int, delete: bool
+        self,
+        *,
+        session_id: str | None,
+        min_age_days: int,
+        delete: bool,
+        recorded_uuids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         # The eligibility floor lives in the backend, not the caller (#1255): a caller
         # asking for min_age_days=0 still cannot reach a just-processed episode.
@@ -902,13 +951,21 @@ class FalkorEpisodeMaintenanceRepository:
             params["session_id"] = session_id
             session_clause = "AND n.session_id = $session_id"
         if delete:
+            recorded_clause = "AND n.uuid IN $recorded_uuids"
+            params["recorded_uuids"] = list(recorded_uuids or [])
             tail = (
                 "WITH collect(n) AS doomed, collect(n.uuid) AS deleted_uuids\n"
                 "            FOREACH (d IN doomed | DETACH DELETE d)\n"
                 "            RETURN deleted_uuids, size(deleted_uuids) AS deleted"
             )
         else:
-            tail = "RETURN n.uuid AS uuid"
+            recorded_clause = ""
+            tail = (
+                "RETURN n.uuid AS uuid, "
+                f"{fence_key_cypher('n')} AS fence_key, "
+                "n.reserved_twin_uuids AS reserved_twin_uuids, "
+                "n.resolved_episode_uuid AS resolved_episode_uuid"
+            )
         return self._repo.execute(
             f"""
             MATCH (n:Episodic)
@@ -918,6 +975,7 @@ class FalkorEpisodeMaintenanceRepository:
               AND coalesce(trim(n.content), '') = ''
               AND n.created_at IS NOT NULL AND n.created_at < $cutoff
               {session_clause}
+              {recorded_clause}
             OPTIONAL MATCH (n)-[]-(e:Entity)
             OPTIONAL MATCH (_em:ErasureMarker {{subject_uuid: n.uuid}})
             WITH n, count(e) AS entity_edges, count(_em) AS markers

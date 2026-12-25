@@ -39,7 +39,23 @@ class _StubNeo4j:
         self.calls: list[dict[str, Any]] = []
         self._responses = responses or [[]]
 
+    def _orphan_read_rows(self) -> list[dict[str, Any]]:
+        """The eligible rows the sweep reads to record departures before deleting them.
+
+        Keyed off the uuids the queued delete response reports, so the recorded uuids and the
+        deleted ones agree; a queued response naming none still leaves one eligible row, so the
+        mutation is issued.
+        """
+        pending = self._responses[0] if self._responses else []
+        deleted = pending[0].get("deleted_uuids") if pending else None
+        return [{"uuid": uuid, "fence_key": "default"} for uuid in (deleted or ["ep-1"])]
+
     def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        # ``cleanup_orphan_episodes`` reads the eligible rows with their fence key and records
+        # them before deleting. Answer that read without recording it, so calls[0] stays the
+        # mutation.
+        if "AS fence_key" in query:
+            return self._orphan_read_rows()
         self.calls.append({"query": query, "params": params})
         return self._responses[min(len(self.calls) - 1, len(self._responses) - 1)]
 
@@ -140,15 +156,15 @@ def test_the_original_safety_conditions_are_still_present() -> None:
 
 @pytest.mark.unit
 def test_the_parameter_set_is_unchanged() -> None:
-    """The age bound is inlined deliberately so the params stay exactly {session_id}; a
-    pre-existing test asserts that dict by equality."""
+    """The age bound is inlined deliberately, so the params are only the session and the uuids
+    recorded before the delete (#895); a pre-existing test asserts that dict by equality."""
     repo = _repo()
     repo.cleanup_orphan_episodes("session-1")
-    assert repo.neo4j.calls[0]["params"] == {"session_id": "session-1"}
+    assert repo.neo4j.calls[0]["params"] == {"session_id": "session-1", "recorded_uuids": ["ep-1"]}
 
     repo_all = _repo()
     repo_all.cleanup_orphan_episodes(None)
-    assert repo_all.neo4j.calls[0]["params"] == {}
+    assert repo_all.neo4j.calls[0]["params"] == {"recorded_uuids": ["ep-1"]}
     assert "n.session_id = $session_id" not in _query(repo_all)
 
 

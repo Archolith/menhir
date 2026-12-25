@@ -13,6 +13,7 @@ from menhir.infrastructure.base.graph_writes import (
     REPLAY_TURN_INSTANTS,
     map_replay_instants,
 )
+from menhir.infrastructure.departed_subjects import departures_for_rows, record_departures
 from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL
 from menhir.infrastructure.falkor_backend.core import _encode_replay_seed_instant
 
@@ -157,7 +158,8 @@ class TimelineReplayMixin:
 
         lookup = (
             "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL "
-            f"RETURN {fence_key_cypher('n')} AS fence_key, n.reserved_twin_uuids AS reserved"
+            f"RETURN n.uuid AS uuid, {fence_key_cypher('n')} AS fence_key, "
+            "n.reserved_twin_uuids AS reserved_twin_uuids"
         )
         params = {"u": queue_uuid}
         rows = self._store.execute(lookup, params=params)
@@ -167,7 +169,10 @@ class TimelineReplayMixin:
             rows = self._store.execute(lookup, params=params)
             if not rows:
                 return
-            for twin_uuid in rows[0].get("reserved") or []:
+            # The queue node is the only thing naming its reserved twins, so record both before
+            # either goes (#895): a crash before the re-create would lose them.
+            record_departures(departures_for_rows(rows))
+            for twin_uuid in rows[0].get("reserved_twin_uuids") or []:
                 if twin_uuid:
                     cleanup_unlinked_twin(self._store, q_uuid=queue_uuid, episode_uuid=twin_uuid)
             self._store.execute(

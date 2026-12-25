@@ -33,6 +33,12 @@ from uuid import uuid4
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED, FORCE_RESET_SET
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    KIND_TWIN,
+    Departure,
+    record_departures,
+)
 from menhir.infrastructure.erasure_fence import (
     fence_key_cypher,
     fence_lock_cypher,
@@ -319,8 +325,8 @@ def _erase_edges(tx: _Tx, twins: list[str], params: dict[str, object]) -> tuple[
     return len(dead), stripped, conflicts
 
 
-def _erase_entities(tx: _Tx, sources: list[str], params: dict[str, object]) -> tuple[int, int]:
-    """Delete entities only the planned sources supported; returns (deleted, kept)."""
+def _erase_entities(tx: _Tx, sources: list[str], params: dict[str, object]) -> tuple[list[str], int]:
+    """Delete entities only the planned sources supported; returns (deleted_uuids, kept)."""
     deleted: set[str] = set()
     kept: set[str] = set()
     for source in sources:
@@ -328,7 +334,7 @@ def _erase_entities(tx: _Tx, sources: list[str], params: dict[str, object]) -> t
         row = dict(rows[0]) if rows else {}
         deleted.update(str(u) for u in row.get("entities_deleted_uuids") or [])
         kept.update(str(u) for u in row.get("entities_flagged_uuids") or [])
-    return len(deleted), len(kept)
+    return sorted(deleted), len(kept)
 
 
 def _reset_and_delete(tx: _Tx, plan: list[tuple[str, str]], run_id: str) -> int:
@@ -379,10 +385,19 @@ def erase_namespace_for_rebuild(
             raise EraseRefused(f"unknown_provenance:{unknown}")
         epoch = _bump_epoch(tx, namespace_key)
         edges_deleted, edges_stripped, conflicts = _erase_edges(tx, twins, params)
-        entities_deleted, entities_kept = _erase_entities(tx, sources, params)
+        entities_deleted_uuids, entities_kept = _erase_entities(tx, sources, params)
         reset = _reset_and_delete(tx, plan, run_id)
         if reset != len(plan):
             raise EraseRefused("reset_failed")
+        # Every delete has succeeded; record the planned twins and the entities actually deleted
+        # under the namespace, still inside the transaction (#895). A recording failure raises
+        # here and rolls the whole graph transaction back.
+        record_departures(
+            [
+                *(Departure(twin, namespace_key, KIND_TWIN) for twin in twins),
+                *(Departure(uuid, namespace_key, KIND_NODE) for uuid in entities_deleted_uuids),
+            ]
+        )
         return NamespaceEraseResult(
             namespace_key=namespace_key,
             queues_reset=reset,
@@ -390,7 +405,7 @@ def erase_namespace_for_rebuild(
             edges_deleted=edges_deleted,
             edges_stripped=edges_stripped,
             conflicts_deleted=conflicts,
-            entities_deleted=entities_deleted,
+            entities_deleted=len(entities_deleted_uuids),
             entities_kept=entities_kept,
             unknown=unknown,
             epoch=epoch,

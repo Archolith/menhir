@@ -49,6 +49,10 @@ class _RecordingNeo4j:
         self.rows = rows or []
 
     def execute(self, query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        # reject_candidate reads the node's fence key before its guarded delete; the node is
+        # found here, so answer that read without recording it, so calls[0] stays the mutation.
+        if "AS fence_key" in query:
+            return [{"fence_key": "default"}]
         self.calls.append((query, params or {}))
         return self.rows
 

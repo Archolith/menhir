@@ -934,6 +934,24 @@ guard to make an old snapshot pass.
 | `LINEAGE_ONLY` | `merged_from` records the absorption but no snapshot exists anywhere → NOT recoverable. |
 | `MALFORMED` | A snapshot exists but cannot parse. |
 
+## departed_subjects (SQLite sidecar, #895)
+
+Which namespace an item belonged to before it left the graph. SQLite history rows
+(`merge_audit`, `memory_revisions`, …) are keyed by graph uuid and carry no namespace, so
+once the node is merged, deleted or reset away a namespace erase can no longer resolve it.
+This table is that lookup, written before the graph delete.
+
+| column | type | notes |
+| --- | --- | --- |
+| `subject_uuid` | TEXT NOT NULL | the departing node's uuid (also reserved twins / resolved episode of a departing Episodic queue node) |
+| `namespace` | TEXT NOT NULL | the same mapping as `fence_key_cypher` for the string namespaces menhir writes: `trim(toString(coalesce(namespace, group_id, '')))`, blank → `default` |
+| `kind` | TEXT NOT NULL | closed kind label: `node`, `twin`, `resolved_episode`, `reminder` |
+| `recorded_at` | TEXT NOT NULL | ISO timestamp |
+
+Primary key `(subject_uuid, namespace)`, inserted with `INSERT OR IGNORE`, so a retried
+delete adds no duplicate. Identifiers and namespaces only — never memory text. Classified in
+`infrastructure/telemetry/erasure_inventory.py` as non-content.
+
 ## Domain Types (Python)
 
 ### `MemorySession`
