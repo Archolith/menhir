@@ -29,6 +29,7 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -326,7 +327,9 @@ def record_cypher_for(attribution: WriteAttribution | None) -> str:
 #: whose identity is superseded/retired/conflicted (or never had one: an inferred placeholder) may
 #: be replaced, which keeps `identity_action=new` working. Counting `b` over a null owner id
 #: matches nothing, so a name nobody owns yields 0 rivals.
-_STRUCTURE_NAME_OWNERSHIP_CYPHER = """
+#: Documents use only the rival half: ``ingest_document`` defaults the name to the parent
+#: directory, so an identity may write documents under a name it is not indexed as.
+_STRUCTURE_NAME_RIVAL_CYPHER = """
         OPTIONAL MATCH (owner:Entity {structure_project: $structure_name, structure_role: 'project'})
         WHERE owner.structure_project_id IS NOT NULL
           AND owner.structure_project_id <> $project_id
@@ -335,11 +338,18 @@ _STRUCTURE_NAME_OWNERSHIP_CYPHER = """
         WHERE rival.project_id IN owner_ids AND coalesce(rival.state, 'bound') = 'bound'
         WITH p, count(rival) AS rival_owners
         WHERE rival_owners = 0
+"""
+
+_STRUCTURE_NAME_RENAME_CYPHER = """\
         OPTIONAL MATCH (own:Entity {structure_project_id: $project_id, structure_path: '.', structure_role: 'project'})
         WHERE own.structure_project <> $structure_name
         WITH p, count(own) AS renamed_owners
         WHERE renamed_owners = 0
 """
+
+_STRUCTURE_NAME_OWNERSHIP_CYPHER = (
+    _STRUCTURE_NAME_RIVAL_CYPHER + _STRUCTURE_NAME_RENAME_CYPHER
+)
 
 
 #: Exclusive per-name write lock, taken in its own statement before the publication guard.
@@ -468,12 +478,20 @@ def raise_if_stale_observation(
         raise StaleObservation(stale_observation_message(project_id, observation_at, last))
 
 
+def _locked_names(structure_name: str | None, referred_names: Iterable[str]) -> list[str]:
+    """Every structure name to lock, deduplicated, non-empty and sorted."""
+    names = {name for name in (structure_name, *referred_names) if name}
+    return sorted(names)
+
+
 def lock_structure_project(
     tx: Any,
     claim: IdentityClaim,
     *,
     scan_generation: int | None = None,
     structure_name: str | None = None,
+    referred_names: Iterable[str] = (),
+    rename_check: bool = True,
     observation_at: int | None = None,
     attribution: WriteAttribution | None = None,
 ) -> None:
@@ -482,11 +500,18 @@ def lock_structure_project(
     *attribution*, when given, is recorded on the identity in the same statement as the guard
     (see :data:`_STRUCTURE_PUBLICATION_RECORD_CYPHER`).
 
-    Document writes pass no generation but still take the same project lock, so their entity
-    mutation cannot interleave with a structural scan publication.
+    Document writes pass no generation but still take the same project lock and their name lock,
+    so their entity mutation cannot interleave with a structural scan publication.
 
     *structure_name* additionally enforces name ownership (see
     :data:`_STRUCTURE_NAME_OWNERSHIP_CYPHER`) in the same statement as the identity guard.
+    *rename_check* (default True) selects the ownership clause: False appends only the
+    rival-owner half (:data:`_STRUCTURE_NAME_RIVAL_CYPHER`) for document writes, where an
+    identity may write under a name it is not indexed as.
+
+    *referred_names* are extra structure names to lock: a publish also writes the project row of
+    every project it refers to, so those names take the same name lock (never an ownership
+    check).
 
     *observation_at* (client-supplied scan start, int Unix ns) additionally enforces
     never-backwards ordering in the same statement: it must be after the stored
@@ -495,9 +520,9 @@ def lock_structure_project(
 
     **Name lock.** The guard locks only the writer's own :ProjectIdentity, and the project entity
     is MERGEd on (structure_project_id, structure_path), so two DIFFERENT identities publishing
-    the same unclaimed name would each read "no owner" and both commit. When *structure_name* is
-    given, a separate EARLIER statement therefore takes an exclusive write lock on
-    ``(:StructureNameLock {name})`` (held until commit; uniqueness constraint
+    the same unclaimed name would each read "no owner" and both commit. When *structure_name* or
+    *referred_names* are given, a separate EARLIER statement per name therefore takes an exclusive
+    write lock on ``(:StructureNameLock {name})`` (held until commit; uniqueness constraint
     ``structure_name_lock_unique`` guarantees one node per name). Being a separate statement, the
     guard's ownership read runs after the lock is held and sees the winner's committed project.
 
@@ -507,15 +532,15 @@ def lock_structure_project(
     ``tests/infrastructure/test_falkor_native_publication.py``, see
     ``test_two_identities_racing_for_one_name_have_one_winner``.
 
-    **Global lock order: name lock, then own identity.** Every caller that passes a name
-    (publish and refresh_indexed_binding on Neo4j) goes through here, so it is the only order.
-    Admission and release take identity-then-fence but in their own already-committed
-    transactions, and name-less writes (documents) take only the identity, so no cycle exists.
+    **Global lock order: name locks in sorted name order, then own identity.** Every caller that
+    passes a name (publish, refresh_indexed_binding and document writes, which now take their
+    name lock too) goes through here, so it is the only order. Admission and release take
+    identity-then-fence but in their own already-committed transactions, so no cycle exists.
     """
     if scan_generation is not None and scan_generation < 1:
         raise StaleStructureScan("Structure scan generation must be positive")
-    if structure_name:
-        tx.execute(_STRUCTURE_NAME_LOCK_CYPHER, {"structure_name": structure_name})
+    for name in _locked_names(structure_name, referred_names):
+        tx.execute(_STRUCTURE_NAME_LOCK_CYPHER, {"structure_name": name})
     query = _STRUCTURE_PUBLICATION_GUARD_CYPHER + _STRUCTURE_OBSERVATION_ORDER_CYPHER
     params: dict[str, Any] = {
         "project_id": claim.project_id, "host": claim.host,
@@ -523,7 +548,11 @@ def lock_structure_project(
         "scan_generation": scan_generation, "observation_at": observation_at,
     }
     if structure_name:
-        query += _STRUCTURE_NAME_OWNERSHIP_CYPHER
+        query += (
+            _STRUCTURE_NAME_OWNERSHIP_CYPHER
+            if rename_check
+            else _STRUCTURE_NAME_RIVAL_CYPHER
+        )
         params["structure_name"] = structure_name
     query += record_cypher_for(attribution)
     if attribution is not None:
@@ -536,7 +565,8 @@ def lock_structure_project(
                 raise StructureNameOwned(
                     _name_owner_message(structure_name, claim.project_id, owners)
                 )
-            raise_if_structure_renamed(tx, structure_name, claim.project_id)
+            if rename_check:
+                raise_if_structure_renamed(tx, structure_name, claim.project_id)
         if observation_at is not None:
             raise_if_stale_observation(tx, claim.project_id, observation_at)
         raise StaleStructureScan(

@@ -891,7 +891,7 @@
     "query": 6
   },
   "src/menhir/infrastructure/structure_queries_writes.py": {
-    "driver": 12,
+    "driver": 13,
     "query": 9
   },
   "src/menhir/infrastructure/structure_write_fence.py": {

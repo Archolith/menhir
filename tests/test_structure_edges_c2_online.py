@@ -7,6 +7,7 @@ the edges back. Run with ``pytest --run-online``; conftest forces the test insta
 from __future__ import annotations
 
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -14,8 +15,14 @@ from pathlib import Path
 import pytest
 
 from menhir.infrastructure import project_scanner
+from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
 from menhir.infrastructure.project_scanner import ProjectScanner
 from menhir.infrastructure.structure_queries import StructureGraphWriter
+from menhir.infrastructure.structure_write_fence import (
+    IdentityClaim,
+    StructureNameOwned,
+)
 
 pytestmark = [pytest.mark.online]
 
@@ -304,3 +311,189 @@ def test_a_cross_project_calls_edge_reads_from_each_side(engine_repo) -> None:
             engine_repo.execute(
                 "MATCH (n:Entity {structure_project: $p}) DETACH DELETE n", {"p": project}
             )
+
+
+def _nested_repo(root: Path, rel: str) -> None:
+    """A `.git` DIRECTORY is what makes a nested repo an independent clone worth an edge."""
+    (root / rel / ".git").mkdir(parents=True, exist_ok=True)
+
+
+def _contains_repo_edges(repo, name: str) -> list[tuple[str, str | None]]:
+    """(child project, rel_path) per CONTAINS_REPO edge; a legacy unkeyed edge reads None."""
+    rows = repo.execute(
+        "MATCH (p:Entity {structure_project: $p, structure_role: 'project'})"
+        "-[r:CONTAINS_REPO]->(child:Entity {structure_role: 'project'}) "
+        "RETURN child.structure_project AS child, r.rel_path AS rel_path",
+        {"p": name},
+    )
+    return sorted(
+        ((str(r["child"]), r["rel_path"]) for r in rows),
+        key=lambda edge: (edge[0], edge[1] or ""),
+    )
+
+
+def _publish_through_adapter(engine, root: Path, name: str, claim: IdentityClaim) -> None:
+    """Publish one fresh scan through the guarded adapter command both engines accept."""
+    adapter = MemoryGraphAdapter(engine)
+    scan = ProjectScanner().scan(root, name=name)
+    scan.project_id = claim.project_id
+    scan.identity_generation = claim.generation
+    scan.scan_generation = adapter.begin_structure_scan(claim)
+    adapter.write_project_structure(scan, "s", "u")
+
+
+def test_two_nested_repos_sharing_a_basename_keep_two_edges(engine_repo, tmp_path) -> None:
+    """a/<base> and b/<base> share one target node, so only rel_path keeps their edges apart."""
+    name = f"c2-nested-{uuid.uuid4().hex[:10]}"
+    base = f"utils-{uuid.uuid4().hex[:10]}"
+    project_id = f"pid-{name}"
+    root = tmp_path / "umbrella"
+    claim = IdentityClaim(
+        project_id=project_id,
+        root_key=root_key_for(str(root)),
+        generation=1,
+        host=binding_host(),
+    )
+    _base(root)
+    _nested_repo(root, f"a/{base}")
+    _nested_repo(root, f"b/{base}")
+    try:
+        # FalkorDB rejects a raw StructureGraphWriter write: a project is published only
+        # through the adapter's guarded command, which needs a bound identity and scan token.
+        _bound_identity(engine_repo, project_id, str(root))
+        _publish_through_adapter(engine_repo, root, name, claim)
+        assert _contains_repo_edges(engine_repo, name) == [
+            (base, f"a/{base}"),
+            (base, f"b/{base}"),
+        ]
+
+        shutil.rmtree(root / "b" / base)
+        _publish_through_adapter(engine_repo, root, name, claim)
+        assert _contains_repo_edges(engine_repo, name) == [(base, f"a/{base}")]
+
+        # One legacy edge carrying no rel_path: it coalesces to '' and is outside every keep
+        # list, so the scan that finds both repos replaces it with the two keyed edges.
+        engine_repo.execute(
+            "MATCH (p:Entity {structure_project: $p, structure_role: 'project'})"
+            "-[r:CONTAINS_REPO]->() DELETE r",
+            {"p": name},
+        )
+        engine_repo.execute(
+            "MATCH (p:Entity {structure_project: $p, structure_role: 'project'}), "
+            "(child:Entity {structure_project: $child, structure_role: 'project'}) "
+            "CREATE (p)-[:CONTAINS_REPO]->(child)",
+            {"p": name, "child": base},
+        )
+        assert _contains_repo_edges(engine_repo, name) == [(base, None)]
+
+        _nested_repo(root, f"b/{base}")
+        _publish_through_adapter(engine_repo, root, name, claim)
+        assert _contains_repo_edges(engine_repo, name) == [
+            (base, f"a/{base}"),
+            (base, f"b/{base}"),
+        ]
+    finally:
+        _drop_names(engine_repo, [name, base], [project_id])
+
+
+def _bound_identity(engine, project_id: str, root: str) -> None:
+    """A bound identity at *root*, shaped as the online publication fixtures create one."""
+    engine.execute(
+        """CREATE (p:ProjectIdentity {project_id: $id, state: 'bound', bound_host: $host,
+        root_key: $root_key, claim_generation: 1, canonical_root_path: $root})""",
+        {
+            "id": project_id,
+            "host": binding_host(),
+            "root_key": root_key_for(root),
+            "root": root,
+        },
+    )
+
+
+def _owned_project_row(engine, name: str, project_id: str) -> None:
+    engine.execute(
+        """CREATE (:Entity {uuid: $uuid, structure_project: $p, structure_role: 'project',
+        structure_path: '.', structure_project_id: $id})""",
+        {"uuid": str(uuid.uuid4()), "p": name, "id": project_id},
+    )
+
+
+def _project_row(engine, name: str, project_id: str) -> dict[str, object]:
+    rows = engine.execute(
+        """MATCH (n:Entity {structure_project: $p, structure_role: 'project',
+        structure_project_id: $id, structure_path: '.'}) RETURN properties(n) AS props""",
+        {"p": name, "id": project_id},
+    )
+    assert len(rows) == 1, rows
+    return rows[0]["props"]
+
+
+def _write_document(engine, *, project: str, project_id: str, root: str) -> None:
+    MemoryGraphAdapter(engine).write_document(
+        root + "/guide.md",
+        "document body",
+        project=project,
+        structure_path="docs/guide.md",
+        project_id=project_id,
+        identity_generation=1,
+        identity_root=root,
+        session_id="session",
+        user_id="user",
+    )
+
+
+def _drop_names(engine, names: list[str], identity_ids: list[str]) -> None:
+    for name in names:
+        engine.execute("MATCH (n:Entity {structure_project: $p}) DETACH DELETE n", {"p": name})
+        engine.execute("MATCH (l:StructureNameLock {name: $p}) DETACH DELETE l", {"p": name})
+    for identity_id in identity_ids:
+        engine.execute(
+            "MATCH (p:ProjectIdentity {project_id: $id}) DETACH DELETE p", {"id": identity_id}
+        )
+
+
+def test_a_document_under_a_bound_owners_name_is_refused(engine_repo) -> None:
+    """A document write keeps the rival-owner check, so another identity's name stays untouched."""
+    suffix = uuid.uuid4().hex[:10]
+    name = f"c2-name-owner-{suffix}"
+    owner_id, rival_id = f"c2-owner-{suffix}", f"c2-rival-{suffix}"
+    owner_root, rival_root = f"C:/disposable/{owner_id}", f"C:/disposable/{rival_id}"
+    try:
+        _bound_identity(engine_repo, owner_id, owner_root)
+        _bound_identity(engine_repo, rival_id, rival_root)
+        _owned_project_row(engine_repo, name, owner_id)
+        before = _project_row(engine_repo, name, owner_id)
+
+        with pytest.raises(StructureNameOwned):
+            _write_document(engine_repo, project=name, project_id=rival_id, root=rival_root)
+
+        assert _project_row(engine_repo, name, owner_id) == before
+        assert engine_repo.execute(
+            """MATCH (n:Entity {structure_project: $p})
+            WHERE n.structure_project_id = $rival OR n.structure_role = 'document'
+            RETURN count(n) AS c""",
+            {"p": name, "rival": rival_id},
+        ) == [{"c": 0}]
+    finally:
+        _drop_names(engine_repo, [name], [owner_id, rival_id])
+
+
+def test_a_document_under_a_free_name_is_written_while_indexed_elsewhere(engine_repo) -> None:
+    """Documents skip the rename check: an identity indexed as M may write under a free name."""
+    suffix = uuid.uuid4().hex[:10]
+    indexed, free = f"c2-indexed-{suffix}", f"c2-free-{suffix}"
+    project_id = f"c2-doc-{suffix}"
+    root = f"C:/disposable/{project_id}"
+    try:
+        _bound_identity(engine_repo, project_id, root)
+        _owned_project_row(engine_repo, indexed, project_id)
+
+        _write_document(engine_repo, project=free, project_id=project_id, root=root)
+
+        assert engine_repo.execute(
+            """MATCH (n:Entity {structure_project: $p, structure_role: 'document'})
+            RETURN n.structure_path AS path, n.structure_project_id AS project_id""",
+            {"p": free},
+        ) == [{"path": "docs/guide.md", "project_id": project_id}]
+    finally:
+        _drop_names(engine_repo, [indexed, free], [project_id])

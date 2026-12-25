@@ -19,7 +19,11 @@ from menhir.infrastructure.project_scanner import (
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
+    StructureNameOwned,
+    _name_owner_message,
+    _STRUCTURE_NAME_RIVAL_CYPHER,
     _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+    structure_name_owners,
 )
 from menhir.infrastructure.structure_queries_core import (
     STRUCTURE_SOURCE_CONFIDENCE,
@@ -236,10 +240,24 @@ class StructureWritesMixin:
             params.update({
                 "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
                 "identity_generation": claim.generation, "scan_generation": None,
+                "structure_name": structure_project,
             })
-            query = _STRUCTURE_PUBLICATION_GUARD_CYPHER + " WITH p " + query + " RETURN n.uuid AS uuid"
+            # No name lock on FalkorDB: this store runs write commands one at a time, so the
+            # rival-owner check and the write are one command and no rival can commit in between.
+            query = (
+                _STRUCTURE_PUBLICATION_GUARD_CYPHER
+                + _STRUCTURE_NAME_RIVAL_CYPHER
+                + " WITH p "
+                + query
+                + " RETURN n.uuid AS uuid"
+            )
         rows = self.neo4j.execute(query, params)
         if native and not rows:
+            owners = structure_name_owners(self.neo4j, structure_project, claim.project_id)
+            if owners:
+                raise StructureNameOwned(
+                    _name_owner_message(structure_project, claim.project_id, owners)
+                )
             raise StaleStructureScan(
                 f"Refusing stale document publication for {structure_project_id}: identity changed. "
                 "Settle identity before writing."
@@ -446,13 +464,14 @@ class StructureWritesMixin:
         scanned before its children and the edges still land; each child fills in its own
         detail when scanned directly.
         """
+        # Keyed on rel_path: the child is found by basename, so same-named nested repos
+        # (a/utils, b/utils) share one target node and would otherwise share one edge.
         self.neo4j.execute(
             _INFERRED_PROJECT_TARGET_CYPHER
             + f"""
             MATCH (source:Entity {{structure_project: $source_name, structure_path: '.', structure_role: 'project'}})
-            MERGE (source)-[r:CONTAINS_REPO]->(target)
-            ON CREATE SET r.source = 'project-scan', r.rel_path = $rel_path, r.created_at = {self._edge_clock_expression}
-            ON MATCH SET r.rel_path = $rel_path
+            MERGE (source)-[r:CONTAINS_REPO {{rel_path: $rel_path}}]->(target)
+            ON CREATE SET r.source = 'project-scan', r.created_at = {self._edge_clock_expression}
             """,
             {
                 "source_name": umbrella_project,

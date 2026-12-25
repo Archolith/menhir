@@ -515,6 +515,31 @@ class TestStructureGraphWriter:
         assert "target.identity_source = 'inferred'" in query
         assert "coalesce( target.structure_project_id, $target_project_id )" in compact
 
+    def test_contains_repo_edge_is_keyed_on_rel_path(self):
+        """The child is found by basename, so a/utils and b/utils share one target node; an edge
+        keyed on the pair alone would collapse the two containments into one."""
+        neo4j = RecordingNeo4j()
+        writer = StructureGraphWriter(neo4j=neo4j)
+        scan = _make_scan(
+            nested_repos=[
+                SimpleNamespace(name="utils", rel_path="a/utils"),
+                SimpleNamespace(name="utils", rel_path="b/utils"),
+            ],
+        )
+
+        writer.write_project(scan, session_id="s1", user_id="u1")
+
+        repo_calls = [
+            (q, p) for q, p in neo4j.calls if "MERGE (source)-[r:CONTAINS_REPO" in q
+        ]
+        assert [p["rel_path"] for _, p in repo_calls] == ["a/utils", "b/utils"]
+        for query, _ in repo_calls:
+            assert (
+                "MERGE (source)-[r:CONTAINS_REPO {rel_path: $rel_path}]->(target)"
+                in query
+            )
+            assert "ON MATCH" not in query
+
     def test_both_inferred_writers_share_one_stable_name_scoped_allocator(self):
         neo4j = RecordingNeo4j()
         writer = StructureGraphWriter(neo4j=neo4j)
@@ -686,7 +711,7 @@ class TestWriteDocument:
         claim = IdentityClaim(project_id="project-id", root_key="checkout", generation=3, host="host")
         with pytest.raises(StaleStructureScan, match="identity changed"):
             writer.write_document(**document, claim=claim)
-        query, params = store.execute.call_args.args
+        query, params = store.execute.call_args_list[0].args
         assert "MATCH (p:ProjectIdentity {project_id: $project_id})" in query
         assert params["root_key"] == claim.root_key
         assert params["identity_generation"] == claim.generation

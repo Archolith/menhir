@@ -286,6 +286,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v21 (#909): Spring endpoints are named "<METHOD> /x", so two methods on one path are two.
 # v20 (#1523, #1524): Rust `use` trees resolve to files, and a call whose name matches
 # several files gets no guessed edge.
 # v19 (#1487): TypeScript and JavaScript imports follow path aliases, packages in the repository and re-exports.
@@ -297,7 +298,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 20
+SCANNER_SCHEMA_VERSION = 21
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 
