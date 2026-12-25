@@ -6,14 +6,16 @@ Part of menhir.infrastructure.polyglot_treesitter; the import extractor records 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_bindings import DEFAULT_EXPORT
 from menhir.infrastructure.polyglot_treesitter_core import (
     _child_text_by_field, _first_child_of_types, _node_text,
 )
-from menhir.infrastructure.polyglot_treesitter_scope import _ts_type_raw, make_binding
+from menhir.infrastructure.polyglot_treesitter_scope import (
+    ts_known_class, ts_new_class, ts_variable_binding,
+)
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -112,59 +114,105 @@ def _ts_js_default_specifier_name(node: Node, data: bytes) -> str:
     return ""
 
 
-def exported_value_types(root: Node, data: bytes, lang: str) -> dict[str, str]:
+def exported_value_types(
+    root: Node, data: bytes, lang: str, classes: Container[str]
+) -> dict[str, str]:
     """Exported name -> the class of the module-level value it names (`export const a = new A()`).
 
-    An `export { a as b }` clause names the value by its alias. A value that is not exported keeps
-    its own name: a CommonJS file exports it through `module.exports`, which is not read here.
+    Only a name an `export` statement or a plain CommonJS export writes is recorded; one exported
+    as two different things names no class. *classes* are the names the file may create with `new`.
     """
-    local = _module_value_types(root, data, lang)
-    exported = dict(local)
+    local = _module_value_types(root, data, lang, classes)
+    exported = _commonjs_values(root, data, local)
     for child in root.children:
-        if child.type != "export_statement" or child.child_by_field_name("source") is not None:
-            continue
-        name = _ts_js_default_export_of(child, data)
-        exported[DEFAULT_EXPORT] = (
-            local.get(name, "") if name else _new_expression_type(child, data, lang)
-        ) or exported.get(DEFAULT_EXPORT, "")
-        for alias, written in _export_aliases(child, data):
-            exported[alias] = local.get(written, "")
+        if child.type == "export_statement" and child.child_by_field_name("source") is None:
+            for name, typ in _exported_by(child, data, local, classes):
+                _add_value(exported, name, typ)
     return {name: typ for name, typ in exported.items() if typ}
 
 
-def _module_value_types(root: Node, data: bytes, lang: str) -> dict[str, str]:
-    """Module-level variable -> its annotated type, else the class its `new` creates."""
+def _add_value(types: dict[str, str], name: str, typ: str) -> None:
+    types[name] = typ if types.get(name, typ) == typ else ""
+
+
+def _exported_by(
+    node: Node, data: bytes, local: dict[str, str], classes: Container[str]
+) -> Iterator[tuple[str, str]]:
+    """`(exported name, class)` for each value one `export` statement names."""
+    default = _ts_js_default_export_of(node, data)
+    if default:
+        yield DEFAULT_EXPORT, local.get(default, "")
+    elif any(child.type == "default" for child in node.children):
+        made = ts_new_class(node, data)
+        yield DEFAULT_EXPORT, made if ts_known_class(made, classes) else ""
+    for var in _module_variables(node):
+        name = _child_text_by_field(var, "name", data)
+        yield name, local.get(name, "")
+    clause = _first_child_of_types(node, ("export_clause",))
+    for spec in clause.children if clause is not None else ():
+        if spec.type == "export_specifier":
+            written = _child_text_by_field(spec, "name", data)
+            alias = _child_text_by_field(spec, "alias", data) or written
+            if alias != "default":
+                yield alias, local.get(written, "")
+
+
+def _module_variables(node: Node) -> Iterator[Node]:
+    """The declarators of a top-level statement that name one variable."""
+    for decl in _ts_js_declarations(node):
+        for var in decl.children:
+            name = var.child_by_field_name("name") if var.type == "variable_declarator" else None
+            if name is not None and name.type == "identifier":
+                yield var
+
+
+def _module_value_types(
+    root: Node, data: bytes, lang: str, classes: Container[str]
+) -> dict[str, str]:
+    """Module-level variable -> its written type, else the class its `new` creates."""
     types: dict[str, str] = {}
     for child in root.children:
-        for decl in _ts_js_declarations(child):
-            for var in decl.children:
-                name_node = var.child_by_field_name("name")
-                if var.type != "variable_declarator" or name_node is None or name_node.type != "identifier":
-                    continue
-                name = _node_text(name_node, data).strip()
-                if var.child_by_field_name("type") is not None:
-                    typ = make_binding(_ts_type_raw(var, data), lang).type or ""
-                else:
-                    typ = _new_expression_type(var, data, lang)
-                types[name] = typ if types.get(name, typ) == typ else ""
+        for var in _module_variables(child):
+            binding = ts_variable_binding(var, data, lang)
+            known = not binding.made or ts_known_class(binding.type, classes)
+            _add_value(types, _child_text_by_field(var, "name", data), binding.type if known else "")
     return types
 
 
-def _new_expression_type(node: Node, data: bytes, lang: str) -> str:
-    """The class `new C()` names when it is the whole value of *node*, else `""`."""
-    value = node.child_by_field_name("value")
-    if value is None or value.type != "new_expression":
-        return ""
-    made = value.child_by_field_name("constructor")
-    if made is None or made.type not in ("identifier", "member_expression"):
-        return ""
-    return make_binding(_node_text(made, data), lang).type or ""
+def _commonjs_values(root: Node, data: bytes, local: dict[str, str]) -> dict[str, str]:
+    """What top-level `module.exports = { a, b: c }` and `exports.a = b` export, by plain name."""
+    types: dict[str, str] = {}
+    replaced = False
+    for child in root.children:
+        assigned = _first_child_of_types(child, ("assignment_expression",))
+        if child.type != "expression_statement" or assigned is None:
+            continue
+        target = _child_text_by_field(assigned, "left", data)
+        value = assigned.child_by_field_name("right")
+        if target == "module.exports":
+            types, replaced = _object_values(value, data, local), True
+            continue
+        owner, _, name = target.rpartition(".")
+        if owner == "module.exports" or (owner == "exports" and not replaced):
+            _add_value(types, name, _named_value(value, data, local))
+    return types
 
 
-def _export_aliases(node: Node, data: bytes) -> Iterator[tuple[str, str]]:
-    """`(exported name, written name)` for each renamed entry of an `export { a as b }` clause."""
-    clause = _first_child_of_types(node, ("export_clause",))
-    for spec in clause.children if clause is not None else ():
-        alias = _child_text_by_field(spec, "alias", data) if spec.type == "export_specifier" else ""
-        if alias and alias != "default":
-            yield alias, _child_text_by_field(spec, "name", data)
+def _object_values(node: Node | None, data: bytes, local: dict[str, str]) -> dict[str, str]:
+    """The `{ a, b: c }` entries of an object; any other entry may replace those before it."""
+    types: dict[str, str] = {}
+    for entry in node.named_children if node is not None and node.type == "object" else ():
+        if entry.type == "shorthand_property_identifier":
+            types[_node_text(entry, data).strip()] = _named_value(entry, data, local)
+        elif entry.type == "pair":
+            key = _child_text_by_field(entry, "key", data)
+            types[key] = _named_value(entry.child_by_field_name("value"), data, local)
+        elif entry.type != "comment":
+            types.clear()
+    return types
+
+
+def _named_value(node: Node | None, data: bytes, local: dict[str, str]) -> str:
+    """The class of the module-level variable *node* is the bare name of, else `""`."""
+    named = node is not None and node.type in ("identifier", "shorthand_property_identifier")
+    return local.get(_node_text(node, data).strip(), "") if named else ""

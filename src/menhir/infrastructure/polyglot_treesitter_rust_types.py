@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from menhir.infrastructure.polyglot_treesitter_rust_uses import ModulePath
-from menhir.infrastructure.polyglot_treesitter_type_text import split_top_level
+from menhir.infrastructure.polyglot_treesitter_type_text import is_one_group, split_top_level
 
 if TYPE_CHECKING:
     from menhir.infrastructure.polyglot_treesitter_bindings import FileImports
@@ -31,10 +31,14 @@ def rust_type_path(written: str) -> str:
 
     `&config::Config` -> `config::Config`, `&mut crate::a::A` -> `crate::a::A`: a lifetime
     or a generic argument is not the type. A type written without a path stays its name. A slice,
-    an array or a tuple is not its element, so it names nothing.
+    an array, a tuple or a `<T as Trait>::Out` path names nothing.
     """
     text = _REFERENCE.sub("", written.strip(), count=1)
-    if text.startswith("[") or (text.startswith("(") and len(split_top_level(text[1:-1], ",")) > 1):
+    while is_one_group(text, "("):
+        text = _REFERENCE.sub("", text[1:-1].strip(), count=1)
+        if len(split_top_level(text, ",")) > 1:
+            return ""
+    if text.startswith(("[", "<")):
         return ""
     for match in _TYPE_PATH.finditer(text):
         name = match.group(0)

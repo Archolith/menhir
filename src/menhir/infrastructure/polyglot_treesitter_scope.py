@@ -6,17 +6,17 @@ Internal to menhir.infrastructure; not re-exported by any facade.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from menhir.infrastructure.polyglot_treesitter_bindings import ImportTarget
+from menhir.infrastructure.polyglot_treesitter_bindings import FileImports, ImportTarget
 from menhir.infrastructure.polyglot_treesitter_core import (
     _C_CPP_LANGS, _TS_JS_LANGS, _child_text_by_field, _first_child_of_types, _node_text,
 )
 from menhir.infrastructure.polyglot_treesitter_resolve import _decl_name, _type_name
 from menhir.infrastructure.polyglot_treesitter_rust_types import rust_type_path
-from menhir.infrastructure.polyglot_treesitter_type_text import split_top_level
+from menhir.infrastructure.polyglot_treesitter_type_text import ts_class_name
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -31,6 +31,7 @@ class Binding:
     targets: frozenset[ImportTarget] = frozenset()
     file: str = ""
     local_fn: bool = False  # names a function defined in this file
+    made: bool = False  # the type is the class of an untyped `const x = new C()`
 Frame = dict[str, Binding]
 Frames = tuple[Frame, ...]
 Bindings = list[tuple[str, Binding]]
@@ -70,11 +71,6 @@ def _cpp_pointee(written: str) -> str:
                 return _type_name(text[start + 1 : index])
     return ""
 
-def _ts_type_name(raw: str) -> str:
-    """The one type *raw* names beside `null`/`undefined`; an array or another union names none."""
-    members = [part for part in split_top_level(raw, "|") if part not in ("", "null", "undefined")]
-    return _type_name(members[0]) if len(members) == 1 and not members[0].endswith("]") else ""
-
 def make_binding(written: str, lang: str) -> Binding:
     """Turn a raw written type text into a binding; empty text is declared-unknown."""
     raw = written.strip()
@@ -95,7 +91,7 @@ def make_binding(written: str, lang: str) -> Binding:
         name = _type_name(raw)
         return Binding(type=name, invokable=not name)
     if lang in _TS_JS_LANGS:
-        return Binding() if raw in ("let", "const", "var") else Binding(type=_ts_type_name(raw))
+        return Binding() if raw in ("let", "const", "var") else Binding(type=ts_class_name(raw))
     if lang == "rust":
         return Binding(type=rust_type_path(raw))
     return Binding(type=_type_name(raw))
@@ -247,10 +243,19 @@ def _kotlin_variable_bindings(node: Node, data: bytes) -> Bindings:
     if node.type in ("multi_variable_declaration", "ERROR"):
         return [e for child in _named_children(node) if child.type in ("variable_declaration", "simple_identifier", "multi_variable_declaration", "parameter") for e in _kotlin_variable_bindings(child, data)]
     return []
+def _kotlin_function_parameters(params: Node | None, data: bytes) -> Bindings:
+    """A function's parameters; a `vararg` one, marked by the node before it, is an array."""
+    out: Bindings = []
+    vararg = False
+    for child in _named_children(params) if params is not None else ():
+        if child.type in ("parameter", "variable_declaration", "multi_variable_declaration"):
+            entries = _kotlin_variable_bindings(child, data)
+            out += [(name, Binding(invokable=False)) for name, _ in entries] if vararg else entries
+        vararg = child.type == "parameter_modifiers" and "vararg" in _text(child, data).split()
+    return out
 def _kotlin_parameters(node: Node, data: bytes) -> Bindings:
     if node.type in _KOTLIN_FUNCTIONS:
-        params = _first_child_of_types(node, ("function_value_parameters",))
-        return [e for child in (_named_children(params) if params is not None else ()) if child.type in ("parameter", "variable_declaration", "multi_variable_declaration") for e in _kotlin_variable_bindings(child, data)]
+        return _kotlin_function_parameters(_first_child_of_types(node, ("function_value_parameters",)), data)
     if node.type != "lambda_literal":
         return []
     params = _first_child_of_types(node, ("lambda_parameters",))
@@ -258,7 +263,6 @@ def _kotlin_parameters(node: Node, data: bytes) -> Bindings:
         return [("it", Binding())]
     return [e for child in _named_children(params) if child.type in ("variable_declaration", "multi_variable_declaration", "parameter", "ERROR") for e in _kotlin_variable_bindings(child, data)]
 
-_TS_UNKNOWN_TYPES = _sset("function_type constructor_type object_type tuple_type type_query conditional_type mapped_type template_literal_type")
 def _ts_type_raw(node: Node, data: bytes) -> str:
     typed = node.child_by_field_name("type") or _first_child_of_types(node, ("type_annotation",))
     if typed is None:
@@ -268,7 +272,7 @@ def _ts_type_raw(node: Node, data: bytes) -> str:
         if not named:
             return ""
         typed = named[-1]
-    return "" if typed.type in _TS_UNKNOWN_TYPES else _text(typed, data)
+    return _text(typed, data)
 def _ts_pattern_names(node: Node | None, data: bytes) -> list[str]:
     if node is None:
         return []
@@ -291,6 +295,32 @@ def _ts_pattern_binding(pattern: Node | None, raw: str, lang: str) -> Binding:
     if raw and pattern is not None and pattern.type == "identifier":
         return make_binding(raw, lang)
     return Binding()
+def ts_new_class(node: Node, data: bytes) -> str:
+    """The class `new C()` names when it is the whole value of *node*, else `""`."""
+    value = node.child_by_field_name("value")
+    made = value.child_by_field_name("constructor") if value is not None and value.type == "new_expression" else None
+    return ts_class_name(_text(made, data))
+def ts_variable_binding(node: Node, data: bytes, lang: str) -> Binding:
+    """A declarator's written type; an untyped `const x = new C()` has the class it creates."""
+    name_node = node.child_by_field_name("name")
+    if name_node is None or name_node.type != "identifier":
+        return Binding()
+    raw = _ts_type_raw(node, data)
+    if raw:
+        return make_binding(raw, lang)
+    parent = node.parent
+    if parent is None or _child_text_by_field(parent, "kind", data) != "const":
+        return Binding()
+    made = ts_new_class(node, data)
+    return Binding(type=made, made=True) if made else Binding()
+def ts_file_classes(root: Node, data: bytes, bound: FileImports) -> frozenset[str]:
+    """The names a TS/JS file may create with `new`: its imports and its top-level classes."""
+    declared = [c for child in root.children for c in (child.children if child.type == "export_statement" else (child,))]
+    own = {_child_text_by_field(c, "name", data) for c in declared if c.type == "class_declaration"}
+    return frozenset(own | set(bound.names.get((), {}))) - {""}
+def ts_known_class(name: str, classes: Container[str]) -> bool:
+    """Whether the first part of *name* is in *classes*: a file's imports and top-level classes."""
+    return name.split(".", 1)[0] in classes
 def _ts_param_entries(node: Node, data: bytes, lang: str) -> Bindings:
     wrapped = node.type in ("required_parameter", "optional_parameter")
     pattern = node.child_by_field_name("pattern") if wrapped else node
@@ -489,7 +519,7 @@ def _java_declared(node: Node, data: bytes) -> Bindings:
     if kind == "variable_declarator" and node.parent is not None and node.parent.type in ("local_variable_declaration", "resource"):
         return _one(_text(node.child_by_field_name("name"), data), _java_typed(node.parent, node, data))
     if kind == "identifier" and node.parent is not None and node.parent.type == "enhanced_for_statement" and _same_node(node.parent.child_by_field_name("name"), node):
-        return _one(_text(node, data), make_binding(_java_type_text(node.parent, data), "java"))
+        return _one(_text(node, data), _java_typed(node.parent, node.parent, data))
     if kind == "resource":
         return _one(_text(node.child_by_field_name("name"), data), make_binding(_java_type_text(node, data), "java"))
     if kind == "catch_formal_parameter":
@@ -612,7 +642,7 @@ def hoisted_bindings(node: Node, data: bytes, lang: str) -> list[tuple[Node, str
     return _ts_block_hoisted(node, data, lang) if node.type in _TS_HOIST_BLOCKS else []
 def _ts_vd_hoisted(node: Node, data: bytes, lang: str) -> Hoisted:
     name_node = node.child_by_field_name("name")
-    binding = _ts_pattern_binding(name_node, _ts_type_raw(node, data), lang)
+    binding = ts_variable_binding(node, data, lang)
     if _ts_function_value(node):
         binding = replace(binding, local_fn=True)
     return [(node, name, binding) for name in _ts_pattern_names(name_node, data) if name and name != "_"]

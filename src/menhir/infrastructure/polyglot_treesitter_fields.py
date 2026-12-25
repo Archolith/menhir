@@ -193,7 +193,8 @@ def _java_class_fields(node: Node, data: bytes) -> dict[str, str] | None:
                     fields,
                     clashes,
                     _child_text_by_field(child, "name", data),
-                    _text(child.child_by_field_name("type"), data),
+                    _text(child.child_by_field_name("type"), data)
+                    + _text(child.child_by_field_name("dimensions"), data),
                 )
         _collect_java_fields(node.child_by_field_name("body"), data, fields, clashes)
         return _finish(fields, clashes)
@@ -240,7 +241,9 @@ def _record_kotlin_declaration(
 ) -> None:
     ident = _first_child_of_types(node, ("simple_identifier",))
     type_node = _first_child_of_types(node, _KOTLIN_TYPE_NODES)
-    _record(fields, clashes, _text(ident, data), _text(type_node, data))
+    modifiers = _text(_first_child_of_types(node, ("modifiers",)), data).split()
+    typ = "" if "vararg" in modifiers else _text(type_node, data)  # `vararg xs: T` is an array
+    _record(fields, clashes, _text(ident, data), typ)
 
 
 def _is_kotlin_anonymous_class(node: Node) -> bool:
