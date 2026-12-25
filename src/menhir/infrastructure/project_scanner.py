@@ -447,7 +447,7 @@ class ProjectScanner:
         )
 
         # Parse imports, test edges, endpoints, cross-project refs
-        python_calls = _PyCallResolver(_PyModuleIndex(file_entries, stack_roots), root.name)
+        python_calls = _PyCallResolver(_PyModuleIndex(file_entries, stack_roots))
         result.imports = _analyze_python_imports(
             root, file_entries, stack_roots, result.import_sources_unread, python_calls.add
         )

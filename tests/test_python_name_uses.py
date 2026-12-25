@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from menhir.infrastructure.project_scanner import _MAX_CALLS_PER_SYMBOL, ProjectScanner
 
 _LIB = """
@@ -103,18 +105,45 @@ def test_a_file_that_cannot_be_parsed_counts_every_word(tmp_path: Path) -> None:
 
 
 def test_an_absolute_import_works_when_the_root_is_the_package(tmp_path: Path) -> None:
-    root = tmp_path / "mypkg"
     files = {"__init__.py": "", "a.py": "def f(): ...\n", "b.py": "from mypkg.a import f\nregister(f)\n"}
-    assert _uses(root, files) == {"f": (1, 1)}
+    assert _uses(tmp_path / "any-folder-name", files) == {"f": (1, 1)}
 
 
-def test_an_import_found_through_a_script_folder_is_a_use(tmp_path: Path) -> None:
-    files = {
-        "scripts/_shared.py": "def helper(): ...\ndef other(): ...\n",
-        "scripts/run.py": "import _shared as s\nfrom _shared import helper\nhelper()\ns.other()\n",
-        "scripts/star.py": "from _shared import *\nhelper()\nprint()\n",
-    }
-    assert _uses(tmp_path, files) == {"helper": (2, 2), "other": (1, 1)}
+@pytest.mark.parametrize(
+    ("lib", "use", "expected"),
+    [
+        ("class U:\n    def is_admin(self): ...\n", "from flask_login import user\nuser.is_admin()\n", {"is_admin": 1}),
+        (
+            "def fast(): ...\ndef slow(): ...\n",
+            "try:\n    from lib import fast as impl\nexcept ImportError:\n    from lib import slow as impl\nimpl()\n",
+            {"fast": 1, "slow": 1},
+        ),
+        (
+            "class A:\n    @property\n    def size(self): ...\n    @size.setter\n    def size(self, value): ...\n"
+            "    def plain(self): ...\n",
+            "def f(a):\n    a.size = 3\n    a.plain = 3\n",
+            {"size": 1},
+        ),
+        ("def save(): ...\n", "from lib import *\nsave()\ndef g(save): ...\n", {"save": 1}),
+        ("def walk(n):\n    step = walk\n    step(n)\n    step(n)\n", "import lib\n", {"walk": 1}),
+        # `b` calls each, so only the uses that no link shows are of interest.
+        ("def reg(x): ...\ndef b():\n    reg(1)\n", "from lib import reg\n@reg(2)\ndef c(): ...\n", {"reg": 2}),
+        ("def reg(x): ...\ndef b():\n    reg(1)\n", "from lib import reg\nif x:\n    def c():\n        reg(2)\n", {"reg": 2}),
+    ],
+    ids=["library-object", "two-imports", "setter", "star-and-parameter", "own-alias", "decorator", "conditional"],
+)
+def test_a_use_counts_when_in_doubt(tmp_path: Path, lib: str, use: str, expected: dict[str, int]) -> None:
+    found = _uses(tmp_path, {"lib.py": lib, "use.py": use})
+    assert {name: uses for name, (uses, _unmatched) in found.items() if name != "c"} == expected
+    assert all(unmatched == 1 for _uses_, unmatched in found.values())
+
+
+def test_a_call_dropped_by_the_link_cap_is_said(tmp_path: Path) -> None:
+    names = [f"f{i}" for i in range(_MAX_CALLS_PER_SYMBOL + 1)]
+    lib = "".join(f"def {name}(): ...\n" for name in names)
+    use = "from lib import *\ndef many():\n" + "".join(f"    {name}()\n" for name in names)
+    use += f"def one():\n    {names[-1]}()\n"
+    assert _uses(tmp_path, {"lib.py": lib, "use.py": use}) == {names[-1]: (2, 1)}
 
 
 def _radius(rows: list[tuple[str, bool, int]] | None, file: str = "a.py") -> str:

@@ -75,6 +75,8 @@ class _ImportedName(NamedTuple):
     alias: ast.alias
 
 
+#: ((file, class, name) of a project symbol, the expression that calls it)
+_Call = tuple[tuple[str, str, str], ast.expr]
 #: What a name is bound to; None is something not known.
 _Binding = _Value | _ImportedName | None
 
@@ -303,10 +305,10 @@ def _merge_orders(orders: list[list[_ClassKey | None]]) -> list[_ClassKey | None
 class _PyCallResolver:
     """Resolves names, attributes and calls across the project's Python files."""
 
-    def __init__(self, index: _PyModuleIndex, root_name: str = "") -> None:
+    def __init__(self, index: _PyModuleIndex) -> None:
         self._index = index
         self._modules: dict[str, _ModuleFacts] = {}
-        self.name_uses = _PyNameUses(root_name, index.paths)
+        self.name_uses = _PyNameUses(index.paths)
         self._members: dict[tuple[str, str], _Ref | None] = {}
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
@@ -640,15 +642,15 @@ class _PyCallResolver:
 
     # --- calls ------------------------------------------------------------------------------------
 
-    def calls(self, path: str, node: _FunctionNode, owner: str | None) -> Iterator[tuple[str, str, str]]:
-        """(file, class, name) of every project symbol *node* calls, in source order.
+    def calls(self, path: str, node: _FunctionNode, owner: str | None) -> Iterator[_Call]:
+        """Every call *node* makes to a project symbol, in source order.
 
         A function or class defined inside *node* is not a symbol, so its calls count as calls of *node* (#1353).
         """
         body = list(_within(node.body))
         yield from self._calls_in(path, body, self.scope(path, node, owner, body, {}))
 
-    def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[tuple[str, str, str]]:
+    def _calls_in(self, path: str, nodes: Iterable[ast.AST], env: _Env) -> Iterator[_Call]:
         for inner in nodes:
             if isinstance(inner, _FUNCTIONS):
                 # Its decorators and defaults run here, its body in a scope of its own.
@@ -660,7 +662,7 @@ class _PyCallResolver:
             elif isinstance(inner, ast.Call):
                 callee = self.value(path, inner.func, env)
                 if callee and callee.kind in ("function", "class"):
-                    yield callee.path, callee.parent, callee.name
+                    yield (callee.path, callee.parent, callee.name), inner.func
                 elif callee is None:
                     self.name_uses.add_unmatched(path, inner.func)
 
@@ -680,12 +682,14 @@ class _PyCallResolver:
                 continue
             # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
             callees = found.setdefault(caller, {})  # a property and its setter are one symbol
-            for target in self.calls(path, node, owner):
+            for target, called in self.calls(path, node, owner):
                 callee = symbols.get(target)
                 if callee == caller:
-                    self.name_uses.uses[node.name] -= 1  # calling itself is not a use by other code
-                elif callee and len(callees) < _MAX_CALLS_PER_SYMBOL:
+                    self.name_uses.drop_own_call(path, called, node.name)
+                elif callee in callees or (callee and len(callees) < _MAX_CALLS_PER_SYMBOL):
                     callees[callee] = None
+                else:
+                    self.name_uses.add_unmatched(path, called)
         return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
 
 
