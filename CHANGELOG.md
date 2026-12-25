@@ -15,7 +15,7 @@ After upgrading:
 - Run `menhir saga list --state PREPARED` and `menhir saga list --state NEEDS_REVIEW` to find unfinished erases. Menhir retries `PREPARED` ones itself: it finishes a single-memory erase and moves an old namespace erase to review. A namespace whose erase is in review refuses writes that derive from stored memories until you finish it.
 - `menhir saga complete-erasure OP_ID --by NAME` shows what finishing one would delete. Adding `--apply` runs it. A namespace erase left by 0.3.22 also needs `--include-newer`, which deletes everything now in the namespace, so save what you want to keep first. A reset left by 0.3.22 finishes as an erase: later writes that reuse its old retry keys are refused.
 - `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently. It cannot find an older version that is not linked to an erased View.
-- Each local project is rescanned once.
+- Each local project is rescanned once. On Neo4j, saving the first index of a large project into a new database could stall for minutes; it now takes seconds (#1700).
 
 What an erase still leaves behind is listed in `docs/your-data.md`.
 
