@@ -503,6 +503,36 @@ class TestBackendRoundTrip:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    async def test_structure_name_owned_refusal_keeps_its_type_over_http(
+        self, backend_client_like_uvicorn
+    ):
+        """A document write refused because another project owns the structure name is a 409 on
+        the wire and a StructureNameConflict again in the client, so the MCP tool can report it
+        in HTTP mode too."""
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            StructureNameOwned,
+        )
+
+        message = (
+            "Refusing to write structure under the name 'shared' for pid-1: that name is already "
+            "owned by bound project identity owner-1. One active identity may use a structure "
+            "name. Nothing was written."
+        )
+        bc, _ = backend_client_like_uvicorn
+        with patch(
+            "menhir.core.backend_runtime_data_ops_ingest.IngestScanMixin.ingest_document",
+            new=AsyncMock(side_effect=StructureNameOwned(message)),
+        ):
+            with pytest.raises(
+                StructureNameConflict, match="already owned by bound project identity owner-1"
+            ):
+                await bc.ingest_document(
+                    "/x/doc.md", project="shared", session_id="s", user_id="u"
+                )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_delete_namespace_pin_refusal_is_a_permission_error_over_http(self, backend_client_like_uvicorn):
         bc, ctx = backend_client_like_uvicorn
         with patch(

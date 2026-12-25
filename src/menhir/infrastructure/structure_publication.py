@@ -82,6 +82,8 @@ class SaveStep:
             edges += new_edges
         # Last on purpose: FalkorDB checks this statement's count to decide whether the step holds.
         if self.final:
+            if not self.scan.partial_index:  # a partial scan does not prove that a path is gone
+                writer.collect_removed_files(self.scan.name, self.scan.project_id)
             writer.mark_folders_saved(self.scan)
             writer.complete_project(self.scan)
         else:
@@ -106,6 +108,8 @@ class _Stored:
     directories: dict[str, str]
     digests: dict[str, str]
     project_digest: str
+    #: Paths with a row that the save takes over or merges first, so what is stored proves nothing.
+    adopted: set[str]
 
 
 def plan_folder_saves(
@@ -117,7 +121,7 @@ def plan_folder_saves(
 
     A project saved by folder stays so: only this module keeps the folder digests true.
     """
-    if _scan_cost(scan) <= STEP_COST_KB and not writer.saved_by_folder(scan.name, scan.project_id):
+    if _scan_cost(scan) <= STEP_COST_KB and not writer.saved_by_folder(scan.name):
         return None
     return _Plan(writer, scan, session_id, user_id).steps()
 
@@ -257,6 +261,7 @@ class _Plan:
         directories: dict[str, str] = {}
         digests: dict[str, str] = {}
         project_digest = ""
+        adopted: set[str] = set()
         for row in self.writer.stored_files_and_folders(self.name, self.project_id):
             path, role = str(row["path"]), str(row["role"])
             if row.get("digest"):
@@ -268,7 +273,19 @@ class _Plan:
             elif role in _FILE_ROLES or row.get("source") == STRUCTURE_SOURCE:
                 scanned.add(path)
                 mtimes[path] = float(row.get("mtime") or 0.0)
-        return _Stored(mtimes, scanned, directories, digests, project_digest)
+        for row in self.writer.rows_to_adopt(self.name, self.project_id):
+            path, role = str(row["path"]), str(row["role"])
+            adopted.add(path)
+            if role == "directory":
+                directories[path] = ""
+            elif role in ("project", "dependency", "endpoint"):
+                project_digest = ""
+            elif role in _FILE_ROLES or (role == "document" and row.get("source") == STRUCTURE_SOURCE):
+                scanned.add(path)
+                mtimes[path] = 0.0
+            digests.pop(path, None)
+            digests.pop(_folder_of(_file_of(path)), None)
+        return _Stored(mtimes, scanned, directories, digests, project_digest, adopted)
 
     # -- planning ---------------------------------------------------------------------------
 
@@ -306,13 +323,15 @@ class _Plan:
 
     def _open(self, total: int) -> _Op:
         def apply(writer: StructureGraphWriter) -> _Counts:
+            if self.stored.adopted:
+                writer.adopt_rows(self.name, self.project_id)
             writer.merge_project_entity(self.scan, **{
                 key: self.stamps[key] for key in ("session_id", "user_id", "now")
             })
             writer.open_folder_save(self.scan, total)
             return 1, 0
 
-        return _Op(_FILE_KB, apply)
+        return _Op(STEP_COST_KB if self.stored.adopted else _FILE_KB, apply)
 
     def _row(self, path: str, role: str, name: str, content: str, **extra: str | float) -> dict[str, Any]:
         return {
@@ -341,7 +360,7 @@ class _Plan:
                 rows.append(self._row(path, "directory", path.rstrip("/").rsplit("/", 1)[-1], content))
         rows += [
             self._file_row(entry, 0.0) for entry in self.scan.files
-            if entry.rel_path not in self.stored.scanned
+            if entry.rel_path not in self.stored.scanned or entry.rel_path in self.stored.adopted
         ]
         rows.sort(key=lambda row: row["structure_path"])  # a folder before what it contains
         for part in _slices(rows, STEP_COST_KB // _FILE_KB):
@@ -455,14 +474,14 @@ class _Plan:
             for edge in calls:
                 keep.setdefault(edge["source_path"], []).append(edge["target_path"])
             writer.delete_calls_not_in(self.name, keep, self.project_id)
-        known = [f for f in files if stored.get(f.rel_path)]
         writer.note_files_changed(
             self.name, self.project_id,
             edited=[
-                f.rel_path for f in known
-                if f.rel_path not in self.unread and stored[f.rel_path] != f.file_mtime
+                f.rel_path for f in read
+                # FalkorDB replies with 15 digits of a time, about a hundredth of a millisecond.
+                if (before := stored.get(f.rel_path)) and abs(before - f.file_mtime) > 0.0001
             ],
-            unread=[f.rel_path for f in known if f.rel_path in self.unread],
+            unread=[f.rel_path for f in files if f.rel_path in self.unread],
         )
         return entities, edges
 
@@ -537,7 +556,8 @@ class _Plan:
                 now=self.stamps["now"], prune_calls=self.prune_calls,
             )
             if complete:
-                for role in ("dependency", "endpoint"):
+                # A file that was not read reported no endpoints.
+                for role in ("dependency",) if self.unread else ("dependency", "endpoint"):
                     writer.delete_role_not_in(
                         self.name, role,
                         [row["structure_path"] for row, _ in rows if row["structure_role"] == role],

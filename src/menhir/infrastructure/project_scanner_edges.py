@@ -120,10 +120,33 @@ def _detect_endpoints(root: Path, files: list[FileEntry], stack: str) -> list[En
 
         # Java Spring routes
         if f.rel_path.endswith(".java"):
-            for m in re.finditer(r'@(?:Get|Post|Put|Delete|Patch|Request)Mapping\(\s*(?:value\s*=\s*)?["\']([^"\']+)', text):
-                endpoints.append(EndpointEntry(
-                    name=m.group(1), file_path=f.rel_path, kind="http_route",
-                ))
+            last_body_end = 0
+            for m in _SPRING_MAPPING_START_RE.finditer(text):
+                # Annotation text inside a previously matched body is not a mapping.
+                if m.start() < last_body_end:
+                    continue
+                end = m.end() + 2000
+                # No closing parenthesis in reach: nothing to read, and matching the body
+                # anyway would rescan the window for every unclosed annotation.
+                if text.find(")", m.end(), end) == -1:
+                    continue
+                body_match = _SPRING_MAPPING_BODY_RE.match(text, m.end(), end)
+                if body_match is None:
+                    continue
+                last_body_end = body_match.end()
+                annotation = m.group(1)
+                body = body_match.group()[:-1]
+                path = _spring_path(body)
+                if path is None:
+                    continue
+                if annotation == "Request":
+                    names = [f"{method} {path}" for method in _spring_methods(body)] or [path]
+                else:
+                    names = [f"{annotation.upper()} {path}"]
+                for name in names:
+                    endpoints.append(EndpointEntry(
+                        name=name, file_path=f.rel_path, kind="http_route",
+                    ))
 
         # TypeScript/JS routes (Express-style)
         if f.rel_path.endswith((".ts", ".tsx", ".js", ".jsx")):
@@ -133,6 +156,54 @@ def _detect_endpoints(root: Path, files: list[FileEntry], stack: str) -> list[En
                 ))
 
     return endpoints
+
+
+# Spring annotation regexes. A start regex finds each mapping annotation and a separate
+# body regex reads its arguments up to the closing parenthesis, so multi-line bodies
+# work. A `)` inside a double-quoted string is a path character (e.g. "/{id:(a|b)}"),
+# not the end of the body, so the body reads quoted strings as units — which also reads
+# paths containing escaped backslashes such as "/{n:\d+}" unchanged. The two
+# alternatives are disjoint by first character, so the outer star has no ambiguous split
+# to backtrack over. Each attribute is then read with a separate linear regex. The
+# caller's 2000-character window and its `)` lookahead keep a file full of unclosed
+# annotations from scanning in quadratic time.
+_SPRING_MAPPING_START_RE = re.compile(r"@(Get|Post|Put|Delete|Patch|Request)Mapping\(")
+_SPRING_MAPPING_BODY_RE = re.compile(r'(?:[^")]|"(?:[^"\\\n]|\\.)*")*\)')
+_SPRING_POSITIONAL_PATH_RE = re.compile(r"\s*(?:\{\s*)?[\"']([^\"']+)[\"']")
+_SPRING_NAMED_PATH_RE = re.compile(
+    r"(?:^|[,{\s])(?:value|path)\s*=\s*(?:\{\s*)?[\"']([^\"']+)[\"']"
+)
+_SPRING_METHOD_LIST_RE = re.compile(r"(?:^|[,{\s])method\s*=\s*\{([^}]*)\}")
+_SPRING_METHOD_SINGLE_RE = re.compile(
+    r"(?:^|[,{\s])method\s*=\s*([A-Za-z_]\w*(?:\.\w+)*)"
+)
+_SPRING_METHOD_NAME_RE = re.compile(
+    r"^(?:[A-Za-z_]\w*\.)*(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE)$"
+)
+
+
+def _spring_path(body: str) -> str | None:
+    """The route path of a Spring mapping body, positional or ``value``/``path`` named."""
+    m = _SPRING_POSITIONAL_PATH_RE.match(body)
+    if m:
+        return m.group(1)
+    m = _SPRING_NAMED_PATH_RE.search(body)
+    return m.group(1) if m else None
+
+
+def _spring_methods(body: str) -> list[str]:
+    """HTTP methods named by ``method=`` (single, static-import or ``{..}`` list)."""
+    tokens: list[str] = []
+    for m in _SPRING_METHOD_LIST_RE.finditer(body):
+        tokens.extend(m.group(1).split(","))
+    for m in _SPRING_METHOD_SINGLE_RE.finditer(body):
+        tokens.append(m.group(1))
+    methods: list[str] = []
+    for token in tokens:
+        nm = _SPRING_METHOD_NAME_RE.match(token.strip())
+        if nm and nm.group(1) not in methods:
+            methods.append(nm.group(1))
+    return methods
 
 
 # ---------------------------------------------------------------------------

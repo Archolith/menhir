@@ -20,16 +20,17 @@ class FolderSaveMixin:
 
     # -- reads, made before the save --------------------------------------------------------
 
-    def saved_by_folder(self, project_name: str, project_id: str | None) -> bool:
+    def saved_by_folder(self, project_name: str) -> bool:
+        """Whether the project, or one of that name this save takes over, is saved by folder."""
         rows = self.neo4j.execute(
             """
             MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
-            WHERE p.structure_project_id = $project_id
-            RETURN p.folders_total AS folders_total
+            WHERE p.folders_total IS NOT NULL
+            RETURN count(p) AS found
             """,
-            {"name": project_name, "project_id": project_id},
+            {"name": project_name},
         )
-        return bool(rows) and rows[0].get("folders_total") is not None
+        return bool(rows) and int(rows[0].get("found") or 0) > 0
 
     def stored_files_and_folders(self, project_name: str, project_id: str | None) -> list[dict[str, Any]]:
         """Every file, document, folder and the project itself, with what tells whether it is current."""
@@ -177,6 +178,19 @@ class FolderSaveMixin:
             )
 
     def delete_directories(self, project_name: str, paths: list[str], project_id: str | None) -> None:
+        """Delete folders that are gone, and retire one that a memory or todo points at (#910)."""
+        for owner in self._owner_arms("d", project_id):
+            # A folder that comes back finds its row again, and must not look saved.
+            self.neo4j.execute(
+                f"MATCH (d:Entity) WHERE {owner} AND d.structure_path IN $paths SET d.folder_digest = null",
+                {**self._owner_params(project_name, project_id), "paths": paths},
+            )
+        self._retire_rows(
+            project_name, project_id,
+            "n.structure_role = 'directory' AND n.structure_path IN $paths "
+            "AND ((n)<-[:ANCHORED_TO]-() OR (n)<-[:REFERENCES_FILE]-())",
+            {"paths": paths},
+        )
         for owner in self._owner_arms("d", project_id):
             self.neo4j.execute(
                 f"""
@@ -220,8 +234,12 @@ class FolderSaveMixin:
         self._delete_stale_role_entities(project_name, role, paths, project_id)
 
     def delete_files(self, project_name: str, paths: list[str], project_id: str | None) -> None:
-        """Delete files with their functions."""
+        """Delete files with their functions, but keep the row of one that a memory or todo points at."""
         self._delete_file_entities(project_name, paths, project_id)
+
+    def collect_removed_files(self, project_name: str, project_id: str | None) -> None:
+        """Delete the rows of removed files that nothing points at. Only after a complete scan."""
+        self._collect_removed_files(project_name, project_id)
 
     def note_files_changed(
         self, project_name: str, project_id: str | None, *, edited: list[str], unread: list[str]

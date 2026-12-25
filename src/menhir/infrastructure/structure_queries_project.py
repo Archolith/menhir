@@ -43,8 +43,8 @@ class ProjectWriteMixin:
         entity_count = 0
         edge_count = 0
         # #99. Read once and thread it through every read-back and every prune below, so the rows
-        # this scan deletes are the rows the identity gate authorised it to write -- rather than
-        # whatever currently answers to the same display name.
+        # this scan retires or deletes are the rows the identity gate authorised it to write --
+        # rather than whatever currently answers to the same display name.
         project_id = getattr(scan, "project_id", None)
 
         unread = set(getattr(scan, "import_sources_unread", None) or [])
@@ -53,6 +53,14 @@ class ProjectWriteMixin:
         #    files actually changed so we can skip symbol rewrites for the rest.
         stored_mtimes = self.get_file_mtimes(scan.name, project_id)
         scan_mtime_map = {f.rel_path: f.file_mtime for f in scan.files}
+        stored_cut: set[str] = set()
+        stored_schema: int | None = None
+        if stored_mtimes:
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            stored_schema = self._stored_scanner_schema(scan.name, project_id)
+        # Adopt after the stored reads, so an adopted file counts as changed, and before the
+        # first prune or MERGE below touches the rows.
+        self._adopt_rows_under_name(scan.name, project_id)
 
         if stored_mtimes:
             changed_paths: set[str] | None = {
@@ -60,13 +68,17 @@ class ProjectWriteMixin:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
-            stored_cut = self.stored_truncated_paths(scan.name, project_id)
             # `_mark_symbols_outdated` clears the time of a file nobody edited.
-            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
+            # A stored 0.0 (cleared, or a duplicated path) is no evidence of an edit either.
+            edited_paths = {
+                p
+                for p in changed_paths
+                if stored_mtimes.get(p) != 0.0 and (p in stored_mtimes or p not in stored_cut)
+            } - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
-            new_schema = self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION
+            new_schema = stored_schema != SCANNER_SCHEMA_VERSION
             if new_schema:
                 changed_paths = set(scan_mtime_map)
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
@@ -102,7 +114,7 @@ class ProjectWriteMixin:
             # symbols may lack file_mtime, so an empty mtime map does not prove that no
             # previously indexed files exist outside this capped view.
             changed_paths = (
-                {entry.rel_path for entry in scan.files} if scan.partial_index else None
+                {entry.rel_path for entry in scan.files} - unread if scan.partial_index else None
             )
             deleted_paths = set()
 
@@ -180,7 +192,7 @@ class ProjectWriteMixin:
         #
         # GUARDED ON A NON-TRUNCATED SCAN. Unlike directories, files are subject to
         # `_MAX_KEY_FILES`. When the cap binds, `scan.files` is a TRUNCATED view, and a
-        # set-difference against it would delete every eligible file the cap happened to
+        # set-difference against it would retire every eligible file the cap happened to
         # drop -- turning a capacity limit into data loss. Pruning is therefore skipped
         # entirely while `partial_index` is true; a truncated scan is not evidence of
         # absence here either.
@@ -213,11 +225,12 @@ class ProjectWriteMixin:
         # written through the same batch MERGE as files but carry the `document` role, which
         # the multi-role file prune above deliberately excludes: `ingest_document` writes the
         # same role with absolute-path keys and the `document-ingest` source label, and those
-        # are not the scan's to delete. Restricting the prune to STRUCTURE_SOURCE (passed as a
-        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote. Same capacity rule: a truncated scan is
-        # not evidence of absence. An empty keep-list on a complete scan means the project has
-        # no orientation docs any more, and every stale one goes -- the single-role prune's
-        # documented semantics, shared with endpoints and dependencies.
+        # are not the scan's to retire. Restricting the prune to STRUCTURE_SOURCE (passed as a
+        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote.
+        # Same capacity rule: a truncated scan is not evidence of absence. An empty keep-list on
+        # a complete scan means the project has no orientation docs any more, and every stale
+        # one is retired -- the single-role prune's documented semantics, shared with endpoints
+        # and dependencies.
         if not scan.partial_index:
             stale_docs = self._delete_stale_role_entities(
                 scan.name,
@@ -294,7 +307,8 @@ class ProjectWriteMixin:
         # empty-list guard made that unrepresentable. The archolith umbrella sat on 102 endpoints
         # belonging to nested repos it no longer indexes, permanently, because stopping at repo
         # boundaries dropped its own endpoint count to zero and the guard read that as failure.
-        if not scan.partial_index:
+        # An unread file reported no endpoints, so its stored ones would look stale.
+        if not scan.partial_index and not unread:
             stale_eps = self._delete_stale_role_entities(
                 scan.name, "endpoint", [f"endpoint:{ep.file_path}:{ep.name}" for ep in scan.endpoints],
                 project_id,
@@ -358,8 +372,8 @@ class ProjectWriteMixin:
             scan, session_id=session_id, user_id=user_id, now=now, prune_calls=saw_every_file
         )
 
-        # 11d. Symbols kept from an earlier scan because their file could not be read.
-        if stale_symbols := sorted(unread & set(stored_mtimes)):
+        # 11d. The symbols of a file that could not be read are old, or missing for a new or returned file.
+        if stale_symbols := sorted(unread & set(scan_mtime_map)):
             self._mark_symbols_outdated(scan.name, stale_symbols, project_id)
 
         # 12. Symbols: delete stale + write new (DETACH DELETE also removes stale CALLS edges)
@@ -402,6 +416,11 @@ class ProjectWriteMixin:
             )
             if stale_calls:
                 logger.info("Pruned %d stale CALLS edges for project=%s", stale_calls, scan.name)
+
+        # 13c. Collect retired file/directory rows that nothing points at (#910). Only a complete
+        #      scan can prove every path was seen, so a partial scan keeps all retired rows.
+        if not scan.partial_index:
+            self._collect_removed_files(scan.name, project_id)
 
         self.complete_project(scan)
 

@@ -170,8 +170,6 @@ CLASSIFIED = {
         ("derived", "scalar projection rebuild"),
     _I + "schema.py::get_scalar_state_activation_queries":
         ("derived", "scalar state activation"),
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities":
-        ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges":
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges":
@@ -184,12 +182,16 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi":
-        ("derived", "code index rebuild"),
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories":
         ("derived", "code index rebuild"),
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_retire.py::RetireMixin._retire_rows":
+        ("derived", "code index rebuild; retires file, directory and document rows (#910)"),
+    _I + "structure_queries_retire.py::RetireMixin._collect_removed_files":
+        ("derived", "code index rebuild; collects retired rows after a complete scan (#910)"),
+    _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements":
+        ("derived", "code index rebuild; publish merges duplicate structure rows of one path"),
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols":
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
@@ -356,16 +358,17 @@ EXEMPT: dict[str, str] = {
     _I + "view_write_repository_fact_provenance.py::ViewWriteFactProvenanceMixin._replace_fact_provenance":
         _REBUILD,
     "snapshot/view_root.py::purge_root": _REBUILD,
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
-    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities_multi": _CODE_INDEX,
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories": _CODE_INDEX,
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in": _CODE_INDEX,
+    _I + "structure_queries_retire.py::RetireMixin._retire_rows": _CODE_INDEX,
+    _I + "structure_queries_retire.py::RetireMixin._collect_removed_files": _CODE_INDEX,
+    _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements": _CODE_INDEX,
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols": _CODE_INDEX,
 }
 

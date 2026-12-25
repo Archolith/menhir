@@ -290,7 +290,8 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-# v23 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
+# v24 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
+# v23 (#909): Spring endpoints are named "<METHOD> /x", so two methods on one path are two.
 # v22: C calls reach the one definition another file links in, and very deeply nested files scan.
 # v21 (#1487): outside Python, 200 functions per file, functions held in objects, and calls that follow
 # constructors, JSX, objects and types.
@@ -305,7 +306,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 23
+SCANNER_SCHEMA_VERSION = 24
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

@@ -101,7 +101,7 @@ def _adapter(graph, structure, monkeypatch):
     )
     monkeypatch.setattr(
         "menhir.infrastructure.structure_write_fence.lock_structure_project",
-        lambda tx, claim, *, scan_generation=None, structure_name=None, observation_at=None, attribution=None, record=True: None,
+        lambda tx, claim, **_: None,
     )
     return adapter
 

@@ -6,5 +6,5 @@
 - A project keeps up to 10,000 files and 100,000 functions when Menhir scans it on its own machine, up from 5,000 and 20,000. A remote client still sends at most 5,000 files and 20,000 functions, because an upload is limited to 32 MB.
 - Scanning code other than Python needs much less memory: 404 MB instead of 3.6 GB for that part of Linux. The result is the same.
 - A small project is saved in one transaction, as before.
-- The scanner version is now 23, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+- The scanner version is now 24, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
 - Update all Menhir processes that share a graph together. An older process does not know the marks of a save that is under way.

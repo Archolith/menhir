@@ -15,7 +15,10 @@ from fastapi.responses import JSONResponse
 from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.recall import InvalidQueryPresetError
 from menhir.infrastructure.circuit_breaker import provider_unavailable_reason
-from menhir.infrastructure.structure_write_fence import StructureNameConflict
+from menhir.infrastructure.structure_write_fence import (
+    StructureNameConflict,
+    StructureNameOwned,
+)
 from menhir.core.tenancy import (
     NAMESPACE_TARGET_OPERATIONS,
     namespace_target_refusal,
@@ -491,9 +494,10 @@ async def backend_invoke_impl(
         result = await method(**call_kwargs)
     except (InvalidQueryPresetError, InvalidTemporalCutoff) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except StructureNameConflict as exc:
+    except (StructureNameConflict, StructureNameOwned) as exc:
         # A rename of an indexed checkout is a refusal, not a crash (it is a RuntimeError, so
         # the ValueError mapping below would miss it). 409 keeps it distinguishable from 400.
+        # A document write can also be refused because another project owns the name.
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except PermissionError as exc:
         # #132. A backend refusal is an answer, not a crash. The named REST routes already map

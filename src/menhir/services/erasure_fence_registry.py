@@ -666,6 +666,19 @@ COPIERS: tuple[CopierEntry, ...] = (
         "code containment from disk", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
+        _I + "structure_queries_adopt", "AdoptMixin._adopt_statements",
+        "an existing structure edge's own properties, moved onto the kept duplicate row", Gate.EXEMPT,
+        "structure graph, not memory: ON CREATE SET moved = properties(r) copies only the edge's "
+        "own properties (ANCHORED_TO, REFERENCES_FILE, CALLS, CONTAINS_REPO); the target label is "
+        "the fixed structure edge set the lint cannot bind, and dirty_at/structure_dirty move "
+        "between the two rows of one path",
+    ),
+    CopierEntry(
+        _I + "structure_queries_retire", "RetireMixin._retire_rows",
+        "nothing: a removed file's row is retired", Gate.EXEMPT,
+        "structure graph, not memory: sets a role constant and an empty test runner",
+    ),
+    CopierEntry(
         _I + "schema", "_node_defaults_queries",
         "default values for missing properties", Gate.EXEMPT,
         "one-off schema migration of defaults (session_id, user_id, edge_count, emotions); "
