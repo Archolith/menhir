@@ -1,5 +1,0 @@
-## 2026-12-23 - Feature: suggest people who may be two
-
-- `review_inbox` gains a "People who may be two" section. It lists a person whose relations to the user conflict: two relations one person cannot hold (brother and uncle), or a family relation and a work relation that share no episode. Compatible roles are not listed: two partner roles, a role and its generic form, or a role and its step form. Suggestions are computed on read; nothing is written and nothing is split. The per-section read budget is lowered to 13s (seven sequential reads stay inside the 120s call budget).
-- New MCP tool `review_split` (operator tier, curate, catalog 8) answers a suggestion: `same_person` stops it being listed and `clear` removes that record. It cannot split an entity yet. The new backend ops are `list_split_suggestions` (readonly) and `decide_split_suggestion` (operator), and a pinned client's silo is forced onto both.
-- Limits: detection reads the newest 2000 mentions that carry a relation word and the newest 2000 facts between the user and a person, and the section says `at least N` or `unknown` when a cap was hit. An ended fact is not evidence.

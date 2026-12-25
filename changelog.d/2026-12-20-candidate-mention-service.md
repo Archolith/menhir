@@ -1,7 +1,0 @@
-## 2026-12-20 - mention-form candidate approval, service flow (entity registry E3c-2b)
-
-- `approve_structured_candidate` now approves mention-form (`mention` + `kind`) structured candidates: ingest availability check, `pending|failed` -> `ingesting`, one idempotent evidence episode (`candidate-approval:<uuid>:<attempts>`; the same key replays after a crash), advance on the episode's processing state (terminal failure, erased/marked or missing -> `episode_failed`; 24 h without READY -> `episode_timeout`), subject resolution with `match_mention_subject` (`subject_not_found` / `subject_ambiguous`), bind, then the unchanged E3c-1 write with the evidence episode and its twin as extra erasure-fence sources. `approval_in_progress` carries a `phase`. Ingest unavailable -> `unsupported` / `ingest_unavailable`, state unchanged.
-- `CandidateService` takes an optional `ingest_service` (wired in `core/bootstrap.py` and `api/server_support.py`; the explorer app leaves it None) and builds an `ErasureCoordinator` lazily.
-- `reject` of a mention-form candidate that owns an evidence episode erases the episode first (`rejecting`), then deletes the candidate; an erase failure returns `failed` / `reject_erase_failed:<reason>` and restores `failed`; a crashed reject resumes.
-- The episode processing read (`fetch_episode_processing`) also returns `retry_parked_reason`, `retry_parked_for`, `failed_at` and `erased_or_marked`.
-- Not yet: the scheduler job, capabilities flag and MCP text (next unit).

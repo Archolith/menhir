@@ -30,8 +30,8 @@ Primary threats considered:
 **Data removal limit (#423).** Since 0.3.9, erasing a memory deletes the entities and fact edges
 only it supports and blanks shared ones for re-derivation. Data with no recorded provenance is
 left and the reply says `erased_incomplete`. Namespace deletion removes a
-non-default namespace's memories and derived graph data, but refuses `default` and does not remove
-TODOs, WorkArtifacts or the shared structure graph (see [your data](your-data.md)). See
+non-default namespace's memories, derived graph data, TODOs and WorkArtifacts, but refuses
+`default` and does not remove the shared structure graph (see [your data](your-data.md)). See
 [erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge).
 
 Not in scope here: OS/network hardening of the VPS, TLS termination (delegated to the

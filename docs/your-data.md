@@ -25,8 +25,8 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Views | Scalar, history, timeline and counter values built from memories | Neo4j `:Entity` with `view_kind` | Indefinitely | `delete_memory` on the view uuid |
 | Typed assertions | Typed claims extracted from turns and memories | Neo4j `:TypedAssertion` and related heads | Indefinitely | Removed with their memory by `delete_memory`, and by `delete_namespace` |
 | Hook-captured prompts (TurnEvidence) | Accepted raw user prompts with `cwd`, `transcript_path`, `prompt_id`, session id, git branch and commit | Neo4j `:TurnEvidence` | No pruning found | `delete_memory` (also removes turns admitted by that memory), `delete_namespace` |
-| TODOs | Content, code ref, priority, status, due date | Neo4j `:Todo` | Indefinitely | No MCP tool. `close_todo` and similar only change status. |
-| WorkArtifacts | Title, type, status, source path and hash, open questions | Neo4j `:WorkArtifact` | Indefinitely | No tool |
+| TODOs | Content, code ref, priority, status, due date | Neo4j `:Todo` | Indefinitely | `delete_namespace`. No tool deletes a single TODO; `close_todo` and similar only change status. |
+| WorkArtifacts | Title, type, status, source path and hash, open questions | Neo4j `:WorkArtifact` | Indefinitely | `delete_namespace`. No tool deletes a single one. |
 | Candidates and flags | Low-trust candidates; `user_flagged` markers | Neo4j nodes and properties | Candidates until reviewed; flagged memories are exempt from decay | `delete_memory`; `unflag_memory` |
 | Code-structure graph | File and symbol names, paths, signatures, first-line docstrings, README first paragraph | Neo4j, shared group (empty `group_id`) | Refreshed every 30 minutes by default; rescans prune stale entries | No tool |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
@@ -77,7 +77,8 @@ namespace delete and unmerge do not depend on either switch.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
   text are blanked and it is flagged for re-derivation from the remaining sources. Content that
-  conflict resolution absorbed from the memory is cut out of the surviving entity. Views built
+  conflict resolution absorbed from the memory is cut out of the surviving entity, except from a
+  compressed summary (#902, below). Views built
   from the memory stay as empty nodes: their text, values and subject names are removed from every
   version (current, superseded and retired), including text that came from other memories. A
   namespace erase and the turn-evidence purge on both engines do the same.
@@ -169,6 +170,15 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
+- **Merged text in a compressed memory.** Conflict resolution can merge one memory's text into
+  another. If the surviving memory was then compressed, erasing the merged-in memory leaves the
+  compressed summary as it is, and that summary can restate the erased text (#902).
+- **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
+  from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
+  the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id
+  is the `source` that `list_namespace_memories(kind="typed_assertion")` shows, so note it before
+  you erase the assertion. Erasing a memory removes the turn only if the memory was saved with that
+  turn as its evidence.
 - Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
   values and subject names are removed from every version (current, superseded and retired),
   including text that came from other memories. A current-value or value-history View
@@ -194,7 +204,7 @@ An erase keeps a hash of each retry key it removes, so a late retry cannot bring
   session only and carries no namespace, so no erase reaches it. Current versions do not keep
   these notes: the store clears them as they are written, and its upgrade cleared older ones.
 - A namespace erase does not reach history text that is stored only under the uuid of an item
-  that is already gone.
+  that is already gone (#895).
 - A check note names the memory it was written about. When that memory was merged into another
   memory, the note still names the merged-away memory, so deleting the surviving memory leaves
   the note.

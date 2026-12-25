@@ -1,3 +1,887 @@
+## 2026-12-24 - Change: recall shows a memory whose value was replaced instead of hiding it (#1672, #1252)
+
+- `src/menhir/domain/scalar_view_suppression.py`: `HIDE_REPLACED_MEMORIES` is off, so a "now" question no longer leaves out a memory that states an older value. The label with the newer value is not in yet. This reverses the default kept in #568. It changes recall only for values stored with the uuid of the episode that mentions the memory (older or directly ingested data); for values learned from a user's message the hiding never worked. The step stays in the code, unused, until a reader test decides whether to delete it.
+- `src/menhir/infrastructure/typed_assertion_write_repository.py`: `suppressible_provenance` compared an assertion's source id only with the uuid of the episode that mentions the memory. In production that id is a user turn's id, so the read found nothing. It now also follows the turn's evidence projection and the episode the projection resolved to. An erased, withheld or out-of-namespace projection or turn closes that route. `ADMITTED_ON` is not followed, because it also links an agent's own memory to the turn it cites.
+- The same read now returns the View's own `current_value`, `current_display` and `current_valid_at`, which count later changes such as "I sold 17".
+- `src/menhir/services/retire_judge.py`: `menhir retire` can now give the `scalar_replaced` signal to a memory learned from a user message. The signal needs a memory whose name, content and summary say nothing but the replaced value, and a current value that is later and really different (1500 and 1500.00 are the same). For such a memory the judge now sees all of its text, and it is told that a memory of the past stays true. The node that stands for the user never gets this signal. The report still changes nothing.
+- Tests: `tests/infrastructure/test_suppression_turn_source_live.py` covers the lookup, and `tests/infrastructure/test_user_turn_suppression_live.py` stores two user messages with the real writers and checks recall and retire. Both run on Neo4j and FalkorDB.
+
+## 2026-12-24 - complete test lists and shorter impact answers (#1487)
+
+- The structure scan indexes up to 5,000 files, not 2,000. Past the cap it drops data files first, then tests, then source. On Menhir's own repository `affected_tests` now returns the complete list for all 1,015 source files that have tests, up from 6.
+- A project holds at most 20,000 functions and classes, source files first, so indexing every test needs about the memory it did before. Test files past that keep their imports and test links; `blast_radius` and `symbols` say when functions were left out.
+- A remote sync whose scan is over the 32 MB upload limit now sends fewer functions, with every file and test link, instead of failing.
+- `affected_tests` lists the nearest downstream files first.
+- `affected_tests` says when its list comes from a partial or unverified index, and suggests the full suite.
+- `blast_radius` lists the 20 nearest transitive dependents and counts the rest. The median answer on Menhir's own repository is half as long.
+- The scanner version is now 16, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+- Saving a large project is faster: the check for stale import and test links no longer compares every pair, and Neo4j gets rows in batches inside the same transaction.
+
+## 2026-12-24 - damaged erase requests wait for review; erasing only derived data answers erased
+
+- An erase replay never runs from a stored request it cannot read. The operation waits for review and its fence stays closed.
+- `menhir saga complete-erasure OP_ID --by NAME` has new `--memory UUID` and `--namespace NAME` options. They are needed when the stored request is damaged or the row's recorded subjects are missing. A name that does not match the row changes nothing, and it restores only from the row's own column.
+- A row with no recorded subject at all is never closed as done: replay moves it to `NEEDS_REVIEW` with `subject inventory is missing`. A namespace erase with no recorded namespace but with unpurged node UUIDs goes to `NEEDS_REVIEW` with `stored erase request is damaged`; an operator finishes either by name. Limit: a namespace erase with no recorded namespace whose recorded node UUIDs are all already purged is still committed as skipped.
+- An erase finished over missing subjects reports the incomplete reason `stored_request_damaged`, with the row closed but the result incomplete.
+- Missing-twin, unknown-provenance and unfenced-in-flight gaps are still reported when a crashed erase is finished later.
+- An erase that only removed or hid derived data now answers `erased` instead of `nothing_to_erase`.
+- Upgrade: finish unfinished namespace erases before upgrading. One left unfinished can need `menhir saga complete-erasure OP_ID --by NAME --apply --include-newer`, plus `--namespace NAME` if its stored request is damaged or its recorded subjects are missing, including when a namespace erase has no recorded namespace.
+
+## 2026-12-24 - delete_namespace refuses a name with spaces around it (#1548)
+
+- `delete_namespace(" ns-a ")` counted a namespace that does not exist, so the `max_nodes` limit passed, and the erase then trimmed the name and ran on `ns-a`. A name with spaces or line breaks around it is now refused before anything is counted or deleted, with or without `force` or `dry_run`, and the error suggests the trimmed name. REST answers 400.
+
+## 2026-12-24 - an erase also removes check notes, artifact evidence, read markers and merge rebinds
+
+- A check note (the stored result of a stale-anchor verification, with its free-text notes) is erased with its memory by `delete_memory` or with its namespace by `delete_namespace`.
+- An artifact's evidence note and reference are erased when the artifact's memory is erased with `delete_memory` on its id; evidence another memory also uses is kept. These artifact memories belong to no named namespace, so `delete_namespace` does not reach them.
+- Read markers and merge rebind records (ids only, no text) are removed too: rebinds with the namespace and with erased typed assertions, read markers with the erased turn or episode.
+- `delete_namespace` counts the check notes that carry the namespace, and the evidence and merge rebinds, in its preview, in `deleted` and against `max_nodes`, so a namespace just under the limit may now need a higher one. Older check notes written without a namespace are deleted with their memory but are not in the preview, in `deleted` or in `max_nodes`.
+- Writing a check note is refused when an erase covers the memory or namespace: `erased` (REST 410) or, while the erase runs, `erase_in_progress` (REST 503).
+
+## 2026-12-24 - Docs: list the erasure gaps that remain
+
+- The known limitations now name three more cases where erased text can remain or return: a compressed memory that absorbed the erased text (#902), a typed assertion erased without its source turn (#903), and history text stored only under the id of an item that was already gone (#895). The docs no longer say that deleting a namespace removes everything.
+
+## 2026-12-24 - Extraction Lab no longer saves runs
+
+- Extraction Lab still shows its results, but new runs are not saved and do not appear in its history. A saved run could quote a memory that a later single-memory erase would not reach. Runs saved earlier stay readable until the diagnostic retention window ends (90 days by default).
+
+## 2026-12-24 - Fix: FalkorDB indexes the link from a queue row to its episode (#1349)
+
+- `src/menhir/infrastructure/schema.py`, `falkor_schema.py`: `Episodic.resolved_episode_uuid` is now a required index. Neo4j already created it; on FalkorDB every lookup of the row behind an episode (recall labels, provenance, pins, enrichment stamps) scanned all episodes. With 40,000 messages the recall-label lookup went from about 300 to 100 ms.
+- An existing FalkorDB store builds the index at its first start after the update. FalkorDB rebuilds all indexes of the label for this, so that start takes longer: about 13 s with 40,000 messages of 700 characters, 76 s with 4,000 characters each.
+- FalkorDB startup now waits as long as an index build advances, and refuses to start only when it stalls for 10 seconds. Before, it gave up after 10 seconds in all, so the first start on such a store failed.
+
+## 2026-12-24 - Feature: recall says when a stated value has changed since (#1672)
+
+- `recall_memories`, `recall_context_memories`, `/api/recall` and `build_context` label a memory or source message whose text states a value that a later message changed: `user's rare coins owned: 20 on 1 Jan 2026, later 37 on 1 Feb`. At most three changes per recall are labelled, the ones closest to the question. The label says what was stated when, never that a memory is wrong. A question about a past date (`as_of`) is answered as before.
+- New output fields, present only when a value changed: `changed_values` on a result and on a source memory (sentences in the MCP tools, objects over REST), and `later_value` on a temporal fact (`rare coins owned: later 37`).
+- Up to two replaced facts per memory are now shown by default, marked `superseded_belief`, in the fact slots that current facts leave free. Before, they needed `include_invalidated=true`, which still adds the rest. `recall_memories` shows these two in short (fact, role and days), and leaves out one that `changed_values` already covers. It spells out a change once per response; a repeat names only the later value. Within a memory, the lines and facts that still hold come first; an old line that no label covers moves only when the whole text fits the 160 characters that list surfaces show.
+- With a small token budget, `build_context` drops label text before anything else, so no memory, source message or note that fitted before is left out.
+- A current fact on the inferred self is no longer dropped as a duplicate of a replaced fact on the anchored self.
+- `MENHIR_RECALL_CHANGE_LABELS_ENABLED` (default true) turns all of this off and returns the output from before.
+- `src/menhir/infrastructure/typed_assertion_change_reads.py`: the new read behind the labels (`GraphBackend.changed_values`, Neo4j and FalkorDB). It starts from the few messages behind the returned text, not from every message that mentions a memory.
+- Agent-facing text: the `recall_memories` argument text describes the new fields, and one word of the server instructions changed. Connected clients see this only after they reconnect.
+- `TurnEvidence.turn_id` is now a required index, because the labels look user turns up by id on every recall. Neo4j already created it; an existing FalkorDB store builds it at the next start. On FalkorDB the lookup also gains from the `Episodic.resolved_episode_uuid` index of #1363.
+
+## 2026-12-24 - More reads agree on which namespace a memory belongs to (#899)
+
+- `src/menhir/infrastructure/memory_queries_flagged.py`, `src/menhir/infrastructure/temporal_repository.py`: the `memory://scope/...` and `memory://type/...` resources and the reminder list decided a memory's namespace from its `namespace` property alone. An older memory that carries only a `group_id` was shown to the `default` namespace and hidden from its own, and one stored with an empty namespace was hidden from `default`. They now use the shared namespace rule. A memory with neither property still reads as `default`. A reminder read with a blank namespace returns the whole default namespace.
+- `src/menhir/infrastructure/neo4j_backend/timeline_replay.py`, `src/menhir/infrastructure/falkor_backend/exports_reads.py`: the conflict scan called such a `group_id`-only memory `default`, so it searched the default namespace for conflicts instead of the memory's own. No conflict or link could be written across namespaces.
+- `src/menhir/infrastructure/memory_queries_overview.py`, `src/menhir/infrastructure/falkor_backend/queries.py`: the graph overview (`memory://system/metadata`) for the default namespace now counts captured turns stored without a namespace, so its `admission_provenance` is no longer worked out from too few turns. `get_memory_stats` does not print these fields.
+- `src/menhir/services/projection_coverage_service.py`: a coverage audit of the default namespace gives the same result for `''` and `'default'`.
+
+## 2026-12-24 - the explorer and other reads withhold a covered memory's text (#884)
+
+- The explorer leaves out a node covered by an erase marker or an unfinished erase in its namespace, or shows a `withheld` notice without its text.
+- `GET /views` counters and their history leave covered nodes out.
+- The session-entity listing (admin backend operation) leaves covered nodes out.
+
+## 2026-12-24 - memories withhold their text while an erase is unfinished (#884)
+
+- While an erase is running or stuck in a namespace, `memory://node/...` returns that namespace's memories with no text and says why (`withheld`).
+- The `memory://scope/...` and `memory://type/...` lists leave such memories out, and `recall_context_memories` no longer shows a search hit for them.
+
+## 2026-12-24 - more reads withhold a covered memory's text (#884)
+
+- While an erase marker sits on a memory or an erase is unfinished in its namespace, `get_provenance` answers `withheld`, never "not found", and returns no name, episodes, evidence or anchor paths. For a memory no erase covers, its episodes leave out the covered ones.
+- A processing status read of a covered episode keeps its identity and state, with no name, content, summary or error text.
+- Conflict group listings leave covered members out; a lookup by group id keeps a member held only by an unfinished erase, with its id and status but no name or content.
+- While an erase is unfinished, `resolve_conflict` refusing to remove a PROMOTED member gives its id, not its name.
+- The enrichment queue listing leaves covered episodes out, and the stale-enrichment read keeps the row with no name or error text.
+- A todo's inbound links leave covered memories out.
+
+## 2026-12-23 - Project scans list every Python dependency (#1582)
+
+- `src/menhir/infrastructure/project_scanner_dependencies.py`: a dependency with extras, such as `"uvicorn[standard]"`, ended a multi-line `dependencies` list, so everything after it was missing from the scan. Single-quoted entries were missed too. The `[project]` list is now read with a TOML parser, so a list in another table, such as a Hatch environment, no longer counts, and a file that is not valid TOML falls back to its Poetry tables or `requirements.txt`. Optional group names, such as `dev`, are no longer listed as dependencies. An unchanged project picks this up the next time one of its files changes or it is re-ingested with `force`.
+
+## 2026-12-23 - Recall shows the changed file that needs attention (#1582)
+
+- `src/menhir/services/stale_labeling.py`, `src/menhir/services/recall_pipeline_run.py`: a memory linked to several changed files was labeled with the one that changed longest ago, and only that file's check result was looked up. A `still_valid` result for one file could hide another file nobody had checked. Recall now looks up results for all of the memory's changed files and shows one found `outdated` first, then the newest one not confirmed. `still_valid` appears only when every changed file has that result.
+
+## 2026-12-23 - The recall hook recovers from a damaged turn counter (#1584)
+
+- `src/menhir/cli/output.py`: Two sessions writing the turn counter at once could leave it unreadable, and nothing repaired it, so `menhir hook run` stopped recalling for every session. The file is now replaced in one step, and a damaged file skips one turn and is reset (`S6.3.3 F05`).
+
+## 2026-12-23 - `menhir setup --check` works for an installed package (#1584)
+
+- `src/menhir/cli/cli_setup_apply.py`: Outside a source checkout the command stopped with a Git error instead of printing the status. Git hooks are now reported as skipped there, as `menhir setup` already does (`S6.3.2 F08`).
+
+## 2026-12-23 - The stdio bridge writes telemetry to the file set in .env (#1585)
+
+- `src/menhir/mcp/server.py`: `python -m menhir.mcp.server` read `.env` after its telemetry store had already chosen a file. With `MENHIR_STATE_DIR` or `MENHIR_MCP_TELEMETRY_DB` set only in `.env`, the bridge wrote to the default file under `~/.menhir`, where the server's retention and erasure do not look. `.env` is now read first. Rows already in the default file are not moved.
+
+## 2026-12-23 - An erase is no longer undone by a relationship fact written at the same time (ADR 0028 step 3)
+
+- `src/menhir/infrastructure/base/graph_writes.py`: After extracting a memory, Menhir writes the text of its relationship facts once more. That write now checks, in the same step, that no erase has run or is running in the namespace since the text was read. If one has, nothing is written and the memory is processed again. Before, the write could put erased text back.
+- A fact that is waiting for its text to be rebuilt after an erase is left alone.
+- The write now finds its facts through the relationship index instead of scanning every relationship.
+
+## 2026-12-23 - Feature: split a person into two and undo it
+
+- New backend ops `request_entity_split` and `request_entity_split_undo` (operator tier) on the protocol, the in-process runtime and the HTTP client. A split embeds the new name, moves the picked episodes' mentions, fully sourced facts and claims to a new person in one fenced journaled statement, and records a keep-separate decision so the pair is not merged automatically again. Undo reverses a committed split. Both preview unless `execute` is exactly `True`; refusals use stable codes and carry no new name. A split is refused before anything is journaled when an erase of the person or a picked episode is unfinished, or finished while the split was being planned. After an erase, undo waits until the affected person's text has been rewritten (`source_rederive_pending`).
+- `review_split` (operator tier, curate, catalog 8) gains decisions `split` and `undo` beside `same_person` and `clear`, and becomes destructive-hint. `split` takes `entity_uuid`, `episode_uuids` and `new_name`; `undo` takes `op_id`, and without it `entity_uuid` lists that entity's standing split op ids through `op_id_required`. An argument that does not belong to the chosen decision is refused by name (`invalid_argument`). Split and undo preview by default and report counts, what stays on the original, and the pending scalar warning. Refusals carry uuids, codes and counts only.
+- `review_inbox` shows one line per side of a split suggestion with its episode uuids (capped at 10) and points at the new `review_split` arguments. `.agent/endpoints.md` and `README.md` document the arguments, preview default, undo and limits.
+
+## 2026-12-23 - Erases blank the text of every dependent View version (ADR 0028 step 4, #901)
+
+- All four erase paths (single memory, namespace, and the turn-evidence purge on both engines) now
+  leave a View built from the erased memory as an empty node. Its text, values and subject names
+  are removed from every version (current, superseded and retired), including text that came from
+  other memories, and the node keeps its identity and retire stamp.
+- Current-value and value-history Views (`scalar_state`, `scalar_history`) can be rebuilt from what
+  is left when consolidation runs with scalar state enabled. Timelines, counters and admission
+  records are not rebuilt.
+- Views retired by erases done before this change are not yet cleaned. Docs updated in
+  `docs/your-data.md` and `.agent/data_models.md`; ADR 0019 decision 6 is amended with a note
+  pointing to ADR 0028.
+
+## 2026-12-23 - Todos, reminders, candidates and artifacts refuse writes an erase forbids (ADR 0028)
+
+- `add_todo`, `add_candidate` and `add_memory` with a dated reminder now refuse a write that an erase forbids, answering `erase_in_progress` (try again later) or `erased` (do not retry). They also refuse while an erase is running in that namespace, and a candidate erased by a namespace erase is refused when the same source, cluster id and namespace are sent again.
+- Todos, their reminders and location rows, dated reminders, candidates, L4 artifacts, and work artifact create, register, attach source, declare from frontmatter and open-question writes now take one erase-checked write admission. Artifact reconciliation reports such a refusal as a skipped action and retries it on the next run.
+- `scripts/backfill_todo_locations.py --apply` skips and reports a todo whose namespace is being erased.
+- Not covered: todos and reminders carry no retry key, so the same text sent after an erase is stored as new; a candidate absorbed by a merge loses its own key; a citation of something removed by a namespace erase is not recognised; after an erase, startup reconciliation can register documents still on disk again.
+
+## 2026-12-23 - Value views are rebuilt just after an erase reopens writes
+
+- When an erase removes a source of a value view, the view is rebuilt just after writes to the
+  namespace open again, so it can be missing for a moment.
+- If that rebuild fails, or another erase holds the namespace, a scheduled job repeats it, even when
+  scalar processing is off.
+
+## 2026-12-23 - An erase keeps a hashed record of the retry keys it removes (ADR 0028 decision 2)
+
+- `src/menhir/infrastructure/erased_key_records.py` and `src/menhir/services/erasure_coordinator.py`: Before an erase deletes a memory or a namespace, it stores a SHA-256 hash of each turn key and ingest key it is about to remove, with the namespace name and the operation id. No erased text is stored. A reset stores nothing. Nothing reads these records yet; a later change uses them to stop a retried write from bringing erased text back. If they cannot be stored, nothing is deleted and the erase is retried.
+- `src/menhir/infrastructure/schema.py` and `src/menhir/infrastructure/falkor_schema.py`: Two new required indexes. An existing install creates them at its next start.
+- Before you upgrade, let any unfinished namespace reset finish. One left over from an older release counts as an erase, so finishing it after the upgrade records its keys.
+
+## 2026-12-23 - A retried memory write can no longer bring erased text back (ADR 0028)
+
+- `src/menhir/services/ingest_intake.py` and `src/menhir/infrastructure/episode_lifecycle_pending.py`: Every new episode now passes the erase check. Once an erase has removed a memory, repeating the call with the same `idempotency_key` is refused. While an erase is running, no memory is stored in that namespace, with or without a key. A repeated call is not answered "already stored" during an erase.
+- `add_memory` and `add_memory_and_track` refuse with the code `erased` (do not retry; use a new key only if it should be stored again) or `erase_in_progress` (try the same call later). `POST /api/memory` answers 410 or 503 with `Retry-After`.
+- `ingest_document` and `ingest_project` can store the same content again after an erase, under a derived key. During an erase they refuse with `erase_in_progress`; the document entity or project scan is still written. For a project, run it again with `force=True`.
+- `integrations/hermes/menhir/__init__.py`: The Hermes plugin says when an approved memory was refused because it had been erased, instead of asking for the approval to be sent again.
+- Not covered: `TEMPORAL` memories with `valid_at`. The added cost of the namespace fence lock has not been measured.
+
+## 2026-12-23 - A retried turn capture can no longer bring erased text back (ADR 0028)
+
+- `src/menhir/infrastructure/base/graph_writes.py`: Once an erase has removed a captured turn, sending it again is refused, also after the erase has finished. While an erase is running, no turn is stored in that namespace.
+- `src/menhir/api/server_support.py` and `src/menhir/core/backend_client.py`: `POST /api/turn-evidence` now answers 410 (`erased`, do not retry) for erased content, and keeps 503 with `Retry-After` (`erase_in_progress`) for a running erase. Before, both answered 503.
+- A producer that sends neither `prompt_id` nor `turn_key` is also refused when it captures the same text again in the same session, source and directory.
+- `src/menhir/infrastructure/falkor_publish.py`: On FalkorDB, captures that wait behind a publish can no longer stop that publish from checking whether it was committed after a dropped connection.
+
+## 2026-12-23 - blank Views left behind by older erases
+
+- A new command, `menhir erasure-blank-views [--apply] [--json]`, blanks the Views that erases done before this version retired but left with their text, including older versions linked to them by `SUPERSEDES`. It also clears leftover subject names and error text on View repair receipts.
+- The command previews by default and prints only counts (and View uuids with `--json`). `--apply` blanks permanently and cannot be undone. It cannot find an older version that is not linked to an erased View, such as one that was already replaced before the erase by a View that is still in use.
+- View repair receipts now record an error type name, a fixed message, or the missing field or View kind names, not the exception message.
+
+## 2026-12-23 - Fix: a pinned client cannot change a shared artifact or todo (#941)
+
+- `src/menhir/core/tenancy.py`: adds `foreign_object_write_refusal`, the ownership check for a write. It does one unscoped lookup and requires the stored namespace to be exactly the caller's, because artifact and todo reads widen a scoped lookup to the shared default namespace. Each write-guard refusal says what failed, that nothing was changed, and what to do instead; records that keep the read rule keep its existing refusal text. `require_own_object` gains an `exact` flag, default False (the read rule); the backend's artifact and todo write helpers pass True.
+- `src/menhir/core/backend_runtime_admin_ops.py`: the backend `supersede_artifact`, `link_artifacts` and `relocate_artifact_source` now check ownership themselves with the same rule. Before, they checked nothing; only the internal backend route's refusal of pinned clients kept them closed there.
+- `src/menhir/mcp/ownership.py`: exposes it to tools beside `foreign_object_refusal`.
+- `src/menhir/mcp/tools/ops/supersede_artifact.py`: both artifacts must now be exactly the caller's. Before, a client pinned to one namespace could supersede two shared artifacts, which moved the old one to SUPERSEDED for every client.
+- `src/menhir/mcp/tools/ops/relocate_artifact_source.py`: the artifact must be exactly the caller's.
+- `src/menhir/mcp/tools/ops/link_artifacts.py`: the source must be exactly the caller's. The target may still be the caller's own or shared, as the domain's namespace rule allows, and is still refused when it is another client's.
+- Todo writes follow the same rule, as `close_stale_todos` already did. `close_todo`, `supersede_todo`, `resolve_todo` and `reopen_todo` (MCP tools), and `close_todo`, `delete_todo`, `supersede_todo`, `resolve_todo` and `reopen_todo` (backend methods), now refuse a shared default-namespace todo for a caller scoped to another namespace. **Behaviour change:** a pinned client that used to close or update shared todos is now refused. A client pinned to `default` still owns default todos. Records the write only points at keep the read rule (the caller's own or shared, never another client's): the replacement in `supersede_todo`, the todo and memory in `link_memory_to_todo`, and the memory in resolve and reopen. A shared-record refusal uses the existing `outside_namespace` code; its message names the shared namespace.
+- `src/menhir/mcp/tools/ops/review_inbox.py`: for a scoped caller, a stale shared todo is marked `[shared: read-only here]`, and the action hint says it applies to the caller's own todos only.
+- `src/menhir/mcp/tools/ops/list_todos.py`, `src/menhir/mcp/tools/ops/get_todo.py`: for a scoped caller, a shared todo is marked `[shared: read-only here]`, and `list_todos` explains the mark. `src/menhir/core/tenancy.py` adds `read_only_for_scope` and the mark, so the listings and the write guard use one rule.
+- `src/menhir/cli/hook.py`, `src/menhir/cli/output.py`: the session bootstrap's `### TODOs` list marks a shared todo the same way for a pinned client. An unpinned client's list is unchanged, because its tools can still change shared todos.
+- The five todo tools' docstrings document `namespace`.
+- `.agent/data_models.md`: states the write rule beside the read rule.
+- The three artifact tools' docstrings now document `namespace`. Connected clients see the new text only after they reconnect or reload their tool list.
+- A stored namespace that is missing, NULL or blank reads as the default namespace, as `normalize_namespace` and the todo readers read it.
+- Unpinned callers that pass no namespace are unchanged. An unpinned caller that passes a namespace now gets the exact rule too, as `transition_artifact_status` already gives it, and can no longer change a shared artifact or todo under that namespace.
+- `tests/test_write_ownership_exact.py`: new tests for the guard, the artifact and todo tools, the backend methods, and the internal backend route's existing refusal of these writes for a pinned client. `tests/core/test_todo_close_delete_ownership.py`: the test that pinned shared-todo writes as intended now expects them refused, and a client pinned to `default` still closes default todos. `tests/test_object_ownership_at_load.py`, `tests/mcp/test_error_contract_ops.py` and `tests/test_namespace_argument_discipline.py` now know the write guard and return a namespace from their fake lookups.
+
+## 2026-12-23 - Fix: the Explorer refuses a client pinned to one namespace (#1562)
+
+- `src/menhir/explorer/explorer_app_helpers.py`, `src/menhir/api/route_tools.py`: a client pinned by `MENHIR_CLIENT_NAMESPACES` now gets 403 on every Explorer data route, including the bench packet route. Explorer reads take no namespace, so such a client could read every namespace. This includes a client pinned to `default`; to declare a client without pinning it, use `MENHIR_KNOWN_CLIENTS`.
+- Unchanged: unpinned clients, `/api` and MCP, and direct loopback requests to the Explorer (SSH tunnels included), where the server does not read client identity, so no pin applies.
+- `tests/test_explorer_namespace_pin.py`: new tests through the real auth middleware and Explorer mount.
+- `docs/security-posture.md`, `docs/runbooks/local-operator-hardening.md`: state both Explorer refusals and the loopback exception.
+
+## 2026-12-23 - FalkorDB parity fixes (#1509, #1335, #1533, #1566)
+
+- On FalkorDB, stamping the world-end expiry used Neo4j's `datetime()`, which FalkorDB does not have; it is now written by its own FalkorDB statement. The direct persist path, which production does not currently use, had the same fault and is fixed too.
+- On FalkorDB, a quarantined held projection row is now superseded when its target is marked dirty again, or when reconciliation drops the target, as on Neo4j. Reconciliation still stops on a quarantined row whose stored target cannot be decoded, on both engines; marking the target dirty repairs it.
+- Publishing a project name on FalkorDB checks ownership and writes the project in one command; this is now documented and covered by a race test, with no behaviour change and no lock added.
+- The FalkorDB decay delete now bridges the neighbours and deletes the node in one command, so a failure cannot leave a bridge behind; when FalkorDB rejects the command with one of the listed statement errors, the journal row now closes as rolled back instead of staying prepared.
+
+## 2026-12-23 - Feature: review merge proposals from the inbox and a new `review_merge` tool
+
+- New MCP tool `review_merge` (operator tier, curate, catalog 7) answers one identity proposal for a pair `(keep_uuid, merge_uuid)`: `approve` runs the journaled merge saga and reports its operation id, `keep_separate` records a durable decision so the pair is never merged, and `clear` removes a stored decision. A merge can be undone with `scripts/unmerge.py`. Refusals use stable codes (`invalid_argument`, `no_proposal`, `not_found`) and echo no stored text.
+- New backend ops `list_merge_proposals` (readonly) and `decide_merge_proposal` (operator) on the protocol, the in-process runtime and the HTTP client, beside `list_entities` and `approve_candidate`. The runtime resolves the namespace as `list_entities` does, runs the blocking reads and the saga off the event loop, and uses the correlation service's own `merge_coordinator` property rather than building a second coordinator. A pinned client's silo is forced onto both ops.
+- `review_inbox` gains a "Possible duplicate people" section: for each pair it shows both uuids and which one is kept, the sources, the recorded similarity and identity confidence when present, and one line per person (names, relations, first/last seen, one sample fact). Every value is passed through `excerpt()` and the section opens with the same unreviewed, untrusted banner as Candidates; the footer points at `review_merge`. A capped scan shows `at least N` and never claims `none` when it found nothing. A server without the new op shows only this section as unavailable. The per-section read budget is lowered to 16s (six sequential reads stay inside the 120s call budget).
+- Registered `review_merge` everywhere `review_candidate` is: the tool profile catalog (7, curate), the keyless default-deny set, the feature taxonomy, the client-policy fixture, `.agent/mcp-tools.yaml`, `.agent/concept-ids.yaml`, `.agent/endpoints.md` and `README.md`.
+
+## 2026-12-23 - merging and undoing a merge respect erases (ADR 0028 step 3)
+
+- A merge or a merge undo (including the legacy undo) that started before an erase no longer writes the erased text back into the graph. The graph write is refused and the operation ends as `FAILED`, so the two entities are free for a later attempt.
+- The operation journal no longer accepts a new merge or undo entry holding text of an item an erase has since removed; the call reports `PREPARE_FAILED`. Running it again reads the current data.
+- The stored merge history skips a merge whose text an erase removed while the merge ran.
+- An undo refused this way reports `UNMERGE_REFUSED_BY_ERASE`; a refused merge reports `MERGE_REFUSED_BY_ERASE_FENCE`. A replayed merge or undo that an erase has overtaken is closed as `FAILED`, and the dry run predicts it.
+- Merge and undo entries that were still `PREPARED` when this version was installed carry no erase marker: if their change was already applied they are marked committed, otherwise they are closed as `FAILED` and can be run again.
+- A merge write now waits its turn behind other writes to the same namespace, and any erase finishing in that namespace while a merge or undo is in flight refuses it.
+- An undo dry run, including the legacy undo preview, reports the refusal the live undo would get.
+- Startup recovery reports a merge or undo it closed because of an erase as `CLOSED_UNAPPLIED` (`closed_unapplied` in a coordinator's sweep). It does not block write readiness.
+- `scripts/backfill_merge_audit.py` now counts only stored entries as backfilled and prints a separate count of those not stored: an erase covers them, they carry no namespace, or the write failed.
+
+## 2026-12-23 - Fix: a pinned client cannot delete, reset or promote another namespace by naming it (#1642, #1380)
+
+- `src/menhir/core/tenancy.py`: adds `NAMESPACE_TARGET_OPERATIONS` (`delete_namespace`, `reset_namespace`, `promote_namespace_scope`) and `namespace_target_refusal`, the one refusal both surfaces below use. `require_namespace_target` uses it too.
+- `src/menhir/api/routes_handlers.py`: the internal backend route refused nothing here. It rewrote a pinned client's request to delete, reset or promote another namespace into a request on the client's own, which then ran. It now returns 403 before anything changes, and before the destructive-operation audit record. Naming its own namespace, or none, still acts on the client's own namespace, and filters still force the pin.
+- `src/menhir/mcp/contracts_tool.py`: the same refusal for the `delete_namespace` MCP tool, as an `outside_namespace` error, also before the audit record. Unpinned clients are unchanged.
+- `tests/test_namespace_target_pin_refusal.py`: new tests with a real pinned request session, covering both surfaces, the audit record and the unchanged filter behaviour.
+- `tests/test_backend_build_ops.py`: the promote test that expected the old rewrite now expects the refusal.
+
+## 2026-12-23 - SECURITY.md: namespaces are not a security boundary
+- `SECURITY.md` - memory crossing between namespaces is a correctness bug to report as a normal issue, not a vulnerability, matching "Namespaces are not tenancy" in the README.
+
+## 2026-12-23 - Setup checks write nothing, and blank or malformed values are handled safely (#1577, #1659, #1579, #1558, #1456, #1457)
+
+- `src/menhir/config/settings_helpers.py`, `src/menhir/config/settings_model_env.py` (#1577): an empty environment variable now counts as unset. `X=` therefore no longer turns off a feature that is on by default; use `false`. If you used `X=` that way, default-on features that call or download a model come back on, including counting (`MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED`), the anchored time resolver (`MENHIR_ANCHORED_TIME_RESOLVER`) and rerank auto-download (`MENHIR_RECALL_RERANK_AUTO_DOWNLOAD`). The OAuth scope lists, allowed algorithms and trusted proxy peers are the exception, where empty still means none, and a blank auto merge/delete mode, `MENHIR_STARTUP_SCOPE` or `MENHIR_RUNTIME_MODE` is rejected. An API key of only spaces counts as unset.
+- `src/menhir/mcp/telemetry/tracker.py`, `src/menhir/infrastructure/telemetry/helpers.py`: a blank `MENHIR_MCP_TIMEOUT` or `MENHIR_TELEMETRY_BUSY_TIMEOUT_S` uses the default instead of crashing at import.
+- `src/menhir/config/settings_helpers.py` (#1659): an address that cannot be parsed is now shown as `[unparseable-uri]` instead of being passed through with its credentials. One known limit: a password that starts with digits followed by `/`, `?` or `#` in an `http(s)` address is not redacted.
+- `src/menhir/infrastructure/view_embedder.py`: an embedding address that cannot be parsed is stamped as `[unparseable-uri]-<hash>`, so two endpoints do not share a stamp (an address the URL parser rejects outright, such as a malformed IPv6 host, still gets the bare marker). Rows stamped with such an address's earlier value are re-embedded by the next backfill.
+- `src/menhir/env_file.py` (#1579): an `ENV_FILE` that does not point to a file now logs a warning. It was skipped silently.
+- `src/menhir/cli/up.py`, `src/menhir/cli/cli_setup_apply.py`: `menhir up --check` now reports an embedded store it cannot use or copy as a MISS, names the real store path in failures, says when it would write `docker-compose.yml` or create the state directory, and suggests a command that keeps your options. An `ENV_FILE` that is a directory stops `menhir up`, with or without `--check`.
+- `src/menhir/cli/cli_setup_command.py`: `menhir setup --check` no longer creates the state directory.
+- `src/menhir/cli/up.py`, `src/menhir/cli/cli_setup_apply.py`, `src/menhir/cli/cli_setup_discovery.py` (#1558): `menhir up --check`, and `menhir` with no arguments, no longer write `.env`, create the state directory, or create or re-save an embedded Falkor store. They print the `.env` changes they would make.
+- `src/menhir/services/secret_scan.py`, `src/menhir/infrastructure/secret_scan_queries.py` (#1456): `menhir secrets scan` now reads a node's `kind`.
+- `src/menhir/services/secret_scan.py` (#1457): `menhir secrets scan` now reads a node's `type`, and prints it only when it is a short plain identifier with no recognised credential.
+
+## 2026-12-23 - Fix: `menhir sync` sends only what the scanner reads, checks it, and the server checks again (#814)
+
+- `src/menhir/snapshot/sync_scope.py` (new): by default a sync sends only what the structure scanner reads: source files (including code it keeps as file rows, such as `.rb`, `.groovy` or `.sql`, but not shell scripts), dependency and build manifests, READMEs, `CLAUDE.md`, `AGENTS.md` and `.gitignore`. Other tracked files stay on the machine and are declared as `not_selected` omissions. A `.menhir-sync` file at the repository root adds patterns (`*.yaml`, `deploy/*.json`, `docs/`). Patterns are matched by git itself (`git ls-files --cached --ignored --exclude-from=...`), so they follow `.gitignore` exactly; a leading `./` anchors at the root as `/` does, repeated `**` segments are collapsed, more than eight are refused, a second approval for one path is refused, a byte-order mark is ignored, a tracked file that is missing but out of scope is not counted as deleted, and a `..` or `.` segment is refused. A line `approve sha256:<digest> <path>` lets one in-scope file a secret rule matches through, for exactly those contents; any edit voids it, and an approval never puts a file in scope. `--allow-path` puts its path in scope too.
+- `src/menhir/snapshot/bundler.py`: asks git which tracked files the `.menhir-sync` patterns select, applies the scope, omits an over-limit file a name rule matches (it is never sent) instead of refusing it, then refuses an in-scope file a secret name or content rule matches, unless `.menhir-sync` approves its current sha256; an approval whose digest no longer matches is refused with a message saying the file changed since it was approved. New `approve_secret_paths` writes approvals. When the file-count limit is hit, the error says that files past the limit were not checked. An invalid `.menhir-sync` stops the sync with `snapshot.source.sync_list_invalid`.
+- `src/menhir/snapshot/policy.py`: the name rules refuse `credentials`, `.git-credentials`, `kubeconfig` and `*.kubeconfig`, `.kube/config`, `.docker/config.json`, `service-account*.json`, `*.tfvars`, Terraform state and its backups under any name, `*.ovpn`, renamed SSH private keys such as `id_rsa_work`, `id_rsa~` or `id_rsa2`, and every file under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`, `.config/gcloud/` or `.config/gh/`. A content check finds a private key block however its line breaks are written, a base64-encoded key such as a Kubernetes `tls.key` at any offset, wrapped or not, including one after a certificate in a combined bundle, AWS access key ids, and common access tokens (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI and Google). New text patterns redact credentials (keys, AWS ids, GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI and Google tokens) from free text.
+- `src/menhir/snapshot/observation.py`, `src/menhir/mcp/tools/ingest/observation_staging.py`: an observation's free text (signatures, docstring lines, descriptions, routes, dependency names, reference evidence) is redacted before it is sent, and the server refuses one that still holds a credential with `observation.secret`. The server also refuses an observation that lists a secret directory.
+- `src/menhir/snapshot/protocol.py`, `src/menhir/snapshot/protocol_records.py`: the manifest carries `allowed_secret_paths`, the paths a user approved in `.menhir-sync` or with `--allow-path`, only when there are any, so other manifests are unchanged. `BUNDLE_POLICY_VERSION` is 2. New omission reason `not_selected`.
+- `src/menhir/snapshot/extraction_writer.py`, `src/menhir/snapshot/extract_worker.py`: extraction refuses a snapshot whose content holds a secret name or contents (`snapshot.extract.secret_risk`) unless the manifest approved that path. Extraction is not yet wired into the server's receive path; this makes the check part of its contract.
+- `src/menhir/infrastructure/project_scanner_core.py`: `SCANNER_SCHEMA_VERSION` is 15. The new name and directory rules also leave those files out of local ingest, so they are removed from the local structure graph on the next scan.
+- `src/menhir/cli/sync.py`: new `menhir sync --approve FILE` prints the approval line for a file's current contents, for the user to add to `.menhir-sync`; it writes and sends nothing. The preview lists files kept on the machine and paths sent although a rule matched, and a refusal suggests `--approve` with the path as typed from the current directory; `--approve` also takes a path from the repository root, records git's spelling of it, refuses a file git does not track or a sync leaves out (over the per-file limit, under a skipped directory), refuses a name an approval line cannot hold, and says when a file would still be kept local, with an anchored, escaped pattern line to add. Suggested commands are quoted for the user's shell.
+- `src/menhir/mcp/tools/ingest/observation_staging.py`: the upload's sealed check also reports `observation.secret` with the credential message, instead of `observation.invalid`.
+- `docs/post-install.md`, `scanner/README.md`: describe the scope, `.menhir-sync`, approvals, the checks and the redaction.
+- `tests/test_candidate_service.py`, `tests/test_promote_memory.py`, `tests/test_retire_judge.py`, `tests/test_signature_literal_elision.py`: their fake tokens are built at runtime, so syncing Menhir itself needs no approvals.
+- `tests/snapshot/test_secret_filter_814.py` and updated snapshot tests: the scope, the list, the name, directory and content rules, redaction, and the server checks.
+
+## 2026-12-23 - Feature: suggest people who may be two
+
+- `review_inbox` gains a "People who may be two" section. It lists a person whose relations to the user conflict: two relations one person cannot hold (brother and uncle), or a family relation and a work relation that share no episode. Compatible roles are not listed: two partner roles, a role and its generic form, or a role and its step form. Suggestions are computed on read; nothing is written and nothing is split. The per-section read budget is lowered to 13s (seven sequential reads stay inside the 120s call budget).
+- New MCP tool `review_split` (operator tier, curate, catalog 8) answers a suggestion: `same_person` stops it being listed and `clear` removes that record. It cannot split an entity yet. The new backend ops are `list_split_suggestions` (readonly) and `decide_split_suggestion` (operator), and a pinned client's silo is forced onto both.
+- Limits: detection reads the newest 2000 mentions that carry a relation word and the newest 2000 facts between the user and a person, and the section says `at least N` or `unknown` when a cap was hit. An ended fact is not evidence.
+
+## 2026-12-23 - Fix: a "now" question no longer hides memories unrelated to it (#568, #1253)
+
+- `src/menhir/services/replaced_value_match.py`: new. On a current-state question, recall leaves out a memory of an outdated value when a current one exists. It chose those memories by source message alone, so an old weight in a message also hid the job and the sister named in that message. A memory is now left out only when its own text states the old value, names the topic of its slot, has no other topic word than that value, its slot and the original quote use, and has no other number. A quote with more than one clause is not used.
+- `src/menhir/domain/scalar_view_suppression.py`: a memory without that check stays, and the question's subject is compared with the value's subject. The subject came from the value itself before, so the check always passed.
+- `src/menhir/services/recall_support_frontier.py`, `recall_pipeline_run.py`: suppression and View injection resolve the question's subject with the same function. Injection is unchanged.
+- `src/menhir/infrastructure/typed_assertion_write_repository.py`: the provenance read also returns the subject's name and the quote behind the old value.
+- Recall still leaves out outdated values by default. An old value now appears beside the current one more often, when the memory holds another fact or words the value differently from the original message.
+
+## 2026-12-23 - typed assertions respect erases (ADR 0028 step 3)
+
+- A typed assertion read from text before an erase is no longer stored after that erase starts, including when the erase has already finished. This covers the scalar and counting lanes, the pending-binding repair and the fold-flag replay script.
+- A namespace with an erase running is skipped before any model call. A namespace whose write is refused keeps its reading cursor, retires no earlier readings and is read again by a later run; other namespaces and the repair passes continue.
+- A reading grounded on an item that carries an erasure marker is skipped on its own; the rest of its page is stored.
+- Consolidation results report `scalar_namespaces_erase_refused` and `counting_namespaces_erase_refused`, and the pending-binding repair summary reports `refused`.
+- Any erase that starts or finishes in a namespace while a page is being read makes that page be read again, which spends those model calls a second time.
+
+## 2026-12-23 - value views respect erases (ADR 0028 step 3)
+
+- A value view is no longer rebuilt from memories that were erased while the rebuild was running.
+- A view update that arrives while an erase is running in the same namespace now waits and is repeated later.
+- Views written by projection extensions follow the same rule. An extension needs no change unless it records a view outside its work item's namespace; it must then pass `read_epoch`.
+
+## 2026-12-23 - A conflict cannot be resolved into text that is still waiting to be rebuilt (ADR 0028 decision 1)
+
+- `src/menhir/infrastructure/publish_fence.py`: After an erase, a shared memory keeps a flag until its text has been rebuilt. Until then Menhir now refuses a write that reads or writes that text. Resolving a conflict with `replace` or `discard_new` is refused (`erasure_fence`) while the kept or a removed memory is waiting; `keep_both` still works. The wait can be long, because it ends only when the rebuild has run. If the rebuild has used up its attempts, it does not end, and `keep_both` is the way to resolve the conflict.
+- Approving a candidate whose subject is waiting is still refused, as before, because the subject cannot be read until the rebuild has run.
+
+## 2026-12-22 - Harden conflict list/resolve preview, suppression warnings, and Falkor action validation (#1581 Group 1)
+
+- `src/menhir/mcp/tools/conflict/list_conflicts.py`: Order conflict group members oldest-first when `created_at` timestamps are present and generate `PROMOTED`-safe `suggested_resolution` payloads (`S4.2.3 F02`).
+- `src/menhir/mcp/tools/conflict/resolve_conflict.py`: Predict `PROMOTED` removal / empty-removal refusals and accurate `group_clear_count` in dry-run previews (`S4.2.3 F03`), log suppression write failures at `WARNING` and report `suppression_failures` (`S4.2.3 F04`), look the group up directly by `group_id` and skip the post-resolve lookup when all members resolved (`S4.2.3 F06`).
+- `src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py`: Validate `action` against `{"keep_both", "replace", "discard_new"}` in `resolve_conflict_group_falkor` (`S4.2.4 F01`).
+- `tests/test_conflict_tools.py`, `tests/test_conflict_resolve_tx.py`: Add unit regression tests for `S4.2.3 F08` and `S4.2.4 F06`.
+
+## 2026-12-22 - Exclude retired/erased/view/structural nodes from promote_memory and conflict-status writes (#1581 Group 2)
+
+- `src/menhir/infrastructure/memory_queries_retention.py`: Exclude retired, erasure-marked, derived-view, and structural nodes in `promote_memory` (`S4.1.2 F01`).
+- `src/menhir/infrastructure/consolidation_queries_conflict_status.py`: Exclude retired and erasure-marked members in conflict-status writes (`S4.2.2 F01`) and scope `remaining_uuids` in `remove_conflict_member` to the caller's tenant (`S4.2.2 F02`).
+- Neo4j and FalkorDB conflict writes: Retired and erased members no longer block removing a false positive or ageing out a settled group; members of other namespaces and protected members still do.
+- `tests/test_promote_memory.py`: Add unit regression tests for the new Cypher guards.
+
+## 2026-12-22 - Close namespace gaps in provenance joins, artifact relationships, and Falkor todo CREATED_FROM (#1581 Group 3)
+
+- `src/menhir/core/backend_protocol_ops.py`: Add optional `namespace` parameter to `OperationsBackend.fetch_node_receipts` (`S4.1.5 F03`).
+- `src/menhir/infrastructure/memory_queries_provenance.py`: Apply `tenant_scope_cypher` to `epi`, `receipt`, and `TurnEvidence` joins in `_fetch_result_provenance_impl` (both Neo4j and native branches) (`S4.1.6 F01`).
+- `src/menhir/infrastructure/base/work_artifact_base_relationships.py`, `src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py`, `src/menhir/core/backend_protocol_todos.py`, `src/menhir/core/backend_runtime_admin_ops.py`, `src/menhir/mcp/tools/ops/get_artifact_relationships.py`: Thread optional `namespace` into `get_artifact_relationships` / `artifact_relationships` and scope all four relationship queries (`S4.3.2 F11`).
+- `src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py`: Add `tenant_scope_cypher("ep")` predicate to the Falkor `CREATED_FROM` episode match (`S4.3.5 F14`).
+
+## 2026-12-22 - Guard reconcile _apply_one failures, conflict_limit/contradictions truncation, and Falkor constraint errors (#1581 Group 4)
+
+- `src/menhir/services/artifact_reconciliation_service.py`: Catch per-action exceptions around `_apply_one` so a single write failure records a skipped outcome (blocking cursor advance) instead of crashing the apply loop (`S4.3.4 F05`).
+- `src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py`, `src/menhir/mcp/tools/ops/audit_artifact_corpus.py`: Guard `int(conflict_limit)` against invalid/bool inputs and report `contradictions_truncated` in both the adapter payload and audit tool output (`S4.3.4 F15`).
+- `src/menhir/infrastructure/base/work_artifact_base.py`, `src/menhir/infrastructure/base/work_artifact_base_register.py`, `src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py`: Add `_is_constraint_error` hook and implement it on `FalkorWorkArtifactRepository` for Falkor `ResponseError` uniqueness violations (`S4.3.2 F06`).
+- `tests/test_artifact_reconciliation_entrypoints.py`: Add unit regression tests for all three fixes.
+
+## 2026-12-22 - Scrub candidate source/type/evidence_strength and todo source before persistence (#1581 Group 5)
+
+- `src/menhir/infrastructure/candidate_repository.py`: Scrub `source`, `type`, `candidate_type`, `kind`, and `evidence_strength` in `normalize_candidate_inputs` and persist `normalized.source` in `add_candidate` (`S4.1.1 F02`).
+- `src/menhir/infrastructure/todo_repository_create.py`, `src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py`: Scrub `source` before persisting `:Todo` nodes on both Neo4j and Falkor backends (`S4.3.5 F09`).
+- `tests/test_candidate_service.py`: Add unit regression tests verifying secret scrubbing for both paths.
+
+## 2026-12-22 - Preserve context warden fields, allow recent_limit=0 on bootstrap/context, and normalize recall_history namespace (#1372)
+
+- `src/menhir/api/routes_support_context.py`, `src/menhir/api/routes_bootstrap.py`: Add `warden_status` and `warden_notice` to `ContextResponse` (with `response_model_exclude_none=True`) and forward them from `POST /context` (`S3.5.2 F04`); allow `recent_limit=0` on `BootstrapContextRequest` and skip `fetch_recent_memories` when zero (`S3.5.2 F10`).
+- `src/menhir/mcp/tools/recall/recall_history.py`: Normalize a non-empty `namespace` before passing it to `backend.recall_history`, `namespace_note`, and `log_context`: surrounding whitespace is stripped and a whitespace-only value resolves to `default` instead of searching every namespace; an omitted or empty value stays unscoped (`S3.5.3 F05`).
+- `src/menhir/services/context_builder.py`: Add `warden_status` (only when `include_warden_status` is set) and `warden_notice` to `ContextResult`, so the real backend returns the fields `POST /context` forwards (`S3.5.2 F04`). `src/menhir/core/backend_runtime_data_ops_recall.py` omits them from the `build_context` payload when unset.
+- `tests/test_api_routes.py`, `tests/test_recall_history.py`: Add regression tests for all three fixes.
+- `tests/test_context_builder.py`, `tests/test_backend_roundtrip.py`: Cover the warden fields on the real builder and the real `POST /api/context` path, and that MCP `build_context` text does not change.
+
+## 2026-12-22 - Entity registry: review fixes before merge
+
+- **Deploy precondition:** a deployment whose client policy lists tools explicitly (v1/v2 policy file) must add `get_entity_profile` and `list_entities` to it before this image is deployed, or startup refuses the policy.
+- **Prompt change where `MENHIR_ENTITY_TYPES` is already on:** the Person and Organization type descriptions changed without a new contract version. With the switch off (the default) extraction is unchanged.
+- Entity lookups (profile, list, kinds, facts, mentions, identity evidence, relation lookup, approval subject lookup) no longer serve a row that is tombstoned, withheld, named by an erase marker, or in a silo that is being erased. Both graph engines.
+- Structured candidate approval: evidence text is written only under the erasure copy fence, so an erase during approval cannot be followed by a write of the erased text. Every evidence episode an attempt created is found again by its ingest key, so a reject erases it. A reject that cannot finish yet answers with its phase and can be repeated.
+- The Explorer shows what an approve or reject did, instead of removing the row whatever the answer was. A client newer than its server reads the old boolean `reject_candidate` answer.
+- Entity merge: with parallel mention edges for one episode, a surface that one edge already holds is no longer copied to the others, so unmerge restores each edge exactly.
+- Identity match (off by default): a pair the evidence excluded is also vetoed by the Menhir identity gate, telemetry reports the filtered scores, and one warning names the switches it needs. `MENHIR_ENTITY_PROFILE_RECALL` rejects unknown values instead of reading them as off.
+- Known limits: a reject waits for a running evidence episode to finish enriching (up to 24 h while enrichment is down); the cost of the profile tools on an entity with very many mentions is bounded by row caps but not measured in production.
+
+## 2026-12-22 - An incomplete erase names every reason
+
+- An erase that found nothing left to delete now still finishes as `erased_incomplete` when its own graph work could not cover something (`unknown_provenance`, `merge_audits_unscrubbed`, `twin_missing`). Before, the reasons were stored and the erase reported `nothing_to_erase`. Such an erase also lists the failed checks over the whole sidecar. Those checks alone do not turn a true no-op into an incomplete erase. A replay is different: it finishes an erase that had begun, so they can still make it incomplete.
+- A failure to drop the purged observations is now reported as the reason `observation_drop_failed`. Before, it was only logged. A failed drop makes REST answer `deleted: false`.
+- `delete_memory` no longer says a memory was erased when nothing was found, and it names the reason codes that have no sentence of their own. `delete_memories` rows carry `incomplete_reasons` when there are any.
+- Live startup recovery logs one warning for replayed erases that are incomplete: op ids and reason codes, at most 20, plus the total. They do not block startup.
+- `delete_namespace` now returns `incomplete_reasons`, a list of reason codes. `complete` is the field to check: an empty list does not prove the erase was complete.
+
+## 2026-12-22 - Unfinished erasures are retried automatically
+
+- Menhir now retries an erase that did not finish, first after about a minute and then less often, up to once an hour. This works in every startup mode once the server has started. With `MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`, an unfinished erase whose old server cannot be proven gone still stops the start until its claim token is attested (`menhir saga attest`).
+- After 8 failures the erase is set aside for review, and writes that were blocked stay blocked. See it with `menhir saga list --state NEEDS_REVIEW` and finish it with `menhir saga complete-erasure`.
+
+## 2026-12-22 - An erase reports `bounds_incomplete` when its purge boundary omits a table
+
+- A namespace erase whose stored purge boundary has no entry for a sidecar table that exists and has an integer key (for example a table created after the erase began, with the boundary written by an older build) now finishes as `erased_incomplete` with the reason `bounds_incomplete`. Before, the rows already in that table stayed in place and the erase could report complete. Nothing beyond a known boundary is deleted; the reason is recomputed on every replay.
+- Boundaries captured from now on record an explicit 0 for a table that does not exist yet, so a table created later does not raise the reason.
+
+## 2026-12-22 - A failed erase keeps writes blocked and is retried
+
+- If `erase_memory` or `delete_namespace` fails before the graph delete is done, writes that derive from stored memories in that namespace now stay blocked until the erase has finished. Before, some failures (for example during the graph delete) reopened the namespace with the erase half done.
+- The caller gets `Erase <id> did not finish.` with the erase id, instead of the underlying error. The message says writes stay blocked only when they are blocked, and ends with `Menhir retries it automatically.` The HTTP API answers 500 with code `erasure_unfinished`.
+- A retry of a namespace erase deletes only what the erase listed when it started. If the namespace holds anything else by then, the erase is set aside for review (`menhir saga list --state NEEDS_REVIEW`) instead of deleting it. Finish it with `menhir saga complete-erasure`, adding `--include-newer` to delete the newer memories too.
+- After the upgrade, the first replay of a namespace erase that an older version left unfinished (graph delete not recorded, memories still in the namespace) moves it to `NEEDS_REVIEW` and blocks that namespace's derived writes until an operator finishes it with `menhir saga complete-erasure ... --include-newer`.
+- The erase journal records the type of a failure only, not its message.
+
+## 2026-12-22 - Finishing an erase by hand says what it does
+
+- An erase that the write fence refuses for tenancy, on its first attempt and before the fence closes, is now recorded as `FAILED` instead of staying unfinished. The same request can be sent again.
+- The `menhir saga complete-erasure` dry run prints `newer_members`: memories stored after the erase that an earlier `--include-newer` run added to it. They will be deleted too.
+- `menhir saga clear-review --to COMMITTED` on an erase replies with a warning: some text may remain, and writes open again.
+- Messages about an unfinished erase now say that Menhir retries it automatically, that no restart is needed after attesting a killed process, and that writes may stay blocked until an operator finishes it.
+- A namespace erase that could not list its members no longer says that nothing was deleted.
+
+## 2026-12-22 - Sending a namespace erase again continues the unfinished one
+
+- If `delete_namespace` failed, send the same request again. Menhir now continues the unfinished erase instead of refusing. If that erase had already deleted the graph data, memories stored in the namespace since are erased too.
+- When it cannot continue, `delete_namespace` returns an error with a `reason` (`erase_in_progress`, `other_erase_unfinished` or `erase_needs_operator`), the erase id and what to do (REST: 409, `code: "erase_refused"`). If the continued erase had already started, it may have deleted some of the data.
+- An erase that cannot start (`prepare_failed`) is now the same error. `reset_namespace` and the phase-3 reset then purge no turn evidence.
+- While a namespace erase is unfinished, deleting a single memory of that namespace is refused with `namespace_erase_unfinished`. Try again after the namespace erase has finished.
+- A failed erase of a single memory no longer makes a later erase of its namespace stop and ask for an operator.
+
+## 2026-12-22 - Let long FalkorDB statements finish
+
+- On FalkorDB, a statement that ran longer than 5 seconds, such as deleting a very large namespace, failed with a timeout even though the database was still working on it. That limit was a default of the redis library, not a Menhir setting, and it is gone. Limits that Menhir sets itself still stop a slow read. FalkorDB ignores them for writes, so a write that never finishes now waits instead of failing after 5 seconds, and other statements can wait behind it.
+
+## 2026-12-22 - Make large namespace erases on FalkorDB much faster
+
+- On FalkorDB, the delete of a namespace erase and the counts that run before it took about 1.3 seconds together for 5,000 episodes, instead of 13, in our measurement. For 10,000 episodes they took about 4 seconds. What is counted and erased has not changed.
+
+## 2026-12-22 - Time limits on FalkorDB writes now take effect
+
+- Menhir gives entity merges, unmerges and most View updates a 30-second limit. FalkorDB ignored it, so a slow one could hold up every other write. A write that passes its limit is now stopped and undone, and the operation reports an error. Undoing a very large write can itself take several seconds.
+- The 30 seconds include time spent waiting for another write to finish. A merge, unmerge or View update that waits longer than that behind a very large erase can fail when the erase ends, instead of running then. It changes nothing and can be run again.
+- A merge, unmerge or metric update stopped this way is closed as failed and releases its locks, so it does not block later work.
+- Writes that set no limit, including erases, decay, session deletes and refreshes of a fact View's evidence, still run until they finish. The startup backfill of default values no longer sets a limit, so a large graph can always finish starting.
+
+## 2026-12-22 - A slow graph query no longer stalls other requests
+
+- Some graph queries ran on the server's main loop, so every other request waited until they finished. Recall's check for facts that a current value replaces, queueing or retrying an episode, recording a failed enrichment, the check before a FalkorDB publish, the scalar evidence check and verifier setup at startup now run on a worker thread.
+
+## 2026-12-22 - `ingest-apply --stage projections` waits out a namespace erase
+
+- If a namespace in the run is being erased, `menhir ingest-apply --stage projections --apply` now stops before creating the rebuild work for that batch and prints `Refused: an erase is in progress ...`. Run the same command again once the erase has finished: it continues without duplicating work, or, if the erase removed a subject of the run, asks for a new dry run.
+
+## 2026-12-22 - Counting model calls no longer stalls other requests
+
+- Each chat or embedding call made while an episode is enriched writes its usage to the graph before and after the call. Those writes ran on the server's main loop, so a slow graph made every other request wait. They now run on a worker thread. LLM budgets are still checked before each call is sent, and a call cancelled by shutdown still records its usage.
+- A usage row for the local telemetry database is still queued, so a busy or locked database does not delay a model call. During a paid replay migration, a call that times out after its answer arrived keeps the answer, so a resume does not pay for it again.
+
+## 2026-12-22 - Remove dead code around recall (#1286)
+
+- `src/menhir/services/recall_pipeline_run.py`: Label stale anchors through `label_stale_anchors` instead of an inline copy; `stale_anchor_info` is unchanged.
+- `src/menhir/services/recall_service.py`, `recall_pipeline_run.py`, `recall_support_adjacency.py`: Remove the `context_node_ids` parameter, which no production caller set.
+- `src/menhir/infrastructure/memory_queries_provenance.py`, `memory_graph_adapter_memory_queries.py`: Remove the `context_uuids` parameter of `fetch_adjacency_pairs`; the query returns the same rows for candidate-only calls.
+- `src/menhir/services/cross_encoder_rerank.py`, `src/menhir/domain/retrieval_tuning.py`, `src/menhir/domain/recall.py`: Correct plan references and a comment.
+- `.agent/audit/units/S3.2.3.json`, `S5.3.3.json`: Update invariants to match.
+
+## 2026-12-22 - Keep recall write-backs inside the recall's namespace (#1369)
+
+- `src/menhir/infrastructure/memory_queries_retention.py`, `src/menhir/infrastructure/consolidation_queries_maintenance.py` and `src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py`: A recall scoped to a namespace no longer changes `last_accessed`, `weight` or `last_traversed` outside it, even when handed a foreign uuid (`S3.2.3 F06`). Edges follow the namespace part of the adjacency read's rule, so the writer accepts legacy unstamped edges inside one silo. A recall with no namespace behaves as before.
+- `src/menhir/services/recall_support_adjacency.py`, `src/menhir/services/recall_support.py`, `src/menhir/services/recall_support_rehydration.py`, `src/menhir/services/lifecycle_decay.py`, `src/menhir/services/scheduler_protocols.py`, `src/menhir/infrastructure/consolidation_queries_decay.py`, `src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py`, `src/menhir/infrastructure/falkor_backend/consolidation.py`, `src/menhir/infrastructure/memory_graph_adapter_consolidation.py` and `src/menhir/infrastructure/graph_repository_contracts.py`: The background rehydration a scoped recall schedules no longer flips, rewrites or queues anything for a node outside its namespace (`S3.2.3 F06`).
+- `src/menhir/services/recall_support_frontier.py`: A frontier step that fails leaves the ranking explanation empty, not half filled (`S3.2.1 F08`).
+- `src/menhir/domain/retrieval_trace_models.py`: Record that a published trace is a detached copy whose inner containers stay ordinary lists and dicts (`S3.2.1 F07`).
+- `tests/infrastructure/test_recall_write_scope.py` and `tests/test_s3_c10_frontier.py`: Add write-scope and failed-frontier tests.
+
+## 2026-12-22 - A reset and an erase no longer continue each other (ADR 0028 decision 5)
+
+- `src/menhir/services/erasure_coordinator.py`, `src/menhir/core/backend_runtime_data_ops_delete.py`, `src/menhir/core/backend_runtime_data_ops_admin.py` and `src/menhir/api/routes_handlers.py`: A namespace operation now stores whether it is an erase or a reset, so one that is finished later stays what it was. `reset_namespace` and `POST /api/phase3/reset` store a reset. `delete_namespace` always stores an erase. The route now calls `reset_namespace`, which trims the name before it counts, so a name with spaces around it no longer slips past the 200-node limit.
+- `src/menhir/services/erasure_resend.py`: While one is unfinished, a request of the other kind is now refused with `other_erase_unfinished` and deletes nothing: a reset over an unfinished erase, and an erase over an unfinished reset. Before, it continued the unfinished one. The message says so. A row from before this change counts as an erase.
+- `tests/test_erasure_reset_mode.py`: Add tests for each case.
+
+## 2026-12-22 - REST memory delete reports the erasure outcome's reason (#1583)
+
+- `src/menhir/api/routes_mutations.py`: `DELETE /api/memory/{uuid}` now calls `backend.erase_memory(uuid)` and replies `{"uuid", "deleted", "reason"}`, with `deleted` true only for a reason in `DELETION_SUCCEEDED_REASONS` and an unfinished namespace erase still refused through `raise_if_refused`. When the outcome has `incomplete_reasons`, the reply carries them too.
+- `docs/your-data.md`: Note in the `delete_memory` bullet that the REST reply carries `deleted`, the erasure saga's `reason` and any `incomplete_reasons`.
+- `tests/test_api_routes.py`: Update `test_delete_memory` in `TestDeleteAndFlag` to the new reply body and add cases for each erasure reason, an unknown reason, `incomplete_reasons`, and the refused `namespace_erase_unfinished` reply.
+- `tests/test_cf165_product_e2e.py`: Correct a docstring that named the old `delete_memory` call path.
+
+## 2026-12-22 - Refuse bad namespaces and bad occurred_at at POST /api/memory, and trim 422 reply entries (#1583)
+
+- `src/menhir/api/routes_ingest.py`: Resolve the namespace once in `ingest_memory`, refuse a namespace that cannot become a graphiti group_id with a 400 before `queue_episode` (the same resolved value is forwarded to the queue), and refuse a non-blank `occurred_at` that is not ISO-8601 with a 400 while still forwarding the original string unchanged. This also refuses writes that used to be stored: with a dotted or padded namespace, assistant-role and `store_only` writes succeeded, while an ordinary write was accepted and failed later in enrichment. All of them now follow the rule the MCP tools already apply. The `/api/turn-evidence` route is untouched so capture hooks sending raw folder names keep working.
+- `src/menhir/services/ingest_models.py`: Extract a strict `parse_occurred_at(value: str) -> datetime` doing the `fromisoformat` plus UTC-if-naive step; `_parse_occurred_at` keeps its existing behaviour (None for empty, warning plus None for a bad value) by calling it.
+- `src/menhir/api/server_support.py`: 422 reply entries now carry only `type`, `loc`, and `msg`.
+- `tests/test_api_routes.py`: Add ingest tests for bad namespaces in the body and in the `x-menhir-namespace` header, padded namespaces with a "Did you mean" suggestion, good/`default`/absent namespaces forwarded unchanged, unparseable `occurred_at` refused, ISO-8601 and blank `occurred_at` accepted, and a dotted capture namespace still accepted on `/api/turn-evidence`.
+- `tests/test_validation_error_reply.py`: New tests covering the trimmed 422 reply entries.
+
+## 2026-12-22 - One failed rebuild no longer stops a consolidation page (#1580)
+
+- `src/menhir/services/counting_consolidation_rebuild.py`: an error while rebuilding one subject's Views is now logged and the page goes on, like a rebuild that reports itself incomplete. Before, the error stopped the page before its cursor advanced, so every later pass read the same turns and paid for the same model calls again (`S2.2.5 F09`). The subject's new rows keep `projection_pending` for the repair pass.
+- `src/menhir/services/counting_consolidation_run.py`: each scheduled counting pass now first retries the rebuilds still owed on any namespace's counting watermark, without model calls. Before, a subject that only lost rows stayed owed until its namespace had new turns, so in a quiet namespace its View kept the old count. The retry is best effort: a pass that stops at an earlier step does not reach it, a run with explicit namespaces skips it, and erasing captured evidence deletes the namespace's watermark together with its owed list.
+- Scalar lane: when turns are re-read under a new perceiver version, it uses the same page rebuild, so an error there no longer stops the whole pass. A retired subject that did not rebuild still holds the cursor. On an ordinary page a rebuild error still stops the pass before the cursor moves, as before.
+- `POST /api/phase3/run`: a subject whose Views did not rebuild now gives `ok: false`, with the number in `counting_rebuilds_failed` or `scalar_rebuilds_failed` and in the lane's `failed_lanes` entry. Rebuilds after a counting setting change are included. The scalar lane's repairs after a deletion or a merge do not change the count. A counted rebuild that reports itself incomplete is now logged as a warning.
+- `list_counting_owed_namespaces` (Neo4j and FalkorDB): lists the namespaces with owed rebuilds, least recently claimed first.
+
+## 2026-12-22 - Keep durations stated in abbreviated units (#1580)
+
+- `src/menhir/services/typed_scalar_rules_source.py`: `sec`, `secs`, `min`, `mins`, `hr` and `hrs` now convert to seconds. A fact such as "my commute is 25 mins" was dropped as `duration_unit_unresolved` when the model returned the unit as written (`S2.1.1 F02`). The source check already accepted these spellings; both steps now share one table.
+
+## 2026-12-22 - Fix S3 C5 scoring bounds and empty recall traces
+
+- `src/menhir/services/scoring_service.py`: Reject non-finite similarity for rows with no independent source; independently supported rows are kept with neutral similarity. Trace the actual reranked floor decision (#1285): only candidates with a rerank logit bypass the finite-score floor, and dropped tails have no rank or breakdown. A `NaN` `min_similarity` falls back to the default, `+inf` is rejected and `-inf` stays an explicit override. Remove the unused recency default.
+- `src/menhir/services/recall_pipeline_run.py`: Drop search rows with a non-finite score (logging how many) before source maps and facet fusion are built, give pending and file-linked copies of them similarity 0.0, and keep opt-in timings and rank diagnostics when recall exits with no candidates.
+- `src/menhir/domain/retrieval_trace_models.py`, `src/menhir/core/backend_shared.py` and `src/menhir/services/ranking_explain.py`: Detach completed trace snapshots from scoring state, serialize contributing sources as a sorted list, and report only the weights that acted in ranking.
+- `tests/test_retrieval_trace.py`, `tests/test_edge_cases.py` and `tests/test_recall_ranking_strategies.py`: Add and update scoring and trace regression tests.
+
+## 2026-12-22 - Harden user-tier admission gate normalization, turn_id requirement, and tests (#1581 S4.1.4)
+
+- `src/menhir/domain/truth/admission_gate.py`: Deny user-tier claims when `turn_id` is missing or blank (`F02`), normalize `role` and `declarant` with `.strip().lower()` (`F03`), return canonical normalized `effective_source` on grant (`F07`), remove dead `_normalize_text` alias (`F05`), and update docstring to cover `turn_id`, `agent_quoted` denial, and legacy `source_kind=None` handling (`F01`/`F04`).
+- `tests/domain/test_admission_gate.py`: Add unit regression tests for missing/blank `turn_id`, case/whitespace normalization of `role`/`declarant`/`requested_source`, and one-sided `session_id`/`namespace` tolerance (`F06`).
+- `.agent/audit/units/S4.1.4.json`: Sync invariants `I1` and `I5` with the updated admission gate contract.
+
+## 2026-12-22 - S4 section-audit P3 batch: todo_location, truth vocabulary, candidates, artifacts, promote_memory, and add_todo (#1581)
+
+- **S4.3.6** (`src/menhir/domain/todo_location.py`, `src/menhir/infrastructure/todo_repository_create.py`, `src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py`, `src/menhir/mcp/tools/ops/add_todo.py`, `src/menhir/mcp/tools/ops/get_todo.py`, `scripts/backfill_todo_locations.py`, `tests/test_todo_location.py`, `tests/test_todo.py`, `.agent/audit/units/S4.3.6.json`): Gate POSIX and UNC absolute paths, align `workspace_marker` matching to path-segment boundaries, keep the file reference for zero or reversed line numbers (line fields cleared, marked `invalid_line_range`, kept by both todo writers and reported by `add_todo` and `get_todo`), treat a two-segment `projects/<org>/<name>` as a project root only when unambiguous (trailing slash, known project or matching `structure_project`, and no line or symbol suffix), bump the location schema version to 2, pass the workspace marker in the location backfill script, and update `code_ref_file_predicate` docstring.
+- **S4.1.3** (`src/menhir/domain/truth/attestation.py`, `src/menhir/domain/truth/kinds.py`, `tests/domain/test_truth.py`, `tests/domain/test_evidence_kind_registry.py`): Validate `TruthAttestation` confidence/enums and clamp/sanitize factory inputs, lowercase `diversity_family`, freeze module-level kind projections with `MappingProxyType`, and expand validation tests.
+- **S4.1.1** (`src/menhir/services/candidate_service.py`, `src/menhir/infrastructure/candidate_repository.py`, `src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py`, `tests/test_candidate_service.py`, `tests/test_candidate_repository.py`): Move `ensure_scrubbed` inside best-effort `try` in `_name_embedding`, include candidate `uuid` in embed-failure warning logs, strip whitespace-only namespaces before forwarding, return `memory_type` from `fetch_candidate` on both the Neo4j and Falkor backends, and align test fake signatures.
+- **S4.3.7** (`src/menhir/domain/artifacts.py`, `src/menhir/infrastructure/base/artifact_create.py`, `src/menhir/infrastructure/artifact_repository.py`, `src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py`, `tests/test_artifacts_domain.py`, `tests/test_artifact_repository.py`): Restrict promotable evidence to known `PROMOTABLE_EVIDENCE` kinds (normalized), validate `ArtifactStatus`, clamp `directness`/`source_confidence` to `[0.0, 1.0]` (an invalid supplied `directness` is 0.0), apply the same promotable-kind rule in both database promote guards, scrub `artifact_type`/`source`, compute `is_structural` from scrubbed normalized kind, and reuse `scope_for_status`.
+- **S4.1.2 / S4.3.5** (`src/menhir/mcp/tools/ingest/promote_memory.py`, `src/menhir/mcp/tools/ops/add_todo.py`, `tests/test_promote_memory.py`): Strip and reject blank `node_uuid` in `promote_memory` (and clarify idempotent `PROMOTED` docstring), and echo scrubbed content instead of raw text in `add_todo`.
+
+## 2026-12-22 - S4 section-audit P3 batch 2: belief, recall provenance, artifact reconciliation, and conflicts (#1581)
+
+- **S4.1.7** (`src/menhir/domain/belief.py`, `tests/domain/test_belief.py`): Reject NaN/Inf/negative `BeliefEvidence.strength` and non-finite `prior` (`F02`), preserve R3 buckets in `build_recall_packet` (`F03`), keep empty `signal_weights` distinct from defaults and copy caller dicts (`F04`/`F07`), classify `SUPERSEDED` heads at `>= 0.55` as `DO_NOT_ASSERT` (`F05`), and add boundary tests (`F08`).
+- **S4.1.6** (`src/menhir/domain/recall_provenance.py`, `tests/test_recall_provenance.py`): Handle scalar string and non-iterable `sources`/`turn_evidence_ids` without char-splitting or crashing (`F02`), strip and drop blank `turn_evidence_ids` (`F05`), and expand placeholder/edge-case tests (`F04`).
+- **S4.3.3 & S4.3.4** (`src/menhir/domain/artifact_reconciliation_metadata.py`, `src/menhir/domain/artifact_reconciliation_routing.py`, `src/menhir/mcp/tools/ops/relocate_artifact_source.py`, `tests/test_artifact_reconciliation_entrypoints.py`): Reject list-valued scalar frontmatter fields (`F01`), detect empty `---\n---` frontmatter blocks (`F02`), sort `CORPUS_ROUTES` longest-directory-first (`F08`), and reject identical `old_path`/`new_path` in `relocate_artifact_source` (`F21`).
+- **S4.2.1 & S4.2.3** (`src/menhir/services/lifecycle_conflicts.py`, `src/menhir/mcp/tools/conflict/list_conflicts.py`, `tests/test_conflict_tools.py`): Count single-member conflict groups as cleared only when `resolve_conflict_group` updated rows (`S4.2.1 F02`), log suppression write failures at `WARNING` (`S4.2.1 F04`), and report each conflict group's status derived from its members (including `mixed` when members disagree) instead of the query filter (`S4.2.3 F01`).
+
+## 2026-12-22 - Harden scoring recency/min_similarity guards and trace pairing (#1369)
+
+- `src/menhir/services/scoring_service.py`: Clamp `last_accessed_days_ago` to `>= 0.0` before `math.exp` to prevent overflow (`S3.2.1 F01`), pair `(candidate, scored)` before sorting so duplicate UUIDs preserve distinct metadata in `ScoringTrace` (`S3.2.1 F02`), and fall back to `MIN_SIMILARITY_THRESHOLD` when `min_similarity` is `NaN` (`S3.2.1 F03`).
+- `tests/test_scoring_service.py`: Add unit regression tests for NaN `min_similarity`, negative `last_accessed_days_ago`, `conflict_signal`, duplicate UUIDs in `ScoringTrace`, and `ranking_explain.build_ranking_rows` (`S3.2.1 F10`).
+
+## 2026-12-22 - Refuse the system interpreter behind a symlinked venv python, and fail closed on a URI password containing `/`, `?` or `#` (#1583)
+
+- `src/menhir/core/runtime_preflight_env.py`: Compare the parent directories of the active and expected interpreters (resolving only those) instead of resolving the interpreter itself, so the system interpreter behind a symlinked `.venv/bin/python` is refused while both venv symlink names and a venv reached through a symlinked project directory are still accepted.
+- `src/menhir/config/settings_helpers.py`: In `redact_uri_credentials`, when the authority carries no `@` but the URI contains one anywhere and its port is unreadable or empty, return `UNPARSEABLE_URI`; a `/`, `?` or `#` in the password truncates the authority before the `@`, so the credential was previously returned verbatim. URIs with an `@` outside the authority and a readable port, and a bad port with no `@` at all, still pass through byte-for-byte.
+- `tests/test_main_checks.py`: Add symlink regression tests for the venv interpreter check: the symlink target is rejected, both `.venv/bin/python` and `.venv/bin/python3` are accepted, and a venv reached through a symlinked project directory is accepted.
+- `tests/config/test_cf35_uri_credential_redaction.py`: Add regression tests that a `/`, `?` or `#` in the password yields `UNPARSEABLE_URI` with no part of the password in the output, and that `@` in a path or query, an npm scope path, an IPv6 authority with an `@` in the path, and a bad port with no `@` still pass through byte-for-byte.
+
+## 2026-12-21 - Close remaining S3.5.10 context-builder audit items (#1374)
+
+- `src/menhir/services/context_builder.py`: Render `unknown` instead of `= None` for non-history scalar verdicts with `value=None`, including lower bounds with uncertain counts, include non-empty units and scope in heading metadata, and tag `retired=True` source memories with `[retired]` when packed.
+- `src/menhir/api/routes_support_context.py` and `src/menhir/api/routes_bootstrap.py`: Expose additive `estimation_mode` and `memory_ids` fields on `ContextResponse` from `POST /api/context`.
+- `tests/test_context_builder_history_verdict.py`: Add regression tests for `value=None`/`scope`/retired source rendering and `POST /api/context` `estimation_mode`/`memory_ids` fields.
+
+## 2026-12-21 - Return HTTP 503 from /tool-events/dirty when adapter lacks stale_anchored_memories (#1485)
+
+- `src/menhir/api/routes_tool_events.py`: Check that both `list_dirty_files` and `stale_anchored_memories` are callable on `graph_adapter` before invoking either, returning HTTP 503 (`tool-event diagnostics unavailable`) instead of raising `AttributeError`.
+- `tests/test_hook_center_tool_events.py`: Add regression test verifying HTTP 503 when an adapter implements only `list_dirty_files`.
+
+## 2026-12-21 - Relations in the entity profile and profile recall (entity registry E4)
+
+- The entity profile gains an additive `relations` list (cap 50, `relations` in `truncated` past it). A relation comes from a fact's RELATES_TO name, classified by whole name only and gated by the endpoint kinds (family, partner, friend, coworker, manager_of, works_at, lives_in, member_of, owns; code edges such as `MOVED_TO_PACKAGE` or `OWNS_TOKEN_COUNT_POLICY` stay unclassified), from a first-person fact text to the self entity, or from a mention role. Each relation says which side holds the role, whether it points at the user, whether it is current (past facts give `until`), and up to 10 supporting episodes. A mention and a fact that agree merge as `mention+fact`; disagreeing ones are both kept. New bounded read op `fetch_entity_kinds` on Neo4j and FalkorDB.
+- Mention surfaces carry a role (`r`) from the noun phrase as well: "my brother", "my brother Sam", "Sam, my brother", "Sam (my brother)", "Sam - my brother", or a node summary reading "<name> is the user's brother". Possessives ("my brother's friend Tom"), prose that only mentions a relation, and third-party owners ("Sam's wife") give no role.
+- New flag `MENHIR_ENTITY_PROFILE_RECALL` (default off; needs `MENHIR_ENTITY_TYPES`). On, recall, `recall_memories` and `build_context` add compact profiles (`entity_profiles`; one `[Profile]` line each in build_context, inside the token budget) for the first 3 typed entities in the ranked results. Each is a single bounded read (20 facts, 100 mention rows) under one 1.5 s budget and at most 4 in flight per process; a failure or a full limit skips the entity and never fails recall. Off, output is unchanged. In build_context the profile lines come after the memories and the source memories and use only leftover budget, so a profile never displaces source text. The user's own entity is skipped and never takes one of the 3 slots. A profile waits up to 0.5 s for one of the 4 slots before it is skipped. Unclassified relations read as subject, verb, object in the right direction.
+- FalkorDB: the profile fact read now checks each distinct endpoint for retirement once instead of once per fact row. With 10,000 mentions and 300 facts the read went from about 1.3 s to within the recall budget.
+
+## 2026-12-21 - Quarantined erasures keep their fence and can be finished by an operator
+
+- If a quarantined erasure still holds its write fence, the cleanup sweep no longer releases it. Writes that derive from stored memories in that namespace stay blocked until the erase is finished.
+- `menhir saga complete-erasure OP_ID --by NAME [--apply] [--include-newer]` finishes a quarantined erasure. For a namespace erase that recorded that its graph delete finished, it does not delete from the graph again: it removes sidecar text for the recorded subjects only, and sidecar rows written for the namespace after the erase's recorded boundary are left alone, except that after a graph reset, replay-capture observations stored later can fall under the old boundary and be removed. When the graph delete of a namespace erase was not recorded (an erase made by an older version, or one that stopped before its delete was recorded), finishing it deletes everything now in the namespace, including memories stored since; that needs `--include-newer`, and the dry run prints `unrecorded_members`, `newer_members` (memories stored after the erase that an earlier `--include-newer` run added to it) and `graph_step_finished`. It refuses when namespace membership cannot be read, and `--include-newer` does not override that. It also refuses when the op has no recorded subjects (inventory missing) and refuses `PREPARED` rows, which the automatic retry or live replay finishes.
+- If an erasure's stored graph-step record is damaged, startup replay quarantines the erasure instead of deleting the namespace again. `complete-erasure` can finish it. Unless the purge had already finished, that repeats the graph delete, and a namespace erase needs `--include-newer`. The result is always reported as incomplete.
+- If an erasure was interrupted after its purge, finishing it runs the final checks again (WAL checkpoint and the search for text no erase can reach) before it is reported as complete.
+- If the replay closes the row but the coordinator reports an incomplete erase, the command prints `ok` false with `row_closed` true, `complete` false and the reasons, and exits 1: the row is closed but some text may remain.
+- A failed or interrupted `--apply` moves the row back to `NEEDS_REVIEW`. If the graph step did not finish, a fence that was closed stays closed until the erase is finished. If the process was killed hard, `menhir saga show OP_ID` tells you whether the row is `PREPARED`; if it is, attest the claim token once the process has exited. Menhir then retries it automatically; no restart is needed.
+- `clear-review` accepts only `COMMITTED` for an erasure (`FAILED` and `REVERSED` are refused), and `COMMITTED` is refused unless the row has a valid graph-step record; the refusal points to `complete-erasure`. Closing an erase this way replies with a warning that some text may remain.
+- Before going back to an older version, finish every `PREPARED` and `NEEDS_REVIEW` erase, because older versions ignore the graph-step record and can delete the namespace again. Stop servers running older versions first: they ignore the record and open fences that are still held.
+- A quarantine message no longer counts as leftover text, so it cannot quarantine later erases.
+- The unreadable-inventory quarantine now records only the exception type name.
+
+## 2026-12-21 - FalkorDBLite publishes as one atomic command (#1483, #1347)
+
+- A fenced publish on FalkorDBLite now runs as one composed native command, which FalkorDB applies completely or not at all. Before, it was about ten separate statements, so a failure or veto after the first write left Graphiti's entities, merged summaries and expired facts behind. Neo4j keeps its own transaction.
+- `falkor_atomic.FalkorCommandPlan` is the reusable part: guards that veto a command before any write, writes with required counts that roll the command back when they fail, summed result columns, and explicit step and byte limits. The publish is its only caller for now.
+- The claim checks run inside the command, so a vetoed publish writes nothing and reports its reason. A missing twin at commit time rolls everything back as `link_target_missing`.
+- Entity kinds are mirrored inside the command with the same rule as before: kind labels are matched in their stored case, and an entity with no kind label keeps the kind it already has.
+- A publish over 256 entity nodes, 512 entity edges or 32 MiB of command text is refused before anything is sent, and parked for review rather than retried.
+- When a dispatch is interrupted (a cancel or a lost connection), a write barrier settles whether it committed before the error is returned. A barrier that fails reports the outcome as unknown, which is parked for review rather than retried.
+- The publish waits for the index build Graphiti starts when its driver is created: on falkordblite 0.11.0 a composed command that overlapped that build could crash the embedded server.
+- Twins are no longer cleaned up after a failed Falkor publish, because a failed command leaves none. The startup sweep still removes twins that older versions left.
+
+## 2026-12-21 - FalkorDBLite turn-evidence purge holds its namespace
+
+- erasing a namespace on FalkorDB now blocks concurrent writes to it while its captured turns are removed.
+
+## 2026-12-21 - Accept two unfixed Perl CVEs in the release image until 2027-01-20
+
+- The release image build accepts CVE-2026-151128 and CVE-2026-151129 on `perl-base` 5.40.1-6+deb13u1, through 2027-01-20 (#1586). The vulnerable module, `Module::Load`, is not in the Python base image, and Debian has no fix. The release evidence lists each accepted finding with its reason.
+- Any other critical finding still fails the build. The error now names the CVE and package.
+
+## 2026-12-21 - Scrub HTTPException details/headers and fail closed on redacted dict-key collisions (#1464, #1484)
+
+- `src/menhir/api/scrub_route.py`: Catch `StarletteHTTPException` in `ScrubbingAPIRoute`, scrub `exc.detail` and validate/scrub `exc.headers` for HTTP protocol safety (rejecting credential-bearing header names, case-insensitive collisions, CR/LF/NUL, or non-latin-1 values), and raise `HTTPException(500, WITHHELD_MESSAGE)` on `PayloadScrubFailed` so Menhir's production exception handler preserves standard error envelopes, request IDs, and sanitized logging.
+- `src/menhir/domain/payload_scrub.py`: Fail closed (`PayloadScrubFailed`) when redacting dictionary string keys produces a key collision, preventing silent entry loss.
+- `tests/test_api_response_scrub.py` and `tests/test_payload_scrub.py`: Add regression tests for `HTTPException` detail/header scrubbing, HTTP header protocol validation, Menhir's production `register_exception_handlers` error envelope/request ID/sanitized logging, and redacted dict-key collision withholding.
+
+## 2026-12-21 - Harden scalar authority intent check and enrich occurrence timing in scalar drill-down (#1375)
+
+- `src/menhir/domain/scalar_view_authority.py`: Guard `query.intent` formatting in `decide_view_authority` so `None` or non-`QueryIntent` values return `ADVISORY` instead of raising `AttributeError` (`S3.6.1 F10`).
+- `src/menhir/services/occurrence_event_time.py`, `src/menhir/services/recall_policies.py`, `src/menhir/services/scalar_view_items.py`, `src/menhir/api/routes_recall.py`: Extract shared `contributor_occurrence_timing` helper and derive `event_at` / `source_sentence` (and `event_basis` / `mentioned_at` on the contributors endpoint) from realistic repository rows (`turn_text` + `time_basis`) before stripping `turn_text` (`S3.6.3 F05`).
+- `tests/test_scalar_view_authority.py`: Add regression tests covering non-`QueryIntent` / `None` intents and realistic repository rows for both `fetch_scalar_view_items` and `GET /api/scalar-authority/{view_uuid}/contributors`.
+
+## 2026-12-21 - Guard scheduler startup inside runtime init cleanup and isolate verifier repo errors (#1452)
+
+- `src/menhir/core/runtime_init.py`: Start `_start_scheduler(built)` inside the guarded `try`/`except BaseException` cleanup block before caching `_state.built` and `_state.session`, so a scheduler start failure cleans up built resources and allows the next `_get_services()` call to retry init.
+- `src/menhir/core/runtime_scheduler.py`: Wrap `backend.verifiers()` in `try`/`except Exception` so an unavailable verifier repository disables only verifier sync instead of failing scheduler startup, and extend the `try`/`except BaseException` cleanup guard through `status_snapshot()`, startup tasks, and scheduler registration so a post-start failure stops the scheduler cleanly.
+- `tests/test_degraded_startup.py`: Add regression tests verifying cleanup + retry after `_start_scheduler` failure, isolated verifier-sync disablement when `backend.verifiers()` raises, and scheduler shutdown when `status_snapshot()` fails after `scheduler.start()`.
+
+## 2026-12-21 - Fix secret scan pagination skipping tied keys at page boundaries (#1465)
+
+- `src/menhir/infrastructure/secret_scan_queries.py`: Replace single-key `scan_key > $after` pagination with a composite `(scan_key, source_kind, element_id)` cursor rendered through `CypherDialect.element_id`, preserving legacy bare-key `after` compatibility.
+- `src/menhir/infrastructure/neo4j_backend/timeline_replay.py` and `src/menhir/infrastructure/falkor_backend/reads_provenance.py`: Pass `NEO4J` / `FALKOR` dialects explicitly to `secret_scan_page`.
+- `src/menhir/services/secret_scan.py`: Advance `scan_namespace` pagination using the returned composite `cursor` field.
+- `tests/test_secret_scan.py` and `tests/infrastructure/test_secret_scan_parity.py`: Add regression tests covering within-query and cross-query tied keys straddling page boundaries, cursor codec validation, and Neo4j/FalkorDB dialect rendering.
+
+## 2026-12-21 - Expose tool-event project fallback & target project, atomically guard unscoped dirty marking, and log hook missed marks (#1490, #1491, #1489)
+
+- `src/menhir/api/routes_support_tool_events.py` and `src/menhir/api/routes_tool_events.py`: Expose `project_fallback_used` and `matched_project` on `ToolEventResponse` and treat blank `project` strings as missing before deriving from `project_root`.
+- `src/menhir/infrastructure/graph_backend.py`, `src/menhir/infrastructure/neo4j_backend/projections.py`, `src/menhir/infrastructure/falkor_backend/coverage_structure.py`, `src/menhir/infrastructure/falkor_backend/queries.py`, and `src/menhir/infrastructure/tool_event_repository.py`: Guard unscoped (`project=None`) dirty marking atomically in one Cypher statement on both Neo4j and FalkorDB so matching files are only marked when they resolve to a single project, and return `matched_project` alongside `project_fallback_used`. FalkorDB also evaluates unknown-project eligibility in the same native command as the ambiguity guard and dirty write.
+- `scripts/hooks/menhir_file_event.py`: Inspect the `/api/tool-events` JSON response and log `tool_event_missed_mark` to `MENHIR_TURN_HOOK_LOG` (handling filename-only log paths) when an accepted event matches no indexed file, while staying quiet on marked events and keeping fail-open exit 0 behavior.
+- `docs/hook-center-tool-events.md`: Update Hook Center documentation for single-project unscoped matching, `matched_project` response reporting, and hook missed-mark logging.
+- `tests/test_hook_center_tool_events.py` and `tests/infrastructure/test_falkor_operation_matrix_parity.py`: Add unit and online Neo4j/FalkorDB parity regression tests for response fallback/target disclosure, atomic unscoped single-project guarding, and hook missed-mark logging (including filename-only log paths).
+
+## 2026-12-21 - Close remaining S3.4 warden, scope, and assertion-pipeline audit items (#1371)
+
+- `src/menhir/domain/warden.py`: Format `ContradictionWarden` non-CURRENT flag reason from `ctx.intent.value` so `QueryIntent.CONFLICT` reports `"contradiction under conflict intent"` instead of `"historical"`.
+- `src/menhir/domain/oracles.py`: Alias `SCOPE_KEYS` to canonical `SCOPE_DIMENSIONS` from `menhir.domain.scope`.
+- `src/menhir/services/recall_support_rehydration.py` and `src/menhir/services/recall_pipeline_run.py`: Add `_resolve_file_context_with_project` and propagate the inferred project from `file_context` resolution into `query_project` for the warden frontier, shadow facet, and oracle shadow passes when `file_context_project` is omitted (`S3.4.2 F04`).
+- `tests/domain/test_warden.py`, `tests/test_assertion_pipeline.py`, and `tests/test_recall_service.py`: Add regression tests covering `CONFLICT` intent reason, `ATTENUATE+FLAG` label preservation, `REFUSE+ATTENUATE`, `FLAG` tie order, `SCOPE_KEYS == SCOPE_DIMENSIONS`, `wardens=[]` preserving safety defaults, duplicate candidate deduplication, unknown executor IDs, and inferred `query_project` propagation to `_apply_frontier`.
+
+## 2026-12-20 - candidate approval state machine, repository layer (entity registry E3c-1a)
+
+- New `candidate_approval_repository`: `read_candidate_approval` (uuid + tenant, no scope filter, so a `done` candidate still reads), `claim_candidate_approval` (`pending|failed` -> `binding`, one statement that stores a token, the subject, the fence epoch, the tier and the start time) and `fail_candidate_approval` (`binding` -> `failed`, token-checked). On Neo4j each statement takes the candidate lock and re-checks under it; FalkorDB relies on single-statement atomicity. All three are routed through `GraphBackend`, both backends and the adapter.
+- The fenced candidate write now locks the candidate first and matches only `binding` + the stored token + the stored subject + the stored epoch; it no longer sets `approval_subject_uuid` (the claim owns it). A stale actor's write matches nothing.
+- Neo4j `reject_candidate` re-checks under the lock that a structured candidate is still `pending`/`failed`, so a reject queued behind a claim cannot delete a `binding` candidate.
+- Nothing calls the new functions yet: the service, runtime op, MCP tools and capabilities come in the next unit.
+
+## 2026-12-20 - candidate approval scheduler job, capability and MCP text (entity registry E3c-2c)
+
+- New scheduler job `advance_candidate_approvals` (every 60 s, registered only when the scheduler has a `candidate_service`): lists up to 20 structured candidates in `ingesting`, or `binding` with a claim older than 5 min, and resumes each through `CandidateService.approve` (stored tier wins; `pending`/`failed` candidates are never listed). Per-row errors are isolated; the job returns `listed/advanced/in_progress/failed/errors`.
+- `structured_candidate_approval` capability is now `true`.
+- `review_candidate` names the `approval_in_progress` phase (ingesting, binding, rejecting) and explains `unsupported` / `ingest_unavailable`.
+
+## 2026-12-20 - Feature: approve structured candidates whose subject is an entity_uuid (E3c-1b)
+
+- `review_candidate` now approves a structured candidate that names its subject by `entity_uuid`: the typed rows are written to that entity under the erasure copy fence, then the entity's scalar state is rebuilt. Approval is a saga on the candidate node (`pending`/`failed` -> `binding` -> `done`), so a crashed approval is resumed by approving again and an approved candidate answers `already_approved`.
+- Operator-tier approvals record the rows at evidence tier `user`; every other caller records `agent`. A resumed approval keeps the tier it was claimed with.
+- `review_candidate` refuses with `approval_in_progress` (another caller holds the claim, or a reject targets a claimed or approved candidate) and `approval_failed` (fenced or subject unavailable; the candidate can be approved again or rejected). `list_candidates` shows `structured=yes` and the approval state for structured rows.
+- Capabilities report `structured_candidate_approval_entity: true`. Mention-form candidates still refuse approval (`mention_form_not_available`).
+- Fix: a structured approval with no caller namespace now claims, fences, writes and projects in the candidate's own namespace (read from the candidate node) instead of `default`; a subject in another namespace is `subject_unavailable`.
+
+## 2026-12-20 - mention-form candidate approval, repository layer (entity registry E3c-2a)
+
+- `candidate_approval_repository` gains the mention-form statements: `claim_candidate_ingest` (`pending|failed` -> `ingesting`), `set_candidate_episode`, `bind_candidate_subject` (`ingesting` -> `binding`, same subject guards and fence epoch read as the E3c-1 claim), `begin_candidate_reject` / `abort_candidate_reject` (`rejecting`), `list_stuck_candidate_approvals` (bounded, scheduler-wide) and `fetch_mention_candidates` (entities mentioned by the evidence episode or its twin, with the relation-said visibility filters). Neo4j takes the candidate lock and re-checks; FalkorDB keeps the checks in `WHERE`. All routed through `GraphBackend`, both backends and the adapter.
+- `fail_candidate_approval` also fails an `ingesting` claim (same token guard); `reject_candidate` also deletes a `rejecting` structured candidate; `approval_episode_uuid` is returned with the approval fields and inventoried.
+- `write_approved_candidate` accepts `extra_source_uuids`, added to the erasure copy fence's sources (default unchanged).
+- New pure `domain/mention_subject.match_mention_subject` and `domain/candidate_write.evidence_text_for` (which `build_candidate_write` now calls).
+- Nothing calls the new functions yet: the service, scheduler job, MCP and capabilities come in the next units.
+
+## 2026-12-20 - mention-form candidate approval, service flow (entity registry E3c-2b)
+
+- `approve_structured_candidate` now approves mention-form (`mention` + `kind`) structured candidates: ingest availability check, `pending|failed` -> `ingesting`, one idempotent evidence episode (`candidate-approval:<uuid>:<attempts>`; the same key replays after a crash), advance on the episode's processing state (terminal failure, erased/marked or missing -> `episode_failed`; 24 h without READY -> `episode_timeout`), subject resolution with `match_mention_subject` (`subject_not_found` / `subject_ambiguous`), bind, then the unchanged E3c-1 write with the evidence episode and its twin as extra erasure-fence sources. `approval_in_progress` carries a `phase`. Ingest unavailable -> `unsupported` / `ingest_unavailable`, state unchanged.
+- `CandidateService` takes an optional `ingest_service` (wired in `core/bootstrap.py` and `api/server_support.py`; the explorer app leaves it None) and builds an `ErasureCoordinator` lazily.
+- `reject` of a mention-form candidate that owns an evidence episode erases the episode first (`rejecting`), then deletes the candidate; an erase failure returns `failed` / `reject_erase_failed:<reason>` and restores `failed`; a crashed reject resumes.
+- The episode processing read (`fetch_episode_processing`) also returns `retry_parked_reason`, `retry_parked_for`, `failed_at` and `erased_or_marked`.
+- Not yet: the scheduler job, capabilities flag and MCP text (next unit).
+
+## 2026-12-20 - Structured-candidate approval correctness fixes
+
+- Rejecting a structured candidate now claims it with a token, erases every evidence episode before deleting it, and re-claims a `rejecting` claim older than 5 minutes; `reject_candidate` returns a status dict instead of a bool.
+- The scheduler only resumes stuck approvals (never claims `pending`/`failed`), approval evidence `:TurnEvidence` carries `origin='candidate_approval'` and is skipped by the scalar/counting lanes, and oversize evidence, full mention pages and old episodes are refused or timed out with clear reasons.
+- An approved structured candidate stays `scope='CANDIDATE'` with `approval_state='done'` and is hidden from lists, the inbox and counts; promote, reject and sweeps refuse it. Claim statements take an allowed-from state set (the scheduler claims nothing), and erasing a structured candidate now also erases its evidence episodes and `cand:` TurnEvidence.
+
+## 2026-12-20 - Erasure checks before graph deletion (#1359)
+
+- Added Neo4j and FalkorDBLite regression checks for bootstrap pins, recent memories and session neighbors while an erasure marker exists and the original node still has its content.
+
+## 2026-12-20 - Approved candidates are recallable on FalkorDBLite (#1225)
+
+- Approving a candidate on FalkorDBLite now stores its name embedding as a vector. Before, the plain list broke vector search over entity names for the whole silo, and for recall with no namespace, so recall fell back to the other search methods.
+- On FalkorDBLite, a blank or whitespace-only namespace passed to candidate promotion now means no namespace filter, matching Neo4j and the other candidate operations. Before, a blank string matched only the default silo and whitespace matched nothing.
+
+## 2026-12-20 - Fix FalkorDBLite fact vector writes after rederivation (#1466)
+
+- Fact rewrites and embedding retries now store a native FalkorDBLite vector instead of a list, which can break fact similarity search across the queried silo.
+- A failed embedding still clears the old vector and queues a retry. Neo4j writes and existing graph data are unchanged.
+
+## 2026-12-20 - Preserve native entity name embeddings during FalkorDBLite unmerge
+
+- Restore a snapshotted name embedding as a vector in the same write that restores the entity, so merge and unmerge do not turn vector matches into keyword-only recall. Existing graph data is not rewritten.
+
+## 2026-12-20 - Score person mentions against known people (entity registry 3.3b)
+
+- New flag `MENHIR_IDENTITY_MATCH` (off | on, default off; needs `MENHIR_ENTITY_TYPES` and `MENHIR_ENTITY_MENTION_SURFACES` on). A deterministic score (name exact/alias/near spelling, stated relation agreement or conflict, summary overlap) bands each person-vs-person candidate high, medium or low before Graphiti's exact-name, fuzzy and LLM steps. Low pairs are excluded, so the mention becomes its own entity; medium links and is flagged. The flag only ever excludes candidates, so it never causes a merge the flag-off code would not make.
+- The band, reason codes and one proposed-merge uuid ride in the MENTIONS surface JSON (`b`, `c`, `p`) inside the publish transaction; every exclusion leaves a `p`. Merge, unmerge and erasure carry them with no new property. A review-inbox reader for proposals comes in E5.
+- New bounded read ops on Neo4j and FalkorDB: `fetch_identity_evidence` (newest 200 mention edges; at most 40 reads per episode, 2 s timeout, falling back to medium) and `fetch_mention_bands` (newest 500 edges, one existence read for proposals).
+- The entity profile gains an additive `identity` section (band counts, flagged names, live proposed merges) and a per-fact `attribution`. Its name read now takes the newest 500 mention edges and groups by the parsed name; `names_sampled` marks a capped read while the mention total stays exact. Name counts now count distinct episodes.
+
+## 2026-12-20 - FalkorDBLite source embedding repair (#1361)
+
+- Repair and re-embedding now apply the same visibility checks as snapshot embedding coverage and Neo4j. Candidate, gone and erase-marked episodes stay out of the embedding population. Retired episodes remain eligible for historical searches.
+- After reaching the failure limit, FalkorDBLite waits seven days before retrying, matching Neo4j.
+
+## 2026-12-20 - Stale TODO closure counts (#1227)
+
+- Fixed `close_stale_todos` on Neo4j and FalkorDBLite so a TODO with multiple open reminders counts as one closure. All its open reminders still complete.
+- Neo4j now rechecks the requested namespace when closing stale TODOs so a matching UUID in another silo stays open.
+
+## 2026-12-20 - Scoped TODO links (#1379, #1294)
+
+- Scoped `get_todo` reads on Neo4j and FalkorDBLite now filter inbound memory names and UUIDs, including links to shared TODOs. Memories without a namespace or group ID are hidden from scoped reads.
+- FalkorDBLite now accepts the same new memory links as Neo4j (`mentions` and `addresses`). Existing `blocks`, `informs` and `related` links remain readable within scope.
+
+## 2026-12-20 - Verifier recall after a Menhir restart (#1226)
+
+- Added a two-silo regression test on Neo4j and FalkorDBLite. It checks that changing one register flags only its own belief and that recall retains the observation and review metadata after reopening the graph.
+
+## 2026-12-19 - fenced single-statement write of an approved candidate (entity registry E3b)
+
+- Approving a structured candidate is now ONE fenced Cypher statement: it matches the candidate by `approval_token` in the `binding` state, matches the subject as an ordinary entity, creates the single evidence `:TurnEvidence`, writes every row's `:TypedAssertionHead`/`:TypedAssertion` with `CURRENT`/`HAS_VERSION`/`FOUNDS`/`HAS_ASSERTION` edges, and flips the candidate to `PERSISTENT`/`done`. One statement is atomic on both engines, so the rows appear exactly when the candidate flips.
+- The write runs under the erasure copy fence: a wrong token, a non-`binding` state, a merged-away subject, an `ErasureMarker` on the candidate, the subject or the evidence turn, or an `erasure_epoch` that moved since the epoch was read all write nothing (`not_written` or `fenced` with the failed check's reason). The writer is registered as `G_COPY` in the erasure registry.
+- Nothing calls it yet: approve, the candidate service, the MCP tools and the `pending`/`ingesting`/`binding` state machine come in the next unit.
+
+## 2026-12-19 - get_entity_profile on MCP and REST (entity registry E2d part 1)
+
+- New read-only tool `get_entity_profile(subject, namespace, changes)` and `POST /api/entities/profile`: what is currently known about one entity, computed on each call, at the same access level as `recall_timeline` (core profile, catalog 6). Namespace resolution and client pins work as for `recall_timeline`.
+- A date known only from when something was said is no longer shown as a change date: a value's `since` and an ended value's `ended_at` are set only for an explicit date; otherwise the date is in `since_said_at` / `ended_said_at`.
+- Policies pinned to tool catalog 5 do not receive the new tool until re-pinned.
+
+## 2026-12-19 - Share the default FalkorDBLite path (#1203)
+
+- FalkorDBLite setup and runtime now share state directory precedence and dotenv expansion. If the default depends on a relative directory, set `MENHIR_FALKOR_PATH` to the absolute path of the existing database. No files are moved.
+- Hooks expand `~` in `ENV_FILE`, reject relative overrides and can load an installed configuration from the state directory without reading an unrelated project's dotenv file.
+- Falkor setup rejects blank shell overrides for the backend and database path. To persist a shell-only database path, pass it explicitly with `--falkor-path`.
+
+## 2026-12-19 - list_entities on MCP and REST (entity registry E2d part 2)
+
+- New read-only tool `list_entities(namespace, kind, limit, cursor)` and `POST /api/entities/list`: the ordinary entities in one namespace, optionally of one kind, so a client can find who and what Menhir knows about and then call `get_entity_profile`. Core profile at tool catalog 6, same access level as `get_entity_profile`.
+- Same eligibility as `get_entity_profile` (ordinary entities only, not retired/candidate/gone, namespace-scoped), in case-insensitive name order with an opaque `next_cursor` keyset page; `mention_count` counts distinct visible episodes and `last_seen` is the latest such episode's `valid_at`.
+- Namespace resolution and client pins work as for `get_entity_profile`; a bad limit, kind or cursor is a client error.
+
+## 2026-12-19 - Bind a typed-scalar subject that is a relation said (entity registry E2d part 3)
+
+- When an episode calls an entity "my brother", the relation is recorded on the mention surface (`"r"` on the canonical surface JSON), so a later typed claim whose subject is "my brother" can bind to that entity. Deterministic; no LLM and no new graph property.
+- New read op `find_entities_by_relation_said` (Neo4j and FalkorDB) returns the entities an episode in a namespace called by a relation, under the same eligibility predicate as `fetch_profile_entity`.
+- Typed-scalar subject binding gains a last-resort relation step: after local and same-namespace matching fail, a subject that parses as a relation said binds to the one matching entity, or abstains. Gated by `MENHIR_SUBJECT_RELATION_BINDING` (off | on, default off); it only matters when `MENHIR_ENTITY_MENTION_SURFACES` is on, which is what stores the relation on the surface.
+
+## 2026-12-19 - structured candidate payloads (entity registry E3a)
+
+- A candidate can now carry an optional structured payload: who it is about (`entity_uuid`, or a `mention` + `kind` with an optional `relation`) and 1-20 typed rows to write on approval, each grounded in a quote. MCP `add_candidate` takes a `structured` object; the payload is validated at the edge and stored immutably as `candidate_structured` with `approval_state='pending'`.
+- Approving a structured candidate is not available yet: the plain approve path refuses it (`status: "unsupported"`; MCP `review_candidate` returns an `unsupported` refusal), and `promote_candidate` matches only `candidate_structured IS NULL`. Reject is allowed while a structured candidate is pending/failed and refused otherwise.
+- `create_candidate` no longer refreshes candidate fields on an ON MATCH against a non-CANDIDATE node: the ON MATCH assignments are guarded on `scope = 'CANDIDATE'`, so re-adding a signal cannot mutate an already-approved PERSISTENT entity. A re-add whose payload differs from the stored one reports `structured_conflict: true`.
+- The server capability report (`/api/ready`, `/api/stats`) gains `structured_candidates: true` and `structured_candidate_approval: false`.
+
+## 2026-12-18 - Fix: run the existing recall scalar reads off the event loop (S3 C17)
+
+- Read the existing as-of fold and expiry verdict through worker threads so recall does not block the server loop on those synchronous reads.
+- Preserve the same scope, time bounds, authoritative selection and fallback; this does not finish the C17 authority-policy work.
+
+- Keep counted lower bounds advisory even when special count wording is off.
+
+## 2026-12-18 - Scope context TODOs to their verified owner
+
+Scoped `build_context` requests select matching open TODOs only from their effective namespace.
+Unscoped context and standalone TODO searches keep their existing behavior.
+
+## 2026-12-18 - Withhold unavailable startup memories (S3 R4)
+
+- Bootstrap pin contents, counts and receipt versions use the same current eligibility rules. Pins and recent startup memories omit withheld or not-yet-effective rows before ranking. An erased same-silo queue episode also withholds its resolved copy.
+- Scoped MCP startup context no longer reuses a search hit when its UUID readback yields no row. Unscoped lookup and bootstrap snapshot semantics are unchanged.
+
+## 2026-12-17 - Changelog fragments replace top-of-file edits
+
+- Each change now adds its own `changelog.d/YYYY-MM-DD-<slug>.md` (or `.agent/changelog.d/` for agent docs) instead of editing the top of `CHANGELOG.md`, so queued PRs no longer conflict.
+- `python scripts/changelog_fold.py` validates the fragments and folds them verbatim, newest first, into the changelog; `--check` validates only.
+- `scripts/release.py` refuses to tag while `changelog.d/` still holds unfolded fragments.
+
+## 2026-12-17 - Prepare counting target selection for default-silo cutover
+
+- Add a counting-only planner that emits at most one job per silo: it folds the two default spellings before applying the job limit and keeps dirty work first. Omitted and empty overrides stay distinct.
+- The planner is not connected to the running scheduler. Before cutover, feed it discovery without a raw-spelling limit that can hide named work. Existing selection queries, leases, cursors, and other lanes are unchanged.
+
+## 2026-12-17 - Skip saving unverified Recall Lab runs
+
+- Live Recall Lab results still appear, but the lab does not save a history row without independently verified scope. The Explorer shows when a run was not saved. Previously saved runs and Extraction Lab history are unchanged.
+
+## 2026-12-17 - S3 C10: make recall frontier coverage and fallback reliable
+
+- Recall reports failed or partial frontier checks without dropping the fallback due to a telemetry error or attributing missing Entity provenance to scalar-lane results.
+- Valid explicit cutoffs select the historical oracle lens when enabled. The existing world/knowledge bounds and visibility checks are unchanged. Beliefs that were withdrawn (by now for world-time questions, by the cutoff for knowledge-time questions) come back labeled historical, never as plain facts.
+- Reject invalid oracle rank weights and ignore malformed provenance rows without partially attaching their metadata.
+
+## 2026-12-17 - Fix: preserve qualifiers when recall scores are damped (S3 C12)
+
+- Warden attenuation no longer drops a visible qualifier. Rows that can be shown are ordered by their damped score with stable ties; refusals remain refused.
+- Assertion evaluation preserves the first candidate per ID, rejects extra IDs, and skips oracle dispatch for explicitly erased candidates.
+- An unresolved or pending conflict counts whenever its group ID is present and not blank, numeric IDs included.
+
+## 2026-12-17 - Fix: bootstrap receipt identity and input validation (S3 C13)
+
+- Bootstrap receipts keep reader, workspace selection, and effective namespace in separate slots. Invalid workspace keys return a client error on REST and MCP, and MCP startup-pin reads reject limits outside 1–50.
+- REST bootstrap checks receipts against the same server pin or namespace header used to read context. Unpinned clients setting the namespace only in the POST body should send the matching X-Menhir-Namespace header on both calls.
+
+## 2026-12-17 - Fix: keep recall history results and diagnostics accurate
+
+- REST recall history preserves retired labels.
+- The MCP recall_history endpoint refuses a malformed limit as an invalid argument when called
+  directly; MCP clients already get a validation error from the tool's typed `limit` first.
+- MCP only checks for an empty namespace after history search completes, not when embeddings are unavailable.
+
+## 2026-12-17 - Fix: timeline direction, cursor validation and history paging (S3 C15)
+
+- Timeline tests now model the real 50-entry page cap. Time bounds and cursor timestamps are validated before graph paging, including Neo4j zone suffixes and Falkor UTC normalization.
+- Instant and anchored pages honor their requested direction, and fixed-direction modes report conflicting overrides. A one-entry instant page prefers a row at or before the requested instant when one exists.
+- Subject timelines respect scalar-history and counting settings and no longer read a redundant first history page to obtain the total.
+
+## 2026-12-17 - Stop scalar drill-down pagination on short pages
+
+A scalar View count can change between counting contributors and reading the page. An empty or short page no longer advertises a continuation based on a stale count. A nonempty page also establishes a lower bound when the earlier count was too small. The count is still advisory; this does not promise a snapshot across reads. Context recommends the drill-down tool only if it is available, without changing tool profiles or namespace policy.
+
+## 2026-12-17 - Fix: report keyword-only recall and bound entity search (S3 C2)
+
+- Recall now marks keyword-only fallback results when semantic entity search is unavailable. Lexical hits use the existing keyword scoring rules, including on Falkor vector-dimension errors, so they are no longer cut by the similarity floor: during an embedding outage recall can return more keyword matches than before, including loose matches for off-topic queries.
+- An embedder error that is not a provider outage is logged as an error, and recall still returns keyword-only hits instead of no entity results.
+- Entity search bounds and deduplicates returned rows without changing scope verification. An incomplete cosine count is still reported as unavailable when its cap cannot be established.
+- Direct retrieval embeddings share the cache, breaker, and replay handling of Graphiti-managed embeddings.
+
+## 2026-12-17 - Bound context packing and public token budgets (S3 C22)
+
+REST and MCP use a 100–10,000-token public range, while internal hooks can still pass a smaller remaining allowance. Context packing now accounts for TODOs and fallback notices, normalizes internal blank lines, and preserves distinct recall warnings during deduplication. The MCP temporal lookup and receipt footer no longer block the event loop.
+
+Repeated copies of the same memory still merge into one row when they differ only in details that context never shows, such as when each copy was first seen.
+
+## 2026-12-17 - Fix: ground facet matches and preserve nonmatching scores (S3 C3)
+
+- Scope labels alone no longer qualify candidates for the optional facet lane. Caller file context now uses the existing normalized anchor spelling.
+- Apply fused scores to actual facet matches only. Keep original scores and score kinds for other candidates, and preserve search and facet provenance when pending evidence also contributes.
+- Validate rank-fusion inputs, bound facet graph reads, reuse common active/shadow prefetch work, and report when the optional reader is unavailable.
+
+## 2026-12-17 - Fix: bound recall source memories and pending episode handling (S3 C4)
+
+- Compact recall now limits returned source episodes without overriding the configured source-memory policy, reports only actual cuts, keeps session-window neighbors additive to that cap, and keeps direct hits when optional neighbor expansion is unavailable.
+- Pending waits honor a smaller requested limit but never return more than 3 pending fallback rows, so ranked results keep the remaining slots; they also stay within the bounded backend budget, continue after a vanished episode, and batch-refresh remaining processing snapshots.
+- Observation dedup keeps a duplicate winner and corresponding subject context. Disabling scalar state hides stored state Views from ranked recall.
+
+## 2026-12-17 - Fix: harden recall adjacency and independent follow-up updates (S3 C7)
+
+- Skip invalid adjacency rows, non-positive weights and self-loops without losing valid rows. Unidentified edges can still rank but are not reinforced.
+- Isolate failures in access tracking, edge reinforcement and rehydration scheduling so one failed follow-up does not suppress the others.
+- Graph ownership and time fences for adjacency, and any change to explicit context inputs, remain separate from these defensive changes.
+- Log failed follow-up writes with their stack trace, exception class chain and any Neo4j status code, but never the exception messages, and count skipped adjacency rows by reason.
+
+## 2026-12-17 - Fix: harden recall oracle intent and artifact roles (S3 C9)
+
+- Label former evidence in verify-currentness recall without boosting it or relaxing current-truth guards. Intent roles marked penalize or ignore get no ranking lift.
+- Keep the scalar expiry verdict ("current value unknown") current and unflagged, preserve existing View metadata, and classify recall intent once per oracle query snapshot.
+- Normalize optional oracle metadata and recognize repository-relative plan/test anchors and whole-word benchmark anchors without losing linked WorkArtifact roles.
+
+## 2026-12-17 - Fence recalled episodes and pending status reads
+
+- Apply scope and erasure guards to recalled source episodes, neighboring turns, and pending episodes, including status refreshes. Honor in-process client pins for memory history.
+
+## 2026-12-17 - Fix: fence adjacency and frontier provenance (S3 R3)
+
+- Require recorded ownership for scoped adjacency reads (a legacy link with no stamp of its own still counts between two same-silo memories), exclude withheld or retired endpoints, and count each eligible physical edge once under the recall's captured time cutoff.
+- Verify joined episode, receipt, turn, and artifact-evidence contributors before they can influence frontier recall. A missing or withheld projection does not confer direct observation.
+- No reinforcement write scope, facet admission, or namespace storage change.
+
+## 2026-12-17 - Stamp new graph links with verified write scope
+
+- Correlation writers persist scope for newly created links only when the ingest operation and both linked rows agree. Existing edges and unscoped discovery are not promoted into scoped adjacency.
+- Explicitly scoped conflict-resolution bridges use the same new-edge rule. Unscoped decay and unstamped historical links are unchanged.
+
+## 2026-12-17 - Fix: verify timeline visibility before returning records (S3 R5)
+
+- Neo4j and Falkor timelines check episode, receipt and subject erasure before returning pages and anchors. Fact hydration rechecks episode and receipt visibility.
+- Scoped subject threads require a verified same-silo link. Namespace-wide timelines still show otherwise eligible events; global subject browsing retains its existing scope behavior.
+- Only eligible same-silo receipts can admit or mark an episode as retired. Multiple eligible receipts still produce one episode; the recorded-time cursor and fact-time fields are unchanged.
+
+## 2026-12-17 - S3 R6: Guard scalar authority and provenance reads
+
+- Apply same-owner and erasure checks to scalar foundations and drill-down; omit an assertion that names a source unless that source's ownership can be verified.
+- Use the same effective-time cutoff for drill-down totals and rows. Keep verified ended history without treating receipt time as effective time.
+- Keep directly inspected Views distinct from Views eligible to lead recall; carry stored ownership into the internal authority metadata. Retiring one of a View's sources does not stop the View from leading recall.
+- Keep suppression and contributor receipts read-only; withhold erased, quarantined, or pending evidence without changing scalar writers.
+- Choose suppression anchors after effective-time and supersession filtering. Conflicting equal-time values or a selected anchor without verified source or erasure clearance leave suppression off for that slot.
+- Count only verified contributors in synthetic expiry and as-of verdicts. When the bounded check cannot verify an exact total, return it as unavailable without a continuation cursor.
+
+## 2026-12-17 - S3 R7: Guard newer scalar evidence
+
+- Bound same-slot and related-slot freshness checks by the captured effective-time cutoff. Keep verdicts with unknown or future effective times advisory.
+- Before using a related assertion, verify its scoped membership and named source and withhold pending, quarantined, erased, or erasing evidence. Unknown operations and disabled counting occurrences do not change authority.
+- Reuse one bounded related-evidence read across a subject's leads and compare occurrence families the same way as the count fold. Recognize TV as a whole noun without broadening other two-letter matches. Same-slot freshness requires a verified named source before using a newer observation to demote or qualify a verdict.
+- Log a failed related-evidence read by exception class only, without its message.
+
+## 2026-12-17 - Test: pin scalar projection hashes across default-silo spellings
+
+- Check folded and installed-state hashes against fixed digests for both stored default spellings and a named scope. Keep an absent View distinct from a null namespace in the target identity.
+
+## 2026-12-17 - Pin historical TurnEvidence identity bytes in offline CI
+
+- Check namespace-scoped derived and caller-supplied TurnEvidence keys, operation IDs and scope bindings for both backends with synthetic fixtures. No writer, identity or lock behavior changed.
+
+## 2026-12-17 - Prepare historical TurnEvidence namespace seed candidates
+
+- Add an unwired namespace seed builder for verified historical inputs. It does not select replay matches or change storage.
+
 ## 2026-12-17 - Stabilize the Windows recall-query ownership check
 
 - Give the test's telemetry queue barrier the same budget as the adjacent off-loop tests and report pending writes on timeout. Ownership assertions and runtime timeouts are unchanged.
