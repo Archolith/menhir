@@ -569,7 +569,8 @@ def fetch_memory_overview_falkor(repo: Any, namespace: str | None = None) -> dic
                    AS pending_count,
                count(CASE WHEN n:Episodic AND effective_state = 'ENRICHING' THEN 1 END)
                    AS enriching_count,
-               count(CASE WHEN n:Episodic AND effective_state = 'READY' THEN 1 END)
+               count(CASE WHEN n:Episodic AND effective_state = 'READY'
+                              AND {menhir_queue_episode_cypher("n")} THEN 1 END)
                    AS ready_count,
                count(CASE WHEN n:Episodic AND effective_state = 'FAILED' THEN 1 END)
                    AS failed_count,

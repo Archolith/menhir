@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.explorer_reads import (
     fetch_graph_elements,
@@ -119,8 +120,9 @@ class Neo4jExplorerRepository:
         rows = self._repo.execute(
             """
             MATCH (e:Episodic)
-            WHERE e.processing_state IN ['PENDING', 'ENRICHING']
-               OR (e.processing_state = 'READY' AND e.processing_substage = 'verbatim_skipped')
+            WHERE (e.processing_state IN ['PENDING', 'ENRICHING']
+               OR (e.processing_state = 'READY' AND e.processing_substage = 'verbatim_skipped'))
+              AND """ + menhir_queue_episode_cypher("e") + """
             """ + row_erasure_gate_cypher("e", "e") + _EFFECTIVE_STATE_CYPHER + """
             WHERE effective_state IN ['PENDING', 'ENRICHING']
             RETURN
@@ -153,6 +155,7 @@ class Neo4jExplorerRepository:
             """
             MATCH (e:Episodic)
             WHERE e.processing_state = 'FAILED'
+              AND """ + menhir_queue_episode_cypher("e") + """
             """ + row_erasure_gate_cypher("e", "e") + """
             RETURN
                 e.uuid AS uuid,
@@ -176,6 +179,7 @@ class Neo4jExplorerRepository:
             """
             MATCH (e:Episodic)
             WHERE e.processing_state = 'READY' AND toInteger(e.processing_attempts) > 1
+              AND """ + menhir_queue_episode_cypher("e") + """
             """ + row_erasure_gate_cypher("e", "e") + _EFFECTIVE_STATE_CYPHER + """
             WHERE effective_state = 'READY'
             RETURN
@@ -201,6 +205,7 @@ class Neo4jExplorerRepository:
             """
             MATCH (e:Episodic)
             WHERE e.processing_state = 'READY' AND coalesce(toInteger(e.processing_attempts), 0) <= 1
+              AND """ + menhir_queue_episode_cypher("e") + """
             """ + row_erasure_gate_cypher("e", "e") + _EFFECTIVE_STATE_CYPHER + """
             WHERE effective_state = 'READY'
             RETURN
