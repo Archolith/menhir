@@ -177,7 +177,7 @@ class NameUse:
 
     name: str
     uses: int                   # every use of the name, calls included
-    unmatched: int              # calls whose target is not certain
+    unmatched: int              # calls whose target is not certain, and uses that are not calls
 
 
 @dataclass

@@ -234,18 +234,22 @@ count for the changed functions. Measured on Menhir at `3632abc7`, functions and
 | Group in the answer | Functions |
 |---|---|
 | No caller found, but the name is used | 3,070 |
-| Callers listed, and more calls possible | 1,050 |
-| No caller and no other use of the name | 78 |
+| Callers listed, and more callers possible | 1,683 |
+| No caller and no other use of the name | 77 |
 
 - pyright shows a call to 90 functions that have no caller here. All 90 are in the first group.
-- A text search over the repository found no use of the 78 except imports that re-export them, strings,
+- A text search over the repository found no use of the 77 except imports that re-export them, strings,
   comments, other things of the same name, and names a framework looks up. The answer says so.
 - A count is by name, so it includes uses of another function with that name. `get` is used 11,000 times.
   The answer lists the least used names first and at most 10 per group.
-- The new lines add 203 characters on average to an answer for a file in `src/`, and 528 at the 90th
+- The new lines add 232 characters on average to an answer for a file in `src/`, and 552 at the 90th
   percentile.
-- The counts take 40 KB on the project node, for 1,820 names. A scan takes 2.7 s longer on 23 s, and
-  5 MB more memory on 171 MB.
+- The counts take 49 KB on the project node, for 2,254 names. A scan takes 3 to 5 s longer on 24 to
+  26 s, and 6 MB more memory on 171 MB.
+- Each word of a Python file that cannot be parsed counts as one use, so nothing in it looks unused. The
+  last group is left out when a file was not read or the file cap left some out.
+- Files past the symbol cap have no recorded calls. Their calls count for a function without a caller,
+  but do not show as further callers of one that has some.
 
 ## Limits
 

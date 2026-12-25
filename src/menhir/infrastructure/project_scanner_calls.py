@@ -303,10 +303,10 @@ def _merge_orders(orders: list[list[_ClassKey | None]]) -> list[_ClassKey | None
 class _PyCallResolver:
     """Resolves names, attributes and calls across the project's Python files."""
 
-    def __init__(self, index: _PyModuleIndex) -> None:
+    def __init__(self, index: _PyModuleIndex, root_name: str = "") -> None:
         self._index = index
         self._modules: dict[str, _ModuleFacts] = {}
-        self.name_uses = _PyNameUses(index.paths)
+        self.name_uses = _PyNameUses(root_name, index.paths)
         self._members: dict[tuple[str, str], _Ref | None] = {}
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
@@ -316,7 +316,11 @@ class _PyCallResolver:
         self._partial_types: dict[tuple[str, str, str], _Ref | None] = {}  # decided from one, until it is done
         self._depth = 0
 
-    def add(self, path: str, tree: ast.Module, text: str) -> None:
+    def add(self, path: str, tree: ast.Module | None, text: str) -> None:
+        """Read one file; *tree* is None when it cannot be parsed."""
+        if tree is None:
+            self.name_uses.add_text(text)
+            return
         self._modules[path] = _module_facts(tree, text)
         self.name_uses.add(path, tree)
 
@@ -677,12 +681,10 @@ class _PyCallResolver:
             # The cap bounds distinct callees, not call sites: 131 calls to one helper are one edge.
             callees = found.setdefault(caller, {})  # a property and its setter are one symbol
             for target in self.calls(path, node, owner):
-                if len(callees) >= _MAX_CALLS_PER_SYMBOL:
-                    break
                 callee = symbols.get(target)
                 if callee == caller:
                     self.name_uses.uses[node.name] -= 1  # calling itself is not a use by other code
-                elif callee:
+                elif callee and len(callees) < _MAX_CALLS_PER_SYMBOL:
                     callees[callee] = None
         return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
 

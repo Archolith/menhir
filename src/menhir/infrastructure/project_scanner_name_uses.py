@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import ast
 import builtins
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_scanner_core import CallEdge, NameUse, SymbolEntry
@@ -25,7 +26,8 @@ _PLAIN_DECORATORS = frozenset({
     "override", "overload", "contextmanager", "asynccontextmanager", "wraps", "cache", "lru_cache",
 })
 _BUILTINS = frozenset(dir(builtins))
-_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DEFINITIONS = (*_FUNCTIONS, ast.ClassDef)
 
 
 @dataclass(frozen=True)
@@ -50,27 +52,29 @@ class _FileNames:
         return None if isinstance(root, ast.Name) and root.id in self.outside else func.attr
 
 
-def _nodes(tree: ast.Module) -> Iterator[ast.AST]:
-    """Every node under *tree*, in no particular order. `ast.walk` takes about twice as long."""
-    stack: list[ast.AST] = [tree]
+def _nodes(stack: list[ast.AST], functions: list[ast.AST] | None = None) -> Iterator[ast.AST]:
+    """Every node in and under *stack*, in no particular order.
+
+    With *functions*, what is inside a function goes there instead. `ast.walk` takes about twice as long.
+    """
     while stack:
         node = stack.pop()
         yield node
+        kind = type(node)
+        if kind is ast.Name or kind is ast.Constant:
+            continue
+        target = functions if functions is not None and kind in _FUNCTIONS else stack
         for name in node._fields:
             value = getattr(node, name, None)
             if type(value) is list:
-                stack.extend(item for item in value if isinstance(item, ast.AST))
-            elif isinstance(value, ast.AST) and not isinstance(value, (ast.expr_context, ast.Constant)):
-                stack.append(value)
+                target.extend(item for item in value if isinstance(item, ast.AST))
+            elif isinstance(value, ast.AST) and not isinstance(value, ast.expr_context):
+                target.append(value)
 
 
-def _bound_name(node: ast.AST) -> str:
-    """The name a definition, a parameter or an assignment gives a value, or ""."""
-    if isinstance(node, _DEFINITIONS):
-        return node.name
-    if isinstance(node, ast.arg):
-        return node.arg
-    return node.id if isinstance(node, ast.Name) else ""
+def is_special_name(name: str) -> bool:
+    """Whether Python itself calls a method of this name, such as `__len__`."""
+    return name.startswith("__") and name.endswith("__")
 
 
 def _last(node: ast.expr) -> str:
@@ -78,57 +82,107 @@ def _last(node: ast.expr) -> str:
     return target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", "")
 
 
+@dataclass
+class _FileReader:
+    """What one file binds and reads."""
+
+    functions: dict[str, str]  # as in _FileNames
+    reads: list[ast.expr] = field(default_factory=list)
+    calls: set[int] = field(default_factory=set)  # the reads that are called
+    bound: set[str] = field(default_factory=set)
+    outside: set[str] = field(default_factory=set)
+    star: bool = False
+
+
 class _PyNameUses:
     """Counts the uses of function names while the project's Python files are read."""
 
-    def __init__(self, paths: Iterable[str]) -> None:
-        #: Every folder and file name in the project. An import that starts with none of them is from
+    def __init__(self, root_name: str, paths: Iterable[str]) -> None:
+        #: The root's name and every folder and file name in the project. An import that starts with none of them is from
         #: outside; one that does may be the project's, also when a script puts its folder on `sys.path`.
-        self._inside = {part.removesuffix(".py") for path in paths for part in path.split("/")}
+        self._inside = {part.removesuffix(".py") for path in paths for part in path.split("/")} | {root_name}
         self._files: dict[str, _FileNames] = {}
         self.uses: Counter[str] = Counter()
+        #: Calls whose target is not certain, and uses that are not calls.
         self.unmatched: Counter[str] = Counter()
 
     def add(self, path: str, tree: ast.Module) -> None:
         """Count every use of a name in one file."""
-        reads: list[ast.expr] = []
-        bound: set[str] = set()
-        functions = {node.name: node.name for node in tree.body if isinstance(node, _DEFINITIONS)}
-        outside: set[str] = set()
-        star = False
-        for node in _nodes(tree):
-            if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
-                reads.append(node)
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                star |= self._add_import(node, functions, bound, outside)
-            elif isinstance(node, ast.Call):
-                # `getattr(x, "name")` is a use that shows no name.
-                if _last(node) == "getattr" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
-                    self.uses[str(node.args[1].value)] += 1
-            elif name := _bound_name(node):
-                bound.add(name)
-                if any(_last(d) not in _PLAIN_DECORATORS for d in getattr(node, "decorator_list", ())):
-                    self.uses[name] += 1
-        bound |= functions.keys()
-        names = _FileNames(functions, frozenset(outside - bound), frozenset(bound | outside) if star else None)
+        found = _FileReader({node.name: node.name for node in tree.body if isinstance(node, _DEFINITIONS)})
+        in_functions: list[ast.AST] = []
+        for node in _nodes([tree], in_functions):
+            self._read(node, found)
+        # No function makes a call in module code, so no call link shows it.
+        found.calls.clear()
+        for node in _nodes(in_functions):
+            self._read(node, found)
+        bound = found.bound | found.functions.keys()
+        names = _FileNames(
+            found.functions, frozenset(found.outside - bound), frozenset(bound | found.outside) if found.star else None
+        )
         self._files[path] = names
-        self.uses.update(name for name in map(names.of, reads) if name)
+        for read in found.reads:
+            if name := names.of(read):
+                self.uses[name] += 1
+                self.unmatched[name] += id(read) not in found.calls
 
-    def _add_import(
-        self, node: ast.Import | ast.ImportFrom, functions: dict[str, str], bound: set[str], outside: set[str]
-    ) -> bool:
-        """Sort what one statement imports; True for a star import from the project."""
+    def _read(self, node: ast.AST, found: _FileReader) -> None:
+        kind = type(node)
+        if kind is ast.Name or kind is ast.Attribute:
+            if type(node.ctx) is ast.Load:
+                found.reads.append(node)
+            elif kind is ast.Name:
+                found.bound.add(node.id)
+        elif kind is ast.Call:
+            found.calls.add(id(node.func))
+            # `getattr(x, "name")` is a use that shows no name.
+            if _last(node) == "getattr" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
+                self._add_value(str(node.args[1].value))
+        elif kind is ast.arg:
+            found.bound.add(node.arg)
+        elif kind is ast.Import or kind is ast.ImportFrom:
+            self._add_import(node, found)
+        elif kind in _DEFINITIONS:
+            self._add_definition(node, found)
+
+    def _add_definition(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, found: _FileReader) -> None:
+        found.bound.add(node.name)
+        if isinstance(node, ast.ClassDef):
+            self._add_class_body(node)
+        elif any(_last(d) not in _PLAIN_DECORATORS for d in node.decorator_list):
+            self._add_value(node.name)
+
+    def add_text(self, text: str) -> None:
+        """Count each word of a file that cannot be parsed once, so nothing in it looks unused."""
+        for word in set(re.findall(r"[^\W\d]\w*", text)):
+            self._add_value(word)
+
+    def _add_value(self, name: str) -> None:
+        self.uses[name] += 1
+        self.unmatched[name] += 1
+
+    def _add_class_body(self, node: ast.ClassDef) -> None:
+        """Count the methods a class body uses by their bare name, as in `size = property(_get_size)`."""
+        methods = {item.name for item in node.body if isinstance(item, _DEFINITIONS)}
+        for item in node.body:
+            if not isinstance(item, _DEFINITIONS):
+                for inner in _nodes([item]):
+                    if isinstance(inner, ast.Name) and inner.id in methods and isinstance(inner.ctx, ast.Load):
+                        self._add_value(inner.id)
+
+    def _add_import(self, node: ast.Import | ast.ImportFrom, found: _FileReader) -> None:
+        """Sort what one statement imports."""
         if isinstance(node, ast.Import):
             for alias in node.names:
-                names = bound if self._is_inside(alias.name) else outside
+                names = found.bound if self._is_inside(alias.name) else found.outside
                 names.add(alias.asname or alias.name.split(".")[0])
-            return False
-        locals_ = {alias.asname or alias.name: alias.name for alias in node.names if alias.name != "*"}
+            return
+        local = {alias.asname or alias.name: alias.name for alias in node.names if alias.name != "*"}
         if node.level or self._is_inside(node.module or ""):
-            functions.update(locals_)
-            return len(locals_) < len(node.names)
-        outside |= locals_.keys()
-        return False
+            found.functions.update(local)
+            found.star |= len(local) < len(node.names)
+        else:
+            found.outside |= local.keys()
 
     def _is_inside(self, module: str) -> bool:
         return module.split(".")[0] in self._inside
@@ -150,7 +204,7 @@ class _PyNameUses:
         names: set[str] = set()
         for symbol in symbols:
             name = symbol.name
-            if symbol.kind == "class" or name.startswith("__") or symbol.file_path in test_files:
+            if symbol.kind == "class" or is_special_name(name) or symbol.file_path in test_files:
                 continue
             path = symbol_structure_path(symbol.file_path, name, symbol.parent)
             if self.uses[name] > 0 and (self.unmatched[name] or path not in called):

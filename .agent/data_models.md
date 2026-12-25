@@ -420,9 +420,9 @@ Traversal, stat, or required-file read failures abort the scan before publicatio
 data files are dropped first, then tests, then source. A project also holds at most 20,000 symbols:
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
 the project node's `files_symbols_truncated`. The project node's `name_uses` holds one
-`"<name> <uses> <calls with no certain target>"` entry per Python function name whose callers the
-CALLS edges may not all show; `blast_radius` reads it. A scan that could not read a file keeps the
-stored list.
+`"<name> <uses> <uses no CALLS edge can show>"` entry per Python function name whose callers the
+edges may not all show, and `name_uses_partial` is true when a file was left out or not read.
+`blast_radius` reads both.
 Partial scans also preserve unseen symbols from older file rows without timestamps. Skipped
 fingerprint reads and binding refreshes match the claimed project identity, so one project's
 scan cannot refresh another same-name project. Transported scan payloads must include

@@ -922,17 +922,19 @@ def test_blast_radius_reports_functions_whose_callers_are_not_certain(graph):
     files = {"a.py": ["f", "g", "h", "i"], "b.py": ["user"], "c.ts": ["j"]}
     calls = [("b.py::user", "a.py::g"), ("a.py::g", "a.py::i")]
 
-    def uncertain() -> dict[str, tuple[bool, int]]:
+    def uncertain() -> dict[str, tuple[bool, int]] | None:
         rows = StructureGraphWriter(repo).query_blast_radius(name, ["a.py", "c.ts"])["uncertain_callers"]
-        return {row["function"]: (row["has_caller"], row["uses"]) for row in rows}
+        return None if rows is None else {row["function"]: (row["has_caller"], row["uses"]) for row in rows}
 
     _publish_calls(graph, files, calls)
-    assert uncertain() == {}, "a scan without the counts says nothing"
-    _publish_calls(graph, files, calls, names=[NameUse("f", 4, 1), NameUse("g", 5, 2)])
-    expected = {"f": (False, 4), "g": (True, 2), "h": (False, 0)}
-    assert uncertain() == expected
-    # The counts of a scan that could not read a file are too low, so the stored ones stay.
-    _publish_calls(graph, files, calls, names=[], unread=["b.py"])
-    assert uncertain() == expected
+    assert uncertain() is None, "a scan without the counts"
+    names = [NameUse("f", 4, 1), NameUse("g", 5, 2)]
+    _publish_calls(graph, files, calls, names=names)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2), "h": (False, 0)}
+    # A file that was not read, or left out by the cap, may hold the only use of `h`.
+    _publish_calls(graph, files, calls, names=names, unread=["b.py"])
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
+    _publish_calls(graph, files, calls, names=names, eligible=4)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
     _publish_calls(graph, files, calls, names=[])
     assert uncertain() == {"f": (False, 0), "h": (False, 0)}
