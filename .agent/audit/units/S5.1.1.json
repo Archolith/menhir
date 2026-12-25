@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/project_scanner.py",
+    "src/menhir/infrastructure/project_scanner_calls.py",
     "src/menhir/infrastructure/project_scanner_core.py",
     "src/menhir/infrastructure/project_scanner_classification.py",
     "src/menhir/infrastructure/project_scanner_dependencies.py",
@@ -40,6 +41,7 @@
   ],
   "tests": [
     "tests/test_project_scanner.py",
+    "tests/test_python_call_links.py",
     "tests/test_scan_symlink_containment.py",
     "tests/test_text_io.py",
     "tests/test_scanner_agent_docs.py",
@@ -74,7 +76,7 @@
     },
     {
       "id": "I7",
-      "text": "Python symbol extraction (_extract_symbols src/menhir/infrastructure/project_scanner_symbols.py:297-344) skips files over _MAX_FILE_BYTES, over 10000 lines, or with SyntaxError (:303-319), emits top-level functions/classes and class methods only (:323-341), caps at _SYMBOL_PER_FILE_CAP=200 (:137, :340-343) and reports truncated at the cap. _extract_call_edges (:176-262) applies the same size/line guards (:191-204), resolves bare calls via same-file or imported names and self/cls calls via same-class methods (:215-248), skips a nested def only when it is a child of a node already walked (:163-173, :230), while a def sitting directly in the body passed to walk_body (:254, :260) is itself walked, so calls inside it are attributed to the outer symbol (tracked in #1353), and caps distinct callees per symbol at _MAX_CALLS_PER_SYMBOL=50 (:138, :228-232). Signatures elide text literals in defaults so stored signatures do not carry string/bytes/f-string defaults (_ElideTextLiterals :367-376; _signature_args :379-390; rationale :382-384), _build_signature falls back to 'def name(...)' on error (:393-400), and _sym_path delegates to domain.utils.symbol_structure_path (:141-147, watched domain/utils.py). Module docstring extraction (:265-294) is size-guarded and falls back to a leading comment."
+      "text": "Python symbol extraction (_extract_symbols src/menhir/infrastructure/project_scanner_symbols.py:297-344) skips files over _MAX_FILE_BYTES, over 10000 lines, or with SyntaxError (:303-319), emits top-level functions/classes and class methods only (:323-341), caps at _SYMBOL_PER_FILE_CAP=200 (:137, :340-343) and reports truncated at the cap. Python calls are resolved in src/menhir/infrastructure/project_scanner_calls.py: _PyCallResolver.add keeps each file's imports, definitions, bases and type-carrying expressions, and edges resolves names, re-exports, constructors, module attributes, base-class methods in Python's lookup order and typed receivers, never by name alone; a name bound two ways that disagree, a parameter that hides an import, or a base class from outside the project gives no link. Calls inside nested definitions belong to the enclosing symbol (#1353), distinct callees per symbol are capped at _MAX_CALLS_PER_SYMBOL=100, and a file unreadable at this step is recorded in import_sources_unread, which stops the CALLS prune for that scan. Signatures elide text literals in defaults so stored signatures do not carry string/bytes/f-string defaults (_ElideTextLiterals :367-376; _signature_args :379-390; rationale :382-384), _build_signature falls back to 'def name(...)' on error (:393-400), and _sym_path delegates to domain.utils.symbol_structure_path (:141-147, watched domain/utils.py). Module docstring extraction (:265-294) is size-guarded and falls back to a leading comment."
     },
     {
       "id": "I8",

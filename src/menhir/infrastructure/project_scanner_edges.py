@@ -140,8 +140,10 @@ def _detect_endpoints(root: Path, files: list[FileEntry], stack: str) -> list[En
 # ---------------------------------------------------------------------------
 
 def _detect_cross_project_refs(
-    root: Path, files: list[FileEntry], self_name: str,
+    root: Path, files: list[FileEntry], self_name: str, unread: list[str] | None = None,
 ) -> list[CrossProjectRef]:
+    """References to other projects. Files that could not be read are added to *unread*."""
+    missed = unread if unread is not None else []
     refs: list[CrossProjectRef] = []
     seen: set[tuple[str, str]] = set()
 
@@ -158,11 +160,12 @@ def _detect_cross_project_refs(
         if not os.path.basename(f.rel_path).startswith(".env"):
             continue
         full = root / f.rel_path
-        if not full.is_file():
-            continue
         try:
+            if not full.is_file():
+                raise FileNotFoundError(full)
             text = _read_text_for_scan(full)
         except OSError:
+            missed.append(f.rel_path)
             continue
         for port, proj in _KNOWN_PORTS.items():
             if port in text:
@@ -174,11 +177,12 @@ def _detect_cross_project_refs(
         if not f.rel_path.endswith(".py"):
             continue
         full = root / f.rel_path
-        if not full.is_file():
-            continue
         try:
+            if not full.is_file():
+                raise FileNotFoundError(full)
             text = _read_text_for_scan(full)
         except OSError:
+            missed.append(f.rel_path)
             continue
         for sibling in sibling_projects:
             mod_prefix = sibling.replace(".", "_").replace("-", "_")
@@ -190,11 +194,12 @@ def _detect_cross_project_refs(
         if not os.path.basename(f.rel_path).startswith(".env"):
             continue
         full = root / f.rel_path
-        if not full.is_file():
-            continue
         try:
+            if not full.is_file():
+                raise FileNotFoundError(full)
             text = _read_text_for_scan(full)
         except OSError:
+            missed.append(f.rel_path)
             continue
         if "NEO4J_" in text or "POSTGRES_" in text:
             # This project uses a shared DB — mark as shared_db with unknown targets

@@ -168,9 +168,13 @@ CLASSIFIED = {
         ("derived", "scalar state activation"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_file_entities":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_call_edges":
+        ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_contains_repo_edges":
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_derived_edges":
+        ("derived", "code index rebuild"),
+    _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges":
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories":
         ("derived", "code index rebuild"),

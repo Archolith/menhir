@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import asyncio
+import faulthandler
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -19,6 +20,7 @@ from menhir.infrastructure.project_scanner import (
     _MAX_KEY_FILES,
     _MAX_SYMBOLS,
     CallEdge,
+    CrossProjectRef,
     FileEntry,
     ImportEdge,
     ProjectScanResult,
@@ -671,6 +673,9 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from tests._falkor_indexes import build_installed_indexes
 
+    # pytest.ini dumps every stack at 45 s to explain a hang. This test may run longer, and a dump while
+    # its main thread is busy can crash the interpreter, so it has its own time limit only.
+    faulthandler.cancel_dump_traceback_later()
     repo, adapter, name, root, claim = graph
     if isinstance(repo, FalkorLiteRepository):
         build_installed_indexes(repo)
@@ -764,3 +769,146 @@ def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
     assert publish(["src/a.py"]) == only_source
     assert publish(["src/a.py", "tests/test_a.py"]) == ({"src/a.py::f", "tests/test_a.py::f"}, set(), 0)
     assert publish(["src/a.py"]) == only_source
+
+
+def _publish_calls(graph, files: dict[str, list[str]], calls: list[tuple[str, str]], **overrides) -> None:
+    """Publish *files* (path -> function names) with *calls* between `path::name` symbols."""
+    _repo, adapter, name, root, claim = graph
+    token = adapter.begin_structure_scan(claim)
+    scan = ProjectScanResult(
+        name=name, root_path=root, stack="python", description="fixture",
+        files=[FileEntry(rel_path=path, file_mtime=1.0) for path in files],
+        symbols=[
+            SymbolEntry(path, function, "function", 1, overrides.get("signature", f"def {function}()"), "", "")
+            for path, functions in files.items() for function in functions
+        ],
+        call_edges=[CallEdge(caller, callee) for caller, callee in calls],
+        cross_project_refs=overrides.get("refs", []),
+        import_sources_unread=overrides.get("unread", []),
+        files_discovered=overrides.get("eligible", len(files)),
+        files_eligible=overrides.get("eligible", len(files)), files_indexed=len(files),
+        scan_fingerprint=f"calls-{token}", project_id=claim.project_id,
+        identity_generation=claim.generation, scan_generation=token,
+    )
+    adapter.write_project_structure(scan, "s", "u")
+
+
+def _stored_calls(graph) -> set[tuple[str, str]]:
+    repo, _adapter, name, _root, _claim = graph
+    rows = repo.execute(
+        "MATCH (a:Entity {structure_project: $n, structure_role: 'symbol'})-[:CALLS]->(b:Entity) "
+        "RETURN a.structure_path AS a, b.structure_path AS b", {"n": name},
+    )
+    return {(row["a"], row["b"]) for row in rows}
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_call_the_scan_no_longer_finds_is_removed_from_an_unchanged_file(graph):
+    """#908: `f` calls through a re-export, so its target moves without an edit to its own file."""
+    files = {"a.py": ["f", "e"], "b.py": ["g", "h"]}
+    f, e, g, h = "a.py::f", "a.py::e", "b.py::g", "b.py::h"
+    _publish_calls(graph, files, [(f, g), (e, g)])
+    _publish_calls(graph, files, [(f, h), (e, g)])
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+
+    # A call can be found through any file, so a scan that did not read them all removes nothing.
+    _publish_calls(graph, files, [], unread=["b.py"])
+    _publish_calls(graph, {"a.py": ["f", "e"]}, [], eligible=2)
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+    # Nor does it rewrite the functions of a file it could not read, even after a rules change.
+    repo, _adapter, name, _root, _claim = graph
+    repo.execute(
+        "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) SET p.scanner_schema = 15",
+        {"n": name},
+    )
+    _publish_calls(graph, files, [], unread=["a.py", "b.py"])
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+    _publish_calls(graph, files, [(f, h), (e, g)])
+    heat = repo.execute(
+        "MATCH (n:Entity {structure_project: $n, structure_role: 'file'}) "
+        "RETURN max(coalesce(n.hot_count, 0)) AS heat", {"n": name},
+    )
+    assert heat == [{"heat": 0}], "nobody edited a file"
+
+    _publish_calls(graph, files, [])
+    assert _stored_calls(graph) == set()
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_project_reference_is_kept_per_mechanism_and_removed_when_gone(graph):
+    """#908: two mechanisms to one project shared an edge, and no edge was ever removed."""
+    repo, _adapter, name, _root, _claim = graph
+    other = f"{name}-other"
+    by_port = CrossProjectRef(other, "http", "port 8000 in .env")
+    by_import = CrossProjectRef(other, "import", "import other in a.py")
+
+    def stored() -> set[tuple[str, str]]:
+        return {(r["target"], r["mechanism"]) for r in StructureGraphWriter(repo).query_cross_refs(name)}
+
+    try:
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_port, by_import])
+        assert stored() == {(other, "http"), (other, "import")}
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], eligible=2)
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], unread=["a.py"])
+        assert stored() == {(other, "http"), (other, "import")}, "neither scan read every file"
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import])
+        assert stored() == {(other, "import")}
+        _publish_calls(graph, {"a.py": ["f"]}, [])
+        assert stored() == set()
+        assert repo.execute("MATCH (n:Entity {structure_project: $n}) RETURN count(n) AS c", {"n": other}) == [{"c": 1}]
+    finally:
+        repo.execute("MATCH (n:Entity {structure_project: $n}) DETACH DELETE n", {"n": other})
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_file_outside_a_capped_scan_is_rewritten_when_it_returns_after_a_rules_change(graph):
+    """#908: the capped scan records the new rules although `b.py` still has symbols from the old."""
+    repo, _adapter, name, _root, _claim = graph
+    files = {"a.py": ["f"], "b.py": ["g"]}
+    _publish_calls(graph, files, [], signature="old")
+    repo.execute(
+        "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) SET p.scanner_schema = 15",
+        {"n": name},
+    )
+    _publish_calls(graph, {"a.py": ["f"]}, [], signature="new", eligible=2)
+    _publish_calls(graph, files, [], signature="new")
+
+    rows = repo.execute(
+        "MATCH (s:Entity {structure_project: $n, structure_role: 'symbol'}) "
+        "RETURN s.structure_path AS path, s.symbol_signature AS signature", {"n": name},
+    )
+    assert {row["path"]: row["signature"] for row in rows} == {"a.py::f": "new", "b.py::g": "new"}
+    heat = repo.execute(
+        "MATCH (f:Entity {structure_project: $n, structure_path: 'b.py'}) "
+        "RETURN coalesce(f.hot_count, 0) AS heat, f.symbols_truncated AS cut", {"n": name},
+    )
+    assert heat == [{"heat": 0, "cut": False}], "nobody edited b.py, and it is whole again"
+
+
+def test_the_stale_call_prune_starts_from_the_callers(graph):
+    """Started from the callees, it would visit every function of a file once per caller."""
+    repo, adapter, name, _root, claim = graph
+    adapter.bootstrap_phase_one()
+    repo.execute("CALL db.awaitIndexes()")
+    sent: list[tuple[str, dict]] = []
+
+    class Recorder:
+        def execute(self, query, params=None, **_options):
+            sent.append((query, params))
+            return []
+
+    writer = StructureGraphWriter(repo)
+    writer.neo4j = Recorder()
+    callers = [{"path": f"a.py::f{n}", "keep": ["b.py::g"]} for n in range(200)]
+    writer._delete_stale_call_edges(name, callers, claim.project_id)
+
+    def operators(plan: dict) -> list[str]:
+        own = f"{plan['operatorType']} {plan.get('args', {}).get('Details', '')}"
+        return [own] + [line for child in plan.get("children", []) for line in operators(child)]
+
+    assert len(sent) == 2
+    for query, params in sent:
+        with repo._get_driver().session(database="neo4j") as session:
+            plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
+        reads = [line for line in plan if "Seek" in line or "Scan" in line]
+        assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan

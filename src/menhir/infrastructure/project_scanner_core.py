@@ -199,7 +199,7 @@ class ProjectScanResult:
     symbols: list[SymbolEntry] = field(default_factory=list)
     truncated_symbol_files: list[str] = field(default_factory=list)
     call_edges: list[CallEdge] = field(default_factory=list)
-    # .py files listed in `files` whose imports this scan could not read (vanished mid-scan,
+    # Files listed in `files` whose imports, calls or project references this scan could not read (vanished mid-scan,
     # refused as an out-of-root link). Their stored edges are not evidence-free to prune (#680).
     import_sources_unread: list[str] = field(default_factory=list)
     # Coverage accounting. Three counts, not one ratio: `files_indexed / files_discovered`
@@ -274,15 +274,16 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
-# v17 (#1523, #1524): Rust `use` trees resolve to files, and a call whose name matches
+# v18 (#1523, #1524): Rust `use` trees resolve to files, and a call whose name matches
 # several files gets no guessed edge.
+# v17 (#908, #1353): Python call links follow types, constructors, re-exports and nested functions.
 # v16 (#1487): the file cap is 5,000 and drops data files before tests; 20,000 symbols per project.
 # v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
 # `.config/gcloud/` and others) are omitted, also from local ingest.
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 17
+SCANNER_SCHEMA_VERSION = 18
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

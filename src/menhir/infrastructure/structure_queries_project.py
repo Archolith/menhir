@@ -11,6 +11,7 @@ from datetime import (
 )
 from uuid import uuid4
 
+from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_scanner import (
     SCANNER_SCHEMA_VERSION,
     ProjectScanResult,
@@ -46,6 +47,8 @@ class ProjectWriteMixin:
         # whatever currently answers to the same display name.
         project_id = getattr(scan, "project_id", None)
 
+        unread = set(getattr(scan, "import_sources_unread", None) or [])
+
         # 0. Incremental diff — compare stored file mtimes to determine which
         #    files actually changed so we can skip symbol rewrites for the rest.
         stored_mtimes = self.get_file_mtimes(scan.name, project_id)
@@ -57,16 +60,20 @@ class ProjectWriteMixin:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
-            edited_paths = set(changed_paths)
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            # `_mark_symbols_outdated` clears the time of a file nobody edited.
+            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
-            if self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION:
+            new_schema = self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION
+            if new_schema:
                 changed_paths = set(scan_mtime_map)
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
             # file's symbols in or push them out. Rewrite it, or they stay missing with no mark.
-            stored_cut = self.stored_truncated_paths(scan.name, project_id)
             changed_paths |= (stored_cut ^ set(scan.truncated_symbol_files)) & set(scan_mtime_map)
+            # A file that could not be read keeps its stored symbols until the next scan (step 11d).
+            changed_paths -= unread
             deleted_paths = set(stored_mtimes.keys()) - set(scan_mtime_map.keys())
             logger.debug(
                 "Incremental diff: project=%s changed=%s deleted=%s",
@@ -85,6 +92,9 @@ class ProjectWriteMixin:
                     scan.name,
                     len(deleted_paths),
                 )
+                # They keep symbols written under the old rules, and this scan records the new ones.
+                if new_schema:
+                    self._mark_symbols_outdated(scan.name, sorted(deleted_paths), project_id)
             if edited_paths:
                 self._increment_heat(scan.name, list(edited_paths))
         else:
@@ -344,7 +354,6 @@ class ProjectWriteMixin:
         # 9b. #680: replace, not accumulate. A file that drops an import, or a test whose name
         #     now points at a better-ranked source, must lose the old edge.
         scanned_paths = [f.rel_path for f in scan.files]
-        unread = set(getattr(scan, "import_sources_unread", None) or [])
         sources = [p for p in scanned_paths if p not in unread]
         for rel_type, edges in (("TESTS", test_edges), ("IMPORTS", import_edges)):
             stale = self._delete_stale_derived_edges(
@@ -366,6 +375,18 @@ class ProjectWriteMixin:
         for ref in scan.cross_project_refs:
             self._write_calls_edge(scan.name, ref, session_id, user_id, now)
             edge_count += 1
+
+        #     The mechanism is part of the edge, so a pair can have two; prune those not found again.
+        #     A file that was not read could still hold the reference.
+        saw_every_file = not scan.partial_index and not unread
+        if saw_every_file:
+            stale_refs = self._delete_stale_project_call_edges(
+                scan.name,
+                [f"{ref.mechanism}:{ref.target_project}" for ref in scan.cross_project_refs],
+                project_id,
+            )
+            if stale_refs:
+                logger.info("Pruned %d stale project CALLS edges for project=%s", stale_refs, scan.name)
 
         # 11b. CONTAINS_REPO edges: umbrella project→nested repository. The scan stops at a
         #      nested repo rather than absorbing its files; this records the containment it
@@ -390,6 +411,10 @@ class ProjectWriteMixin:
                     scan.name,
                 )
 
+        # 11d. Symbols kept from an earlier scan because their file could not be read.
+        if stale_symbols := sorted(unread & set(stored_mtimes)):
+            self._mark_symbols_outdated(scan.name, stale_symbols, project_id)
+
         # 12. Symbols: delete stale + write new (DETACH DELETE also removes stale CALLS edges)
         #     Incremental: only touch symbols for files whose mtime changed.
         sym_entities, sym_edges = self._write_symbols(
@@ -412,6 +437,24 @@ class ProjectWriteMixin:
                 for ce in scan.call_edges
             ]
             edge_count += self._write_edges_batch("CALLS", intra_calls, scan.name)
+
+        # 13b. Replace, not accumulate (#908). A first complete scan starts with new symbols, so it has
+        #      nothing to prune. A call can depend on any file (a re-export, a base class), so one file
+        #      that was not read is enough to prove nothing.
+        if changed_paths is not None and saw_every_file:
+            callees: dict[str, list[str]] = {
+                symbol_structure_path(s.file_path, s.name, s.parent): []
+                for s in scan.symbols if s.kind != "class"
+            }
+            for ce in scan.call_edges:
+                callees.setdefault(ce.caller_path, []).append(ce.callee_path)
+            stale_calls = self._delete_stale_call_edges(
+                scan.name,
+                [{"path": path, "keep": keep} for path, keep in callees.items()],
+                project_id,
+            )
+            if stale_calls:
+                logger.info("Pruned %d stale CALLS edges for project=%s", stale_calls, scan.name)
 
         # This is the completion marker for the entire structural transaction. A failed
         # entity/edge/prune statement never publishes a new fingerprint, coverage or Beacon
