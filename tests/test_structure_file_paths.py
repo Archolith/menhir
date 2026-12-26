@@ -291,30 +291,101 @@ class _DocumentStore:
             return [{"root_path": self.root}] if self.root else []
         return []
 
-    def prefixes(self) -> list[str]:
-        return [str(p["prefix"]) for _q, p in self.calls if "prefix" in p]
+    def prefixes(self) -> list[list[str]]:
+        return [list(p["prefixes"]) for _q, p in self.calls if "prefixes" in p]
+
+    def document_queries(self) -> list[str]:
+        return [q for q, _p in self.calls if "structure_role: 'document'" in q]
 
 
 @pytest.mark.parametrize(
     ("path_filter", "expected"),
     [
-        ("./.agent", ".agent"),
-        ("\\.agent", ".agent"),
-        ("C:\\Repo\\.agent", ".agent"),
+        ("./.agent", [".agent"]),
+        ("\\.agent", [".agent"]),
+        ("C:\\Repo\\.agent", [".agent", "C:\\Repo\\.agent", "C:/Repo/.agent"]),
         # ingest_document keeps the absolute path it was given, so an absolute filter
         # outside the root must reach the graph exactly as the caller spelled it.
-        ("/some/dir", "/some/dir"),
-        ("D:\\Other\\docs", "D:\\Other\\docs"),
+        ("/some/dir", ["/some/dir"]),
+        ("D:\\Other\\docs", ["D:\\Other\\docs", "D:/Other/docs"]),
+        ("\\\\nas\\share\\docs", ["\\\\nas\\share\\docs", "//nas/share/docs"]),
         # A document written under a `doc:` structure_path filters as it always did.
-        ("doc:notes", "doc:notes"),
+        ("doc:notes", ["doc:notes"]),
     ],
 )
-def test_query_documents_normalizes_the_path_filter(path_filter: str, expected: str) -> None:
+def test_query_documents_normalizes_the_path_filter(
+    path_filter: str, expected: list[str]
+) -> None:
     store = _DocumentStore(root=_DOC_ROOT)
 
     StructureGraphWriter(neo4j=store).query_documents("proj", path_filter=path_filter)
 
     assert store.prefixes() == [expected]
+    queries = store.document_queries()
+    assert len(queries) == 1
+    assert "any(p IN $prefixes WHERE n.structure_path STARTS WITH p)" in queries[0]
+
+
+@pytest.mark.parametrize(
+    ("path_filter", "expected"),
+    [
+        ("C:\\Repo\\docs", ["docs", "C:\\Repo\\docs", "C:/Repo/docs"]),
+        (
+            "C:\\Repo\\docs\\guide.md",
+            ["docs/guide.md", "C:\\Repo\\docs\\guide.md", "C:/Repo/docs/guide.md"],
+        ),
+        ("C:/Repo/docs", ["docs", "C:/Repo/docs", "C:\\Repo\\docs"]),
+    ],
+)
+def test_query_documents_absolute_filter_under_root_keeps_both_forms(
+    path_filter: str, expected: list[str]
+) -> None:
+    store = _DocumentStore(root=_DOC_ROOT)
+
+    StructureGraphWriter(neo4j=store).query_documents("proj", path_filter=path_filter)
+
+    assert store.prefixes() == [expected]
+
+
+def test_query_documents_posix_absolute_filter_under_root_has_no_backslash_form() -> None:
+    store = _DocumentStore(root="/srv/repo")
+
+    StructureGraphWriter(neo4j=store).query_documents(
+        "proj", path_filter="/srv/repo/docs"
+    )
+
+    assert store.prefixes() == [["docs", "/srv/repo/docs"]]
+
+
+@pytest.mark.parametrize(
+    "path_filter",
+    [
+        "C:\\Repo",
+        "C:\\Repo\\",
+        "C:/Repo",
+        "C:/Repo/",
+        "c:\\repo",
+        ".",
+        "./",
+    ],
+)
+def test_query_documents_root_filter_adds_no_path_condition(path_filter: str) -> None:
+    store = _DocumentStore(root=_DOC_ROOT)
+
+    StructureGraphWriter(neo4j=store).query_documents("proj", path_filter=path_filter)
+
+    assert store.prefixes() == []
+    queries = store.document_queries()
+    assert len(queries) == 1
+    assert "STARTS WITH" not in queries[0]
+
+
+def test_query_documents_sibling_of_root_is_not_the_root() -> None:
+    store = _DocumentStore(root=_DOC_ROOT)
+
+    StructureGraphWriter(neo4j=store).query_documents("proj", path_filter="C:/Repo2")
+
+    assert store.prefixes() == [["C:/Repo2", "C:\\Repo2"]]
 
 
 # ---------------------------------------------------------------------------

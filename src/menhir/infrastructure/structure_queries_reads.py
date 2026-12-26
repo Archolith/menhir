@@ -9,6 +9,7 @@ from typing import Any
 
 from menhir.domain.structure_paths import (
     INDEXED_FILE_ROLES,
+    is_absolute_spelling,
     normalize_query_path,
     path_relative_to_root,
 )
@@ -19,6 +20,14 @@ from menhir.infrastructure.structure_queries_core import (
     _set_properties,
     _suite_command,
 )
+
+
+def _absolute_prefix_spellings(raw: str) -> list[str]:
+    """The filter as given plus its forward- and backward-slash spellings."""
+    variants = [raw, raw.replace("\\", "/")]
+    if not raw.startswith("/"):
+        variants.append(raw.replace("/", "\\"))
+    return list(dict.fromkeys(variants))
 
 
 class StructureReadMixin:
@@ -78,8 +87,14 @@ class StructureReadMixin:
         conditions: list[str] = []
 
         if path_filter:
-            conditions.append("n.structure_path STARTS WITH $prefix")
-            params["prefix"] = self._document_prefix(project, path_filter)
+            prefixes = self._document_prefixes(project, path_filter)
+            if prefixes:
+                # $prefix is the first spelling; a test on main pins that parameter.
+                conditions.append(
+                    "(n.structure_path STARTS WITH $prefix"
+                    " OR any(p IN $prefixes WHERE n.structure_path STARTS WITH p))"
+                )
+                params["prefix"], params["prefixes"] = prefixes[0], prefixes
 
         if document_type:
             conditions.append("n.document_type = $doc_type")
@@ -107,20 +122,32 @@ class StructureReadMixin:
             for r in rows
         ]
 
-    def _document_prefix(self, project: str, path_filter: str) -> str:
-        """Stored prefix spelling for a document path filter.
+    def _document_prefixes(self, project: str, path_filter: str) -> list[str]:
+        """Prefix spellings a document path filter can be stored under.
 
-        A relative spelling is normalized like every other read. An absolute one is made
-        repo-relative only when it lies under the project root: `write_document` stores the
-        absolute path it was handed, so any other absolute filter must reach the graph as given.
+        A relative spelling is normalized as every other read normalizes it. An absolute one
+        is made repo-relative when it lies under the project root, and also keeps its own
+        spellings: `write_document` stores the absolute path it was handed. The root itself
+        (any spelling), "." and "./" mean the whole project and add no path condition.
         """
         raw = path_filter.strip()
-        if not (raw.startswith("/") or (len(raw) > 1 and raw[1] == ":")):
-            return normalize_query_path(raw, prefix=True)
+        if not raw:
+            return []
+        # One leading backslash is a repo-relative slip (`\.agent`); two name a network share.
+        network_share = raw.startswith("\\\\")
+        absolute = network_share or (is_absolute_spelling(raw) and not raw.startswith("\\"))
+        if not absolute:
+            normalized = normalize_query_path(raw, prefix=True)
+            return [normalized] if normalized else []
         root = self.get_project_root_path(project) or ""
-        if path_relative_to_root(raw, root) is None:
-            return path_filter
-        return normalize_query_path(raw, root, prefix=True)
+        if root and normalize_query_path(raw, root, prefix=True) == "":
+            return []
+        prefixes = _absolute_prefix_spellings(raw)
+        if root and path_relative_to_root(raw, root) is not None:
+            relative = normalize_query_path(raw, root, prefix=True)
+            if relative:
+                prefixes.insert(0, relative)
+        return list(dict.fromkeys(prefixes))
 
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:
         """Return what a file imports and what imports it."""

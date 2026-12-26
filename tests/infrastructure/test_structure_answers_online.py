@@ -10,7 +10,9 @@ unindexed, and ``query_context`` on a directory returns an "error" key.
 The project listing reports the bound host, indexed commit and dirty flag: a same-host project,
 one bound to another host, one bound to a "remote:<label>" host, and a project node with no
 ProjectIdentity ("bound_host" empty). Every scan is published through ``MemoryGraphAdapter`` on
-both engines, and every test drops what it created. Run with ``pytest --run-online``.
+both engines, and every test drops what it created. A hand-written IMPORTS and TESTS edge from
+one project into another's file never shows up in the asked project's imports, tests or blast
+radius, which still report that project's own rows. Run with ``pytest --run-online``.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-from menhir.infrastructure.project_scanner import ProjectScanner
+from menhir.infrastructure.project_scanner import FileEntry, ProjectScanner
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_write_fence import IdentityClaim
 
@@ -266,6 +268,51 @@ def test_query_files_lists_scanned_documents_not_ingested_ones(engine_repo, tmp_
 
 
 # ---------------------------------------------------------------------------
+# Case 3b -- query_documents: absolute filters find scanned and ingested docs
+# ---------------------------------------------------------------------------
+
+
+def test_query_documents_absolute_filter_finds_scanned_and_ingested(
+    engine_repo, tmp_path
+) -> None:
+    name, project_id = _fresh("scope-docs")
+    root = (tmp_path / "proj").resolve()
+    _write_file(root, "pyproject.toml", "[project]\nname = 'p'\n")
+    _write_file(root, "docs/readme.md", "# Docs\n")
+    claim = _identity(engine_repo, project_id, root)
+    ingested = str((root / "docs" / "guide.md").resolve())
+    try:
+        scan = ProjectScanner().scan(root, name=name)
+        # The scanner's bounded orientation set lives under .agent; this fixture needs a
+        # scanned document under docs/ so the same folder holds scanned and ingested rows.
+        scan.files.append(FileEntry("docs/readme.md", role="document", description="# Docs"))
+        scan.files_discovered = len(scan.files)
+        scan.files_eligible = len(scan.files)
+        scan.files_indexed = len(scan.files)
+        scan.project_id = claim.project_id
+        scan.identity_generation = claim.generation
+        _publish_scan(engine_repo, scan, claim)
+        MemoryGraphAdapter(engine_repo).write_document(
+            ingested,
+            "ingested body",
+            project=name,
+            structure_path=ingested,
+            project_id=claim.project_id,
+            identity_generation=claim.generation,
+            identity_root=str(root),
+            session_id="s",
+            user_id="u",
+        )
+        reader = _reader(engine_repo)
+        folder = reader.query_documents(name, path_filter=str(root / "docs"))
+        assert {row["path"] for row in folder} == {"docs/readme.md", ingested}
+        exact = reader.query_documents(name, path_filter=ingested)
+        assert [row["path"] for row in exact] == [ingested]
+    finally:
+        _drop_names(engine_repo, [name], [project_id])
+
+
+# ---------------------------------------------------------------------------
 # Case 4 -- query_context on a directory
 # ---------------------------------------------------------------------------
 
@@ -345,3 +392,92 @@ def test_list_structure_projects_reports_binding_commit_and_dirty(engine_repo, t
             [same, other, remote, orphan],
             [same_id, other_id, remote_id, orphan_id],
         )
+
+
+# ---------------------------------------------------------------------------
+# Case 6 -- project scoping: another project's edges into a file are not rows
+# ---------------------------------------------------------------------------
+
+
+def _plant_foreign_edge(
+    engine: Any,
+    rel_type: str,
+    source: tuple[str, str],
+    target: tuple[str, str],
+) -> None:
+    """Create one edge from *source* to *target* the way the writer draws it, and assert it landed.
+
+    Both ends are named by (project, path). The writer only ever links two rows of the project
+    being published, so an edge from one project's file into another's is exactly the cross
+    boundary the readers must not traverse. The CREATE must return a row: an unmatched MATCH
+    would otherwise leave the test passing with no edge at all.
+    """
+    rows = engine.execute(
+        f"""
+        MATCH (s:Entity {{structure_project: $sp, structure_path: $spath}})
+        MATCH (t:Entity {{structure_project: $tp, structure_path: $tpath}})
+        CREATE (s)-[r:{rel_type}]->(t)
+        RETURN count(r) AS cnt
+        """,
+        {"sp": source[0], "spath": source[1], "tp": target[0], "tpath": target[1]},
+    )
+    assert rows and int(rows[0]["cnt"]) == 1, f"{rel_type} edge not created: {rows}"
+
+
+def test_readers_answer_with_the_asked_project_only(engine_repo, tmp_path) -> None:
+    a_name, a_id = _fresh("scope-a")
+    b_name, b_id = _fresh("scope-b")
+    a_root = (tmp_path / "proj-a").resolve()
+    b_root = (tmp_path / "proj-b").resolve()
+    # A: an importer and a test of pkg/core.py, both real scanned files.
+    _write_file(a_root, "pyproject.toml", "[project]\nname = 'a'\n")
+    _write_file(a_root, "pkg/core.py", "def alpha():\n    return 1\n")
+    _write_file(
+        a_root,
+        "pkg/user.py",
+        "from pkg.core import alpha\n\n\ndef beta():\n    return alpha()\n",
+    )
+    _write_file(a_root, "tests/test_core.py", "def test_alpha():\n    assert 1 == 1\n")
+    # B: names that cannot collide with A's files.
+    _write_file(b_root, "pyproject.toml", "[project]\nname = 'b'\n")
+    _write_file(b_root, "otherpkg/foreign.py", "def gamma():\n    return 2\n")
+    _write_file(b_root, "tests/test_foreign.py", "def test_gamma():\n    assert 2 == 2\n")
+    try:
+        _publish_tree(engine_repo, a_root, a_name, _identity(engine_repo, a_id, a_root))
+        _publish_tree(engine_repo, b_root, b_name, _identity(engine_repo, b_id, b_root))
+
+        # Same types, direction and endpoints as the writer's own batches: importer -> imported,
+        # test -> source. A reader that omitted structure_project would follow these into B.
+        _plant_foreign_edge(
+            engine_repo, "IMPORTS", (b_name, "otherpkg/foreign.py"), (a_name, "pkg/core.py")
+        )
+        _plant_foreign_edge(
+            engine_repo, "TESTS", (b_name, "tests/test_foreign.py"), (a_name, "pkg/core.py")
+        )
+
+        reader = _reader(engine_repo)
+
+        imports = reader.query_imports(a_name, "pkg/core.py")
+        assert imports["imports"] == []
+        assert imports["imported_by"] == ["pkg/user.py"]
+        assert "foreign" not in repr(imports)
+
+        tests = reader.query_tests(a_name, "pkg/core.py")
+        assert tests == [{"test": "tests/test_core.py", "source": "pkg/core.py"}]
+        assert "foreign" not in repr(tests)
+
+        radius = reader.query_blast_radius(a_name, ["pkg/core.py"])
+        assert radius["directly_affected"] == ["pkg/user.py"]
+        assert radius["transitively_affected"] == []
+        assert radius["affected_tests"] == [
+            {"test": "tests/test_core.py", "covers": "pkg/core.py", "via": "name"}
+        ]
+        assert all(c["caller_file"] == "pkg/user.py" for c in radius["function_callers"])
+        assert all(row["file"] == "pkg/core.py" for row in radius["uncertain_callers"] or [])
+        assert all(
+            row["file_path"] in ("pkg/core.py", "pkg/user.py") for row in radius["open_todos"]
+        )
+        assert all(row["linked_file"] == "pkg/core.py" for row in radius["related_memories"])
+        assert "foreign" not in repr(radius)
+    finally:
+        _drop_names(engine_repo, [a_name, b_name], [a_id, b_id])

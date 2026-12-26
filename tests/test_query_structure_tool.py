@@ -754,10 +754,10 @@ def test_context_query_matches_only_indexed_file_roles() -> None:
 
 
 _LINK_GAP_CASES = [
-    ("src/A.java", "Java files can use each other without an import, and Menhir's file links come only from imports"),
-    ("src/A.kt", "Kotlin files can use each other without an import, and Menhir's file links come only from imports"),
-    ("pkg/a.go", "Go files can use each other without an import, and Menhir's file links come only from imports"),
-    ("src/a.c", "C files can use each other without an import, and Menhir's file links come only from imports"),
+    ("src/A.java", "Java files can use each other without an import, and Menhir can miss those links"),
+    ("src/A.kt", "Kotlin files can use each other without an import, and Menhir can miss those links"),
+    ("pkg/a.go", "Go files can use each other without an import, and Menhir can miss those links"),
+    ("src/a.c", "C files can use each other without an import, and Menhir can miss those links"),
     ("src/a.rb", "Menhir does not read import links for .rb files"),
     ("web/app.min.js", "Menhir does not read import links for .min.js files"),
 ]
@@ -785,11 +785,11 @@ def _negative_answer(query_type: str, path: str):
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("src/A.java", "Java files can use each other without an import, and Menhir's file links come only from imports"),
-        ("src/A.kt", "Kotlin files can use each other without an import, and Menhir's file links come only from imports"),
-        ("pkg/a.go", "Go files can use each other without an import, and Menhir's file links come only from imports"),
-        ("src/a.c", "C files can use each other without an import, and Menhir's file links come only from imports"),
-        ("src/a.cpp", "C++ files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/A.java", "Java files can use each other without an import, and Menhir can miss those links"),
+        ("src/A.kt", "Kotlin files can use each other without an import, and Menhir can miss those links"),
+        ("pkg/a.go", "Go files can use each other without an import, and Menhir can miss those links"),
+        ("src/a.c", "C files can use each other without an import, and Menhir can miss those links"),
+        ("src/a.cpp", "C++ files can use each other without an import, and Menhir can miss those links"),
         ("src/a.rb", "Menhir does not read import links for .rb files"),
         ("ui/App.vue", "Menhir does not read import links for .vue files"),
         ("web/app.min.js", "Menhir does not read import links for .min.js files"),
@@ -798,7 +798,7 @@ def _negative_answer(query_type: str, path: str):
         ("src/a.ts", ""),
         ("src/a.tsx", ""),
         ("src/a.js", ""),
-        ("src/a.rs", "Rust files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/a.rs", "Rust files can use each other without an import, and Menhir can miss those links"),
         ("", ""),
         (".", ""),
     ],
@@ -827,7 +827,7 @@ def test_an_unlinked_language_never_reads_as_fully_indexed(
 @pytest.mark.parametrize("path", ["src/a.py", "src/a.ts"])
 def test_linked_languages_still_say_project_fully_indexed(query_type: str, path: str) -> None:
     out = _run(
-        _backend(_projects(), _negative_answer(query_type, path)),
+        _probe_backend(_negative_answer(query_type, path), {"path": path}),
         query_type=query_type, project="p1", path=path,
     )
 
@@ -867,7 +867,7 @@ def test_a_listed_answer_for_an_unlinked_language_warns_once(
         query_type=query_type, project="p1", path="pkg/a.go",
     )
 
-    clause = "Go files can use each other without an import, and Menhir's file links come only from imports"
+    clause = "Go files can use each other without an import, and Menhir can miss those links"
     assert out.count(clause) == 1
     assert "fully indexed" not in out
 
@@ -1156,3 +1156,198 @@ def test_the_project_list_says_which_project_is_still_being_saved() -> None:
     out = _run(_backend(projects, None), query_type="projects")
     assert "STILL BEING SAVED" in out and "12 of 40 folders" in out
     assert "cap" not in out
+
+
+# ---------------------------------------------------------------------------
+# Tests-only holes in what the structure graph maps or reads
+# ---------------------------------------------------------------------------
+
+def test_tests_query_without_path_names_the_mapped_languages() -> None:
+    out = _run(_backend(_projects(), []), query_type="tests", project="p1")
+
+    assert (
+        "No test mappings found in p1. Menhir maps tests only for Python, TypeScript and "
+        "JavaScript files."
+    ) in out
+    assert "fully indexed" not in out
+
+
+@pytest.mark.parametrize(
+    ("project_meta", "expected"),
+    [
+        ({"files_eligible": 100, "files_indexed": 40, "partial_index": True},
+         "only partially indexed"),
+        ({"files_eligible": None, "files_indexed": None}, "completeness is unverified"),
+        ({"partial_index": True, "folders_total": 40, "folders_pending": 12, "first_scan": True},
+         "12 of 40 folders"),
+        ({"files_unfollowed_imports": 3}, "3 files import project code"),
+    ],
+)
+def test_tests_query_without_path_keeps_coverage_qualifiers(
+    project_meta: dict, expected: str
+) -> None:
+    out = _run(_backend(_projects(**project_meta), []), query_type="tests", project="p1")
+
+    assert "No test mappings found in p1." in out
+    assert "Menhir maps tests only for Python, TypeScript and JavaScript files." in out
+    assert expected in out
+    assert "fully indexed" not in out
+
+
+@pytest.mark.parametrize(
+    ("path", "gap"),
+    [
+        ("src/Foo.cs", "Menhir does not read symbols from .cs files"),
+        ("web/app.min.js", "Menhir does not read symbols from .min.js files"),
+        ("ui/App.vue", "Menhir does not read symbols from .vue files"),
+    ],
+)
+def test_symbols_for_an_unparsed_file_says_menhir_does_not_read_them(
+    path: str, gap: str
+) -> None:
+    backend = _probe_backend(
+        {"symbols": [], "truncated": False},
+        {"path": path, "summary": "", "symbols": [], "imports": [], "imported_by": []},
+    )
+    out = _run(backend, query_type="symbols", project="p1", path=path)
+
+    assert gap in out
+    assert path in out
+    assert "No symbols found" not in out
+    assert "fully indexed" not in out
+
+
+@pytest.mark.parametrize(
+    ("path", "gap"),
+    [
+        ("src/Foo.cs", "Menhir does not read symbols from .cs files"),
+        ("web/app.min.js", "Menhir does not read symbols from .min.js files"),
+        ("ui/App.vue", "Menhir does not read symbols from .vue files"),
+    ],
+)
+def test_context_for_an_unparsed_file_says_menhir_does_not_read_them(
+    path: str, gap: str
+) -> None:
+    context = {
+        "path": path, "summary": "", "truncated": False, "symbols": [],
+        "imports": [], "imported_by": [], "tested_by": [],
+    }
+    out = _run(_backend(_projects(), context), query_type="context", project="p1", path=path)
+
+    assert gap in out
+    assert "(none)" not in out
+
+
+def test_symbols_for_an_unindexed_unparsed_file_still_refuses() -> None:
+    backend = _probe_backend(
+        {"symbols": [], "truncated": False},
+        {"error": "File not found in structure graph: src/Foo.cs"},
+    )
+    raw = asyncio.run(
+        _make_tool(backend).execute(query_type="symbols", project="p1", path="src/Foo.cs")
+    )
+    error_of(raw, code="not_indexed")
+    assert "Menhir does not read symbols" not in text_of(raw)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("src/a.py", ""),
+        ("src/a.ts", ""),
+        ("src/Foo.cs", "Menhir does not read symbols from .cs files"),
+        ("web/app.min.js", "Menhir does not read symbols from .min.js files"),
+        ("ui/App.vue", "Menhir does not read symbols from .vue files"),
+        ("", ""),
+    ],
+)
+def test_symbol_read_gap(path: str, expected: str) -> None:
+    from menhir.infrastructure.polyglot_treesitter_core import symbol_read_gap
+
+    assert symbol_read_gap(path) == expected
+
+
+# ---------------------------------------------------------------------------
+# A failed index probe and an empty filtered documents answer never claim completeness
+# ---------------------------------------------------------------------------
+
+_PROBE_NOTE = (
+    " — NOTE: could not check whether this path is indexed, so this is not evidence of absence."
+)
+
+
+def _failing_probe_backend(answer: object, project_meta: dict | None = None):
+    projects = _projects(**(project_meta or {}))
+    backend = MagicMock()
+
+    async def fake(project, query_type, params=None):
+        if query_type == "projects":
+            return projects
+        return {} if query_type == "context" else answer
+
+    backend.query_structure = AsyncMock(side_effect=fake)
+    return backend
+
+
+@pytest.mark.parametrize(
+    ("query_type", "answer"),
+    [
+        ("imports", {"imports": [], "imported_by": []}),
+        ("tests", []),
+        ("symbols", {"symbols": [], "truncated": False}),
+    ],
+)
+def test_a_failed_index_probe_never_reads_as_fully_indexed(
+    query_type: str, answer: object
+) -> None:
+    out = _run(
+        _failing_probe_backend(answer),
+        query_type=query_type, project="p1", path="src/a.py",
+    )
+
+    assert "fully indexed" not in out
+    assert _PROBE_NOTE in out
+
+
+@pytest.mark.parametrize(
+    ("query_type", "answer"),
+    [
+        ("imports", {"imports": [], "imported_by": []}),
+        ("tests", []),
+        ("symbols", {"symbols": [], "truncated": False}),
+    ],
+)
+def test_a_failed_index_probe_keeps_another_coverage_qualifier(
+    query_type: str, answer: object
+) -> None:
+    out = _run(
+        _failing_probe_backend(
+            answer, {"files_eligible": 100, "files_indexed": 40, "partial_index": True}
+        ),
+        query_type=query_type, project="p1", path="src/a.py",
+    )
+
+    assert "only partially indexed" in out
+    assert "could not check whether this path is indexed" not in out
+
+
+def test_empty_filtered_documents_answer_names_the_filter() -> None:
+    out = _run(_backend(_projects(), []), query_type="documents", project="p1", path="docs")
+
+    assert "No documents found for p1 under 'docs'" in out
+    assert "fully indexed" not in out
+    assert "not in the index" in out
+
+
+def test_empty_unfiltered_documents_answer_is_unchanged() -> None:
+    out = _run(_backend(_projects(), []), query_type="documents", project="p1")
+
+    assert out == "No documents found for p1. (project fully indexed)"
+
+
+def test_tests_query_on_the_root_is_the_no_path_answer() -> None:
+    backend = _probe_backend([], {"error": "File not found in structure graph"})
+
+    out = _run(backend, query_type="tests", project="p1", path="./")
+
+    assert "No test mappings found in p1. Menhir maps tests only for" in out

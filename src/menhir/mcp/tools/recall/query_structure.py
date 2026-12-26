@@ -10,7 +10,7 @@ from menhir.domain.structure_paths import (
     normalize_query_path,
     normalize_query_paths,
 )
-from menhir.infrastructure.polyglot_treesitter_core import import_link_gap
+from menhir.infrastructure.polyglot_treesitter_core import import_link_gap, symbol_read_gap
 from menhir.infrastructure.project_identity_binding import binding_host
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.tools.base import BaseTextTool
@@ -397,8 +397,10 @@ class QueryStructureTool(BaseTextTool):
                     project, "imports", {"file_path": path}
                 )
                 if not result["imports"] and not result["imported_by"]:
-                    if await _path_indexed(backend, project, path) is False:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
                         raise McpToolRefusal(_not_indexed(project, path, "imports"), code="not_indexed")
+                    neg = _probed_qualifier(neg, indexed)
                 lines = [f"Import graph for {path}:"]
                 if result["imports"]:
                     lines.append(f"  Imports ({len(result['imports'])}):")
@@ -415,15 +417,19 @@ class QueryStructureTool(BaseTextTool):
                 return "\n".join(lines)
 
             if query_type == "tests":
+                path = "" if path == "." else path  # the root means every mapping
                 kwargs = {"file_path": path} if path else {}
                 tests = await backend.query_structure(project, "tests", kwargs)
-                if not tests and path and await _path_indexed(backend, project, path) is False:
-                    raise McpToolRefusal(_not_indexed(project, path, "test mappings"), code="not_indexed")
+                if not tests and path:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
+                        raise McpToolRefusal(_not_indexed(project, path, "test mappings"), code="not_indexed")
+                    return f"No test mappings found{_probed_qualifier(neg, indexed)} for {path}."
                 if not tests:
+                    qualifier = "" if neg == " (project fully indexed)" else neg
                     return (
-                        f"No test mappings found{neg}"
-                        + (f" for {path}" if path else f" in {project}")
-                        + "."
+                        f"No test mappings found in {project}. Menhir maps tests only for "
+                        f"Python, TypeScript and JavaScript files.{qualifier}"
                     )
                 lines = [
                     "Test coverage"
@@ -490,8 +496,10 @@ class QueryStructureTool(BaseTextTool):
                 if path and not (result or {}).get("symbols") and not (result or {}).get("truncated"):
                     if path.endswith("/"):
                         return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
-                    if await _path_indexed(backend, project, path) is False:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
                         raise McpToolRefusal(_not_indexed(project, path, "symbols"), code="not_indexed")
+                    neg = _probed_qualifier(neg, indexed)
                 return _format_symbols(result, path, project, neg=neg)
 
             if query_type == "context":
@@ -507,6 +515,8 @@ class QueryStructureTool(BaseTextTool):
                 kwargs = {"path": path} if path else {}
                 result = await backend.query_structure(project, "documents", kwargs)
                 if not result:
+                    if path:
+                        return _empty_prefix(f"No documents found for {project} under '{path}'", neg)
                     return f"No documents found for {project}.{neg}"
                 lines = [f"Documents for {project} ({len(result)}):"]
                 for d in result:
@@ -630,6 +640,16 @@ def _not_indexed(project: str, path: str, what: str) -> str:
         "path, or re-scan with "
         "ingest_project(path=..., force=True), then retry."
     )
+
+
+def _probed_qualifier(neg: str, indexed: bool | None) -> str:
+    """*neg* with the all-clear replaced when the index probe could not tell."""
+    if indexed is None and neg == " (project fully indexed)":
+        return (
+            " — NOTE: could not check whether this path is indexed, so this is not evidence "
+            "of absence."
+        )
+    return neg
 
 
 def _empty_prefix(head: str, neg: str) -> str:
@@ -1127,6 +1147,8 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
     if not symbols and truncated:
         return f"Symbols in {scope}: {_SYMBOLS_LEFT_OUT}"
     if not symbols:
+        if path and not path.endswith("/") and (gap := symbol_read_gap(path)):
+            return f"No symbols for {scope}: {gap}."
         return f"No symbols found for {scope}.{neg}"
     lines = [
         f"Symbols in {scope} ({len(symbols)})"
@@ -1167,7 +1189,12 @@ def _format_context(data: dict) -> str:
             doc = f"  # {s['doc']}" if s.get("doc") else ""
             lines.append(f"{prefix}{s['sig']}{dec}{doc}  (line {s.get('line', '?')})")
     else:
-        lines.append(f"  {_SYMBOLS_LEFT_OUT}" if truncated else "  (none)")
+        if truncated:
+            lines.append(f"  {_SYMBOLS_LEFT_OUT}")
+        elif gap := symbol_read_gap(str(data.get("path", ""))):
+            lines.append(f"  {gap}.")
+        else:
+            lines.append("  (none)")
     imports = data.get("imports", [])
     if imports:
         lines.append(f"\nImports ({len(imports)}):")
