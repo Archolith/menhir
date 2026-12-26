@@ -81,6 +81,8 @@ def derived_reason_codes(derived: Mapping[str, object]) -> list[str]:
         reasons.append("merge_audits_unscrubbed")
     if derived.get("twin_missing"):
         reasons.append("twin_missing")
+    if _number(derived, "late_held") > 0:
+        reasons.append("entity_held_by_other_operation")
     return reasons
 
 

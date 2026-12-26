@@ -80,7 +80,8 @@ namespace delete and unmerge do not depend on either switch.
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
-  text are blanked and it is flagged for re-derivation from the remaining sources. Every namespace
+  text are blanked and it is flagged for re-derivation from the remaining sources. An entity that
+  loses its other sources while the erase is running is deleted too. Every namespace
   has a "you" entity. Erasing a memory never deletes the anchored "you" entity: its text is
   scrubbed and it is rebuilt from the remaining sources, and it can be left with an empty summary.
   The separate inferred "you" entity can still be deleted, and passing the id of either one to
@@ -90,8 +91,11 @@ namespace delete and unmerge do not depend on either switch.
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
   an erase finishes, history recorded afterwards for a recreated "you" entity is saved again;
-  before, it was silently dropped forever. Databases already affected are repaired by a background
-  pass at startup, except ids whose erase epoch is unknown, which stay blocked.
+  before, it was silently dropped forever. An entity or fact the erase planned to delete but kept
+  because another memory now supports it is no longer blocked: history recorded after the erase
+  finishes is saved again. Only items the erase actually deleted stay blocked. Databases already
+  affected are repaired by a background pass at startup, except ids whose erase epoch is unknown,
+  which stay blocked.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, the check notes
@@ -225,6 +229,10 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - **Derived items with unknown provenance.** When an entity's facts have no recorded source
   episodes (older data), the erase cannot tell whether the erased memory wrote them, so it leaves
   them and replies `erased_incomplete` with the reason `unknown_provenance`.
+- **An entity held by another unfinished operation.** If another unfinished operation holds an
+  entity the erase would delete and is still in progress, the erase stops before deleting
+  anything and can be retried. If that operation is waiting for operator review, the entity is
+  left and the erase replies `erased_incomplete` with the reason `entity_held_by_other_operation`.
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.

@@ -18,7 +18,7 @@ import contextlib
 import logging
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,17 +44,20 @@ from menhir.domain.self_identity import self_uuids_for_namespace
 # INVENTORY_RESTORED: marker recorded in the same call that restores an operator-named subject
 # when a row's recorded subjects were missing. Value is the fixed text ``memory`` or ``namespace``.
 # Born purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+# HELD_ENTITY: an entity uuid this op found late but could not lock; value is that uuid. Born
+# purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
 INVENTORY_RESTORED = "INVENTORY_RESTORED"
+HELD_ENTITY = "HELD_ENTITY"
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
         "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
-        INVENTORY_RESTORED,
+        INVENTORY_RESTORED, HELD_ENTITY,
     }
 )
 
 #: Subject types with no sidecar text to purge: stored already purged.
-_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED})
+_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED, HELD_ENTITY})
 
 _EXPLICIT_ERASURE_KIND = "EXPLICIT_ERASURE"
 
@@ -471,4 +474,40 @@ def release_self_subjects(
                     (subject_value,),
                 )
             released += 1
+    return released
+
+
+def release_flagged_survivors(
+    conn: sqlite3.Connection,
+    *,
+    op_id: str,
+    epoch: int,
+    subject_epochs: Mapping[str, int] | None = None,
+) -> int:
+    """Release flagged uuids that survived *op_id* at *epoch*.
+
+    A flagged uuid is skipped if any op holds a closure row for it or a denylist row fences
+    it; denylist rows are never deleted or changed. Caller owns the transaction.
+    """
+    if not _has_table(conn, "erasure_subjects"):
+        return 0
+    sql = (
+        "SELECT DISTINCT f.subject_value FROM erasure_subjects AS f "
+        "WHERE f.op_id = ? AND f.subject_type = 'FLAGGED_UUID' "
+        "AND NOT EXISTS (SELECT 1 FROM erasure_subjects AS s "
+        "WHERE s.subject_value = f.subject_value AND s.subject_type IN "
+        "('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID', 'DEPARTED_UUID'))"
+    )
+    if _has_table(conn, "erased_subject_denylist"):
+        sql += (
+            " AND NOT EXISTS (SELECT 1 FROM erased_subject_denylist AS d "
+            "WHERE d.subject_value = f.subject_value)"
+        )
+    released = 0
+    for (subject_value,) in conn.execute(sql, (op_id,)).fetchall():
+        e = subject_epochs.get(subject_value, epoch) if subject_epochs else epoch
+        if e < 1:
+            continue
+        _record_release_epoch(conn, subject_value, int(e))
+        released += 1
     return released
