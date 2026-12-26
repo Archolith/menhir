@@ -2156,7 +2156,11 @@ class ErasureCoordinator:
     ) -> int:
         """Delete each target with the whole erasure's uuids in scope, then scrub merge audits.
 
-        The targets' retry keys are recorded before the first delete (ADR 0028 decision 2).
+        The targets' retry keys are recorded before the first delete (ADR 0028 decision 2). The
+        pre-delete merge-audit scrub runs before the first cascade and checkpoints the ids it
+        reports, so they survive the delete; the post-delete pass still runs with the deleted
+        entity ids. Both passes can meet the same unreadable entry, so their unscrubbed counts
+        are folded with ``max`` rather than summed.
         """
         guard = {} if attempt is None else {"attempt": attempt}
         record = record or partial(self.subjects.record_subjects, op_id)
@@ -2193,6 +2197,15 @@ class ErasureCoordinator:
                 known.update(extra)
                 flagged.update(live)
 
+        pre_unscrubbed = self._run_merge_audit_scrub(
+            derived,
+            "scrub_merge_audit_before_erase",
+            targets,
+            receipt=receipt,
+            guard=guard,
+            checkpoint=checkpoint,
+        )
+        derived["merge_audits_unscrubbed"] += pre_unscrubbed
         for target in targets:
             result = (
                 detailed(
@@ -2214,28 +2227,53 @@ class ErasureCoordinator:
             else:
                 touched = bool(self.graph_adapter.delete_memory(target))
             deleted += 1 if touched else 0
-        scrub = getattr(self.graph_adapter, "scrub_merge_audit_for_episodes", None)
-        if callable(scrub):
-            scrubbed = scrub(
-                list(targets),
-                sorted(derived["entities_deleted"]),
-                **receipt,
-                **guard,
-                **({"namespace": derived["caller_namespace"]}
-                   if derived.get("caller_namespace") else {}),
-            )
-            if isinstance(scrubbed, dict):
-                derived["merge_audits_tombstoned"] += int(
-                    scrubbed.get("merge_audits_tombstoned") or 0
-                )
-                derived["merge_audits_unscrubbed"] += int(
-                    scrubbed.get("merge_audits_unscrubbed") or 0
-                )
-                derived["extra_uuids"].update(
-                    str(u) for u in scrubbed.get("merge_absorbed_uuids") or [] if u
-                )
-                checkpoint()
+        after_unscrubbed = self._run_merge_audit_scrub(
+            derived,
+            "scrub_merge_audit_for_episodes",
+            targets,
+            deleted=sorted(derived["entities_deleted"]),
+            receipt=receipt,
+            guard=guard,
+            checkpoint=checkpoint,
+        )
+        derived["merge_audits_unscrubbed"] += max(0, after_unscrubbed - pre_unscrubbed)
         return deleted
+
+    def _run_merge_audit_scrub(
+        self,
+        derived: dict[str, Any],
+        method_name: str,
+        targets: list[str],
+        *,
+        deleted: list[str] | None = None,
+        receipt: dict[str, Any],
+        guard: dict[str, Any],
+        checkpoint: Callable[[], None],
+    ) -> int:
+        """Call one adapter merge-audit scrub, fold a dict result, return its unscrubbed count.
+
+        The two passes may see the same unreadable entry, so the caller folds the returned
+        counts with ``max``. An absent method or a non-dict result folds nothing.
+        """
+        method = getattr(self.graph_adapter, method_name, None)
+        if not callable(method):
+            return 0
+        args = (list(targets),) if deleted is None else (list(targets), deleted)
+        namespace = derived.get("caller_namespace")
+        result = method(
+            *args,
+            **receipt,
+            **guard,
+            **({"namespace": namespace} if namespace else {}),
+        )
+        if not isinstance(result, dict):
+            return 0
+        derived["merge_audits_tombstoned"] += int(result.get("merge_audits_tombstoned") or 0)
+        derived["extra_uuids"].update(
+            str(u) for u in result.get("merge_absorbed_uuids") or [] if u
+        )
+        checkpoint()
+        return int(result.get("merge_audits_unscrubbed") or 0)
 
     def _connect(self) -> sqlite3.Connection:
         """One connection over the shared sidecar file, so intent and inventory are atomic."""
