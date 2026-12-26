@@ -100,6 +100,20 @@ async def _stop_unmatched_history_clear_task() -> None:
     _state.unmatched_history_clear_task = None
 
 
+async def _stop_self_release_task() -> None:
+    """Cancel the background self release pass and give it a bounded time to stop.
+
+    Cleanup then runs either way. Closing the graph under a stuck read is safe: the pass
+    writes nothing once it is stopped, and an embedded graph is only saved by its close.
+    """
+    task = _state.self_release_task
+    if isinstance(task, asyncio.Task) and not task.done():
+        task.cancel()
+        # A little longer than the task's own wait for its worker, so that one normally ends it.
+        await wait_out(task, STOP_WAIT_S + 1.0)
+    _state.self_release_task = None
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -110,6 +124,7 @@ async def _shutdown_runtime() -> None:
                 await orphan_task
             _state.orphan_recovery_task = None
         await _stop_unmatched_history_clear_task()
+        await _stop_self_release_task()
         await _stop_scheduler()
         await _cleanup_built_artifacts(built)
     finally:

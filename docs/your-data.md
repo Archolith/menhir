@@ -77,16 +77,23 @@ namespace delete and unmerge do not depend on either switch.
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
   memory supports is deleted; one other memories also support keeps them, but its summary and fact
-  text are blanked and it is flagged for re-derivation from the remaining sources. Content that
-  conflict resolution absorbed from the memory is cut out of the surviving entity, except from a
-  compressed summary (#902, below). Views built
-  from the memory stay as empty nodes: their text, values and subject names are removed from every
-  version (current, superseded and retired), including text that came from other memories. A
-  namespace erase and the turn-evidence purge on both engines do the same.
+  text are blanked and it is flagged for re-derivation from the remaining sources. Every namespace
+  has a "you" entity. Erasing a memory never deletes the anchored "you" entity: its text is
+  scrubbed and it is rebuilt from the remaining sources, and it can be left with an empty summary.
+  The separate inferred "you" entity can still be deleted, and passing the id of either one to
+  `delete_memory` still deletes it. Content that conflict resolution absorbed
+  from the memory is cut out of the surviving entity, except from a compressed summary (#902,
+  below). Views built from the memory stay as empty nodes: their text, values and subject names
+  are removed from every version (current, superseded and retired), including text that came from
+  other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
+  an erase finishes, history recorded afterwards for a recreated "you" entity is saved again;
+  before, it was silently dropped forever. Databases already affected are repaired by a background
+  pass at startup, except ids whose erase epoch is unknown, which stay blocked.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, the check notes
-  that carry the namespace, and the read markers and merge rebind records. It counts the check
+  that carry the namespace, and the read markers and merge rebind records. It deletes both the
+  anchored and the inferred "you" entity. It counts the check
   notes that carry the namespace in its preview, in `deleted` and against `max_nodes`; older notes
   written without a namespace are deleted with their memory but are not counted. It refuses
   `default`, the shared structure group and a name with spaces around it, and `max_nodes` is a

@@ -693,6 +693,9 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # erased_subject_denylist -- subject keys only, never content (P3 denylist)
         ("erased_subject_denylist", "subject_value"),
         ("erased_subject_denylist", "op_id"),
+        # erased_subject_release (#883) -- subject keys and an erase epoch, never content
+        ("erased_subject_release", "subject_value"),
+        ("erased_subject_release", "epoch"),
         # departed_subjects (#895) -- which namespace a node belonged to before it left the
         # graph: a node uuid, the namespace name, a closed kind label and a timestamp.
         ("departed_subjects", "subject_uuid"),

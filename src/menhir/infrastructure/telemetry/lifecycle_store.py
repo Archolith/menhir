@@ -103,6 +103,54 @@ class MergeAuditUnavailable(RuntimeError):
     """
 
 
+def _released_subject(
+    conn: sqlite3.Connection,
+    tables: set[str],
+    node_uuid: str,
+    read_epoch: int | None,
+) -> bool:
+    """Whether an ``erased_subject_release`` epoch lets ``node_uuid`` archive again (W1)."""
+    if read_epoch is None or "erased_subject_release" not in tables:
+        return False
+    release = conn.execute(
+        "SELECT epoch FROM erased_subject_release WHERE subject_value = ?",
+        (node_uuid,),
+    ).fetchone()
+    return release is not None and read_epoch >= int(release[0])
+
+
+def _subject_rows_refuse(
+    conn: sqlite3.Connection,
+    tables: set[str],
+    node_uuid: str,
+    read_epoch: int | None,
+) -> bool:
+    """Whether an erasure row refuses a memory revision for ``node_uuid`` (W1)."""
+    if "erasure_subjects" in tables:
+        rows = conn.execute(
+            """
+            SELECT purged_at FROM erasure_subjects
+            WHERE subject_type IN
+                ('NODE_UUID', 'DERIVED_UUID', 'EPISODE_UUID', 'FLAGGED_UUID',
+                 'DEPARTED_UUID')
+              AND subject_value = ?
+            """,
+            (node_uuid,),
+        ).fetchall()
+        if any(row[0] is None for row in rows):
+            return True
+        if rows and not _released_subject(conn, tables, node_uuid, read_epoch):
+            return True
+    if "erased_subject_denylist" in tables:
+        denied = conn.execute(
+            "SELECT 1 FROM erased_subject_denylist WHERE subject_value = ? LIMIT 1",
+            (node_uuid,),
+        ).fetchone()
+        if denied is not None:
+            return True
+    return False
+
+
 # Facade: retention pruning and stats aggregation live in lifecycle_store_stats.py and are
 # inherited via TelemetryRetentionStatsMixin so every symbol stays importable from here.
 class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
@@ -465,13 +513,16 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
         new_value: str | None,
         changed_by: str,
         episode_uuid: str | None = None,
+        read_epoch: int | None = None,
     ) -> bool:
         """Persist a revision unless the node is an erasure subject (W1).
 
         The erasure check and the insert run in ONE ``BEGIN IMMEDIATE``
         transaction, so an erasure recorded between a graph mutation and this
-        write cannot be raced by a late archive row. Any ``purged_at`` counts:
-        a purged subject stays erased. Returns True when a row was written.
+        write cannot be raced by a late archive row. An unpurged row always
+        refuses; a purged subject stays erased unless ``erased_subject_release``
+        records an epoch at or below *read_epoch*. Returns True when a row was
+        written.
         """
 
         if field not in self._VALID_FIELDS:
@@ -495,30 +546,12 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
                     str(row[0])
                     for row in conn.execute(
                         "SELECT name FROM sqlite_master WHERE type = 'table' "
-                        "AND name IN ('erasure_subjects', 'erased_subject_denylist')"
+                        "AND name IN ('erasure_subjects', 'erased_subject_denylist', "
+                        "'erased_subject_release')"
                     ).fetchall()
                 }
-                if "erasure_subjects" in tables:
-                    erased = conn.execute(
-                        """
-                        SELECT 1 FROM erasure_subjects
-                        WHERE subject_type IN
-                            ('NODE_UUID', 'DERIVED_UUID', 'EPISODE_UUID', 'FLAGGED_UUID',
-                             'DEPARTED_UUID')
-                          AND subject_value = ?
-                        LIMIT 1
-                        """,
-                        (node_uuid,),
-                    ).fetchone()
-                    if erased is not None:
-                        return False
-                if "erased_subject_denylist" in tables:
-                    denied = conn.execute(
-                        "SELECT 1 FROM erased_subject_denylist WHERE subject_value = ? LIMIT 1",
-                        (node_uuid,),
-                    ).fetchone()
-                    if denied is not None:
-                        return False
+                if _subject_rows_refuse(conn, tables, node_uuid, read_epoch):
+                    return False
                 conn.execute(
                     """
                     INSERT INTO memory_revisions (

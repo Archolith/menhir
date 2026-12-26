@@ -437,6 +437,18 @@ class BackendReadsMixin:
         )
         return _reserved_episode_uuids(rows)
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        rows = self._store.execute(
+            "MATCH (f:EvidenceNamespaceFence) WHERE coalesce(f.erasure_epoch, 0) >= 1 "
+            "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
+        )
+        return [
+            (str(row["key"]), int(row["epoch"]))
+            for row in (rows or [])
+            if row.get("key") is not None
+        ]
+
     def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
         """Every node the namespace delete and the turn purge would remove (ADR 0028 decision 6)."""
         from menhir.infrastructure.namespace_erase_member_listing import list_namespace_members

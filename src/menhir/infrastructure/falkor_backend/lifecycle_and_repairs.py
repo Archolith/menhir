@@ -808,13 +808,17 @@ class FalkorEpisodeMaintenanceRepository:
             OPTIONAL MATCH (e)-[fact:RELATES_TO]-(:Entity)
             WHERE fact.fact IS NOT NULL
             WITH e,
+                 coalesce(e.is_self, false) AS is_self,
                  max(CASE WHEN fact IS NOT NULL AND size(coalesce(fact.episodes, [])) = 0
                           THEN 1 ELSE 0 END) AS unknown,
                  max(CASE WHEN any(uuid IN coalesce(fact.episodes, []) WHERE NOT (uuid IN $erased))
                           THEN 1 ELSE 0 END) AS shared_fact
             OPTIONAL MATCH (other:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
             WHERE NOT (other.uuid IN $erased)
-            RETURN e.uuid AS uuid, unknown > 0 AS unknown, shared_fact > 0 OR count(other) > 0 AS shared
+            // Count first: FalkorDB returns null when count() shares an expression with a grouped value.
+            WITH e, is_self, unknown, shared_fact, count(other) AS other_sources
+            RETURN e.uuid AS uuid, unknown > 0 AS unknown,
+                   shared_fact > 0 OR other_sources > 0 OR is_self AS shared
             """,
             {"erased": erased},
         )

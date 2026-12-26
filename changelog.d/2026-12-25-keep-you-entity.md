@@ -1,0 +1,10 @@
+## 2026-12-25 - Keep the "you" entity when a memory is erased (#883)
+
+- Erasing a memory no longer deletes the anchored "you" entity of its namespace: its text is
+  scrubbed and it is rebuilt from the remaining sources, which can leave it with an empty summary.
+  The separate inferred "you" entity can still be deleted, and erasing a whole namespace deletes
+  both. Deleting the "you" entity by its own id still works.
+- After an erase finishes, history recorded afterwards for a recreated "you" entity is saved again.
+  Before, it was silently dropped forever.
+- A background pass at startup repairs databases already affected, except ids whose erase epoch is
+  unknown, which stay blocked.

@@ -39,6 +39,7 @@ from menhir.infrastructure.namespace_erase_members import (
 )
 from menhir.infrastructure.erasure_receipts import merge_receipt_nodes, receipt_unknown
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.services.erasure_self_release import release_self_subjects_for_op
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_model import UnresolvedOperationError
@@ -1013,6 +1014,7 @@ class ErasureCoordinator:
                 leftover = count_residual_content(conn, op_purge, bounds=bounds)
                 if not leftover:
                     self.subjects.mark_purged(op_id, conn=conn)
+                    release_self_subjects_for_op(conn, op_id=op_id, epoch=bounds.sealed_epoch)
                 conn.commit()
         except ErasureAttemptLostError:
             raise  # the row has another owner: nothing is written on it

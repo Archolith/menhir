@@ -645,7 +645,7 @@
     "query": 17
   },
   "src/menhir/infrastructure/falkor_backend/schema_namespaces.py": {
-    "query": 8,
+    "query": 9,
     "schema": 2
   },
   "src/menhir/infrastructure/falkor_backend/timeline.py": {
@@ -802,7 +802,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 11,
+    "query": 12,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {

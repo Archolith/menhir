@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any, Protocol
+
+from menhir.infrastructure.erasure_subjects import (
+    ErasureSubjectStore,
+    release_self_subjects,
+)
+from menhir.infrastructure.own_thread import on_own_thread
+from menhir.infrastructure.telemetry import connect_telemetry_db
+from menhir.services.unmatched_history_clear import STOP_WAIT_S, wait_out
+
+_REQUEST_TEXT_KEYS = ("namespace", "scoped_namespace", "caller_namespace")
+
+logger = logging.getLogger(__name__)
+
+
+class SelfReleaseGraph(Protocol):
+    """The one graph read the startup self-release pass makes."""
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]: ...
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
+
+
+def _inventory_namespaces(conn: sqlite3.Connection, op_id: str) -> set[str]:
+    if not _has_table(conn, "erasure_subjects"):
+        return set()
+    return {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT subject_value FROM erasure_subjects "
+            "WHERE op_id = ? AND subject_type = 'NAMESPACE'",
+            (op_id,),
+        )
+    }
+
+
+def _stored_request(conn: sqlite3.Connection, op_id: str) -> dict[str, Any]:
+    if not _has_table(conn, "graph_operations"):
+        return {}
+    row = conn.execute(
+        "SELECT request_json FROM graph_operations WHERE op_id = ?", (op_id,)
+    ).fetchone()
+    if row is None or not isinstance(row[0], str):
+        return {}
+    try:
+        request = json.loads(row[0])
+    except (ValueError, RecursionError):
+        return {}
+    return request if isinstance(request, dict) else {}
+
+
+def _request_namespaces(request: dict[str, Any]) -> set[str]:
+    namespaces: set[str] = set()
+    for key in _REQUEST_TEXT_KEYS:
+        value = request.get(key)
+        if isinstance(value, str):
+            namespaces.add(value)
+    keys = request.get("namespace_keys")
+    if isinstance(keys, list):
+        namespaces.update(item for item in keys if isinstance(item, str))
+    return namespaces
+
+
+def release_self_subjects_for_op(
+    conn: sqlite3.Connection, *, op_id: str, epoch: int
+) -> int:
+    """Release the self ids of every namespace an erasure op covers.
+
+    The namespaces come from the op's NAMESPACE inventory rows and from its stored
+    ``graph_operations.request_json`` (``namespace``, ``scoped_namespace``,
+    ``caller_namespace`` and ``namespace_keys``). Missing rows, unreadable JSON, missing keys
+    and non-string values are ignored; ``""`` is kept as the default silo. Caller owns the
+    transaction: this never commits.
+    """
+    namespaces = _inventory_namespaces(conn, op_id) | _request_namespaces(
+        _stored_request(conn, op_id)
+    )
+    return release_self_subjects(conn, namespaces=namespaces, epoch=epoch)
+
+
+def run_self_release_pass(
+    graph_adapter: SelfReleaseGraph,
+    db_path: Path,
+    *,
+    stop: threading.Event | None = None,
+) -> int:
+    """Release the self ids of every namespace an erase finished, from startup (#883).
+
+    The graph is read once, before any SQLite write transaction, then each namespace whose
+    erase epoch is at least 1 is released in its own short transaction. A graph-read failure
+    or a failure for one namespace logs a warning by exception type only and does not raise.
+    """
+    path = Path(db_path)
+    try:
+        epochs = graph_adapter.namespace_erasure_epochs()
+    except Exception as exc:
+        logger.warning("self release pass graph read failed: %s", type(exc).__name__)
+        return 0
+    try:
+        ErasureSubjectStore(db_path=path).ensure_ready()
+    except Exception as exc:
+        logger.warning("self release pass schema setup failed: %s", type(exc).__name__)
+        return 0
+    released = 0
+    for namespace_key, epoch in epochs:
+        if epoch < 1:
+            continue
+        if stop is not None and stop.is_set():
+            break
+        released += _release_namespace(path, namespace_key, epoch)
+    logger.info("self release pass completed: released %d", released)
+    return released
+
+
+def _release_namespace(path: Path, namespace_key: str, epoch: int) -> int:
+    """Release one namespace's self ids in its own short transaction; 0 on failure."""
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = connect_telemetry_db(path)
+        conn.execute("BEGIN IMMEDIATE")
+        released = release_self_subjects(conn, namespaces=[namespace_key], epoch=epoch)
+        conn.commit()
+        return released
+    except Exception as exc:
+        if conn is not None:
+            with contextlib.suppress(sqlite3.Error):
+                conn.rollback()
+        logger.warning("self release pass transaction failed: %s", type(exc).__name__)
+        return 0
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+async def run_self_release_pass_async(
+    graph_adapter: SelfReleaseGraph,
+    db_path: Path,
+) -> int:
+    """Run the blocking self-release pass off the event loop, stopping it on cancellation.
+
+    On cancellation the stop flag is set and the worker is given ``STOP_WAIT_S`` before
+    ``CancelledError`` is re-raised. The worker checks the flag before each namespace.
+    """
+    stop = threading.Event()
+    future: asyncio.Future[int] = asyncio.wrap_future(
+        on_own_thread(
+            "menhir-self-release",
+            run_self_release_pass,
+            graph_adapter,
+            Path(db_path),
+            stop=stop,
+        )
+    )
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        stop.set()
+        if not await wait_out(future, STOP_WAIT_S):
+            logger.warning("self release pass is still in a graph call; not waiting for it")
+        raise

@@ -408,6 +408,8 @@ class DerivedErasureMixin(MemoryQueryBase):
                   }
                 // Only entities the erasure fenced at PREPARE; the rest are flagged, not deleted.
                 AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)
+                // #883: an anchored self entity is never deleted, only flagged and scrubbed.
+                AND NOT coalesce(e.is_self, false)
              ] AS doomed
         WITH unknown_n, unknown_uuids, doomed, [e IN rest WHERE NOT e IN doomed] AS shared
         WITH unknown_n, unknown_uuids, doomed, shared,
@@ -429,7 +431,9 @@ class DerivedErasureMixin(MemoryQueryBase):
         WITH e, unknown, has_fact, count(o) AS source_count
         WITH e, unknown,
              (has_fact = 0 AND source_count = 0
-              AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)) AS removable
+              AND ($deletable_entity_uuids IS NULL OR e.uuid IN $deletable_entity_uuids)
+              // #883: an anchored self entity is never deleted, only flagged and scrubbed.
+              AND NOT coalesce(e.is_self, false)) AS removable
         WITH sum(unknown) AS unknown_n,
              collect(CASE WHEN unknown = 0 AND removable THEN e END) AS doomed,
              collect(CASE WHEN unknown = 0 AND NOT removable THEN e END) AS shared
