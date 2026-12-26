@@ -250,6 +250,10 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   and that text was rewritten before or after the duplicate merge. Or the erase ran before this fix: it removed the link to the
   compressed memory, whose summary can still repeat the text. Erase the other memory as well to
   remove it.
+- **Merge history removed by an earlier erase.** An erase reads a shared entity's merge history
+  before removing it, so entities merged away from the erased memory are purged too (#904). When an
+  earlier erase already removed that history, a later erase can no longer find older text of
+  entities that were merged into it from another memory.
 - **Some extra processed copies.** A memory processed more than once can have extra processed
   copies that nothing links to it. A cleanup that runs every ten minutes finds and erases them once
   the erase is about an hour old, if the copy's name ends with the erased memory's id (#883). It
