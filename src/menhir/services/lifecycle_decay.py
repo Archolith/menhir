@@ -316,6 +316,7 @@ class LifecycleDecayMixin:
                 old_value=existing_content,
                 new_value=merged,
                 changed_by="consolidation",
+                read_epoch=read_epoch,
             )
         else:
             await asyncio.to_thread(
@@ -376,6 +377,7 @@ class LifecycleDecayMixin:
             old_value=raw,
             new_value=summary,
             changed_by="decay",
+            read_epoch=int(candidate.get("fence_epoch") or 0),
         )
         record_lifecycle_action(
             action="compress",

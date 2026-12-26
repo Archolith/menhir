@@ -27,9 +27,11 @@ from menhir.core.runtime_saga import (
 )
 from menhir.core.runtime_scheduler import (
     _start_scheduler, _run_orphan_recovery_in_background, _run_unmatched_history_clear_in_background,
+    _run_self_release_in_background,
 )
 from menhir.core.runtime_shutdown import (
     _cleanup_built_artifacts, _shutdown_runtime, _stop_unmatched_history_clear_task,
+    _stop_self_release_task,
 )
 
 
@@ -42,6 +44,17 @@ def _start_unmatched_history_clear(built: object) -> None:
         )
     except Exception:
         logger.warning("unmatched history clear did not start", exc_info=True)
+
+
+def _start_self_release(built: object) -> None:
+    """Start the background self release pass; a failure to start warns and never fails startup."""
+    try:
+        _state.self_release_task = asyncio.create_task(
+            _run_self_release_in_background(built),
+            name="menhir-self-release",
+        )
+    except Exception:
+        logger.warning("self release pass did not start", exc_info=True)
 
 
 async def _initialize_services(
@@ -215,6 +228,7 @@ async def _initialize_services(
         # so an embedded FalkorDBLite lock/server is never stranded when init fails or cancels.
         if _state.built is not built:
             await _stop_unmatched_history_clear_task()
+            await _stop_self_release_task()
             await _cleanup_built_artifacts(built)
         raise
     if candidate_readonly:
@@ -237,6 +251,7 @@ async def _initialize_services(
         name="menhir-orphan-recovery",
     )
     _start_unmatched_history_clear(built)
+    _start_self_release(built)
     logger.info(
         "[init done] session=%s, orphan_recovery=background",
         session.session_id,

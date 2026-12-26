@@ -887,6 +887,10 @@ class GraphBackend(ABC):
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "namespace_reserved_episode_uuids")
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        raise GraphOperationNotImplemented(self.name, "namespace_erasure_epochs")
+
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None
     ) -> NamespaceMembers:

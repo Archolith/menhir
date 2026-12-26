@@ -33,6 +33,7 @@ class RuntimeState:
     startup_runtime_task: asyncio.Task[None] | None = None
     orphan_recovery_task: asyncio.Task[None] | None = None
     unmatched_history_clear_task: asyncio.Task[None] | None = None
+    self_release_task: asyncio.Task[None] | None = None
     shutdown_task: asyncio.Task[None] | None = None
     flagged_bootstrap_reads: dict[_BootstrapReceiptKey, str] = field(default_factory=dict)
     _flagged_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
@@ -47,6 +48,7 @@ class RuntimeState:
         self.startup_runtime_task = None
         self.orphan_recovery_task = None
         self.unmatched_history_clear_task = None
+        self.self_release_task = None
         self.shutdown_task = None
         with self._flagged_lock:
             self.flagged_bootstrap_reads = {}

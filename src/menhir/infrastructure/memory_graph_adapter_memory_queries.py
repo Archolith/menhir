@@ -102,6 +102,10 @@ class MemoryQueryMixin:
         """Return the twin and resolved-episode uuids the namespace erase selects."""
         return self._backend.namespace_reserved_episode_uuids(group_id, namespace=namespace)
 
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """Return (namespace_key, erasure_epoch) of every fence that has erased."""
+        return self._backend.namespace_erasure_epochs()
+
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None
     ) -> NamespaceMembers:

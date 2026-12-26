@@ -80,7 +80,8 @@ class EpisodeEmbeddingMixin:
                        MATCH (e)-[r:RELATES_TO]-(:Entity)
                        WHERE r.fact IS NOT NULL AND size(coalesce(r.episodes, [])) = 0
                    } AS unknown,
-                   (EXISTS {
+                   (coalesce(e.is_self, false)
+                    OR EXISTS {
                        MATCH (o:Episodic)-[:MENTIONS|RETENTION_SOURCE]->(e)
                        WHERE NOT o.uuid IN $erased_uuids
                    } OR EXISTS {

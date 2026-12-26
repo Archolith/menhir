@@ -26,6 +26,7 @@ from typing import Any
 from menhir.infrastructure.telemetry import connect_telemetry_db, default_telemetry_db_path
 from menhir.infrastructure.telemetry.erasure_inventory import CLOSURE_SUBJECT_TYPES
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.domain.self_identity import self_uuids_for_namespace
 
 # Closed enum of subject kinds a read-suppression check can ask about. Kept as a plain
 # frozenset so callers pass validated strings.
@@ -198,6 +199,12 @@ class ErasureSubjectStore:
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS erased_subject_denylist ("
                     "subject_value TEXT PRIMARY KEY, op_id TEXT)"
+                )
+                # Release epochs (#883): a subject key and the erase epoch that may be reopened,
+                # written only for a namespace's self ids. Same literal DDL as the trigger side.
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS erased_subject_release ("
+                    "subject_value TEXT PRIMARY KEY, epoch INTEGER NOT NULL)"
                 )
                 conn.commit()
             self._initialized = True
@@ -387,3 +394,81 @@ class ErasureSubjectStore:
                 (op_id,),
             ).fetchone()
             return int(row[0])
+
+
+def _known_erasure_subject(conn: sqlite3.Connection, subject_value: str) -> bool:
+    """Whether the erasure record already knows *subject_value*.
+
+    A denylist row (the id is fenced) or any inventory row -- purged or not, any subject type --
+    means an erasure named this id. An id no erasure ever named has no history to reopen and
+    nothing to clear, so it is left alone.
+    """
+    if _has_table(conn, "erased_subject_denylist") and conn.execute(
+        "SELECT 1 FROM erased_subject_denylist WHERE subject_value = ?", (subject_value,)
+    ).fetchone() is not None:
+        return True
+    if not _has_table(conn, "erasure_subjects"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM erasure_subjects WHERE subject_value = ?", (subject_value,)
+    ).fetchone() is not None
+
+
+def _release_blocked(conn: sqlite3.Connection, subject_value: str) -> bool:
+    """Whether an unpurged closure row still covers *subject_value*.
+
+    A second op naming the same id may not have destroyed its sidecar text yet: releasing on the
+    first op's purge would let history for the id back in before the second purge runs.
+    """
+    if not _has_table(conn, "erasure_subjects"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM erasure_subjects WHERE subject_value = ? AND purged_at IS NULL "
+        "AND subject_type IN ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID', 'DEPARTED_UUID')",
+        (subject_value,),
+    ).fetchone() is not None
+
+
+def _record_release_epoch(conn: sqlite3.Connection, subject_value: str, epoch: int) -> None:
+    """Store *epoch* for *subject_value*, never lowering an epoch already recorded."""
+    conn.execute(
+        "INSERT INTO erased_subject_release (subject_value, epoch) VALUES (?, ?) "
+        "ON CONFLICT(subject_value) DO UPDATE SET epoch = MAX(epoch, excluded.epoch)",
+        (subject_value, epoch),
+    )
+
+
+def release_self_subjects(
+    conn: sqlite3.Connection, *, namespaces: Iterable[str], epoch: int
+) -> int:
+    """Release each namespace's self ids from the denylist at erase *epoch* (#883).
+
+    The release row says history for the id may be written again by a writer that read at or
+    after *epoch*; the epoch is recorded even while the id stays denylisted, so a writer cannot
+    race a purge that has not finished. The id leaves the denylist only once no unpurged closure
+    row for it remains. Only the self ids of a namespace (anchored and inferred) are written.
+
+    Caller owns the transaction: this never commits. Returns the number of ids released AND not
+    blocked. ``epoch`` below 1 is not an erase epoch and writes nothing.
+    """
+    if epoch < 1:
+        return 0
+    released = 0
+    seen: set[str] = set()
+    for namespace in namespaces:
+        for subject_value in self_uuids_for_namespace(namespace):
+            if subject_value in seen:
+                continue
+            seen.add(subject_value)
+            if not _known_erasure_subject(conn, subject_value):
+                continue
+            _record_release_epoch(conn, subject_value, epoch)
+            if _release_blocked(conn, subject_value):
+                continue
+            if _has_table(conn, "erased_subject_denylist"):
+                conn.execute(
+                    "DELETE FROM erased_subject_denylist WHERE subject_value = ?",
+                    (subject_value,),
+                )
+            released += 1
+    return released

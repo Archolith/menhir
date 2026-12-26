@@ -30,12 +30,17 @@ from menhir.infrastructure.telemetry.erasure_inventory import (
 )
 
 DENYLIST_TABLE = "erased_subject_denylist"
+RELEASE_TABLE = "erased_subject_release"
 TRIGGER_PREFIX = "trg_erased_deny_"
 JOURNAL_TABLES = frozenset({"graph_operations", "graph_operation_subjects"})
 
 _DENYLIST_DDL = (
     f"CREATE TABLE IF NOT EXISTS {DENYLIST_TABLE} ("
     "subject_value TEXT PRIMARY KEY, op_id TEXT)"
+)
+_RELEASE_DDL = (
+    "CREATE TABLE IF NOT EXISTS erased_subject_release ("
+    "subject_value TEXT PRIMARY KEY, epoch INTEGER NOT NULL)"
 )
 
 
@@ -137,14 +142,35 @@ def replay_trigger_statements() -> list[tuple[str, str]]:
     ]
 
 
-def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
-    """Create the denylist table, then the triggers for every content table that exists.
+def release_epoch_trigger_statement() -> tuple[str, str]:
+    """``(name, CREATE TRIGGER sql)`` refusing an observation naming a released subject too early.
 
-    Idempotent. The table is created first and in the same step as the triggers, so a process
+    An ``erased_subject_release`` row says history for that id may be written again by a writer
+    that read at or after the erase epoch: an observation naming the subject is ignored while its
+    ``gate_epoch`` is below the row's epoch.
+    """
+    name = f"{TRIGGER_PREFIX}ins_{REPLAY_OBSERVATIONS}_release_epoch"
+    return (
+        name,
+        f"CREATE TRIGGER IF NOT EXISTS {name} BEFORE INSERT ON {REPLAY_OBSERVATIONS} "
+        "WHEN EXISTS (SELECT 1 FROM graphiti_replay_subjects s "
+        f"JOIN {RELEASE_TABLE} r ON r.subject_value = s.subject_uuid "
+        "WHERE s.observation_sha256 = NEW.observation_sha256 "
+        "AND s.namespace = NEW.namespace "
+        "AND r.epoch > NEW.gate_epoch) "
+        "BEGIN SELECT RAISE(IGNORE); END",
+    )
+
+
+def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
+    """Create the denylist and release tables, then triggers for every content table that exists.
+
+    Idempotent. The tables are created first and in the same step as the triggers, so a process
     that never readies the subject store cannot hit a trigger over a missing table. A table or
     column absent from this database is skipped (the registry may name one not yet created).
     """
     conn.execute(_DENYLIST_DDL)
+    conn.execute(_RELEASE_DDL)
     for table, (subject_cols, content_cols) in denylist_plan().items():
         existing = _table_columns(conn, table)
         if not existing:
@@ -156,12 +182,12 @@ def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
         for _name, sql in trigger_statements(table, subjects, contents):
             conn.execute(sql)
     if all(_table_columns(conn, t) for t in _REPLAY_TABLES):
-        for _name, sql in replay_trigger_statements():
+        for _name, sql in (*replay_trigger_statements(), release_epoch_trigger_statement()):
             conn.execute(sql)
 
 
 def drop_erasure_denylist_triggers(conn: sqlite3.Connection, *, drop_table: bool = False) -> int:
-    """Down-migration: drop every generated denylist trigger; optionally the denylist table.
+    """Down-migration: drop every generated denylist trigger; optionally its two tables.
 
     Returns the number of triggers dropped. The denylist rows are kept unless ``drop_table``,
     so re-running ``ensure_erasure_denylist`` restores the fence without losing it.
@@ -177,15 +203,18 @@ def drop_erasure_denylist_triggers(conn: sqlite3.Connection, *, drop_table: bool
         conn.execute(f'DROP TRIGGER IF EXISTS "{name}"')
     if drop_table:
         conn.execute(f"DROP TABLE IF EXISTS {DENYLIST_TABLE}")
+        conn.execute(f"DROP TABLE IF EXISTS {RELEASE_TABLE}")
     return len(names)
 
 
 __all__ = [
     "DENYLIST_TABLE",
+    "RELEASE_TABLE",
     "TRIGGER_PREFIX",
     "denylist_plan",
     "drop_erasure_denylist_triggers",
     "ensure_erasure_denylist",
+    "release_epoch_trigger_statement",
     "replay_trigger_statements",
     "trigger_statements",
 ]
