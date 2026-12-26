@@ -95,7 +95,7 @@ class CleanupMixin:
         self,
         project_name: str,
         rel_type: str,
-        scanned_paths: list[str],
+        scanned_paths: list[str] | None,
         current: list[dict[str, str]],
         project_id: str | None = None,
         *,
@@ -107,7 +107,8 @@ class CleanupMixin:
         `scanned_paths` are candidates. The scan read every such source and saw every such
         target, so absence from `current` is evidence the edge is gone -- even on a capped scan,
         where an edge into a file the cap dropped stays untouched. A file the scan listed but
-        could not read is left out of `sources`, so its stored edges survive. Relationships only; nodes are pruned elsewhere. One keep set per relationship
+        could not read is left out of `sources`, so its stored edges survive. When no cap dropped a file,
+        `scanned_paths` may be None: then a target the scan did not see is gone, and `sources` is required. Relationships only; nodes are pruned elsewhere. One keep set per relationship
         type: a test's TESTS edge must not keep a dropped IMPORTS edge to the same file alive.
         """
         if rel_type not in ("IMPORTS", "TESTS"):
@@ -119,13 +120,15 @@ class CleanupMixin:
             keep.setdefault(edge["source_path"], set()).add(edge["target_path"])
         rows_in = [
             {"path": path, "keep": sorted(keep.get(path, ()))}
-            for path in (scanned_paths if sources is None else sources)
+            for path in (scanned_paths or [] if sources is None else sources)
         ]
         # `b` has no label on purpose. With `:Entity`, Neo4j can start from the path index on `b` and
         # visit every scanned file once per source: minutes at 5,000 files. An entity file links only to
         # entities; snapshot nodes have these edges only among themselves.
         # `$scanned` comes after the WITH so that only a link about to go is looked up in it. It holds every
-        # file of the project: checked for each stored link, a folder of Linux took minutes.
+        # file of the project: checked for each stored link, a folder of Linux took minutes. Sending it at all
+        # takes seconds there.
+        only_scanned = "" if scanned_paths is None else "WITH r, b WHERE b.structure_path IN $scanned"
         deleted = 0
         for owner in self._owner_arms("a", project_id):
             rows = self.neo4j.execute(
@@ -135,15 +138,14 @@ class CleanupMixin:
                 WHERE {owner}
                 MATCH (a)-[r:{rel_type}]->(b)
                 WHERE NOT b.structure_path IN source.keep
-                WITH r, b
-                WHERE b.structure_path IN $scanned
+                {only_scanned}
                 DELETE r
                 RETURN count(*) AS deleted
                 """,
                 {
                     **self._owner_params(project_name, project_id),
                     "sources": rows_in,
-                    "scanned": scanned_paths,
+                    **({} if scanned_paths is None else {"scanned": scanned_paths}),
                 },
             )
             deleted += int(rows[0].get("deleted", 0)) if rows else 0
