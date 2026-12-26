@@ -487,3 +487,75 @@ class BackendReadsMixin:
         )
 
         return find_cross_linked_semantic_entities(self._store, structural_uuids, namespace=namespace)
+
+    # --- Erased queue nodes and their Graphiti twins (#1158) ------------------------------------
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE n.erasure_compensation_pending = true
+              AND EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE NOT EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            REMOVE n.erasure_compensation_pending
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        return self._store.execute(
+            f"""
+            MATCH (e:Episodic)
+            WHERE e.uuid <> $episode_uuid
+              AND {tenant_scope_cypher("e")}
+              AND e.name = $name
+              AND e.created_at >= $since
+              // Graphiti twins only: Menhir queue nodes always carry processing_state.
+              AND e.processing_state IS NULL
+              AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+            RETURN e.uuid AS uuid
+            """,
+            params={
+                "episode_uuid": episode_uuid,
+                "name": name,
+                "since": since,
+                **tenant_scope_params(tenant),
+            },
+        )
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+              AND n.erasure_compensation_checked IS NULL
+              // A worker may still be inside add_episode; wait out any enrichment lease.
+              AND coalesce(n.erased_at, datetime('1970-01-01T00:00:00Z'))
+                  < datetime() - duration('PT1H')
+            RETURN n.uuid AS uuid
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(row["uuid"]) for row in rows if row.get("uuid")]
