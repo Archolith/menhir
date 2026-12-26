@@ -413,6 +413,48 @@ def test_a_symlinked_nested_repository_links_to_the_checkout_it_points_at(
     assert _contains_repo_edges(engine_repo, umbrella) == [(child_name, rel)]
 
 
+def test_a_folder_replaced_by_a_link_moves_to_the_checkout_it_points_at(
+    engine_repo, tmp_path
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    child_name = f"child-{suffix}"
+    umbrella = f"umbrella-{suffix}"
+    umbrella_id = f"umbrella-id-{suffix}"
+    stale_id = f"a-stale-id-{suffix}"
+    child_id = f"b-child-id-{suffix}"
+    umbrella_root = (tmp_path / f"umbrella-{suffix}").resolve()
+    checkout = (tmp_path / f"elsewhere-{suffix}").resolve()
+    rel = f"folder-{suffix}"
+    _write_file(umbrella_root, "pyproject.toml", "[project]\nname='umbrella'\n")
+    (checkout / ".git").mkdir(parents=True)
+    try:
+        (umbrella_root / rel).symlink_to(checkout, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    _bind(engine_repo, umbrella_id, umbrella_root)
+    # The clone that used to sit in the folder: still bound there, and named like it.
+    _bind(engine_repo, stale_id, umbrella_root / rel)
+    _seed_project_row(engine_repo, rel, stale_id)
+    _bind(engine_repo, child_id, checkout)
+
+    _publish(engine_repo, umbrella_root, umbrella, _claim(umbrella_id, umbrella_root))
+    assert _contains_repo_edges(engine_repo, umbrella) == [(f"{umbrella}/{rel}", rel)]
+
+    _seed_project_row(engine_repo, child_name, child_id)
+
+    def links_wrong() -> bool:
+        targets = resolve_nested_repos(
+            engine_repo, str(umbrella_root), [rel], host=binding_host()
+        )
+        return nested_links_wrong(engine_repo, umbrella, targets)
+
+    assert links_wrong()
+    _publish(engine_repo, umbrella_root, umbrella, _claim(umbrella_id, umbrella_root))
+
+    assert _contains_repo_edges(engine_repo, umbrella) == [(child_name, rel)]
+    assert not links_wrong()
+
+
 def test_t5_an_unrelated_publish_over_a_placeholder_moves_the_umbrella_link_out(
     engine_repo, tmp_path
 ) -> None:

@@ -620,7 +620,9 @@ def resolve_nested_repos(
 
     One read of every ProjectIdentity that holds a root, across all hosts, with its project row
     (if any), so root keys and host matching happen in Python as in :func:`binding_for_root`. A
-    conflicted identity still holds its root. Empty *rel_paths* returns {} without reading.
+    conflicted identity still holds its root, but a bound one there wins. Where a folder links
+    to another checkout, an identity at that checkout wins over one left at the folder's own
+    path. Empty *rel_paths* returns {} without reading.
     """
     paths = list(dict.fromkeys(rel_paths))
     if not paths:
@@ -636,11 +638,12 @@ def resolve_nested_repos(
         })
         RETURN p.project_id AS id, p.root_key AS root_key,
                p.canonical_root_path AS root, p.bound_host AS host,
+               coalesce(p.state, 'bound') AS state,
                row.structure_project AS structure_project
         """,
         {},
     )
-    by_key: dict[str, dict[str, tuple[str, str | None]]] = {}
+    by_key: dict[str, dict[str, tuple[str, str | None, bool]]] = {}
     for row in rows:
         claimed = str(row.get("root_key") or "")
         if not claimed and row.get("root"):
@@ -653,7 +656,9 @@ def resolve_nested_repos(
             None
             if row.get("structure_project") is None
             else str(row["structure_project"]),
+            row.get("state") == "conflicted",
         )
+    umbrella_key = root_key_for(root_path)
     targets: dict[str, NestedTarget] = {}
     for rel_path in paths:
         folder = f"{root_path.rstrip('/')}/{rel_path}"
@@ -661,15 +666,18 @@ def resolve_nested_repos(
         if host == binding_host():
             # Required because ingest binds a checkout at its real path, and the nested folder may
             # be a symlink or junction to it. Only this host can follow the link.
-            bound.update(by_key.get(root_key_for(os.path.realpath(folder)), {}))
+            real_key = root_key_for(os.path.realpath(folder))
+            # A link back to the umbrella, or to a folder above it, is not a child.
+            holds_umbrella = f"{umbrella_key}/".startswith(f"{real_key.rstrip('/')}/")
+            at_real = {} if holds_umbrella else by_key.get(real_key, {})
+            if any(row_host == host for row_host, _, _ in at_real.values()):
+                # The folder's own path can still hold the identity of a checkout it replaced.
+                bound = {key: value for key, value in bound.items() if value[0] != host}
+            bound.update(at_real)
         same_root_ids = tuple(sorted(bound))
-        child_id = None
-        child_name = None
-        for project_id in same_root_ids:
-            row_host, name = bound[project_id]
-            if row_host == host:
-                child_id, child_name = project_id, name
-                break
+        on_host = [project_id for project_id in same_root_ids if bound[project_id][0] == host]
+        child_id = min(on_host, key=lambda key: (bound[key][2], key), default=None)
+        child_name = None if child_id is None else bound[child_id][1]
         targets[rel_path] = NestedTarget(child_id, child_name, same_root_ids)
     return targets
 

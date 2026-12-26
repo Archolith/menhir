@@ -119,6 +119,67 @@ def test_a_linked_folder_resolves_to_the_checkout_it_points_at(monkeypatch) -> N
     assert remote == {"utils": NestedTarget(None, None, ())}
 
 
+@pytest.mark.parametrize("real_state", ["bound", "conflicted"])
+def test_a_linked_folder_prefers_the_checkout_over_a_stale_identity_at_its_own_path(
+    monkeypatch, real_state
+) -> None:
+    from menhir.infrastructure import project_identity_binding as binding
+
+    host = binding.binding_host()
+    real = "/srv/elsewhere/utils"
+    monkeypatch.setattr(binding.os.path, "realpath", lambda path: real)
+    stale = _bound_row("a-stale", "/srv/umbrella/utils", host)
+    other_host = _bound_row("c-other-host", "/srv/umbrella/utils", "h2")
+    checkout = {
+        **_bound_row("b-checkout", real, host),
+        "state": real_state,
+        "structure_project": None,
+    }
+    store = _RecordingStore([stale, other_host, checkout])
+
+    resolved = resolve_nested_repos(store, "/srv/umbrella", ["utils"], host=host)
+
+    assert resolved == {
+        "utils": NestedTarget("b-checkout", None, ("b-checkout", "c-other-host"))
+    }
+
+
+def test_a_bound_identity_wins_over_a_conflicted_one_at_the_same_folder() -> None:
+    root = "/srv/umbrella/utils"
+    conflicted = {**_bound_row("a-old", root, "h1"), "root_key": None, "state": "conflicted"}
+    bound = {**_bound_row("b-new", root, "h1"), "state": "bound"}
+    store = _RecordingStore([conflicted, bound])
+
+    resolved = resolve_nested_repos(store, "/srv/umbrella", ["utils"], host="h1")
+
+    assert resolved == {"utils": NestedTarget("b-new", "child", ("a-old", "b-new"))}
+
+
+@pytest.mark.parametrize("real", ["/srv/team/umbrella", "/srv/team", "/"])
+def test_a_link_back_to_the_umbrella_or_above_it_is_not_a_child(monkeypatch, real) -> None:
+    from menhir.infrastructure import project_identity_binding as binding
+
+    host = binding.binding_host()
+    monkeypatch.setattr(binding.os.path, "realpath", lambda path: real)
+    store = _RecordingStore([_bound_row("outer-id", real, host)])
+
+    resolved = resolve_nested_repos(store, "/srv/team/umbrella", ["self"], host=host)
+
+    assert resolved == {"self": NestedTarget(None, None, ())}
+
+
+def test_a_link_to_a_sibling_whose_name_starts_like_the_umbrella_is_a_child(monkeypatch) -> None:
+    from menhir.infrastructure import project_identity_binding as binding
+
+    host = binding.binding_host()
+    monkeypatch.setattr(binding.os.path, "realpath", lambda path: "/srv/umb")
+    store = _RecordingStore([_bound_row("sibling-id", "/srv/umb", host)])
+
+    resolved = resolve_nested_repos(store, "/srv/umbrella", ["umb"], host=host)
+
+    assert resolved == {"umb": NestedTarget("sibling-id", "child", ("sibling-id",))}
+
+
 def test_an_umbrella_at_the_filesystem_root_resolves_its_children() -> None:
     store = _RecordingStore([_bound_row("child-id", "/x", "h1")])
 
