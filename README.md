@@ -943,8 +943,7 @@ test setup, dependencies, a removed file, or a file no test leads to. A docs-onl
 changed file is under `docs/` or `.agent/`, or is a top-level `*.md`) skips the database tests.
 
 **In the merge queue:** the whole suite, with Windows (Python 3.12) and Ubuntu (Python 3.13), on the
-exact commit that becomes `main`. A Windows-only failure shows up here, not on the push. This takes
-about 12 minutes.
+exact commit that becomes `main`. A Windows-only failure shows up here, not on the push.
 
 To run everything on a branch before queueing it, start the workflow by hand:
 
