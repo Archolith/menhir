@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "id": "S3.5.12",
+  "title": "Entity profiles",
+  "responsibility": "Answer what is known about one person or thing: current, past and disputed facts, typed values, relations and an identity summary, assembled from bounded graph reads and rendered as the full profile tool, the entity list tool, and the short profile line attached to recall. Owns the pure profile assembly and the graph reads behind it; the same reads module also serves identity proposals (S4.4.4) and receipts (S4.1.5), which watch it.",
+  "parent": "S3.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/compact_profile.py",
+    "src/menhir/domain/entity_profile.py",
+    "src/menhir/domain/profile_line.py",
+    "src/menhir/domain/profile_relations.py",
+    "src/menhir/domain/relation_kinds.py",
+    "src/menhir/infrastructure/live_visibility_cypher.py",
+    "src/menhir/infrastructure/memory_queries_provenance.py",
+    "src/menhir/mcp/tools/recall/get_entity_profile.py",
+    "src/menhir/mcp/tools/recall/list_entities.py",
+    "src/menhir/services/entity_profile_service.py",
+    "src/menhir/services/recall_entity_profiles.py"
+  ],
+  "watches": [
+    "src/menhir/domain/entity_kinds.py",
+    "src/menhir/domain/relation_said.py",
+    "src/menhir/domain/retirement_marker.py",
+    "src/menhir/domain/scalar_changes.py",
+    "src/menhir/domain/scalar_state_fold.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/memory_queries_core.py",
+    "src/menhir/mcp/contracts_core.py",
+    "src/menhir/mcp/tools/ops/get_provenance.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/entity_profile_service.py#run_entity_profile",
+    "src/menhir/services/entity_profile_service.py#run_list_entities",
+    "src/menhir/services/entity_profile_service.py#read_entity_brief",
+    "src/menhir/services/recall_entity_profiles.py#build_recall_profiles",
+    "src/menhir/domain/entity_profile.py#assemble_profile",
+    "src/menhir/domain/compact_profile.py#compact_profile",
+    "src/menhir/domain/profile_relations.py#build_relations",
+    "src/menhir/infrastructure/memory_queries_provenance.py#MemoryProvenanceMixin",
+    "src/menhir/mcp/tools/recall/get_entity_profile.py#GetEntityProfileTool",
+    "src/menhir/mcp/tools/recall/list_entities.py#ListEntitiesTool"
+  ],
+  "tests": [
+    "tests/domain/test_compact_profile.py",
+    "tests/domain/test_profile_line.py",
+    "tests/domain/test_profile_relations.py",
+    "tests/domain/test_relation_kinds.py",
+    "tests/infrastructure/test_entity_profile_backend_parity.py",
+    "tests/infrastructure/test_list_entities_backend_parity.py",
+    "tests/infrastructure/test_mention_bands_backend_parity.py",
+    "tests/infrastructure/test_recall_entity_profiles_scale.py",
+    "tests/services/test_recall_entity_profiles.py",
+    "tests/test_artifact_tools.py",
+    "tests/test_entity_profile.py",
+    "tests/test_entity_profile_reads.py",
+    "tests/test_list_entities.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Every string in a profile is secret-scrubbed on the way out unless its field is on the explicit unscrubbed list of ids, dates and fixed words, so a new field is scrubbed by default. (src/menhir/services/entity_profile_service.py:61-88)"
+    },
+    {
+      "id": "I2",
+      "text": "A profile read is repeated once when its entity changed meanwhile and marked state_incomplete when the entity changed during both, so a mixed read is never presented as complete. (src/menhir/services/entity_profile_service.py:361-418; src/menhir/services/entity_profile_service.py:478-485)"
+    },
+    {
+      "id": "I3",
+      "text": "An unknown or ambiguous subject is a refusal, and entities the caller cannot see never make a name ambiguous. (src/menhir/services/entity_profile_service.py:429-451)"
+    },
+    {
+      "id": "I4",
+      "text": "Recall attaches at most 3 profiles inside a 1.5 second budget with bounded concurrency; a failed or late profile is left out, the user is never profiled, and recall itself is unaffected. (src/menhir/services/recall_entity_profiles.py:33-40; src/menhir/services/recall_entity_profiles.py:116-168; src/menhir/services/recall_entity_profiles.py:171-227)"
+    },
+    {
+      "id": "I5",
+      "text": "A past fact is called replaced only when it ended for a newer or contradicting fact that is visible and starts exactly when the old one ended, else it is only not current; two facts are in dispute only while both are live. (src/menhir/domain/entity_profile.py:206-211; src/menhir/domain/entity_profile.py:247-275; src/menhir/domain/entity_profile.py:345-367)"
+    },
+    {
+      "id": "I6",
+      "text": "Both tools are read-only, namespaced and readonly tier, and listing uses a bounded limit with an opaque cursor whose expiry is reported. (src/menhir/mcp/tools/recall/list_entities.py:31-45; src/menhir/mcp/tools/recall/get_entity_profile.py:29-44; src/menhir/services/entity_profile_service.py:700-739; src/menhir/infrastructure/memory_queries_provenance.py:330-369)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S3.6.4",
+    "S4.1.5"
+  ],
+  "exclusions": []
+}

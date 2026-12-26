@@ -287,6 +287,36 @@ def test_overview_tally_excludes_document_ingest_nodes() -> None:
     assert "document-ingest" in query  # excluded from the entity tally (F05)
 
 
+# #910: a deleted file keeps its row (role 'removed_file') while a memory or todo links to it, so it
+# must not be counted or matched as an indexed file. A row with NO structure_role still counts, so
+# the test has to be `coalesce(...) <> ...`: a bare `<>` would drop the null rows.
+
+
+def test_which_paths_indexed_leaves_out_retired_removed_file_rows() -> None:
+    store = RecordingStore()
+    assert GraphStructureReads(store).which_paths_indexed("shop", ["src/a.py"]) == set()
+    (query, params), = store.calls
+    assert "coalesce(n.structure_role, '') <> 'removed_file'" in query
+    assert "n.structure_role <> " not in query
+    assert params == {"proj": "shop", "paths": ["src/a.py"]}
+
+
+def test_overview_tally_leaves_out_retired_removed_file_rows() -> None:
+    store = RecordingStore()
+    GraphStructureReads(store).query_overview("shop")
+    query = store.calls[0][0]
+    assert "coalesce(n.structure_role, '') <> 'removed_file'" in query
+    assert "n.structure_role <> " not in query
+
+
+def test_evidence_overview_tally_leaves_out_retired_removed_file_rows() -> None:
+    store = RecordingStore()
+    GraphStructureReads(store).query_evidence_overview("pid-A")
+    query = store.calls[0][0]
+    assert "coalesce(n.structure_role, '') <> 'removed_file'" in query
+    assert "n.structure_role <> " not in query
+
+
 # ---------------------------------------------------------------------------
 # F02: bound-state rule
 # ---------------------------------------------------------------------------

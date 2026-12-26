@@ -43,8 +43,8 @@ class ProjectWriteMixin:
         entity_count = 0
         edge_count = 0
         # #99. Read once and thread it through every read-back and every prune below, so the rows
-        # this scan deletes are the rows the identity gate authorised it to write -- rather than
-        # whatever currently answers to the same display name.
+        # this scan retires or deletes are the rows the identity gate authorised it to write --
+        # rather than whatever currently answers to the same display name.
         project_id = getattr(scan, "project_id", None)
 
         unread = set(getattr(scan, "import_sources_unread", None) or [])
@@ -53,6 +53,14 @@ class ProjectWriteMixin:
         #    files actually changed so we can skip symbol rewrites for the rest.
         stored_mtimes = self.get_file_mtimes(scan.name, project_id)
         scan_mtime_map = {f.rel_path: f.file_mtime for f in scan.files}
+        stored_cut: set[str] = set()
+        stored_schema: int | None = None
+        if stored_mtimes:
+            stored_cut = self.stored_truncated_paths(scan.name, project_id)
+            stored_schema = self._stored_scanner_schema(scan.name, project_id)
+        # Adopt after the stored reads, so an adopted file counts as changed, and before the
+        # first prune or MERGE below touches the rows.
+        self._adopt_rows_under_name(scan.name, project_id)
 
         if stored_mtimes:
             changed_paths: set[str] | None = {
@@ -60,13 +68,17 @@ class ProjectWriteMixin:
                 for p, mtime in scan_mtime_map.items()
                 if stored_mtimes.get(p) != mtime
             }
-            stored_cut = self.stored_truncated_paths(scan.name, project_id)
             # `_mark_symbols_outdated` clears the time of a file nobody edited.
-            edited_paths = {p for p in changed_paths if p in stored_mtimes or p not in stored_cut} - unread
+            # A stored 0.0 (cleared, or a duplicated path) is no evidence of an edit either.
+            edited_paths = {
+                p
+                for p in changed_paths
+                if stored_mtimes.get(p) != 0.0 and (p in stored_mtimes or p not in stored_cut)
+            } - unread
             # A scanner rules change rewrites what a symbol stores (e.g. v11 elides text
             # literals from signatures), so an unchanged mtime no longer proves the stored
             # symbols are current: rewrite every scanned file once. Heat still counts edits only.
-            new_schema = self._stored_scanner_schema(scan.name, project_id) != SCANNER_SCHEMA_VERSION
+            new_schema = stored_schema != SCANNER_SCHEMA_VERSION
             if new_schema:
                 changed_paths = set(scan_mtime_map)
             # The symbol cap covers the whole project, so an edit elsewhere can bring an unchanged
@@ -102,32 +114,12 @@ class ProjectWriteMixin:
             # symbols may lack file_mtime, so an empty mtime map does not prove that no
             # previously indexed files exist outside this capped view.
             changed_paths = (
-                {entry.rel_path for entry in scan.files} if scan.partial_index else None
+                {entry.rel_path for entry in scan.files} - unread if scan.partial_index else None
             )
             deleted_paths = set()
 
         # 1. Project entity
-        self._merge_entity(
-            structure_project=scan.name,
-            structure_project_id=getattr(scan, "project_id", None),
-            structure_path=".",
-            structure_role="project",
-            name=scan.name,
-            content=scan.description or f"{scan.stack} project",
-            session_id=session_id,
-            user_id=user_id,
-            now=now,
-            extra={
-                "stack": scan.stack,
-                "root_path": scan.root_path,
-                # The description exactly as the scanner read it from .agent/README.md or
-                # CLAUDE.md -- empty when neither exists. `content` above substitutes a
-                # display placeholder ("python project") for readability; consumers that must
-                # not present an invented purpose as indexed fact (Beacon generation) read
-                # this property instead (PR #125 F4).
-                "indexed_description": scan.description or "",
-            },
-        )
+        self.merge_project_entity(scan, session_id=session_id, user_id=user_id, now=now)
         entity_count += 1
 
         # 2. Directory entities (batched)
@@ -200,7 +192,7 @@ class ProjectWriteMixin:
         #
         # GUARDED ON A NON-TRUNCATED SCAN. Unlike directories, files are subject to
         # `_MAX_KEY_FILES`. When the cap binds, `scan.files` is a TRUNCATED view, and a
-        # set-difference against it would delete every eligible file the cap happened to
+        # set-difference against it would retire every eligible file the cap happened to
         # drop -- turning a capacity limit into data loss. Pruning is therefore skipped
         # entirely while `partial_index` is true; a truncated scan is not evidence of
         # absence here either.
@@ -233,11 +225,12 @@ class ProjectWriteMixin:
         # written through the same batch MERGE as files but carry the `document` role, which
         # the multi-role file prune above deliberately excludes: `ingest_document` writes the
         # same role with absolute-path keys and the `document-ingest` source label, and those
-        # are not the scan's to delete. Restricting the prune to STRUCTURE_SOURCE (passed as a
-        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote. Same capacity rule: a truncated scan is
-        # not evidence of absence. An empty keep-list on a complete scan means the project has
-        # no orientation docs any more, and every stale one goes -- the single-role prune's
-        # documented semantics, shared with endpoints and dependencies.
+        # are not the scan's to retire. Restricting the prune to STRUCTURE_SOURCE (passed as a
+        # parameter, never a literal) makes this the scanner pruning only what the scanner wrote.
+        # Same capacity rule: a truncated scan is not evidence of absence. An empty keep-list on
+        # a complete scan means the project has no orientation docs any more, and every stale
+        # one is retired -- the single-role prune's documented semantics, shared with endpoints
+        # and dependencies.
         if not scan.partial_index:
             stale_docs = self._delete_stale_role_entities(
                 scan.name,
@@ -314,7 +307,8 @@ class ProjectWriteMixin:
         # empty-list guard made that unrepresentable. The archolith umbrella sat on 102 endpoints
         # belonging to nested repos it no longer indexes, permanently, because stopping at repo
         # boundaries dropped its own endpoint count to zero and the guard read that as failure.
-        if not scan.partial_index:
+        # An unread file reported no endpoints, so its stored ones would look stale.
+        if not scan.partial_index and not unread:
             stale_eps = self._delete_stale_role_entities(
                 scan.name, "endpoint", [f"endpoint:{ep.file_path}:{ep.name}" for ep in scan.endpoints],
                 project_id,
@@ -371,48 +365,15 @@ class ProjectWriteMixin:
         ]
         edge_count += self._write_edges_batch("EXPOSES", exposes_edges, scan.name)
 
-        # 11. CALLS edges: project→project (cross-project)
-        for ref in scan.cross_project_refs:
-            self._write_calls_edge(scan.name, ref, session_id, user_id, now)
-            edge_count += 1
-
-        #     The mechanism is part of the edge, so a pair can have two; prune those not found again.
-        #     A file that was not read could still hold the reference.
+        # 11. Links to other projects
+        #     One file that was not read could still hold a reference that was not found again.
         saw_every_file = not scan.partial_index and not unread
-        if saw_every_file:
-            stale_refs = self._delete_stale_project_call_edges(
-                scan.name,
-                [f"{ref.mechanism}:{ref.target_project}" for ref in scan.cross_project_refs],
-                project_id,
-            )
-            if stale_refs:
-                logger.info("Pruned %d stale project CALLS edges for project=%s", stale_refs, scan.name)
+        edge_count += self.write_other_projects(
+            scan, session_id=session_id, user_id=user_id, now=now, prune_calls=saw_every_file
+        )
 
-        # 11b. CONTAINS_REPO edges: umbrella project→nested repository. The scan stops at a
-        #      nested repo rather than absorbing its files; this records the containment it
-        #      declined to descend through.
-        nested_repos = list(getattr(scan, "nested_repos", []) or [])
-        for nested in nested_repos:
-            self._write_contains_repo_edge(scan.name, nested, session_id, user_id, now)
-            edge_count += 1
-
-        # 11c. Prune CONTAINS_REPO edges for repos the scan no longer finds. Only the EDGE is
-        #      removed; the child project keeps its own entities and is ingested on its own.
-        #      Gated on scan completeness like the role prunes -- the file cap cannot truncate
-        #      directory traversal, but a partial scan is not a claim about what is absent.
-        if not scan.partial_index:
-            stale_repos = self._delete_stale_contains_repo_edges(
-                scan.name, [n.rel_path for n in nested_repos], project_id
-            )
-            if stale_repos:
-                logger.info(
-                    "Pruned %d stale CONTAINS_REPO edges for project=%s",
-                    stale_repos,
-                    scan.name,
-                )
-
-        # 11d. Symbols kept from an earlier scan because their file could not be read.
-        if stale_symbols := sorted(unread & set(stored_mtimes)):
+        # 11d. The symbols of a file that could not be read are old, or missing for a new or returned file.
+        if stale_symbols := sorted(unread & set(scan_mtime_map)):
             self._mark_symbols_outdated(scan.name, stale_symbols, project_id)
 
         # 12. Symbols: delete stale + write new (DETACH DELETE also removes stale CALLS edges)
@@ -456,6 +417,98 @@ class ProjectWriteMixin:
             if stale_calls:
                 logger.info("Pruned %d stale CALLS edges for project=%s", stale_calls, scan.name)
 
+        # 13c. Collect retired file/directory rows that nothing points at (#910). Only a complete
+        #      scan can prove every path was seen, so a partial scan keeps all retired rows.
+        if not scan.partial_index:
+            self._collect_removed_files(scan.name, project_id)
+
+        self.complete_project(scan)
+
+        logger.info(
+            "Structure write complete: project=%s entities=%d edges=%d",
+            scan.name,
+            entity_count,
+            edge_count,
+        )
+        return {"entities": entity_count, "edges": edge_count}
+
+    # ------------------------------------------------------------------
+    # Pieces shared with the folder-by-folder save (structure_publication)
+    # ------------------------------------------------------------------
+
+    def merge_project_entity(
+        self, scan: ProjectScanResult, *, session_id: str, user_id: str, now: str
+    ) -> None:
+        self._merge_entity(
+            structure_project=scan.name,
+            structure_project_id=getattr(scan, "project_id", None),
+            structure_path=".",
+            structure_role="project",
+            name=scan.name,
+            content=scan.description or f"{scan.stack} project",
+            session_id=session_id,
+            user_id=user_id,
+            now=now,
+            extra={
+                "stack": scan.stack,
+                "root_path": scan.root_path,
+                # The description exactly as the scanner read it from .agent/README.md or
+                # CLAUDE.md -- empty when neither exists. `content` above substitutes a
+                # display placeholder ("python project") for readability; consumers that must
+                # not present an invented purpose as indexed fact (Beacon generation) read
+                # this property instead (PR #125 F4).
+                "indexed_description": scan.description or "",
+            },
+        )
+
+    def write_other_projects(
+        self, scan: ProjectScanResult, *, session_id: str, user_id: str, now: str, prune_calls: bool
+    ) -> int:
+        """Links to projects this one calls and to repositories nested in it. Returns how many.
+
+        *prune_calls*: every file was read, so a reference that was not found again is gone.
+        """
+        written = 0
+        # 11. CALLS edges: project→project (cross-project)
+        for ref in scan.cross_project_refs:
+            self._write_calls_edge(scan.name, ref, session_id, user_id, now)
+            written += 1
+
+        #     The mechanism is part of the edge, so a pair can have two; prune those not found again.
+        if prune_calls:
+            stale_refs = self._delete_stale_project_call_edges(
+                scan.name,
+                [f"{ref.mechanism}:{ref.target_project}" for ref in scan.cross_project_refs],
+                scan.project_id,
+            )
+            if stale_refs:
+                logger.info("Pruned %d stale project CALLS edges for project=%s", stale_refs, scan.name)
+
+        # 11b. CONTAINS_REPO edges: umbrella project→nested repository. The scan stops at a
+        #      nested repo rather than absorbing its files; this records the containment it
+        #      declined to descend through.
+        nested_repos = list(getattr(scan, "nested_repos", []) or [])
+        for nested in nested_repos:
+            self._write_contains_repo_edge(scan.name, nested, session_id, user_id, now)
+            written += 1
+
+        # 11c. Prune CONTAINS_REPO edges for repos the scan no longer finds. Only the EDGE is
+        #      removed; the child project keeps its own entities and is ingested on its own.
+        #      Gated on scan completeness like the role prunes -- the file cap cannot truncate
+        #      directory traversal, but a partial scan is not a claim about what is absent.
+        if not scan.partial_index:
+            stale_repos = self._delete_stale_contains_repo_edges(
+                scan.name, [n.rel_path for n in nested_repos], scan.project_id
+            )
+            if stale_repos:
+                logger.info(
+                    "Pruned %d stale CONTAINS_REPO edges for project=%s",
+                    stale_repos,
+                    scan.name,
+                )
+        return written
+
+    def complete_project(self, scan: ProjectScanResult) -> None:
         # This is the completion marker for the entire structural transaction. A failed
         # entity/edge/prune statement never publishes a new fingerprint, coverage or Beacon
         # binding. The adapter commits all of the above and this marker atomically.
@@ -478,7 +531,7 @@ class ProjectWriteMixin:
                 p.indexed_dirty = $dirty
             RETURN count(p) AS updated
             """,
-            {"name": scan.name, "project_id": project_id,
+            {"name": scan.name, "project_id": scan.project_id,
              "fingerprint": scan.scan_fingerprint,
              "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
@@ -488,7 +541,7 @@ class ProjectWriteMixin:
              "name_uses": None if scan.name_uses is None
              else [f"{n.name} {n.uses} {n.unmatched}" for n in scan.name_uses],
              # A file left out or not read may hold the only use of a name.
-             "name_uses_partial": scan.partial_index or bool(unread),
+             "name_uses_partial": scan.partial_index or bool(scan.import_sources_unread),
              "commit": getattr(scan, "indexed_commit", "") or "",
              "repository": getattr(scan, "indexed_repository", "") or "",
              "dirty": bool(getattr(scan, "indexed_dirty", False))},
@@ -498,11 +551,3 @@ class ProjectWriteMixin:
                 f"Structure completion marker for {scan.name!r} did not address exactly "
                 "one project node; refusing publication"
             )
-
-        logger.info(
-            "Structure write complete: project=%s entities=%d edges=%d",
-            scan.name,
-            entity_count,
-            edge_count,
-        )
-        return {"entities": entity_count, "edges": edge_count}

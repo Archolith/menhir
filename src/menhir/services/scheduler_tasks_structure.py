@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import os
-from menhir.infrastructure.structure_write_fence import WRITE_AUTH_SYSTEM, WriteAttribution
+from menhir.infrastructure.structure_write_fence import (
+    STALE_WRITER_SECONDS,
+    WRITE_AUTH_SYSTEM,
+    WriteAttribution,
+)
 from menhir.services.scheduler_protocols import SchedulerGraphAdapter
 from menhir.services.scheduler_tasks_core import logger
 from menhir.services.remote_projects import RemoteProjectsUnknown, remote_project_names
@@ -23,6 +27,7 @@ async def refresh_structure_graphs(
 ) -> dict[str, object]:
     """Re-scan all known projects whose file fingerprint has changed."""
     from menhir.infrastructure.project_scanner import ProjectScanner
+    from menhir.infrastructure.scan_memory import memory_of
     from menhir.infrastructure.repo_topology import classify_root
     from menhir.infrastructure.structure_write_fence import StructureWritesFrozen
     from menhir.services.project_identity_service import settle_project_identity
@@ -105,11 +110,20 @@ async def refresh_structure_graphs(
                 "reason": resolution.reason,
             })
             continue
+        # A new scan number stops the save that is using the current one. A large project takes many
+        # minutes to save, so starting over every cycle would never let it finish.
+        writers = await asyncio.to_thread(graph_adapter.describe_active_writers, claim.project_id)
+        if any(writer["age_s"] <= STALE_WRITER_SECONDS for writer in writers):
+            skipped += 1
+            details.append({"project": name, "status": "save_in_progress"})
+            continue
         try:
             scan_generation = await asyncio.to_thread(
                 graph_adapter.begin_structure_scan, claim
             )
-            scan = await asyncio.to_thread(scanner.scan, root_path, name)
+            scan = await asyncio.to_thread(
+                scanner.scan, root_path, name, memory=memory_of(root_path)
+            )
         except Exception as exc:
             errors += 1
             details.append({"project": name, "status": f"scan_error: {exc}"})

@@ -43,6 +43,7 @@ from menhir.infrastructure.polyglot_treesitter_symbols import (
 )
 from menhir.infrastructure.polyglot_treesitter_imports import (
     _extract_jvm_package_and_imports, _extract_go_imports, extract_polyglot_imports, _extract_c_includes, _resolve_c_include,
+    PolyglotImports, read_polyglot_imports,
 )
 from menhir.infrastructure.polyglot_treesitter_bindings import (
     FileImports, ImportTarget,
@@ -120,6 +121,8 @@ __all__ = [
     '_extract_jvm_package_and_imports',
     '_extract_go_imports',
     'extract_polyglot_imports',
+    'read_polyglot_imports',
+    'PolyglotImports',
     'JsModules',
     'JsRef',
     '_extract_c_includes',

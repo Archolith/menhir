@@ -251,6 +251,24 @@ def _match_pattern(name: str, patterns: Iterable[str]) -> tuple[str, str] | None
     return best
 
 
+class JsRead(NamedTuple):
+    """What a file says by itself, and every module it names."""
+
+    module: _Module
+    specifiers: list[str]
+
+
+def read_js_module(tree: Tree, data: bytes) -> JsRead:
+    module = _Module()
+    for node in tree.root_node.children:
+        _read_statement(node, data, module)
+    module.facts = read_facts(tree.root_node, data)
+    module.local_exports.update(module.facts.exported)
+    for name in module.loose & module.facts.set_again:
+        module.imports[name] = _Import("", "")
+    return JsRead(module, _specifiers(tree.root_node, data))
+
+
 class JsModules:
     """Resolves imports between the project's TypeScript and JavaScript files."""
 
@@ -260,7 +278,9 @@ class JsModules:
         self._files = frozenset(files)
         self._modules: dict[str, _Module] = {}
         self._targets: dict[tuple[str, str], str | None] = {}
-        self._refs: dict[JsRef, JsRef | None] = {}
+        self._specifiers: dict[str, list[str]] = {}
+        self._seen: set[str] = set()
+        self._refs: dict[JsRef, tuple[JsRef | None, set[str]]] = {}  # with the modules it rests on
         self._configs: dict[str, dict[str, Any] | None] = {}
         self._folder_aliases: dict[str, tuple[_Aliases, ...]] = {}
         self._packages: dict[str, _Package | None] = {}
@@ -275,16 +295,33 @@ class JsModules:
 
     def add(self, path: str, tree: Tree, data: bytes) -> list[str]:
         """Read one file's imports and exports. Returns the files it imports."""
-        module = self._modules[path] = _Module()
-        for node in tree.root_node.children:
-            _read_statement(node, data, module)
-        module.facts = read_facts(tree.root_node, data)
-        module.local_exports.update(module.facts.exported)
-        for name in module.loose & module.facts.set_again:
-            module.imports[name] = _Import("", "")
-        specifiers = _specifiers(tree.root_node, data)
-        targets = [self.target(path, specifier) for specifier in specifiers]
+        return self.add_read(path, read_js_module(tree, data))
+
+    def add_read(self, path: str, read: JsRead) -> list[str]:
+        self._modules[path] = read.module
+        self._specifiers[path] = read.specifiers
+        targets = [self.target(path, specifier) for specifier in read.specifiers]
         return [t for t in dict.fromkeys(targets) if t]
+
+    def rests_on(self, path: str) -> list[str | None]:
+        """What each import of *path* means now, which other files' exports and the configuration decide."""
+        return [self.target(path, specifier) for specifier in self._specifiers.get(path, ())]
+
+    def module_of(self, path: str) -> object:
+        """What *path* says by itself, for comparing."""
+        return self._modules.get(path)
+
+    def watch(self, seen: set[str]) -> None:
+        """Note every module that an answer rests on in *seen* from now on, as `m:` and its path."""
+        self._seen = seen
+
+    def _required_module(self, path: str) -> _Module:
+        self._seen.add(f"m:{path}")
+        return self._modules[path]
+
+    def _module(self, path: str) -> _Module | None:
+        self._seen.add(f"m:{path}")
+        return self._modules.get(path)
 
     def _read_page(self, page: str) -> None:
         """Count a page that uses a project file, because its code is not read for links."""
@@ -296,7 +333,7 @@ class JsModules:
 
     def facts(self, path: str) -> JsFacts:
         """What *path* defines at its top level."""
-        module = self._modules.get(path)
+        module = self._module(path)
         return module.facts if module is not None else _NO_FACTS
 
     def module(self, path: str, specifier: str) -> JsRef | None:
@@ -305,7 +342,7 @@ class JsModules:
 
     def named(self, path: str, name: str) -> JsRef | None:
         """What *name* means at the top level of *path*. `x.Type` is in the module or namespace `x`."""
-        module = self._modules.get(path)
+        module = self._module(path)
         first, _, rest = name.partition(".")
         found = module.imports.get(first) if module is not None else None
         if not found:
@@ -324,12 +361,16 @@ class JsModules:
         """What *path* exports as *name*, followed to the file that defines it."""
         ref = JsRef(path, name)
         if ref not in self._refs:
-            self._refs[ref] = self._exported(path, name, set())
-        return self._refs[ref]
+            outer, self._seen = self._seen, set()
+            self._refs[ref] = self._exported(path, name, set()), self._seen
+            self._seen = outer
+        found, rests_on = self._refs[ref]
+        self._seen |= rests_on
+        return found
 
     def _exported(self, path: str, name: str, seen: set[JsRef]) -> JsRef | None:
         """*seen* is what this search already looked at, so that modules may re-export each other."""
-        module = self._modules.get(path)
+        module = self._module(path)
         if module is None or JsRef(path, name) in seen:
             return None
         seen.add(JsRef(path, name))
@@ -348,7 +389,7 @@ class JsModules:
 
     def _whole_member(self, path: str, name: str, seen: set[JsRef]) -> JsRef | None:
         """*name* of what `module.exports` is, for a module that does not list it."""
-        module = self._modules[path]
+        module = self._required_module(path)
         ref = self._local(path, module.whole, seen) if module.whole else JsRef(path, "exports")
         if ref is None or ref.name != _NAMESPACE:
             return JsRef(ref.path, f"{ref.name}.{name}") if ref else None
@@ -356,12 +397,12 @@ class JsModules:
 
     def beside_whole(self, path: str, whole: str, name: str) -> JsRef | None:
         """*name* of `module.exports.name = ...` in a file whose `module.exports` is *whole*."""
-        module = self._modules.get(path)
+        module = self._module(path)
         return self.exported(path, name) if module and module.whole == whole and name in module.local_exports else None
 
     def _local(self, path: str, name: str, seen: set[JsRef]) -> JsRef | None:
         """What a top-level name of *path* stands for."""
-        found = self._modules[path].imports.get(name)
+        found = self._required_module(path).imports.get(name)
         return self._follow(path, found, seen) if found else JsRef(path, name)
 
     def _follow(self, path: str, found: _Import, seen: set[JsRef] | None = None) -> JsRef | None:
@@ -370,7 +411,7 @@ class JsModules:
             return None
         if found.name != _NAMESPACE:
             return self.exported(target, found.name) if seen is None else self._exported(target, found.name, seen)
-        module = self._modules.get(target)
+        module = self._module(target)
         if module is not None and module.whole and JsRef(target, _NAMESPACE) not in (seen or ()):
             seen = set() if seen is None else seen
             seen.add(JsRef(target, _NAMESPACE))

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S5.1.1",
   "title": "Deterministic project scanner",
-  "responsibility": "Deterministically scan a project directory into a ProjectScanResult: a contained walk (gitignore, nested-repo boundaries, symlink/junction/FIFO refusal, absence never authorising pruning), a path+mtime+schema fingerprint, eligibility and cap accounting, role/stack/dependency classification, Python and polyglot imports, symbols, call/test/endpoint/cross-project edges, and a git binding read before and after the scan. Also owns the shared path_containment and text_io primitives other scanners and the ingest guard depend on.",
+  "responsibility": "Deterministically scan a project directory into a ProjectScanResult: a contained walk (gitignore, nested-repo boundaries, symlink/junction/FIFO refusal, absence never authorising pruning), a path+mtime+schema fingerprint, eligibility and cap accounting, role/stack/dependency classification, Python and polyglot imports, symbols, call/test/endpoint/cross-project edges, and a git binding read before and after the scan. Also owns the memory of earlier scans that lets a rescan read only changed files (scan_memory*.py). Also owns the shared path_containment and text_io primitives other scanners and the ingest guard depend on. Also counts the uses of a function name that no call link shows.",
   "parent": "S5.1",
   "risk": "high",
   "owns": [
@@ -17,7 +17,11 @@
     "src/menhir/infrastructure/git_binding.py",
     "src/menhir/infrastructure/path_containment.py",
     "src/menhir/infrastructure/text_io.py",
-    "src/menhir/infrastructure/project_scanner_selection.py"
+    "src/menhir/infrastructure/project_scanner_selection.py",
+    "src/menhir/infrastructure/project_scanner_name_uses.py",
+    "src/menhir/infrastructure/scan_memory.py",
+    "src/menhir/infrastructure/scan_memory_links.py",
+    "src/menhir/infrastructure/scan_memory_python.py"
   ],
   "watches": [
     "src/menhir/infrastructure/polyglot_treesitter.py",
@@ -33,6 +37,7 @@
   ],
   "entry_points": [
     "src/menhir/infrastructure/project_scanner.py#ProjectScanner",
+    "src/menhir/infrastructure/scan_memory.py#ScanMemory",
     "src/menhir/infrastructure/project_scanner_core.py#ProjectScanResult",
     "src/menhir/infrastructure/project_scanner_symbols.py#is_eligible_file",
     "src/menhir/infrastructure/git_binding.py#read_git_binding",
@@ -42,6 +47,7 @@
   "tests": [
     "tests/test_project_scanner.py",
     "tests/test_python_call_links.py",
+    "tests/test_scan_memory.py",
     "tests/test_scan_symlink_containment.py",
     "tests/test_text_io.py",
     "tests/test_scanner_agent_docs.py",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import faulthandler
+import math
 import os
 import threading
 import uuid
@@ -17,8 +18,6 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
 from menhir.infrastructure.project_scanner import (
-    _MAX_KEY_FILES,
-    _MAX_SYMBOLS,
     CallEdge,
     CrossProjectRef,
     FileEntry,
@@ -27,6 +26,7 @@ from menhir.infrastructure.project_scanner import (
     ProjectScanResult,
     SymbolEntry,
 )
+from menhir.infrastructure.project_scanner_core import REMOTE_MAX_KEY_FILES, REMOTE_MAX_SYMBOLS
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
@@ -72,8 +72,11 @@ def graph(request, tmp_path):
     try:
         yield repo, adapter, name, root, claim
     finally:
-        repo.execute("MATCH (n:Entity {structure_project: $name}) DETACH DELETE n",
-                     {"name": name})
+        while repo.execute(  # in pieces: the largest project here does not fit one transaction
+            "MATCH (n:Entity {structure_project: $name}) WITH n LIMIT 5000 DETACH DELETE n "
+            "RETURN count(*) AS deleted", {"name": name},
+        )[0]["deleted"]:
+            pass
         repo.execute("MATCH (p:ProjectIdentity {project_id: $id}) DETACH DELETE p",
                      {"id": project_id})
         repo.close()
@@ -546,6 +549,29 @@ def test_full_project_publication_and_incremental_pruning(graph):
         )
 
 
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+@pytest.mark.parametrize(
+    "mtime", [1766000000.1234567, 1766000000.123456, 1766000000.0, 315532800.7654321, 1.1, 0.1]
+)
+def test_rescan_reads_back_the_exact_file_time(graph, mtime):
+    """FalkorDB replies with floats cut to 15 digits; a rescan must still see an unchanged file."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(fingerprint: str, file_mtime: float) -> int:
+        scan = _scan(name, root, claim, fingerprint, "a.py", adapter.begin_structure_scan(claim))
+        scan.files[0].file_mtime = file_mtime
+        adapter.write_project_structure(scan, "s", "u")
+        return repo.execute(
+            "MATCH (n:Entity {structure_project: $name, structure_path: 'a.py'}) "
+            "RETURN coalesce(n.hot_count, 0) AS heat",
+            {"name": name},
+        )[0]["heat"]
+
+    first = publish("one", mtime)
+    assert publish("two", mtime) == first, "an unchanged file counted as edited"
+    assert publish("three", math.nextafter(mtime, math.inf)) == first + 1, "an edit was missed"
+
+
 @pytest.mark.parametrize("graph", ["falkor"], indirect=True)
 @pytest.mark.parametrize("change", ["mtime", "identity"])
 def test_native_project_revalidates_planning_inputs(graph, monkeypatch, change):
@@ -664,16 +690,13 @@ def _large_project(
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize(
-    ("graph", "symbols"),
-    # The CI Neo4j has a 384 MB heap; replacing a full symbol load needs about 1.1 GB (accuracy record).
-    [("neo4j", 1_300), ("falkor", _MAX_SYMBOLS)], indirect=["graph"],
-)
-def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols):
-    """#1487: the cap went from 2,000 to 5,000 files, all of it one transaction."""
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_project_at_the_remote_cap_publishes_and_finds_its_tests(graph):
+    """Saved in one transaction this needed over 400 MB, more than the CI Neo4j's 384 MB heap."""
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from tests._falkor_indexes import build_installed_indexes
 
+    symbols = REMOTE_MAX_SYMBOLS
     # pytest.ini dumps every stack at 45 s to explain a hang. This test may run longer, and a dump while
     # its main thread is busy can crash the interpreter, so it has its own time limit only.
     faulthandler.cancel_dump_traceback_later()
@@ -690,7 +713,7 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
             )
         token = adapter.begin_structure_scan(claim)
         adapter.write_project_structure(
-            _large_project(name, root, claim, token, files=_MAX_KEY_FILES, symbols=symbols), "s", "u"
+            _large_project(name, root, claim, token, files=REMOTE_MAX_KEY_FILES, symbols=symbols), "s", "u"
         )
     counts = repo.execute(
         "MATCH (n:Entity {structure_project: $n}) RETURN n.structure_role AS role, count(n) AS c",
@@ -699,11 +722,11 @@ def test_a_project_at_the_file_cap_publishes_and_finds_its_tests(graph, symbols)
     found = StructureGraphWriter(repo).query_affected_tests(name, ["src/pkg0/m3.py"])
 
     by_role = {row["role"]: row["c"] for row in counts}
-    assert by_role["file"] == by_role["test"] == _MAX_KEY_FILES // 2
+    assert by_role["file"] == by_role["test"] == REMOTE_MAX_KEY_FILES // 2
     assert by_role["symbol"] == symbols // 13 * 13
     assert found["test_files"] == ["tests/pkg0/test_m3.py"]
     assert found["coverage"]["partial_index"] is False
-    assert found["coverage"]["files_symbols_truncated"] == _MAX_KEY_FILES - symbols // 13
+    assert found["coverage"]["files_symbols_truncated"] == REMOTE_MAX_KEY_FILES - symbols // 13
 
 
 @pytest.mark.parametrize("rel_type", ["IMPORTS", "TESTS"])

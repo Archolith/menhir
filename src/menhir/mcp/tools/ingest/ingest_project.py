@@ -97,7 +97,10 @@ class IngestProjectTool(BaseTextTool):
         """
         backend = self.get_backend()
         session = get_mcp_session()
-        from menhir.infrastructure.structure_write_fence import StructureNameConflict
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            StructureNameOwned,
+        )
 
         try:
             outcome = await execute_project_ingest(
@@ -113,9 +116,10 @@ class IngestProjectTool(BaseTextTool):
                 **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
                 **({"namespace": namespace} if namespace else {}),
             )
-        except StructureNameConflict as exc:
-            # This checkout is already indexed under another name: a refusal with a stable code,
-            # not an internal error and not a "Scanned ..." success that writes nothing.
+        except (StructureNameConflict, StructureNameOwned) as exc:
+            # This checkout is already indexed under another name, or the name is owned by
+            # another bound project: a refusal with a stable code, not an internal error and
+            # not a "Scanned ..." success that writes nothing.
             raise McpToolRefusal(str(exc), code="name_conflict") from exc
         return _format_project_ingest_outcome(outcome)
 

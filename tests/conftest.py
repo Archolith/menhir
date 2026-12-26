@@ -31,6 +31,8 @@ os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(_LOCAL_PYTEST_TEMP))
 # never reach the network for it. A test of the fetch passes its own downloader.
 os.environ.setdefault("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", "false")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# What a scan remembers of a project goes to the state directory; never to the developer's own.
+os.environ.setdefault("MENHIR_STATE_DIR", str(_LOCAL_PYTEST_TEMP / "state"))
 
 
 def _install_unsynced_sqlite_connect():

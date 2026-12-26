@@ -240,6 +240,16 @@ Direction:
   name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
   `infrastructure/project_scanner_calls.py` resolves Python call links: one read of each file for its
   definitions, imports and types, one for its calls. It links only a target it is sure of.
+  Local ingest and the watcher pass a `ScanMemory` (`infrastructure/scan_memory.py`): what earlier scans
+  read from each file, by content hash, in one SQLite file per project folder under
+  `<state dir>/scan-memory`. It is a cache only: a scan gives the same result without it, and it empties
+  itself when any scanner source or parser version changes. `scan_memory_links.py` and
+  `scan_memory_python.py` decide whose call links to work out again after an edit: outside Python the
+  files that looked up a name whose answer changed, in Python the files that reach a changed file through
+  imports. A new pass that reads files must go through `ScanMemory.recall`, or it reads every file at
+  every scan. A new lookup across files in a call resolver must be noted there, or links go stale;
+  `tests/test_scan_memory.py` compares both kinds of scan after random edits. `force=True` empties
+  the memory first. Remote clients and the beacon scan without one.
   `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
   parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON

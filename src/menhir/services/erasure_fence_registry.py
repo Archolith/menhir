@@ -625,6 +625,26 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.open_folder_save",
+        "code-structure project node from disk", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_pending",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_saved",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digest",
+        "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
+        "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",
         "code-structure entities built from files on disk", Gate.EXEMPT,
         "structure graph from repository files, not memory (lane G class 2 #27)",
@@ -644,6 +664,19 @@ COPIERS: tuple[CopierEntry, ...] = (
     CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._write_contains_repo_edge",
         "code containment from disk", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_adopt", "AdoptMixin._adopt_statements",
+        "an existing structure edge's own properties, moved onto the kept duplicate row", Gate.EXEMPT,
+        "structure graph, not memory: ON CREATE SET moved = properties(r) copies only the edge's "
+        "own properties (ANCHORED_TO, REFERENCES_FILE, CALLS, CONTAINS_REPO); the target label is "
+        "the fixed structure edge set the lint cannot bind, and dirty_at/structure_dirty move "
+        "between the two rows of one path",
+    ),
+    CopierEntry(
+        _I + "structure_queries_retire", "RetireMixin._retire_rows",
+        "nothing: a removed file's row is retired", Gate.EXEMPT,
+        "structure graph, not memory: sets a role constant and an empty test runner",
     ),
     CopierEntry(
         _I + "schema", "_node_defaults_queries",

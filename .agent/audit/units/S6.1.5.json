@@ -31,7 +31,16 @@
     "src/menhir/infrastructure/embedding_dimensions.py",
     "src/menhir/services/embedding_identity.py",
     "src/menhir/domain/recall.py",
-    "src/menhir/core/ingest_guard.py"
+    "src/menhir/core/ingest_guard.py",
+    "src/menhir/domain/structured_candidate.py",
+    "src/menhir/services/entity_profile_service.py",
+    "src/menhir/services/entity_split_service.py",
+    "src/menhir/services/erasure_ended_mark.py",
+    "src/menhir/services/erasure_resend.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/merge_proposal_service.py",
+    "src/menhir/services/split_coordinator.py",
+    "src/menhir/services/split_suggestion_service.py"
   ],
   "entry_points": [
     "src/menhir/core/backend_runtime.py#RuntimeProvider",

@@ -260,6 +260,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
         backend=build_graph_backend(_Neo4j()),
         neo4j=_Neo4j(),
         list_structure_projects=lambda: projects,
+        describe_active_writers=lambda project_id: [],
         remote_structure_project_names=lambda: set(),
         get_scan_fingerprint=lambda name, **kw: "old",
         begin_structure_scan=lambda claim: 1,
@@ -270,7 +271,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
     with patch(
         "menhir.services.scheduler_tasks_telemetry._PROJECT_INDEX_PATH", tmp_path / "idx.json"
     ), patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner:
-        scanner.return_value.scan.side_effect = lambda root, name: SimpleNamespace(
+        scanner.return_value.scan.side_effect = lambda root, name, **_: SimpleNamespace(
             name=name, scan_fingerprint="new"
         )
         result = asyncio.run(refresh_structure_graphs(adapter))

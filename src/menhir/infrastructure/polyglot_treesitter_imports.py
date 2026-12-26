@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.project_scanner_core import FileEntry, ImportEdge
 from menhir.infrastructure.polyglot_treesitter_bindings import (
     FileImports, ImportTarget,
@@ -20,12 +22,13 @@ from menhir.infrastructure.polyglot_treesitter_core import (
     _TS_JS_LANGS, _JVM_LANGS, _C_CPP_LANGS, is_treesitter_available, lang_for_path, _parse_tree, _node_text, _child_text_by_field, _first_child_of_types,
     _walk_nodes,
 )
-from menhir.infrastructure.polyglot_treesitter_js import JsModules
+from menhir.infrastructure.polyglot_treesitter_js import JsModules, JsRead, read_js_module
 from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
+from menhir.infrastructure.scan_memory import ScanMemory, digest
 
 if TYPE_CHECKING:
-    from tree_sitter import Node
+    from tree_sitter import Node, Tree
 
 
 
@@ -128,48 +131,158 @@ def _extract_go_package(tree: Node, data: bytes) -> str:
 
 
 @dataclass
-class _ParsedFiles:
-    """Every parsed file's tree plus the lookups the import pass resolves names against."""
+class _PackageIndex:
+    """The lookups the import pass resolves names against."""
 
-    parsed: dict[str, tuple[str, Any, bytes]] = field(default_factory=dict)
     jvm_by_fqn: dict[str, str] = field(default_factory=dict)
     jvm_by_pkg: dict[str, list[str]] = field(default_factory=dict)
     go_by_dir: dict[str, list[str]] = field(default_factory=dict)
     packages: dict[str, str] = field(default_factory=dict)
 
+    @classmethod
+    def of(cls, files: list[tuple[str, str]]) -> _PackageIndex:
+        index = cls()
+        for path, lang in files:
+            if lang == "go" and not path.endswith("_test.go"):
+                index.go_by_dir.setdefault(os.path.dirname(path), []).append(path)
+        return index
 
-def _parse_and_index(
-    root: Path, files: list[FileEntry], read_text_fn: Callable[[Path], str]
-) -> _ParsedFiles:
-    """Parse every Tier-1 file once and record the JVM/Go package indexes."""
-    index = _ParsedFiles()
-    for fe in files:
-        lang = lang_for_path(fe.rel_path)
-        if lang is None:
-            continue
-        if lang == "go" and not fe.rel_path.endswith("_test.go"):
-            index.go_by_dir.setdefault(os.path.dirname(fe.rel_path), []).append(fe.rel_path)
-        try:
-            text = read_text_fn(root / fe.rel_path)
-        except OSError:
-            continue
-        parse_lang = "cpp" if lang == "c" and fe.rel_path.lower().endswith(".h") else lang
-        tree, data = _parse_tree(text, parse_lang)
-        if tree is None:
-            continue
-        index.parsed[fe.rel_path] = (lang, tree, data)
+    def add_package(self, path: str, lang: str, package: str) -> None:
+        """Record the package a JVM or Go file declares."""
+        if not package:
+            return
+        self.packages[path] = package
         if lang in _JVM_LANGS:
-            pkg, _ = _extract_jvm_package_and_imports(tree, data, lang)
-            stem = os.path.splitext(os.path.basename(fe.rel_path))[0]
-            if pkg:
-                index.jvm_by_fqn[f"{pkg}.{stem}"] = fe.rel_path
-                index.jvm_by_pkg.setdefault(pkg, []).append(fe.rel_path)
-                index.packages[fe.rel_path] = pkg
+            stem = os.path.splitext(os.path.basename(path))[0]
+            self.jvm_by_fqn[f"{package}.{stem}"] = path
+            self.jvm_by_pkg.setdefault(package, []).append(path)
+
+
+def declared_package(lang: str, tree: Tree, data: bytes) -> str:
+    return _extract_go_package(tree, data) if lang == "go" else _extract_jvm_package_and_imports(tree, data, lang)[0]
+
+
+@dataclass
+class CRead:
+    """What a C or C++ file says by itself: the text of its includes, and what it declares."""
+
+    includes: list[str]
+    declares: FileImports
+
+
+def _parsed(path: str, lang: str, text: str) -> tuple[Tree | None, bytes]:
+    return _parse_tree(text, "cpp" if lang == "c" and path.lower().endswith(".h") else lang)
+
+
+@dataclass
+class PolyglotImports:
+    """What the imports of the project's non-Python files bind and link."""
+
+    edges: list[ImportEdge]
+    file_imports: dict[str, FileImports]
+    rebound: set[str]  # the files whose imports were resolved again
+
+
+class _ImportReader:
+    """Reads one file at a time: a tree takes many times the size of its file."""
+
+    def __init__(
+        self, root: Path, files: list[FileEntry], read_text_fn: Callable[[Path], str], memory: ScanMemory
+    ) -> None:
+        self._root = root
+        self._read_text = read_text_fn
+        self._memory = memory
+        self.known_files = frozenset(f.rel_path for f in files)
+        self.languages = [(f.rel_path, lang) for f in files if (lang := lang_for_path(f.rel_path)) is not None]
+        self.packages = _PackageIndex.of(self.languages)
+        self._go_module = _read_go_module_path(root)
+        self._by_name: dict[str, list[str]] = {}
+        for path in files:
+            self._by_name.setdefault(os.path.basename(path.rel_path), []).append(path.rel_path)
+        self._rests_on: dict[str, str] = {}
+
+    def _tree(self, path: str, lang: str) -> tuple[Tree | None, bytes]:
+        return _parsed(path, lang, self._read_text(self._root / path))
+
+    def package(self, path: str, lang: str) -> str:
+        def read() -> str:
+            tree, data = self._tree(path, lang)
+            return declared_package(lang, tree, data) if tree is not None else ""
+
+        return self._memory.recall("package", path, read)
+
+    def js_module(self, path: str, lang: str) -> JsRead | None:
+        def read() -> JsRead | None:
+            tree, data = self._tree(path, lang)
+            return read_js_module(tree, data) if tree is not None else None
+
+        return self._memory.recall("js", path, read)
+
+    def bound(self, path: str, lang: str) -> tuple[FileImports | None, list[str], bool]:
+        """What the imports of a file bind, the files it links to, and whether that was worked out anew."""
+        rests_on = self._environment(lang)
+        found = self._memory.remembered("bound", path)
+        if found and found[0][0] == rests_on:
+            _, bound, targets = found[0]
+            if bound is not None:
+                bound.file_set = self.known_files
+            return bound, targets, False
+        targets: list[str] = []
+        bound = self._bind(path, lang, targets)
+        # The list of all files is the same for each, so it is not stored with each.
+        stored = replace(bound, file_set=frozenset()) if bound is not None else None
+        self._memory.keep("bound", path, (rests_on, stored, targets))
+        return bound, targets, True
+
+    def _environment(self, lang: str) -> str:
+        """A hash of what resolving an import in *lang* rests on besides the file itself."""
+        if not self._memory.active:
+            return ""
+        group = "c" if lang in _C_CPP_LANGS else "jvm" if lang in _JVM_LANGS else lang
+        if group not in self._rests_on:
+            packages = self.packages
+            self._rests_on[group] = digest({
+                "c": lambda: self.known_files,
+                "go": lambda: [self._go_module, packages.go_by_dir, packages.packages],
+                "jvm": lambda: [packages.jvm_by_fqn, packages.jvm_by_pkg, packages.packages],
+                "rust": lambda: [p for p in sorted(self.known_files) if p.endswith((".rs", "Cargo.toml"))],
+            }[group]())
+        return self._rests_on[group]
+
+    def _bind(self, path: str, lang: str, targets: list[str]) -> FileImports | None:
+        def add_edge(source: str, target: str) -> None:
+            if target and target != source:
+                targets.append(target)
+
+        if lang in _C_CPP_LANGS:
+            read = self._memory.recall("c", path, lambda: self._read_c(path, lang))
+            return _bind_c(path, read, self.known_files, self._by_name, add_edge) if read is not None else None
+        tree, data = self._tree(path, lang)
+        if tree is None:
+            return None
+        bound = FileImports(package=self.packages.packages.get(path, ""), file_set=self.known_files)
+        bound.class_fields = class_field_table(tree.root_node, data, lang)
+        if lang in _JVM_LANGS:
+            _bind_jvm(path, lang, tree, data, add_edge, bound, self.packages)
         elif lang == "go":
-            pkg = _extract_go_package(tree, data)
-            if pkg:
-                index.packages[fe.rel_path] = pkg
-    return index
+            _bind_go(path, tree, data, add_edge, bound, self.packages, self._go_module)
+        elif lang == "rust":
+            bind_rust_imports(path, tree, data, self.known_files, add_edge, bound)
+        return bound
+
+    def _read_c(self, path: str, lang: str) -> CRead | None:
+        text = self._read_text(self._root / path)
+        tree, data = _parsed(path, lang, text)
+        if tree is None:
+            return None
+        bound = FileImports(class_fields=class_field_table(tree.root_node, data, lang))
+        includes = _extract_c_includes(tree, data)
+        if lang == "c":
+            if path.lower().endswith(".h"):  # parsed as C++, which misreads a macro before a name
+                tree, data = _parse_tree(data.decode("utf-8", errors="replace"), "c")
+            if tree is not None:
+                record_c_functions(tree.root_node, data, bound)
+        return CRead(includes, bound)
 
 
 def extract_polyglot_imports(
@@ -177,81 +290,58 @@ def extract_polyglot_imports(
     files: list[FileEntry],
     read_text_fn: Callable[[Path], str],
     js_modules: JsModules,
+    memory: ScanMemory | None = None,
 ) -> tuple[list[ImportEdge], dict[str, FileImports]]:
-    """Extract intra-repo ImportEdges and per-file name bindings for all Tier-1 non-Python files.
+    """Extract intra-repo ImportEdges and per-file name bindings for all Tier-1 non-Python files."""
+    found = read_polyglot_imports(root, files, read_text_fn, js_modules, memory or ScanMemory())
+    return found.edges, found.file_imports
+
+
+def read_polyglot_imports(
+    root: Path,
+    files: list[FileEntry],
+    read_text_fn: Callable[[Path], str],
+    js_modules: JsModules,
+    memory: ScanMemory,
+) -> PolyglotImports:
+    """The imports of all Tier-1 non-Python files; a file that *memory* knows is not read.
 
     A bound local name maps to `ImportTarget`s, not to plain files: one Go package, Kotlin
     package or Java package import binds a name to every file of the package, each holding the
     original name the local name stands for (#1523). *js_modules* reads every TypeScript and
     JavaScript file first, because a name can pass through files that re-export it.
     """
+    result = PolyglotImports([], {}, set())
     if not is_treesitter_available():
-        return [], {}
-
-    file_set = {f.rel_path for f in files}
-    known_files = frozenset(file_set)
-    index = _parse_and_index(root, files, read_text_fn)
-    go_module = _read_go_module_path(root)
-    edges: list[ImportEdge] = []
-    seen_edges: set[tuple[str, str]] = set()
-
-    def add_edge(src: str, tgt: str) -> None:
-        if not tgt or tgt == src:
-            return
-        key = (src, tgt)
-        if key not in seen_edges:
-            seen_edges.add(key)
-            edges.append(ImportEdge(source_path=src, target_path=tgt))
-
-    for rel_path, (lang, tree, data) in index.parsed.items():
+        return result
+    reader = _ImportReader(root, files, read_text_fn, memory)
+    links: dict[tuple[str, str], None] = {}
+    for path, lang in reader.languages:
+        # First what other files are resolved against: exports, and the packages files declare.
+        with suppress(OSError):
+            if lang in _TS_JS_LANGS:
+                if (read := reader.js_module(path, lang)) is not None:
+                    result.file_imports[path] = FileImports(file_set=reader.known_files)  # `JsModules` has them
+                    links.update(((path, target), None) for target in js_modules.add_read(path, read))
+            elif lang in _JVM_LANGS or lang == "go":
+                reader.packages.add_package(path, lang, reader.package(path, lang))
+    for path, lang in reader.languages:
         if lang in _TS_JS_LANGS:
-            for tgt in js_modules.add(rel_path, tree, data):
-                add_edge(rel_path, tgt)
-
-    file_imports: dict[str, FileImports] = {}
-    for rel_path, (lang, tree, data) in index.parsed.items():
-        bound = FileImports(
-            package=index.packages.get(rel_path, ""), file_set=known_files
-        )
-        if lang not in _TS_JS_LANGS:  # `JsModules` holds what these files import
-            bound.class_fields = class_field_table(tree.root_node, data, lang)
-        file_imports[rel_path] = bound
-        _bind_file_imports(
-            rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module
-        )
-
-    return edges, file_imports
-
-
-def _bind_file_imports(
-    rel_path: str,
-    lang: str,
-    tree: Node,
-    data: bytes,
-    file_set: set[str],
-    add_edge: Callable[[str, str], None],
-    bound: FileImports,
-    index: _ParsedFiles,
-    go_module: str,
-) -> None:
-    if lang in _JVM_LANGS:
-        _bind_jvm(rel_path, lang, tree, data, add_edge, bound, index)
-    elif lang == "go":
-        _bind_go(rel_path, tree, data, add_edge, bound, index, go_module)
-    elif lang == "rust":
-        bind_rust_imports(rel_path, tree, data, file_set, add_edge, bound)
-    elif lang in _C_CPP_LANGS:
-        _bind_c(rel_path, tree, data, file_set, add_edge, bound)
-        if lang == "c":
-            if rel_path.lower().endswith(".h"):  # parsed as C++, which misreads a macro before a name
-                tree, data = _parse_tree(data.decode("utf-8", errors="replace"), "c")
-            if tree is not None:
-                record_c_functions(tree.root_node, data, bound)
+            continue
+        with suppress(OSError):
+            bound, targets, anew = reader.bound(path, lang)
+            if anew:
+                result.rebound.add(path)
+            if bound is not None:
+                result.file_imports[path] = bound
+                links.update(((path, target), None) for target in targets)
+    result.edges = [ImportEdge(source_path=source, target_path=target) for source, target in links]
+    return result
 
 
 def _bind_jvm(
     rel_path: str, lang: str, tree: Node, data: bytes,
-    add_edge: Callable[[str, str], None], bound: FileImports, index: _ParsedFiles,
+    add_edge: Callable[[str, str], None], bound: FileImports, index: _PackageIndex,
 ) -> None:
     bound.top_level_types = _jvm_top_level_types(tree.root_node, data, lang)
     _, imports = _extract_jvm_imports(tree, data)
@@ -271,7 +361,7 @@ def _bind_jvm(
 
 def _bind_jvm_member(
     rel_path: str, path: str, alias: str, add_edge: Callable[[str, str], None],
-    bound: FileImports, index: _ParsedFiles,
+    bound: FileImports, index: _PackageIndex,
 ) -> None:
     """`import x.C.m` and `import static x.C.m` bind m to the member m of the class C."""
     parent, sym = path.rsplit(".", 1) if "." in path else ("", path)
@@ -290,7 +380,7 @@ def _bind_jvm_member(
 
 def _bind_go(
     rel_path: str, tree: Node, data: bytes, add_edge: Callable[[str, str], None],
-    bound: FileImports, index: _ParsedFiles, go_module: str,
+    bound: FileImports, index: _PackageIndex, go_module: str,
 ) -> None:
     if rel_path.endswith("_test.go"):
         for tgt in index.go_by_dir.get(os.path.dirname(rel_path), ()):
@@ -308,7 +398,7 @@ def _bind_go(
                 bound.bind((), _go_local_name(alias, tgt, index, written), ImportTarget(tgt, ""))
 
 
-def _go_local_name(alias: str, target: str, index: _ParsedFiles, written: bool) -> str:
+def _go_local_name(alias: str, target: str, index: _PackageIndex, written: bool) -> str:
     """A written alias binds itself; an unaliased import binds the declared package name."""
     if written:
         return alias
@@ -330,11 +420,12 @@ def _go_import_dir(
 
 
 def _bind_c(
-    rel_path: str, tree: Node, data: bytes, file_set: set[str],
-    add_edge: Callable[[str, str], None], bound: FileImports,
-) -> None:
-    for inc_path in _extract_c_includes(tree, data):
-        tgt = _resolve_c_include(rel_path, inc_path, file_set)
+    rel_path: str, read: CRead, file_set: frozenset[str], by_name: Mapping[str, list[str]],
+    add_edge: Callable[[str, str], None],
+) -> FileImports:
+    bound = replace(read.declares, open_files={}, direct_files={}, file_set=file_set)
+    for inc_path in read.includes:
+        tgt = _resolve_c_include(rel_path, inc_path, file_set, by_name)
         if not tgt:
             continue
         add_edge(rel_path, tgt)
@@ -344,9 +435,10 @@ def _bind_c(
         if companion:
             add_edge(rel_path, companion)
             bound.open_file((), companion, companion=True)
+    return bound
 
 
-def _c_companion(target: str, file_set: set[str], importer: str) -> str:
+def _c_companion(target: str, file_set: Collection[str], importer: str) -> str:
     """The .c/.cpp implementation beside an included header, when the repo holds one."""
     stem, ext = os.path.splitext(target)
     if ext not in (".h", ".hpp", ".hh", ".hxx"):
@@ -380,7 +472,10 @@ def _extract_c_includes(tree: Any, data: bytes) -> list[str]:
     return includes
 
 
-def _resolve_c_include(importer: str, inc_path: str, file_set: set[str]) -> str | None:
+def _resolve_c_include(
+    importer: str, inc_path: str, file_set: Collection[str], by_name: Mapping[str, list[str]] | None = None
+) -> str | None:
+    """The file an include names; *by_name* lists the files of each base name, to search fewer."""
     inc_norm = inc_path.replace("\\", "/").lstrip("/")
     base_dir = os.path.dirname(importer)
     rel_joined = os.path.normpath(os.path.join(base_dir, inc_norm)).replace("\\", "/")
@@ -390,7 +485,8 @@ def _resolve_c_include(importer: str, inc_path: str, file_set: set[str]) -> str 
         if cand in file_set and cand != importer:
             return cand
     suffix = "/" + inc_norm
-    matches = [p for p in file_set if p.endswith(suffix) and p != importer]
+    candidates = file_set if by_name is None else by_name.get(os.path.basename(inc_norm), ())
+    matches = [p for p in candidates if p.endswith(suffix) and p != importer]
     if len(matches) == 1:
         return matches[0]
     return None

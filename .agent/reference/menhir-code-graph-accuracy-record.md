@@ -153,6 +153,9 @@ stored before lost them.
 
 ### Why symbols have their own cap
 
+These are the figures for one transaction. A larger project is now saved in several: see
+[Saving folder by folder](#saving-folder-by-folder).
+
 One publication is one transaction, and symbols fill it. Peak transaction memory on Neo4j 5 in CI, with a
 made-up project shaped like Menhir (13 symbols and 13 calls per file):
 
@@ -251,6 +254,72 @@ count for the changed functions. Measured on Menhir at `3632abc7`, functions and
   last group is left out when a file was not read or the file cap left some out.
 - Files past the symbol cap have no recorded calls. Their calls count for a function without a caller,
   but do not show as further callers of one that has some.
+
+## Saving folder by folder
+
+A scan estimated at more than 55 MB of transaction memory is saved in steps of at most that much
+(`structure_publication.py`). Peak transaction memory on Neo4j 5, in a container on one cloud machine:
+
+| Project | Step | One transaction | By folder |
+|---|---|---|---|
+| Made up, 20,000 functions | Replacing an older copy | 740 MB, 125 s | 30 MB, 23 s |
+| Made up, 40,000 functions | Replacing an older copy | 1,472 MB, 542 s | 30 MB, 52 s |
+| Linux 6.8, 10,000 files, 99,982 functions, 137,007 calls | First save | not tried | 56 MB, 195 s, 72 steps |
+| The same | Nothing changed | | 2 MB, 3 s |
+| The same | One file edited | | 2 MB, 6.5 s |
+
+- The made-up rows come from a prototype of the save. The Linux rows come from the built one, on a heap
+  of 384 MB. The longest step took 8.6 s.
+- The Linux scan is the 10,000 files that the cap keeps of 78,040 eligible ones. `blast_radius` on
+  `include/linux/list.h`, which 525 of them include, took 3 s.
+
+The local caps were raised to 10,000 files and 100,000 functions with it. Transactions no longer limit them, but the scan
+holds its result in memory at once. It also held the syntax tree of every file that is not Python, which
+is fixed:
+
+| Project | Caps | Peak memory of the scan | Time |
+|---|---|---|---|
+| Linux 6.8 | 5,000 and 20,000, all trees held | 1,924 MB | 166 s |
+| Linux 6.8 | 10,000 and 100,000, all trees held | 3,602 MB | 320 s |
+| Linux 6.8 | 10,000 and 100,000, one tree at a time | 404 MB | 357 s |
+| Python packages, 11,414 eligible files | 5,000 and 20,000 | 556 MB | 90 s |
+| The same, 80,766 functions kept | 10,000 and 100,000 | 824 MB | 153 s |
+
+- The two large Linux scans gave the same result, field by field.
+- Several measurements ran at the same time, so the times are rough.
+- Python still holds the tree of every file.
+
+## Reading only the files that changed
+
+A scan on the server's own machine remembers what it read from each file (`scan_memory.py`). The local
+file cap is 100,000 with it, which fits all 78,040 eligible files of Linux 6.8. The function cap stays at
+100,000 until functions can be scanned folder by folder. The last column lifts it for the test only.
+
+| Linux 6.8, 78,040 files, 372,213 import links | 99,982 functions, 135,504 calls | 798,655 functions, 1,576,336 calls |
+|---|---|---|
+| First scan | 967 s, 1,014 MB | 2,004 s, 1,609 MB |
+| Rescan, nothing changed | 32 s | 46 s |
+| Rescan, `mm/slub.c` edited | 40 s | 40 s |
+| Rescan, a new function in `include/linux/list.h` | 30 s | 430 s |
+| Memory file | 192 MB | 336 MB |
+| First save | 255 s, 126 steps, 58 MB | 1,359 s, 540 steps, 104 MB |
+| Save, nothing changed | 9 s | 14 s |
+| Save, one file edited | 10 s | 16 s |
+| Graph nodes | 182,327 | 874,372 |
+| `blast_radius` on `list.h`, 1,807 direct and 37,727 transitive includers | 12 s | 11 s |
+| `blast_radius` on `mm/slub.c` | 0.04 s | 0.03 s |
+
+- Both columns ran at the same time on one four-core cloud machine, so the times are rough. Neo4j had a
+  heap of 384 MB.
+- 99,982 functions are 13% of the 798,655. The cap drops the functions of 53,154 files, tests first. In the
+  last column 176 files still have more than the 200 functions that one file may hold.
+- A changed set of functions in a header has each file that includes it directly parsed again. With the cap
+  lifted, that is 1,807 files for `list.h`.
+- A rescan with nothing changed gave the same result as the first scan, field by field.
+- More than 500 rounds of random edits on parts of Menhir, Linux (C and Rust), pydantic and npm gave the
+  same result with and without memory (`tests/test_scan_memory.py` has a smaller version).
+- Menhir itself, 3,368 files: 63 s the first time, 5 s with nothing changed, 21 s after a new function in
+  `domain/utils.py`, which much of the code imports.
 
 ## Limits
 

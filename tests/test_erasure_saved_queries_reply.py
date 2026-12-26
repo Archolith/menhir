@@ -45,8 +45,8 @@ from tests.test_erasure_coordinator import (
 pytestmark = [pytest.mark.unit]
 
 _SAVED_QUERY_SENTENCE = (
-    "Saved search queries (the opt-in query log) could not be checked for this memory's text; "
-    "deleting its namespace clears them."
+    "Saved search queries (the opt-in query log) could not be checked for this memory's text. "
+    "They go when the namespace they were saved in is erased, or when their retention period ends."
 )
 _BEGIN_REJECT = {
     "approval_episode_uuid": EPISODE,
