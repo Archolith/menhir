@@ -80,6 +80,17 @@ def _requirements(require_graphiti: bool) -> list[tuple[str, tuple[str, ...], st
     return [spec for name, spec in INDEXES.items() if require_graphiti or name not in GRAPHITI_OWNED_INDEXES]
 
 
+def _startup_scalar_indexes() -> list[tuple[str, tuple[str, ...], str]]:
+    """Range indexes scalar activation needs on a label that startup already indexes.
+
+    Activation runs while saves are in flight. A new index property on a label that a running save
+    creates and matches can make the save lose its links, or crash the embedded server (#1633), so
+    these are built before any writer starts. Uniqueness stays with ``activate_scalar_state``.
+    """
+    startup_labels = {label for label, _, _ in INDEXES.values()} | {label for label, _ in UNIQUE_NODES}
+    return [(label, props, "RANGE") for label, props, _ in SCALAR_RULES.values() if label in startup_labels]
+
+
 def _indexes_ready(rows: list[dict[str, Any]], required: list[tuple[str, tuple[str, ...], str]]) -> bool:
     return all(
         any(
@@ -134,7 +145,7 @@ def phase_one_schema_ready(
 
 
 def _schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool) -> bool:
-    required = _requirements(require_graphiti)
+    required = _requirements(require_graphiti) + _startup_scalar_indexes()
     return _indexes_ready(repo.execute("CALL db.indexes()", timeout_s=3), required) and _constraints_ready(
         repo.execute("CALL db.constraints()", timeout_s=3)
     )
@@ -171,7 +182,7 @@ def bootstrap_phase_one(
     """Install native requirements; wait for enforcement before changing data defaults."""
     executed = 0
     try:
-        required = _requirements(False)
+        required = _requirements(False) + _startup_scalar_indexes()
         indexes = repo.execute("CALL db.indexes()", timeout_s=3)
         graph = repo._get_db().select_graph(repo.database)
         ranges: dict[str, set[str]] = {}
