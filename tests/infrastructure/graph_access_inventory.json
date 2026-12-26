@@ -518,8 +518,8 @@
     "transaction": 1
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 24,
-    "transaction": 4
+    "query": 25,
+    "transaction": 5
   },
   "src/menhir/infrastructure/erasure_fence_attempts.py": {
     "query": 8,

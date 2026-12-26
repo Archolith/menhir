@@ -241,7 +241,7 @@ The invariant does not cover:
     false.
 11. **Gaps seen by the first attempt are stored before the step that would lose them.**
     `twin_missing`, `unknown_provenance` and `unfenced_inflight` are stored first, so a later attempt
-    still reports them.
+    still reports them. A late-found entity held by another operation (`entity_held_by_other_operation`, #883) is stored as a `HELD_ENTITY` subject in the transaction that locks the others, so a replay still reports it.
 12. **An attempt that removed or hid derived data answers `erased`**, never `nothing_to_erase`.
 
 Three related fixes complete the behavior but are not part of the admission:

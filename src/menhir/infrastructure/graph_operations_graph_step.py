@@ -31,6 +31,7 @@ GRAPH_STEP_REASONS = frozenset(
         "unknown_provenance",
         "merge_audits_unscrubbed",
         "twin_missing",
+        "entity_held_by_other_operation",
         "stored_request_damaged",
         RECORD_INVALID_REASON,
     }

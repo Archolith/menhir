@@ -98,6 +98,9 @@ class ErasureFenceRepository:
     def release(self, op_id: str) -> list[str]:
         return release_memory(self._store, op_id)
 
+    def bump_epochs(self, namespace_keys: set[str]) -> dict[str, int]:
+        return bump_epochs(self._store, namespace_keys)
+
     def release_attempt(self, op_id: str, attempt_id: str) -> ReleaseResult:
         return release_attempt(self._store, op_id, attempt_id)
 
@@ -902,6 +905,36 @@ def release_memory(neo4j: Any, op_id: str) -> list[str]:
 
 
 release_namespace = release_memory
+
+
+def bump_epochs(neo4j: FenceStore, namespace_keys: set[str]) -> dict[str, int]:
+    """Raise each fence's ``erasure_epoch`` by one without listing any op; return the new epochs.
+
+    For an erase that sealed nothing: text read before the bump is older than the epoch returned.
+    The fence never closes, so a crash after it leaves nothing to release, and a repeat only
+    raises the epoch again.
+    """
+    warn_if_on_event_loop("bump_epochs")
+    keys = sorted(namespace_keys)
+    if not keys:
+        return {}
+    dialect = dialect_for(neo4j)
+    statement = (
+        fence_lock_cypher("$key", now_expression=dialect.now("fence_now"))
+        + " SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
+        "RETURN f.erasure_epoch AS epoch"
+    )
+    params = {"fence_nonce": uuidlib.uuid4().hex, **dialect.now_params("fence_now")}
+
+    def work(tx: FenceExecutor) -> dict[str, int]:
+        return {
+            key: int(tx.execute(statement, {"key": key, **params})[0]["epoch"]) for key in keys
+        }
+
+    if dialect.native:
+        with neo4j.fence_locks.hold(keys):
+            return work(neo4j)
+    return neo4j.execute_write(work)
 
 
 #: An op absent from this sidecar's journal may belong to another sidecar mid-erase (B-8); it is

@@ -168,10 +168,12 @@ def test_subject_types_cover_required_kinds():
     # FLAGGED_UUID / CONTEXT_HOLDER_UUID (rebuild plan v2 §3.5): content-column purge only.
     # GRAPH_MEMBER (ADR 0028 decision 6): member list of a namespace erase; stored already purged.
     # DEPARTED_UUID (#895): a node gone before a namespace erase; purge-only, never a graph delete.
+    # HELD_ENTITY: an entity uuid an erase found late but could not lock; born purged, suppresses
+    # nothing.
     assert SUBJECT_TYPES == {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
         "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
-        "INVENTORY_RESTORED",
+        "INVENTORY_RESTORED", "HELD_ENTITY",
     }
 
 
