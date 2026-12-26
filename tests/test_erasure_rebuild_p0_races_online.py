@@ -828,7 +828,7 @@ async def test_t18_late_twin_does_not_survive_and_reply_is_honest(test_neo4j_rep
     after the seal, which fenced the publish and duplicated T4a; this restores the interleaving.)
 
     PASSES TODAY (verified: reply reason 'erased', late_twin_erased 'erased', no carrier left): the
-    follow-up pass (erasure_coordinator.py:306-328) plus the worker's own _compensate_if_erased remove
+    follow-up pass (erasure_coordinator.py:306-327) plus the worker's own _compensate_if_erased remove
     the twin, so no honest failing variant exists at this window. It is kept as a guard that the
     rebuild (which deletes the follow-up) does not regress it. Not marked xfail on purpose."""
     rig = Rig(test_neo4j_repo, tmp_path, "t18")
