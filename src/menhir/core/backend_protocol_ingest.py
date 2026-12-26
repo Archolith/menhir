@@ -29,6 +29,10 @@ class IngestBackend(Protocol):
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
     ) -> dict[str, Any]:
         """Queue an episode for enrichment. Returns QueueResult-shaped dict.
 

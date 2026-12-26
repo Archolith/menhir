@@ -161,6 +161,9 @@ mcp:
   mcp.group.operator:
     owner: endpoints.md
     meaning: Operator and direct mutation tool group
+  mcp.tool.add_preference:
+    owner: endpoints.md
+    meaning: Save a standing preference with explicit or inferred scope
   mcp.tool.add_memory:
     owner: endpoints.md
     meaning: Queue one memory for enrichment

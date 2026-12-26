@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from menhir.domain.preference import Preference
     from menhir.domain.candidate_write import CandidateWrite
 
 class TemporalCandidateMixin:
@@ -76,6 +77,9 @@ class TemporalCandidateMixin:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: object = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         return self._candidates.create_candidate(
             content=content,
@@ -93,6 +97,9 @@ class TemporalCandidateMixin:
             source_confidence=source_confidence,
             namespace=namespace,
             structured=structured,
+            preference=preference,
+            source_projects=source_projects,
+            update_only=update_only,
         )
 
     def list_candidates(

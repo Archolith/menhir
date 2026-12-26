@@ -116,3 +116,36 @@ def test_blank_namespace_promotes_unscoped(store: Any, blank: str) -> None:
     )["uuid"]
     assert candidates.fetch_candidate(uuid, namespace=blank) is not None
     assert candidates.promote_candidate(uuid, namespace=blank) is True
+
+
+@pytest.mark.asyncio
+async def test_preference_refresh_approval_and_rejection(store: Any) -> None:
+    from types import SimpleNamespace
+
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+    from menhir.infrastructure.preference_scopes import preference_scopes
+
+    candidate = dict(content="Use examples", source="scan", cluster_id="1", label="examples")
+    sources = [{"project": name, "sessions": 1, "inferred": False} for name in ("alpha", "beta")]
+    graph = MemoryGraphAdapter(store)
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=graph), None)
+    for project in ("alpha", "beta"):
+        store.execute(
+            "CREATE (:Entity {structure_role: 'project', structure_project: $name, structure_project_id: $name})",
+            {"name": project},
+        )
+    uuid = (await runtime.create_candidate(**candidate, namespace="one"))["uuid"]
+    payload = dict(candidate, applies_to="unknown", source_projects=sources, update_only=True)
+    assert (await runtime.create_candidate(**payload, namespace="two"))["skipped"]
+    refresh = await runtime.create_candidate(**payload, namespace="one")
+    assert refresh["uuid"] == uuid and not refresh["created"]
+    assert graph.list_candidates(namespace="one")[0]["preference"]["applies_to"] == "general"
+    assert not preference_scopes(graph, [uuid], namespace="one", project=None)
+    assert graph.promote_candidate(uuid, namespace="one")
+    assert preference_scopes(graph, [uuid], namespace="one", project=None)[uuid]["applies_here"]
+    assert (await runtime.create_candidate(**payload, namespace="one"))["skipped"]
+    rejected = (await runtime.create_candidate(**candidate, namespace="two"))["uuid"]
+    assert graph.reject_candidate(rejected, namespace="two")
+    assert (await runtime.create_candidate(**payload, namespace="two"))["skipped"]
+    assert not graph.list_candidates(namespace="two")

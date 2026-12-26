@@ -12,6 +12,7 @@ from typing import Any
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.erased_keys import INGEST_KEY
 from menhir.domain.ingest import CopySource
+from menhir.domain.preference import Preference, preference_key
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import (
     SOURCE_EMBEDDING_INPUT_VERSION,
@@ -56,6 +57,7 @@ class PendingEpisodeMixin:
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
         copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> str:
         """Create the PENDING episode under the erasure write admission (ADR 0028 decision 1).
 
@@ -89,6 +91,11 @@ class PendingEpisodeMixin:
             "extraction_mode": extraction_mode,
             "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
+        params["episode_type"] = "PREFERENCE" if preference else "EPISODIC"
+        if preference is not None:
+            params["preference_key"] = preference_key(content)
+            params["preference_json"] = preference.to_json()
+            ingest_key_set += ", n.preference_key = $preference_key, n.preference_json = $preference_json"
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256
@@ -101,7 +108,7 @@ class PendingEpisodeMixin:
             MERGE (n:Episodic {{uuid: $episode_uuid}})
             ON CREATE SET
                 n.name = $name,
-                n.type = 'EPISODIC',
+                n.type = $episode_type,
                 n.scope = 'SESSION',
                 n.content = $content,
                 n.diff = $diff,

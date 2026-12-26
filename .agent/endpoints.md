@@ -187,7 +187,7 @@ In production, each OAuth `client_id` must appear in the digest-bound client pol
 
 | Profile | What it covers |
 |---------|----------------|
-| `core` | recall, context, structure, provenance, `add_memory`, everyday todos |
+| `core` | recall, context, structure, provenance, `add_memory`, `add_preference`, everyday todos |
 | `curate` | flagging, promotion, deletion, candidates, conflicts, artifacts, todo lifecycle, ingest |
 | `operate` | stats, entropy, enrichment and scheduler control |
 | `admin` | `list_clients`, `mint_client`, `revoke_client`, `delete_namespace` |
@@ -232,6 +232,20 @@ export MENHIR_OPERATOR_KEY="" MENHIR_AGENT_KEY="" MENHIR_READONLY_KEY="" MENHIR_
 ## Tools
 
 Group ids: `mcp.group.ingest`, `mcp.group.processing`, `mcp.group.conflicts`, `mcp.group.recall`, `mcp.group.operator`, `mcp.group.context`, `mcp.group.stats`, `mcp.group.todos`, `mcp.group.structure`
+
+### `add_preference`
+Concept id: `mcp.tool.add_preference`
+
+Save a lasting instruction as an ordinary preference. Requires write access, core catalog 10.
+Supply `text` and `applies_to` (general, project, situation or unknown). Include the indexed
+`project` where observed and a `situation` only for a conditional rule. Set `explicit=true`
+only when `user_statement` quotes a scope the user actually specified. Use this for corrections too.
+An unmatched project is unknown. A repeat in two distinct indexed projects can generalize
+identical wording within one `namespace`. This never creates a startup pin.
+
+When calling `recall_memories`, pass `file_context_project` even without a file to check applicability.
+Read `preference_scope` on both ranked and source hits. If `applies_here` is false, treat the
+preference as context only. Check any situation against the current task.
 
 ### `add_memory`
 Concept id: `mcp.tool.add_memory`
@@ -342,6 +356,9 @@ Concept id: `mcp.tool.add_candidate`
 
 Stage a low-trust memory/friction candidate for human review — not recalled until
 approved with `review_candidate` (or the Explorer's candidate approval flow).
+- For a suggested preference, use the scope fields from `add_preference` and send
+  `source_projects` as a list of {project, sessions, inferred} records. Unknown projects are null.
+  Session counts describe evidence. They never count as extra projects.
 - **`content`** (str): The candidate content to stage for review.
 - **`source`** (str): Source label for where this candidate originated.
 - **`cluster_id`** (str): Cluster identifier for grouping related candidates.

@@ -112,6 +112,23 @@ class ListCandidatesTool(BaseTextTool):
                     else ""
                 )
             )
+            pref = row.get("preference") or {}
+            if pref:
+                origin = "explicit" if pref.get("explicit") else "inferred"
+                lines.append(
+                    f"  preference={_field(pref.get('applies_to'))} ({origin}) "
+                    f"project={_field(pref.get('project'))} situation={_field(pref.get('situation'))}"
+                )
+                if pref.get("user_statement"):
+                    lines.append(f"  reported quote: {_field(pref['user_statement'], _CONTENT_LIMIT)}")
+            projects = pref.get("source_projects") or row.get("source_projects") or []
+            for item in projects[:8]:
+                lines.append(
+                    f"  project={_field(item.get('project'), 80, 'unknown')} "
+                    f"sessions={_field(item.get('sessions'))} inferred={_field(item.get('inferred'))}"
+                )
+            if len(projects) > 8:
+                lines.append(f"  {len(projects) - 8} more projects not shown.")
             content = excerpt(row.get("content"), limit=_CONTENT_LIMIT)
             if content:
                 lines.append(f"  content: {content}")

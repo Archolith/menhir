@@ -35,6 +35,13 @@ async def add_candidate(
     source_confidence: float = 0.5,
     namespace: str = "",
     structured: dict[str, Any] | None = None,
+    applies_to: str | None = None,
+    project: str | None = None,
+    situation: str | None = None,
+    explicit: bool = False,
+    user_statement: str | None = None,
+    source_projects: list[dict[str, Any]] | None = None,
+    update_only: bool = False,
 ) -> str:
     """Stage a low-trust memory/friction candidate for human review (not recalled until approved).
 
@@ -52,6 +59,15 @@ async def add_candidate(
         last_seen: ISO date when candidate was last observed (optional).
         notes: List of supporting notes or context (optional).
         source_confidence: Confidence level from 0.0 to 1.0 (default: 0.5).
+        namespace: Optional pinned or default silo when empty.
+        applies_to: For preferences only, general, project, situation or unknown. Omit otherwise.
+        project: Optional indexed project name where the preference was observed.
+        situation: Condition required only for situation scope.
+        explicit: True only for scope stated by the user in user_statement.
+        user_statement: Optional exact user words stating the preference.
+        source_projects: Optional list of up to 128 observations, each with project (name or null),
+            sessions (positive count) and inferred (true for a guessed project).
+        update_only: True to refresh a pending candidate without recreating one after rejection.
         structured: Optional structured payload (who it is about plus typed rows); approving it
             writes the rows as typed assertions about the subject.
 
@@ -75,6 +91,8 @@ async def add_candidate(
         source_confidence=source_confidence,
         namespace=namespace,
         structured=structured,
+        applies_to=applies_to, project=project, situation=situation, explicit=explicit,
+        user_statement=user_statement, source_projects=source_projects, update_only=update_only,
     )
 
 
@@ -111,6 +129,13 @@ class AddCandidateTool(BaseTextTool):
         source_confidence: float = 0.5,
         namespace: str = "",
         structured: dict[str, Any] | None = None,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
+        user_statement: str | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> str:
         """Stage a low-trust memory/friction candidate for human review (not recalled until approved).
 
@@ -128,6 +153,15 @@ class AddCandidateTool(BaseTextTool):
             last_seen: ISO date when candidate was last observed (optional).
             notes: List of supporting notes or context (optional).
             source_confidence: Confidence level from 0.0 to 1.0 (default: 0.5).
+            namespace: Optional pinned or default silo when empty.
+            applies_to: For preferences only, general, project, situation or unknown. Omit otherwise.
+            project: Optional indexed project name where the preference was observed.
+            situation: Condition required only for situation scope.
+            explicit: True only for scope stated by the user in user_statement.
+            user_statement: Optional exact user words stating the preference.
+            source_projects: Optional list of up to 128 observations, each with project (name or null),
+                sessions (positive count) and inferred (true for a guessed project).
+            update_only: True to refresh a pending candidate without recreating one after rejection.
             structured: Optional structured payload (who it is about plus typed rows); approving
                 it writes the rows as typed assertions about the subject.
 
@@ -152,7 +186,28 @@ class AddCandidateTool(BaseTextTool):
         # is an emitter-side grouping label on a NEW write, not the address of an existing
         # object, so OBJECT never described this tool. It stages tenant memory -- an approved
         # candidate becomes recalled memory -- and did so with a hardcoded default group_id.
-        scope = {"namespace": namespace} if namespace else {}
+        scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
+        scoped = applies_to is not None or project is not None or situation is not None or explicit or bool(user_statement)
+        if scoped or source_projects is not None:
+            from menhir.domain.preference_input import preference_input
+
+            try:
+                if scoped and structured is not None:
+                    raise ValueError("Stage typed assertions separately from scoped preferences.")
+                preference_input(
+                    applies_to if scoped else "unknown", project, situation, explicit, user_statement,
+                    source_projects=source_projects, candidate=True,
+                )
+            except ValueError as exc:
+                raise McpToolRefusal(f"No candidate stored. {exc}", code="invalid_argument") from exc
+            if scoped:
+                type = "PREFERENCE"
+                scope.update(applies_to=applies_to, project=project, situation=situation,
+                             explicit=explicit, user_statement=user_statement)
+            if source_projects is not None:
+                scope["source_projects"] = source_projects
+        if update_only:
+            scope["update_only"] = True
         try:
             result = await backend.create_candidate(
                 content=content,
@@ -176,6 +231,8 @@ class AddCandidateTool(BaseTextTool):
                 self.write_refusal_prefix, exc, erased=CANDIDATE_ERASED_ADVICE
             ) from exc
 
+        if result.get("skipped"):
+            return "No matching pending candidate. Nothing was changed."
         if not result.get("created") and (
             result.get("approval_state") == "done"
             or (result.get("scope") or "CANDIDATE") != "CANDIDATE"
@@ -194,4 +251,5 @@ class AddCandidateTool(BaseTextTool):
             f"cluster_id={result.get('cluster_id')}, evidence_strength={result.get('evidence_strength')}, "
             f"distinct_sessions={result.get('distinct_sessions')} (held for review; not recalled until approved)"
             f"{conflict}"
+            + (f" {result['preference_receipt']}" if result.get("preference_receipt") else "")
         )

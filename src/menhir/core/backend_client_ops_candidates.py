@@ -69,10 +69,25 @@ class BackendTemporalCandidateMixin:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: object = None,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
+        user_statement: str | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         from menhir.domain.structured_candidate import coerce_structured_candidate
 
         parsed = coerce_structured_candidate(structured)
+        fields = {}
+        if applies_to is not None or project is not None or situation is not None or explicit or user_statement:
+            fields.update(applies_to=applies_to, project=project, situation=situation,
+                          explicit=explicit, user_statement=user_statement)
+        if source_projects is not None:
+            fields["source_projects"] = source_projects
+        if update_only:
+            fields["update_only"] = True
         return await self._request(
             "create_candidate",
             {
@@ -91,6 +106,7 @@ class BackendTemporalCandidateMixin:
                 "source_confidence": source_confidence,
                 "namespace": namespace,
                 "structured": parsed.to_json() if parsed is not None else None,
+                **fields,
             },
         )
 

@@ -27,6 +27,8 @@ from menhir.domain.ingest import (
     normalize_idempotency_key,
 )
 from menhir.domain.models import ProcessingState
+from menhir.domain.preference import Preference
+from menhir.infrastructure.preference_scopes import resolve_preference
 from menhir.domain.secret_scrub import ScrubbedText, prepare_memory_text
 from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
@@ -92,6 +94,7 @@ class IngestIntakeMixin:
         idempotency_key: str | None = None,
         store_only: bool = False,
         copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> IngestResult:
         """Durably record a raw episode and queue background enrichment.
 
@@ -114,7 +117,7 @@ class IngestIntakeMixin:
         outcome = await asyncio.to_thread(
             self._record_episode_for_enrichment, episode, session, source, diff, flagged,
             bootstrap_scope, namespace, occurred_at, turn_evidence_uuid, user_statement, role,
-            idempotency_key, store_only, copy_source,
+            idempotency_key, store_only, copy_source, preference,
         )
         if isinstance(outcome, IngestResult):
             return outcome
@@ -164,6 +167,7 @@ class IngestIntakeMixin:
         idempotency_key: str | None,
         store_only: bool,
         copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> IngestResult | tuple[str, str | None]:
         """The synchronous part of ``queue_episode_for_enrichment``; runs on a worker thread.
 
@@ -215,6 +219,9 @@ class IngestIntakeMixin:
         normalized_bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, flagged)
         normalized_user_statement = (user_statement or "").strip() or None
 
+        if preference is not None and preference.project_ids is None:
+            preference = resolve_preference(self.graph_adapter, preference)
+
         # Idempotent submit: a repeat of the same key + content returns the existing anchor and
         # does nothing else. Outside the try below so a conflict propagates instead of FAILED.
         # A blank key is treated as absent: no lookup, no anchor.
@@ -235,6 +242,7 @@ class IngestIntakeMixin:
                     turn_evidence_uuid=turn_evidence_uuid,
                     user_statement=normalized_user_statement,
                     store_only=store_only,
+                    preference_json=preference.to_json() if preference else None,
                 )
                 try:
                     existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
@@ -296,6 +304,8 @@ class IngestIntakeMixin:
                     )
 
             pending_kwargs: dict[str, object] = {}
+            if preference is not None:
+                pending_kwargs["preference"] = preference
             if normalized_bootstrap_scope is not None:
                 pending_kwargs["bootstrap_scope"] = normalized_bootstrap_scope
             if turn_role is not None:

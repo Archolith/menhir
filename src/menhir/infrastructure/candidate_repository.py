@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.erased_keys import CANDIDATE_KEY, candidate_stored_key
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.preference import Preference, preference_key
 from menhir.domain.structured_candidate import StructuredCandidate
 from menhir.domain.namespace import (
     namespace_to_group_id,
@@ -62,6 +63,36 @@ _REVIEW_LOCK = """SET n._candidate_review_lock = true
             WHERE n.scope = 'CANDIDATE'"""
 
 
+def pending_candidate_refresh(*, falkor: bool) -> str:
+    """Re-push only a pending, plain candidate. Never re-create a deleted rejection."""
+    lock = "WITH n WHERE n.scope = 'CANDIDATE'" if falkor else _REVIEW_LOCK
+    now = "$now" if falkor else "datetime($now)"
+    return f"""
+        MATCH (n:Entity {{source: $source, candidate_cluster_id: $cluster_id, namespace: $stamped_namespace}})
+        WHERE n.scope = 'CANDIDATE'
+        {lock}
+          AND n.candidate_structured IS NULL
+          AND $structured_json IS NULL
+          AND coalesce(n.approval_state, '') <> 'done'
+          AND ($preference_json IS NULL OR (n.content = $content AND coalesce(n.preference_explicit, false) = false))
+        SET n.candidate_evidence_strength = $evidence_strength,
+            n.candidate_distinct_sessions = $distinct_sessions,
+            n.candidate_last_seen = $last_seen,
+            n.candidate_notes = $notes,
+            n.last_accessed = {now},
+            n.preference_json = coalesce($preference_json, n.preference_json),
+            n.preference_key = coalesce($preference_key, n.preference_key),
+            n.preference_explicit = coalesce($preference_explicit, n.preference_explicit),
+            n.type = CASE WHEN $preference_json IS NULL THEN n.type ELSE 'PREFERENCE' END,
+            n.candidate_projects = coalesce($candidate_projects, n.candidate_projects)
+        RETURN n.uuid AS uuid, n.scope AS scope, n.candidate_cluster_id AS cluster_id,
+               n.candidate_evidence_strength AS evidence_strength,
+               n.candidate_distinct_sessions AS distinct_sessions,
+               n.created_at AS created_at, n.candidate_last_seen AS last_seen,
+               n.preference_json AS stored_preference
+    """
+
+
 def _cap_notes(notes: list[str] | None) -> list[str]:
     out: list[str] = []
     for note in (notes or [])[:_MAX_NOTES]:
@@ -78,6 +109,13 @@ def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
     (or None). An unreadable payload reads as None, so one bad row cannot fail a whole list; the
     promote and approve statements check the stored property themselves.
     """
+    for stored, field in (("preference_json", "preference"), ("candidate_projects", "source_projects")):
+        raw = row.pop(stored, None)
+        if raw:
+            try:
+                row[field] = json.loads(raw)
+            except ValueError:
+                logger.warning("Candidate %s has unreadable %s", row.get("uuid"), stored)
     raw = row.pop("structured_json", None)
     row["structured"] = None
     if raw:
@@ -208,6 +246,9 @@ class CandidateRepository:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: StructuredCandidate | None = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         """Create or refresh a CANDIDATE :Entity node (idempotent on source+cluster_id).
 
@@ -295,6 +336,10 @@ class CandidateRepository:
                 n.candidate_last_seen = $last_seen,
                 n.candidate_notes = $notes,
                 n.candidate_structured = $structured_json,
+                n.preference_json = $preference_json,
+                n.preference_key = $preference_key,
+                n.preference_explicit = $preference_explicit,
+                n.candidate_projects = $candidate_projects,
                 n.approval_state = CASE WHEN $structured_json IS NULL THEN null ELSE 'pending' END,
                 n.source_confidence = $source_confidence,
                 n.user_flagged = false,
@@ -305,6 +350,12 @@ class CandidateRepository:
                 n.sharpness = 0.0
             ON MATCH SET
                 n.candidate_source = coalesce(n.candidate_source, $source),
+                n.candidate_projects = CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done'
+                    THEN coalesce($candidate_projects, n.candidate_projects) ELSE n.candidate_projects END,
+                n.preference_json = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
+                    AND coalesce(n.preference_explicit, false) = false THEN $preference_json ELSE n.preference_json END,
+                n.preference_explicit = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
+                    AND coalesce(n.preference_explicit, false) = false THEN $preference_explicit ELSE n.preference_explicit END,
                 n.candidate_evidence_strength =
                     CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
@@ -328,6 +379,7 @@ class CandidateRepository:
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
+                n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """
         write_params = {
@@ -339,7 +391,7 @@ class CandidateRepository:
             "uuid": node_uuid,
             "name": node_name,
             "content": normalized.content,
-            "type": normalized.type,
+            "type": "PREFERENCE" if preference is not None else normalized.type,
             "kind": normalized.kind,
             "candidate_type": normalized.candidate_type,
             "label": normalized.label,
@@ -349,9 +401,16 @@ class CandidateRepository:
             "last_seen": normalized.last_seen,
             "notes": capped_notes,
             "structured_json": structured_json,
+            "preference_json": preference.to_json() if preference is not None else None,
+            "preference_key": preference_key(normalized.content) if preference is not None else None,
+            "preference_explicit": preference.explicit if preference is not None else None,
+            "candidate_projects": json.dumps(source_projects) if source_projects is not None else None,
             "source_confidence": normalized.source_confidence,
             "now": now,
         }
+
+        if update_only:
+            query = pending_candidate_refresh(falkor=False)
 
         def work(tx: FenceExecutor) -> list[dict[str, Any]]:
             return list(tx.execute(query, params=write_params))
@@ -368,8 +427,13 @@ class CandidateRepository:
                 work,
                 retry_keys=[(CANDIDATE_KEY, retry_key)],
             )
+        if update_only and not rows:
+            return {"skipped": True, "created": False, "cluster_id": cluster_id}
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
+        stored_preference = row.pop("stored_preference", None)
+        if preference and not row["created"] and stored_preference != preference.to_json():
+            row["preference_conflict"] = True
         stored_structured = row.pop("stored_structured", None)
         row["structured_conflict"] = bool(
             not row["created"] and stored_structured != structured_json
@@ -525,6 +589,8 @@ class CandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at
@@ -563,6 +629,8 @@ class CandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at

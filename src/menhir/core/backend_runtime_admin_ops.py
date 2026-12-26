@@ -961,11 +961,40 @@ class RuntimeProviderAdminOpsMixin:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: object = None,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
+        user_statement: str | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         from menhir.domain.structured_candidate import coerce_structured_candidate
 
         parsed = coerce_structured_candidate(structured)
-        return _to_jsonable(
+        if not isinstance(update_only, bool):
+            raise ValueError("update_only must be a boolean")
+        fields: dict[str, Any] = {}
+        if update_only:
+            fields["update_only"] = True
+        scoped = applies_to is not None or project is not None or situation is not None or explicit or bool(user_statement)
+        if scoped or source_projects is not None:
+            from menhir.domain.preference_input import preference_input
+            from menhir.infrastructure.preference_scopes import resolve_preference
+
+            if scoped and parsed is not None:
+                raise ValueError("Stage typed assertions separately from scoped preferences.")
+            preference = preference_input(
+                applies_to if scoped else "unknown", project, situation, explicit, user_statement,
+                source_projects=source_projects, candidate=True,
+            )
+            resolved = await self._off_loop(resolve_preference, self.built.graph_adapter, preference)
+            if scoped:
+                type = "PREFERENCE"
+                fields["preference"] = resolved
+            elif source_projects is not None:
+                fields["source_projects"] = resolved.source_projects
+        result = _to_jsonable(
             await self._off_loop(
                 self.built.graph_adapter.create_candidate,
                 content=content,
@@ -983,8 +1012,17 @@ class RuntimeProviderAdminOpsMixin:
                 source_confidence=source_confidence,
                 namespace=namespace,
                 structured=parsed,
+                **fields,
             )
         )
+        if scoped and not result.get("skipped"):
+            from menhir.domain.preference_input import preference_receipt
+
+            result["preference_receipt"] = (
+                "Earlier scope retained. Review the existing candidate before replacing it."
+                if result.get("preference_conflict") else preference_receipt(resolved)
+            )
+        return result
 
     async def list_candidates(
         self, *, source: str | None = None, limit: int = 100, namespace: str | None = None

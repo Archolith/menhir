@@ -110,7 +110,7 @@ def _jaccard(a: set[str], b: set[str]) -> float:
 def _dedup_annotations(memory: ScoredMemory) -> tuple[object, ...]:
     """Only combine rows when doing so cannot discard a visible qualification."""
     return (
-        memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
+        memory.preference_scope, memory.view_kind, memory.status, memory.artifact_status, memory.superseded_by,
         memory.is_superseded_view, memory.is_scalar_authority, memory.warden_label,
         memory.stale_anchor_info, memory.needs_review, memory.review_reason,
         # Only the said-by label is rendered; first-seen times and turn IDs differ per copy.
@@ -314,12 +314,22 @@ _SHORT_FACT_WORDS = 6
 SOURCE_MEMORY_HEADER = "Source memories (raw episodes, oldest first):"
 
 
+def _preference_label(memory: ScoredMemory | SourceMemory) -> str:
+    scope = memory.preference_scope
+    if not scope:
+        return ""
+    status = "applies here" if scope.get("applies_here") else "context only"
+    target = scope.get("situation") or ", ".join(scope.get("projects") or ())
+    detail = f" ({target})" if target else ""
+    return f" [preference: {scope['applies_to']}{detail}, {status}]"
+
+
 def _source_lines(sources: Sequence[SourceMemory], view: _LabelView, spelled: Collection[int]) -> list[str]:
     lines, spelled = [], set(spelled)
     for sm in sources:
         tag = " [retired]" if sm.retired else ""
         said = view.label(sm.changed_values, spelled) + view.marks(sm.changed_values, spelled)
-        lines.append(_one_block(f"  - {sm.reference_time or 'unknown time'}{tag} | {sm.content}{said}"))
+        lines.append(_one_block(f"  - {sm.reference_time or 'unknown time'}{tag}{_preference_label(sm)} | {sm.content}{said}"))
         spelled |= view.ranks(sm.changed_values)
     return lines
 
@@ -523,6 +533,7 @@ def _memory_blocks(
     else:
         name_with_markers = name
     # Before the text, where the older value is read first.
+    name_with_markers += _preference_label(mem)
     name_with_markers += view.label(mem.changed_values, spelled)
 
     if include_scores:

@@ -964,3 +964,9 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 - Defer post-v1 automation and full traversal-query language until base behavior is stable.
 - MCP server is live with deferred enrichment, SQLite telemetry, maintenance scheduler, circuit breakers, LLM budget caps, context builder, and embedding cache.
 - Current focus is follow-on hardening and operator ergonomics: replay tooling, richer runbooks, metrics/SLO visibility, capacity controls, and larger-scale validation.
+
+### Scoped preferences (#1747)
+
+`add_preference` queues a normal memory. Scanner proposals enter through `add_candidate` and
+require review. Recall looks up scope for the final ranked hits and source episodes in one batch.
+A preference from another project is context only. Noticing telemetry remains separate.

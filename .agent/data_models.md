@@ -1070,3 +1070,9 @@ Concept id: `model.tests`
 
 - Canonical domain behavior is defined in `memory-design.md`.
 - Milestone-level acceptance and sequencing is in `memory-roadmap.md`.
+
+### Preference evidence (#1747)
+
+`preference_key` groups matching statements within a namespace. `preference_json` carries
+scope and project evidence on episodes and candidate entities. Recall derives applicability
+from surviving evidence. Existing rows need no migration. Lifecycle scope and pin scope are unchanged.

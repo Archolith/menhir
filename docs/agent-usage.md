@@ -31,6 +31,8 @@ Every MCP client receives a short version of this contract as the server instruc
    Rate only within the issuing session. Stateless Streamable HTTP exposes neither ratings nor receipt IDs.
 7. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
    code paths matter. Record remaining work as a todo with a repository-relative code reference.
+   Use `add_preference` for standing instructions. Supply the indexed project if known.
+   Choose `unknown` when unsure and mark scope explicit only when the user stated it.
 
 ### Compact recall for chat clients
 

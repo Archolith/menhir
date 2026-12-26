@@ -18,8 +18,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.erased_keys import CANDIDATE_KEY, candidate_stored_key
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.preference import Preference, preference_key
 from menhir.domain.structured_candidate import StructuredCandidate
-from menhir.infrastructure.candidate_repository import normalize_candidate_inputs, _with_structured
+from menhir.infrastructure.candidate_repository import (
+    normalize_candidate_inputs, pending_candidate_refresh, _with_structured,
+)
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     RETRY_STATE_RESET_SET,
@@ -71,6 +74,9 @@ class FalkorCandidateRepository:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: StructuredCandidate | None = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         now = falkor_now()
         normalized = normalize_candidate_inputs(
@@ -117,6 +123,10 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen = $last_seen,
                 n.candidate_notes = $notes,
                 n.candidate_structured = $structured_json,
+                n.preference_json = $preference_json,
+                n.preference_key = $preference_key,
+                n.preference_explicit = $preference_explicit,
+                n.candidate_projects = $candidate_projects,
                 n.approval_state = CASE WHEN $structured_json IS NULL THEN null ELSE 'pending' END,
                 n.source_confidence = $source_confidence,
                 n.user_flagged = false,
@@ -127,6 +137,12 @@ class FalkorCandidateRepository:
                 n.sharpness = 0.0
             ON MATCH SET
                 n.candidate_source = coalesce(n.candidate_source, $source),
+                n.candidate_projects = CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done'
+                    THEN coalesce($candidate_projects, n.candidate_projects) ELSE n.candidate_projects END,
+                n.preference_json = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
+                    AND coalesce(n.preference_explicit, false) = false THEN $preference_json ELSE n.preference_json END,
+                n.preference_explicit = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
+                    AND coalesce(n.preference_explicit, false) = false THEN $preference_explicit ELSE n.preference_explicit END,
                 n.candidate_evidence_strength =
                     CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
@@ -149,6 +165,7 @@ class FalkorCandidateRepository:
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
+                n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """
         write_params = {
@@ -159,7 +176,7 @@ class FalkorCandidateRepository:
             "uuid": node_uuid,
             "name": normalized.name,
             "content": normalized.content,
-            "type": normalized.type,
+            "type": "PREFERENCE" if preference is not None else normalized.type,
             "kind": normalized.kind,
             "candidate_type": normalized.candidate_type,
             "label": normalized.label,
@@ -169,9 +186,16 @@ class FalkorCandidateRepository:
             "last_seen": normalized.last_seen,
             "notes": normalized.notes,
             "structured_json": structured_json,
+            "preference_json": preference.to_json() if preference is not None else None,
+            "preference_key": preference_key(normalized.content) if preference is not None else None,
+            "preference_explicit": preference.explicit if preference is not None else None,
+            "candidate_projects": json.dumps(source_projects) if source_projects is not None else None,
             "source_confidence": normalized.source_confidence,
             "now": now,
         }
+
+        if update_only:
+            query = pending_candidate_refresh(falkor=True)
 
         def work(tx: FenceExecutor) -> list[dict[str, Any]]:
             return list(tx.execute(query, params=write_params))
@@ -188,8 +212,13 @@ class FalkorCandidateRepository:
                 work,
                 retry_keys=[(CANDIDATE_KEY, retry_key)],
             )
+        if update_only and not rows:
+            return {"skipped": True, "created": False, "cluster_id": cluster_id}
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
+        stored_preference = row.pop("stored_preference", None)
+        if preference and not row["created"] and stored_preference != preference.to_json():
+            row["preference_conflict"] = True
         stored_structured = row.pop("stored_structured", None)
         row["structured_conflict"] = bool(
             not row["created"] and stored_structured != structured_json
@@ -315,6 +344,8 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at
@@ -349,6 +380,8 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at

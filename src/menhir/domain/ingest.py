@@ -106,6 +106,7 @@ def episode_request_digest(
     turn_evidence_uuid: str | None,
     user_statement: str | None,
     store_only: bool = False,
+    preference_json: str | None = None,
 ) -> str:
     """sha256 hex of the caller-supplied submit fields (canonical JSON).
 
@@ -127,6 +128,8 @@ def episode_request_digest(
     if store_only:
         # Only when set, so digests already stored for normal submits keep matching their replays.
         payload["store_only"] = True
+    if preference_json is not None:
+        payload["preference"] = preference_json
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

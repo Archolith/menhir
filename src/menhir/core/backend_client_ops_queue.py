@@ -27,6 +27,10 @@ class BackendQueueMemoryMixin:
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "text": text,
@@ -49,6 +53,8 @@ class BackendQueueMemoryMixin:
             params["idempotency_key"] = idempotency_key
         if store_only:
             params["store_only"] = True
+        if applies_to is not None or project is not None or situation is not None or explicit:
+            params.update(applies_to=applies_to, project=project, situation=situation, explicit=explicit)
         return await self._request("queue_episode", params)
 
     async def record_turn_evidence(

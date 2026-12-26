@@ -9,7 +9,9 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.ingest import CopySource
+from menhir.domain.preference import Preference
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.preference_scopes import preference_scopes
 
 
 class EpisodeIntakeMixin:
@@ -42,8 +44,11 @@ class EpisodeIntakeMixin:
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
         copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> str:
         ingest_kwargs: dict[str, Any] = {}
+        if preference is not None:
+            ingest_kwargs["preference"] = preference
         if ingest_key is not None:
             ingest_kwargs["ingest_key"] = ingest_key
             ingest_kwargs["ingest_request_sha256"] = ingest_request_sha256
@@ -67,6 +72,11 @@ class EpisodeIntakeMixin:
             turn_role=turn_role,
             **ingest_kwargs,
         )
+
+    def preference_scopes(
+        self, episode_uuids: list[str], *, namespace: str | None, project: str | None,
+    ) -> dict[str, dict[str, Any]]:
+        return preference_scopes(self, episode_uuids, namespace=namespace, project=project)
 
     def find_episode_by_ingest_key(
         self, ingest_key: str, *, admitted_namespace: str | None = None

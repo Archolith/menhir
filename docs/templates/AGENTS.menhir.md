@@ -27,6 +27,8 @@ the recorded reasons: decisions, rejected alternatives, incidents, preferences, 
    Preserve the returned episode ID. After `PENDING` or timeout, observe that same ID with an available,
    authorized status tool (`get_enrichment_status` uses `episode_uuid`), not another write. `READY` is
    enrichment state, not guaranteed retrieval. Do not broaden client permissions to obtain status.
+   Use `add_preference` for standing instructions. Supply the indexed project if known.
+   Choose `unknown` when unsure and mark scope explicit only when the user stated it.
 9. If Menhir fails, report that memory/structure context was unavailable. Continue only when current local
    evidence is sufficient for the task.
 
