@@ -471,15 +471,15 @@ _CONFLICT = (
 _MERGE_AUDIT_NEEDLE = (
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2210-2230)."
+        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2211-2231)."
     ),
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2210-2230)."
+        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2211-2231)."
     ),
     gone(
         "The scrub runs after the per-target loop even for an absent target "
-        "(erasure_coordinator.py:2210-2230; memory_queries_namespace_erase.py:203-270)."
+        "(erasure_coordinator.py:2211-2231; memory_queries_namespace_erase.py:203-270)."
     ),
     gone(
         "Namespace erase deletes the survivor Entity by n.group_id = $group_id "
@@ -710,7 +710,7 @@ _SIDECAR_RECEIPT = (
         "to NULL and two triggers null later writes (schema_migrations.py:95-115, 401-403), so the "
         "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
         "it; it reports the column in not_covered (erasure_purge.py:756-773; "
-        "erasure_coordinator.py:1147).",
+        "erasure_coordinator.py:1148).",
         "target",
     ),
 ) * len(ERASE_KINDS)

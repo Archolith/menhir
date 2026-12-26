@@ -1065,7 +1065,8 @@ class ErasureCoordinator:
                     release_flagged_survivors(
                         conn,
                         op_id=op_id,
-                        epoch=bounds.sealed_epoch,
+                        # A retry can hold the fence at a later epoch than the frozen record.
+                        epoch=max([bounds.sealed_epoch, *key_epochs.values()]),
                         subject_epochs=subject_epochs,
                     )
                 conn.commit()

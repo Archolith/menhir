@@ -22,7 +22,7 @@ from menhir.infrastructure.telemetry.erasure_denylist import (
     ensure_erasure_denylist,
 )
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.services import enrichment_steps
+from menhir.services import enrichment_steps, erasure_coordinator
 from menhir.services.erasure_self_release import run_self_release_pass, survivor_epochs
 from tests.test_erasure_coordinator import FakeAdapter, _coordinator
 from tests.test_keep_self_entity_lift import _denylisted, _release_epoch
@@ -162,6 +162,43 @@ def test_each_survivor_is_released_at_its_own_namespace_epoch(tmp_path: Path) ->
     assert _release_epoch(db, "ahead") == 40
     assert _release_epoch(db, "behind") == 3
     assert _release_epoch(db, "elsewhere") == 40
+
+
+def test_a_survivor_is_released_at_the_retry_epoch(tmp_path: Path) -> None:
+    adapter, fence = _adapter(seal_epoch=6, flags=("survivor",))
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+
+    _erase_with_a_crash_then_retry(coord, db, adapter, fence, "n-1", epoch=7)
+
+    assert _release_epoch(db, "survivor") == 7
+
+
+def test_a_survivor_is_released_at_the_retry_epoch_when_the_record_is_older(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The crash falls after the graph step was recorded, so its bounds keep the first epoch."""
+    adapter, fence = _adapter(seal_epoch=6, flags=("survivor",))
+    adapter.namespace_erasure_epochs = lambda: [("default", 6)]
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            erasure_coordinator, "purge_content", Mock(side_effect=sqlite3.OperationalError("disk"))
+        )
+        with pytest.raises(sqlite3.OperationalError):
+            coord.erase_memory("n-1", caller_namespace="default")
+    adapter.namespace_erasure_epochs = lambda: [("default", 7)]
+    fence.sealed_closure_uuids.return_value = {"n-1"}
+    fence.take_attempt_for_memory_replay.return_value = 7
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        op_id = conn.execute("SELECT op_id FROM graph_operations").fetchone()[0]
+    token = oo.new_claim_token()
+    assert coord.journal.claim_ended_erasure(op_id, owner_token=token, ignore_delay=True)
+
+    assert coord.replay_prepared_row({"op_id": op_id}, owner_token=token)[0] == "REPLAYED"
+
+    assert _release_epoch(db, "survivor") == 7
 
 
 def test_survivor_epochs_skip_items_without_exactly_one_sealed_namespace() -> None:
