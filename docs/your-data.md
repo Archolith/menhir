@@ -249,8 +249,9 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - **Some extra processed copies.** A memory processed more than once can have extra processed
   copies that nothing links to it. A cleanup that runs every ten minutes finds and erases them once
   the erase is about an hour old, if the copy's name ends with the erased memory's id (#883). It
-  does not find copies whose name was changed, copies of captured messages, copies left by a
-  namespace erase, or copies of memories erased by a release that kept no erase record.
+  keeps a copy that is in another namespace or that has the same name as a live memory. It does not
+  find copies whose name was changed, copies of captured messages, copies left by a namespace
+  erase, or copies of memories erased by a release that kept no erase record.
 - **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
   from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
   the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id

@@ -135,6 +135,9 @@ class EpisodeIntakeMixin:
     def list_erasure_leftovers(self, limit: int) -> list[dict]:
         return self._episodes.list_erasure_leftovers(limit)
 
+    def count_erasure_leftover_try(self, copy_uuid: str) -> None:
+        self._episodes.count_erasure_leftover_try(copy_uuid)
+
     def mark_old_erasure_copies(self, limit: int) -> int:
         return mark_old_erasure_copies(self._episodes.neo4j, limit)
 

@@ -13,15 +13,30 @@ from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import ERASURE_MARKER_LABEL, fence_key_cypher
 from menhir.infrastructure.graph_tx_types import GraphExecutor
 
+_MARK_BATCH = 50
+
 
 def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
     """Bind ``e`` (the copy) and ``owner_id`` (the erased memory) for every proven copy.
 
     Proof is the erased queue node itself, or its erase marker once the node is gone. A marker is
     written when an erase starts, so it proves nothing while the node is still there.
+
+    Without ``only_listed`` the live-namesake check is left out, so the rows are candidates only:
+    names have no index, and one scan per candidate would hold up FalkorDB's writers.
     """
     cutoff = dialect.instant_parameter("cutoff")
     listed = "e.uuid IN $uuids AND " if only_listed else ""
+    namesakes = """
+        // A caller can choose a name, so a live memory with the same one may own this copy.
+        OPTIONAL MATCH (s:Episodic)
+        WHERE s.name = e.name
+          AND s.processing_state IS NOT NULL
+          AND s['erased_at'] IS NULL
+          AND coalesce(s.processing_substage, '') <> 'deleted_by_user'
+        WITH e, owner_id, count(s) AS live_namesakes
+        WHERE live_namesakes = 0
+        """ if only_listed else ""
     return f"""
         MATCH (e:Episodic)
         WHERE {listed}e.processing_state IS NULL
@@ -52,36 +67,32 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
         WHERE q.resolved_episode_uuid = e.uuid
         WITH e, owner_id, count(q) AS links
         WHERE links = 0
-        // A caller can choose a name, so a live memory with the same one may own this copy.
-        OPTIONAL MATCH (s:Episodic)
-        WHERE s.name = e.name
-          AND s.processing_state IS NOT NULL
-          AND s['erased_at'] IS NULL
-          AND coalesce(s.processing_substage, '') <> 'deleted_by_user'
-        WITH e, owner_id, count(s) AS live_namesakes
-        WHERE live_namesakes = 0
-        """
+        {namesakes}"""
 
 
 def mark_old_erasure_copies(repo: GraphExecutor, limit: int) -> int:
     """Mark up to ``limit`` unlinked copies whose name carries a proven-erased memory's uuid.
 
-    The whole-graph search only reads, so it does not hold FalkorDB's write lock. The write then
-    repeats the proof for the copies found, because one can be linked in between. The one-hour
-    cutoff leaves a worker that is still writing time to finish its own cleanup.
+    The whole-graph search only reads, so it does not hold FalkorDB's write lock. Each write then
+    repeats the whole proof for a small batch, because a copy can be linked in between. Batches go
+    on past copies that fail it, so those never keep later ones waiting. The one-hour cutoff
+    leaves a worker that is still writing time to finish its own cleanup.
     """
     dialect = dialect_for(repo)
     cutoff = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     found = repo.execute(
-        _proven_copies_cypher(dialect, only_listed=False) + "RETURN e.uuid AS uuid LIMIT $limit",
-        params={"cutoff": cutoff, "limit": int(limit)},
+        _proven_copies_cypher(dialect, only_listed=False) + "RETURN e.uuid AS uuid ORDER BY uuid",
+        params={"cutoff": cutoff},
     )
     uuids = [str(row["uuid"]) for row in found if row.get("uuid")]
-    if not uuids:
-        return 0
-    rows = repo.execute(
-        _proven_copies_cypher(dialect, only_listed=True)
-        + "SET e.erasure_leftover_of = owner_id RETURN count(e) AS c",
-        params={"cutoff": cutoff, "uuids": uuids},
-    )
-    return int(rows[0].get("c") or 0) if rows else 0
+    marked = 0
+    while uuids and marked < int(limit):
+        size = min(_MARK_BATCH, int(limit) - marked)
+        batch, uuids = uuids[:size], uuids[size:]
+        rows = repo.execute(
+            _proven_copies_cypher(dialect, only_listed=True)
+            + "SET e.erasure_leftover_of = owner_id RETURN count(e) AS c",
+            params={"cutoff": cutoff, "uuids": batch},
+        )
+        marked += int(rows[0].get("c") or 0) if rows else 0
+    return marked

@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from tests.test_erasure_leftover_copies_online import SECRET, _ago, _Rig, rig  # noqa: F401
+from menhir.services.erasure_compensation import sweep_erased_twin_compensations
+from tests.test_erasure_leftover_copies_online import _ago, _Rig, rig  # noqa: F401
 
 pytestmark = [pytest.mark.online]
 
@@ -76,13 +77,53 @@ def test_second_copy_goes_while_the_first_is_linked(rig: _Rig) -> None:  # noqa:
     assert rig.adapter.link_erased_twin(rig.queue, rig.seed_copy())
     rig.seed_copy()
 
-    # Erasing the linked copy removes the queue node and stamps a new marker: one more hour.
+    # No marker from the first erase here, so the hour counts from the one this sweep writes.
     assert rig.sweep()["errors"] == 0
     assert rig.left() == 2
     _age_markers(rig)
     _sweep_twice(rig)
 
     assert rig.left() == 0
+
+
+def test_the_first_erase_marker_still_counts_after_the_linked_copy_goes(rig: _Rig) -> None:  # noqa: F811
+    rig.seed_queue()
+    _marker(rig)
+    assert rig.adapter.link_erased_twin(rig.queue, rig.seed_copy())
+    rig.seed_copy()
+
+    _sweep_twice(rig)
+
+    assert rig.left() == 0
+
+
+class _RefusesOne:
+    """A coordinator whose erase of one copy never finishes."""
+
+    def __init__(self, rig: _Rig, refused: str) -> None:  # noqa: F811
+        self._rig = rig
+        self._refused = refused
+
+    def erase_memory(self, uuid: str) -> dict:
+        if uuid == self._refused:
+            return {"reason": "namespace_erase_unfinished"}
+        return self._rig.coord.erase_memory(uuid)
+
+
+@pytest.mark.parametrize("stuck", [0, 1])
+def test_a_copy_that_cannot_be_erased_does_not_block_the_next(rig: _Rig, stuck: int) -> None:  # noqa: F811
+    _marker(rig)
+    copies = sorted(rig.seed_copy() for _ in range(2))
+    assert _marked(rig) == 2
+    refusing = _RefusesOne(rig, copies[stuck])
+
+    for _ in range(3):
+        sweep_erased_twin_compensations(
+            rig.adapter, limit=1, coordinator_factory=lambda _: refusing
+        )
+
+    assert [row["uuid"] for row in rig.adapter.list_erasure_leftovers(10)] == [copies[stuck]]
+    assert rig.left() == 2  # the refused copy and its entity
 
 
 def test_copy_left_after_a_real_erase_removed_the_queue_node(rig: _Rig) -> None:  # noqa: F811
@@ -123,6 +164,25 @@ def test_unprovable_copies_do_not_use_up_the_limit(rig: _Rig) -> None:  # noqa: 
 
     assert _marked(rig, limit=1) == 1
     assert [row["uuid"] for row in rig.adapter.list_erasure_leftovers(10)] == [copy]
+
+
+def test_copies_a_live_namesake_may_own_do_not_use_up_the_limit(rig: _Rig) -> None:  # noqa: F811
+    for _ in range(3):
+        rig.queue = str(uuidlib.uuid4())
+        rig.name = f"episode-session-{rig.queue}"
+        rig.seed_queue()
+        rig.seed_copy()
+        _queue(rig, str(uuidlib.uuid4()), rig.name)
+    rig.queue = str(uuidlib.uuid4())
+    rig.name = f"episode-session-{rig.queue}"
+    rig.seed_queue()
+    # Highest id, so the batches meet the three unprovable copies first.
+    copy = rig.seed_copy()
+    _set(rig, copy, "n.uuid = $new", new="ffffffff-ffff-4fff-bfff-ffffffffffff")
+
+    assert _marked(rig, limit=2) == 1
+    marked = [row["uuid"] for row in rig.adapter.list_erasure_leftovers(10)]
+    assert marked == ["ffffffff-ffff-4fff-bfff-ffffffffffff"]
 
 
 def test_live_memory_with_an_erase_marker_keeps_its_copy(rig: _Rig) -> None:  # noqa: F811
@@ -226,4 +286,4 @@ def test_fact_shared_with_a_live_memory_survives(rig: _Rig) -> None:  # noqa: F8
 def test_canary_text_is_what_the_rig_seeds(rig: _Rig) -> None:  # noqa: F811
     """``left`` counting zero means erased only if the rig really stores the text."""
     rig.seed_copy()
-    assert rig.left() == 2 and SECRET
+    assert rig.left() == 2

@@ -6,6 +6,7 @@
   erases them too, also when the memory itself is already gone (#883).
 - A copy is erased only if its name ends with the erased memory's ID, both are in the same
   namespace, no memory links it, and no live memory has the same name. This can take a little over
-  an hour after the erase, or after the cleanup erases the linked copy.
+  an hour after the erase.
+- A copy whose erase keeps failing no longer holds back the cleanup of other copies.
 - Not found: copies whose name was changed, copies of captured messages, copies left by a namespace
   erase, and copies of memories erased by a release that kept no erase record.

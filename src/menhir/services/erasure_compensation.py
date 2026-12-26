@@ -99,6 +99,8 @@ def _erase_leftover_copies(
         counts["errors"] += 1
     for row in leftovers:
         try:
+            # Counted before the erase, so an attempt that kills the process counts too.
+            getattr(graph_adapter, "count_erasure_leftover_try")(str(row["uuid"]))
             _erase(graph_adapter, str(row["uuid"]), coordinator_factory)
             counts["retried"] += 1
         except Exception as exc:
