@@ -12,7 +12,7 @@ from menhir.infrastructure.schema import (
 
 def _indexes():
     rows = {}
-    for label, properties, kind in schema.INDEXES.values():
+    for label, properties, kind in (*schema.INDEXES.values(), ("Entity", ("ss_view_key_current",), "RANGE")):
         row = rows.setdefault(label, {"label": label, "entitytype": "NODE", "status": "OPERATIONAL", "types": {}})
         for prop in properties:
             row["types"].setdefault(prop, []).append(kind)
@@ -257,6 +257,66 @@ def test_a_store_with_data_builds_the_twin_index_and_lookups_use_it(tmp_path):
             plan = str(graph.explain(lookup))
             assert "Index Scan" in plan and "Label Scan" not in plan, plan
             assert "q7" in {row["uuid"] for row in repo.execute(lookup)}
+    finally:
+        repo.close()
+
+
+def _range_properties(repo):
+    return {
+        row["label"]: {prop for prop, kinds in row["types"].items() if "RANGE" in kinds}
+        for row in repo.execute("CALL db.indexes()")
+        if row["entitytype"] == "NODE"
+    }
+
+
+@pytest.mark.online
+def test_no_lazy_schema_step_adds_an_index_to_a_label_startup_indexed(tmp_path):
+    """These steps run beside saves, and a new index property on a saved label can drop links (#1633)."""
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.falkor_backend.projection_lifecycle_core import _FALKOR_INDEX_DDL
+    from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorWorkArtifactRepository
+
+    repo = FalkorLiteRepository(tmp_path / "lazy.rdb")
+    try:
+        assert schema.bootstrap_phase_one(repo).success
+        schema.ensure_evidence_lifecycle_schema(repo)
+        before = _range_properties(repo)
+        assert {"Entity", "Episodic"} <= set(before)
+
+        schema.activate_scalar_state(repo)
+        assert FalkorWorkArtifactRepository(repo).activate_artifact_reconciliation_schema()["ready"]
+        for ddl in _FALKOR_INDEX_DDL:
+            repo.execute(ddl)
+
+        after = _range_properties(repo)
+        assert "TypedAssertion" in after and "ProjectionWorkState" in after  # the steps did run
+        assert {label: after[label] for label in before} == before
+        assert schema.scalar_state_schema_ready(repo)
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+def test_an_existing_store_gets_the_scalar_entity_index_at_startup(tmp_path):
+    pytest.importorskip("redislite.falkordb_client")
+    path = tmp_path / "existing.rdb"
+    repo = FalkorLiteRepository(path)
+    try:
+        assert schema.bootstrap_phase_one(repo).success
+        if "ss_view_key_current" in _range_properties(repo)["Entity"]:
+            repo.execute("DROP INDEX FOR (n:Entity) ON (n.ss_view_key_current)")
+        # Duplicates that uniqueness would refuse: startup must index them, not judge them.
+        repo.execute("UNWIND range(1, 2) AS i CREATE (:Entity {uuid: 'v' + i, ss_view_key_current: 'same'})")
+    finally:
+        repo.close()
+
+    repo = FalkorLiteRepository(path)
+    try:
+        assert not schema.phase_one_schema_ready(repo, require_graphiti=False, schema_only=True)
+        result = schema.bootstrap_phase_one(repo)
+        assert result.success, result.failures
+        assert "ss_view_key_current" in _range_properties(repo)["Entity"]
+        assert schema.phase_one_schema_ready(repo, require_graphiti=False)
     finally:
         repo.close()
 

@@ -6,6 +6,7 @@ import pytest
 
 from menhir.infrastructure.falkor_atomic import (
     POSTCONDITION_ABORT_TEXT,
+    RETRYABLE_ABORT_TEXT,
     CommandLimits,
     FalkorAtomicWriteRolledBack,
     FalkorAtomicWriteUnsupported,
@@ -129,3 +130,87 @@ def test_postcondition_abort_is_recognised_only_from_the_server_error() -> None:
     aborted = plan.aborted()
     assert isinstance(aborted, FalkorCommandAborted)
     assert aborted.failures == frozenset({"link_target_missing"})
+
+
+def test_a_plan_without_retryable_checks_composes_the_same_text() -> None:
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+    plan.write("CREATE (:B)", label="b", exactly=1, failure="link_target_missing")
+    query, _ = plan.compose()
+    assert "mx_ok2" not in query
+    assert "substring(" not in query
+
+
+def test_a_retryable_check_uses_an_mx_ok2_substring_column_after_mx_ok() -> None:
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+    plan.write("CREATE (:B)", label="b", exactly=1, failure="retry_later", retryable=True)
+    query, _ = plan.compose()
+    # The retryable check is a negative substring start in its own column, exempt from a veto.
+    assert (
+        "size(substring('a',CASE WHEN mx_veto IS NOT NULL OR (mx_s1 = 1) THEN 0 ELSE -1 END,0)) AS mx_ok2"
+        in query
+    )
+    assert query.index("AS mx_ok") < query.index("AS mx_ok2")
+    # The range column keeps only the ordinary check, so its error wins when both fail.
+    assert "mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
+
+
+def test_a_plan_of_only_retryable_checks_keeps_the_range_guard_true() -> None:
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="retry_later", retryable=True)
+    query, _ = plan.compose()
+    assert "CASE WHEN mx_veto IS NOT NULL OR (true) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "CASE WHEN mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 0 ELSE -1 END,0)) AS mx_ok2" in query
+
+
+def test_retryable_needs_a_count_postcondition_and_a_failure_name() -> None:
+    plan = FalkorCommandPlan()
+    with pytest.raises(ValueError, match="at_least or exactly"):
+        plan.write("CREATE (:A)", label="a", failure="retry_later", retryable=True)
+    with pytest.raises(ValueError, match="failure"):
+        plan.write("CREATE (:A)", label="a", at_least=1, retryable=True)
+    assert plan.steps == []
+
+
+def test_abort_for_tells_a_range_abort_from_a_retryable_abort() -> None:
+    class ResponseError(Exception):
+        pass
+
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+    plan.write("CREATE (:B)", label="b", exactly=1, failure="retry_later", retryable=True)
+
+    range_abort = plan.abort_for(ResponseError(f"ArgumentError: {POSTCONDITION_ABORT_TEXT}"))
+    assert isinstance(range_abort, FalkorCommandAborted)
+    assert range_abort.failures == frozenset({"link_target_missing"})
+
+    retryable_abort = plan.abort_for(ResponseError(RETRYABLE_ABORT_TEXT))
+    assert isinstance(retryable_abort, FalkorCommandAborted)
+    assert retryable_abort.failures == frozenset({"retry_later"})
+    # A division error is a statement's own failure, even in a plan with retryable checks.
+    assert plan.abort_for(ResponseError("Division by zero")) is None
+
+
+def test_abort_for_ignores_errors_that_report_no_check_of_this_plan() -> None:
+    class ResponseError(Exception):
+        pass
+
+    retryable = FalkorCommandPlan()
+    retryable.write("CREATE (:A)", label="a", at_least=1, failure="retry_later", retryable=True)
+    ordinary = FalkorCommandPlan()
+    ordinary.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+
+    # The retryable text reports retryable checks only, so a plan without them has no abort.
+    assert ordinary.abort_for(ResponseError(RETRYABLE_ABORT_TEXT)) is None
+    # Not the server error type, another server error, or a longer text that merely names it.
+    assert retryable.abort_for(RuntimeError(RETRYABLE_ABORT_TEXT)) is None
+    assert retryable.abort_for(ResponseError("Syntax error")) is None
+    assert retryable.abort_for(ResponseError(f"boom: {RETRYABLE_ABORT_TEXT}")) is None
+
+
+def test_aborted_names_only_the_ordinary_failures() -> None:
+    plan = FalkorCommandPlan()
+    plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
+    plan.write("CREATE (:B)", label="b", exactly=1, failure="retry_later", retryable=True)
+    assert plan.aborted().failures == frozenset({"link_target_missing"})
