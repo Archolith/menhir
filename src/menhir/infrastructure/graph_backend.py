@@ -453,6 +453,24 @@ class GraphBackend(ABC):
         """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
         raise GraphOperationNotImplemented(self.name, "lookup_entities_by_normalized_names")
 
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        raise GraphOperationNotImplemented(self.name, "episodes.erasure_compensation_pending")
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        raise GraphOperationNotImplemented(self.name, "episodes.clear_erasure_compensation")
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        raise GraphOperationNotImplemented(self.name, "episodes.unlinked_erased_twin_candidates")
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_unlinked_erased_queue_nodes")
+
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
         raise GraphOperationNotImplemented(self.name, "get_project_root_path")

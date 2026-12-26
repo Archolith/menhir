@@ -500,8 +500,9 @@
     "query": 4
   },
   "src/menhir/infrastructure/episode_lifecycle_twins.py": {
-    "driver": 20,
-    "query": 15
+    "construction": 1,
+    "driver": 9,
+    "query": 11
   },
   "src/menhir/infrastructure/episode_maintenance.py": {
     "construction": 1,
@@ -809,7 +810,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 15,
+    "query": 19,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
