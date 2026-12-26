@@ -124,6 +124,8 @@ class CleanupMixin:
         # `b` has no label on purpose. With `:Entity`, Neo4j can start from the path index on `b` and
         # visit every scanned file once per source: minutes at 5,000 files. An entity file links only to
         # entities; snapshot nodes have these edges only among themselves.
+        # `$scanned` comes after the WITH so that only a link about to go is looked up in it. It holds every
+        # file of the project: checked for each stored link, a folder of Linux took minutes.
         deleted = 0
         for owner in self._owner_arms("a", project_id):
             rows = self.neo4j.execute(
@@ -133,7 +135,8 @@ class CleanupMixin:
                 WHERE {owner}
                 MATCH (a)-[r:{rel_type}]->(b)
                 WHERE NOT b.structure_path IN source.keep
-                  AND b.structure_path IN $scanned
+                WITH r, b
+                WHERE b.structure_path IN $scanned
                 DELETE r
                 RETURN count(*) AS deleted
                 """,

@@ -49,6 +49,13 @@ OTHER_DB_TABLES: dict[str, str] = {
         "ids and seqs; no content); drop_namespace on erasure"
     ),
     "graphiti_rebuild_state": "graphiti_migrate_paid_store.py: the run store's rebuild erase state (no content)",
+    **{
+        f"scan_memory_{table}": (
+            "infrastructure/scan_memory.py: ScanMemory(path) - one cache file per scanned project folder, plain "
+            "sqlite3.connect; names, signatures and docstrings from its code, no memory content"
+        )
+        for table in ("about", "files", "parts")
+    },
 }
 
 # (table, column) -> reason / R2 tag. Unclassified today; this list may only shrink.

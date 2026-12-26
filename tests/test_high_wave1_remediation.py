@@ -448,7 +448,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
     scanned: list[str] = []
 
     class _Scanner:
-        def scan(self, root, name):
+        def scan(self, root, name, **_):
             scanned.append(root)
             return SimpleNamespace(symbols=[], root_path=root, name=name)
 

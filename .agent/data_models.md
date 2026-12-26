@@ -424,7 +424,7 @@ fingerprint, coverage and observation time are written only with the last step. 
 an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges. An
 interrupted save by folder leaves whole steps, and the next scan continues with the folders that are left.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
-file cap (10,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
+file cap (100,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
 partial coverage and cannot authorize pruning unseen paths; a save by folder deletes only files the
 walk did not see (`capped_files`). When the cap binds, data files are dropped first, then tests, then
 source. A project also holds at most 100,000 symbols, or 20,000 from a remote client:

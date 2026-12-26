@@ -88,7 +88,7 @@ class JsType:
     """A class, an interface or a type alias. What a class itself holds is under `static x`."""
 
     concrete: bool = False  # a class, which `new` can make
-    start: int = -1  # where that class is written
+    start: int = field(default=-1, metadata={"only_own_file": True})  # where that class is written
     bases: tuple[str, ...] = ()
     fields: dict[str, JsValue] = field(default_factory=dict)
     methods: dict[str, str] = field(default_factory=dict)  # name -> return type
