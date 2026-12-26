@@ -107,6 +107,13 @@ class _Rig:
         ))
         assert ok and self.props()["freshness"] == "COMPRESSED"
 
+    def age(self) -> None:
+        """Make the holder old enough to compress again."""
+        self.repo.execute(
+            "MATCH (e:Entity {uuid: $u}) SET e.last_accessed = $old",
+            params={"u": self.holder, "old": "2020-01-01T00:00:00+00:00"},
+        )
+
     def rehydrate(self, merged: str) -> None:
         self.model.text = merged
         assert asyncio.run(self.lifecycle.rehydrate_node(self.holder, "new context"))
@@ -175,7 +182,9 @@ def test_only_the_erased_one_of_two_merged_memories_is_removed(rig: _Rig) -> Non
     assert holder["absorbed_from"] == [live]
 
 
-def test_content_rewritten_when_the_holder_was_woken_up_is_blanked(rig: _Rig) -> None:
+def test_content_rewritten_when_the_holder_was_woken_up_goes_back_to_its_own_text(
+    rig: _Rig,
+) -> None:
     canary = new_canary("C902D")
     gone = rig.absorb(f"merged: {canary}")
     rig.compress(f"summary restating {canary}")
@@ -185,7 +194,57 @@ def test_content_rewritten_when_the_holder_was_woken_up_is_blanked(rig: _Rig) ->
 
     assert rig.leaks(canary) == []
     holder = rig.props()
-    assert not holder.get("content") and holder["rederive_pending"] is True, holder
+    assert holder["content"] == OWN and holder["rederive_pending"] is True, holder
+    assert "compressed_summary_sha256" not in holder
+
+
+def test_merged_after_the_wake_up_then_both_erased(rig: _Rig) -> None:
+    """Going back drops the second memory's block, so erasing it must not blank what is left."""
+    canary, later = new_canary("C902I"), new_canary("C902J")
+    gone = rig.absorb(f"merged: {canary}")
+    rig.compress(f"summary restating {canary}")
+    rig.rehydrate(f"woken text restating {canary}")
+    second = rig.absorb(f"merged later: {later}")
+
+    rig.erase(gone)
+    assert rig.leaks(canary) == []
+    holder = rig.props()
+    assert holder["content"] == OWN and holder["absorbed_from"] == [], holder
+    rig.erase(second)
+
+    assert rig.leaks(later) == []
+    assert rig.props()["content"] == OWN
+
+
+def _replace_by_duplicate(rig: _Rig, text: str) -> None:
+    """The production duplicate merge: the longer text of the absorbed duplicate wins."""
+    rig.adapter.merge_entity(rig.holder, rig.seed(text), similarity=0.99, read_epoch=0)
+    assert rig.props()["content"] == text
+
+
+def test_content_replaced_by_a_longer_duplicate_goes_back_to_the_snapshot(rig: _Rig) -> None:
+    canary = new_canary("C902K")
+    gone = rig.absorb(f"merged: {canary}")
+    _replace_by_duplicate(rig, "a duplicate's much longer text " * 20)
+
+    rig.erase(gone)
+
+    assert rig.leaks(canary) == []
+    holder = rig.props()
+    assert holder["content"] == OWN and holder["original_content"] == OWN, holder
+
+
+def test_replaced_by_a_duplicate_then_compressed_is_blanked(rig: _Rig) -> None:
+    """The compressed body has no block: it looks the same as text a model wrote over one."""
+    gone = rig.absorb("merged text")
+    _replace_by_duplicate(rig, "a duplicate's much longer text " * 20)
+    rig.age()
+    rig.compress("summary")
+
+    rig.erase(gone)
+
+    holder = rig.props()
+    assert not holder.get("content") and not holder.get("original_content"), holder
 
 
 def test_second_compression_leaves_no_clean_text_so_both_are_blanked(rig: _Rig) -> None:
@@ -193,10 +252,7 @@ def test_second_compression_leaves_no_clean_text_so_both_are_blanked(rig: _Rig) 
     gone = rig.absorb(f"merged: {canary}")
     rig.compress(f"summary restating {canary}")
     rig.rehydrate(f"woken text restating {canary}")
-    rig.repo.execute(
-        "MATCH (e:Entity {uuid: $u}) SET e.last_accessed = $old",
-        params={"u": rig.holder, "old": "2020-01-01T00:00:00+00:00"},
-    )
+    rig.age()
     rig.compress(f"second summary restating {canary}")
 
     rig.erase(gone)

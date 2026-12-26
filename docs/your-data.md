@@ -89,9 +89,10 @@ namespace delete and unmerge do not depend on either switch.
   scrubbed and it is rebuilt from the remaining sources, and it can be left with an empty summary.
   The separate inferred "you" entity can still be deleted, and passing the id of either one to
   `delete_memory` still deletes it. Content that conflict resolution absorbed
-  from the memory is cut out of the surviving entity. If that entity was compressed since, it goes
-  back to its own full text without the absorbed part; if no clean copy of that text is left, its
-  content is blanked. One case is still missed (#902, below). Views built from the memory stay as empty nodes: their text, values and subject names
+  from the memory is cut out of the surviving entity. If that entity was rewritten since
+  (compressed, woken up with new context, or replaced by a longer duplicate), it goes back to its
+  own full text without the absorbed part, and what was added after that text was saved is dropped;
+  if no text is left that is known to be clean, its content is blanked. One case is still missed (#902, below). Views built from the memory stay as empty nodes: their text, values and subject names
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
   an erase finishes, history recorded afterwards for the "you" entity is saved. So is history for an
