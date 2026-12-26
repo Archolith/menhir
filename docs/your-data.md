@@ -76,6 +76,9 @@ namespace delete and unmerge do not depend on either switch.
   An erase reply names the erase (`op_id`, or `Erase id:` in the tool's text), and Menhir keeps the
   final result of a finished erase with that record. Erases finished by older versions have no saved
   result. This applies to namespace erases too.
+  `erase_status` (operator tier) reads that record back by `op_id`: its progress and its saved
+  result, if any, or whether it is still unfinished, waiting on an operator, closed by an
+  operator before it finished (some text may remain), never started, or unknown.
   A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
