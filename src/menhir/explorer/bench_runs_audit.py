@@ -80,6 +80,10 @@ def _read_audit(
                 """,
                 (namespace,),
             ).fetchall()
+            has_cleared_rows = conn.execute(
+                "SELECT 1 FROM lifecycle_events "
+                "WHERE phase = 'consolidation_audit' AND details_json IS NULL LIMIT 1"
+            ).fetchone() is not None
     except (sqlite3.Error, OSError) as exc:
         logger.warning("Could not read telemetry audit: %s", exc)
         return None, [], "Telemetry audit could not be read."
@@ -114,6 +118,11 @@ def _read_audit(
         ):
             relevant_passes.add(pid)
 
+    if not relevant_passes and has_cleared_rows:
+        return None, [], (
+            "No audit event with details matches this graph. This telemetry file has audit events "
+            "without details: an upgrade clears the details that older versions saved."
+        )
     if not relevant_passes:
         return None, [], (
             "Audit events exist for this namespace, but none match the assertions in this graph. "

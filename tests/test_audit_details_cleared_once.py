@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import runpy
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from menhir.infrastructure.telemetry import McpTelemetryStore
+from menhir.infrastructure.telemetry.schema_migrations import clear_saved_audit_details_once
 
 pytestmark = pytest.mark.unit
 
@@ -83,6 +85,61 @@ def test_the_first_open_clears_both_audit_phases_and_their_bytes(tmp_path: Path)
     assert _details(path)[:2] == [("consolidation_audit", None), ("recall_audit", None)]
     assert _markers(path) == 1
     _audit_canary_gone(path)
+
+
+def test_the_clear_itself_removes_the_bytes_while_the_file_is_open_elsewhere(tmp_path: Path) -> None:
+    path = tmp_path / "telemetry.sqlite"
+    _older_sidecar(path)
+    # An idle second connection keeps closing the store from checkpointing the log.
+    with closing(sqlite3.connect(path)) as other:
+        other.execute("SELECT count(*) FROM lifecycle_events").fetchone()
+        McpTelemetryStore(path).fetch_recent_lifecycle_events()
+        for blob in (path, path.with_name(path.name + "-wal")):
+            if blob.exists():
+                assert _AUDIT_CANARY.encode() not in blob.read_bytes(), blob.name
+
+
+def test_a_reader_during_the_clear_does_not_fail_it(tmp_path: Path) -> None:
+    path = tmp_path / "telemetry.sqlite"
+    _older_sidecar(path)
+    with closing(sqlite3.connect(path)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM lifecycle_events").fetchone()
+        McpTelemetryStore(path).fetch_recent_lifecycle_events()
+        assert _markers(path) == 1
+    assert _details(path)[:2] == [("consolidation_audit", None), ("recall_audit", None)]
+
+
+def test_a_finished_clear_does_not_wait_for_the_write_lock(tmp_path: Path) -> None:
+    path = tmp_path / "telemetry.sqlite"
+    McpTelemetryStore(path).fetch_recent_lifecycle_events()
+    with closing(sqlite3.connect(path)) as writer, closing(sqlite3.connect(path, timeout=0)) as conn:
+        writer.execute("BEGIN IMMEDIATE")
+        clear_saved_audit_details_once(conn)
+
+
+@pytest.mark.parametrize("script, component, id_flag", [
+    ("inspect_consolidation_audit", "consolidation_audit", "--pass"),
+    ("inspect_audit_trail", "recall_audit", "--id"),
+])
+def test_inspect_scripts_print_old_details_and_do_not_clear_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    script: str, component: str, id_flag: str,
+) -> None:
+    path = tmp_path / "telemetry.sqlite"
+    _older_sidecar(path)
+    before = _details(path)
+    unit = f"unit-{_CLEARED_PHASES.index(component)}"
+    argv = [script, "--db", str(path), id_flag, unit]
+    if script == "inspect_audit_trail":
+        argv += ["--component", component]
+    monkeypatch.setattr("sys.argv", argv)
+
+    source = Path(__file__).resolve().parents[1] / "scripts" / f"{script}.py"
+    runpy.run_path(str(source), run_name="__main__")
+
+    assert _AUDIT_CANARY in capsys.readouterr().out
+    assert _details(path) == before
 
 
 def test_other_phases_are_untouched(tmp_path: Path) -> None:

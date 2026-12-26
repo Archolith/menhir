@@ -342,6 +342,19 @@ def test_literal_drop_reasons_from_services_are_allowed():
         reasons.update(pattern.findall(path.read_text(encoding="utf-8")))
     assert "bad_episode_envelope" in reasons
     assert "supported_without_valid_reading" in reasons
+    assert reasons <= DROP_REASONS
+
+
+def test_every_gate_the_suppression_planner_names_is_kept():
+    domain = Path(__file__).resolve().parents[1] / "src" / "menhir" / "domain"
+    pattern = re.compile(
+        r'(?:\b_advisory\(|AuthorityOutcome\.(?:ADVISORY|SUPPRESS),)\s*"([a-z_]+)"')
+    gates: set[str] = set()
+    for name in ("scalar_view_authority.py", "scalar_view_suppression.py"):
+        gates.update(pattern.findall((domain / name).read_text(encoding="utf-8")))
+    assert {"candidate", "pass", "slot"} <= gates
+    for gate in sorted(gates):
+        assert filter_audit_details({"gate": gate}) == {"gate": gate}
 
 
 def test_consolidation_writer_calls_the_filter(monkeypatch, tmp_path: Path):

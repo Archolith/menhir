@@ -619,6 +619,23 @@ class TestReadAuditRows:
         assert outcomes["state"] == {"status": "abstained", "reason": "no_anchor"}
         assert outcomes["history"] == {"status": "write_failed", "reason": "RuntimeError"}
 
+    def test_cleared_run_says_details_were_cleared(self, tmp_path):
+        db = tmp_path / "mcp_telemetry.db"
+        _write_audit_db(db, [("fold", "abstain", "pass-1", None)])
+        pass_id, events, warning = _read_audit(db, "lme-item-001", [_audit_assertion()])
+        assert (pass_id, events) == (None, [])
+        assert "clears the details" in warning
+        assert "different benchmark attempts" not in warning
+
+    def test_unrelated_run_still_points_at_another_attempt(self, tmp_path):
+        db = tmp_path / "mcp_telemetry.db"
+        _write_audit_db(db, [
+            ("fold", "abstain", "pass-1",
+             json.dumps({"namespace": "lme-item-001", "assertion_ids": ["other"]})),
+        ])
+        _, _, warning = _read_audit(db, "lme-item-001", [_audit_assertion(source_key="sk-1")])
+        assert "different benchmark attempts" in warning
+
     def test_legacy_rows_still_select_pass_and_match_by_slot(self, tmp_path):
         db = tmp_path / "mcp_telemetry.db"
         slot = ["subj-1", "city", "", "text", ""]

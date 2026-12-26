@@ -455,11 +455,30 @@ def test_state_rebuild_audit_carries_assertion_ids_and_no_memory_values(monkeypa
     write = by_event[("view_write", "created")]
     assert write == {"assertion_ids": ["a-keep"], "effective_tier": "user", "uuid": "u-new"}
     assert by_event[("fold", "abstain")] == {"reason": "no_anchor", "assertion_ids": ["a-delta"]}
-    assert by_event[("fold", "expiry")] == {"assertion_ids": ["a-end"]}
+    assert by_event[("fold", "expiry")] == {"assertion_ids": ["a-end", "a-old"]}
     # the matching abstention / expiry names the retired slot, plus the View uuid only when present
     assert by_event[("reconcile_retire", "abstain")] == {
         "assertion_ids": ["a-delta"], "view_uuid": "view-tried"}
-    assert by_event[("reconcile_retire", "expiry")] == {"assertion_ids": ["a-end"]}
+    assert by_event[("reconcile_retire", "expiry")] == {"assertion_ids": ["a-end", "a-old"]}
+
+
+def test_stale_skipped_write_names_every_claim_of_the_slot(monkeypatch):
+    """An expiry overtaken by a newer value is in the slot, though the folded state does not use it."""
+    from menhir.services.scalar_state_service import ScalarStateService
+
+    rows = [
+        _state_row(assertion_id="a-end", operation="expire", valid_at="2021-01-01T00:00:00+00:00"),
+        _state_row(assertion_id="a-new", value=40, valid_at="2022-01-01T00:00:00+00:00"),
+    ]
+    seen: dict[tuple[str, str], dict] = {}
+    monkeypatch.setattr(
+        "menhir.infrastructure.consolidation_audit.audit",
+        lambda event, state, **kw: seen.update({(event, state): kw.get("details") or {}}))
+    sink = _StateViewSink([])
+    monkeypatch.setattr(
+        sink, "record_scalar_state", lambda **kw: {"view_key": "vk", "stale_skipped": True})
+    ScalarStateService(_StateAssertionSource(rows), sink).rebuild_scalar_state("ent-coins")
+    assert seen[("view_write", "stale_skipped")] == {"assertion_ids": ["a-end", "a-new"]}
 
 
 class _HistoryViewSink(OpenGate):

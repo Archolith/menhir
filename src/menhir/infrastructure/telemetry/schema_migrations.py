@@ -581,10 +581,12 @@ def clear_saved_audit_details_once(conn: sqlite3.Connection) -> None:
     or not an audit flag is on, and a fresh database records the marker too. Its own transaction,
     after the schema commit: a clear that fails must not close the store.
 
-    The marker is checked inside the write transaction: two processes opening together would
-    otherwise both read "not done", and the second would clear rows written after the marker
-    exists.
+    The marker is read first without a lock, so later opens never wait here. It is checked again
+    inside the write transaction: two processes opening together would otherwise both read "not
+    done", and the second would clear rows written after the marker exists.
     """
+    if conn.execute("SELECT 1 FROM audit_details_cleared LIMIT 1").fetchone():
+        return
     if conn.in_transaction:
         # BEGIN IMMEDIATE fails while a transaction is already open on this connection.
         conn.commit()
@@ -606,6 +608,23 @@ def clear_saved_audit_details_once(conn: sqlite3.Connection) -> None:
     except sqlite3.Error:
         conn.rollback()
         raise
+    _try_checkpoint(conn)
+
+
+def _try_checkpoint(conn: sqlite3.Connection) -> None:
+    """Move committed pages into the main file now, so cleared text leaves it.
+
+    Best effort: with another connection reading, the text stays until a later checkpoint. The
+    wait is short because a truncating checkpoint blocks writers while it waits for readers.
+    """
+    busy_ms = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    try:
+        conn.execute("PRAGMA busy_timeout = 500")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    except sqlite3.Error:
+        logger.debug("Checkpoint after the audit clear did not run", exc_info=True)
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
 
 
 def clear_saved_audit_details_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:

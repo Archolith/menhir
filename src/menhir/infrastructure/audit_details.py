@@ -32,7 +32,7 @@ _INTENTS: frozenset[str] = frozenset({
     "current_state", "history", "previous_value", "comparison", "ambiguous",
 })
 _GATES: frozenset[str] = frozenset({
-    "evidence", "overlap", "pass", "query_intent", "slot", "subject", "uniqueness",
+    "candidate", "evidence", "overlap", "pass", "query_intent", "slot", "subject", "uniqueness",
 })
 _REASONS: frozenset[str] = frozenset({
     "no_anchor", "ambiguous_anchor", "delta_on_range", "routine_only", "not_countable",

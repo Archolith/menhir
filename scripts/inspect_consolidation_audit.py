@@ -23,7 +23,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from menhir.infrastructure.consolidation_audit import COMPONENT
-from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.infrastructure.telemetry.lifecycle_store import read_lifecycle_events_readonly
 
 
 def _details(row: dict) -> dict:
@@ -48,9 +48,9 @@ def main() -> None:
     if not Path(args.db).exists():
         ap.error(f"telemetry DB not found: {args.db}")
 
-    store = McpTelemetryStore(Path(args.db))
-    rows = store.fetch_recent_lifecycle_events(
-        limit=max(1, min(args.limit, 200)), component=COMPONENT, episode_uuid=args.pass_id)
+    # Read-only: opening a store on the file would clear audit details saved by older versions.
+    rows = read_lifecycle_events_readonly(
+        Path(args.db), limit=args.limit, component=COMPONENT, episode_uuid=args.pass_id)
     rows = list(reversed(rows))  # oldest-first
 
     if not rows:
@@ -62,13 +62,11 @@ def main() -> None:
         print(f"== consolidation pass {args.pass_id} ({len(rows)} events, oldest-first) ==")
         for r in rows:
             d = _details(r)
-            slot = d.get("slot")
-            slot_s = f" slot={slot}" if slot else ""
             subj = d.get("subject_uuid")
             subj_s = f" subj={str(subj)[:8]}" if subj else ""
-            extra = {k: v for k, v in d.items() if k not in ("slot", "subject_uuid", "namespace")}
+            extra = {k: v for k, v in d.items() if k not in ("subject_uuid", "namespace")}
             print(f"  {r.get('recorded_at','')[:23]}  {r.get('event'):16} {r.get('state'):14}"
-                  f"{subj_s}{slot_s}  {json.dumps(extra, default=str)}")
+                  f"{subj_s}  {json.dumps(extra, default=str)}")
         return
 
     # summary: group by pass id (the episode_uuid column)

@@ -20,11 +20,10 @@ from menhir.services.scalar_state_service_core import (
 )
 
 def _state_assertion_ids(state: FoldedScalarState) -> list[str]:
-    """Sorted assertion ids behind one folded state: the live contributors plus the prior anchors
-    and absorbed occurrences it superseded (`superseded_anchor_ids` and
-    `absorbed_occurrence_ids` are assertion ids; a stated state carries none of the latter)."""
+    """Sorted assertion ids behind one folded state: every claim in its slot, plus the contributors,
+    prior anchors and absorbed occurrences (dedup can drop an absorbed one from the slot)."""
     ids: set[str] = set(state.contributor_ids)
-    for attr in ("superseded_anchor_ids", "absorbed_occurrence_ids"):
+    for attr in ("assertion_ids", "superseded_anchor_ids", "absorbed_occurrence_ids"):
         ids.update(getattr(state, attr, ()) or ())
     ids.discard("")
     return sorted(ids)
@@ -37,7 +36,7 @@ def _retirement_assertion_ids(
     `_retirement_reason`); None when the slot matches neither."""
     for _e in result.expiries:
         if tuple(_e.slot_key[1:]) == vslot:
-            return sorted(_e.contributor_ids)
+            return list(_e.assertion_ids)
     for _a in result.abstentions:
         if tuple(_a.slot_key[1:]) == vslot:
             return list(_a.assertion_ids)
@@ -90,7 +89,7 @@ def _audit_rebuild_fold_outcomes(
     for _ex in result.expiries:
         _audit.audit(
             "fold", "expiry", namespace=namespace, subject_uuid=subject_uuid,
-            details={"assertion_ids": sorted(_ex.contributor_ids)},
+            details={"assertion_ids": list(_ex.assertion_ids)},
         )
     _audit.audit(
         "rebuild", "done", namespace=namespace, subject_uuid=subject_uuid,

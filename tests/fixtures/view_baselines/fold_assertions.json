@@ -7,6 +7,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-age",
         "anchor_value": 3,
+        "assertion_ids": [
+          "a0-base-a:cat-age"
+        ],
         "attribute": "age",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -36,6 +39,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-weight",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:cat-weight"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -71,6 +77,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-age",
         "anchor_value": 3,
+        "assertion_ids": [
+          "a0-base-a:cat-age"
+        ],
         "attribute": "age",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -100,6 +109,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-weight",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:cat-weight"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -135,6 +147,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-age",
         "anchor_value": 3,
+        "assertion_ids": [
+          "a0-base-a:cat-age"
+        ],
         "attribute": "age",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -164,6 +179,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:cat-weight",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:cat-weight"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -224,6 +242,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -248,6 +270,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:bed",
         "anchor_value": "23:00",
+        "assertion_ids": [
+          "a0-base-a:bed"
+        ],
         "attribute": "bedtime",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -277,6 +302,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:budget",
         "anchor_value": "500.00",
+        "assertion_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
         "attribute": "budget",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -310,6 +339,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
         "attribute": "concert_ticket_spend",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -346,6 +379,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-gym",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:goal-gym"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -375,6 +411,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-run",
         "anchor_value": 2,
+        "assertion_ids": [
+          "a0-base-a:goal-run"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -404,6 +443,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ],
         "attribute": "gym_session_count",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -440,6 +483,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:gym-reset",
         "anchor_value": 10,
+        "assertion_ids": [
+          "a0-base-a:gym-reset"
+        ],
         "attribute": "gym_sessions",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -469,6 +515,13 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4a",
+          "a0-base-a:museum4b"
+        ],
         "attribute": "museum_count",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -519,6 +572,12 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:own37",
         "anchor_value": 37,
+        "assertion_ids": [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ],
         "attribute": "owned",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -555,6 +614,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-kg",
         "anchor_value": 80,
+        "assertion_ids": [
+          "a0-base-a:weight-kg"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -584,6 +646,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-lb",
         "anchor_value": 176,
+        "assertion_ids": [
+          "a0-base-a:weight-lb"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -630,6 +695,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -654,6 +723,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:bed",
         "anchor_value": "23:00",
+        "assertion_ids": [
+          "a0-base-a:bed"
+        ],
         "attribute": "bedtime",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -683,6 +755,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:budget",
         "anchor_value": "500.00",
+        "assertion_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
         "attribute": "budget",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -716,6 +792,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-gym",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:goal-gym"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -745,6 +824,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-run",
         "anchor_value": 2,
+        "assertion_ids": [
+          "a0-base-a:goal-run"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -774,6 +856,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:gym-reset",
         "anchor_value": 10,
+        "assertion_ids": [
+          "a0-base-a:gym-reset"
+        ],
         "attribute": "gym_sessions",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -803,6 +888,12 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:own37",
         "anchor_value": 37,
+        "assertion_ids": [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ],
         "attribute": "owned",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -839,6 +930,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-kg",
         "anchor_value": 80,
+        "assertion_ids": [
+          "a0-base-a:weight-kg"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -868,6 +962,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-lb",
         "anchor_value": 176,
+        "assertion_ids": [
+          "a0-base-a:weight-lb"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -928,6 +1025,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -952,6 +1053,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:bed",
         "anchor_value": "23:00",
+        "assertion_ids": [
+          "a0-base-a:bed"
+        ],
         "attribute": "bedtime",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -981,6 +1085,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:budget",
         "anchor_value": "500.00",
+        "assertion_ids": [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ],
         "attribute": "budget",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -1014,6 +1122,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ],
         "attribute": "concert_spend",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1048,6 +1160,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-gym",
         "anchor_value": 4,
+        "assertion_ids": [
+          "a0-base-a:goal-gym"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -1077,6 +1192,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:goal-run",
         "anchor_value": 2,
+        "assertion_ids": [
+          "a0-base-a:goal-run"
+        ],
         "attribute": "goal",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -1106,6 +1224,11 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:gym-reset",
         "anchor_value": 10,
+        "assertion_ids": [
+          "a0-base-a:gym-reset",
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ],
         "attribute": "gym_sessions",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -1135,6 +1258,12 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4b"
+        ],
         "attribute": "museum_visits",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1175,6 +1304,12 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:own37",
         "anchor_value": 37,
+        "assertion_ids": [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ],
         "attribute": "owned",
         "basis": "stated",
         "contributed_delta_ids": [
@@ -1211,6 +1346,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-kg",
         "anchor_value": 80,
+        "assertion_ids": [
+          "a0-base-a:weight-kg"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -1240,6 +1378,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "a0-base-a:weight-lb",
         "anchor_value": 176,
+        "assertion_ids": [
+          "a0-base-a:weight-lb"
+        ],
         "attribute": "weight",
         "basis": "stated",
         "contributed_delta_ids": [],
@@ -1275,6 +1416,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:spend-m1"
+        ],
         "attribute": "concert_ticket_spend",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1308,6 +1452,11 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2",
+          "a0-count-match:kit-finished1"
+        ],
         "attribute": "model_kit_count",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1351,6 +1500,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
         "attribute": "museum_count",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1401,6 +1554,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2"
+        ],
         "attribute": "bought_kits",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1435,6 +1592,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:spend-m1"
+        ],
         "attribute": "concert_spend",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1466,6 +1626,9 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:kit-finished1"
+        ],
         "attribute": "finished_kits",
         "basis": "counted",
         "contributed_delta_ids": [],
@@ -1497,6 +1660,10 @@
         "absorbed_occurrence_ids": [],
         "anchor_id": "",
         "anchor_value": null,
+        "assertion_ids": [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ],
         "attribute": "museum_visits",
         "basis": "counted",
         "contributed_delta_ids": [],
