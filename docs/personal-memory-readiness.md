@@ -123,8 +123,8 @@ These limits remain. Data stored before provenance was recorded cannot be matche
 it is left in place and the reply says `erased_incomplete`; the same reply covers other steps that
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
 model-written paraphrase of the erased memory does not survive in re-derived text. Text that was
-merged into one memory, rewritten there, and then merged into another can stay in the last one
-(#902), and erasing only a typed assertion leaves the turn it came from, so the claim can come back
+merged into one memory and then with it into another can stay in the last one if either was
+rewritten (#902), and erasing only a typed assertion leaves the turn it came from, so the claim can come back
 (#903).
 
 Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most,

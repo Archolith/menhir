@@ -241,9 +241,10 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
 - **Text merged twice.** Conflict resolution can merge memory A's text into B, and later B's text
-  into C. If B's text was rewritten in between (compressed, or merged with new context), C's copy of
-  it no longer shows which part came from A, so erasing A leaves that copy in C (#902). Erase B or C
-  as well to remove it.
+  into C. If B or C was rewritten since (compressed, or merged with new context), C's text may no
+  longer show which part came from A, so erasing A can leave it in C (#902). Erase C as well to
+  remove it. Erases from before this fix are not repaired either: they removed the link to the
+  compressed memory, whose summary can still repeat the erased text.
 - **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
   from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
   the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id
