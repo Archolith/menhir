@@ -164,7 +164,10 @@ class EpisodeTwinMixin:
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
     def list_erasure_leftovers(self, limit: int) -> list[dict]:
-        """Marked copies no queue node links; a linked one belongs to that node, which may be live."""
+        """Marked copies no queue node links; a linked one belongs to that node, which may be live.
+
+        Least-tried first, so copies whose erase keeps failing cannot hold back the others.
+        """
         rows = self.neo4j.execute(
             """
             MATCH (e:Episodic)
@@ -174,11 +177,23 @@ class EpisodeTwinMixin:
             WITH e, count(q) AS links
             WHERE links = 0
             RETURN e.uuid AS uuid, e.erasure_leftover_of AS queue_uuid
+            ORDER BY coalesce(e.erasure_leftover_tries, 0), e.uuid
             LIMIT $limit
             """,
             params={"limit": int(limit)},
         )
         return [dict(row) for row in rows]
+
+    def count_erasure_leftover_try(self, copy_uuid: str) -> None:
+        """Count an erase attempt on a marked copy; ``list_erasure_leftovers`` orders by it."""
+        self.neo4j.execute(
+            """
+            MATCH (e:Episodic {uuid: $copy_uuid})
+            WHERE e.erasure_leftover_of IS NOT NULL
+            SET e.erasure_leftover_tries = coalesce(e.erasure_leftover_tries, 0) + 1
+            """,
+            params={"copy_uuid": copy_uuid},
+        )
 
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         """Erased queue nodes whose linked twin still needs erasing."""
