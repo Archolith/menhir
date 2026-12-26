@@ -21,6 +21,7 @@ async def ingest_project(
     force_identity: bool = False,
     identity_action: str | None = None,
     adopt_project_id: str | None = None,
+    function_folders: list[str] | None = None,
 ) -> str:
     """Scan a project directory and ingest its structure into the memory graph.
 
@@ -40,6 +41,10 @@ async def ingest_project(
             or a directory whose basename is already claimed by another project.
             Deliberately writes across an identity boundary; the second scan prunes the first
             project's files.
+        function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
+            limit on their number. Other files keep their imports and test links only. Remembered for
+            later scans: leave it out to keep the stored choice. ["."] means every folder, and [] goes
+            back to the default, the functions of the whole project up to a limit.
 
     Returns:
         Summary of entities and edges written plus episode queue status.
@@ -49,6 +54,7 @@ async def ingest_project(
         **({"force_identity": True} if force_identity else {}),
         **({"identity_action": identity_action} if identity_action else {}),
         **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
+        **({} if function_folders is None else {"function_folders": function_folders}),
     )
 
 
@@ -84,6 +90,7 @@ class IngestProjectTool(BaseTextTool):
         force_identity: bool = False,
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
+        function_folders: list[str] | None = None,
     ) -> str:
         """Scan a project directory and ingest its structure into the memory graph.
 
@@ -91,6 +98,10 @@ class IngestProjectTool(BaseTextTool):
             path: Absolute path to the project root directory.
             name: Project name override (default: directory basename).
             force: Re-scan even if the project fingerprint has not changed.
+            function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
+                limit on their number. Other files keep their imports and test links only. Remembered for
+                later scans: leave it out to keep the stored choice. ["."] means every folder, and [] goes
+                back to the default, the functions of the whole project up to a limit.
 
         Returns:
             Summary of entities and edges written plus episode queue status.
@@ -115,6 +126,7 @@ class IngestProjectTool(BaseTextTool):
                 **({"identity_action": identity_action} if identity_action else {}),
                 **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
                 **({"namespace": namespace} if namespace else {}),
+                **({} if function_folders is None else {"function_folders": function_folders}),
             )
         except (StructureNameConflict, StructureNameOwned) as exc:
             # This checkout is already indexed under another name, or the name is owned by

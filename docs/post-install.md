@@ -416,3 +416,15 @@ Finally, ingest each code repository before trusting empty structural results:
 ingest_project(path="<absolute-repository-path>", name="<project-key>")
 query_structure(query_type="projects")
 ```
+
+A very large repository has more functions than Menhir keeps by default (100,000). Choose the folders
+you work in, and all of their functions are kept, whatever their number:
+
+```text
+ingest_project(path="<absolute-repository-path>", function_folders=["kernel", "mm"])
+```
+
+Every file, import and test link is still indexed. `query_structure` says which folders have functions,
+because it cannot list a call from any other folder. The choice is kept for later scans and replaces the
+one before, so name every folder you want each time. `["."]` keeps the functions of every folder, which
+takes far more time and memory. `[]` goes back to the default. A file still holds at most 200 functions.

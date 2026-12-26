@@ -168,6 +168,7 @@ def test_hand_built_scan_with_every_field_is_lossless() -> None:
         indexed_repository="https://example.test/org/repo",
         indexed_dirty=True,
         omitted_files=6,
+        function_folders=[],
         project_id="server",
         identity_generation=1,
         scan_generation=2,

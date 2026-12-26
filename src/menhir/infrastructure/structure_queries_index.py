@@ -195,6 +195,7 @@ class IndexMixin:
                    n.files_eligible AS files_eligible,
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
+                   n.function_folders AS function_folders,
                    n.structure_project_id AS project_id,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
@@ -225,11 +226,23 @@ class IndexMixin:
             "files_eligible": row.get("files_eligible"),
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
+            "function_folders": tuple(row.get("function_folders") or ()),
             "project_id": str(row.get("project_id") or ""),
             "identity_known": bool(row.get("identity_known")),
             "active_writers": tuple(str(item) for item in row.get("active_writers") or []),
             "writer_revision": str(row.get("writer_revision") or ""),
         }
+
+    def get_function_folders(self, project_id: str) -> list[str]:
+        """The folders whose functions someone chose to keep. Empty when nobody chose."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
+            RETURN n.function_folders AS folders
+            """,
+            {"project_id": project_id},
+        )
+        return [str(folder) for row in rows for folder in row.get("folders") or []]
 
     def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
         """Writers registered on one identity, with their age (diagnostics for a refusal)."""
@@ -296,6 +309,7 @@ class IndexMixin:
                    n.files_eligible AS files_eligible,
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
+                   n.function_folders AS function_folders,
                    n.indexed_commit AS indexed_commit,
                    n.indexed_repository AS indexed_repository,
                    n.indexed_dirty AS indexed_dirty,
@@ -323,6 +337,7 @@ class IndexMixin:
             "files_eligible": row.get("files_eligible"),
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
+            "function_folders": tuple(row.get("function_folders") or ()),
             "indexed_commit": str(row.get("indexed_commit") or ""),
             "indexed_repository": str(row.get("indexed_repository") or ""),
             # None = indexed before the binding was recorded; treated as unknown, not clean.

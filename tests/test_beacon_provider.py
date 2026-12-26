@@ -225,6 +225,9 @@ def test_watcher_refreshes_the_binding_when_files_are_unchanged(
         def get_scan_fingerprint(self, name: str, *, project_id: str | None = None) -> str:
             return fingerprint
 
+        def get_function_folders(self, project_id: str) -> list[str]:
+            return []
+
         def begin_structure_scan(self, supplied_claim: Any) -> int:
             assert supplied_claim is claim
             return 1

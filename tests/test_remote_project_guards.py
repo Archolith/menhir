@@ -83,6 +83,9 @@ class _StubGraphAdapter:
     def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
         return []
 
+    def get_function_folders(self, project_id: str) -> list[str]:
+        return []
+
     def begin_structure_scan(self, claim: object) -> int:
         return 1
 
