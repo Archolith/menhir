@@ -908,8 +908,8 @@ names an absolute Python interpreter that has Beacon installed; CI installs one 
 virtualenv. Without it, pass `--deselect` for those two files.
 
 For normal contributor work, do not run the complete suite after every change. Select direct and
-affected tests, broaden according to risk, and let required CI run the full offline plus supported
-graph-backed lanes on the exact reviewed commit. The authoritative selection, escalation, and
+affected tests, broaden according to risk, and let the merge queue run the full offline plus supported
+graph-backed lanes on the exact commit that becomes `main`. The authoritative selection, escalation, and
 reporting policy is [`.agent/workflows/run_and_test.md`](.agent/workflows/run_and_test.md).
 
 ```bash
@@ -932,19 +932,32 @@ contains data you want to keep.
 
 ### CI and merging
 
-Every pull request runs lint, the offline suite on Ubuntu with Python 3.12, the same suite on
-Windows (Python 3.12) and Ubuntu (Python 3.13), and the graph-backed online tests. The stdio E2E
-campaign runs on `release/*` pull requests, nightly, and by hand. All required checks must pass
-before a merge; the full run takes about 9 minutes, with the Windows job the slowest.
+CI tests a change twice: a quick run on every push, and the full suite once before it merges.
 
-A docs-only pull request finishes sooner. When every changed file is under `docs/` or `.agent/`,
-or is a top-level `*.md`, the online and other-platform jobs skip their test steps and report
-success. Lint and the Ubuntu offline suite still run, because several offline tests read the
-real docs. Anything else, including a nested `.md` file or a workflow change, runs everything.
-The rule lives in `.github/scripts/pr_scope.sh`.
+**On every push to a pull request:** lint, the quality checks, and only the tests the change can
+affect, on Ubuntu with Python 3.12 and against the test databases. `scripts/select_tests.py` picks
+them by following imports from each test file to the changed files. Tests that read the repository
+itself (censuses, baselines, docs checks) always run. The run's summary names every test file it
+left out. It runs everything, on every platform, when it cannot tell what a change affects: shared
+test setup, dependencies, a removed file, or a file no test leads to. A docs-only pull request (every
+changed file is under `docs/` or `.agent/`, or is a top-level `*.md`) skips the database tests.
+
+**In the merge queue:** the whole suite, with Windows (Python 3.12) and Ubuntu (Python 3.13), on the
+exact commit that becomes `main`. A Windows-only failure shows up here, not on the push. This takes
+about 12 minutes.
+
+To run everything on a branch before queueing it, start the workflow by hand:
+
+```bash
+gh workflow run tests.yml --ref <branch>
+```
+
+The stdio E2E campaign runs on `release/*` pull requests, nightly, and by hand. The rules live in
+`.github/scripts/pr_scope.sh`. Forgejo has no merge queue, so it runs everything on every push.
 
 Auto-merge is enabled. For a small change, queue the merge when you open the pull request instead
-of waiting for CI; GitHub merges it once every required check passes, and a new push cancels it:
+of waiting for CI; GitHub puts it in the merge queue once every required check passes, and a new push
+cancels it:
 
 ```bash
 gh pr merge <number> --auto --merge --match-head-commit "$(git rev-parse HEAD)"
