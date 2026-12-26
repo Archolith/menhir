@@ -76,6 +76,9 @@ namespace delete and unmerge do not depend on either switch.
   An erase reply names the erase (`op_id`, or `Erase id:` in the tool's text), and Menhir keeps the
   final result of a finished erase with that record. Erases finished by older versions have no saved
   result. This applies to namespace erases too.
+  `erase_status` (operator tier) reads that record back by `op_id`: its progress and its saved
+  result, if any, or whether it is still unfinished, waiting on an operator, closed by an
+  operator before it finished (some text may remain), never started, or unknown.
   A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased
@@ -90,12 +93,10 @@ namespace delete and unmerge do not depend on either switch.
   below). Views built from the memory stay as empty nodes: their text, values and subject names
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
-  an erase finishes, history recorded afterwards for a recreated "you" entity is saved again;
-  before, it was silently dropped forever. An entity or fact the erase planned to delete but kept
-  because another memory now supports it is no longer blocked: history recorded after the erase
-  finishes is saved again. Only items the erase actually deleted stay blocked. Databases already
-  affected are repaired by a background pass at startup, except ids whose erase epoch is unknown,
-  which stay blocked.
+  an erase finishes, history recorded afterwards for the "you" entity is saved. So is history for an
+  entity or fact the erase kept because another memory also supports it; the items the erase deleted
+  stay blocked. A background pass at startup lifts any block an earlier erase left on a "you" entity,
+  except on ids whose erase epoch is unknown.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, the check notes

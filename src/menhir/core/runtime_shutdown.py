@@ -123,8 +123,7 @@ async def _shutdown_runtime() -> None:
             with suppress(asyncio.CancelledError):
                 await orphan_task
             _state.orphan_recovery_task = None
-        await _stop_unmatched_history_clear_task()
-        await _stop_self_release_task()
+        await asyncio.gather(_stop_unmatched_history_clear_task(), _stop_self_release_task())
         await _stop_scheduler()
         await _cleanup_built_artifacts(built)
     finally:

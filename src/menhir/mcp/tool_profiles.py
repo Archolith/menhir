@@ -19,6 +19,7 @@ Catalog 5: ``host_repository`` and ``unhost_repository`` added to curate,
 Catalog 6: ``get_entity_profile`` and ``list_entities`` added to core (entity registry E2d).
 Catalog 7: ``review_merge`` added to curate (identity merge proposals).
 Catalog 8: ``review_split`` added to curate (split suggestions).
+Catalog 9: ``erase_status`` added to curate (whoever can erase can check).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
-CATALOG_VERSION = 8
+CATALOG_VERSION = 9
 
 CORE = "core"
 CURATE = "curate"
@@ -67,6 +68,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "restore_memory": (CURATE, 1),
     "close_memory": (CURATE, 1),
     "delete_memory": (CURATE, 1),
+    "erase_status": (CURATE, 9),
     "delete_memories": (CURATE, 3),
     "list_namespace_memories": (CURATE, 3),
     "add_candidate": (CURATE, 1),

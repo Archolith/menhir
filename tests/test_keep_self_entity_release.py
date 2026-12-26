@@ -83,7 +83,7 @@ def _trigger_names(conn: sqlite3.Connection) -> set[str]:
 def test_released_subject_refused_below_epoch_and_accepted_at_or_after(tmp_path: Path) -> None:
     db = _sidecar(tmp_path)
     _release(db, "released-uuid", 5)
-    with pytest.raises(store.StageRefused):
+    with pytest.raises(store.ObservationTooOld):
         store.stage(_obs("early"), _subjects("ep-1", "released-uuid"), [], 4, db_path=db)
     store.stage(_obs("at"), _subjects("ep-1", "released-uuid"), [], 5, db_path=db)
     store.stage(_obs("after"), _subjects("ep-1", "released-uuid"), [], 6, db_path=db)

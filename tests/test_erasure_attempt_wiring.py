@@ -483,8 +483,8 @@ def test_receipts_are_recorded_then_cleared_under_the_attempt(tmp_path):
     rig.erase("memory")
     assert rig.subjects("DERIVED_UUID") == {"d-1"}
     assert rig.subjects("FLAGGED_UUID") == {"f-1"}
-    [statement] = rig.fences.work_statements()
-    assert "ErasurePurgeReceipt" in statement and "r.deleted, []) = $deleted" in statement
+    [statement] = [s for s in rig.fences.work_statements() if "ErasurePurgeReceipt" in s]
+    assert "r.deleted, []) = $deleted" in statement
 
 
 def test_a_replaced_attempt_does_not_clear_receipts(tmp_path, monkeypatch):

@@ -162,7 +162,7 @@ Behaviors that surprise callers:
   connectors that cannot set headers); it is stripped from the scope after validation.
 - Invalid/missing token on a protected path returns `401 {"code": "unauthorized"}`.
 - **`tools/list` is scoped to the caller's tier** (`TierFilteredFastMCP` in
-  `src/menhir/api/mcp_remote.py`): `readonly` sees 15 tools, `agent` 26, `operator` all 44.
+  `src/menhir/api/mcp_remote.py`): `readonly` sees 29 tools, `agent` 49, `operator` all 78.
   Invocation was already gated in `contracts.py`; filtering the advertised catalog too is
   defense in depth, and it stops small models from spending prompt budget on — and
   mis-selecting from — tools they cannot invoke. An **empty** tier (local stdio trust,
@@ -857,6 +857,24 @@ left behind, the call fails with a message naming the erase an operator must fin
   without deleting anything (default: false).
 - This is a blast-radius guard, not a backup — deletion is still irreversible once it
   proceeds. Take a real backup first for anything you can't afford to lose.
+
+### `erase_status`
+Concept id: `mcp.tool.erase_status`
+Required tier: `operator`
+
+Read back one erase's recorded progress and outcome, using the `op_id` its reply gave. Read-only:
+reports what the journal records and changes nothing. Backend operation `erase_status`; there is
+no named REST route (only the internal backend bridge) and no CLI command.
+- **`op_id`** (str): The erase id its reply gave. Required; blank is refused.
+- **`namespace`** (str, optional): Restrict visibility to this namespace. Empty means any
+  namespace (not the default silo); a pinned client has this forced.
+- Reply: `found` and `erase`, with `op_id`, `target`, `status` (`finished`,
+  `closed_unfinished`, `unfinished`, `needs_operator`, `not_started` or `unknown`), `result`, `result_recorded`, `started_at`,
+  `finished_at`, `next_retry_at` and `next_step`.
+- `closed_unfinished` means an operator closed the erase with `menhir saga clear-review` before
+  its purge was confirmed, so some text may remain.
+- Refusals: `invalid_argument` for a blank `op_id`; `not_found` when no erase with that id is
+  visible to the caller.
 
 ### `close_memory`
 Concept id: `mcp.tool.close_memory`

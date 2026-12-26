@@ -6,9 +6,11 @@ import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
+from menhir.domain.self_identity import self_uuids_for_namespace
 from menhir.infrastructure.erasure_subjects import (
     ErasureSubjectStore,
     release_self_subjects,
@@ -83,8 +85,55 @@ def _request_namespaces(request: dict[str, Any]) -> set[str]:
     return {name for name in namespaces if _encodable(name)}
 
 
+def sealed_key_epochs(
+    graph_adapter: object, keys: set[str], *, default: int
+) -> dict[str, int]:
+    """Each sealed namespace key with its fence's current epoch, or *default* when unknown.
+
+    One erase can seal several namespaces, and their epochs are unrelated: a shared maximum
+    would keep refusing history in the namespaces that are behind it.
+    """
+    read = getattr(graph_adapter, "namespace_erasure_epochs", None)
+    if not keys or not callable(read):
+        return dict.fromkeys(keys, default)
+    current = dict(read())
+    return {key: int(current.get(key, default)) for key in keys}
+
+
+def survivor_epochs(
+    graph_adapter: object, uuids: set[str], key_epochs: Mapping[str, int]
+) -> dict[str, int]:
+    """The epoch each surviving item is released at, when the sealed namespaces differ.
+
+    A sealed namespace's own self ids get that namespace's epoch without a graph read. Any other
+    item without exactly one namespace, or in one this erase did not seal, is left out: the
+    caller's default, the highest sealed epoch, then refuses more rather than less.
+    """
+    if len(set(key_epochs.values())) < 2:
+        return {}
+    epochs = {
+        item: epoch
+        for key, epoch in key_epochs.items()
+        if _encodable(key)
+        for item in self_uuids_for_namespace(key)
+        if item in uuids
+    }
+    lookup = getattr(graph_adapter, "erase_target_namespace_keys", None)
+    if not callable(lookup):
+        return epochs
+    for item in sorted(uuids - epochs.keys()):
+        keys = set(lookup(item) or [])
+        if len(keys) == 1 and keys <= key_epochs.keys():
+            epochs[item] = key_epochs[keys.pop()]
+    return epochs
+
+
 def release_self_subjects_for_op(
-    conn: sqlite3.Connection, *, op_id: str, epoch: int
+    conn: sqlite3.Connection,
+    *,
+    op_id: str,
+    epoch: int,
+    key_epochs: Mapping[str, int] | None = None,
 ) -> int:
     """Release the self ids of every namespace an erasure op covers.
 
@@ -92,12 +141,21 @@ def release_self_subjects_for_op(
     ``graph_operations.request_json`` (``namespace``, ``scoped_namespace``,
     ``caller_namespace`` and ``namespace_keys``). Missing rows, unreadable JSON, missing keys
     and non-string or unencodable values are ignored; ``""`` is kept as the default silo.
+    ``key_epochs`` names the namespaces a memory erase sealed, each released at its own epoch;
+    the namespaces found only in the stored row use *epoch*.
     Caller owns the transaction: this never commits.
     """
     namespaces = _inventory_namespaces(conn, op_id) | _request_namespaces(
         _stored_request(conn, op_id)
     )
-    return release_self_subjects(conn, namespaces=namespaces, epoch=epoch)
+    released = 0
+    covered: set[str] = set()
+    for key, key_epoch in (key_epochs or {}).items():
+        if _encodable(key):
+            covered.update(self_uuids_for_namespace(key))
+            released += release_self_subjects(conn, namespaces=[key], epoch=key_epoch)
+    rest = [n for n in namespaces if covered.isdisjoint(self_uuids_for_namespace(n))]
+    return released + release_self_subjects(conn, namespaces=rest, epoch=epoch)
 
 
 def run_self_release_pass(
@@ -117,6 +175,8 @@ def run_self_release_pass(
         epochs = graph_adapter.namespace_erasure_epochs()
     except Exception as exc:
         logger.warning("self release pass graph read failed: %s", type(exc).__name__)
+        return 0
+    if stop is not None and stop.is_set():
         return 0
     try:
         ErasureSubjectStore(db_path=path).ensure_ready()

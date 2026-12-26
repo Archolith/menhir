@@ -33,6 +33,11 @@ class BackendRecordReadsMixin:
     async def get_namespace_status(self, namespace: str) -> dict[str, Any]:
         return await self._request("get_namespace_status", {"namespace": namespace})
 
+    async def erase_status(self, op_id: str, *, namespace: str = "") -> dict[str, Any]:
+        return await self._request(
+            "erase_status", {"op_id": op_id, "namespace": namespace}
+        )
+
     async def fetch_node_receipts(
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:

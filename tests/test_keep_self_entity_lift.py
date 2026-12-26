@@ -175,9 +175,9 @@ def test_failure_after_release_before_commit_rolls_back_both(tmp_path, monkeypat
     real_release = erasure_self_release.release_self_subjects_for_op
     seen: list[str] = []
 
-    def release_then_fail(conn, *, op_id, epoch):
+    def release_then_fail(conn, *, op_id, **kwargs):
         seen.append(op_id)
-        real_release(conn, op_id=op_id, epoch=epoch)
+        real_release(conn, op_id=op_id, **kwargs)
         raise RuntimeError("commit lost")
 
     monkeypatch.setattr(

@@ -87,7 +87,11 @@ from menhir.services.erasure_request import (
     name_matches,
     read_request,
 )
-from menhir.services.erasure_self_release import release_self_subjects_for_op
+from menhir.services.erasure_self_release import (
+    release_self_subjects_for_op,
+    sealed_key_epochs,
+    survivor_epochs,
+)
 from menhir.services.erasure_result_outcome import (
     derived_reason_codes,
     erase_late_twin,
@@ -1027,6 +1031,17 @@ class ErasureCoordinator:
             if record is None:
                 raise RuntimeError(f"erasure {op_id}: no graph-step record to bound the purge")
             bounds = bounds_from_record(record)
+            key_epochs: dict[str, int] = {}
+            subject_epochs: dict[str, int] = {}
+            if not purge.namespaces:  # graph reads, so before the SQLite transaction
+                key_epochs = sealed_key_epochs(
+                    self.graph_adapter,
+                    self._sealed_namespace_keys(op_id),
+                    default=bounds.sealed_epoch,
+                )
+                subject_epochs = survivor_epochs(
+                    self.graph_adapter, self._unpurged_flagged_uuids(op_id), key_epochs
+                )
             self.subjects.ensure_ready()
             with contextlib.closing(self._connect()) as conn, conn:
                 # A replaced attempt must not purge, or move the row another owner holds.
@@ -1044,9 +1059,14 @@ class ErasureCoordinator:
                 leftover = count_residual_content(conn, op_purge, bounds=bounds)
                 if not leftover:
                     self.subjects.mark_purged(op_id, conn=conn)
-                    release_self_subjects_for_op(conn, op_id=op_id, epoch=bounds.sealed_epoch)
+                    release_self_subjects_for_op(
+                        conn, op_id=op_id, epoch=bounds.sealed_epoch, key_epochs=key_epochs
+                    )
                     release_flagged_survivors(
-                        conn, op_id=op_id, epoch=bounds.sealed_epoch
+                        conn,
+                        op_id=op_id,
+                        epoch=bounds.sealed_epoch,
+                        subject_epochs=subject_epochs,
                     )
                 conn.commit()
         except ErasureAttemptLostError:
@@ -1734,11 +1754,13 @@ class ErasureCoordinator:
             # Even when all markers are already inventoried, they prove the
             # memory seal committed. Avoid re-expanding a completed closure.
             if markers or not node_uuids:
-                if attempt_fence is not None:
-                    attempt_fence.take_attempt_for_memory_replay(
-                        op, claim["attempt_id"], claim["owns"]
-                    )
-                return None
+                if attempt_fence is None:
+                    return None
+                # No keys: nothing was sealed now. The epoch bounds the purge and the release.
+                epoch = attempt_fence.take_attempt_for_memory_replay(
+                    op, claim["attempt_id"], claim["owns"]
+                )
+                return SealResult(sealed_epoch=int(epoch))
             return fence.seal_memory(
                 op, sorted(node_uuids), caller_namespace=derived["caller_namespace"], **claim
             )
