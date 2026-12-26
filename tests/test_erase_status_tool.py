@@ -33,6 +33,7 @@ from menhir.core.request_context import (
 from menhir.domain.session import new_session
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_erasure_result import ErasureResult
+from menhir.infrastructure.graph_operations_model import GraphOperationError
 from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
 from menhir.mcp.contracts import (
     ToolScope,
@@ -49,6 +50,7 @@ from menhir.mcp.tool_profiles import (
 from menhir.mcp.tools import ALL_TOOLS
 from menhir.mcp.tools.ops import OPS_TOOLS
 from menhir.mcp.tools.ops.erase_status import EraseStatusTool
+from menhir.services import saga_operator
 from menhir.tiers import tier_allows
 from tests.mcp.error_contract import error_of, text_of
 
@@ -120,15 +122,29 @@ def _prepare_namespace_erase(
     )
 
 
-def _prepare_merge(journal: GraphOperationsJournal, op_id: str) -> str:
+def _prepare_merge(
+    journal: GraphOperationsJournal,
+    op_id: str,
+    pair: tuple[str, str] = ("survivor", "absorbed"),
+) -> str:
+    survivor, absorbed = pair
     return journal.prepare(
         operation_kind="ENTITY_MERGE",
-        request_json=json.dumps({"survivor_uuid": "survivor", "absorbed_uuid": "absorbed"}),
-        target_key="pair|survivor|absorbed",
+        request_json=json.dumps({"survivor_uuid": survivor, "absorbed_uuid": absorbed}),
+        target_key=f"pair|{survivor}|{absorbed}",
         op_id=op_id,
         owner_token=OWNER,
         erasure_watermark=journal.read_erasure_watermark(),
     )
+
+
+def _damage_bytes(journal: GraphOperationsJournal, op_id: str, column: str) -> None:
+    with sqlite3.connect(journal.db_path) as conn:
+        conn.execute(
+            f"UPDATE graph_operations SET {column} = CAST(X'FF41' AS TEXT) WHERE op_id = ?",
+            (op_id,),
+        )
+        conn.commit()
 
 
 def _row_snapshot(journal: GraphOperationsJournal, op_id: str) -> list[tuple[Any, ...]]:
@@ -212,12 +228,26 @@ async def test_under_a_pin_every_invisible_id_gives_the_same_refusal(journal, pi
                 ("op-damaged",),
             )
             conn.commit()
+        _prepare_merge(journal, "op-merge-bytes", pair=("s2", "a2"))
+        _damage_bytes(journal, "op-merge-bytes", "request_json")
+        _prepare_memory_erase(
+            journal, "op-theirs-bytes", caller_namespace="team-b", target="m-theirs-bytes"
+        )
+        _damage_bytes(journal, "op-theirs-bytes", "last_error")
         runtime = _runtime(journal)
         tool = EraseStatusTool()
         tool.get_backend = lambda: runtime  # type: ignore[method-assign]
 
         replies = []
-        for op_id in ["op-missing", "op-merge", "op-theirs", "op-damaged", "x" * 201]:
+        for op_id in [
+            "op-missing",
+            "op-merge",
+            "op-theirs",
+            "op-damaged",
+            "op-merge-bytes",
+            "op-theirs-bytes",
+            "x" * 201,
+        ]:
             result = await tool.execute(op_id=op_id)
             error_of(result, code="not_found", tool="erase_status")
             replies.append((result.structuredContent, text_of(result)))
@@ -314,6 +344,42 @@ def test_reads_leave_the_row_byte_for_byte_unchanged(journal) -> None:
 
     for op_id in op_ids:
         assert _row_snapshot(journal, op_id) == before[op_id]
+
+
+@pytest.mark.parametrize("damaged", ["last_error", "request_json"])
+def test_undecodable_row_is_an_error_only_without_a_limit(journal, damaged) -> None:
+    if damaged == "request_json":
+        _prepare_merge(journal, "op-bytes")
+    else:
+        _prepare_memory_erase(journal, "op-bytes", caller_namespace="team-a")
+    _damage_bytes(journal, "op-bytes", damaged)
+    runtime = _runtime(journal)
+
+    with pytest.raises(GraphOperationError, match=damaged):
+        asyncio.run(runtime.erase_status("op-bytes"))
+    limited = asyncio.run(runtime.erase_status("op-bytes", namespace="team-a"))
+    assert limited == {"found": False}
+
+
+def test_an_erase_an_operator_closed_is_not_reported_as_finished(journal, pin) -> None:
+    _prepare_memory_erase(journal, "op-closed", caller_namespace="team-a")
+    journal.record_graph_step_finished(
+        "op-closed", owner_token=OWNER, graph_deleted=1, bounds={"ids": {}, "sealed_epoch": 0}
+    )
+    journal.mark_needs_review("op-closed", owner_token=OWNER, observed_error=CANARY)
+    closed = saga_operator.clear_review(journal, "op-closed", to_state="COMMITTED", by=CANARY)
+    assert closed["ok"] and "text may remain" in closed["warning"]
+
+    with pin("team-a"):
+        out = _run_tool(_runtime(journal), op_id="op-closed")
+
+    text = text_of(out)
+    erase = json.loads(text)["erase"]
+    assert erase["status"] == "closed_unfinished"
+    assert erase["finished_at"] is None
+    assert erase["result"] is None and erase["result_recorded"] is False
+    assert "text may remain" in erase["next_step"]
+    assert CANARY not in text
 
 
 class _RaisingJournal:

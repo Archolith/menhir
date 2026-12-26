@@ -869,9 +869,11 @@ no named REST route (only the internal backend bridge) and no CLI command.
 - **`op_id`** (str): The erase id its reply gave. Required; blank is refused.
 - **`namespace`** (str, optional): Restrict visibility to this namespace. Empty means any
   namespace (not the default silo); a pinned client has this forced.
-- Reply: `found` and `erase`, with `op_id`, `target`, `status` (`finished`, `unfinished`,
-  `needs_operator`, `not_started` or `unknown`), `result`, `result_recorded`, `started_at`,
+- Reply: `found` and `erase`, with `op_id`, `target`, `status` (`finished`,
+  `closed_unfinished`, `unfinished`, `needs_operator`, `not_started` or `unknown`), `result`, `result_recorded`, `started_at`,
   `finished_at`, `next_retry_at` and `next_step`.
+- `closed_unfinished` means an operator closed the erase with `menhir saga clear-review` before
+  its purge was confirmed, so some text may remain.
 - Refusals: `invalid_argument` for a blank `op_id`; `not_found` when no erase with that id is
   visible to the caller.
 

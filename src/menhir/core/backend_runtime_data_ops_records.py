@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.graph_operations_graph_step import UndecodableGraphOperationError
 from menhir.infrastructure.graph_operations_model import encodes_utf8
 from menhir.services.erasure_status import describe_erase_status
 
@@ -76,7 +77,13 @@ class RecordReadsMixin:
             or not encodes_utf8(op_id)
         ):
             return {"found": False}
-        row = await self._off_loop(self._erase_status_row, op_id)
+        try:
+            row = await self._off_loop(self._erase_status_row, op_id)
+        except UndecodableGraphOperationError:
+            # Under a limit an error would show that a row with this id exists.
+            if limit is None:
+                raise
+            return {"found": False}
         described = describe_erase_status(row, namespace=limit)
         if described is None:
             return {"found": False}

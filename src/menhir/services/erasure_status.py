@@ -14,6 +14,7 @@ from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_operations_erasure_result import read_erasure_result
 from menhir.infrastructure.graph_operations_model import encodes_utf8
 from menhir.infrastructure.graph_operations_namespace_block import NAMESPACE_KEY_PREFIX
+from menhir.infrastructure.graph_operations_transitions import OPERATOR_TOKEN_PREFIX
 
 _STATUS_BY_STATE = {
     "COMMITTED": "finished",
@@ -22,6 +23,8 @@ _STATUS_BY_STATE = {
     "FAILED": "not_started",
 }
 UNKNOWN_STATUS = "unknown"
+#: COMMITTED by `menhir saga clear-review`, which never confirms the purge.
+CLOSED_UNFINISHED_STATUS = "closed_unfinished"
 
 #: Next-step sentences. ``{op_id}`` is substituted only in the ones that show it.
 NEXT_STEP_FINISHED = "Nothing is left to do."
@@ -31,6 +34,11 @@ NEXT_STEP_FINISHED_INCOMPLETE = (
 )
 NEXT_STEP_FINISHED_UNRECORDED = (
     "The erase finished, but Menhir did not record how complete it was."
+)
+NEXT_STEP_CLOSED_UNFINISHED = (
+    "An operator closed this erase before Menhir confirmed that its text was removed, so some "
+    "text may remain and Menhir will not retry it; an operator can inspect it with "
+    "`menhir saga show {op_id}`."
 )
 NEXT_STEP_UNFINISHED = (
     "Menhir normally retries the erase by itself and any writes it blocks stay blocked until "
@@ -57,8 +65,7 @@ def describe_erase_status(
     target = _target(row)
     if namespace is not None and not _visible(row, target, normalize_namespace(namespace)):
         return None
-    state = row.get("state")
-    status = _status(state)
+    status = _status(row)
     op_id = row.get("op_id")
     result = read_erasure_result(row)
     return {
@@ -83,10 +90,19 @@ def _target(row: Mapping[str, object]) -> str:
     return "memory"
 
 
-def _status(state: object) -> str:
+def _status(row: Mapping[str, object]) -> str:
+    state = row.get("state")
     if not isinstance(state, str):
         return UNKNOWN_STATUS
+    if state == "COMMITTED" and _closed_by_operator(row):
+        return CLOSED_UNFINISHED_STATUS
     return _STATUS_BY_STATE.get(state, UNKNOWN_STATUS)
+
+
+def _closed_by_operator(row: Mapping[str, object]) -> bool:
+    # The token holds the operator's name, so it decides the status and is never returned.
+    token = row.get("resolved_by_token")
+    return isinstance(token, str) and token.startswith(OPERATOR_TOKEN_PREFIX)
 
 
 def _time(value: object) -> str | None:
@@ -105,6 +121,7 @@ def _next_step(status: str, result: Mapping[str, object] | None, op_id: object) 
             return NEXT_STEP_FINISHED_INCOMPLETE
         return NEXT_STEP_FINISHED
     template = {
+        CLOSED_UNFINISHED_STATUS: NEXT_STEP_CLOSED_UNFINISHED,
         "unfinished": NEXT_STEP_UNFINISHED,
         "needs_operator": NEXT_STEP_NEEDS_OPERATOR,
         "not_started": NEXT_STEP_NOT_STARTED,

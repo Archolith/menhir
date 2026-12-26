@@ -26,8 +26,8 @@ async def erase_status(op_id: str, namespace: str = "") -> str:
 
     Returns:
         JSON with ``found`` and ``erase``: {op_id, target, status
-        (finished|unfinished|needs_operator|not_started|unknown), result, result_recorded,
-        started_at, finished_at, next_retry_at, next_step}.
+        (finished|closed_unfinished|unfinished|needs_operator|not_started|unknown), result,
+        result_recorded, started_at, finished_at, next_retry_at, next_step}.
     """
     return await EraseStatusTool().execute(op_id=op_id, namespace=namespace)
 
@@ -55,8 +55,8 @@ class EraseStatusTool(BaseJsonTool):
 
         Returns:
             JSON with ``found`` and ``erase``: {op_id, target, status
-            (finished|unfinished|needs_operator|not_started|unknown), result, result_recorded,
-            started_at, finished_at, next_retry_at, next_step}.
+            (finished|closed_unfinished|unfinished|needs_operator|not_started|unknown), result,
+            result_recorded, started_at, finished_at, next_retry_at, next_step}.
         """
         if not (op_id or "").strip():
             raise McpToolRefusal(_OP_ID_REQUIRED, code="invalid_argument")

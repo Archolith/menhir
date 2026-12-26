@@ -254,7 +254,8 @@ being deleted.
 `clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
 `COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to
 `complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence
-(within a few minutes, while the server is running). Its reply carries a `warning` that some text
+(within a few minutes, while the server is running); `erase_status` then reports
+`closed_unfinished`. The command's reply carries a `warning` that some text
 may remain. A later erase may not reach the leftover text, so use it only when the operator accepts
 that text. `complete-erasure` refuses `PREPARED` rows, which the retry job or live replay finishes. It
 also refuses a row whose own columns cannot restore its missing subjects, a given name that does
