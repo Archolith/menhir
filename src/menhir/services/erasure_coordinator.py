@@ -44,6 +44,10 @@ from menhir.infrastructure.erasure_subjects import (
 )
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_erasure_result import (
+    decode_stored_erasure_result,
+    read_erasure_result,
+)
 from menhir.infrastructure.graph_operations_model import UnresolvedOperationError
 from menhir.infrastructure.graph_operations_namespace_block import (
     NAMESPACE_KEY_PREFIX,
@@ -1505,8 +1509,18 @@ class ErasureCoordinator:
         outcome, diagnostics = self._classify_subjects(op_id, raise_if_busy=True)
         if outcome != WOULD_NEEDS_REVIEW:
             recorded_reasons = self._note_restored_inventory(op_id, recorded_reasons)
+        # Only SKIP reads it: an unreadable inventory must still reach the quarantine below.
+        memory_erase, caller_namespace = (
+            self._early_exit_memory_context(row, op_id) if outcome == SKIP else (False, None)
+        )
         early = self._replay_early_exit(
-            op_id, outcome, diagnostics, owner_token=owner_token, recorded_reasons=recorded_reasons
+            op_id,
+            outcome,
+            diagnostics,
+            owner_token=owner_token,
+            recorded_reasons=recorded_reasons,
+            memory_erase=memory_erase,
+            caller_namespace=caller_namespace,
         )
         if early is not None:
             return early
@@ -1798,7 +1812,11 @@ class ErasureCoordinator:
                 return 0
             attempt = guard.get("attempt")
             if recorded and attempt is not None and not attempt.sealed:
-                return 0  # recorded and no fence lists the op: the delete is not repeated
+                # Recorded and no fence lists the op: the delete is not repeated, but the
+                # marked sources it reported still belong in this replay's committed result.
+                if not group:
+                    self._read_replay_reread_blocked_sources(op_id, derived)
+                return 0
             if group:
                 # Invariant C: capture current membership, record anything not already a durable
                 # subject, then delete. An unreadable membership aborts before the delete. An
@@ -1815,11 +1833,55 @@ class ErasureCoordinator:
                     group, namespace=scope, mode=mode, attempt=attempt
                 )
             targets = sorted(node_uuids.union(closure))
+            if not targets and recorded:
+                self._read_replay_reread_blocked_sources(op_id, derived)
+                return 0
             return (
                 self._delete_memory_targets(op, targets, derived, **guard) if targets else 0
             )
 
         return delete_graph
+
+    def _read_replay_reread_blocked_sources(
+        self, op_id: str, derived: dict[str, Any]
+    ) -> None:
+        """Add the sources a recorded erase marked to a replay's derived result.
+
+        Read-only and best effort: a read failure logs only the exception type and leaves the
+        ids empty, so a replay whose graph delete is skipped still commits its result.
+        """
+        read = getattr(self.graph_adapter, "read_reread_blocked_sources", None)
+        if not callable(read):
+            return
+        caller_namespace = derived.get("caller_namespace")
+        kwargs = {"scope_namespace": caller_namespace} if caller_namespace else {}
+        try:
+            sources = read(op_id, **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "erasure %s: reread-blocked source read failed: %s", op_id, type(exc).__name__
+            )
+            return
+        blocked = derived.setdefault("reread_blocked_sources", [])
+        for item in sources or []:
+            if item and str(item) not in blocked:
+                blocked.append(str(item))
+
+    def _early_exit_memory_context(
+        self, row: "Mapping[str, Any]", op_id: str
+    ) -> tuple[bool, str | None]:
+        """Whether this row is a memory erase, and the caller namespace its request stored.
+
+        A namespace group records NAMESPACE subjects and a keyed target, so only a memory erase
+        re-reads its blocked sources before an early-exit result is committed. A damaged request
+        leaves the namespace unknown, so that read stays unscoped.
+        """
+        namespaces = self._request_namespaces(op_id)
+        try:
+            stored = read_request(self._with_stored_request(row), namespaces)
+        except DamagedEraseRequestError:
+            return not namespaces, None
+        return stored.group is None, stored.caller_namespace
 
     def _replay_early_exit(
         self,
@@ -1829,6 +1891,8 @@ class ErasureCoordinator:
         *,
         owner_token: str,
         recorded_reasons: "list[str]",
+        memory_erase: bool,
+        caller_namespace: str | None,
     ) -> tuple[str, dict[str, Any]] | None:
         """The SKIP / WOULD_NEEDS_REVIEW outcomes of a replay, or None to carry on."""
         if outcome == SKIP:
@@ -1845,6 +1909,18 @@ class ErasureCoordinator:
                     raise
                 return completed_elsewhere
             recorded_reasons = list(dict.fromkeys([*recorded_reasons, *found]))
+            existing = decode_stored_erasure_result(
+                (self.journal.get(op_id) or {}).get("erasure_result")
+            )
+            preserved: list[str] = []
+            if existing is not None:
+                preserved = list(existing.result.reread_blocked_sources)
+            elif memory_erase:
+                # The column is written with the commit, so a crash between the sidecar purge and
+                # the commit leaves it empty: read a memory erase's sources back, read-only.
+                tmp: dict[str, Any] = {"caller_namespace": caller_namespace}
+                self._read_replay_reread_blocked_sources(op_id, tmp)
+                preserved = list(tmp.get("reread_blocked_sources") or [])
             # _verify_purged_row re-derives bounds, saved queries, census, WAL and observation
             # codes; fence_release_failed cannot be re-derived, which is what `resumed` tells
             # the reader.
@@ -1855,12 +1931,17 @@ class ErasureCoordinator:
                 after_graph_work=False,
                 observed="no unpurged subjects remain",
                 erasure_result=replay_erasure_result(
-                    partial(self._read_graph_step_record, op_id), recorded_reasons
+                    partial(self._read_graph_step_record, op_id), recorded_reasons, preserved
                 ),
             ) == COMPLETED_BY_OTHER_OWNER:
                 return completed_elsewhere
             self._warn_incomplete_replay(op_id, SKIPPED, recorded_reasons)
-            return SKIPPED, {**diagnostics, **self._recorded_reason_diag(recorded_reasons)}
+            diag = {**diagnostics, **self._recorded_reason_diag(recorded_reasons)}
+            saved = read_erasure_result(self.journal.get(op_id) or {})
+            sources = (saved or {}).get("reread_blocked_sources")
+            if isinstance(sources, list) and sources:
+                diag["derived"] = {"reread_blocked_sources": list(sources)}
+            return SKIPPED, diag
         if outcome == WOULD_NEEDS_REVIEW:
             return self._quarantine_replay(
                 op_id, str(diagnostics.get("observed_error")), owner_token=owner_token
@@ -2156,7 +2237,11 @@ class ErasureCoordinator:
     ) -> int:
         """Delete each target with the whole erasure's uuids in scope, then scrub merge audits.
 
-        The targets' retry keys are recorded before the first delete (ADR 0028 decision 2).
+        The targets' retry keys are recorded before the first delete (ADR 0028 decision 2). The
+        pre-delete merge-audit scrub runs before the first cascade and checkpoints the ids it
+        reports, so they survive the delete; the post-delete pass still runs with the deleted
+        entity ids. Both passes can meet the same unreadable entry, so their unscrubbed counts
+        are folded with ``max`` rather than summed.
         """
         guard = {} if attempt is None else {"attempt": attempt}
         record = record or partial(self.subjects.record_subjects, op_id)
@@ -2193,6 +2278,15 @@ class ErasureCoordinator:
                 known.update(extra)
                 flagged.update(live)
 
+        pre_unscrubbed = self._run_merge_audit_scrub(
+            derived,
+            "scrub_merge_audit_before_erase",
+            targets,
+            receipt=receipt,
+            guard=guard,
+            checkpoint=checkpoint,
+        )
+        derived["merge_audits_unscrubbed"] += pre_unscrubbed
         for target in targets:
             result = (
                 detailed(
@@ -2214,28 +2308,53 @@ class ErasureCoordinator:
             else:
                 touched = bool(self.graph_adapter.delete_memory(target))
             deleted += 1 if touched else 0
-        scrub = getattr(self.graph_adapter, "scrub_merge_audit_for_episodes", None)
-        if callable(scrub):
-            scrubbed = scrub(
-                list(targets),
-                sorted(derived["entities_deleted"]),
-                **receipt,
-                **guard,
-                **({"namespace": derived["caller_namespace"]}
-                   if derived.get("caller_namespace") else {}),
-            )
-            if isinstance(scrubbed, dict):
-                derived["merge_audits_tombstoned"] += int(
-                    scrubbed.get("merge_audits_tombstoned") or 0
-                )
-                derived["merge_audits_unscrubbed"] += int(
-                    scrubbed.get("merge_audits_unscrubbed") or 0
-                )
-                derived["extra_uuids"].update(
-                    str(u) for u in scrubbed.get("merge_absorbed_uuids") or [] if u
-                )
-                checkpoint()
+        after_unscrubbed = self._run_merge_audit_scrub(
+            derived,
+            "scrub_merge_audit_for_episodes",
+            targets,
+            deleted=sorted(derived["entities_deleted"]),
+            receipt=receipt,
+            guard=guard,
+            checkpoint=checkpoint,
+        )
+        derived["merge_audits_unscrubbed"] += max(0, after_unscrubbed - pre_unscrubbed)
         return deleted
+
+    def _run_merge_audit_scrub(
+        self,
+        derived: dict[str, Any],
+        method_name: str,
+        targets: list[str],
+        *,
+        deleted: list[str] | None = None,
+        receipt: dict[str, Any],
+        guard: dict[str, Any],
+        checkpoint: Callable[[], None],
+    ) -> int:
+        """Call one adapter merge-audit scrub, fold a dict result, return its unscrubbed count.
+
+        The two passes may see the same unreadable entry, so the caller folds the returned
+        counts with ``max``. An absent method or a non-dict result folds nothing.
+        """
+        method = getattr(self.graph_adapter, method_name, None)
+        if not callable(method):
+            return 0
+        args = (list(targets),) if deleted is None else (list(targets), deleted)
+        namespace = derived.get("caller_namespace")
+        result = method(
+            *args,
+            **receipt,
+            **guard,
+            **({"namespace": namespace} if namespace else {}),
+        )
+        if not isinstance(result, dict):
+            return 0
+        derived["merge_audits_tombstoned"] += int(result.get("merge_audits_tombstoned") or 0)
+        derived["extra_uuids"].update(
+            str(u) for u in result.get("merge_absorbed_uuids") or [] if u
+        )
+        checkpoint()
+        return int(result.get("merge_audits_unscrubbed") or 0)
 
     def _connect(self) -> sqlite3.Connection:
         """One connection over the shared sidecar file, so intent and inventory are atomic."""
@@ -2408,6 +2527,7 @@ def _new_derived() -> dict[str, Any]:
         "merge_audits_unscrubbed": 0,
         "leftover_views_scrubbed": 0,
         "leftover_notes_deleted": 0,
+        "reread_blocked_sources": [],
         "extra_uuids": set(),
         "deletable": set(),
     }
@@ -2485,10 +2605,17 @@ def _fold_derived(derived: dict[str, Any], result: Mapping[str, Any]) -> None:
     derived["conflicts_deleted"] += int(result.get("derived_conflicts_deleted") or 0)
     for key in ("leftover_views_scrubbed", "leftover_notes_deleted"):
         derived[key] += int(result.get(key) or 0)
+    for item in result.get("reread_blocked_sources") or []:
+        if item and str(item) not in derived["reread_blocked_sources"]:
+            derived["reread_blocked_sources"].append(str(item))
     # Deleted derived items must be in the purge set, whether or not the preview saw them.
     derived["extra_uuids"].update(
         str(u)
-        for key in ("derived_entities_deleted_uuids", "derived_edges_deleted_uuids")
+        for key in (
+            "derived_entities_deleted_uuids",
+            "derived_edges_deleted_uuids",
+            "sibling_assertion_uuids",
+        )
         for u in result.get(key) or []
         if u
     )

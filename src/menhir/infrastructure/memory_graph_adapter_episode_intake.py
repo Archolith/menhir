@@ -181,6 +181,21 @@ class EpisodeIntakeMixin:
         return self._memory_queries.scrub_merge_audit_for_episodes(
             erased_uuids, deleted_entity_uuids or [], namespace=namespace, **extra)
 
+    def scrub_merge_audit_before_erase(
+        self,
+        target_uuids: list[str],
+        *,
+        namespace: str | None = None,
+        receipt_op: str | None = None,
+        attempt: ErasureAttempt | None = None,
+    ) -> dict[str, object]:
+        """See MemoryQueries.scrub_merge_audit_before_erase."""
+        extra: dict[str, object] = {"receipt_op": receipt_op} if receipt_op else {}
+        if attempt is not None:
+            extra["attempt"] = attempt
+        return self._memory_queries.scrub_merge_audit_before_erase(
+            target_uuids, namespace=namespace, **extra)
+
     def list_episodes_missing_content_embedding(
         self,
         namespace: str | None = None,

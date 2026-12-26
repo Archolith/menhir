@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
+from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
 from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -86,6 +87,7 @@ def load_user_evidence_falkor(
         WHERE {te_in_keys}
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
               AND coalesce(t.origin, '') <> 'candidate_approval'
+              AND {claim_reread_allowed_cypher('t')}
         {marker_native_match_cypher("t", "_em", id_prop="turn_id")}
         {fence_idle_match_cypher("t")}
         WITH t, _em, _ef
