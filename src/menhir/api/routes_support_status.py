@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 from menhir.api.routes_support_core import _require_runtime_context
 
 class FlagResponse(BaseModel):
@@ -141,6 +141,16 @@ class Phase3ResetResponse(BaseModel):
     namespace: str
     nodes_deleted: int
     turn_evidence_deleted: int
+    # The erase's own id, when the backend gave the reset one; the key is omitted otherwise.
+    op_id: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_op_id(self, serialize: SerializerFunctionWrapHandler):
+        """Keep the reply free of `"op_id": null`; the key is absent when the erase has no id."""
+        data = serialize(self)
+        if self.op_id is None:
+            data.pop("op_id", None)
+        return data
 
 
 def _require_phase3_adapter(request: Request):

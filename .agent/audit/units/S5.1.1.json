@@ -48,6 +48,7 @@
     "tests/test_project_scanner.py",
     "tests/test_python_call_links.py",
     "tests/test_scan_memory.py",
+    "tests/test_function_folders.py",
     "tests/test_scan_symlink_containment.py",
     "tests/test_text_io.py",
     "tests/test_scanner_agent_docs.py",

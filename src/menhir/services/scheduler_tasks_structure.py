@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from menhir.infrastructure.project_identity_binding import binding_host
 from menhir.infrastructure.structure_write_fence import (
     STALE_WRITER_SECONDS,
     WRITE_AUTH_SYSTEM,
@@ -65,6 +66,12 @@ async def refresh_structure_graphs(
             skipped += 1
             details.append({"project": name, "status": "remote"})
             continue
+        bound_host = str(proj.get("bound_host", "") or "")
+        if bound_host and bound_host.casefold() != binding_host().casefold():
+            # #104: another host's checkout -- its root is not this machine's to touch.
+            skipped += 1
+            details.append({"project": name, "status": "other_host", "host": bound_host})
+            continue
         if not root_path or not await asyncio.to_thread(os.path.isdir, root_path):
             errors += 1
             details.append({"project": name, "status": "path_missing"})
@@ -121,8 +128,9 @@ async def refresh_structure_graphs(
             scan_generation = await asyncio.to_thread(
                 graph_adapter.begin_structure_scan, claim
             )
+            folders = await asyncio.to_thread(graph_adapter.get_function_folders, claim.project_id)
             scan = await asyncio.to_thread(
-                scanner.scan, root_path, name, memory=memory_of(root_path)
+                scanner.scan, root_path, name, memory=memory_of(root_path), function_folders=folders
             )
         except Exception as exc:
             errors += 1

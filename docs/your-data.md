@@ -73,6 +73,9 @@ namespace delete and unmerge do not depend on either switch.
   When the saga recorded why an erasure was incomplete, the reply also lists those codes in
   `incomplete_reasons` (for example `foreign_target` when a client pinned to one namespace names
   captured evidence in another).
+  An erase reply names the erase (`op_id`, or `Erase id:` in the tool's text), and Menhir keeps the
+  final result of a finished erase with that record. Erases finished by older versions have no saved
+  result. This applies to namespace erases too.
   A memory still PENDING or ENRICHING is kept as FAILED with its content removed. It
   accepts memory, entity, TurnEvidence and typed-assertion ids.
   Entities and facts derived from the memory are handled by provenance (#423): one only the erased

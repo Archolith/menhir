@@ -543,9 +543,9 @@ def test_each_evidence_path_scans_the_checkout_once(
     real_scan = ProjectScanner.scan
     scans: list[Path] = []
 
-    def counting(self: ProjectScanner, root: Any, name: Any = None) -> Any:
+    def counting(self: ProjectScanner, root: Any, name: Any = None, **more: Any) -> Any:
         scans.append(Path(root))
-        return real_scan(self, root, name)
+        return real_scan(self, root, name, **more)
 
     monkeypatch.setattr(ProjectScanner, "scan", counting)
     _, guard = capture_evidence(reader, "shop", repo)

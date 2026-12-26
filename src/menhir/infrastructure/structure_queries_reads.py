@@ -7,6 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.structure_paths import (
+    INDEXED_FILE_ROLES,
+    is_absolute_spelling,
+    normalize_query_path,
+    path_relative_to_root,
+)
 from menhir.infrastructure.structure_queries_core import (
     _command_for,
     _join_test_commands,
@@ -14,6 +20,23 @@ from menhir.infrastructure.structure_queries_core import (
     _set_properties,
     _suite_command,
 )
+
+
+def _absolute_prefix_spellings(raw: str) -> list[str]:
+    """The filter as given plus its forward- and backward-slash spellings."""
+    variants = [raw, raw.replace("\\", "/")]
+    if not raw.startswith("/"):
+        variants.append(raw.replace("/", "\\"))
+    return list(dict.fromkeys(variants))
+
+
+def _under_root_spellings(root: str, relative: str) -> list[str]:
+    """*relative* joined to the recorded root, as an ingested document's path is stored."""
+    joined = root.rstrip("/\\") + "/" + relative
+    if root.startswith("/"):
+        return [joined]
+    forward = joined.replace("\\", "/")
+    return [forward.replace("/", "\\"), forward]
 
 
 class StructureReadMixin:
@@ -62,7 +85,7 @@ class StructureReadMixin:
     def query_documents(
         self, project: str, path_filter: str = "", document_type: str | None = None
     ) -> list[dict[str, str]]:
-        """List document entities ingested via ingest_document for a project.
+        """List document entities for a project: scanned documents too, not only ingested ones.
 
         Args:
             project: Project name.
@@ -73,8 +96,14 @@ class StructureReadMixin:
         conditions: list[str] = []
 
         if path_filter:
-            conditions.append("n.structure_path STARTS WITH $prefix")
-            params["prefix"] = path_filter
+            prefixes = self._document_prefixes(project, path_filter)
+            if prefixes:
+                # $prefix is the first spelling; a test on main pins that parameter.
+                conditions.append(
+                    "(n.structure_path STARTS WITH $prefix"
+                    " OR any(p IN $prefixes WHERE n.structure_path STARTS WITH p))"
+                )
+                params["prefix"], params["prefixes"] = prefixes[0], prefixes
 
         if document_type:
             conditions.append("n.document_type = $doc_type")
@@ -102,6 +131,40 @@ class StructureReadMixin:
             for r in rows
         ]
 
+    def _document_prefixes(self, project: str, path_filter: str) -> list[str]:
+        """Prefix spellings a document path filter can be stored under.
+
+        Scanned documents are stored repo-relative, ingested ones under the absolute path
+        `write_document` was handed. So a filter under the project root, relative or absolute,
+        becomes its repo-relative form plus that form joined to the recorded root. An absolute
+        filter also keeps its own spellings, and a `doc:` one is only itself. The root itself
+        (any spelling), "." and "./" mean the whole project and add no path condition.
+        """
+        raw = path_filter.strip()
+        if not raw:
+            return []
+        # One leading backslash is a repo-relative slip (`\.agent`); two name a network share.
+        network_share = raw.startswith("\\\\")
+        absolute = network_share or (is_absolute_spelling(raw) and not raw.startswith("\\"))
+        if not absolute:
+            normalized = normalize_query_path(raw, prefix=True)
+            if not normalized:
+                return []
+            if normalized.startswith("doc:"):
+                return [normalized]
+            root = self.get_project_root_path(project) or ""
+            return [normalized, *(_under_root_spellings(root, normalized) if root else [])]
+        root = self.get_project_root_path(project) or ""
+        if root and normalize_query_path(raw, root, prefix=True) == "":
+            return []
+        prefixes = _absolute_prefix_spellings(raw)
+        if root and path_relative_to_root(raw, root) is not None:
+            relative = normalize_query_path(raw, root, prefix=True)
+            if relative:
+                prefixes.insert(0, relative)
+                prefixes.extend(_under_root_spellings(root, relative))
+        return list(dict.fromkeys(prefixes))
+
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:
         """Return what a file imports and what imports it."""
         from menhir.infrastructure.graph_backend import build_graph_backend
@@ -115,6 +178,8 @@ class StructureReadMixin:
 
         if file_path:
             file_path = self._query_path(project, file_path)
+            if file_path == ".":
+                file_path = ""  # the project root means every mapping
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_tests(project, file_path)
 
     def query_endpoints(self, project: str) -> list[dict[str, str]]:
@@ -248,6 +313,15 @@ class StructureReadMixin:
         test_commands, test_cmd = self._emitted_commands(
             commands, fallback_commands, fallbacks, project_stacks
         )
+        # `.` stands for the project's own suites here, not an unindexed file.
+        unindexed_paths = [
+            p for p in radius.get("unindexed_paths", []) if p != "."
+        ]
+        non_file_paths = {
+            path: role
+            for path, role in (radius.get("non_file_paths") or {}).items()
+            if path != "."
+        }
 
         return {
             "changed_files": file_paths,
@@ -260,7 +334,8 @@ class StructureReadMixin:
             "test_commands": test_commands,
             # Carried through from the blast-radius traversal: an empty test set is only
             # meaningful when the inputs were indexed and the project index is complete.
-            "unindexed_paths": radius.get("unindexed_paths", []),
+            "unindexed_paths": unindexed_paths,
+            "non_file_paths": non_file_paths,
             "coverage": radius.get("coverage", {}),
             "max_depth": max_depth,
             "depth_truncated": radius.get("depth_truncated", False),
@@ -289,19 +364,24 @@ class StructureReadMixin:
         return groups
 
     def _path_stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str, str]]:
-        """(stack root, runner, role) the scan stamped on each indexed path in *paths*."""
+        """(stack root, runner, role) the scan stamped on each indexed file in *paths*."""
         if not paths:
             return {}
         rows = self.neo4j.execute(
             """
             UNWIND $paths AS tp
             MATCH (t:Entity {structure_project: $p, structure_path: tp})
+            WHERE t.structure_role IN $roles
             RETURN t.structure_path AS path,
                    t.structure_stack_root AS stack_root,
                    t.structure_test_runner AS runner,
                    t.structure_role AS role
             """,
-            {"p": project, "paths": sorted(set(paths))},
+            {
+                "p": project,
+                "paths": sorted(set(paths)),
+                "roles": sorted(INDEXED_FILE_ROLES),
+            },
         )
         return {
             str(r["path"]): (

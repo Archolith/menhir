@@ -293,7 +293,7 @@ is fixed:
 
 A scan on the server's own machine remembers what it read from each file (`scan_memory.py`). The local
 file cap is 100,000 with it, which fits all 78,040 eligible files of Linux 6.8. The function cap stays at
-100,000 until functions can be scanned folder by folder. The last column lifts it for the test only.
+100,000 unless someone chooses folders (below). The last column lifts it for the test only.
 
 | Linux 6.8, 78,040 files, 372,213 import links | 99,982 functions, 135,504 calls | 798,655 functions, 1,576,336 calls |
 |---|---|---|
@@ -320,6 +320,25 @@ file cap is 100,000 with it, which fits all 78,040 eligible files of Linux 6.8. 
   same result with and without memory (`tests/test_scan_memory.py` has a smaller version).
 - Menhir itself, 3,368 files: 63 s the first time, 5 s with nothing changed, 21 s after a new function in
   `domain/utils.py`, which much of the code imports.
+
+## Keeping the functions of chosen folders
+
+`ingest_project(function_folders=[...])` keeps the functions of the folders it names without a cap. On Linux
+6.8 with Neo4j on a 384 MB heap, one choice after the other on the same project:
+
+| | `kernel`, `mm` | then `fs` added |
+|---|---|---|
+| Functions and calls | 21,961 and 29,311 | 64,462 and 129,651 |
+| Scan | 774 s for the first one, 920 MB | 109 s |
+| Rescan, nothing changed | 31 s | |
+| Rescan, `mm/slub.c` edited | 27 s | |
+| Save | 165 s, 79 steps, 57 MB | 83 s, 37 steps, 45 MB |
+| Graph nodes | 104,446 | 146,578 |
+
+- The first scan is long for any choice, because every file is parsed for its imports.
+- Choosing every folder after that took 1,309 s to scan and gave the same 798,655 functions as above.
+- Adding a folder first took twice as long to save. Each step sent the path of every file in the project to
+  find old import links. It now does so only when the file cap left files out.
 
 ## Limits
 

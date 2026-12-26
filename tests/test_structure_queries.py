@@ -635,6 +635,7 @@ class TestStructureGraphWriter:
             "files_eligible": 4,
             "files_indexed": 4,
             "partial_index": False,
+            "function_folders": (),
             "project_id": "project-id-1",
             "identity_known": True,
             "active_writers": ("writer-live",),

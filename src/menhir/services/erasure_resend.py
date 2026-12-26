@@ -98,7 +98,8 @@ class Resend:
     #: Attaches the caller's text to a failed replay; reads the fence, so it runs before the mark.
     note_unfinished: Callable[[str, Exception], None]
     #: One normal new erase of the same request, which only reports a further conflict.
-    erase_again: Callable[[], dict[str, Any]]
+    #: Called with ``carried_reasons=`` when a replay finished incomplete reasons.
+    erase_again: Callable[..., dict[str, Any]]
     incomplete_reason: str
     #: The reasons of a new erase that ran, which an earlier incomplete result is added to.
     ran_reasons: frozenset[str]
@@ -253,9 +254,12 @@ def _replay_claimed(op_id: str, token: str, resend: Resend) -> dict[str, Any]:
     # so memories stored since are still there: only a new erase can report them gone.
     if outcome not in (REPLAYED, SKIPPED, STALE) or not _committed(resend.journal, op_id):
         return unfinished_reply(ERASE_IN_PROGRESS, op_id)
-    return _keeping_incomplete(
-        resend.erase_again(), diagnostics.get("incomplete_reasons"), resend
-    )
+    earlier = diagnostics.get("incomplete_reasons")
+    if earlier:
+        result = resend.erase_again(carried_reasons=earlier)
+    else:
+        result = resend.erase_again()
+    return _keeping_incomplete(result, earlier, resend)
 
 
 def _committed(journal: GraphOperationsJournal, op_id: str) -> bool:

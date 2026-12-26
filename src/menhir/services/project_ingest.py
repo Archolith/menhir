@@ -36,6 +36,7 @@ class ProjectIngestBackend(Protocol):
         session_id: str,
         user_id: str,
         force_identity: bool = False,
+        function_folders: list[str] | None = None,
     ) -> dict[str, Any]: ...
 
     async def queue_episode(
@@ -168,6 +169,7 @@ async def execute_project_ingest(
     force_identity: bool = False,
     identity_action: str | None = None,
     adopt_project_id: str | None = None,
+    function_folders: list[str] | None = None,
 ) -> ProjectIngestOutcome:
     """Run project scan/write and best-effort semantic queueing outside transport code.
 
@@ -197,6 +199,7 @@ async def execute_project_ingest(
         **({"force_identity": True} if force_identity else {}),
         **({"identity_action": identity_action} if identity_action else {}),
         **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
+        **({} if function_folders is None else {"function_folders": function_folders}),
     )
     if result.get("status") == "needs_decision":
         return ProjectIngestOutcome(project_name=project_name, needs_decision=result)

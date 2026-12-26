@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from menhir.api.routes import router
 from menhir.api.server_support import register_exception_handlers
+from menhir.domain.erasure import own_erase_id
 from menhir.domain.erased_write import erased_write_refusal
 from menhir.domain.recall import InvalidQueryPresetError
 
@@ -765,6 +766,85 @@ class TestDeleteAndFlag:
         assert resp.status_code == 200
         assert resp.json() == {"uuid": "some-uuid", "deleted": False, "reason": None}
 
+    @pytest.mark.parametrize(
+        ("outcome", "expected"),
+        [
+            (
+                {"reason": "erased", "op_id": "op-1"},
+                {"uuid": "some-uuid", "deleted": True, "reason": "erased", "op_id": "op-1"},
+            ),
+            (
+                {"reason": "nothing_to_erase", "op_id": "op-1"},
+                {
+                    "uuid": "some-uuid",
+                    "deleted": False,
+                    "reason": "nothing_to_erase",
+                    "op_id": "op-1",
+                },
+            ),
+            (
+                {
+                    "reason": "erased_incomplete",
+                    "op_id": "op-1",
+                    "incomplete_reasons": ["unaddressable_content"],
+                },
+                {
+                    "uuid": "some-uuid",
+                    "deleted": False,
+                    "reason": "erased_incomplete",
+                    "op_id": "op-1",
+                    "incomplete_reasons": ["unaddressable_content"],
+                },
+            ),
+            (
+                {"reason": "residual_content_after_purge", "op_id": "op-1", "residual": {"memory": 1}},
+                {
+                    "uuid": "some-uuid",
+                    "deleted": False,
+                    "reason": "residual_content_after_purge",
+                    "op_id": "op-1",
+                },
+            ),
+        ],
+        ids=["erased", "nothing_to_erase", "erased_incomplete", "residual"],
+    )
+    def test_delete_memory_reports_its_own_erase_id(self, client, fake_backend, outcome, expected):
+        fake_backend.erase_memory = AsyncMock(return_value=outcome)
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert resp.json() == expected
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            {"reason": "erased_incomplete", "incomplete_reasons": ["foreign_target"]},
+            {"reason": "erased"},
+            {"reason": "invalid_target"},
+            {"reason": "erased", "op_id": ""},
+        ],
+        ids=["foreign_target", "no_op_id", "never_started", "empty_op_id"],
+    )
+    def test_delete_memory_omits_op_id_without_its_own_erase(
+        self, client, fake_backend, outcome
+    ):
+        fake_backend.erase_memory = AsyncMock(return_value=outcome)
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        assert "op_id" not in resp.json()
+
+    @pytest.mark.parametrize("reason", ["erase_in_progress", "erase_needs_operator"])
+    def test_delete_memory_never_reports_the_blocking_erases_id(
+        self, client, fake_backend, reason
+    ):
+        from menhir.services.erasure_resend import unfinished_reply
+
+        fake_backend.erase_memory = AsyncMock(return_value=unfinished_reply(reason, "op-other"))
+        resp = client.delete("/api/memory/some-uuid")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["reason"] == reason
+        assert "op_id" not in body
+
     def test_delete_memory_namespace_erase_unfinished_is_refused(
         self, fake_backend, fake_runtime_ctx
     ):
@@ -1086,6 +1166,33 @@ class TestPhase3:
         assert data["turn_evidence_deleted"] == 3
         fake_backend.reset_namespace.assert_awaited_once_with("ns-bench")
 
+    def test_reset_reply_carries_the_erase_id_when_the_backend_returns_one(
+        self, client, fake_backend
+    ):
+        fake_backend.reset_namespace = AsyncMock(return_value={
+            "namespace": "ns-bench", "nodes_deleted": 7, "turn_evidence_deleted": 3,
+            "op_id": "erase-1234",
+        })
+        resp = client.post("/api/phase3/reset", params={"namespace": "ns-bench"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["op_id"] == "erase-1234"
+        assert data["nodes_deleted"] == 7
+        assert data["turn_evidence_deleted"] == 3
+
+    def test_reset_reply_omits_the_op_id_key_when_the_erase_has_none(
+        self, client, fake_backend
+    ):
+        fake_backend.reset_namespace = AsyncMock(return_value={
+            "namespace": "ns-bench", "nodes_deleted": 7, "turn_evidence_deleted": 3,
+        })
+        resp = client.post("/api/phase3/reset", params={"namespace": "ns-bench"})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "op_id" not in data
+        assert data["nodes_deleted"] == 7
+        assert data["turn_evidence_deleted"] == 3
+
     def test_reset_refuses_default_namespace(self, client, fake_backend):
         fake_backend.reset_namespace = AsyncMock(side_effect=ValueError(
             "refusing to delete the default/shared namespace: 'default'"
@@ -1299,3 +1406,50 @@ def test_invalid_cutoff_returns_validation_error_and_future_annotation_is_serial
     [row] = response.json()["results"]
     assert row["warden_label"] == "future"
     assert row["temporal_facts"][0]["is_current_belief"] is False
+
+
+class TestOwnEraseId:
+    def test_returns_the_outcomes_own_op_id(self):
+        assert own_erase_id({"reason": "erased", "op_id": "op-1"}) == "op-1"
+        assert own_erase_id({"reason": "residual_content_after_purge", "op_id": "op-2"}) == "op-2"
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            {},
+            {"reason": "erased"},
+            {"reason": "invalid_target"},
+            {"reason": "prepare_failed"},
+            {"reason": "erased", "op_id": ""},
+            {"reason": "erased", "op_id": None},
+            {"reason": "erased", "op_id": 7},
+            {"reason": "erased", "dry_run": True},
+        ],
+        ids=[
+            "empty",
+            "no_op_id",
+            "never_started",
+            "prepare_failed",
+            "empty_op_id",
+            "null_op_id",
+            "non_str_op_id",
+            "dry_run",
+        ],
+    )
+    def test_no_own_op_id_is_none(self, outcome):
+        assert own_erase_id(outcome) is None
+
+    @pytest.mark.parametrize(
+        "reason",
+        ["namespace_erase_unfinished", "erase_in_progress", "erase_needs_operator"],
+    )
+    def test_the_blocking_erases_id_is_never_its_own(self, reason):
+        from menhir.services.erasure_resend import unfinished_reply
+
+        assert own_erase_id(unfinished_reply(reason, "op-blocking")) is None
+
+    def test_every_refusal_naming_a_blocking_erase_is_excluded(self):
+        from menhir.domain.erasure import BLOCKING_ERASE_REASONS
+        from menhir.services import erasure_resend
+
+        assert BLOCKING_ERASE_REASONS == set(erasure_resend._MESSAGES)

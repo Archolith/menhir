@@ -36,6 +36,8 @@ refuses it.
 - start with `query_structure("projects")`
 - if the target repo is not listed, run `ingest_project(path="<absolute repo path>", name="<project-name>")` before using `overview`, `files`, `tests`, or `blast_radius`
 - do not assume `No files found ...` or `No test mappings found ...` means the repo is empty until you have confirmed the project is ingested
+- if an answer says that functions are kept only for some folders, search the code for callers elsewhere, or add
+  the folder: `ingest_project(path=..., function_folders=[...])` with every folder wanted, since it replaces the list
 - the structure watcher only refreshes already-ingested repos; it does not discover new repos automatically
 
 ### Bootstrap context for an agent

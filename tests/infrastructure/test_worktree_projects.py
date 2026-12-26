@@ -111,6 +111,7 @@ def harness(monkeypatch, tmp_path):
     instance.built = SimpleNamespace(
         graph_adapter=SimpleNamespace(
             begin_structure_scan=lambda claim: 1,
+            get_function_folders=lambda project_id: [],
             remote_structure_project_names=lambda: set(),
             get_scan_fingerprint=lambda name, **kw: None,
             get_project_root_path=lambda name: roots.get(name),
@@ -264,6 +265,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
         remote_structure_project_names=lambda: set(),
         get_scan_fingerprint=lambda name, **kw: "old",
         begin_structure_scan=lambda claim: 1,
+        get_function_folders=lambda project_id: [],
         refresh_indexed_binding=lambda *a, **k: False,
         write_project_structure=lambda scan, s, u, **kw: writes.append(scan.name) or {},
     )

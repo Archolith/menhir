@@ -458,6 +458,8 @@ class ProjectWriteMixin:
                 # not present an invented purpose as indexed fact (Beacon generation) read
                 # this property instead (PR #125 F4).
                 "indexed_description": scan.description or "",
+                # Stored with the first step of a save, so that a scan that continues it keeps the choice.
+                **({} if scan.function_folders is None else {"function_folders": scan.function_folders}),
             },
         )
 

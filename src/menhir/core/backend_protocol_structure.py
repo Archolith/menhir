@@ -23,11 +23,13 @@ class StructureBackend(Protocol):
         force_identity: bool = False,
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
+        function_folders: list[str] | None = None,
     ) -> dict[str, Any]:
         """Run the project scanner server-side and write the structure graph.
 
         Returns {"counts": {"entities": N, "edges": M}, "narrative": str, "skipped": bool}.
         Skipped is True when the fingerprint is unchanged and force is False.
+        function_folders is kept for later scans; None leaves the stored choice as it is.
         """
         ...
 

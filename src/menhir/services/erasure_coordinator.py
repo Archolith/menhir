@@ -20,7 +20,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, only_saved_queries_unchecked
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import (
     GraphOperationNotImplemented,
@@ -83,6 +83,13 @@ from menhir.services.erasure_request import (
     inventory_scope,
     name_matches,
     read_request,
+)
+from menhir.services.erasure_result_outcome import (
+    derived_reason_codes,
+    erase_late_twin,
+    finish_erasure_outcome,
+    replay_erasure_result,
+    verification_reasons,
 )
 from menhir.services.erasure_resend import (
     ERASE_MODE,
@@ -294,32 +301,16 @@ class ErasureCoordinator:
             return outcome  # refused at PREPARE: a flag already set stays for the sweep
         # A twin linked after the targets were resolved keeps the queue node as a flagged
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
-        pending = getattr(self.graph_adapter, "erasure_compensation_pending", None)
-        if _follow_late_twin and not dry_run and callable(pending) and pending(node_uuid):
-            follow = self.erase_memory(
+        if not _follow_late_twin or dry_run:
+            return outcome
+        return erase_late_twin(
+            self.journal, self.graph_adapter, node_uuid, outcome,
+            erase=lambda: self.erase_memory(
                 node_uuid, caller_namespace=caller_namespace, _follow_late_twin=False
-            )
-            clear = getattr(self.graph_adapter, "clear_erasure_compensation", None)
-            finished = follow.get("reason") in DELETION_SUCCEEDED_REASONS or (
-                only_saved_queries_unchecked(follow)
-            )
-            if callable(clear) and finished:
-                clear(node_uuid)  # otherwise the flag stays, and the sweep tries again
-            outcome = {**outcome, "late_twin_erased": follow.get("reason")}
-            # CF-325: a follow-up that is itself erased_incomplete left residue; the outer reply
-            # must not stay a success class over it.
-            if follow.get("reason") not in DELETION_SUCCEEDED_REASONS:
-                outcome["reason"] = ERASED_INCOMPLETE
-                outcome["incomplete_reasons"] = list(
-                    dict.fromkeys(
-                        [
-                            *outcome.get("incomplete_reasons", []),
-                            *([] if finished else ["late_twin_erase_failed"]),
-                            *(follow.get("incomplete_reasons") or []),
-                        ]
-                    )
-                )
-        return outcome
+            ),
+            erased_incomplete=ERASED_INCOMPLETE,
+            succeeded=DELETION_SUCCEEDED_REASONS,
+        )
 
     def erase_namespace(
         self,
@@ -329,6 +320,7 @@ class ErasureCoordinator:
         dry_run: bool = False,
         continue_unfinished: bool = True,
         reset: bool = False,
+        _carried_reasons: list[str] | None = None,
     ) -> dict[str, Any]:
         """Erase a namespace graph partition, TurnEvidence, and addressable sidecar content.
 
@@ -393,10 +385,9 @@ class ErasureCoordinator:
                     replay=self.replay_prepared_row,
                     note_unfinished=partial(self._note_unfinished, attempt_fence),
                     erase_again=partial(
-                        self.erase_namespace,
+                        self._erase_namespace_after_replay,
                         group_id,
                         namespace=namespace,
-                        continue_unfinished=False,
                         reset=reset,
                     ),
                     incomplete_reason=ERASED_INCOMPLETE,
@@ -433,6 +424,24 @@ class ErasureCoordinator:
             relist=relist,
             on_unresolved=on_unresolved,
             departed=departed_step,
+            _carried_reasons=_carried_reasons,
+        )
+
+    def _erase_namespace_after_replay(
+        self,
+        group_id: str,
+        *,
+        namespace: str | None,
+        reset: bool,
+        carried_reasons: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """A new namespace erase after a replay carries the replayed erase's earlier reasons."""
+        return self.erase_namespace(
+            group_id,
+            namespace=namespace,
+            continue_unfinished=False,
+            reset=reset,
+            _carried_reasons=carried_reasons,
         )
 
     def _target_namespace_keys(self, uuids: list[str]) -> list[str]:
@@ -478,6 +487,7 @@ class ErasureCoordinator:
         relist: Callable[[], NamespaceMembers | None] | None = None,
         on_unresolved: Callable[[UnresolvedOperationError], dict[str, Any]] | None = None,
         departed: Callable[[], set[str]] | None = None,
+        _carried_reasons: list[str] | None = None,
     ) -> dict[str, Any]:
         if dry_run:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -560,6 +570,7 @@ class ErasureCoordinator:
                 attempt_fence=attempt_fence,
                 relist=relist,
                 departed=departed,
+                _carried_reasons=_carried_reasons,
             )
 
     @contextlib.contextmanager
@@ -827,6 +838,7 @@ class ErasureCoordinator:
         relist: Callable[[], NamespaceMembers | None] | None = None,
         members: NamespaceMembers | None = None,
         departed: Callable[[], set[str]] | None = None,
+        _carried_reasons: list[str] | None = None,
     ) -> dict[str, Any]:
         """Seal, delete graph state, release, purge the sidecar, verify, then transition.
 
@@ -931,7 +943,7 @@ class ErasureCoordinator:
                 op_id,
                 owner_token=owner_token,
                 graph_deleted=max(graph_deleted, baseline_graph_deleted),
-                incomplete_reasons=[*incomplete_reasons, *_derived_reason_codes(derived)],
+                incomplete_reasons=[*incomplete_reasons, *derived_reason_codes(derived)],
                 bounds=_bounds_to_dict(captured_bounds),
                 replace_invalid=replace_invalid_record,
             )
@@ -1043,56 +1055,35 @@ class ErasureCoordinator:
 
         stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
 
+        purged_total = sum(result.rows_affected.values())
+        # A skipped graph step (replay of an already-recorded op) contributes 0 here; the baseline
+        # from the record keeps the reported count honest.
+        graph_deleted = max(graph_deleted, baseline_graph_deleted)
+        reason, derived_summary, erasure_result = finish_erasure_outcome(
+            graph_deleted=graph_deleted,
+            purged_total=purged_total,
+            derived=derived,
+            incomplete_reasons=incomplete_reasons,
+            release_fence=release_fence,
+            stranded=stranded,
+            stranded_known=stranded_known,
+            wal_checkpoint_complete=wal_checkpoint_complete,
+            observations_dropped=observations_dropped,
+            saved_queries_unchecked="recall_query_log.query" in result.skipped_no_subjects,
+            carried_reasons=_carried_reasons,
+            erased=ERASED,
+            erased_incomplete=ERASED_INCOMPLETE,
+            graph_already_absent=GRAPH_ALREADY_ABSENT,
+            nothing_to_erase=NOTHING_TO_ERASE,
+        )
         settled = commit_or_settle(
             self.journal,
             op_id,
             owner_token=owner_token,
             after_graph_work=True,
             observed="erasure graph and sidecar purge complete",
+            erasure_result=erasure_result,
         )
-        purged_total = sum(result.rows_affected.values())
-        # A skipped graph step (replay of an already-recorded op) contributes 0 here; the baseline
-        # from the record keeps the reported count honest.
-        graph_deleted = max(graph_deleted, baseline_graph_deleted)
-        derived_summary = {
-            "entities_deleted": len(derived["entities_deleted"]),
-            "entities_flagged": len(derived["entities_flagged"]),
-            "edges_deleted": len(derived["edges_deleted"]),
-            "edges_flagged": len(derived["edges_flagged"]),
-            "unknown_provenance": int(derived["unknown_provenance"]),
-            "conflicts_deleted": int(derived["conflicts_deleted"]),
-            "twin_missing": bool(derived["twin_missing"]),
-            "merge_audits_tombstoned": int(derived["merge_audits_tombstoned"]),
-            "merge_audits_unscrubbed": int(derived["merge_audits_unscrubbed"]),
-            "leftover_views_scrubbed": int(derived["leftover_views_scrubbed"]),
-            "leftover_notes_deleted": int(derived["leftover_notes_deleted"]),
-        }
-        if graph_deleted:
-            reason = ERASED
-        elif purged_total:
-            reason = GRAPH_ALREADY_ABSENT
-        elif _derived_changed(derived_summary):
-            # The node and its stored content were already gone, but this attempt did erase
-            # something: reporting nothing_to_erase would deny work it performed.
-            reason = ERASED
-        else:
-            reason = NOTHING_TO_ERASE
-        # What this run's graph work could not cover is always reported, even when nothing was
-        # found to delete.
-        incomplete_reasons.extend(_derived_reason_codes(derived))
-        # The checks below cover the whole sidecar, so they must not turn a true no-op into
-        # incomplete. A replay finishes an erase that had begun, so its flags still count, and an
-        # erase that is already incomplete lists them too.
-        if release_fence or incomplete_reasons or reason in (ERASED, GRAPH_ALREADY_ABSENT):
-            incomplete_reasons.extend(
-                _verification_reasons(
-                    stranded, stranded_known, wal_checkpoint_complete, observations_dropped
-                )
-            )
-            if "recall_query_log.query" in result.skipped_no_subjects:
-                incomplete_reasons.append(SAVED_QUERIES_UNCHECKED)
-        if incomplete_reasons:
-            reason = ERASED_INCOMPLETE
 
         return {
             **({"completed_by_other_owner": True} if settled == COMPLETED_BY_OTHER_OWNER else {}),
@@ -1200,7 +1191,7 @@ class ErasureCoordinator:
             conn.commit()
         wal_checkpoint_complete = self._checkpoint_wal(op_id)
         stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
-        reasons = _verification_reasons(
+        reasons = verification_reasons(
             stranded, stranded_known, wal_checkpoint_complete, observations_dropped
         )
         if saved_queries_unchecked:
@@ -1783,12 +1774,18 @@ class ErasureCoordinator:
                     raise
                 return completed_elsewhere
             recorded_reasons = list(dict.fromkeys([*recorded_reasons, *found]))
+            # _verify_purged_row re-derives bounds, saved queries, census, WAL and observation
+            # codes; fence_release_failed cannot be re-derived, which is what `resumed` tells
+            # the reader.
             if commit_or_settle(
                 self.journal,
                 op_id,
                 owner_token=owner_token,
                 after_graph_work=False,
                 observed="no unpurged subjects remain",
+                erasure_result=replay_erasure_result(
+                    partial(self._read_graph_step_record, op_id), recorded_reasons
+                ),
             ) == COMPLETED_BY_OTHER_OWNER:
                 return completed_elsewhere
             self._warn_incomplete_replay(op_id, SKIPPED, recorded_reasons)
@@ -2341,54 +2338,6 @@ def _bounds_incomplete(conn: sqlite3.Connection, op_id: str, bounds: NamespaceBo
         (op_id,),
     ).fetchone()
     return is_namespace_erase is not None and bool(namespace_bounds_missing_tables(conn, bounds))
-
-
-def _verification_reasons(
-    stranded: Mapping[str, int],
-    stranded_known: bool,
-    wal_checkpoint_complete: bool,
-    observations_dropped: bool,
-) -> list[str]:
-    """Reason codes for the checks that follow a purge."""
-    return [
-        why
-        for flag, why in (
-            (stranded, "unaddressable_content"),
-            (not stranded_known, "unaddressable_census_failed"),
-            (not wal_checkpoint_complete, "wal_checkpoint_incomplete"),
-            (not observations_dropped, "observation_drop_failed"),
-        )
-        if flag
-    ]
-
-
-def _derived_changed(summary: Mapping[str, Any]) -> bool:
-    """Whether this run's graph work removed or hid any derived data."""
-    return any(
-        int(summary.get(key) or 0) > 0
-        for key in (
-            "entities_deleted",
-            "entities_flagged",
-            "edges_deleted",
-            "edges_flagged",
-            "conflicts_deleted",
-            "merge_audits_tombstoned",
-            "leftover_views_scrubbed",
-            "leftover_notes_deleted",
-        )
-    )
-
-
-def _derived_reason_codes(derived: Mapping[str, Any]) -> list[str]:
-    """The graph-step reason codes derivable from a run's derived-cleanup accumulator."""
-    reasons: list[str] = []
-    if int(derived.get("unknown_provenance") or 0) > 0:
-        reasons.append("unknown_provenance")
-    if int(derived.get("merge_audits_unscrubbed") or 0) > 0:
-        reasons.append("merge_audits_unscrubbed")
-    if derived.get("twin_missing"):
-        reasons.append("twin_missing")
-    return reasons
 
 
 def _fold_derived(derived: dict[str, Any], result: Mapping[str, Any]) -> None:

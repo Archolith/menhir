@@ -406,7 +406,7 @@ Common distinguishing fields:
 | `scan_fingerprint` | string | Present on project nodes for skip detection |
 | `file_mtime` | float | Unix mtime at last scan time; present on file/entrypoint/config/test nodes. Used for incremental diff — only files whose mtime changed are rewritten on re-scan |
 | `hot_count` | int | Change frequency counter; incremented each time the file appears in `changed_paths` during an incremental write. Surfaces as `[hot:N]` in `query_structure("files")` when non-zero |
-| `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the per-project cap (100,000 for a local scan, 20,000 for a remote client's). Cleared when a rewritten file is whole again |
+| `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the per-project cap (100,000 for a local scan, 20,000 for a remote client's) or by the project's `function_folders`. Cleared when a rewritten file is whole again |
 | `folder_digest` | string | On the directory node (the project node for the root folder) of a project saved by folder: a hash of everything saved for the folder's own files. Present only when the folder is completely saved; a scan skips a folder whose digest still matches |
 | `folders_total`, `folders_pending` | int | On the project node of a project saved by folder. While `folders_pending` is above 0, a save is under way or was stopped: `partial_index` is true and `scan_fingerprint` is null |
 | `structure_revision` | int | On the project node; goes up with every step of a save by folder, so a reader that runs several queries can tell that the index moved |
@@ -429,7 +429,11 @@ partial coverage and cannot authorize pruning unseen paths; a save by folder del
 walk did not see (`capped_files`). When the cap binds, data files are dropped first, then tests, then
 source. A project also holds at most 100,000 symbols, or 20,000 from a remote client:
 files past that keep their node, imports and test links, carry `symbols_truncated`, and are counted in
-the project node's `files_symbols_truncated`. `files_unfollowed_imports` on the project node counts files
+the project node's `files_symbols_truncated`. `function_folders` on the project node lists the folders whose
+symbols someone chose to keep with `ingest_project(function_folders=[...])`, sorted, `.` for all of them. The
+per-project cap does not apply to them, and files elsewhere are treated like files past the cap. The first
+transaction of a save stores it, every later local scan reads it, and it is part of the scan fingerprint.
+`files_unfollowed_imports` on the project node counts files
 that import project code in a way the scanner could not follow to a file. Dependents and tests may be
 missing then, so an empty answer is not called complete. The project node's `name_uses` holds one
 `"<name> <uses> <uses no CALLS edge can show>"` entry per Python function name whose callers the
