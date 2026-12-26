@@ -363,6 +363,22 @@ would break the version chain and its links to evidence that remains.
 - Blanking a View also removes text that came from other memories until the View is rebuilt.
 - Items erased before this ships stay unprotected against retries, because their keys are gone.
 
+## Stored erase result (added 2026-12-25)
+
+A finished erase saves its final result in `graph_operations.erasure_result`: a base reason, fixed
+reason codes, whether a replay finished it, and the claim token. It holds no memory uuid, namespace,
+name or exception text. It is written in the same update that sets `COMMITTED`, and read
+(`read_erasure_result`) only when the row is `COMMITTED` by the claim that wrote it. Anything else
+reads as not recorded. A result marked resumed may lack codes that a replay cannot derive again.
+
+Known limits:
+
+- A late twin is found after the commit, and the failure code is added to the row before the
+  follow-up runs and again after it. The saved result can look clean if the process stops before the
+  first addition, or if that addition fails and the second one fails or never happens (the follow-up
+  raises or the process stops).
+- A late twin that the sweep finishes later leaves the old `late_twin_erase_failed` code in place.
+
 ## Rollout
 
 Each step is its own pull request and leaves the system working:

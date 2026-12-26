@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, own_erase_id
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -114,7 +114,7 @@ def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
     return " ".join([opening, *(details or ["completeness could not be confirmed."])])
 
 
-def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
+def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     """The honest one-line description of an erase outcome (never claims unproven success).
 
     Shared by delete_memory and delete_memories so a batch reports exactly as a single call does.
@@ -223,6 +223,21 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
         f"Erasure of {node_uuid} returned an unexpected result ({reason!r}); it may not "
         "have completed. Check get_memory_stats or the operator logs."
     )
+
+
+def describe_erase(
+    node_uuid: str, outcome: dict[str, Any], *, include_id: bool = True
+) -> str:
+    """``_describe_erase`` plus this erase's own op id, when it has one and ``include_id``.
+
+    The batch carries the id in its own field and passes ``include_id=False`` so the text does
+    not repeat it.
+    """
+    message = _describe_erase(node_uuid, outcome)
+    op_id = own_erase_id(outcome)
+    if include_id and op_id is not None:
+        message += f" Erase id: {op_id}."
+    return message
 
 
 def erase_failure_code(outcome: dict[str, Any]) -> str | None:

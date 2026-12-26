@@ -45,11 +45,11 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: every sidecar column is classified exactly once: CONTENT_COLUMNS (from 105; ContentColumn 48-81, shapes in ErasureShape 25-45) or NON_CONTENT_COLUMNS (402-680), and classified_columns() (735-737) returns only the CONTENT_COLUMNS pairs; the coverage test unions it with NON_CONTENT_COLUMNS before comparing against the live schema (tests/test_sidecar_erasure_inventory.py:74). No CONTENT_COLUMNS entry uses ErasureShape.UNADDRESSABLE today (the name appears only at 34, 43 and 57), which is why count_unaddressable_content in erasure_purge.py (424-496) is expected to find nothing."
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: every sidecar column is classified exactly once: CONTENT_COLUMNS (from 105; ContentColumn 48-81, shapes in ErasureShape 25-45) or NON_CONTENT_COLUMNS (402-682), and classified_columns() (737-739) returns only the CONTENT_COLUMNS pairs; the coverage test unions it with NON_CONTENT_COLUMNS before comparing against the live schema (tests/test_sidecar_erasure_inventory.py:74). No CONTENT_COLUMNS entry uses ErasureShape.UNADDRESSABLE today (the name appears only at 34, 43 and 57), which is why count_unaddressable_content in erasure_purge.py (424-496) is expected to find nothing."
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: CLOSURE_SUBJECT_TYPES (685) is ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID') and is read by infrastructure/erasure_subjects.py (import 27, use 225); CONTEXT_HOLDER_COLUMNS (689-695) is the narrow allow-list a CONTEXT_HOLDER_UUID purge may blank (failure_events.error and the llm_usage_events provider_usage_json and error columns), and DENYLIST_EXCLUDED (717-733) lists the columns the denylist skips, with the reason strings in 697-713."
+      "text": "src/menhir/infrastructure/telemetry/erasure_inventory.py: CLOSURE_SUBJECT_TYPES (687) is ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID') and is read by infrastructure/erasure_subjects.py (import 27, use 225); CONTEXT_HOLDER_COLUMNS (691-697) is the narrow allow-list a CONTEXT_HOLDER_UUID purge may blank (failure_events.error and the llm_usage_events provider_usage_json and error columns), and DENYLIST_EXCLUDED (719-735) lists the columns the denylist skips, with the reason strings in 699-715."
     },
     {
       "id": "I3",

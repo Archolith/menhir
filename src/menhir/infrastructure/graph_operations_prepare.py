@@ -94,6 +94,7 @@ class _GraphOperationsPrepareMixin:
                         owner_death_attested_for_token TEXT,
                         resolved_by_token     TEXT,
                         erasure_graph_step    TEXT,
+                        erasure_result        TEXT,
                         erasure_attempt_ended_token TEXT,
                         erasure_retry_count   INTEGER,
                         erasure_next_retry_at TEXT
@@ -126,6 +127,8 @@ class _GraphOperationsPrepareMixin:
                     # replay never deletes the same namespace partition twice. Nullable; a row
                     # written before this column existed reads as "not recorded" (JSON NULL).
                     "erasure_graph_step",
+                    # The final erase result, bound to the committing claim token.
+                    "erasure_result",
                     # ADR 0028 decision 6: the token is the owner that reported its attempt
                     # ended. NULL means the CURRENT owner has not said so; it is also NULL after
                     # a retry claim, a takeover or a reopen, when earlier attempts may already
