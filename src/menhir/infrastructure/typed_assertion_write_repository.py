@@ -51,7 +51,8 @@ _SYNTHETIC_CONTRIBUTOR_SCAN_CAP = 50
 
 
 def _written_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """The record statement's row. Only its ErasureMarker check on the source can match nothing."""
+    """The record statement's row. It matches nothing when the source carries an ErasureMarker or is
+    marked ``claim_reread_blocked`` (and the claim is new)."""
     if not rows:
         raise CopyFenced("source_marked")
     return dict(rows[0])
@@ -139,7 +140,8 @@ class TypedAssertionWriteMixin:
         The statement runs under the write admission (:func:`execute_copy_fenced`, ADR 0028):
         ``read_epoch`` is the namespace epoch read before the source text. Raises ``CopyFenced``
         and writes nothing when an erase forbids the write. The source (an Episodic uuid or a
-        turn_id) must carry no ErasureMarker. The subject is not checked for one: the self entity
+        turn_id) must carry no ErasureMarker, and no ``claim_reread_blocked`` mark unless the
+        assertion (``assertion_key``) already exists. The subject is not checked for one: the self entity
         is recreated under its old uuid, whose marker is permanent.
 
         The head is the ATOMIC lock, MERGEd on the BINDING-STABLE ``source_key`` (episode + span +

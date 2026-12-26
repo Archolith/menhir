@@ -250,18 +250,23 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   and that text was rewritten before or after the duplicate merge. Or the erase ran before this fix: it removed the link to the
   compressed memory, whose summary can still repeat the text. Erase the other memory as well to
   remove it.
+- **Merge history removed by an earlier erase.** An erase reads a shared entity's merge history
+  before removing it, so entities merged away from the erased memory are purged too (#904). When an
+  earlier erase already removed that history, a later erase can no longer find older text of
+  entities that were merged into it from another memory.
 - **Some extra processed copies.** A memory processed more than once can have extra processed
   copies that nothing links to it. A cleanup that runs every ten minutes finds and erases them once
   the erase is about an hour old, if the copy's name ends with the erased memory's id (#883). It
   keeps a copy that is in another namespace or that has the same name as a live memory. It does not
   find copies whose name was changed, copies of captured messages, copies left by a namespace
   erase, or copies of memories erased by a release that kept no erase record.
-- **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
-  from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
-  the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id
-  is the `source` that `list_namespace_memories(kind="typed_assertion")` shows, so note it before
-  you erase the assertion. Erasing a memory removes the turn only if the memory was saved with that
-  turn as its evidence.
+- **A typed assertion's source turn.** Erasing a typed assertion erases every version of it and
+  marks the turn it was read from, so Menhir never reads claims from that turn again. The turn and
+  its other claims stay, and its text is still stored until the turn itself is erased. Erasing an
+  entity does the same for the turn behind every claim it deletes. The delete reply names the
+  marked turns (at most 10 ids); `erase_status` and the REST delete response list all of them as
+  `reread_blocked_sources`. Claims erased before this change are not covered: they can still be
+  read again (#903).
 - Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
   values and subject names are removed from every version (current, superseded and retired),
   including text that came from other memories. A current-value or value-history View

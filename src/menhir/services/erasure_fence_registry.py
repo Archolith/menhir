@@ -479,6 +479,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",
     ),
+    CopierEntry(
+        _I + "memory_queries_namespace_erase",
+        "NamespaceEraseMixin._compare_and_set_merge_audit",
+        "merge_audit entries naming erased targets or episodes", Gate.EXEMPT,
+        "erase path itself: the pre-erase scrub's rewrite of merge_audit with the erased marker",
+    ),
     # ------------------------------------------------- exempt: repair receipts and intents
     CopierEntry(
         _I + "memory_queries_erasure",

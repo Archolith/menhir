@@ -273,11 +273,11 @@ _ENTITY_OPEN_ALL_GONE = (
     None,  # absent: per property
     gone(
         "Namespace erase matches the Entity by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20) and DETACH DELETEs it (memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20) and DETACH DELETEs it (memory_queries_namespace_erase.py:888)."
     ),
     gone(
         "Namespace erase deletes the merged survivor Entity by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
     ),
 )
 
@@ -366,11 +366,11 @@ _RELATES_TO_SCRUB = (
     ),
     gone(
         "Namespace erase deletes the Entity endpoints, so their RELATES_TO edges die with them "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
     ),
     gone(
         "Namespace erase deletes the Entity endpoints, so their RELATES_TO edges die with them "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
     ),
 )
 _RELATES_TO_NAME = (
@@ -438,11 +438,11 @@ _TYPED_ASSERTION = (
     ),
     gone(
         "Namespace erase deletes :TypedAssertion in the silo "
-        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:888)."
     ),
     gone(
         "Namespace erase deletes :TypedAssertion in the silo "
-        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:888)."
     ),
 )
 _CONFLICT = (
@@ -461,25 +461,25 @@ _CONFLICT = (
     ),
     gone(
         "Namespace erase matches EdgeInvalidationConflict by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
     ),
     gone(
         "Namespace erase matches EdgeInvalidationConflict by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:511)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
     ),
 )
 _MERGE_AUDIT_NEEDLE = (
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2217-2237)."
+        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
     ),
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2217-2237)."
+        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
     ),
     gone(
         "The scrub runs after the per-target loop even for an absent target "
-        "(erasure_coordinator.py:2217-2237; memory_queries_namespace_erase.py:203-270)."
+        "(erasure_coordinator.py:2230-2276; memory_queries_namespace_erase.py:369-438)."
     ),
     gone(
         "Namespace erase deletes the survivor Entity by n.group_id = $group_id "
@@ -507,11 +507,11 @@ _MENTIONS = (
     ),
     gone(
         "Namespace erase deletes both :Episodic and :Entity endpoints, so their MENTIONS edges "
-        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:511)."
+        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:888)."
     ),
     gone(
         "Namespace erase deletes both :Episodic and :Entity endpoints, so their MENTIONS edges "
-        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:511)."
+        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:888)."
     ),
 )
 
@@ -537,7 +537,7 @@ def _closure_owned(direct: bool, variant: str) -> tuple[Outcome, ...]:
         "(memory_queries_core.py:92-110)."
         if direct
         else "Namespace erase deletes the subordinate through its doomed Todo/WorkArtifact owner "
-        "(memory_queries_core.py:92-110; memory_queries_namespace_erase.py:62-76)."
+        "(memory_queries_core.py:92-110; memory_queries_namespace_erase.py:64-78)."
     )
     return (
         kept(memory_reason, variant),
@@ -572,11 +572,11 @@ _STALE_NOTE = (
     ),
     gone(
         "Namespace erase deletes :StaleAnchorVerification in the silo and notes on doomed "
-        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:503-510)."
+        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:880-887)."
     ),
     gone(
         "Namespace erase deletes :StaleAnchorVerification in the silo and notes on doomed "
-        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:503-510)."
+        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:880-887)."
     ),
 )
 # Dormant: only create_artifact writes :Evidence (artifact_repository.py:96-121), and its one
@@ -600,7 +600,7 @@ _EVIDENCE = (
     ),
     gone(
         "Namespace erase deletes Evidence reached as a subordinate of a doomed Entity through "
-        "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:62-76)."
+        "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:64-78)."
     ),
     gap(
         "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "

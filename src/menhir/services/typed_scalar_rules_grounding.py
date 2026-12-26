@@ -17,6 +17,7 @@ from decimal import (
 from typing import (
     Any,
     Callable,
+    Collection,
 )
 
 from menhir.domain.assertion_operations import (
@@ -30,6 +31,7 @@ from menhir.services.typed_scalar_rules_proposal import (
     _decimal_number,
 )
 from menhir.services.typed_scalar_rules_source import (
+    _BOOLEAN_POSITIVE_RE,
     _FREQUENCY_INTERVAL_RE,
     _DURATION_UNIT_SECONDS,
     _ended_state,
@@ -355,7 +357,8 @@ def _token_stem(token: str) -> str:
 
 
 def _attribute_positions(attribute: str, quote: str) -> list[int]:
-    """Where the quote names this attribute. Every meaningful word of its name must appear."""
+    """Where the quote first names each meaningful word of this attribute, in reading order. Every
+    such word must appear."""
     tokens = [t for t in attribute.lower().split("_") if t and t not in _SOURCE_NEUTRAL_TOKENS]
     if not tokens:
         return []
@@ -371,7 +374,7 @@ def _attribute_positions(attribute: str, quote: str) -> list[int]:
         if not found:
             return []
         first_matches.append(min(found))
-    return [min(first_matches)]
+    return sorted(set(first_matches))
 
 
 def _status_positions(value: Any, quote: str) -> list[int]:
@@ -397,6 +400,70 @@ def _clause_before(text: str) -> str:
     return text[last.end():] if last else text
 
 
+#: Between a negation or hedge and a later attribute word it governs: filler, then at most one other
+#: word ("no dog allergy"). "Not only French" and "no doubt" deny nothing.
+_GOVERNED_GAP_RE = re.compile(
+    r"(?:\s+(?:a|an|any|the|my|have|has|had|got|be|been|really|yet|ever))*"
+    r"(?:\s+(?!(?:only|just|merely|simply|doubt)\b)[\w'\u2019]+)?\s+",
+    re.IGNORECASE,
+)
+#: The start of a sentence that denies the very next word: "I have no", "She has never had a".
+_NEGATED_HAVE_RE = re.compile(
+    r"\s*(?:i|we|you|they|he|she|it)\s+(?:have|has)\s+(?:(?:still|also|really|actually)\s+)?"
+    r"(?:not|no|never)(?:\s+(?:yet|ever|been|had|got|a|an|any|the))*\s+",
+    re.IGNORECASE,
+)
+_ATTRIBUTE_WORD_GAP_RE = re.compile(r"\s+(?:(?:a|an|any|the|my|to|in|of)\s+)*", re.IGNORECASE)
+#: The end of that sentence. A comma does not end it: "I have no allergies, except to penicillin".
+_DENIAL_END_RE = re.compile(
+    r"(?:\s+(?:yet|anymore|now|right\s+now|currently|at\s+the\s+moment|at\s+all))?"
+    r"\s*(?:$|[.!](?!\S))",
+    re.IGNORECASE,
+)
+
+
+def _governs(cue: re.Pattern[str], text: str, position: int, own: Collection[int]) -> bool:
+    """Whether ``cue`` stands right before the word at ``position``. A cue that is itself one of the
+    attribute's words (``own``) does not count: "I have never smoked" states ``never_smoked``."""
+    clause = _clause_before(text[:position])
+    start = position - len(clause)
+    return any(
+        start + match.start() not in own and _GOVERNED_GAP_RE.fullmatch(clause, match.end())
+        for match in cue.finditer(clause)
+    )
+
+
+def _later_word_mismatch(text: str, positions: list[int]) -> str | None:
+    """Why a yes named by several words does not hold: a later word is hedged or negated (#1506)."""
+    for position in positions[1:]:
+        if _governs(_SOURCE_UNCERTAIN_RE, text, position, positions):
+            return "hedged_value"
+        if _governs(_SOURCE_NEGATION_RE, text, position, positions):
+            return "negated_value"
+    return None
+
+
+def _denied_by_have(attribute: str, content: str, quote: str) -> bool:
+    """Whether the quote is from a source sentence that says only "I have no/not/never <attribute>" (#1505).
+
+    Any other word in the sentence can change what is denied ("no car insurance", "not been married
+    long", "She thinks I have no car"), so the check reads the source, not just the model's quote.
+    """
+    span = _ground_span(content, quote)
+    if span is None or len(_BOOLEAN_POSITIVE_RE.findall(quote)) != 1:
+        return False
+    words = [span[0] + p for p in _attribute_positions(attribute, content[span[0]:span[1]])]
+    if not words or not _NEGATED_HAVE_RE.fullmatch(_sentence_before(content[:words[0]])):
+        return False
+    end = words[0]
+    for start in words:
+        if start != words[0] and not _ATTRIBUTE_WORD_GAP_RE.fullmatch(content, end, start):
+            return False
+        word = _WORD_TOKEN_RE.match(content, start)
+        end = word.end() if word else start
+    return _DENIAL_END_RE.match(content, end) is not None
+
+
 def _sentence_before(text: str) -> str:
     last = None
     for last in _SENTENCE_BOUNDARY_RE.finditer(text):
@@ -418,6 +485,7 @@ def _scalar_source_mismatch(
     ):
         return None
     quote = content[span_start:span_end]
+    words: list[int] = []
     if value_kind == "duration":
         positions = _duration_positions(value, quote)
     elif value_kind == "frequency":
@@ -431,7 +499,8 @@ def _scalar_source_mismatch(
     elif value_kind == "status":
         positions = _status_positions(value, quote)
     else:
-        positions = _attribute_positions(attribute, quote)
+        words = _attribute_positions(attribute, quote)
+        positions = words[:1]
     if not positions:
         return "value_not_in_span"
     # A question asserts nothing: "Am I married?", "Is 7 hours enough?".
@@ -463,7 +532,8 @@ def _scalar_source_mismatch(
             if value is False:
                 is_negated = not (is_negated or _ended_state(quote))
         if not is_hedged and not is_negated:
-            return None
+            # False rests on its first word: "I own cats but have no dog allergy" denies no cat allergy.
+            return _later_word_mismatch(content, [span_start + w for w in words]) if value is True else None
         hedged = hedged or is_hedged
         negated = negated or is_negated
     return "hedged_value" if hedged else "negated_value"

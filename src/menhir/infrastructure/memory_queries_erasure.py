@@ -9,6 +9,11 @@ from collections.abc import Sequence
 from typing import Any
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.claim_reread_block import (
+    claim_reread_mark_block,
+    erased_assertion_set_block,
+    reread_blocked_sources_statement,
+)
 from menhir.infrastructure.cypher_dialect import CypherDialect
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
@@ -163,6 +168,8 @@ class MemoryErasureMixin(MemoryQueryBase):
             "touched": False,
             "memory_touched": 0,
             "assertions_deleted": 0,
+            "sibling_assertion_uuids": [],
+            "reread_blocked_sources": [],
             "heads_deleted": 0,
             "dependent_views_retired": 0,
             "dependent_views_scrubbed": 0,
@@ -224,7 +231,42 @@ class MemoryErasureMixin(MemoryQueryBase):
             int(note_rows[0].get("leftover_notes_deleted") or 0) if note_rows else 0
         )
         result.update(view_counts)
+        if receipt_op is not None:
+            blocked_params: dict[str, Any] = {"receipt_op": receipt_op}
+            if scope:
+                blocked_params["namespace_key"] = scope
+            blocked_rows = self._execute_erasure(
+                reread_blocked_sources_statement(scoped=bool(scope)),
+                params=blocked_params,
+                attempt=attempt,
+            )
+            result["reread_blocked_sources"] = list(
+                (blocked_rows[0].get("reread_blocked_sources") or []) if blocked_rows else []
+            )
         return result
+
+    def read_reread_blocked_sources(
+        self, receipt_op: str, *, scope_namespace: str | None = None
+    ) -> list[str]:
+        """Read back the source messages an erase marked with ``receipt_op`` (read-only).
+
+        A replay whose graph delete is not repeated calls this to recover the ids its
+        committed result reports. ``scope_namespace`` limits the read to that namespace's
+        fence, as the absent-target erase does.
+        """
+        scope = normalize_namespace(scope_namespace) if scope_namespace is not None else None
+        params: dict[str, Any] = {"receipt_op": receipt_op}
+        if scope:
+            params["namespace_key"] = scope
+        rows = self._execute_erasure(
+            reread_blocked_sources_statement(scoped=bool(scope)), params=params
+        )
+        values = rows[0].get("reread_blocked_sources") if rows else None
+        return [
+            str(value)
+            for value in (values or [])
+            if value is not None and str(value).strip()
+        ]
 
     @classmethod
     def _absent_note_delete_statement(cls, *, scoped: bool) -> str:
@@ -345,9 +387,9 @@ class MemoryErasureMixin(MemoryQueryBase):
         MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
         ON CREATE SET f.generation = 0, f.created_at = {clock}
         SET f.lock_nonce = $operation_id, f.locked_at = {clock}
-        WITH [f] AS fences
+        WITH [f] AS fences, [] AS erased_assertions
         CALL {{
-            WITH fences
+            WITH fences, erased_assertions
             {self._view_cleanup_block(predicate)}
         }}
         RETURN dependent_views_retired, dependent_views_scrubbed,
@@ -417,21 +459,11 @@ class MemoryErasureMixin(MemoryQueryBase):
         )
         surviving_scalar_source = (
             'any(source IN [(v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]->(source:TypedAssertion) | '
-            'source] WHERE NOT (source.assertion_id=$node_uuid OR source.episode_uuid=$node_uuid OR '
-            'source.subject_uuid=$node_uuid OR any(link IN [(ep:Episodic)-[:ADMITTED_ON]->(t:TurnEvidence) | '
-            '{episode:ep.uuid,turn:t.turn_id}] WHERE link.episode=$node_uuid AND link.turn=source.episode_uuid)))'
+            'source] WHERE NOT (source IN erased_assertions))'
             if native else """EXISTS {
                                  MATCH (v)-[:CURRENT_ANCHOR|CONTRIBUTED_TO|HISTORY_ENTRY]
                                        ->(source:TypedAssertion)
-                                 WHERE NOT (
-                                     source.assertion_id = $node_uuid
-                                     OR source.episode_uuid = $node_uuid
-                                     OR source.subject_uuid = $node_uuid
-                                     OR EXISTS {
-                                         MATCH (:Episodic {uuid: $node_uuid})-[:ADMITTED_ON]
-                                               ->(:TurnEvidence {turn_id: source.episode_uuid})
-                                     }
-                                 )
+                                 WHERE NOT (source IN erased_assertions)
                              }"""
         )
         surviving_event_source = (
@@ -445,14 +477,14 @@ class MemoryErasureMixin(MemoryQueryBase):
         )
         scalar_kind = scalar_view_kind_predicate("repair.view.view_kind")
         return f"""OPTIONAL MATCH (v:Entity)
-                {'WITH fences, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
+                {'WITH fences, erased_assertions, collect(DISTINCT CASE WHEN' if native else 'WHERE'} (coalesce(v.is_view, false)
                        OR coalesce(v.is_quantstate, false)
                        OR v.view_kind IS NOT NULL)
                   AND (
                       {match_predicate}
                   )
-                {'THEN v ELSE null END) AS dependent_views' if native else 'WITH fences, collect(DISTINCT v) AS dependent_views'}
-                WITH fences, dependent_views,
+                {'THEN v ELSE null END) AS dependent_views' if native else 'WITH fences, erased_assertions, collect(DISTINCT v) AS dependent_views'}
+                WITH fences, erased_assertions, dependent_views,
                      [v IN dependent_views
                       WHERE coalesce(v.view_current, v.qs_current, true)
                         AND NOT coalesce(v.retired, false)] AS current_views
@@ -475,9 +507,9 @@ class MemoryErasureMixin(MemoryQueryBase):
                         v.last_accessed = {self._erasure_clock_expression}
                     REMOVE v.ss_view_key_current
                 )
-                {'WITH fences, dependent_views, current_views' if native else ''}
+                {'WITH fences, erased_assertions, dependent_views, current_views' if native else ''}
                 {'UNWIND CASE WHEN size(current_views)=0 THEN [null] ELSE current_views END AS v' if native else ''}
-                WITH fences, dependent_views, current_views,
+                WITH fences, erased_assertions, dependent_views, current_views,
                      {'collect(CASE WHEN v IS NULL THEN null ELSE' if native else '[v IN current_views |'} {{
                          view: v,
                          source_family: CASE
@@ -590,10 +622,10 @@ class MemoryErasureMixin(MemoryQueryBase):
                              OR entry.turn_evidence_uuid = $node_uuid
                       }"""
         )
-        admitted_assertion_from_target = _erased_assertion_condition("a", dialect=dialect)
+        erased_condition = _erased_assertion_condition("matched_assertion", dialect=dialect)
         # A scalar View with a provenance edge to an assertion this erase deletes (#901).
         view_scalar_from_target = view_anchored_on_erased_assertion(
-            _erased_assertion_condition("anchor", dialect=dialect)
+            "anchor IN erased_assertions"
         )
         # A View dependent on this erase: one whose provenance names the erased memory.
         view_match = f"""$node_uuid IN coalesce(v.episode_uuids, [])
@@ -650,22 +682,37 @@ class MemoryErasureMixin(MemoryQueryBase):
             WHERE size(actual_namespace_keys) > 0
               AND all(actual_key IN actual_namespace_keys WHERE actual_key = f.namespace_key)
             WITH [f] AS fences
+            {erased_assertion_set_block(erased_condition)}
             CALL {{
-                WITH fences
-                {erased_assertion_slot_reads("fences")}
+                WITH fences, erased_assertions, claim_assertions
+                {erased_assertion_slot_reads("fences, erased_assertions", "claim_assertions")}
                 {self._view_cleanup_block(view_match)}
             }}
             CALL {{
-                MATCH (a:TypedAssertion)
-                {'WITH a,' if native else 'WHERE'} {admitted_assertion_from_target}
-                {'AS erasure_doomed' if native else ''}
-                WITH collect({'CASE WHEN erasure_doomed THEN a ELSE null END' if native else 'a'}) AS doomed,
-                     collect(DISTINCT {'CASE WHEN erasure_doomed THEN' if native else ''} {{
-                         subject_uuid: a.subject_uuid,
-                         namespace: a.namespace
-                     }} {'ELSE null END' if native else ''}) AS repairs,
-                     collect(DISTINCT {'CASE WHEN erasure_doomed THEN a.source_key ELSE null END' if native else 'a.source_key'}) AS source_keys,
-                     collect(DISTINCT {'CASE WHEN erasure_doomed THEN a.assertion_id ELSE null END' if native else 'a.assertion_id'}) AS assertion_ids
+                WITH erased_assertions, claim_assertions
+                WITH [a IN erased_assertions WHERE a IS NOT NULL] AS doomed_assertions,
+                     [c IN claim_assertions WHERE c IS NOT NULL] AS reread_claim_assertions
+                WITH doomed_assertions, reread_claim_assertions,
+                     [c IN reread_claim_assertions
+                      WHERE c.assertion_id IS NOT NULL AND c.assertion_id <> $node_uuid
+                      | c.assertion_id] AS sibling_assertion_uuids
+                {claim_reread_mark_block("doomed_assertions, sibling_assertion_uuids", claim_list="reread_claim_assertions")}
+                UNWIND CASE WHEN size(doomed_assertions) = 0
+                            THEN [null] ELSE doomed_assertions END AS doomed_assertion
+                WITH reread_blocked_sources, sibling_assertion_uuids,
+                     collect(DISTINCT CASE WHEN doomed_assertion IS NULL THEN null ELSE
+                         {{ subject_uuid: doomed_assertion.subject_uuid,
+                            namespace: doomed_assertion.namespace }} END) AS repairs_raw,
+                     collect(DISTINCT CASE WHEN doomed_assertion IS NULL THEN null
+                                           ELSE doomed_assertion.source_key END) AS source_keys_raw,
+                     collect(DISTINCT CASE WHEN doomed_assertion IS NULL THEN null
+                                           ELSE doomed_assertion.assertion_id END) AS assertion_ids_raw,
+                     collect(DISTINCT doomed_assertion) AS doomed_raw
+                WITH reread_blocked_sources, sibling_assertion_uuids,
+                     [r IN repairs_raw WHERE r IS NOT NULL] AS repairs,
+                     [k IN source_keys_raw WHERE k IS NOT NULL] AS source_keys,
+                     [i IN assertion_ids_raw WHERE i IS NOT NULL] AS assertion_ids,
+                     [a IN doomed_raw WHERE a IS NOT NULL] AS doomed
                 FOREACH (repair IN repairs |
                     MERGE (rr:ScalarProjectionRepair {{
                         repair_key: {self._scalar_repair_key_expression('MEMORY_DELETE')}
@@ -676,13 +723,20 @@ class MemoryErasureMixin(MemoryQueryBase):
                                   rr.subject_uuid = repair.subject_uuid,
                                   rr.status = 'pending', rr.started_at = {self._erasure_clock_expression}
                 )
+                WITH reread_blocked_sources, sibling_assertion_uuids,
+                     repairs, source_keys, assertion_ids, doomed,
+                     size(doomed) AS assertions_deleted
                 FOREACH (a IN doomed | DETACH DELETE a)
-                WITH repairs, source_keys, assertion_ids, size(doomed) AS assertions_deleted
+                WITH repairs, source_keys, assertion_ids, assertions_deleted,
+                     reread_blocked_sources, sibling_assertion_uuids
                 OPTIONAL MATCH (rb:AssertionRebind)
                 WHERE rb.assertion_id IN assertion_ids
-                WITH repairs, source_keys, assertions_deleted, collect(rb) AS stale_rebinds
+                WITH repairs, source_keys, assertions_deleted,
+                     reread_blocked_sources, sibling_assertion_uuids,
+                     collect(rb) AS stale_rebinds
                 FOREACH (rb IN stale_rebinds | DETACH DELETE rb)
-                RETURN repairs, source_keys, assertions_deleted
+                RETURN repairs, source_keys, assertions_deleted,
+                       reread_blocked_sources, sibling_assertion_uuids
             }}
             // Event assertions grounded on the target itself. Left in place they outlive their
             // evidence and the lane's timeline rebuild fails closed on them (#170 item 5). Not
@@ -846,6 +900,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                 RETURN count(touched) AS memory_touched
             }}
             WITH repairs, source_keys, assertions_deleted, memory_touched,
+                 reread_blocked_sources, sibling_assertion_uuids,
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
                  event_assertions_deleted, event_heads_deleted,
@@ -858,15 +913,17 @@ class MemoryErasureMixin(MemoryQueryBase):
             OPTIONAL MATCH (h:TypedAssertionHead {{source_key: source_key}})
             WHERE source_key IS NOT NULL AND NOT (h)-[:HAS_VERSION]->(:TypedAssertion)
             WITH repairs, assertions_deleted, memory_touched, collect(h) AS orphan_heads,
+                 reread_blocked_sources, sibling_assertion_uuids,
                  dependent_views_retired, dependent_views_scrubbed,
                  view_repairs_created, watermarks_reset,
                  event_assertions_deleted, event_heads_deleted,
                  all_edges_deleted_uuids, edges_flagged_uuids, all_conflicts_deleted,
                  entities_deleted_uuids, entities_flagged_uuids, derived_unknown_provenance
             FOREACH (h IN orphan_heads | DETACH DELETE h)
-            {receipt_clause("all_edges_deleted_uuids + entities_deleted_uuids", "edges_flagged_uuids + entities_flagged_uuids", "derived_unknown_provenance")}
+            {receipt_clause("all_edges_deleted_uuids + entities_deleted_uuids + sibling_assertion_uuids", "edges_flagged_uuids + entities_flagged_uuids", "derived_unknown_provenance")}
             RETURN assertions_deleted, memory_touched, repairs,
                    size([h IN orphan_heads WHERE h IS NOT NULL]) AS heads_deleted,
+                   reread_blocked_sources, sibling_assertion_uuids,
                    dependent_views_retired, dependent_views_scrubbed,
                    view_repairs_created, watermarks_reset,
                    event_assertions_deleted, event_heads_deleted,
@@ -894,6 +951,8 @@ class MemoryErasureMixin(MemoryQueryBase):
                             or int(row.get("assertions_deleted", 0) or 0)),
             "memory_touched": int(row.get("memory_touched", 0) or 0),
             "assertions_deleted": int(row.get("assertions_deleted", 0) or 0),
+            "sibling_assertion_uuids": list(row.get("sibling_assertion_uuids") or []),
+            "reread_blocked_sources": list(row.get("reread_blocked_sources") or []),
             "heads_deleted": int(row.get("heads_deleted", 0) or 0),
             "dependent_views_retired": int(row.get("dependent_views_retired", 0) or 0),
             "dependent_views_scrubbed": int(row.get("dependent_views_scrubbed", 0) or 0),
