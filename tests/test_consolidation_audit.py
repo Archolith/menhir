@@ -14,6 +14,7 @@ import pytest
 from menhir.infrastructure import consolidation_audit as A
 from menhir.infrastructure.telemetry import record_lifecycle_event
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from tests._erasure_fence_fakes import OpenGate
 
 
 @pytest.fixture
@@ -110,24 +111,31 @@ def _capture(monkeypatch):
 
 
 def test_vetoed_gate_decisions_are_audited(monkeypatch):
-    """A vetoed claim must leave a trace saying WHY the k samples disagreed.
+    """A vetoed claim must leave a trace of HOW FAR the k samples agreed.
 
     Before this emit existed, only claims that already WON were explained: the `perceive` event
     fires after record_assertion, so an abstention -- by far the most common outcome -- was
-    invisible after the fact. `distribution` is the load-bearing field; without it the reason for
-    disagreement is recoverable only by re-running extraction against a live LLM.
+    invisible after the fact. `vote_counts` is the load-bearing field; its descending order makes
+    the modal reading leading, and the absent / conflicted sentinels are plain totals, never
+    labels -- an interpretation label carries the memory's value and text.
     """
     from menhir.services.typed_scalar_perception import (
-        TypedScalarDecision, bind_and_persist_typed_scalars, _VOTE_ABSENT)
+        TypedScalarDecision, bind_and_persist_typed_scalars, _VOTE_ABSENT, _VOTE_CONFLICTED)
 
     seen = _capture(monkeypatch)
     A.set_enabled(True)
 
     vetoed = TypedScalarDecision(
         source_key="ep-1:10:20:0", committed=False,
-        reason="scattered: modal interpretation holds 2/3 (threshold 1.0)",
-        veto="self_consistency", agreement=2 / 3, k=3,
-        distribution={"userteam_sizecountabsolute5": 2, _VOTE_ABSENT: 1},
+        reason="scattered: modal interpretation holds 3/9 (threshold 1.0)",
+        veto="self_consistency", agreement=3 / 9, k=9,
+        distribution={
+            "user\x1fteam_size\x1f\x1fcount\x1f\x1fabsolute\x1f5\x1f": 2,
+            "user\x1fteam_size\x1f\x1fcount\x1f\x1fabsolute\x1f7\x1f": 3,
+            "user\x1fteam_size\x1f\x1fcount\x1f\x1fabsolute\x1f9\x1f": 1,
+            _VOTE_ABSENT: 1,
+            _VOTE_CONFLICTED: 2,
+        },
         proposal=None,
     )
     out = bind_and_persist_typed_scalars(
@@ -142,10 +150,18 @@ def test_vetoed_gate_decisions_are_audited(monkeypatch):
 
     assert [(e["event"], e["state"]) for e in seen] == [("gate", "self_consistency")]
     d = seen[0]["details"]
-    assert d["agreement"] == pytest.approx(2 / 3) and d["k"] == 3
-    assert d["source_key"] == "ep-1:10:20:0" and d["namespace"] == "ns-test"
-    # control characters are rendered readable, and the sentinel is named rather than raw
-    assert d["distribution"] == {"user|team_size||count||absolute|5|": 2, "(absent)": 1}
+    # what is actually STORED (after filter_audit_details): counts only, no labels, no reason
+    assert d == {
+        "namespace": "ns-test",
+        "source_key": "ep-1:10:20:0",
+        "agreement": pytest.approx(3 / 9),
+        "k": 9,
+        "vote_counts": [3, 2, 1],
+        "absent_votes": 1,
+        "conflicted_votes": 2,
+        "no_proposal": False,
+    }
+    assert not ({"reason", "distribution"} & set(d))
 
 
 def test_gate_audit_is_noop_when_disabled(monkeypatch):
@@ -274,15 +290,10 @@ def test_extract_audit_preserves_bounded_per_sample_proposal_identity(monkeypatc
         "episode_uuid": "episode-1",
         "span_start": 17,
         "span_end": 27,
-        "attribute": "completed_lessons",
-        "scope": "course",
         "value_kind": "count",
-        "unit": "",
         "operation": "absolute",
-        "value": "30",
-        "when": None,
     }
-    assert "stated_span" not in summary
+    assert not {"attribute", "scope", "unit", "value", "when", "stated_span"} & set(summary)
 
 
 def test_unreadable_response_is_distinguishable_from_genuine_silence():
@@ -359,3 +370,195 @@ def test_extract_stays_pure_without_the_seam():
             {"bad": "row"}]
     out = extract_typed_scalars_once(ep, lambda _s, _u: json.dumps(rows))
     assert [(p.attribute, p.normalized_value) for p in out] == [("coins", "37")]
+
+
+class _StateAssertionSource:
+    """Minimal assertion source for a real state rebuild."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self._rows = rows
+
+    def materializable_assertions_for_entity(self, subject_uuid: str, *, namespace=None) -> list[dict]:
+        return [r for r in self._rows if r.get("subject_uuid") == subject_uuid]
+
+
+class _StateViewSink(OpenGate):
+    """Minimal View sink: writes always succeed, one pre-existing View per listed slot."""
+
+    def __init__(self, views: list[dict]) -> None:
+        self._views = views
+
+    def record_scalar_state(self, **kwargs) -> dict:
+        return {"view_key": "vk-new", "uuid": "u-new", "created": True, "superseded": False}
+
+    def list_scalar_state_views(self, *, subject_uuid: str, namespace=None) -> list[dict]:
+        return list(self._views)
+
+    def retire_scalar_state(self, *, view_key: str) -> bool:
+        return True
+
+
+def _state_row(**over) -> dict:
+    base = dict(
+        assertion_id="a?", subject_uuid="ent-coins", subject_display="my coins",
+        attribute="owned", scope="", value_kind="count", unit="", operation="absolute",
+        value=37, valid_at="2020-01-01T00:00:00+00:00", learned_at="2020-01-01T00:00:00+00:00",
+        evidence_tier="user", episode_uuid="ep-1", binding_pending=False,
+    )
+    base.update(over)
+    return base
+
+
+def test_state_rebuild_audit_carries_assertion_ids_and_no_memory_values(monkeypatch):
+    """STATE emit sites identify a slot by assertion_ids only: never its value, text or slot."""
+    from menhir.services.scalar_state_service import ScalarStateService
+
+    canary = "CANARY-secret-value"
+    rows = [
+        _state_row(assertion_id="a-keep", attribute="owned", value=37),
+        # an expired slot: the old value is the canary and must never reach the log.
+        _state_row(assertion_id="a-old", attribute="seen", value_kind="status", value=canary),
+        _state_row(assertion_id="a-end", attribute="seen", value_kind="status", operation="expire",
+                   value=canary, valid_at="2022-01-01T00:00:00+00:00",
+                   learned_at="2022-01-01T00:00:00+00:00"),
+        # a delta with no anchor abstains; a stale View on both retired slots is reconciled away.
+        _state_row(assertion_id="a-delta", attribute="tried", operation="delta", value=5),
+    ]
+    views = [
+        {"view_key": "vk-tried", "uuid": "view-tried", "attribute": "tried", "scope": "",
+         "value_kind": "count", "unit": "", "ss_value": 5},
+        {"view_key": "vk-seen", "attribute": "seen", "scope": "", "value_kind": "status",
+         "unit": "", "ss_value": canary},
+    ]
+    seen: list[dict] = []
+
+    def _rec(event, state, **kwargs):
+        seen.append({"event": event, "state": state, "slot": kwargs.get("slot"),
+                     "details": kwargs.get("details") or {}})
+
+    monkeypatch.setattr("menhir.infrastructure.consolidation_audit.audit", _rec)
+    svc = ScalarStateService(_StateAssertionSource(rows), _StateViewSink(views))
+    assert svc.rebuild_scalar_state("ent-coins")["complete"] is True
+
+    # No STATE row carries a slot, a memory value, slot text or any other retired field.
+    retired = {"slot", "value", "view_key", "valid_at", "expired_value", "retired_value",
+               "winner_sig", "slot_key", "attribute", "scope", "unit"}
+    for row in seen:
+        assert row["slot"] is None, row
+        assert not (set(row["details"]) & retired), row
+        assert canary not in str(row["details"]), row
+        # the rebuild summary row carries counts only; every per-slot STATE row names its claims.
+        if (row["event"], row["state"]) != ("rebuild", "done"):
+            assert "assertion_ids" in row["details"], row
+
+    by_event = {(row["event"], row["state"]): row["details"] for row in seen}
+    write = by_event[("view_write", "created")]
+    assert write == {"assertion_ids": ["a-keep"], "effective_tier": "user", "uuid": "u-new"}
+    assert by_event[("fold", "abstain")] == {"reason": "no_anchor", "assertion_ids": ["a-delta"]}
+    assert by_event[("fold", "expiry")] == {"assertion_ids": ["a-end", "a-old"]}
+    # the matching abstention / expiry names the retired slot, plus the View uuid only when present
+    assert by_event[("reconcile_retire", "abstain")] == {
+        "assertion_ids": ["a-delta"], "view_uuid": "view-tried"}
+    assert by_event[("reconcile_retire", "expiry")] == {"assertion_ids": ["a-end", "a-old"]}
+
+
+def test_stale_skipped_write_names_every_claim_of_the_slot(monkeypatch):
+    """An expiry overtaken by a newer value is in the slot, though the folded state does not use it."""
+    from menhir.services.scalar_state_service import ScalarStateService
+
+    rows = [
+        _state_row(assertion_id="a-end", operation="expire", valid_at="2021-01-01T00:00:00+00:00"),
+        _state_row(assertion_id="a-new", value=40, valid_at="2022-01-01T00:00:00+00:00"),
+    ]
+    seen: dict[tuple[str, str], dict] = {}
+    monkeypatch.setattr(
+        "menhir.infrastructure.consolidation_audit.audit",
+        lambda event, state, **kw: seen.update({(event, state): kw.get("details") or {}}))
+    sink = _StateViewSink([])
+    monkeypatch.setattr(
+        sink, "record_scalar_state", lambda **kw: {"view_key": "vk", "stale_skipped": True})
+    ScalarStateService(_StateAssertionSource(rows), sink).rebuild_scalar_state("ent-coins")
+    assert seen[("view_write", "stale_skipped")] == {"assertion_ids": ["a-end", "a-new"]}
+
+
+class _HistoryViewSink(OpenGate):
+    """Minimal history sink: one slot's write fails with the configured message."""
+
+    def __init__(self, fail_attribute: str, message: str) -> None:
+        self._fail_attribute = fail_attribute
+        self._message = message
+
+    def record_scalar_history(self, **kwargs) -> dict:
+        if kwargs.get("attribute") == self._fail_attribute:
+            raise RuntimeError(self._message)
+        return {"view_key": "vk-history", "uuid": "u-history", "created": True}
+
+    def draw_scalar_history_entries(self, *, view_uuid: str, entries) -> dict:
+        return {"history_entries": len(entries)}
+
+    def list_scalar_history_views(self, *, subject_uuid: str, namespace=None) -> list[dict]:
+        return []
+
+    def retire_scalar_history(self, *, view_key: str) -> bool:
+        return True
+
+
+def test_history_rebuild_audit_carries_assertion_ids_and_no_memory_text(monkeypatch):
+    """HISTORY emit sites identify slots by assertion_ids only: never text, values or slot keys."""
+    from menhir.services.scalar_state_service import ScalarStateService
+
+    canary = "canary-lowercase-write-failure"
+    rows = [
+        _state_row(assertion_id="a-ok", attribute="owned", value=37),
+        _state_row(assertion_id="b-written", attribute="owned", value=38,
+                   valid_at="2021-01-01T00:00:00+00:00"),
+        _state_row(assertion_id="c-fail", attribute="explodes", value=5),
+        _state_row(assertion_id="d-abstain-good", attribute="broken", value=7),
+        _state_row(assertion_id="e-abstain-bad", attribute="broken", value=8, valid_at=None),
+    ]
+    seen: list[dict] = []
+
+    def _rec(event, state, **kwargs):
+        seen.append({"event": event, "state": state, "slot": kwargs.get("slot"),
+                     "details": kwargs.get("details") or {}})
+
+    monkeypatch.setattr("menhir.infrastructure.consolidation_audit.audit", _rec)
+    sink = _HistoryViewSink("explodes", f"write failed for {canary}")
+    svc = ScalarStateService(_StateAssertionSource(rows), sink)
+    result = svc.rebuild_scalar_history("ent-coins")
+
+    assert result["complete"] is False
+    assert len(result["failed_slots"]) == 1
+    failed = result["failed_slots"][0]
+    assert len(failed["slot_key"]) == 5 and canary in failed["error"]
+
+    retired = {"slot", "slot_key", "view_key", "value", "valid_at", "stated_span",
+               "attribute", "scope", "unit", "error"}
+    for row in seen:
+        assert row["slot"] is None, row
+        assert not (set(row["details"]) & retired), row
+        assert canary not in str(row["details"]).lower(), row
+
+    by_event = {(row["event"], row["state"]): row["details"] for row in seen}
+    assert by_event[("history_write", "created")] == {
+        "assertion_ids": ["a-ok", "b-written"], "entry_count": 2,
+        "payload_entry_count": 2, "omitted_entry_count": 0, "uuid": "u-history"}
+    assert by_event[("history_fold", "abstain")] == {
+        "reason": "malformed_valid_at",
+        "assertion_ids": ["d-abstain-good", "e-abstain-bad"],
+        "malformed_assertion_ids": ["e-abstain-bad"]}
+    assert by_event[("history_rebuild", "incomplete")] == {
+        "written": 1, "retired": 0, "abstained": 1,
+        "failed_slots": [{"assertion_ids": ["c-fail"], "error_type": "RuntimeError"}]}
+
+
+def test_history_abstention_carries_sorted_assertion_ids():
+    from menhir.domain.scalar_history import build_history
+
+    rows = [
+        _state_row(assertion_id="z-good", attribute="a", valid_at="2020-01-01T00:00:00+00:00"),
+        _state_row(assertion_id="c-bad", attribute="a", valid_at=None),
+        _state_row(assertion_id="a-bad", attribute="a", valid_at=None),
+    ]
+    abstention = build_history(rows).abstentions[0]
+    assert abstention.assertion_ids == ("a-bad", "c-bad", "z-good")

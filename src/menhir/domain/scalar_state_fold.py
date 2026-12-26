@@ -23,7 +23,7 @@ Rules (from the plan, review-tightened):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -111,6 +111,8 @@ class Abstention:
     slot_key: tuple[str, str, str, str, str]
     reason: str
     subject_uuid: str
+    # Every claim in the slot (all its member rows), sorted: the slot's identity in the audit log.
+    assertion_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,8 @@ class Expiry:
     expired_value: Any
     contributor_ids: list[str]
     episode_uuids: list[str]
+    # Every claim in the slot, as on Abstention.
+    assertion_ids: tuple[str, ...] = ()
 
 
 @dataclass
@@ -136,6 +140,10 @@ class FoldResult:
     states: list[FoldedScalarState] = field(default_factory=list)
     abstentions: list[Abstention] = field(default_factory=list)
     expiries: list[Expiry] = field(default_factory=list)
+    # (slot_key, every claim in the slot) for each state. Kept off FoldedScalarState: the state is
+    # the versioned projection payload, and this only labels audit rows.
+    state_claims: list[tuple[tuple[str, str, str, str, str], tuple[str, ...]]] = field(
+        default_factory=list, compare=False)
 
 
 #: Tolerant Neo4j-timestamp parse. Single definition in `domain.temporal` -- this parser was
@@ -409,6 +417,14 @@ def fold_assertions(
             anchor_id=anchor_id, contributed_delta_ids=contributed_delta_ids,
             superseded_anchor_ids=superseded_anchor_ids,
         ))
+    # ONE place: every outcome names ALL the claims of its slot (the slot's audit identity).
+    slot_ids = {
+        key: tuple(sorted({str(m.get("assertion_id") or "") for m in members} - {""}))
+        for key, members in slots.items()
+    }
+    result.state_claims = [(s.slot_key, slot_ids[s.slot_key]) for s in result.states]
+    result.abstentions = [replace(a, assertion_ids=slot_ids[a.slot_key]) for a in result.abstentions]
+    result.expiries = [replace(e, assertion_ids=slot_ids[e.slot_key]) for e in result.expiries]
     return result
 
 
