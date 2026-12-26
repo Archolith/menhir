@@ -156,6 +156,8 @@ class _MergeAuditPlan(NamedTuple):
     tombstoned: int
     unparseable: int
     report_ids: list[str]
+    #: ``merged_from`` ids of a target survivor that no entry of its own explains.
+    unproven_ids: list[str]
 
 
 class _SurvivorScrub(NamedTuple):
@@ -231,9 +233,42 @@ def _entry_report_uuid(kind: str, parsed: object, needle_set: set[str]) -> str |
     return absorbed
 
 
-def _target_entry_report_uuid(kind: str, parsed: object) -> str | None:
-    """The absorbed uuid one entry of a target survivor reports (a tombstoned entry included)."""
-    return None if kind == "unparseable" else _absorbed_uuid_of(parsed)
+def _target_lineage(
+    parsed_entries: Sequence[object], merged_from: Sequence[str], survivor_uuid: str
+) -> tuple[list[str], list[str]]:
+    """``(owned, unproven)`` absorbed ids of a survivor that is itself being erased.
+
+    A merge copies the absorbed node's whole lineage onto the survivor, but an unmerge removes
+    only that one id. After B -> A -> S and an unmerge of A, S still lists B although B belongs
+    to live A. So an id is owned only when its recorded absorbers lead to the survivor, or to an
+    id the survivor still lists. An id in ``merged_from`` with no entry at all is unproven.
+    """
+    absorbers: dict[str, set[str]] = {}
+    for parsed in parsed_entries:
+        absorbed = _absorbed_uuid_of(parsed)
+        if absorbed and isinstance(parsed, dict):
+            absorbers.setdefault(absorbed, set()).add(
+                str(parsed.get("survivor_uuid") or survivor_uuid)
+            )
+    listed = set(merged_from)
+    owned: list[str] = []
+    unproven: list[str] = []
+    for start in dict.fromkeys([*merged_from, *absorbers]):
+        if start not in absorbers:
+            unproven.append(start)
+            continue
+        seen: set[str] = set()
+        pending = [start]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            if current == survivor_uuid or (current in listed and current not in absorbers):
+                owned.append(start)
+                break
+            pending.extend(absorbers.get(current, ()))
+    return owned, unproven
 
 
 def _tombstone_merge_entry(parsed: object, survivor_uuid: str) -> str:
@@ -256,7 +291,10 @@ def _plan_merge_audit_row(
     survivor_is_target: bool,
 ) -> _MergeAuditPlan:
     """Decide, without writing, one survivor's new merge_audit and the ids it reports."""
-    report_ids = [str(uuid) for uuid in merged_from] if survivor_is_target else []
+    # A target's own uuid is in every one of its entries, so it proves nothing about their content.
+    content_needles = needle_set - {survivor_uuid}
+    content_ids: list[str] = []
+    parsed_entries: list[object] = []
     new_entries: list[str] = []
     tombstoned = 0
     unparseable = 0
@@ -265,18 +303,23 @@ def _plan_merge_audit_row(
             entry, needle_set, survivor_is_target=survivor_is_target
         )
         unparseable += int(kind == "unparseable")
-        if survivor_is_target:
-            report = _target_entry_report_uuid(kind, parsed)
-        else:
-            report = _entry_report_uuid(kind, parsed, needle_set)
+        parsed_entries.append(parsed)
+        report = _entry_report_uuid(kind, parsed, content_needles)
         if report:
-            report_ids.append(report)
+            content_ids.append(report)
         if kind == "match":
             new_entries.append(_tombstone_merge_entry(parsed, survivor_uuid))
             tombstoned += 1
         else:
             new_entries.append(entry)
-    return _MergeAuditPlan(new_entries, tombstoned, unparseable, list(dict.fromkeys(report_ids)))
+    owned: list[str] = []
+    unproven: list[str] = []
+    if survivor_is_target:
+        owned, unproven = _target_lineage(parsed_entries, merged_from, survivor_uuid)
+    return _MergeAuditPlan(
+        new_entries, tombstoned, unparseable,
+        list(dict.fromkeys([*owned, *content_ids])), unproven,
+    )
 
 
 class NamespaceEraseMixin(MemoryQueryBase):
@@ -413,8 +456,10 @@ class NamespaceEraseMixin(MemoryQueryBase):
     ) -> dict[str, Any]:
         """Tombstone merge lineage and report what it names BEFORE the delete cascade strips it.
 
-        A survivor that is itself a target has every entry tombstoned and reports every
-        ``absorbed_uuid`` plus every uuid in ``merged_from``; any other survivor is scrubbed and
+        A survivor that is itself a target has every entry tombstoned and reports every absorbed
+        id its lineage still owns (see ``_target_lineage``); an id no entry explains is kept, and
+        counted as unscrubbed, when another live entity lists it too. Any other survivor is
+        scrubbed and
         reported as ``scrub_merge_audit_for_episodes`` does, except that an ``absorbed_uuid`` whose
         hits only describe the survivor (its ``survivor_episodes_before`` or
         ``survivor_retention_sources_before``) is not reported. Entries already tombstoned are kept
@@ -467,19 +512,25 @@ class NamespaceEraseMixin(MemoryQueryBase):
     ) -> _SurvivorScrub:
         """Plan, filter and write one survivor's merge_audit, retrying a lost compare-and-set once."""
         state = row
+        carried: list[str] = []
         for cas_round in range(2):
             old, plan = self._plan_survivor_row(state, suuid, needle_set)
-            report_ids = self._drop_live_entity_ids(plan.report_ids)
+            claimed = self._ids_listed_by_other_entities(plan.unproven_ids, needle_set)
+            unscrubbed = plan.unparseable + len(claimed)
+            unclaimed = [uuid for uuid in plan.unproven_ids if uuid not in claimed]
+            report_ids = self._drop_live_entity_ids([*unclaimed, *plan.report_ids, *carried])
             if not plan.tombstoned:
                 return self._report_merge_scrub_without_tombstone(
-                    suuid, plan.unparseable, report_ids, receipt_op, attempt
+                    suuid, unscrubbed, report_ids, receipt_op, attempt
                 )
             if self._compare_and_set_merge_audit(
                 suuid, old, plan, report_ids, receipt_op, attempt
             ):
-                return _SurvivorScrub(plan.tombstoned, plan.unparseable, report_ids)
+                return _SurvivorScrub(plan.tombstoned, unscrubbed, report_ids)
             if cas_round == 0:
                 state = self._reread_merge_row(suuid)
+                # The survivor was deleted or stripped meanwhile: only the first read has its ids.
+                carried = [] if state.get("merge_audit") else report_ids
                 continue
             logger.warning(
                 "merge_audit pre-erase scrub lost a compare-and-set twice for %s; "
@@ -488,7 +539,7 @@ class NamespaceEraseMixin(MemoryQueryBase):
             )
             # The cascade is about to strip the entry, so its ids must still be recorded.
             return self._report_merge_scrub_without_tombstone(
-                suuid, plan.unparseable + 1, report_ids, receipt_op, attempt
+                suuid, unscrubbed + 1, report_ids, receipt_op, attempt
             )
         return _SurvivorScrub(0, 0, [])  # pragma: no cover - both rounds return above
 
@@ -580,6 +631,24 @@ class NamespaceEraseMixin(MemoryQueryBase):
             params={"uuid": suuid},
         )
         return dict(again[0]) if again else {}
+
+    def _ids_listed_by_other_entities(
+        self, ids: Sequence[str], targets: set[str]
+    ) -> set[str]:
+        """The *ids* that a live ``:Entity`` outside *targets* lists in its ``merged_from``."""
+        if not ids:
+            return set()
+        rows = self.neo4j.execute(
+            """
+            MATCH (holder:Entity)
+            WHERE any(x IN coalesce(holder.merged_from, []) WHERE x IN $ids)
+              AND NOT (holder.uuid IN $targets)
+            RETURN holder.merged_from AS merged_from
+            """,
+            params={"ids": list(ids), "targets": sorted(targets)},
+        )
+        listed = {str(uuid) for row in (rows or []) for uuid in (row.get("merged_from") or [])}
+        return listed & set(ids)
 
     def _drop_live_entity_ids(self, ids: Sequence[str]) -> list[str]:
         """Drop the ids that are still a live ``:Entity`` (any namespace); one read, no write."""

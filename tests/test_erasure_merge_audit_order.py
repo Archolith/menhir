@@ -45,6 +45,13 @@ class _FakeGraph:
         self.calls.append((query, params))
         if "MATCH (e:Entity)" in query:
             return [{"uuid": uuid} for uuid in params["ids"] if uuid in self.nodes]
+        if "MATCH (holder:Entity)" in query:
+            return [
+                {"merged_from": list(node.get("merged_from") or [])}
+                for uuid, node in self.nodes.items()
+                if uuid not in params["targets"]
+                and set(node.get("merged_from") or []) & set(params["ids"])
+            ]
         if "SET s.merge_audit = $new" in query:
             return self._compare_and_set(params)
         if "MATCH (s:Entity {uuid: $uuid})" in query:
@@ -235,6 +242,84 @@ def test_live_absorbed_id_is_dropped_from_params_and_result() -> None:
     assert result["merge_absorbed_uuids"] == [A2]
     _query, params = graph.statements_with("SET s.merge_audit = $new")[0]
     assert params["absorbed"] == [A2]
+
+
+def test_an_id_owned_by_an_unmerged_live_entity_is_not_reported() -> None:
+    """A2 -> LIVE -> SURVIVOR, then LIVE is unmerged: SURVIVOR still lists A2, LIVE owns it."""
+    inherited = _entry(absorbed_uuid=A2, survivor_uuid=LIVE)
+    graph = _FakeGraph([
+        {"uuid": LIVE, "merged_from": [A2], "merge_audit": [inherited]},
+        {
+            "uuid": SURVIVOR,
+            "merged_from": [A2, A1],
+            "merge_audit": [inherited, _entry(absorbed_uuid=A1, survivor_uuid=SURVIVOR)],
+        },
+    ])
+    result = _scrub_pre(graph, [SURVIVOR], receipt_op="journal")
+
+    assert result["merge_absorbed_uuids"] == [A1]
+    assert result["merge_audits_unscrubbed"] == 0
+    assert graph.nodes[LIVE]["merge_audit"] == [inherited]
+
+
+def test_an_owned_id_is_reported_although_a_live_entity_lists_it_too() -> None:
+    """A2 -> SURVIVOR -> LIVE, then SURVIVOR is unmerged: LIVE's claim on A2 is the stale one."""
+    entry = _entry(absorbed_uuid=A2, survivor_uuid=SURVIVOR)
+    graph = _FakeGraph([
+        {"uuid": LIVE, "merged_from": [A2]},
+        {"uuid": SURVIVOR, "merged_from": [A2], "merge_audit": [entry]},
+    ])
+    assert _scrub_pre(graph, [SURVIVOR])["merge_absorbed_uuids"] == [A2]
+
+
+def test_a_chain_through_absorbed_entities_is_owned_by_the_survivor() -> None:
+    graph = _FakeGraph([{
+        "uuid": SURVIVOR,
+        "merged_from": [A1, A2, A3],
+        "merge_audit": [
+            _entry(absorbed_uuid=A1, survivor_uuid=SURVIVOR),
+            _entry(absorbed_uuid=A2, survivor_uuid=A1),
+            _entry(absorbed_uuid=A3, survivor_uuid=A2),
+        ],
+    }])
+    assert _scrub_pre(graph, [SURVIVOR])["merge_absorbed_uuids"] == [A1, A2, A3]
+
+
+def test_an_inherited_entry_that_holds_erased_text_is_still_reported() -> None:
+    graph = _FakeGraph([{
+        "uuid": SURVIVOR,
+        "merged_from": [A2],
+        "merge_audit": [
+            _entry(absorbed_uuid=A2, survivor_uuid=LIVE, mentioned_by_episodes=[M1])
+        ],
+    }])
+    assert _scrub_pre(graph, [SURVIVOR, M1])["merge_absorbed_uuids"] == [A2]
+
+
+def test_an_unexplained_id_that_a_live_entity_lists_is_kept_and_counted() -> None:
+    graph = _FakeGraph([
+        {"uuid": LIVE, "merged_from": [A2]},
+        {"uuid": SURVIVOR, "merged_from": [A2, A1]},
+    ])
+    result = _scrub_pre(graph, [SURVIVOR])
+
+    assert result["merge_absorbed_uuids"] == [A1]
+    assert result["merge_audits_unscrubbed"] == 1
+
+
+@pytest.mark.parametrize("deleted", [True, False], ids=["deleted", "stripped"])
+def test_ids_survive_when_the_survivor_goes_away_before_the_write(deleted: bool) -> None:
+    def lose_history(store: _FakeGraph, _params: dict[str, Any]) -> None:
+        if deleted:
+            del store.nodes[SURVIVOR]
+        else:
+            store.nodes[SURVIVOR]["merge_audit"] = []
+        store.on_cas = None
+
+    graph = _FakeGraph(
+        [{"uuid": SURVIVOR, "merge_audit": [_entry(absorbed_uuid=A1)]}], on_cas=lose_history
+    )
+    assert _scrub_pre(graph, [SURVIVOR])["merge_absorbed_uuids"] == [A1]
 
 
 def test_compare_and_set_retry_rereads_merge_audit_and_merged_from() -> None:

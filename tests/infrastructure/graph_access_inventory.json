@@ -751,8 +751,8 @@
     "query": 8
   },
   "src/menhir/infrastructure/memory_queries_namespace_erase.py": {
-    "driver": 10,
-    "query": 11
+    "driver": 11,
+    "query": 12
   },
   "src/menhir/infrastructure/memory_queries_overview.py": {
     "construction": 2,

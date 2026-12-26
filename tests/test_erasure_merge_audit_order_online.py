@@ -396,6 +396,44 @@ def test_erasing_the_survivor_keeps_an_unmerged_entitys_revision(rig: _Rig) -> N
     assert _erasure_subject_values(rig.db, absorbed) == []
 
 
+def test_erasing_the_survivor_keeps_an_unmerged_entitys_own_merge_history(rig: _Rig) -> None:
+    """B -> A -> S, then A is unmerged: S still lists B, but B's history belongs to live A."""
+    canary = new_canary("J904")
+    b = _seed_entity(rig, "the entity merged into A")
+    a = _seed_entity(rig, "the entity merged into S and then unmerged")
+    survivor = _seed_entity(rig, "the survivor's own text")
+    _mention(rig, _seed_memory(rig, "another memory"), a)
+    _merge(rig, a, b)
+    _merge_then_unmerge(rig, survivor, a)
+    lineage = rig.repo.execute(
+        "MATCH (s:Entity {uuid: $u}) RETURN s.merged_from AS ids", params={"u": survivor}
+    )
+    assert lineage[0]["ids"] == [b], lineage
+    _record_revision(rig, b, canary)
+
+    out = rig.erase(survivor)
+
+    assert out["reason"] == "erased", out
+    assert rig.present(a)
+    assert _revisions(rig.db, b) == [(f"before {canary}", f"after {canary}")]
+    assert _merge_audit_snapshot(rig.db, a, b) != ERASED_MARKER
+    assert _erasure_subject_values(rig.db, b) == []
+
+
+def test_an_id_only_in_merged_from_is_purged_on_a_real_engine(rig: _Rig) -> None:
+    """No entry explains the id and no live entity lists it: the receipt-only write reports it."""
+    canary = new_canary("K904")
+    survivor = _seed_entity(rig, "the survivor's own text")
+    gone = str(uuidlib.uuid4())
+    _hand_write_merged_from(rig, survivor, gone)
+    _record_revision(rig, gone, canary)
+
+    out = rig.erase(survivor)
+
+    assert out["reason"] == "erased", out
+    assert rig.leaks(canary) == []
+
+
 def test_an_unparseable_merge_audit_entry_is_reported_once_as_incomplete(rig: _Rig) -> None:
     """Both passes meet the same unreadable entry: counted once, left exactly in place."""
     memory = _seed_memory(rig, "the memory that is erased")
