@@ -811,7 +811,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 78 tools. These are the main entry points; clients can discover the full
+Menhir registers 77 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
@@ -841,7 +841,6 @@ set through the MCP gateway.
 | `read_flagged_memories` | Read memories selected for bootstrap |
 | `build_context` | Assemble context within a token budget |
 | `get_provenance` | Expand a result into source episodes, evidence, and code anchors |
-| `rate_recall` | Record explicit retrieval feedback |
 
 ### Inspect projects and operations
 

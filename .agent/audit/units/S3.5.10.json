@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S3.5.10",
   "title": "Token-budgeted context packing",
-  "responsibility": "Build the one-call context pack for a query: run recall with session and invalidated memories included, deduplicate near-identical results, then pack authority blocks, a hint line, ranked memories (each with its stale advisory) and source-memory lanes into a token budget, append an optional open-TODO section, and report which memories made it in and whether the pack was truncated. The MCP build_context tool wraps this, validates the query preset, and appends a temporal header, warning lines and a freshly minted recall receipt footer outside the budget.",
+  "responsibility": "Build the one-call context pack for a query: run recall with session and invalidated memories included, deduplicate near-identical results, then pack authority blocks, a hint line, ranked memories (each with its stale advisory) and source-memory lanes into a token budget, append an optional open-TODO section, and report which memories made it in and whether the pack was truncated. The MCP build_context tool wraps this, validates the query preset, and adds a temporal header and warning lines outside the budget.",
   "parent": "S3.5",
   "risk": "high",
   "owns": [
@@ -59,7 +59,7 @@
     },
     {
       "id": "I7",
-      "text": "The MCP tool accepts max_tokens with no bound (mcp/tools/recall/build_context.py:45, :89, :101-103), while the REST ContextRequest caps it with Field(ge=100, le=10000) (enforced in watched api/routes_support_context.py:24) (#1290). The backend build_context default is 4000 (watched core/backend_runtime_data_ops_recall.py:197) against 2000 in the service and the tool. The temporal header, warning lines and receipt footer are added outside the budget (:113-138), and the footer mints a new receipt each call."
+      "text": "The MCP tool accepts max_tokens with no bound (mcp/tools/recall/build_context.py:45, :89, :101-103), while the REST ContextRequest caps it with Field(ge=100, le=10000) (enforced in watched api/routes_support_context.py:24) (#1290). The backend build_context default is 4000 (watched core/backend_runtime_data_ops_recall.py:197) against 2000 in the service and the tool. The temporal header and warning lines are added outside the budget (:141-153)."
     },
     {
       "id": "I8",

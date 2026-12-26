@@ -112,9 +112,9 @@ Owns candidate generation, relevance scoring, local reranking, read-only Oracles
 - **Tests:** `tests/domain/test_warden.py`, `tests/test_warden_safety_matrix.py`, `tests/test_warden_execution_status.py`
 
 ### S3.5 Context Packing & Time Navigation (`contextAndNavigation`)
-- **Scope:** Startup bootstrap (`read_flagged_memories`, `recall_context_memories`), token-budgeted `build_context`, `recall_history`, `recall_timeline`, and `rate_recall`. Scalar authority moved to `S3.6` (2026-12-14).
+- **Scope:** Startup bootstrap (`read_flagged_memories`, `recall_context_memories`), token-budgeted `build_context`, `recall_history`, and `recall_timeline`. Scalar authority moved to `S3.6` (2026-12-14).
 - **Opt-in slice (from `S8.1`):** deferred Beacon memory provider (`#120`): `src/menhir/services/beacon_*.py`, `tests/test_beacon_generation.py`.
-- **Code:** `src/menhir/services/recall_service.py`, `src/menhir/services/context_builder.py`, `src/menhir/services/timeline_service.py`, `src/menhir/mcp/feedback.py`
+- **Code:** `src/menhir/services/recall_service.py`, `src/menhir/services/context_builder.py`, `src/menhir/services/timeline_service.py`, `src/menhir/mcp/recall_query_log.py`
 - **Tests:** `tests/test_context_builder.py`, `tests/test_recall_timeline.py`
 
 ### S3.6 Scalar Authority & Suppression (`contextAndNavigation`)

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
+# Removing a tool does not grow the catalog; it only bumps when a tool is added or moved.
 CATALOG_VERSION = 9
 
 CORE = "core"
@@ -77,7 +78,6 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "review_merge": (CURATE, 7),
     "review_split": (CURATE, 8),
     "add_memory_and_track": (CURATE, 1),
-    "rate_recall": (CURATE, 1),
     "review_inbox": (CURATE, 1),
     "acknowledge_warning": (CURATE, 1),
     "list_conflicts": (CURATE, 1),

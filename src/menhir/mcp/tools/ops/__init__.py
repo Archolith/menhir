@@ -36,7 +36,6 @@ from .get_beacon_evidence import GetBeaconEvidenceTool
 from .get_provenance import GetProvenanceTool
 from .list_enrichment_queue import ListEnrichmentQueueTool
 from .list_todos import ListTodosTool
-from .rate_recall import RateRecallTool
 from .recover_orphans import RecoverOrphansTool
 from .repair_stale_enrichment import RepairStaleEnrichmentTool
 from .review_inbox import ReviewInboxTool
@@ -84,7 +83,6 @@ OPS_TOOLS = [
     TransitionArtifactTool,
     AuditArtifactCorpusTool,
     RelocateArtifactSourceTool,
-    RateRecallTool,
     MintClientTool,
     RevokeClientTool,
     ListClientsTool,

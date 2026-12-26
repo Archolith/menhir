@@ -256,9 +256,7 @@ class TelemetryRetentionStatsMixin:
 
         Note: there is deliberately no "hit rate" here. ``result_size`` measures the
         whole serialized envelope, not item count, so it cannot reliably distinguish
-        an empty result from a populated one across tools. Whether a recall actually
-        *helped* is captured by the self-reported usefulness signal instead
-        (see :meth:`fetch_usefulness_stats`).
+        an empty result from a populated one across tools.
         """
 
         self._ensure_ready()

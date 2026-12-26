@@ -60,9 +60,7 @@ These define caller provenance for stdio MCP instead of reusing runtime ownershi
 
 When query telemetry is explicitly enabled with MENHIR_TELEMETRY_RECORD_RECALL_QUERIES,
 the stdio MCP process logs its recall queries to its local telemetry database,
-not to the remote backend's database. Stdio does not acquire a rating session
-by forwarding a recall. Ratings require the verified session that owns the receipt;
-stateless Streamable HTTP does not issue receipts or accept ratings.
+not to the remote backend's database.
 
 ### Remote MCP
 
