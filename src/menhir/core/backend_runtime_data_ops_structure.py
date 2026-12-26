@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from menhir.services.structure_fill import say_what_is_not_filled
+
 if TYPE_CHECKING:
     from menhir.infrastructure.repo_topology import RootKind
 from .request_context import get_request_tier
@@ -258,9 +260,9 @@ class StructureOpsMixin:
                 self.built.graph_adapter.begin_structure_scan, rescan_claim
             )
             folders = await _asyncio.to_thread(
-                self.built.graph_adapter.get_function_folders, rescan_claim.project_id
+                self.built.graph_adapter.get_scan_folders, rescan_claim.project_id
             )
-            fresh_scan = await _asyncio.to_thread(_PS().scan, root, name, function_folders=folders)
+            fresh_scan = await _asyncio.to_thread(_PS().scan, root, name, **folders)
             fresh_scan.project_id = rescan_claim.project_id
             fresh_scan.identity_generation = rescan_claim.generation
             fresh_scan.scan_generation = scan_generation
@@ -336,11 +338,13 @@ class StructureOpsMixin:
                     document_type=doc_type,
                 )
             )
-        return _to_jsonable(
-            await self._off_loop(
-                self.built.graph_adapter.query_structure,
-                project,
-                query_type,
-                **(params or {}),
-            )
+        answer = await self._off_loop(
+            self.built.graph_adapter.query_structure,
+            project,
+            query_type,
+            **(params or {}),
         )
+        await self._off_loop(
+            say_what_is_not_filled, self.built.graph_adapter, project, query_type, params or {}, answer
+        )
+        return _to_jsonable(answer)

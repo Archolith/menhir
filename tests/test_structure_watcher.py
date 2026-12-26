@@ -91,8 +91,8 @@ class _StubGraphAdapter:
     def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
         return self.active_writers
 
-    def get_function_folders(self, project_id: str) -> list[str]:
-        return []
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        return {}
 
     def begin_structure_scan(self, claim: object) -> int:
         return 1
@@ -254,7 +254,7 @@ class TestRefreshStructureGraphs:
         adapter = _StubGraphAdapter(_projects=[{"name": "my-proj", "root_path": str(tmp_path)}])
         with (
             patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner,
-            patch.object(adapter, "get_function_folders", return_value=["kernel"]) as stored,
+            patch.object(adapter, "get_scan_folders", return_value={"function_folders": ["kernel"]}) as stored,
         ):
             scanner.return_value.scan.return_value = _FakeScan(name="my-proj")
             result = await refresh_structure_graphs(adapter)
@@ -524,6 +524,25 @@ class TestSchedulerWatcherRegistration:
             structure_watcher_enabled=False,
         )
         assert "refresh_structure_graphs" not in scheduler._jobs
+
+    @pytest.mark.parametrize(("watcher", "fill", "registered"), [
+        (True, True, True), (True, False, False), (False, True, False),
+    ])
+    def test_the_folder_fill_needs_the_watcher_and_its_own_switch(self, watcher, fill, registered):
+        scheduler = MaintenanceScheduler(
+            ingest_service=_StubIngestService(), graph_adapter=_StubGraphAdapter(),
+            structure_watcher_enabled=watcher, structure_fill_enabled=fill,
+        )
+        assert ("fill_large_projects" in scheduler._jobs) is registered
+
+    @pytest.mark.asyncio
+    async def test_the_scheduler_runs_the_folder_fill(self):
+        adapter = _StubGraphAdapter()
+        adapter.list_projects_to_fill = lambda: []
+        scheduler = MaintenanceScheduler(ingest_service=_StubIngestService(), graph_adapter=adapter)
+        scheduler._jobs = {"fill_large_projects": scheduler._jobs["fill_large_projects"]}
+        await scheduler._run_due_jobs()
+        assert scheduler._jobs["fill_large_projects"].last_result == {"projects": 0, "filled": 0, "details": []}
 
     def test_watcher_default_interval_is_1800(self):
         scheduler = MaintenanceScheduler(

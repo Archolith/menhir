@@ -391,7 +391,7 @@ def _ingest_skip_case(tmp_path: Path, monkeypatch, *, links_wrong: bool):
         get_structure_existing_names=lambda name, project_id: [],
         remote_structure_project_names=lambda: set(),
         begin_structure_scan=lambda claim: 1,
-        get_function_folders=lambda project_id: [],
+        get_scan_folders=lambda project_id: {"function_folders": [], "filled_folders": []},
         get_scan_fingerprint=lambda name, **kwargs: "fp-1",
         nested_links_wrong=_nested,
         refresh_indexed_binding=_refresh,
@@ -572,8 +572,8 @@ class _WatcherAdapter:
     def describe_active_writers(self, project_id):
         return []
 
-    def get_function_folders(self, project_id):
-        return []
+    def get_scan_folders(self, project_id):
+        return {}
 
     def begin_structure_scan(self, claim):
         return 1

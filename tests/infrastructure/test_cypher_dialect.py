@@ -29,6 +29,25 @@ def test_now_binds_a_parameter_only_on_falkor() -> None:
     assert list(params) == ["merge_now"] and isinstance(params["merge_now"], str)
 
 
+def test_now_shifted_binds_the_instant_only_on_falkor() -> None:
+    assert NEO4J.now_shifted("lease_seconds", param="deadline", later=True) == (
+        "datetime() + duration({seconds: $lease_seconds})"
+    )
+    assert NEO4J.now_shifted("recheck_s", param="cutoff", later=False) == (
+        "datetime() - duration({seconds: $recheck_s})"
+    )
+    assert FALKOR.now_shifted("lease_seconds", param="deadline", later=True) == "$deadline"
+    assert FALKOR.now_shifted("recheck_s", param="cutoff", later=False) == "$cutoff"
+
+
+@pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
+def test_now_shifted_validates_both_parameter_names(bad: str) -> None:
+    with pytest.raises(ValueError):
+        NEO4J.now_shifted(bad, param="ok", later=True)
+    with pytest.raises(ValueError):
+        FALKOR.now_shifted("ok", param=bad, later=True)
+
+
 @pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
 def test_parameter_names_are_validated(bad: str) -> None:
     with pytest.raises(ValueError):
