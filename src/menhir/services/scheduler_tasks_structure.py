@@ -121,8 +121,9 @@ async def refresh_structure_graphs(
             scan_generation = await asyncio.to_thread(
                 graph_adapter.begin_structure_scan, claim
             )
+            folders = await asyncio.to_thread(graph_adapter.get_function_folders, claim.project_id)
             scan = await asyncio.to_thread(
-                scanner.scan, root_path, name, memory=memory_of(root_path)
+                scanner.scan, root_path, name, memory=memory_of(root_path), function_folders=folders
             )
         except Exception as exc:
             errors += 1

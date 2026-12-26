@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -129,6 +130,7 @@ from menhir.infrastructure.project_scanner_symbols import (
     _extract_module_docstring,
     _extract_symbols,
     _extract_within_budget,
+    clean_function_folders,
     _make_symbol,
     _ElideTextLiterals,
     _signature_args,
@@ -256,11 +258,13 @@ class ProjectScanner:
     def scan(
         self, root: str | Path, name: str | None = None, *,
         max_symbols: int | None = None, max_files: int | None = None, memory: ScanMemory | None = None,
+        function_folders: Sequence[str] = (),
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
         *max_symbols* and *max_files* lower the caps. *memory* holds what earlier scans read, so that a file
-        that did not change is not read again. The result is the same without it.
+        that did not change is not read again. The result is the same without it. With *function_folders*
+        only files in those folders keep their functions, however many there are.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
@@ -271,14 +275,15 @@ class ProjectScanner:
                     root, name,
                     _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
                     _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES),
-                    known,
+                    known, clean_function_folders(function_folders),
                 )
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
     def _scan(
-        self, root: Path, name: str | None, max_symbols: int, max_files: int, memory: ScanMemory
+        self, root: Path, name: str | None, max_symbols: int, max_files: int, memory: ScanMemory,
+        function_folders: list[str],
     ) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
@@ -408,6 +413,8 @@ class ProjectScanner:
         # path+mtime hash is identical and ingest skips as "unchanged", leaving every existing
         # graph permanently truncated under the old rules.
         fingerprint_lines.append(f"__scanner_schema__:{SCANNER_SCHEMA_VERSION}")
+        if function_folders:
+            fingerprint_lines.append(f"__function_folders__:{','.join(function_folders)}")
         scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
 
         memory.begin(root, all_rel_paths)
@@ -517,10 +524,11 @@ class ProjectScanner:
 
         result.symbols, without_symbols = _extract_within_budget(
             [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
-            extract, max_symbols,
+            extract, max_symbols, function_folders,
         )
+        result.function_folders = function_folders
         result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
-        if without_symbols:
+        if without_symbols and not function_folders:
             logger.warning(
                 "Symbol cap reached for project=%s: %d files keep imports and test links but "
                 "not their functions", project_name, len(without_symbols),

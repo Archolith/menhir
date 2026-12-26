@@ -275,6 +275,47 @@ def test_a_finished_folder_is_not_saved_again(new_project, small_steps, monkeypa
     assert len(_steps(project, _scan(1))) == 1
 
 
+def _choosing(scan: ProjectScanResult, folders: list[str]) -> ProjectScanResult:
+    """*scan* as the scanner makes it when only *folders* keep their functions."""
+    kept = {f.rel_path for f in scan.files if not folders or f.rel_path.startswith(tuple(f"{x}/" for x in folders))}
+    symbols = [s for s in scan.symbols if s.file_path in kept]
+    names = {f"{s.file_path}::{s.name}" for s in symbols}
+    return replace(
+        scan, symbols=symbols, function_folders=folders, scan_fingerprint=f"{scan.scan_fingerprint} {folders}",
+        call_edges=[e for e in scan.call_edges if {e.caller_path, e.callee_path} <= names],
+        truncated_symbol_files=sorted({s.file_path for s in scan.symbols} - kept),
+    )
+
+
+@pytest.mark.parametrize("by_folder", [False, True])
+def test_a_new_choice_of_function_folders_adds_and_removes_functions(new_project, monkeypatch, by_folder):
+    """No file changed, so nothing but the choice says that its functions must be written or go."""
+    if by_folder:
+        monkeypatch.setattr(structure_publication, "STEP_COST_KB", _SMALL_STEP_KB)
+    project = new_project()
+    for folders in ([], ["pkg/a"], ["pkg/b", "tests"], ["pkg"], []):
+        project.save(_choosing(_scan(2), folders))
+        clean = new_project()
+        clean.save(_choosing(_scan(2), folders))
+        assert project.graph() == clean.graph(), folders
+        assert project.adapter.get_function_folders(project.claim.project_id) == folders
+        coverage = StructureGraphWriter(project.repo).get_project_coverage(project.name)
+        assert coverage["function_folders"] == folders and coverage["partial_index"] is False
+
+
+def test_a_stopped_save_keeps_the_new_choice(new_project, small_steps, monkeypatch):
+    """The scan that continues it may be the watcher's, which only knows the stored choice."""
+    project = new_project()
+    project.save(_choosing(_scan(1), []))
+    with monkeypatch.context() as patch:
+        _stop_after(patch, 1)
+        with pytest.raises(ConnectionError):
+            project.save(_choosing(_scan(1), ["pkg/a"]))
+    assert project.adapter.get_function_folders(project.claim.project_id) == ["pkg/a"]
+    project.save(replace(_choosing(_scan(1), ["pkg/a"]), function_folders=None))  # a scan that does not say
+    assert project.adapter.get_function_folders(project.claim.project_id) == ["pkg/a"]
+
+
 def test_a_small_change_to_a_large_project_is_one_transaction(new_project, monkeypatch):
     project = new_project()
     with monkeypatch.context() as patch:

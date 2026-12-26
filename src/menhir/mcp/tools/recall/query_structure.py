@@ -671,11 +671,31 @@ def _transitive_lines(files: list[str]) -> list[str]:
     return lines
 
 
+#: How to get the functions of a folder that has none in the index.
+_ADD_FOLDER = "To add a folder, run ingest_project(path=..., function_folders=[...]) with every folder you want."
+
+_FOLDERS_SHOWN = 10
+
+
+def _chosen_folders(coverage: dict | None) -> str:
+    """The folders whose functions are kept, or "" when all of them are or nobody chose."""
+    folders = (coverage or {}).get("function_folders") or []
+    if not folders or folders == ["."]:
+        return ""
+    hidden = len(folders) - _FOLDERS_SHOWN
+    return ", ".join(folders[:_FOLDERS_SHOWN]) + (f" and {hidden} more folders" if hidden > 0 else "")
+
+
 def _gap_lines(data: dict) -> list[str]:
     """What the index of a fully scanned project still leaves out of a blast radius."""
     lines = []
     left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
-    if left_out:
+    if folders := _chosen_folders(data.get("coverage")):
+        lines.append(
+            f"\nFunctions are kept only for {folders}, so calls from the other folders are not listed. The "
+            f"file and test lists do include them. {_ADD_FOLDER}"
+        )
+    elif left_out:
         lines.append(
             f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
             "calls from them may not be listed. The file and test lists do include those files."
@@ -974,7 +994,10 @@ def _append_selector_fallbacks_and_commands(data: dict, lines: list[str]) -> Non
 
 
 #: An empty symbol list from a capped file must not read as a file that defines nothing.
-_SYMBOLS_LEFT_OUT = "not indexed, because a symbol cap was reached. Read the code for them."
+_SYMBOLS_LEFT_OUT = (
+    "not indexed, because a symbol cap was reached or functions are kept only for other folders "
+    "(ingest_project function_folders). Read the code for them."
+)
 
 
 def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> str:
@@ -987,7 +1010,7 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
         return f"No symbols found for {scope}.{neg}"
     lines = [
         f"Symbols in {scope} ({len(symbols)})"
-        + (" [TRUNCATED: a symbol cap was reached]" if truncated else "")
+        + (" [TRUNCATED: some functions are not indexed]" if truncated else "")
         + ":"
     ]
     for s in symbols:
@@ -1088,6 +1111,8 @@ def _format_overview(data: dict) -> str:
             )
         else:
             lines.append("  complete (every eligible file indexed)")
+        if folders := _chosen_folders(cov):
+            lines.append(f"  functions: only those in {folders}. {_ADD_FOLDER}")
     return "\n".join(lines)
 
 

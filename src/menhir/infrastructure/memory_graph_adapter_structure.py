@@ -72,6 +72,9 @@ class StructureMixin:
     ) -> str | None:
         return self._structure.get_scan_fingerprint(project_name, project_id=project_id)
 
+    def get_function_folders(self, project_id: str) -> list[str]:
+        return self._structure.get_function_folders(project_id)
+
     def get_beacon_evidence_guard_by_id(self, project_id: str) -> dict[str, Any]:
         return self._structure.get_beacon_evidence_guard_by_id(project_id)
 

@@ -257,7 +257,10 @@ class StructureOpsMixin:
             scan_generation = await _asyncio.to_thread(
                 self.built.graph_adapter.begin_structure_scan, rescan_claim
             )
-            fresh_scan = await _asyncio.to_thread(_PS().scan, root, name)
+            folders = await _asyncio.to_thread(
+                self.built.graph_adapter.get_function_folders, rescan_claim.project_id
+            )
+            fresh_scan = await _asyncio.to_thread(_PS().scan, root, name, function_folders=folders)
             fresh_scan.project_id = rescan_claim.project_id
             fresh_scan.identity_generation = rescan_claim.generation
             fresh_scan.scan_generation = scan_generation

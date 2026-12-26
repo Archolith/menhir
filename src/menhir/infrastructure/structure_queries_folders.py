@@ -213,9 +213,12 @@ class FolderSaveMixin:
 
     def delete_links_not_in(
         self, project_name: str, rel_type: str, links: list[dict[str, str]], project_id: str | None,
-        *, scanned: list[str], sources: list[str],
+        *, scanned: list[str] | None, sources: list[str],
     ) -> None:
-        """Delete the *rel_type* links of the files *sources* that are not in *links*."""
+        """Delete the *rel_type* links of the files *sources* that are not in *links*.
+
+        *scanned*: only those into these files. None: all of them, for a scan no cap cut short.
+        """
         self._delete_stale_derived_edges(
             project_name, rel_type, scanned, links, project_id, sources=sources,
         )

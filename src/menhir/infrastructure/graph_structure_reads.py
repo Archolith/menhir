@@ -52,6 +52,7 @@ class GraphStructureReads:
                    n.files_indexed    AS indexed,
                    n.partial_index    AS partial,
                    n.files_symbols_truncated AS without_symbols,
+                   n.function_folders AS function_folders,
                    n.files_unfollowed_imports AS unfollowed_imports,
                    n.folders_total    AS folders_total,
                    n.folders_pending  AS folders_pending,
@@ -70,6 +71,7 @@ class GraphStructureReads:
             "files_indexed": r.get("indexed"),
             "partial_index": bool(r.get("partial")),
             "files_symbols_truncated": int(r.get("without_symbols") or 0),
+            "function_folders": [str(folder) for folder in r.get("function_folders") or []],
             "files_unfollowed_imports": int(r.get("unfollowed_imports") or 0),
             # A save by folder that is under way, or was cut short (`structure_publication`).
             "folders_total": int(r.get("folders_total") or 0),

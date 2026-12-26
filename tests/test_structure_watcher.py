@@ -91,6 +91,9 @@ class _StubGraphAdapter:
     def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
         return self.active_writers
 
+    def get_function_folders(self, project_id: str) -> list[str]:
+        return []
+
     def begin_structure_scan(self, claim: object) -> int:
         return 1
 
@@ -242,6 +245,23 @@ class TestRefreshStructureGraphs:
         assert result["skipped"] == 0
         assert len(adapter._write_calls) == 1
         assert adapter._write_calls[0] == ("my-proj", "watcher", "system")
+
+    async def test_a_rescan_keeps_the_chosen_function_folders(self, tmp_path):
+        """Without them the watcher would replace the functions someone asked for."""
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        _legacy_identity_file(tmp_path, "id-my-proj")
+        adapter = _StubGraphAdapter(_projects=[{"name": "my-proj", "root_path": str(tmp_path)}])
+        with (
+            patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner,
+            patch.object(adapter, "get_function_folders", return_value=["kernel"]) as stored,
+        ):
+            scanner.return_value.scan.return_value = _FakeScan(name="my-proj")
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        stored.assert_called_once_with("id-my-proj")
+        assert scanner.return_value.scan.call_args.kwargs["function_folders"] == ["kernel"]
 
     async def test_a_rescan_reads_only_changed_files(self, tmp_path, monkeypatch):
         """Every round scans every project whole, so an unchanged file must cost no parse."""

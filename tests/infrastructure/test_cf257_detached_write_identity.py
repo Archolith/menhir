@@ -89,6 +89,7 @@ def ops(monkeypatch, tmp_path):
     instance.built = SimpleNamespace(
         graph_adapter=SimpleNamespace(
             begin_structure_scan=lambda claim: 1,
+            get_function_folders=lambda project_id: [],
             get_scan_fingerprint=lambda name, **kwargs: None,
             get_project_root_path=lambda name: None,
             get_structure_existing_names=lambda name, project_id: [],
