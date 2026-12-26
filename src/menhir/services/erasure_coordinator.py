@@ -91,6 +91,7 @@ from menhir.services.erasure_self_release import (
     release_self_subjects_for_op,
     sealed_key_epochs,
     survivor_epochs,
+    unsealed_survivor_epochs,
 )
 from menhir.services.erasure_result_outcome import (
     derived_reason_codes,
@@ -1039,8 +1040,14 @@ class ErasureCoordinator:
                     self._sealed_namespace_keys(op_id),
                     default=bounds.sealed_epoch,
                 )
-                subject_epochs = survivor_epochs(
-                    self.graph_adapter, self._unpurged_flagged_uuids(op_id), key_epochs
+                flagged = self._unpurged_flagged_uuids(op_id)
+                subject_epochs = survivor_epochs(self.graph_adapter, flagged, key_epochs)
+            # The release above, or a retry, moves the fence past the frozen epoch.
+            survivor_epoch = max([bounds.sealed_epoch, *key_epochs.values()])
+            if not purge.namespaces and survivor_epoch < 1:  # the target was gone: no seal
+                key_epochs, subject_epochs = unsealed_survivor_epochs(
+                    self.graph_adapter, self._erasure_fence(), flagged,
+                    caller_namespace=(derived or {}).get("caller_namespace"),
                 )
             self.subjects.ensure_ready()
             with contextlib.closing(self._connect()) as conn, conn:
@@ -1065,8 +1072,7 @@ class ErasureCoordinator:
                     release_flagged_survivors(
                         conn,
                         op_id=op_id,
-                        # The release above, or a retry, moves the fence past the frozen epoch.
-                        epoch=max([bounds.sealed_epoch, *key_epochs.values()]),
+                        epoch=survivor_epoch,
                         subject_epochs=subject_epochs,
                     )
                 conn.commit()

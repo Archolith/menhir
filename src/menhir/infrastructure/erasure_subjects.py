@@ -204,7 +204,7 @@ class ErasureSubjectStore:
                     "subject_value TEXT PRIMARY KEY, op_id TEXT)"
                 )
                 # Release epochs (#883): a subject key and the erase epoch that may be reopened,
-                # written only for a namespace's self ids. Same literal DDL as the trigger side.
+                # for a namespace's self ids and an erase's survivors. Same literal DDL as the trigger side.
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS erased_subject_release ("
                     "subject_value TEXT PRIMARY KEY, epoch INTEGER NOT NULL)"
@@ -487,10 +487,22 @@ def release_flagged_survivors(
     """Release flagged uuids that survived *op_id* at *epoch*.
 
     A flagged uuid is skipped if any op holds a closure row for it or a denylist row fences
-    it; denylist rows are never deleted or changed. Caller owns the transaction.
+    it; denylist rows are never deleted or changed. One with no epoch (below 1) loses the release
+    an earlier erase gave it, which would accept text read before this erase. Caller owns the
+    transaction.
     """
     if not _has_table(conn, "erasure_subjects"):
         return 0
+    epochs = subject_epochs or {}
+    for (subject_value,) in conn.execute(
+        "SELECT DISTINCT subject_value FROM erasure_subjects "
+        "WHERE op_id = ? AND subject_type = 'FLAGGED_UUID'",
+        (op_id,),
+    ).fetchall():
+        if epochs.get(subject_value, epoch) < 1:
+            conn.execute(
+                "DELETE FROM erased_subject_release WHERE subject_value = ?", (subject_value,)
+            )
     sql = (
         "SELECT DISTINCT f.subject_value FROM erasure_subjects AS f "
         "WHERE f.op_id = ? AND f.subject_type = 'FLAGGED_UUID' "
@@ -505,7 +517,7 @@ def release_flagged_survivors(
         )
     released = 0
     for (subject_value,) in conn.execute(sql, (op_id,)).fetchall():
-        e = subject_epochs.get(subject_value, epoch) if subject_epochs else epoch
+        e = epochs.get(subject_value, epoch)
         if e < 1:
             continue
         _record_release_epoch(conn, subject_value, int(e))

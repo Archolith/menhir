@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.self_identity import self_uuids_for_namespace
 from menhir.infrastructure.erasure_subjects import (
     ErasureSubjectStore,
@@ -126,6 +127,36 @@ def survivor_epochs(
         if len(keys) == 1 and keys <= key_epochs.keys():
             epochs[item] = key_epochs[keys.pop()]
     return epochs
+
+
+def unsealed_survivor_epochs(
+    graph_adapter: object,
+    fence: object,
+    uuids: set[str],
+    *,
+    caller_namespace: str | None,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """New epochs for the survivors of an erase that sealed no namespace (its target was gone).
+
+    Call it after the graph scrub: raising the fence epoch there makes text read before the scrub
+    older than the release. Returns the raised namespaces and each survivor's epoch. An item
+    whose namespace is unknown (an unscoped erase cannot place a fact) is left out, so its
+    history stays blocked rather than being released at another namespace's epoch.
+    """
+    bump = getattr(fence, "bump_epochs", None)
+    lookup = getattr(graph_adapter, "erase_target_namespace_keys", None)
+    if not uuids or not callable(bump) or not callable(lookup):
+        return {}, {}
+    scope = None if caller_namespace is None else normalize_namespace(caller_namespace)
+    homes: dict[str, str] = {}
+    for item in sorted(uuids):
+        keys = {str(key) for key in lookup(item) or []}
+        if not keys and scope is not None:
+            keys = {scope}
+        if len(keys) == 1:
+            homes[item] = keys.pop()
+    raised = dict(bump(set(homes.values())))
+    return raised, {item: raised[key] for item, key in homes.items()}
 
 
 def release_self_subjects_for_op(

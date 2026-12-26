@@ -312,3 +312,87 @@ def test_dropping_the_denylist_tables_drops_the_release_table(tmp_path: Path) ->
         drop_erasure_denylist_triggers(conn, drop_table=True)
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert not names & {"erased_subject_denylist", "erased_subject_release"}
+
+
+def _gone_target(adapter, fence, *, homes: dict[str, list[str]], epochs: dict[str, int]) -> None:
+    """The next erase finds no target node, so it seals nothing; each bump raises *epochs*."""
+    fence.seal_memory.return_value = SealResult()
+    fence.sealed_namespace_keys.return_value = set()
+    adapter.erase_target_namespace_keys = lambda uuid: homes.get(uuid, [])
+
+    def bump(keys: set[str]) -> dict[str, int]:
+        for key in keys:
+            epochs[key] += 1
+        return {key: epochs[key] for key in keys}
+
+    fence.bump_epochs.side_effect = bump
+
+
+def test_an_erase_without_a_seal_refuses_text_read_before_it_and_releases_after(
+    tmp_path: Path,
+) -> None:
+    adapter, fence = _adapter(seal_epoch=5, flags=(SELF_ID, "holder", "abroad"))
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    coord.erase_memory("n-0", caller_namespace="default")
+    assert _release_epoch(db, "holder") == 5
+    homes = {SELF_ID: ["default"], "holder": ["default"], "abroad": ["other"]}
+    _gone_target(adapter, fence, homes=homes, epochs={"default": 7, "other": 30})
+
+    coord.erase_memory("gone")
+
+    for item in (SELF_ID, "holder"):
+        assert not _save(db, item, 7)
+        assert _save(db, item, 8)
+    assert not _save(db, "abroad", 30)
+    assert _save(db, "abroad", 31)
+
+
+@pytest.mark.parametrize("namespace", [None, "default"])
+def test_a_survivor_without_a_known_namespace_loses_its_old_release(
+    tmp_path: Path, namespace: str | None
+) -> None:
+    """Only the caller's namespace can place a fact; without one its history stays blocked."""
+    adapter, fence = _adapter(seal_epoch=5, flags=("holder", "fact"))
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    coord.erase_memory("n-0", caller_namespace="default")
+    assert _release_epoch(db, "fact") == 5
+    _gone_target(adapter, fence, homes={"holder": ["default"]}, epochs={"default": 7})
+
+    coord.erase_memory("gone", caller_namespace=namespace)
+
+    assert _release_epoch(db, "holder") == 8
+    assert not _save(db, "fact", 7)
+    assert _save(db, "fact", 8) is (namespace is not None)
+
+
+def test_a_self_id_an_earlier_erase_deleted_loses_its_old_release_too(tmp_path: Path) -> None:
+    """Its purged closure row keeps it out of the survivor release, not out of the reset."""
+    adapter, fence = _adapter(seal_epoch=5, deletes=(SELF_ID,))
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    coord.erase_memory("n-0", caller_namespace="default")
+    assert _release_epoch(db, SELF_ID) == 5
+    adapter.delete_memory_detailed.return_value = {
+        "touched": True, "derived_entities_flagged_uuids": [SELF_ID],
+    }
+    adapter.erasure_derived_preview.return_value = {
+        "entities_delete": [], "entities_flag": [SELF_ID],
+        "edges_delete": [], "edges_flag": [], "unknown_provenance": 0,
+    }
+    _gone_target(adapter, fence, homes={}, epochs={})
+
+    coord.erase_memory("gone")
+
+    assert not _save(db, SELF_ID, 5)
+
+
+def test_an_erase_without_a_seal_or_survivors_raises_no_fence(tmp_path: Path) -> None:
+    adapter, fence = _adapter(seal_epoch=0)
+    _gone_target(adapter, fence, homes={}, epochs={})
+    coord = _coordinator(tmp_path, adapter)
+
+    coord.erase_memory("gone", caller_namespace="default")
+
+    assert all(not call.args[0] for call in fence.bump_epochs.call_args_list)

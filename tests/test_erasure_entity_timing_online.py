@@ -18,6 +18,7 @@ from menhir.infrastructure.graph_operations_graph_step import parse_graph_step_r
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.services import erasure_coordinator
 from menhir.services.erasure_coordinator import (
     ERASED,
     ERASED_INCOMPLETE,
@@ -492,5 +493,126 @@ def test_late_entity_locked_by_a_needs_review_op_is_held_incomplete(
         assert ids["entity"] not in _denylist(db)
         assert _lock_rows(db, ids["entity"]) == [(OTHER_OP, "MERGE")]
         assert _op_row(db, _erase_op_id(db))[0] == "COMMITTED"
+    finally:
+        _cleanup(repo, tag)
+
+
+# ---------------------------------------------------------------- target already gone: no seal
+def _release_rows(db: Path, subject: str) -> list[tuple]:
+    return _sql(
+        db, "SELECT epoch FROM erased_subject_release WHERE subject_value = ?", (subject,)
+    )
+
+
+def _open_fences(repo, ids: dict[str, str]) -> bool:
+    rows = repo.execute(
+        "MATCH (f:EvidenceNamespaceFence {namespace_key:$ns}) "
+        "RETURN size(coalesce(f.erasing_ops, [])) AS ops",
+        params={"ns": ids["ns"]},
+    )
+    return all(int(row["ops"]) == 0 for row in rows)
+
+
+def _erased_once_then_absorbing_a_gone_memory(repo, ids: dict[str, str], coord, gone: str) -> None:
+    """The entity survives a normal erase, then holds text of a memory whose node is gone.
+
+    The fact E->E2 is also supported by the gone memory and by the live one.
+    """
+    _seed(repo, ids)
+    _other_twin(repo, ids)
+    _other_mentions(repo, ids)
+    repo.execute(
+        "MATCH ()-[r:RELATES_TO {uuid:$edge}]->() SET r.episodes = [$twin, $other]", params=ids
+    )
+    assert coord.erase_memory(ids["queue"])["reason"] == ERASED
+    repo.execute(
+        "MATCH (e:Entity {uuid:$entity}) SET e.absorbed_from = [$gone]",
+        params={**ids, "gone": gone},
+    )
+    repo.execute(
+        "MATCH ()-[r:RELATES_TO {uuid:$edge}]->() SET r.episodes = [$gone, $other]",
+        params={**ids, "gone": gone},
+    )
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+def test_erasing_a_gone_memory_refuses_older_text_and_releases_the_survivors(
+    erasure_repo, tmp_path: Path, scoped: bool
+) -> None:
+    repo = erasure_repo
+    tag = f"timing-gone-{_id()}"
+    gone = f"{tag}-gone"
+    try:
+        ids = _ids(tag)
+        adapter, coord, db = _coordinator(repo, tmp_path)
+        _erased_once_then_absorbing_a_gone_memory(repo, ids, coord, gone)
+        before = _fence_epoch(adapter, ids["ns"])
+        assert _release_rows(db, ids["entity"]) == [(before,)]
+        assert _release_rows(db, ids["edge"]) == [(before,)]
+
+        outcome = coord.erase_memory(gone, caller_namespace=ids["ns"] if scoped else None)
+
+        assert outcome["derived"]["entities_flagged"] == 1, outcome
+        assert outcome["derived"]["edges_flagged"] == 1, outcome
+        current = _fence_epoch(adapter, ids["ns"])
+        assert current > before
+        assert _history_writer(db, ids["entity"], before) is False
+        assert _history_writer(db, ids["entity"], current) is True
+        # Only the caller's namespace can place a fact; without one it stays blocked.
+        assert _history_writer(db, ids["edge"], before) is False
+        assert _history_writer(db, ids["edge"], current) is scoped
+        assert _open_fences(repo, ids)
+    finally:
+        _cleanup(repo, tag)
+
+
+def test_a_crash_after_the_epoch_is_raised_is_finished_by_the_replay(
+    erasure_repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = erasure_repo
+    tag = f"timing-gonecrash-{_id()}"
+    gone = f"{tag}-gone"
+    try:
+        ids = _ids(tag)
+        adapter, coord, db = _coordinator(repo, tmp_path)
+        _erased_once_then_absorbing_a_gone_memory(repo, ids, coord, gone)
+        before = _fence_epoch(adapter, ids["ns"])
+
+        def crash(*_args, **_kwargs):
+            raise RuntimeError("injected purge crash")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(erasure_coordinator, "purge_content", crash)
+            with pytest.raises(RuntimeError, match="injected purge crash"):
+                coord.erase_memory(gone, caller_namespace=ids["ns"])
+        assert _fence_epoch(adapter, ids["ns"]) > before
+        assert _open_fences(repo, ids)
+        assert _history_writer(db, ids["entity"], before) is False
+        [(op_id,)] = _sql(db, "SELECT op_id FROM graph_operations WHERE state = 'PREPARED'")
+
+        assert _replay(coord, db, op_id)[0] == "REPLAYED"
+
+        assert _history_writer(db, ids["entity"], before) is False
+        assert _history_writer(db, ids["entity"], _fence_epoch(adapter, ids["ns"])) is True
+        assert _open_fences(repo, ids)
+    finally:
+        _cleanup(repo, tag)
+
+
+def test_erasing_a_gone_memory_nothing_holds_leaves_the_fence_alone(
+    erasure_repo, tmp_path: Path
+) -> None:
+    repo = erasure_repo
+    tag = f"timing-gonenone-{_id()}"
+    try:
+        ids = _ids(tag)
+        _seed(repo, ids)
+        adapter, coord, _db = _coordinator(repo, tmp_path)
+        coord.erase_memory(ids["queue"])
+        before = _fence_epoch(adapter, ids["ns"])
+
+        coord.erase_memory(f"{tag}-gone", caller_namespace=ids["ns"])
+
+        assert _fence_epoch(adapter, ids["ns"]) == before
     finally:
         _cleanup(repo, tag)

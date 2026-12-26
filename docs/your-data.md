@@ -95,7 +95,9 @@ namespace delete and unmerge do not depend on either switch.
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
   an erase finishes, history recorded afterwards for the "you" entity is saved. So is history for an
   entity or fact the erase kept because another memory also supports it; the items the erase deleted
-  stay blocked. A background pass at startup lifts any block an earlier erase left on a "you" entity,
+  stay blocked. If the erased memory was already gone and the erase named no namespace, a kept fact's
+  history also stays blocked, because nothing says which namespace the fact is in. A
+  background pass at startup lifts any block an earlier erase left on a "you" entity,
   except on ids whose erase epoch is unknown.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the

@@ -2,7 +2,8 @@
 
 - An entity or fact that an erase only planned to delete, and that survives because another
   memory now supports it, is no longer blocked forever: history recorded after the erase finishes
-  is saved again.
+  is saved again. One exception: if the erased memory was already gone and the erase named no
+  namespace, a kept fact's history stays blocked, because nothing says which namespace it is in.
 - An entity that lost its other sources while the erase was running is now deleted too.
 - If another unfinished operation holds such an entity: if that operation is still in progress,
   the erase stops before deleting anything and can be retried; if it is waiting for operator
