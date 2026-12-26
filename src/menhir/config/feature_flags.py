@@ -172,6 +172,8 @@ _ENV_ONLY = (
     ('MENHIR_BENCH_RESULTS_ROOT', None, 'telemetry', 'Bench result root; absent disables the result catalog.'),
     ('MENHIR_BENCH_ACTIVE_RUN_ID', None, 'telemetry', 'Optional benchmark run correlation identifier.'),
     ('MENHIR_EMBEDDING_CACHE_MAX_SIZE', None, 'runtime', 'Embedding cache capacity; absent or invalid uses 512.'),
+    ('MENHIR_STRUCTURE_MAX_FILES', None, 'runtime',
+        'Lowers the file cap of a structure scan; absent or invalid keeps 100,000.'),
     ('MENHIR_GRAPHITI_DISABLE_REASONING', '', 'runtime',
         'Optional provider reasoning suppression; empty is disabled.'),
     ('MENHIR_LOG_LEVEL', None, 'telemetry', 'Log severity override; absent uses configured logger level.'),

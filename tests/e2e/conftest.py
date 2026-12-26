@@ -57,6 +57,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "failing, or real. Anything but none starts a fake OpenAI-compatible server "
         "and points the child processes at it.",
     )
+    config.addinivalue_line(
+        "markers",
+        "stack_env(**env): extra environment for the lane's backend only, such as "
+        "MENHIR_STRUCTURE_MAX_FILES, so a lane can make a limit bind without a huge fixture.",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -286,13 +291,20 @@ def running_stack(
     feature_env: dict[str, str],
     provider_env: dict[str, str],
     provider_kind: str,
+    request: pytest.FixtureRequest,
 ):
     """A started backend, torn down after the lane, with its log captured as evidence.
 
     The backend is started per lane rather than per session because feature flags are
     read at startup: a session-scoped backend could not honour a per-combo matrix, and
     would report results for whichever combination happened to start first.
+
+    ``@pytest.mark.stack_env(...)`` adds environment for this backend only. It is recorded
+    in the evidence, so a lane run with a lowered limit says so.
     """
+
+    marker = request.node.get_closest_marker("stack_env")
+    stack_env = {key: str(value) for key, value in (marker.kwargs if marker else {}).items()}
 
     # A lane that asked for a provider must get a backend that can actually enrich.
     # Without this the backend comes up `degraded / degraded_queue_only` whenever the
@@ -302,7 +314,7 @@ def running_stack(
         e2e_config,
         e2e_installed,
         log_path=lane_evidence.backend_log_path,
-        feature_env={**feature_env, **provider_env},
+        feature_env={**feature_env, **provider_env, **stack_env},
         # Every provider, `failing` included: it passes preflight and refuses at the
         # call, so the backend comes up READY and the worker genuinely attempts the
         # episode. A degraded backend under `failing` would mean the fake broke
@@ -310,6 +322,8 @@ def running_stack(
         require_enrichment=provider_kind != "none",
     )
     lane_evidence.record_stack(provider=provider_kind)
+    if stack_env:
+        lane_evidence.record_stack(stack_env=stack_env)
     lane_evidence.record_stack(backend_ready=backend.ready_payload)
     lane_evidence.record_stack(**e2e_installed.as_evidence())
     try:

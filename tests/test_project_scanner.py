@@ -789,6 +789,43 @@ class TestCoverageAccounting:
         assert result.files_eligible > 5
         assert result.partial_index is True
 
+    def test_the_environment_lowers_the_cap(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "5")
+
+        result = ProjectScanner().scan(root)
+
+        assert result.files_indexed == 5
+        assert result.partial_index is True
+
+    def test_the_environment_cannot_raise_the_cap(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._MAX_KEY_FILES", 5)
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "1000")
+
+        assert ProjectScanner().scan(root).files_indexed == 5
+        # Nor raise a caller's lower limit.
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "4")
+        assert ProjectScanner().scan(root, max_files=3).files_indexed == 3
+
+    @pytest.mark.parametrize("raw", ["", "  ", "0", "-3", "ten", "2.5"])
+    def test_an_empty_or_bad_value_keeps_the_cap(self, raw, tmp_path, monkeypatch, caplog):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", raw)
+
+        with caplog.at_level("WARNING", logger="menhir.infrastructure.project_scanner"):
+            result = ProjectScanner().scan(root)
+
+        assert result.partial_index is False
+        warned = any("MENHIR_STRUCTURE_MAX_FILES" in r.getMessage() for r in caplog.records)
+        assert warned is bool(raw.strip())
+
     def test_documentation_excluded_from_eligible_count(self, tmp_path):
         root = _make_python_project(tmp_path)
         _write(root, "docs/a.md", "a")

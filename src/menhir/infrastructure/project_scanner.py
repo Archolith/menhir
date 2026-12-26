@@ -252,6 +252,33 @@ __all__ = [
 # Scanner
 # ---------------------------------------------------------------------------
 
+#: Lowers the file cap of every scan in this process, for tests that must make the cap bind.
+STRUCTURE_MAX_FILES_ENV = "MENHIR_STRUCTURE_MAX_FILES"
+
+
+def _file_cap(max_files: int | None) -> int:
+    """The file cap of one scan: `_MAX_KEY_FILES`, lowered by *max_files* and `STRUCTURE_MAX_FILES_ENV`.
+
+    The variable can only lower the cap. Absent or empty keeps it. A value that is not a whole number
+    above 0 keeps it too, with a warning naming the value.
+    """
+    cap = _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES)
+    raw = os.getenv(STRUCTURE_MAX_FILES_ENV)
+    if raw is None or not raw.strip():
+        return cap
+    try:
+        lowered = int(raw.strip())
+    except ValueError:
+        lowered = 0
+    if lowered <= 0:
+        logger.warning(
+            "%s=%r is not a whole number above 0; keeping the file cap of %d",
+            STRUCTURE_MAX_FILES_ENV, raw, cap,
+        )
+        return cap
+    return min(cap, lowered)
+
+
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
@@ -262,7 +289,7 @@ class ProjectScanner:
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
-        *max_symbols* and *max_files* lower the caps. *memory* holds what earlier scans read, so that a file
+        *max_symbols* and *max_files* lower the caps, and so does `STRUCTURE_MAX_FILES_ENV`. *memory* holds what earlier scans read, so that a file
         that did not change is not read again. The result is the same without it. With *function_folders*
         only files in those folders keep their functions, however many there are.
         """
@@ -274,7 +301,7 @@ class ProjectScanner:
                 return self._scan(
                     root, name,
                     _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
-                    _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES),
+                    _file_cap(max_files),
                     known, clean_function_folders(function_folders),
                 )
         finally:
