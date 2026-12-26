@@ -37,6 +37,10 @@ GRAPH_STEP_REASONS = frozenset(
 )
 
 
+class UndecodableGraphOperationError(GraphOperationError):
+    """A journal row exists, but a column no reader may default is not valid UTF-8."""
+
+
 class _UndecodableText(bytes):
     """TEXT bytes that are not valid UTF-8. Only ever seen between the driver and the row builder."""
 
@@ -74,6 +78,8 @@ def lenient_text(conn: sqlite3.Connection) -> Iterator[None]:
 _RETRY_COLUMNS = frozenset(
     {"erasure_attempt_ended_token", "erasure_retry_count", "erasure_next_retry_at"}
 )
+#: Columns whose undecodable bytes read as None: retry bookkeeping and the stored erase result.
+_NULL_WHEN_UNDECODABLE = _RETRY_COLUMNS | {"erasure_result"}
 
 
 def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
@@ -81,9 +87,10 @@ def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
 
     An undecodable ``erasure_graph_step`` becomes :data:`UNDECODABLE_RECORD_TEXT`, and so does an
     undecodable ``request_json`` of an ``EXPLICIT_ERASURE`` row (a damaged erase request, treated
-    like any other damaged request). An undecodable retry column reads as None, which is how the
-    retry methods treat it. Any other column still fails, as the driver did, but with a
-    message that names the column and carries none of the value.
+    like any other damaged request). An undecodable retry column or ``erasure_result`` reads as
+    None: the result is then untrusted (never success) and the retry methods treat it as unset.
+    Any other column still fails, as the driver did, but with a message that names the column and
+    carries none of the value.
     """
     keys = list(row.keys())
     operation_kind = row["operation_kind"] if "operation_kind" in keys else None
@@ -91,7 +98,7 @@ def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
     for key in keys:  # noqa: SIM118 - sqlite3.Row has no items()
         value = row[key]
         if isinstance(value, _UndecodableText):
-            if key in _RETRY_COLUMNS:
+            if key in _NULL_WHEN_UNDECODABLE:
                 out[key] = None
                 continue
             if key == "erasure_graph_step":
@@ -99,7 +106,7 @@ def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
             elif key == "request_json" and operation_kind == "EXPLICIT_ERASURE":
                 value = UNDECODABLE_RECORD_TEXT
             else:
-                raise GraphOperationError(
+                raise UndecodableGraphOperationError(
                     f"column {key!r} of graph_operations is not valid UTF-8"
                 )
         out[key] = value

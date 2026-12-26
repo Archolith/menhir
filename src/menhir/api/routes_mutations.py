@@ -14,6 +14,7 @@ from .routes_support import (
     FlagResponse, Phase3ResetResponse, Phase3RunRequest, Phase3RunResponse, Phase3StatusResponse, Phase3ViewsResponse, StatsResponse, UnflagResponse, _capability_payload, _get_backend, _require_phase3_adapter, _require_runtime_context, _require_tier, _service_payload, _try_record_destructive_op_rest,
 )
 from menhir.api.routes_core import router
+from menhir.domain.erasure import own_erase_id
 from menhir.services.erasure_coordinator import DELETION_SUCCEEDED_REASONS
 from menhir.services.erasure_resend import NAMESPACE_ERASE_UNFINISHED, raise_if_refused
 
@@ -28,10 +29,12 @@ async def delete_memory(request: Request, uuid: str) -> dict:
     if outcome.get("reason") == NAMESPACE_ERASE_UNFINISHED:
         raise_if_refused(outcome)
     codes = outcome.get("incomplete_reasons")
+    op_id = own_erase_id(outcome)
     return {
         "uuid": uuid,
         "deleted": outcome.get("reason") in DELETION_SUCCEEDED_REASONS,
         "reason": outcome.get("reason"),
+        **({"op_id": op_id} if op_id is not None else {}),
         **({"incomplete_reasons": list(codes)} if codes else {}),
     }
 

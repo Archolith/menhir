@@ -27,6 +27,7 @@ _BACKEND_METHODS = {
     "delete_namespace",
     "list_namespace_records",
     "get_namespace_status",
+    "erase_status",
     "enqueue_pending_episode",
     "recall",
     "recall_history",
@@ -134,6 +135,8 @@ _OP_TIER_OPERATOR = {
     "reset_namespace", "promote_namespace_scope",
     # Read-only, but previews every record in a silo: operator, like the deletes it feeds.
     "list_namespace_records",
+    # Read-only, but describes erasure progress and outcomes: operator, like the erases it follows.
+    "erase_status",
     # Read-only, but the dry run of resolve_conflict_group, which is operator: same audience.
     "estimate_bridges_for_nodes",
     "resolve_conflict_group", "requeue_conflicts_for_llm_review", "scan_for_conflicts",

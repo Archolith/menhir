@@ -69,6 +69,7 @@ __all__ = [
     "proves_self_subject",
     "self_context_for_pending_episode",
     "self_subject_endpoint_for_claim",
+    "self_uuids_for_namespace",
     "self_uuid_for_namespace",
 ]
 
@@ -500,6 +501,19 @@ def self_uuid_for_namespace(namespace: Any) -> str:
     that ``ensure_self_entity`` and both recall paths derived independently.
     """
     return str(uuid5(NAMESPACE_URL, f"menhir-self:{normalize_logical_namespace(namespace)}"))
+
+
+def self_uuids_for_namespace(namespace: object) -> tuple[str, str]:
+    """Both deterministic self UUIDs for *namespace*: anchored first, inferred second.
+
+    A namespace owns two self nodes -- the anchored self a trusted user turn establishes and the
+    inferred self an agent-authored episode refers to. Erasure has to treat both as the self of
+    that namespace, and deriving them separately at each call site is how the two tiers drift.
+    """
+    return (
+        self_uuid_for_namespace(namespace),
+        inferred_self_uuid_for_namespace(namespace),
+    )
 
 
 def is_self_alias(name: Any) -> bool:

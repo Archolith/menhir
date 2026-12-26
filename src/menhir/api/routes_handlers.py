@@ -289,6 +289,7 @@ async def phase3_reset_impl(
         namespace=namespace,
         nodes_deleted=result["nodes_deleted"],
         turn_evidence_deleted=result["turn_evidence_deleted"],
+        op_id=result.get("op_id"),
     )
 
 

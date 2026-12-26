@@ -106,6 +106,7 @@ PARENTS: dict[str, list[str]] = {
         "restore_memory",
         "delete_memory",
         "delete_memories",
+        "erase_status",
         "list_namespace_memories",
         "delete_namespace",
         "close_memory",

@@ -14,6 +14,15 @@ from .tenancy import pinned_namespace
 logger = logging.getLogger("menhir.core.backend_runtime_data_ops")
 
 
+def _residual_content_message(op_id: str) -> str:
+    """Fixed text for an erase that left content behind; residual table names stay in the log."""
+    return (
+        f"Erase {op_id} left content behind after the purge and is quarantined waiting for an "
+        f"operator. Run `menhir saga complete-erasure {op_id} --by NAME` to see the plan, and "
+        f"add `--apply` to finish it."
+    )
+
+
 class NamespaceDeleteMixin:
     """Whole-namespace deletion and pending-episode enqueue."""
 
@@ -137,12 +146,14 @@ class NamespaceDeleteMixin:
         # below cannot express "did not run", so an operator would see a namespace reported as
         # empty when in fact this erase abstained. Raise instead; retrying once the graph is
         # reachable is safe.
+        from menhir.domain.erasure import own_erase_id
         from menhir.services.erasure_coordinator import (
             ERASED,
             GRAPH_ALREADY_ABSENT,
             MEMBERSHIP_CAPTURE_FAILED,
             RESIDUAL_CONTENT,
         )
+        from menhir.services.erasure_ended_mark import ErasureUnfinishedError
         from menhir.services.erasure_resend import raise_if_refused
 
         reason = outcome.get("reason")
@@ -156,11 +167,16 @@ class NamespaceDeleteMixin:
         if reason == RESIDUAL_CONTENT:
             # The purge did not cover what it claimed and the saga is quarantined for review.
             # Returning a row count here would report a quarantined operation as a completed
-            # deletion, which is the failure mode this whole finding is about.
-            raise RuntimeError(
-                f"erasure of namespace {namespace!r} left residual content after the purge and "
-                f"has been quarantined for review (op_id={outcome.get('op_id')}); "
-                f"residual={outcome.get('residual')}"
+            # deletion, which is the failure mode this whole finding is about. The caller gets a
+            # typed failure naming the op; the residual table names go to the log only.
+            logger.error(
+                "erasure %s for namespace %s left residual content after the purge: residual=%s",
+                outcome.get("op_id"),
+                namespace,
+                outcome.get("residual"),
+            )
+            raise ErasureUnfinishedError(
+                _residual_content_message(own_erase_id(outcome) or "unknown")
             )
 
         unaddressable = outcome.get("unaddressable") or []
@@ -190,6 +206,7 @@ class NamespaceDeleteMixin:
         # everything is not a detail about the answer, it IS the answer. Flattening it meant the
         # coordinator's "I could not cover this content class" was computed, logged, and then
         # discarded one layer below the operator who needed it.
+        own_op_id = own_erase_id(outcome)
         return {
             "namespace": namespace,
             "deleted": int(outcome.get("graph_deleted") or 0),
@@ -207,6 +224,7 @@ class NamespaceDeleteMixin:
             # Fixed codes for why the erase is incomplete. ``complete`` is the field to check: an
             # empty list does not prove the erase was complete.
             "incomplete_reasons": list(outcome.get("incomplete_reasons") or []),
+            **({"op_id": own_op_id} if own_op_id is not None else {}),
         }
 
     async def enqueue_pending_episode(

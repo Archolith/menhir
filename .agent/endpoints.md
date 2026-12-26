@@ -86,7 +86,7 @@ Public REST:
   - `POST /api/phase3/run` (agent tier) — run one personal-memory View consolidation pass over an explicit namespace (real LLM, all bias guards on); black-box surface for the `archolith-bench menhir-phase3` benchmark. When event history is enabled (default off), also runs event consolidation over an independent `:EventConsolidationWatermark` cursor and reports bounded Phase-3 event metrics (`event_namespaces_processed`, `event_namespaces_failed`, `event_assertions_recorded`, `event_assertions_created`, `event_views_rebuilt`, `event_llm_calls`). The response also reports effective `counter_enabled`, lane-specific `scalar_llm_calls`, and `event_dirty_after` (null when events are off; otherwise a one-row read beyond the event watermark). A processed namespace count alone does not prove that all event pages completed.
   - `GET /api/phase3/status` (readonly) — scalar-dirty flag (scalar turns left past the cursor at the configured perceiver version; false when the scalar lane is off) + `:TurnEvidence` count
   - `GET /api/views` (readonly) — current counter Views (each with value `history`/`superseded`) and `subject='perception'` abstention receipts, split
-  - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace
+  - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace. The reply carries `op_id` when the reset has its own erase id
   - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). A namespace that cannot be a graphiti group id (a dot, surrounding spaces) or a non-blank `occurred_at` that is not ISO-8601 is a 400, whatever the role or `store_only`. The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
 - Internal backend transport:
   - `/api/internal/backend/*`
@@ -162,7 +162,7 @@ Behaviors that surprise callers:
   connectors that cannot set headers); it is stripped from the scope after validation.
 - Invalid/missing token on a protected path returns `401 {"code": "unauthorized"}`.
 - **`tools/list` is scoped to the caller's tier** (`TierFilteredFastMCP` in
-  `src/menhir/api/mcp_remote.py`): `readonly` sees 15 tools, `agent` 26, `operator` all 44.
+  `src/menhir/api/mcp_remote.py`): `readonly` sees 29 tools, `agent` 49, `operator` all 78.
   Invocation was already gated in `contracts.py`; filtering the advertised catalog too is
   defense in depth, and it stops small models from spending prompt budget on — and
   mis-selecting from — tools they cannot invoke. An **empty** tier (local stdio trust,
@@ -803,6 +803,8 @@ Delete a specific memory node and all its relationships.
   and flagged `rederive_pending`; their text is blanked at erase time and hidden from recall until
   the `derived_rederive` job rebuilds it from the remaining sources. Reasons include `prepare_failed` (did not run) and `erased_incomplete` (items without
   provenance, a missing twin, or saved search queries that could not be checked).
+- The reply ends with `Erase id: <id>.` when the erase has its own id. REST `DELETE /api/memory/{uuid}`
+  returns it as `op_id`.
 
 ### `delete_memories`
 Concept id: `mcp.tool.delete_memories`
@@ -816,7 +818,8 @@ path and messages. This is how the `default` namespace is cleared, since `delete
   have this forced.
 - **`dry_run`** (bool, optional): Defaults to **true**, which reports what each id resolves to
   without erasing. Pass false to erase.
-- Returns `results` (one per distinct id: `id`, `reason`, `message`) and `totals` by reason. Ids
+- Returns `results` (one per distinct id: `id`, `reason`, `message`, plus `op_id` when the erase
+  has its own id) and `totals` by reason. Ids
   run sequentially, and a failure on one id does not stop the rest. Once the 90 s budget is spent,
   the remaining ids are reported as `not_run`.
 
@@ -844,7 +847,9 @@ spaces around it.
 Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
 structure graph. Results carry `by_label`, `complete` and `incomplete_reasons` (reason codes).
 `complete` is the field to check: an empty `incomplete_reasons` does not prove the erase was
-complete. Dry runs also list `not_covered`.
+complete. Dry runs also list `not_covered`. A real erase also returns its `op_id`. If content is
+left behind, the call fails with a message naming the erase an operator must finish (REST 500
+`erasure_unfinished`; the MCP error code is `internal`).
 - **`namespace`** (str): The namespace silo to delete.
 - **`max_nodes`** (int, optional): Safety gate — refuses deletion if the namespace has
   more nodes than this (default: 200).
@@ -853,6 +858,24 @@ complete. Dry runs also list `not_covered`.
   without deleting anything (default: false).
 - This is a blast-radius guard, not a backup — deletion is still irreversible once it
   proceeds. Take a real backup first for anything you can't afford to lose.
+
+### `erase_status`
+Concept id: `mcp.tool.erase_status`
+Required tier: `operator`
+
+Read back one erase's recorded progress and outcome, using the `op_id` its reply gave. Read-only:
+reports what the journal records and changes nothing. Backend operation `erase_status`; there is
+no named REST route (only the internal backend bridge) and no CLI command.
+- **`op_id`** (str): The erase id its reply gave. Required; blank is refused.
+- **`namespace`** (str, optional): Restrict visibility to this namespace. Empty means any
+  namespace (not the default silo); a pinned client has this forced.
+- Reply: `found` and `erase`, with `op_id`, `target`, `status` (`finished`,
+  `closed_unfinished`, `unfinished`, `needs_operator`, `not_started` or `unknown`), `result`, `result_recorded`, `started_at`,
+  `finished_at`, `next_retry_at` and `next_step`.
+- `closed_unfinished` means an operator closed the erase with `menhir saga clear-review` before
+  its purge was confirmed, so some text may remain.
+- Refusals: `invalid_argument` for a blank `op_id`; `not_found` when no erase with that id is
+  visible to the caller.
 
 ### `close_memory`
 Concept id: `mcp.tool.close_memory`

@@ -663,6 +663,8 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # graph_operations.erasure_graph_step -- fixed reason codes, a count and a timestamp;
         # never ids, names or text (invariant F, PR #1591 review).
         ("graph_operations", "erasure_graph_step"),
+        # graph_operations.erasure_result -- fixed codes, a bool and a claim token only.
+        ("graph_operations", "erasure_result"),
         # graph_operations.erasure_attempt_ended_token / erasure_retry_count /
         # erasure_next_retry_at -- a claim token, a count and a timestamp; never text.
         ("graph_operations", "erasure_attempt_ended_token"),
@@ -693,6 +695,9 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # erased_subject_denylist -- subject keys only, never content (P3 denylist)
         ("erased_subject_denylist", "subject_value"),
         ("erased_subject_denylist", "op_id"),
+        # erased_subject_release (#883) -- subject keys and an erase epoch, never content
+        ("erased_subject_release", "subject_value"),
+        ("erased_subject_release", "epoch"),
         # departed_subjects (#895) -- which namespace a node belonged to before it left the
         # graph: a node uuid, the namespace name, a closed kind label and a timestamp.
         ("departed_subjects", "subject_uuid"),

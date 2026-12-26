@@ -40,6 +40,7 @@ from .rate_recall import RateRecallTool
 from .recover_orphans import RecoverOrphansTool
 from .repair_stale_enrichment import RepairStaleEnrichmentTool
 from .review_inbox import ReviewInboxTool
+from .erase_status import EraseStatusTool
 from .view_entropy import ViewEntropyTool
 from .watch_enrichment import WatchEnrichmentTool
 
@@ -51,6 +52,7 @@ OPS_TOOLS = [
     ListEnrichmentQueueTool,
     RepairStaleEnrichmentTool,
     DeleteNamespaceTool,
+    EraseStatusTool,
     ListNamespaceMemoriesTool,
     ForceReleaseEnrichmentLeaseTool,
     GetEpisodeTraceTool,

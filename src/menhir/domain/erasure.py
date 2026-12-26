@@ -64,10 +64,31 @@ def only_saved_queries_unchecked(outcome: Mapping[str, Any]) -> bool:
     ) == {SAVED_QUERIES_UNCHECKED}
 
 
+#: Reasons whose ``op_id`` names the erase that BLOCKS this one, never this erase's own.
+BLOCKING_ERASE_REASONS = frozenset(
+    {"namespace_erase_unfinished", "other_erase_unfinished", "erase_in_progress", "erase_needs_operator"}
+)
+
+
+def own_erase_id(outcome: Mapping[str, Any]) -> str | None:
+    """The op id of the erase ``outcome`` reports, or ``None`` when it has none of its own.
+
+    An outcome that never started (an invalid or foreign target, a failed PREPARE, a dry run)
+    carries no op id. A refusal naming an unfinished erase does carry one, but that id belongs to
+    the erase blocking this one and must never be presented as this erase's id.
+    """
+    if outcome.get("reason") in BLOCKING_ERASE_REASONS:
+        return None
+    op_id = outcome.get("op_id")
+    return op_id if isinstance(op_id, str) and op_id else None
+
+
 __all__ = [
+    "BLOCKING_ERASE_REASONS",
     "ERASED_MARKER",
     "ERASED_MARKER_KEY",
     "SAVED_QUERIES_UNCHECKED",
     "is_erased_marker",
     "only_saved_queries_unchecked",
+    "own_erase_id",
 ]
