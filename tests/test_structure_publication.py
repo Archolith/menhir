@@ -61,3 +61,16 @@ def test_a_long_save_renews_its_writer_slot(monkeypatch) -> None:
     saved = save_steps(steps, publish, lambda: events.append("renew"))
     assert saved == {"entities": len(steps), "edges": 2 * len(steps)}
     assert events[0] == events[-1] == "save" and "renew" in events
+
+
+def test_a_first_save_looks_for_no_old_import_links(monkeypatch) -> None:
+    """That lookup sends the path of every file with each step, minutes per folder at 78,040 files."""
+    looked: list[Any] = []
+    monkeypatch.setattr(StructureGraphWriter, "delete_links_not_in", lambda *args, **more: looked.append(more))
+    writer = StructureGraphWriter(_EmptyStore())
+    steps = plan_folder_saves(writer, _scan(30, 5, 60), "s", "u")
+    assert steps is not None
+    for step in steps:
+        for op in step.ops:
+            op.apply(writer)
+    assert looked == []

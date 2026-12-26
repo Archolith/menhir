@@ -271,7 +271,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
     with patch(
         "menhir.services.scheduler_tasks_telemetry._PROJECT_INDEX_PATH", tmp_path / "idx.json"
     ), patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner:
-        scanner.return_value.scan.side_effect = lambda root, name: SimpleNamespace(
+        scanner.return_value.scan.side_effect = lambda root, name, **_: SimpleNamespace(
             name=name, scan_fingerprint="new"
         )
         result = asyncio.run(refresh_structure_graphs(adapter))

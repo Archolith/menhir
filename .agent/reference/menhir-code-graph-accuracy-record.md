@@ -273,7 +273,7 @@ A scan estimated at more than 55 MB of transaction memory is saved in steps of a
 - The Linux scan is the 10,000 files that the cap keeps of 78,040 eligible ones. `blast_radius` on
   `include/linux/list.h`, which 525 of them include, took 3 s.
 
-The local caps are 10,000 files and 100,000 functions. Transactions no longer limit them, but the scan
+The local caps were raised to 10,000 files and 100,000 functions with it. Transactions no longer limit them, but the scan
 holds its result in memory at once. It also held the syntax tree of every file that is not Python, which
 is fixed:
 
@@ -288,6 +288,38 @@ is fixed:
 - The two large Linux scans gave the same result, field by field.
 - Several measurements ran at the same time, so the times are rough.
 - Python still holds the tree of every file.
+
+## Reading only the files that changed
+
+A scan on the server's own machine remembers what it read from each file (`scan_memory.py`). The local
+file cap is 100,000 with it, which fits all 78,040 eligible files of Linux 6.8. The function cap stays at
+100,000 until functions can be scanned folder by folder. The last column lifts it for the test only.
+
+| Linux 6.8, 78,040 files, 372,213 import links | 99,982 functions, 135,504 calls | 798,655 functions, 1,576,336 calls |
+|---|---|---|
+| First scan | 967 s, 1,014 MB | 2,004 s, 1,609 MB |
+| Rescan, nothing changed | 32 s | 46 s |
+| Rescan, `mm/slub.c` edited | 40 s | 40 s |
+| Rescan, a new function in `include/linux/list.h` | 30 s | 430 s |
+| Memory file | 192 MB | 336 MB |
+| First save | 255 s, 126 steps, 58 MB | 1,359 s, 540 steps, 104 MB |
+| Save, nothing changed | 9 s | 14 s |
+| Save, one file edited | 10 s | 16 s |
+| Graph nodes | 182,327 | 874,372 |
+| `blast_radius` on `list.h`, 1,807 direct and 37,727 transitive includers | 12 s | 11 s |
+| `blast_radius` on `mm/slub.c` | 0.04 s | 0.03 s |
+
+- Both columns ran at the same time on one four-core cloud machine, so the times are rough. Neo4j had a
+  heap of 384 MB.
+- 99,982 functions are 13% of the 798,655. The cap drops the functions of 53,154 files, tests first. In the
+  last column 176 files still have more than the 200 functions that one file may hold.
+- A changed set of functions in a header has each file that includes it directly parsed again. With the cap
+  lifted, that is 1,807 files for `list.h`.
+- A rescan with nothing changed gave the same result as the first scan, field by field.
+- More than 500 rounds of random edits on parts of Menhir, Linux (C and Rust), pydantic and npm gave the
+  same result with and without memory (`tests/test_scan_memory.py` has a smaller version).
+- Menhir itself, 3,368 files: 63 s the first time, 5 s with nothing changed, 21 s after a new function in
+  `domain/utils.py`, which much of the code imports.
 
 ## Limits
 

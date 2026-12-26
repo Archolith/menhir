@@ -69,7 +69,7 @@ class _Scanner:
     def __init__(self, rec: _Recorder) -> None:
         self.rec = rec
 
-    def scan(self, root_path: str, name: str):
+    def scan(self, root_path: str, name: str, **_):
         return self.rec.scan(root_path, name)
 
 

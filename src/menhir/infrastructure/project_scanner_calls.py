@@ -12,14 +12,14 @@ A value annotated as a project class or something else (`Store | dict`) counts a
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 from menhir.infrastructure.project_scanner_core import CallEdge, _read_text_for_scan
-from menhir.infrastructure.project_scanner_imports import _PyModuleIndex, _parse_python
-from menhir.infrastructure.project_scanner_name_uses import _PyNameUses
+from menhir.infrastructure.project_scanner_imports import _parse_python, _PyImport, _PyModuleIndex
+from menhir.infrastructure.project_scanner_name_uses import FileUses, LinkedUses, PyNameUses
 
 _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -302,13 +302,30 @@ def _merge_orders(orders: list[list[_ClassKey | None]]) -> list[_ClassKey | None
     return merged
 
 
+class _Modules(dict[str, "_ModuleFacts"]):
+    """The files that were read, each with its definitions once they are needed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.later: dict[str, Callable[[], _ModuleFacts]] = {}
+
+    def __contains__(self, path: object) -> bool:
+        return path in self.later
+
+    def __missing__(self, path: str) -> _ModuleFacts:
+        found = self[path] = self.later[path]()
+        return found
+
+
 class _PyCallResolver:
     """Resolves names, attributes and calls across the project's Python files."""
 
     def __init__(self, index: _PyModuleIndex) -> None:
         self._index = index
-        self._modules: dict[str, _ModuleFacts] = {}
-        self.name_uses = _PyNameUses(index.paths)
+        self.index = index
+        self._modules = _Modules()
+        self.imports: dict[str, list[_PyImport]] = {}
+        self.name_uses = PyNameUses(index.paths)
         self._members: dict[tuple[str, str], _Ref | None] = {}
         self._orders: dict[_ClassKey, list[_ClassKey | None]] = {}
         self._attribute_types: dict[tuple[str, str, str], _Ref | None] = {}
@@ -318,13 +335,19 @@ class _PyCallResolver:
         self._partial_types: dict[tuple[str, str, str], _Ref | None] = {}  # decided from one, until it is done
         self._depth = 0
 
-    def add(self, path: str, tree: ast.Module | None, text: str) -> None:
-        """Read one file; *tree* is None when it cannot be parsed."""
-        if tree is None:
-            self.name_uses.add_text(text)
-            return
-        self._modules[path] = _module_facts(tree, text)
-        self.name_uses.add(path, tree)
+    def add(self, path: str, uses: FileUses, facts: Callable[[], _ModuleFacts]) -> None:
+        """Add a file that was read; *facts* gives its definitions, once something asks for them."""
+        self.name_uses.add(path, uses)
+        if uses.names is not None:
+            self._modules.later[path] = facts
+
+    @staticmethod
+    def facts_in(tree: ast.Module, text: str) -> _ModuleFacts:
+        return _module_facts(tree, text)
+
+    def facts_of(self, path: str) -> object:
+        """What *path* defines, for comparing; None when it could not be parsed."""
+        return self._modules[path] if path in self._modules else None
 
     # --- names ------------------------------------------------------------------------------------
 
@@ -691,6 +714,12 @@ class _PyCallResolver:
                 else:
                     self.name_uses.add_unmatched(path, called)
         return [CallEdge(caller_path=caller, callee_path=callee) for caller in found for callee in found[caller]]
+
+    def linked_uses(self) -> LinkedUses:
+        """What the links drawn since the last call say about uses, counted now."""
+        linked, self.name_uses.linked = self.name_uses.linked, LinkedUses()
+        self.name_uses.add_linked(linked)
+        return linked
 
 
 def _outside_body(node: _FunctionNode) -> list[ast.expr]:

@@ -462,9 +462,10 @@ class _Plan:
         for rel_type, by_file in (("IMPORTS", self.imports), ("TESTS", self.tests)):
             current = [edge for f in files for edge in by_file.get(f.rel_path, ())]
             edges += writer.write_links(self.name, rel_type, current)
-            writer.delete_links_not_in(
-                self.name, rel_type, current, self.project_id, scanned=self.paths, sources=paths,
-            )
+            if known := [path for path in paths if path in stored]:  # a new file has nothing to take away
+                writer.delete_links_not_in(
+                    self.name, rel_type, current, self.project_id, scanned=self.paths, sources=known,
+                )
         calls = [edge for path in paths for edge in self.calls.get(path, ())]
         edges += writer.write_links(self.name, "CALLS", calls)
         if self.prune_calls:

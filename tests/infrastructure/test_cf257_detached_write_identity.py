@@ -49,7 +49,7 @@ def ops(monkeypatch, tmp_path):
         test_edges = cross_project_refs = symbols = call_edges = []
 
     class _Scanner:
-        def scan(self, path, name):
+        def scan(self, path, name, **_):
             return _Scan()
 
     monkeypatch.setattr(scanner_module, "ProjectScanner", _Scanner)
@@ -154,7 +154,7 @@ def test_a_rename_of_an_indexed_checkout_is_refused_before_any_scan(ops, monkeyp
     lookups: list[tuple[str, str]] = []
 
     class _NoScan:
-        def scan(self, path, name):
+        def scan(self, path, name, **_):
             scanned.append(name)
             raise AssertionError("scan must not run for a refused rename")
 

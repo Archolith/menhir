@@ -18,6 +18,7 @@ from menhir.infrastructure.project_scanner_core import (
     CrossProjectRef,
     _KNOWN_PORTS,
 )
+from menhir.infrastructure.scan_memory import ScanMemory
 
 
 # ---------------------------------------------------------------------------
@@ -87,73 +88,80 @@ def _detect_test_edges(
 # Endpoint detection
 # ---------------------------------------------------------------------------
 
-def _detect_endpoints(root: Path, files: list[FileEntry], stack: str) -> list[EndpointEntry]:
+def _detect_endpoints(
+    root: Path, files: list[FileEntry], stack: str, memory: ScanMemory | None = None
+) -> list[EndpointEntry]:
+    memory = memory or ScanMemory()
     endpoints: list[EndpointEntry] = []
-
     for f in files:
-        if f.role == "test" or f.role == "config":
+        if f.role in ("test", "config") or not f.rel_path.endswith((".py", ".java", ".ts", ".tsx", ".js", ".jsx")):
             continue
         full = root / f.rel_path
-        if not full.is_file():
-            continue
         try:
-            text = _read_text_for_scan(full)
+            endpoints += memory.recall(
+                "endpoints", f.rel_path, lambda path=f.rel_path, full=full: _file_endpoints(path, _read_text_for_scan(full))
+            )
         except OSError:
             continue
+    return endpoints
 
-        # Python MCP tools: class Foo(BaseTextTool) or class Foo(BaseJsonTool) with name = "..."
-        if f.rel_path.endswith(".py"):
-            for m in re.finditer(r'class\s+\w+\(Base(?:Text|Json)Tool\)', text):
-                # Find the name attribute
-                block = text[m.start():m.start() + 500]
-                nm = re.search(r'name\s*=\s*["\']([^"\']+)["\']', block)
-                if nm:
-                    endpoints.append(EndpointEntry(
-                        name=nm.group(1), file_path=f.rel_path, kind="mcp_tool",
-                    ))
 
-            # FastAPI routes
-            for m in re.finditer(r'@(?:app|router)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', text):
+def _file_endpoints(rel_path: str, text: str) -> list[EndpointEntry]:
+    endpoints: list[EndpointEntry] = []
+
+    # Python MCP tools: class Foo(BaseTextTool) or class Foo(BaseJsonTool) with name = "..."
+    if rel_path.endswith(".py"):
+        for m in re.finditer(r'class\s+\w+\(Base(?:Text|Json)Tool\)', text):
+            # Find the name attribute
+            block = text[m.start():m.start() + 500]
+            nm = re.search(r'name\s*=\s*["\']([^"\']+)["\']', block)
+            if nm:
                 endpoints.append(EndpointEntry(
-                    name=f"{m.group(1).upper()} {m.group(2)}", file_path=f.rel_path, kind="http_route",
+                    name=nm.group(1), file_path=rel_path, kind="mcp_tool",
                 ))
 
-        # Java Spring routes
-        if f.rel_path.endswith(".java"):
-            last_body_end = 0
-            for m in _SPRING_MAPPING_START_RE.finditer(text):
-                # Annotation text inside a previously matched body is not a mapping.
-                if m.start() < last_body_end:
-                    continue
-                end = m.end() + 2000
-                # No closing parenthesis in reach: nothing to read, and matching the body
-                # anyway would rescan the window for every unclosed annotation.
-                if text.find(")", m.end(), end) == -1:
-                    continue
-                body_match = _SPRING_MAPPING_BODY_RE.match(text, m.end(), end)
-                if body_match is None:
-                    continue
-                last_body_end = body_match.end()
-                annotation = m.group(1)
-                body = body_match.group()[:-1]
-                path = _spring_path(body)
-                if path is None:
-                    continue
-                if annotation == "Request":
-                    names = [f"{method} {path}" for method in _spring_methods(body)] or [path]
-                else:
-                    names = [f"{annotation.upper()} {path}"]
-                for name in names:
-                    endpoints.append(EndpointEntry(
-                        name=name, file_path=f.rel_path, kind="http_route",
-                    ))
+        # FastAPI routes
+        for m in re.finditer(r'@(?:app|router)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', text):
+            endpoints.append(EndpointEntry(
+                name=f"{m.group(1).upper()} {m.group(2)}", file_path=rel_path, kind="http_route",
+            ))
 
-        # TypeScript/JS routes (Express-style)
-        if f.rel_path.endswith((".ts", ".tsx", ".js", ".jsx")):
-            for m in re.finditer(r'(?:app|router)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', text):
+    # Java Spring routes
+    if rel_path.endswith(".java"):
+        last_body_end = 0
+        for m in _SPRING_MAPPING_START_RE.finditer(text):
+            # Annotation text inside a previously matched body is not a mapping.
+            if m.start() < last_body_end:
+                continue
+            end = m.end() + 2000
+            # No closing parenthesis in reach: nothing to read, and matching the body
+            # anyway would rescan the window for every unclosed annotation.
+            if text.find(")", m.end(), end) == -1:
+                continue
+            body_match = _SPRING_MAPPING_BODY_RE.match(text, m.end(), end)
+            if body_match is None:
+                continue
+            last_body_end = body_match.end()
+            annotation = m.group(1)
+            body = body_match.group()[:-1]
+            path = _spring_path(body)
+            if path is None:
+                continue
+            if annotation == "Request":
+                names = [f"{method} {path}" for method in _spring_methods(body)] or [path]
+            else:
+                names = [f"{annotation.upper()} {path}"]
+            for name in names:
                 endpoints.append(EndpointEntry(
-                    name=f"{m.group(1).upper()} {m.group(2)}", file_path=f.rel_path, kind="http_route",
+                    name=name, file_path=rel_path, kind="http_route",
                 ))
+
+    # TypeScript/JS routes (Express-style)
+    if rel_path.endswith((".ts", ".tsx", ".js", ".jsx")):
+        for m in re.finditer(r'(?:app|router)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)', text):
+            endpoints.append(EndpointEntry(
+                name=f"{m.group(1).upper()} {m.group(2)}", file_path=rel_path, kind="http_route",
+            ))
 
     return endpoints
 
@@ -212,8 +220,10 @@ def _spring_methods(body: str) -> list[str]:
 
 def _detect_cross_project_refs(
     root: Path, files: list[FileEntry], self_name: str, unread: list[str] | None = None,
+    memory: ScanMemory | None = None,
 ) -> list[CrossProjectRef]:
     """References to other projects. Files that could not be read are added to *unread*."""
+    memory = memory or ScanMemory()
     missed = unread if unread is not None else []
     refs: list[CrossProjectRef] = []
     seen: set[tuple[str, str]] = set()
@@ -243,21 +253,17 @@ def _detect_cross_project_refs(
                 _add(proj, "http", f"port {port} referenced in {f.rel_path}")
 
     # Check Python imports for sibling project references
-    sibling_projects = _find_sibling_projects(root)
+    prefixes = [(sibling, sibling.replace(".", "_").replace("-", "_")) for sibling in _find_sibling_projects(root)]
     for f in files:
         if not f.rel_path.endswith(".py"):
             continue
-        full = root / f.rel_path
         try:
-            if not full.is_file():
-                raise FileNotFoundError(full)
-            text = _read_text_for_scan(full)
+            words = memory.recall("imported words", f.rel_path, lambda path=f.rel_path: _imported_words(root / path))
         except OSError:
             missed.append(f.rel_path)
             continue
-        for sibling in sibling_projects:
-            mod_prefix = sibling.replace(".", "_").replace("-", "_")
-            if re.search(rf"\b(?:from|import)\s+{re.escape(mod_prefix)}\b", text):
+        for sibling, mod_prefix in prefixes:
+            if mod_prefix in words:
                 _add(sibling, "import", f"import {mod_prefix} in {f.rel_path}")
 
     # Check for shared DB references (NEO4J_*, POSTGRES_* in env)
@@ -278,6 +284,13 @@ def _detect_cross_project_refs(
             pass  # Cross-project DB sharing is detected per-pair in Phase 1
 
     return refs
+
+
+def _imported_words(full: Path) -> frozenset[str]:
+    """Every word after `from` or `import`, in code or not."""
+    if not full.is_file():
+        raise FileNotFoundError(full)
+    return frozenset(re.findall(r"\b(?:from|import)\s+(?=(\w+))", _read_text_for_scan(full)))
 
 
 def _find_sibling_projects(root: Path) -> list[str]:

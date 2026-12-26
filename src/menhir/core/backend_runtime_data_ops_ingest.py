@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.infrastructure.scan_memory import memory_of
 from menhir.infrastructure.text_io import read_text_utf8
 from menhir.services.project_ingest import build_project_narrative
 from .request_context import get_request_tier
@@ -242,7 +243,10 @@ class IngestScanMixin:
             self.built.graph_adapter.begin_structure_scan, claim
         )
         try:
-            scan = await asyncio.to_thread(ProjectScanner().scan, path, project_name)
+            # `force` also reads every file again, for when what is remembered of them is in doubt.
+            scan = await asyncio.to_thread(
+                ProjectScanner().scan, path, project_name, memory=memory_of(path, fresh=force)
+            )
         except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers
             # the reason through the backend refusal path instead of an opaque 500.

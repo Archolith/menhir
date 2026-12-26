@@ -27,6 +27,7 @@ async def refresh_structure_graphs(
 ) -> dict[str, object]:
     """Re-scan all known projects whose file fingerprint has changed."""
     from menhir.infrastructure.project_scanner import ProjectScanner
+    from menhir.infrastructure.scan_memory import memory_of
     from menhir.infrastructure.repo_topology import classify_root
     from menhir.infrastructure.structure_write_fence import StructureWritesFrozen
     from menhir.services.project_identity_service import settle_project_identity
@@ -120,7 +121,9 @@ async def refresh_structure_graphs(
             scan_generation = await asyncio.to_thread(
                 graph_adapter.begin_structure_scan, claim
             )
-            scan = await asyncio.to_thread(scanner.scan, root_path, name)
+            scan = await asyncio.to_thread(
+                scanner.scan, root_path, name, memory=memory_of(root_path)
+            )
         except Exception as exc:
             errors += 1
             details.append({"project": name, "status": f"scan_error: {exc}"})

@@ -8,8 +8,8 @@ from __future__ import annotations
 import ast
 import os
 import re
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
 
 from menhir.infrastructure.project_scanner_core import (
     _read_text_for_scan,
@@ -20,6 +20,11 @@ from menhir.infrastructure.project_scanner_dependencies import (
     StackRoot,
     _detect_stack_roots,
 )
+from menhir.infrastructure.project_scanner_name_uses import FileUses
+from menhir.infrastructure.scan_memory import ScanMemory
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.project_scanner_calls import _ModuleFacts, _PyCallResolver
 
 
 # ---------------------------------------------------------------------------
@@ -233,49 +238,91 @@ def _resolve_python_import(imp: _PyImport, importer: str, index: _PyModuleIndex)
     return targets
 
 
+class _PyRead(NamedTuple):
+    """What one file says by itself."""
+
+    imports: list[_PyImport]
+    uses: FileUses | None
+
+
 def _analyze_python_imports(
     root: Path,
     files: list[FileEntry],
     roots: dict[str, list[StackRoot]] | None = None,
     unread: list[str] | None = None,
-    on_tree: Callable[[str, ast.Module | None, str], None] | None = None,
+    calls: _PyCallResolver | None = None,
+    memory: ScanMemory | None = None,
 ) -> list[ImportEdge]:
-    """IMPORTS edges from one `ast` read of every `.py` file, each tree (None if it cannot be parsed) also
-    handed to *on_tree*.
+    """IMPORTS edges from one `ast` read of every `.py` file that *memory* does not know; what each file
+    defines and uses also goes to *calls*.
 
     Runs on every Python file whatever the root stack (#681): a monorepo with no root signal
     still has Python in it.
     """
     if roots is None:
         roots = _detect_stack_roots(root, {os.path.dirname(f.rel_path) or "." for f in files})
-    index = _PyModuleIndex(files, roots)
+    index = calls.index if calls is not None else _PyModuleIndex(files, roots)
+    memory = memory or ScanMemory()
     edges: list[ImportEdge] = []
     seen: set[tuple[str, str]] = set()
     for f in files:
         if not f.rel_path.endswith(".py"):
             continue
-        full_path = root / f.rel_path
         try:
-            if not full_path.is_file():
-                raise FileNotFoundError(full_path)
-            text = _read_text_for_scan(full_path)
+            read = _read_python(root, f.rel_path, calls, memory)
         except OSError:
             # An editor's atomic save can make the file vanish for an instant. Absence of its
             # edges then says nothing; record it so the writer leaves its stored edges alone.
             if unread is not None:
                 unread.append(f.rel_path)
             continue
-        tree = _parse_python(text)
-        if on_tree is not None:
-            on_tree(f.rel_path, tree, text)
         if f.role == "config":
             continue
-        for imp in _python_imports(text, tree):
+        for imp in read.imports:
             for target in sorted(_resolve_python_import(imp, f.rel_path, index)):
                 if (f.rel_path, target) not in seen:
                     seen.add((f.rel_path, target))
                     edges.append(ImportEdge(source_path=f.rel_path, target_path=target))
     return edges
+
+
+def _read_python(root: Path, path: str, calls: _PyCallResolver | None, memory: ScanMemory) -> _PyRead:
+    """Read one file, or remember it, and hand what it defines and uses to *calls*."""
+    def parse() -> tuple[ast.Module | None, str]:
+        full = root / path
+        if not full.is_file():
+            raise FileNotFoundError(full)
+        text = _read_text_for_scan(full)
+        return _parse_python(text), text
+
+    def make() -> _PyRead:
+        tree, text = parse()
+        imports = _python_imports(text, tree)
+        if calls is None:
+            return _PyRead(imports, None)
+        if tree is not None:
+            facts.append(calls.facts_in(tree, text))
+            memory.keep("python facts", path, facts[0])
+        return _PyRead(imports, calls.name_uses.read(tree, text))
+
+    def facts_later() -> _ModuleFacts:
+        def again() -> _ModuleFacts:
+            tree, text = parse()
+            if tree is None:
+                raise FileNotFoundError(f"{path} changed during the scan")
+            return calls.facts_in(tree, text)
+
+        return facts[0] if facts else memory.recall("python facts", path, again)
+
+    facts: list[_ModuleFacts] = []
+    read = memory.recall(
+        "python", path, make,
+        lambda found: calls is None or (found.uses is not None and calls.name_uses.still_hold(found.uses)),
+    )
+    if calls is not None and read.uses is not None:
+        calls.add(path, read.uses, facts_later)
+        calls.imports[path] = read.imports
+    return read
 
 
 def _parse_imports(root: Path, files: list[FileEntry], stack: str = "") -> list[ImportEdge]:

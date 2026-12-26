@@ -243,6 +243,36 @@ class TestRefreshStructureGraphs:
         assert len(adapter._write_calls) == 1
         assert adapter._write_calls[0] == ("my-proj", "watcher", "system")
 
+    async def test_a_rescan_reads_only_changed_files(self, tmp_path, monkeypatch):
+        """Every round scans every project whole, so an unchanged file must cost no parse."""
+        from menhir.infrastructure import project_scanner_imports, scan_memory
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setattr(scan_memory, "_SETTLED_SECONDS", -1.0)
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        for name in ("one", "two"):
+            (project_dir / f"{name}.py").write_text(f"def {name}(): ...\n")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(project_dir)}],
+            _fingerprints={"my-proj": "old-fp"},
+        )
+        parsed = []
+        parse = project_scanner_imports._parse_python
+        monkeypatch.setattr(
+            project_scanner_imports, "_parse_python", lambda text: parsed.append(text) or parse(text)
+        )
+
+        await refresh_structure_graphs(adapter)
+        assert len(parsed) == 2
+        (project_dir / "two.py").write_text("def other(): ...\n")
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1 and result["errors"] == 0
+        assert parsed[2:] == ["def other(): ...\n"]
+
     async def test_missing_path_counts_as_error(self):
         from menhir.services.scheduler_tasks import refresh_structure_graphs
 

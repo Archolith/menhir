@@ -8,6 +8,7 @@ import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -45,8 +46,8 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
     native_scan = ProjectScanner.scan
     scans: list[ProjectScanResult] = []
 
-    def record_scan(self: ProjectScanner, root: str | Path, name: str | None = None) -> ProjectScanResult:
-        result = native_scan(self, root, name)
+    def record_scan(self: ProjectScanner, root: str | Path, name: str | None = None, **more: Any) -> ProjectScanResult:
+        result = native_scan(self, root, name, **more)
         scans.append(result)
         return result
 
