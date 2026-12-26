@@ -261,6 +261,24 @@ def test_commit_writes_state_and_result_together(tmp_path):
     assert read_erasure_result(journal.get("op")) is None
 
 
+def test_the_result_is_written_in_the_update_that_commits(tmp_path):
+    """A row is never COMMITTED without its result, not even between two statements."""
+    journal = GraphOperationsJournal(db_path=tmp_path / "t.db")
+    _prepare(journal, "op")
+    _sql(
+        journal,
+        "CREATE TRIGGER no_bare_commit BEFORE UPDATE ON graph_operations "
+        "WHEN NEW.state = 'COMMITTED' AND NEW.erasure_result IS NULL "
+        "BEGIN SELECT RAISE(ABORT, 'committed without its result'); END",
+    )
+
+    journal.mark_committed(
+        "op", owner_token=_TOKEN, erasure_result=ErasureResult(base="erased")
+    )
+
+    assert read_erasure_result(journal.get("op"))["reason"] == "erased"
+
+
 def test_commit_without_codes_reports_the_base(tmp_path):
     journal = GraphOperationsJournal(db_path=tmp_path / "t.db")
     _prepare(journal, "op")
@@ -533,6 +551,8 @@ _REASON_FUNCTIONS = frozenset(
         "derived_reason_codes",
         "finish_erasure_outcome",
         "late_twin_outcome",
+        "erase_late_twin",
+        "_late_twin_unknown",
         "mark_late_twin_pending",
         "record_late_twin_follow_up",
     }

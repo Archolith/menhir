@@ -24,8 +24,8 @@ ERASURE_RESULT_BASES = frozenset(
     }
 )
 
-#: Reported in place of a base that is not in :data:`ERASURE_RESULT_BASES`.
 ERASED_INCOMPLETE = "erased_incomplete"
+#: Reported in place of a base that is not in :data:`ERASURE_RESULT_BASES`.
 UNKNOWN_BASE_FALLBACK = "completed_on_retry"
 UNRECOGNIZED_REASON = "unrecognized_reason"
 

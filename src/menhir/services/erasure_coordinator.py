@@ -20,7 +20,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, only_saved_queries_unchecked, own_erase_id
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import (
     GraphOperationNotImplemented,
@@ -85,10 +85,8 @@ from menhir.services.erasure_request import (
 )
 from menhir.services.erasure_result_outcome import (
     derived_reason_codes,
+    erase_late_twin,
     finish_erasure_outcome,
-    late_twin_outcome,
-    mark_late_twin_pending,
-    record_late_twin_follow_up,
     replay_erasure_result,
     verification_reasons,
 )
@@ -302,30 +300,16 @@ class ErasureCoordinator:
             return outcome  # refused at PREPARE: a flag already set stays for the sweep
         # A twin linked after the targets were resolved keeps the queue node as a flagged
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
-        pending = getattr(self.graph_adapter, "erasure_compensation_pending", None)
-        if _follow_late_twin and not dry_run and callable(pending) and pending(node_uuid):
-            op_id = own_erase_id(outcome)
-            if op_id is not None:
-                mark_late_twin_pending(self.journal, op_id)
-            follow = self.erase_memory(
+        if not _follow_late_twin or dry_run:
+            return outcome
+        return erase_late_twin(
+            self.journal, self.graph_adapter, node_uuid, outcome,
+            erase=lambda: self.erase_memory(
                 node_uuid, caller_namespace=caller_namespace, _follow_late_twin=False
-            )
-            clear = getattr(self.graph_adapter, "clear_erasure_compensation", None)
-            finished = follow.get("reason") in DELETION_SUCCEEDED_REASONS or (
-                only_saved_queries_unchecked(follow)
-            )
-            if callable(clear) and finished:
-                clear(node_uuid)  # otherwise the flag stays, and the sweep tries again
-            if op_id is not None:
-                record_late_twin_follow_up(self.journal, op_id, follow, finished=finished)
-            # CF-325: a follow-up that is itself erased_incomplete left residue; the outer reply
-            # must not stay a success class over it.
-            outcome = late_twin_outcome(
-                outcome, follow, finished=finished,
-                erased_incomplete=ERASED_INCOMPLETE,
-                succeeded=DELETION_SUCCEEDED_REASONS,
-            )
-        return outcome
+            ),
+            erased_incomplete=ERASED_INCOMPLETE,
+            succeeded=DELETION_SUCCEEDED_REASONS,
+        )
 
     def erase_namespace(
         self,
