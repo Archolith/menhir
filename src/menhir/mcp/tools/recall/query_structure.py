@@ -866,7 +866,7 @@ def _still_to_fill(coverage: dict | None, fill: dict | None = None) -> str:
     """
     coverage = coverage or {}
     left, stopped = coverage.get("folders_without_functions"), coverage.get("fill_stopped")
-    if not left or not (fill["happens"] != "off" if fill else coverage.get("filled_folders") or stopped):
+    if not left or not (fill["happens"] in ("next", "paused") if fill else coverage.get("filled_folders") or stopped):
         return ""
     names = _folder_names(["the top folder" if folder == "." else folder for folder in left])
     return (
@@ -881,6 +881,7 @@ _FILL_HAPPENS = {
     "next": "Menhir fills this in next, so ask again in a few minutes.",
     "paused": "Menhir fills this in first once this computer has enough free memory.",
     "later": "They are all listed once Menhir has filled in the whole project.",
+    "uploaded": "This project was sent from another computer, with a limited number of functions: search the code.",
     "off": "To index it, run ingest_project(path=..., function_folders=[...]) with its folder, then ask again.",
 }
 

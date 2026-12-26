@@ -22,7 +22,7 @@ from menhir.config import MemorySettings
 from menhir.infrastructure.free_memory import free_memory
 from menhir.infrastructure.git_binding import run_git
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked, revocation_scope
-from menhir.infrastructure.project_identity_binding import binding_host
+from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX, binding_host
 from menhir.infrastructure.project_scanner_symbols import clean_function_folders, lies_in_any
 from menhir.infrastructure.scan_memory import ScanStopped, memory_of
 from menhir.infrastructure.structure_write_fence import (
@@ -366,8 +366,9 @@ def say_what_is_not_filled(
     """Add to the *answer* of a structure query which functions it lacks, and have those filled in next.
 
     ``answer["fill"]`` then holds the asked-for paths without functions, the files that use them and have
-    none either, the folders with such files, and what happens now: "next", "paused" or "off". For the
-    files that use them, when they are too many to go first, that is "later".
+    none either, the folders with such files, and what happens now: "next", "paused", "off" or
+    "uploaded", for a project from another computer that this server cannot read. For the files that use
+    them, when they are too many to go first, that is "later".
     """
     if query_type not in ("symbols", "context", "blast_radius") or not isinstance(answer, dict):
         return
@@ -379,13 +380,14 @@ def say_what_is_not_filled(
         done = set() if state["folders_pending"] else set(state["done"])
         asked, users = _without_functions(graph, project, params, answer, done)
         happens = _what_happens(state)
-        many = len(users) > _USERS_KEPT and happens != "off"
+        will_fill = happens in ("next", "paused")
+        many = len(users) > _USERS_KEPT and will_fill
         answer["fill"] = {
             "asked": asked, "users": users, "left": state["left"], "happens": happens,
             "users_happens": "later" if many else happens,
         }
         first = list(dict.fromkeys([*asked, *state["fill_first"], *([] if many else users)]))[:_ASKED_KEPT]
-        if happens != "off" and first != state["fill_first"]:
+        if will_fill and first != state["fill_first"]:
             graph.note_fill(state["project_id"], {"fill_first": first})
     except Exception as error:  # noqa: BLE001 - the answer itself stands without this
         logger.warning("Could not tell which folders of %s are not filled in: %s", project, error)
@@ -409,6 +411,8 @@ def _without_functions(
 
 
 def _what_happens(state: Mapping[str, Any]) -> str:
+    if state["bound_host"].startswith(REMOTE_HOST_PREFIX):
+        return "uploaded"
     settings = MemorySettings.from_env()
     here = state["bound_host"].casefold() in ("", binding_host().casefold())
     if not (settings.structure_fill_enabled and settings.structure_watcher_enabled and here):

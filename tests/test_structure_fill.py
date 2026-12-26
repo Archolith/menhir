@@ -256,6 +256,7 @@ def _fill(happens: str = "next", **more: Any) -> dict[str, Any]:
 
 @pytest.mark.parametrize(("happens", "then"), [
     ("next", "fills this in next"), ("paused", "enough free memory"), ("off", "function_folders"),
+    ("uploaded", "from another computer"),
 ])
 def test_an_answer_without_functions_says_what_happens_now(happens: str, then: str) -> None:
     empty = {"symbols": [], "truncated": True, "path": "net/a.c", **_fill(happens, asked=["net/a.c"])}

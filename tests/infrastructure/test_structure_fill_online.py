@@ -369,6 +369,14 @@ def test_a_query_says_when_nothing_will_be_filled_in(index, monkeypatch) -> None
     assert project.adapter.get_fill_state(project.name)["fill_first"] == ["lib/m0.py"]
 
 
+def test_an_uploaded_project_is_never_promised_more(index) -> None:
+    project = index()
+    host = "MATCH (p:ProjectIdentity {project_id: $id}) SET p.bound_host = $host"
+    project.repo.execute(host, {"id": project.project_id, "host": "remote:laptop"})
+    assert _asked(project, "symbols", path="lib/m0.py")["fill"]["happens"] == "uploaded"
+    assert project.adapter.get_fill_state(project.name)["fill_first"] == [] and project.fill() == ""
+
+
 def test_a_query_never_fails_for_what_it_adds(index, monkeypatch) -> None:
     project = index()
 
