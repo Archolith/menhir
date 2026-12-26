@@ -127,8 +127,10 @@ class StructureReadMixin:
 
         A relative spelling is normalized as every other read normalizes it. An absolute one
         is made repo-relative when it lies under the project root, and also keeps its own
-        spellings: `write_document` stores the absolute path it was handed. The root itself
-        (any spelling), "." and "./" mean the whole project and add no path condition.
+        spellings: `write_document` stores the absolute path it was handed. The recorded root
+        joined with the relative part is added too, so `c:\\repo\\docs` or `/c/Repo/docs` also
+        finds a document stored as `C:\\Repo\\docs\\guide.md`. The root itself (any spelling),
+        "." and "./" mean the whole project and add no path condition.
         """
         raw = path_filter.strip()
         if not raw:
@@ -147,6 +149,11 @@ class StructureReadMixin:
             relative = normalize_query_path(raw, root, prefix=True)
             if relative:
                 prefixes.insert(0, relative)
+                rooted = root.rstrip("/\\") + "/" + relative
+                if not root.startswith("/"):
+                    rooted = rooted.replace("\\", "/")
+                    prefixes.append(rooted.replace("/", "\\"))
+                prefixes.append(rooted)
         return list(dict.fromkeys(prefixes))
 
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:

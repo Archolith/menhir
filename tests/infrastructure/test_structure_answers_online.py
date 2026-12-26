@@ -452,6 +452,9 @@ def test_readers_answer_with_the_asked_project_only(engine_repo, tmp_path) -> No
             engine_repo, "IMPORTS", (b_name, "otherpkg/foreign.py"), (a_name, "pkg/core.py")
         )
         _plant_foreign_edge(
+            engine_repo, "IMPORTS", (a_name, "pkg/core.py"), (b_name, "otherpkg/foreign.py")
+        )
+        _plant_foreign_edge(
             engine_repo, "TESTS", (b_name, "tests/test_foreign.py"), (a_name, "pkg/core.py")
         )
 
@@ -465,6 +468,7 @@ def test_readers_answer_with_the_asked_project_only(engine_repo, tmp_path) -> No
         tests = reader.query_tests(a_name, "pkg/core.py")
         assert tests == [{"test": "tests/test_core.py", "source": "pkg/core.py"}]
         assert "foreign" not in repr(tests)
+        assert reader.query_tests(a_name) == tests
 
         radius = reader.query_blast_radius(a_name, ["pkg/core.py"])
         assert radius["directly_affected"] == ["pkg/user.py"]

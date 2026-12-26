@@ -136,7 +136,7 @@ async def query_structure(
               (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
             - "context" — full picture of one file: summary + symbols + imports + tests (requires path)
-            - "documents" — documents ingested for the project (path = optional path filter)
+            - "documents" — scanned and ingested documents of the project (path = optional path filter)
         project: Project name (e.g. "menhir"). Required for all query types except "projects".
         path: File path filter. Used by "files" (prefix filter), "imports" (exact file), "tests" (source file),
             "blast_radius" and "affected_tests" (comma-separated list of changed file paths),

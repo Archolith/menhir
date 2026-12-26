@@ -347,6 +347,29 @@ def test_query_documents_absolute_filter_under_root_keeps_both_forms(
     assert store.prefixes() == [expected]
 
 
+@pytest.mark.parametrize(
+    ("root", "path_filter", "stored"),
+    [
+        (_DOC_ROOT, "c:\\repo\\docs", "C:\\Repo\\docs\\guide.md"),
+        (_DOC_ROOT, "/c/Repo/docs", "C:\\Repo\\docs\\guide.md"),
+        (_DOC_ROOT, "/mnt/c/Repo/docs/", "C:\\Repo\\docs\\guide.md"),
+        (_DOC_ROOT, "/c/Repo/docs", "C:/Repo/docs/guide.md"),
+        ("\\\\nas\\s\\r", "//nas/s/r/docs", "\\\\nas\\s\\r\\docs\\guide.md"),
+    ],
+)
+def test_query_documents_filter_finds_the_recorded_root_spelling(
+    root: str, path_filter: str, stored: str
+) -> None:
+    store = _DocumentStore(root=root)
+
+    StructureGraphWriter(neo4j=store).query_documents("proj", path_filter=path_filter)
+
+    [prefixes] = store.prefixes()
+    assert any(stored.startswith(prefix) for prefix in prefixes)
+    assert any("docs/readme.md".startswith(prefix) for prefix in prefixes)
+    assert not any("C:\\Repo\\other\\x.md".startswith(prefix) for prefix in prefixes)
+
+
 def test_query_documents_posix_absolute_filter_under_root_has_no_backslash_form() -> None:
     store = _DocumentStore(root="/srv/repo")
 
