@@ -145,8 +145,10 @@ def _ended_state(stated_span: str) -> bool:
     return not (_CURRENT_RE.search(span) or _RESTORATION_RE.search(span))
 
 
+#: A negated "have" is not a positive statement; the per-word source check decides it (#1505).
 _BOOLEAN_POSITIVE_RE = re.compile(
-    r"\b(?:i|we|you|they|he|she|it)\s+(?:have|has)\b",
+    r"\b(?:i|we|you|they|he|she|it)\s+(?:have|has)\b"
+    r"(?!\s+(?:(?:still|also|really|actually)\s+)?(?:not(?!\s+only)|no(?!\s+doubt)|never)\b)",
     re.IGNORECASE,
 )
 

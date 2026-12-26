@@ -17,6 +17,7 @@ from decimal import (
 from typing import (
     Any,
     Callable,
+    Collection,
 )
 
 from menhir.domain.assertion_operations import (
@@ -355,7 +356,8 @@ def _token_stem(token: str) -> str:
 
 
 def _attribute_positions(attribute: str, quote: str) -> list[int]:
-    """Where the quote names this attribute. Every meaningful word of its name must appear."""
+    """Where the quote first names each meaningful word of this attribute, in reading order. Every
+    such word must appear."""
     tokens = [t for t in attribute.lower().split("_") if t and t not in _SOURCE_NEUTRAL_TOKENS]
     if not tokens:
         return []
@@ -371,7 +373,7 @@ def _attribute_positions(attribute: str, quote: str) -> list[int]:
         if not found:
             return []
         first_matches.append(min(found))
-    return [min(first_matches)]
+    return sorted(set(first_matches))
 
 
 def _status_positions(value: Any, quote: str) -> list[int]:
@@ -395,6 +397,14 @@ def _clause_before(text: str) -> str:
     for last in _CLAUSE_BOUNDARY_RE.finditer(text):
         pass
     return text[last.end():] if last else text
+
+
+def _negated_at(text: str, position: int, own: Collection[int] = ()) -> bool:
+    """Whether a negation governs the word at ``position``. A negation that is itself one of the
+    attribute's words (``own``) does not count: "I have never smoked" states ``never_smoked``."""
+    clause = _clause_before(text[:position])
+    start = position - len(clause)
+    return any(start + match.start() not in own for match in _SOURCE_NEGATION_RE.finditer(clause))
 
 
 def _sentence_before(text: str) -> str:
@@ -440,7 +450,12 @@ def _scalar_source_mismatch(
         return "hedged_value"
 
     hedged = negated = False
-    for position in positions:
+    own = {span_start + p for p in positions} if value_kind == "boolean" else set()
+    if value is False:
+        # True needs every word clean, but a negated later word does not make the whole attribute
+        # false: "I own cats but have no dog allergy" says nothing about a cat allergy.
+        positions = positions[:1]
+    for index, position in enumerate(positions):
         # Read back past the quote's own start: a model can quote "a vegetarian" from
         # "I'm not a vegetarian".
         leading = content[: span_start + position]
@@ -448,24 +463,31 @@ def _scalar_source_mismatch(
         is_hedged = bool(_SOURCE_UNCERTAIN_RE.search(clause)) or bool(
             _SOURCE_ASPIRATION_RE.search(clause) and not _STATED_RECORD_RE.search(clause)
         )
-        is_negated = bool(_SOURCE_NEGATION_RE.search(clause))
-        if value_kind in ("boolean", "status") and _is_self_reference(subject_text):
-            sentence = _sentence_before(leading)
-            if _THIRD_PARTY_CLAUSE_RE.search(sentence) or (
-                value_kind == "boolean" and not _FIRST_PERSON_RE.search(sentence)
-            ):
-                return "value_not_in_span"
-        # "I was married" is not "I am married". Numeric kinds are exempt: "my best was 25:50" stands.
-        if value_kind in ("boolean", "status") and value is not False and _PAST_STATE_RE.search(clause):
-            is_negated = True
+        is_negated = _negated_at(content, span_start + position, own)
+        if index == 0:
+            # Only the first word: a later word may sit in a relative clause
+            # ("the course that was offered in Java").
+            if value_kind in ("boolean", "status") and _is_self_reference(subject_text):
+                sentence = _sentence_before(leading)
+                if _THIRD_PARTY_CLAUSE_RE.search(sentence) or (
+                    value_kind == "boolean" and not _FIRST_PERSON_RE.search(sentence)
+                ):
+                    return "value_not_in_span"
+            # "I was married" is not "I am married". Numeric kinds are exempt: "my best was 25:50" stands.
+            if value_kind in ("boolean", "status") and value is not False and _PAST_STATE_RE.search(clause):
+                is_negated = True
         if value_kind == "boolean":
             # False needs a stated negative or ended state; true needs neither.
             if value is False:
                 is_negated = not (is_negated or _ended_state(quote))
         if not is_hedged and not is_negated:
+            if value is True:
+                continue
             return None
         hedged = hedged or is_hedged
         negated = negated or is_negated
+    if not hedged and not negated:
+        return None
     return "hedged_value" if hedged else "negated_value"
 
 
