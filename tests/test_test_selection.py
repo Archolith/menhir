@@ -59,10 +59,10 @@ def test_a_selected_run_may_be_empty_but_not_red(selection: Path) -> None:
 
 @pytest.mark.parametrize(("marker", "code"), [("not online", 0), ("online", 0)])
 def test_pytest_collects_only_the_listed_files(selection: Path, marker: str, code: int) -> None:
-    folder = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", marker, "tests"]
-    done = subprocess.run(
-        folder, cwd=REPO, env={**os.environ, "CI": "1"}, capture_output=True, text=True, timeout=50
-    )
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", marker, "tests"]
+    # A sharded job's own shard would drop the one listed file from every shard but the first.
+    env = {**{k: v for k, v in os.environ.items() if k != "MENHIR_TEST_SHARD"}, "CI": "1"}
+    done = subprocess.run(command, cwd=REPO, env=env, capture_output=True, text=True, timeout=50)
     assert done.returncode == code, done.stdout + done.stderr
     collected = {line.split("::")[0] for line in done.stdout.splitlines() if "::" in line}
     assert collected == ({LISTED} if marker == "not online" else set())
