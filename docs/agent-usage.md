@@ -26,10 +26,7 @@ Every MCP client receives a short version of this contract as the server instruc
    (time-ordered matching memories, oldest first).
 5. Verify stale anchors against the current file. An incomplete or stale project index makes an empty result
    inconclusive, not proof that no dependency exists.
-6. If the client exposes `rate_recall` (agent tier), call it honestly after using recall output. This
-   records retrieval quality; it does not alter memory ranking.
-   Rate only within the issuing session. Stateless Streamable HTTP exposes neither ratings nor receipt IDs.
-7. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
+6. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
    code paths matter. Record remaining work as a todo with a repository-relative code reference.
 
 ### Compact recall for chat clients

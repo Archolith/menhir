@@ -1,71 +1,55 @@
 {
   "schema": 1,
   "id": "S3.5.9",
-  "title": "Recall usefulness feedback",
-  "responsibility": "Mint and consume recall receipts. mcp/feedback.py defines the usefulness score scale, mints a best-effort recall_id for each recall response (stamped into JSON payloads or appended as a text footer), and optionally logs the query and ordered result ids when the telemetry flag is on. The rate_recall tool maps a useful, partial, noise or unused label onto the most relevant receipt in the telemetry sidecar and returns the stored rating. Ratings are an operational signal only and never touch the memory graph. It also owns the sidecar persistence for those receipts and query logs: recall_store_receipts.py and recall_store_query_log.py under src/menhir/infrastructure/telemetry/.",
+  "title": "Opt-in recall query log",
+  "responsibility": "Own the opt-in recall query log. mcp/recall_query_log.py#log_recall_query records a recall's query, ordered result ids and score slots when settings.telemetry_record_recall_queries is on, and is called from BaseJsonTool.render_recall_json for the JSON recall tools and from build_context; it is best-effort and never breaks the recall it describes. It also owns the sidecar persistence for those rows: recall_store_query_log.py creates recall_query_log and inserts rows, leaving the legacy token column NULL (it linked old rows to the recall_receipts table, which nothing writes any more).",
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
-    "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
-    "src/menhir/infrastructure/telemetry/recall_store_receipts.py",
-    "src/menhir/mcp/feedback.py",
-    "src/menhir/mcp/tools/ops/rate_recall.py"
+    "src/menhir/mcp/recall_query_log.py",
+    "src/menhir/infrastructure/telemetry/recall_store_query_log.py"
   ],
   "watches": [
     "src/menhir/mcp/contracts_tool.py",
+    "src/menhir/mcp/tools/recall/build_context.py",
     "src/menhir/infrastructure/telemetry/recall_store.py",
+    "src/menhir/infrastructure/telemetry/store.py",
+    "src/menhir/infrastructure/telemetry/async_writer.py",
     "src/menhir/mcp/telemetry/__init__.py",
     "src/menhir/mcp/service_access.py",
-    "src/menhir/mcp/tools/recall/build_context.py"
+    "src/menhir/api/routes_recall.py"
   ],
   "entry_points": [
-    "src/menhir/mcp/feedback.py#mint_recall_receipt",
-    "src/menhir/mcp/feedback.py#attach_recall_receipt",
-    "src/menhir/mcp/feedback.py#recall_receipt_footer",
-    "src/menhir/mcp/tools/ops/rate_recall.py#rate_recall"
+    "src/menhir/mcp/recall_query_log.py#log_recall_query",
+    "src/menhir/infrastructure/telemetry/recall_store_query_log.py#initialize_recall_query_log_schema",
+    "src/menhir/infrastructure/telemetry/recall_store_query_log.py#TelemetryRecallQueryLogMixin.record_recall_query"
   ],
   "tests": [
-    "tests/test_cf165_persistence_boundary.py",
-    "tests/test_recall_feedback.py",
     "tests/test_recall_query_log.py",
-    "tests/test_telemetry_stats.py"
+    "tests/test_recall_query_log_ownership.py",
+    "tests/test_context_builder.py",
+    "tests/test_sidecar_inventory_coverage.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "SCORE_SCALE is {useful: 1.0, partial: 0.5, noise: 0.0, unused: None} (feedback.py:26-31). 'unused' counts toward rating coverage and is excluded from the average, so score_value('unused') is None and a consumer that averages without filtering None fails. rate_recall lower-cases and strips the label and refuses anything not in the scale with McpToolRefusal (rate_recall.py:87-91)."
+      "text": "log_recall_query (recall_query_log.py:10-58) writes nothing unless settings.telemetry_record_recall_queries is on (:21-22) and the query is a non-empty string (:24-26), read from log_context['query'] and then payload['query']. MemorySettings.from_env() is re-read on every call (:20), so a settings change takes effect without a restart. Every exception, including a telemetry write failure, is swallowed and logged at DEBUG (:57-58), so query logging can never break the recall it describes (tests/test_recall_query_log.py)."
     },
     {
       "id": "I2",
-      "text": "RATABLE_OPERATIONS (feedback.py:34-36) is documented as the operations that mint a ratable receipt but is read only by tests/test_recall_history.py:325-327 and tests/test_recall_timeline.py:1070-1072; production never consults it (#1290). Which operations mint receipts is decided by who calls attach_recall_receipt (BaseJsonTool.render_recall_json in watched contracts_tool.py:366-381) or recall_receipt_footer (build_context), so the set can drift from reality without any test failing."
+      "text": "The result item and score keys depend on the operation (recall_query_log.py:31-35): recall_context_memories reads payload['relevant'] with 'similarity', recall_history reads payload['memories'] with 'cosine', recall_timeline reads payload['entries'] with 'score', and anything else reads payload['items'] with 'score'. log_context['result_rows'] overrides the payload rows when present (:38). Only rows whose uuid is a non-empty string are kept (:39-42), and a row without its score key keeps None rather than a fabricated score (:53)."
     },
     {
       "id": "I3",
-      "text": "_mint_token is 'r' + secrets.token_hex(8), 64 bits (feedback.py:47-51). mint_recall_receipt (:54-77) is best-effort: it returns None on any exception, including telemetry write failure, and records the receipt with the session and client of the current request, using '' when there is none. attach_recall_receipt (:124-131) stamps payload['recall_id'] only when a token was minted, so a failed mint silently leaves the response unratable."
+      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:407-414), which logs every JSON recall response before rendering it, and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
     },
     {
       "id": "I4",
-      "text": "recall_receipt_footer (:134-142) mints a new receipt on every call and returns '' on failure, but it never calls _log_recall_query, so build_context responses are never query-logged even when logging is enabled, unlike the JSON recall tools that go through attach_recall_receipt."
+      "text": "recall_store_query_log.py: initialize_recall_query_log_schema (:21-47) creates recall_query_log with created_at and token indexes; record_recall_query (:60-110) is the only writer and its INSERT column list omits token, so new rows always have token NULL (:85-92). The namespace is normalized before insert (:98) so an unowned legacy spelling cannot escape a namespace erasure. _storable_query (:50-56) stores the credential-redacted text, and returns None with a WARNING when the scan fails, so unchecked text is never stored; store_query_text=False stores only query_sha256 (:101-102). A failed write is swallowed at DEBUG (:109-110)."
     },
     {
       "id": "I5",
-      "text": "_log_recall_query (:80-121) does nothing unless settings.telemetry_record_recall_queries is on and payload['query'] is a non-empty string. It reads result ids and scores from payload['items'], falling back to payload['relevant'] when items is None, and stores the query text only when privacy_redact is off (store_query_text=not settings.privacy_redact, :118). All exceptions are swallowed, and MemorySettings.from_env() is re-read on every call (:90), so a settings change takes effect without a restart."
-    },
-    {
-      "id": "I6",
-      "text": "rate_recall identifies the caller from get_request_session (rate_recall.py:93-95) and passes recall_id or None to record_recall_feedback. reason is accepted but never persisted (reason=None, :107; CF-165). A missing match raises McpToolRefusal(code='not_found') (:109-115). The scoping lives in the store: a token is matched within the caller's session or client (unscoped when the caller presents neither identity), and without a token the most recent unrated receipt for the session, then the client, is rated (enforced in the owned recall_store_receipts.py, see I8)."
-    },
-    {
-      "id": "I7",
-      "text": "Tool contract: ToolScope.GLOBAL, required_tier 'agent', oauth scope menhir:write (rate_recall.py:72-76), because it writes only a telemetry sidecar score and has no tenant object to check. Neither file reads or writes the memory graph, so a rating never changes heat, ranking or promotion of any memory."
-    },
-    {
-      "id": "I8",
-      "text": "src/menhir/infrastructure/telemetry/recall_store_receipts.py: record_recall_receipt (12-36) is INSERT OR IGNORE and best-effort. record_recall_feedback (38-119) matches a token within the caller's session or client (60-83) with an unscoped fallback when the caller presents neither (84-88); without a token it claims the newest unrated receipt under BEGIN IMMEDIATE (94-107) and then UPDATEs the score (110-117). fetch_usefulness_stats (121-162) averages over scored receipts only (docstring 126-128), consistent with 'unused' being excluded from the average (I1). Callers: mcp/feedback.py:68, mcp/tools/ops/rate_recall.py:99, explorer/explorer_app_helpers.py:111."
-    },
-    {
-      "id": "I9",
-      "text": "src/menhir/infrastructure/telemetry/recall_store_query_log.py: initialize_recall_query_log_schema (16-42) creates the query log and record_recall_query (46-97) stores only the SHA-256 of the query when store_query_text is False (88-89), which feedback.py sets from privacy_redact (I5). It is best-effort and swallows every exception (96-97). Callers: mcp/feedback.py:106 and api/routes_recall.py:29; the off-loop wrapper is async_writer.py:169-175."
+      "text": "The query log is written from the MCP path through log_recall_query (recall_query_log.py:44-56), from REST /api/recall through _log_api_recall_query (watched api/routes_recall.py:32), and off the event loop through the async_writer wrapper (watched async_writer.py:173-175); the table is created by store.py:205. The token column is legacy: no new row writes it, and the recall_receipts table it referenced is covered only by erasure, export, reason scrubbing and the 90-day prune."
     }
   ],
   "audits": [

@@ -78,7 +78,6 @@ EXPECTED_TOOL_NAMES = frozenset({
     "restore_memory",
     "retire_memory",
     "query_structure",
-    "rate_recall",
     "read_flagged_memories",
     "recall_context_memories",
     "recall_history",

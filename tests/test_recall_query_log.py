@@ -1,4 +1,4 @@
-"""Opt-in recall query log: query text + ordered result ids linked to the recall receipt token."""
+"""Opt-in recall query log: query text and ordered result ids."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from menhir.api.routes import router
 from menhir.infrastructure.telemetry.erasure_purge import ErasureSubjects, purge_content
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.mcp import feedback
+from menhir.mcp.recall_query_log import log_recall_query
 
 pytestmark = pytest.mark.unit
 
@@ -62,30 +62,21 @@ def _rows(store: McpTelemetryStore) -> list[sqlite3.Row]:
         return conn.execute("SELECT * FROM recall_query_log ORDER BY id").fetchall()
 
 
-def _receipts(store: McpTelemetryStore) -> int:
-    with sqlite3.connect(store.db_path) as conn:
-        return conn.execute("SELECT COUNT(*) FROM recall_receipts").fetchone()[0]
-
-
 CTX = {"namespace": "ns-a", "limit": 7}
 
 
 def test_flag_off_writes_nothing(wired, monkeypatch):
     monkeypatch.delenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", raising=False)
-    payload = _payload()
-    feedback.attach_recall_receipt("recall_memories", payload, log_context=CTX)
-    assert payload["recall_id"]
+    log_recall_query("recall_memories", _payload(), log_context=CTX)
     assert _rows(wired) == []
-    assert _receipts(wired) == 1
 
 
 def test_flag_on_stores_query_and_ordered_ids(wired, monkeypatch):
     monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
     monkeypatch.delenv("MENHIR_PRIVACY_REDACT", raising=False)
-    payload = _payload()
-    feedback.attach_recall_receipt("recall_memories", payload, log_context=CTX)
+    log_recall_query("recall_memories", _payload(), log_context=CTX)
     (row,) = _rows(wired)
-    assert row["token"] == payload["recall_id"]
+    assert row["token"] is None
     assert row["operation"] == "recall_memories"
     assert row["query"] == QUERY
     assert row["query_sha256"] == hashlib.sha256(QUERY.encode()).hexdigest()
@@ -103,7 +94,7 @@ def test_flag_on_stores_query_and_ordered_ids(wired, monkeypatch):
 def test_flag_on_with_redact_omits_query_text(wired, monkeypatch):
     monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
     monkeypatch.setenv("MENHIR_PRIVACY_REDACT", "true")
-    feedback.attach_recall_receipt("recall_memories", _payload(), log_context=CTX)
+    log_recall_query("recall_memories", _payload(), log_context=CTX)
     (row,) = _rows(wired)
     assert row["query"] is None
     assert row["query_sha256"] == hashlib.sha256(QUERY.encode()).hexdigest()
@@ -113,9 +104,25 @@ def test_flag_on_with_redact_omits_query_text(wired, monkeypatch):
 def test_payload_without_query_is_not_logged(wired, monkeypatch):
     monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
     payload = {"items": [{"uuid": "x"}]}
-    feedback.attach_recall_receipt("read_flagged_memories", payload)
-    assert payload["recall_id"]
+    log_recall_query("read_flagged_memories", payload)
     assert _rows(wired) == []
+
+
+def test_render_recall_json_renders_payload_and_logs_query(wired, monkeypatch):
+    monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
+    from menhir.mcp.contracts import BaseJsonTool
+
+    class _FakeRecallTool(BaseJsonTool):
+        name = "recall_memories"
+
+        async def endpoint(self, **kwargs):  # pragma: no cover - not called here
+            return self.render_recall_json({"query": QUERY, "count": 0, "items": []})
+
+    out = _FakeRecallTool().render_recall_json({"query": QUERY, "count": 0, "items": []})
+    assert json.loads(out) == {"query": QUERY, "count": 0, "items": []}
+    assert "recall_id" not in out
+    (row,) = _rows(wired)
+    assert (row["operation"], row["query"]) == ("recall_memories", QUERY)
 
 
 def test_logging_failure_never_breaks_the_response(wired, monkeypatch):
@@ -123,9 +130,8 @@ def test_logging_failure_never_breaks_the_response(wired, monkeypatch):
     monkeypatch.setattr(
         wired, "record_recall_query", MagicMock(side_effect=RuntimeError("boom"))
     )
-    payload = _payload()
-    feedback.attach_recall_receipt("recall_memories", payload, log_context=CTX)
-    assert payload["recall_id"]
+    log_recall_query("recall_memories", _payload(), log_context=CTX)
+    assert _rows(wired) == []
 
 
 def _post_recall(store) -> None:

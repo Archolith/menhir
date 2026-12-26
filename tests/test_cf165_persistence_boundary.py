@@ -26,20 +26,26 @@ def _store(tmp_path) -> tuple[McpTelemetryStore, object]:
 
 def test_direct_recall_feedback_cannot_recreate_free_text_reason(tmp_path) -> None:
     store, db = _store(tmp_path)
-    store.record_recall_receipt(
-        token="r-1",
-        operation="recall_memories",
-        client_id="c",
-        session_id="s",
-    )
-    rated = store.record_recall_feedback(
-        token="r-1",
-        score_label="useful",
-        score_value=1.0,
-        session_id="s",
-        reason="private feedback that must not survive",
-    )
-    assert rated is not None
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO recall_receipts "
+            "(token, operation, client_id, session_id, created_at, score_label, score_value, "
+            "reason, rated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "r-1",
+                "recall_memories",
+                "c",
+                "s",
+                "2026-01-01T00:00:00",
+                "useful",
+                1.0,
+                "private feedback that must not survive",
+                "2026-01-01T00:01:00",
+            ),
+        )
+        # The update trigger too: a later write cannot put the text back.
+        conn.execute("UPDATE recall_receipts SET reason = 'private again' WHERE token = 'r-1'")
+        conn.commit()
 
     with sqlite3.connect(db) as conn:
         reason = conn.execute(

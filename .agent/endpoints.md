@@ -1210,22 +1210,6 @@ Query the structural code graph for project layout, files, imports, tests, and e
 - `files` output includes `[hot:N]` tag when a file has been modified N times since last full scan.
 - Use `ingest_project` to scan a project directory into the graph; a background watcher auto-refreshes every 30 minutes.
 
-### `rate_recall`
-Concept id: `mcp.tool.rate_recall`
-Required tier: `agent`
-
-Report how useful a prior recall/context result was — an operational quality signal for
-the usage dashboard. Self-reported (`agent_inference` grade); never affects memory heat,
-promotion, or ranking, so rate honestly. Call shortly after acting on a
-`recall_memories`/`recall_context_memories`/`read_flagged_memories`/`build_context` result.
-- **`score`** (str): One of `useful` (you cited/reused specific content), `partial`
-  (confirmed/narrowed direction but needed other sources), `noise` (irrelevant/stale/wrong),
-  or `unused` (not consulted).
-- **`recall_id`** (str, optional): The `recall_id` token from the recall response. If
-  omitted, rates the most recent unrated recall in this session.
-- **`reason`** (str, optional): Short note on why.
-- Returns confirmation of the rated recall, or an error if no matching recall exists.
-
 ### `get_memory_stats`
 Concept id: `mcp.tool.get_memory_stats`
 

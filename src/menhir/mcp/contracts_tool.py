@@ -407,15 +407,10 @@ class BaseJsonTool(BaseTool):
     def render_recall_json(
         self, payload: dict[str, Any], *, log_context: dict[str, Any] | None = None
     ) -> str:
-        """Render a recall payload after stamping a ratable ``recall_id`` token.
+        """Render a recall payload and record it in the opt-in recall query log."""
+        from menhir.mcp.recall_query_log import log_recall_query
 
-        Use this on the *success* path of recall tools so the agent can later call
-        ``rate_recall`` to report whether the result was useful. Best-effort — the
-        receipt never blocks the response (see ``menhir.mcp.feedback``).
-        """
-        from menhir.mcp.feedback import attach_recall_receipt
-
-        attach_recall_receipt(self.operation, payload, log_context=log_context)
+        log_recall_query(self.operation, payload, log_context)
         return render_json(payload)
 
     def error_mapper(self, error_text: str) -> str:

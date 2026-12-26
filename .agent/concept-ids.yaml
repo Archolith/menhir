@@ -377,9 +377,6 @@ mcp:
   mcp.tool.query_structure:
     owner: endpoints.md
     meaning: Query the structural code graph
-  mcp.tool.rate_recall:
-    owner: endpoints.md
-    meaning: Self-reported usefulness feedback for a prior recall
   mcp.tool.get_memory_stats:
     owner: endpoints.md
     meaning: Operational health summary for the memory system
