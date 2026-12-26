@@ -403,7 +403,7 @@ def _clause_before(text: str) -> str:
 #: Between a negation or hedge and a later attribute word it governs: filler, then at most one other
 #: word ("no dog allergy"). "Not only French" and "no doubt" deny nothing.
 _GOVERNED_GAP_RE = re.compile(
-    r"(?:\s+(?:a|an|any|the|my|have|has|had|be|been|really|yet|ever))*"
+    r"(?:\s+(?:a|an|any|the|my|have|has|had|got|be|been|really|yet|ever))*"
     r"(?:\s+(?!(?:only|just|merely|simply|doubt)\b)[\w'\u2019]+)?\s+",
     re.IGNORECASE,
 )

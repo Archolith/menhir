@@ -64,6 +64,8 @@ def _assert_value(sentence: str, attribute: str, value: bool, expected: str, sub
         # Known limit: this correct False is dropped, because the next row must be.
         ("I own cats but have no allergy.", "cat_allergy", "negated_value", "negated_value"),
         ("I own cats but have no dog allergy.", "cat_allergy", "negated_value", "negated_value"),
+        ("I have cats but haven't got an allergy.", "cat_allergy", "negated_value",
+         "boolean_source_mismatch"),
         ("I have cats but maybe an allergy.", "cat_allergy", "hedged_value",
          "boolean_source_mismatch"),
         ("I have an allergy to cats.", "cat_allergy", "admitted", "boolean_source_mismatch"),
