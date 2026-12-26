@@ -187,7 +187,7 @@ def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
 
 
 def drop_erasure_denylist_triggers(conn: sqlite3.Connection, *, drop_table: bool = False) -> int:
-    """Down-migration: drop every generated denylist trigger; optionally the denylist table.
+    """Down-migration: drop every generated denylist trigger; optionally its two tables.
 
     Returns the number of triggers dropped. The denylist rows are kept unless ``drop_table``,
     so re-running ``ensure_erasure_denylist`` restores the fence without losing it.
@@ -203,6 +203,7 @@ def drop_erasure_denylist_triggers(conn: sqlite3.Connection, *, drop_table: bool
         conn.execute(f'DROP TRIGGER IF EXISTS "{name}"')
     if drop_table:
         conn.execute(f"DROP TABLE IF EXISTS {DENYLIST_TABLE}")
+        conn.execute(f"DROP TABLE IF EXISTS {RELEASE_TABLE}")
     return len(names)
 
 

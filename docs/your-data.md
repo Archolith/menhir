@@ -89,9 +89,8 @@ namespace delete and unmerge do not depend on either switch.
   below). Views built from the memory stay as empty nodes: their text, values and subject names
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
-  an erase finishes, history recorded afterwards for a recreated "you" entity is saved again;
-  before, it was silently dropped forever. Databases already affected are repaired by a background
-  pass at startup, except ids whose erase epoch is unknown, which stay blocked.
+  an erase finishes, history recorded afterwards for the "you" entity is saved. A background pass
+  at startup lifts any block an earlier erase left, except on ids whose erase epoch is unknown.
 - **`delete_namespace(namespace, max_nodes=200, force=False, dry_run=False)`** is hard and
   irreversible, operator tier. REST equivalent: `DELETE /api/namespace/{ns}`. It removes the
   namespace's memories, TurnEvidence, typed assertions, TODOs and WorkArtifacts, the check notes
