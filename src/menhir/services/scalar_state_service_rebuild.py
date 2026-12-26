@@ -19,11 +19,12 @@ from menhir.services.scalar_state_service_core import (
     logger, _slot_of_view, _blank_spellings, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
 )
 
-def _state_assertion_ids(state: FoldedScalarState) -> list[str]:
+def _state_assertion_ids(state: FoldedScalarState, result: FoldResult) -> list[str]:
     """Sorted assertion ids behind one folded state: every claim in its slot, plus the contributors,
     prior anchors and absorbed occurrences (dedup can drop an absorbed one from the slot)."""
     ids: set[str] = set(state.contributor_ids)
-    for attr in ("assertion_ids", "superseded_anchor_ids", "absorbed_occurrence_ids"):
+    ids.update(dict(result.state_claims).get(state.slot_key, ()))
+    for attr in ("superseded_anchor_ids", "absorbed_occurrence_ids"):
         ids.update(getattr(state, attr, ()) or ())
     ids.discard("")
     return sorted(ids)
@@ -44,11 +45,12 @@ def _retirement_assertion_ids(
 
 
 def _audit_rebuild_stale_skipped(
-    namespace: str, subject_uuid: str, state: FoldedScalarState, res: dict[str, object],
+    namespace: str, subject_uuid: str, state: FoldedScalarState, result: FoldResult,
+    res: dict[str, object],
 ) -> None:
     """Record a write the sink rejected as stale (ids only: the folded state's assertion ids plus the
     surviving View's uuid)."""
-    _stale_details: dict[str, object] = {"assertion_ids": _state_assertion_ids(state)}
+    _stale_details: dict[str, object] = {"assertion_ids": _state_assertion_ids(state, result)}
     if res.get("uuid"):
         _stale_details["view_uuid"] = res.get("uuid")
     _audit.audit(
@@ -220,7 +222,7 @@ class ScalarRebuildMixin:
                 # correctly materialized, so it must NOT count as written and must NOT protect the
                 # (stale) View from retirement — surface it instead of concealing the failure.
                 stale_skipped.append({"slot_key": list(slot), "view_key": res.get("view_key")})
-                _audit_rebuild_stale_skipped(namespace, subject_uuid, state, res)
+                _audit_rebuild_stale_skipped(namespace, subject_uuid, state, result, res)
                 continue
             desired_slots.add(slot)
             written.append({
@@ -242,7 +244,7 @@ class ScalarRebuildMixin:
             _audit.audit(
                 "view_write", _write_state,
                 namespace=namespace, subject_uuid=subject_uuid,
-                details={"assertion_ids": _state_assertion_ids(state),
+                details={"assertion_ids": _state_assertion_ids(state, result),
                          "effective_tier": state.effective_tier,
                          "uuid": res.get("uuid")},
             )

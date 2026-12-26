@@ -100,8 +100,6 @@ class FoldedScalarState:
     count_actions: dict[str, Any] | None = None
     count_items: list[str] | None = None
     uncertain_occurrence_ids: list[str] = field(default_factory=list)
-    # Every claim in the slot, as on Abstention. A label for the audit log, not part of the state.
-    assertion_ids: tuple[str, ...] = field(default=(), compare=False)
 
     @property
     def slot_key(self) -> tuple[str, str, str, str, str]:
@@ -142,6 +140,10 @@ class FoldResult:
     states: list[FoldedScalarState] = field(default_factory=list)
     abstentions: list[Abstention] = field(default_factory=list)
     expiries: list[Expiry] = field(default_factory=list)
+    # (slot_key, every claim in the slot) for each state. Kept off FoldedScalarState: the state is
+    # the versioned projection payload, and this only labels audit rows.
+    state_claims: list[tuple[tuple[str, str, str, str, str], tuple[str, ...]]] = field(
+        default_factory=list, compare=False)
 
 
 #: Tolerant Neo4j-timestamp parse. Single definition in `domain.temporal` -- this parser was
@@ -420,7 +422,7 @@ def fold_assertions(
         key: tuple(sorted({str(m.get("assertion_id") or "") for m in members} - {""}))
         for key, members in slots.items()
     }
-    result.states = [replace(s, assertion_ids=slot_ids[s.slot_key]) for s in result.states]
+    result.state_claims = [(s.slot_key, slot_ids[s.slot_key]) for s in result.states]
     result.abstentions = [replace(a, assertion_ids=slot_ids[a.slot_key]) for a in result.abstentions]
     result.expiries = [replace(e, assertion_ids=slot_ids[e.slot_key]) for e in result.expiries]
     return result
