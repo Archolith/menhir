@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.namespace import (
     memory_scope_projection_cypher,
@@ -19,6 +19,7 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.repository_identity import remote_key
 from menhir.domain.retirement_marker import stored_memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import FALKOR, dialect_for
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_filter_cypher,
     row_erasure_gate_cypher,
@@ -28,7 +29,12 @@ _MAX_EVIDENCE = 4096
 _Group = tuple[str, str, str | None]
 
 
-def _identities(graph: Any, names: set[str]) -> dict[str, str]:
+class _PreferenceGraph(Protocol):
+    @property
+    def neo4j(self) -> FenceExecutor: ...
+
+
+def _identities(graph: _PreferenceGraph, names: set[str]) -> dict[str, str]:
     if not names:
         return {}
     rows = graph.neo4j.execute(
@@ -57,7 +63,7 @@ def _identities(graph: Any, names: set[str]) -> dict[str, str]:
     return {name: next(iter(ids)) for name, ids in matches.items() if len(ids) == 1}
 
 
-def resolve_preference(graph_adapter: Any, preference: Preference) -> Preference:
+def resolve_preference(graph_adapter: _PreferenceGraph, preference: Preference) -> Preference:
     """Resolve once, at admission. A future checkout cannot claim an unmatched observation."""
     sources = preference.source_projects or []
     names = {row["project"] for row in sources if row["project"]}
@@ -81,7 +87,7 @@ def resolve_preference(graph_adapter: Any, preference: Preference) -> Preference
     )
 
 
-def _observations(graph: Any, namespace: str | None, uuids: list[str]) -> list[dict[str, Any]]:
+def _observations(graph: _PreferenceGraph, namespace: str | None, uuids: list[str]) -> list[dict[str, Any]]:
     """Find the exact keys of hits, including enriched entities, before fetching live siblings."""
     dialect = dialect_for(graph.neo4j)
     params = {
@@ -159,7 +165,7 @@ def _observations(graph: Any, namespace: str | None, uuids: list[str]) -> list[d
 
 
 def preference_scopes(
-    graph: Any, episode_uuids: list[str], *, namespace: str | None, project: str | None,
+    graph: _PreferenceGraph, episode_uuids: list[str], *, namespace: str | None, project: str | None,
 ) -> dict[str, dict[str, Any]]:
     """Batch scope lookup for queue episodes, twins, enriched entities and approved candidates."""
     if not episode_uuids:

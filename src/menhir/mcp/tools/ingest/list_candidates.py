@@ -15,6 +15,28 @@ _NOTE_LIMIT = 160
 _NOTES_SHOWN = 3
 
 
+def _preference_lines(row: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    pref = row.get("preference") or {}
+    if pref:
+        origin = "explicit" if pref.get("explicit") else "inferred"
+        lines.append(
+            f"  preference={_field(pref.get('applies_to'))} ({origin}) "
+            f"project={_field(pref.get('project'))} situation={_field(pref.get('situation'))}"
+        )
+        if pref.get("user_statement"):
+            lines.append(f"  reported quote: {_field(pref['user_statement'], _CONTENT_LIMIT)}")
+    projects = pref.get("source_projects") or row.get("source_projects") or []
+    for item in projects[:8]:
+        lines.append(
+            f"  project={_field(item.get('project'), 80, 'unknown')} "
+            f"sessions={_field(item.get('sessions'))} inferred={_field(item.get('inferred'))}"
+        )
+    if len(projects) > 8:
+        lines.append(f"  {len(projects) - 8} more projects not shown.")
+    return lines
+
+
 async def list_candidates(namespace: str = "", limit: int = 20, source: str = "") -> str:
     """List candidates staged with add_candidate that are waiting for review.
 
@@ -112,23 +134,7 @@ class ListCandidatesTool(BaseTextTool):
                     else ""
                 )
             )
-            pref = row.get("preference") or {}
-            if pref:
-                origin = "explicit" if pref.get("explicit") else "inferred"
-                lines.append(
-                    f"  preference={_field(pref.get('applies_to'))} ({origin}) "
-                    f"project={_field(pref.get('project'))} situation={_field(pref.get('situation'))}"
-                )
-                if pref.get("user_statement"):
-                    lines.append(f"  reported quote: {_field(pref['user_statement'], _CONTENT_LIMIT)}")
-            projects = pref.get("source_projects") or row.get("source_projects") or []
-            for item in projects[:8]:
-                lines.append(
-                    f"  project={_field(item.get('project'), 80, 'unknown')} "
-                    f"sessions={_field(item.get('sessions'))} inferred={_field(item.get('inferred'))}"
-                )
-            if len(projects) > 8:
-                lines.append(f"  {len(projects) - 8} more projects not shown.")
+            lines.extend(_preference_lines(row))
             content = excerpt(row.get("content"), limit=_CONTENT_LIMIT)
             if content:
                 lines.append(f"  content: {content}")

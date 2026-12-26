@@ -96,6 +96,35 @@ async def add_candidate(
     )
 
 
+def _candidate_scope_fields(
+    namespace: str, structured: dict[str, Any] | None, applies_to: str | None,
+    project: str | None, situation: str | None, explicit: bool, user_statement: str | None,
+    source_projects: list[dict[str, Any]] | None, update_only: bool,
+) -> dict[str, Any]:
+    scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
+    scoped = applies_to is not None or project is not None or situation is not None or explicit or bool(user_statement)
+    if scoped or source_projects is not None:
+        from menhir.domain.preference_input import preference_input
+
+        try:
+            if scoped and structured is not None:
+                raise ValueError("Stage typed assertions separately from scoped preferences.")
+            preference_input(
+                applies_to if scoped else "unknown", project, situation, explicit, user_statement,
+                source_projects=source_projects, candidate=True,
+            )
+        except ValueError as exc:
+            raise McpToolRefusal(f"No candidate stored. {exc}", code="invalid_argument") from exc
+        if scoped:
+            scope.update(applies_to=applies_to, project=project, situation=situation,
+                         explicit=explicit, user_statement=user_statement)
+        if source_projects is not None:
+            scope["source_projects"] = source_projects
+    if update_only:
+        scope["update_only"] = True
+    return scope
+
+
 class AddCandidateTool(BaseTextTool):
     writes_namespace = True
     write_refusal_prefix = "Cannot stage candidate"
@@ -186,28 +215,12 @@ class AddCandidateTool(BaseTextTool):
         # is an emitter-side grouping label on a NEW write, not the address of an existing
         # object, so OBJECT never described this tool. It stages tenant memory -- an approved
         # candidate becomes recalled memory -- and did so with a hardcoded default group_id.
-        scope: dict[str, Any] = {"namespace": namespace} if namespace else {}
-        scoped = applies_to is not None or project is not None or situation is not None or explicit or bool(user_statement)
-        if scoped or source_projects is not None:
-            from menhir.domain.preference_input import preference_input
-
-            try:
-                if scoped and structured is not None:
-                    raise ValueError("Stage typed assertions separately from scoped preferences.")
-                preference_input(
-                    applies_to if scoped else "unknown", project, situation, explicit, user_statement,
-                    source_projects=source_projects, candidate=True,
-                )
-            except ValueError as exc:
-                raise McpToolRefusal(f"No candidate stored. {exc}", code="invalid_argument") from exc
-            if scoped:
-                type = "PREFERENCE"
-                scope.update(applies_to=applies_to, project=project, situation=situation,
-                             explicit=explicit, user_statement=user_statement)
-            if source_projects is not None:
-                scope["source_projects"] = source_projects
-        if update_only:
-            scope["update_only"] = True
+        scope = _candidate_scope_fields(
+            namespace, structured, applies_to, project, situation, explicit, user_statement,
+            source_projects, update_only,
+        )
+        if "applies_to" in scope:
+            type = "PREFERENCE"
         try:
             result = await backend.create_candidate(
                 content=content,
