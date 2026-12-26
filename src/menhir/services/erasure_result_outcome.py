@@ -11,7 +11,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 
-from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED
+from menhir.domain.erasure import (
+    SAVED_QUERIES_UNCHECKED,
+    only_saved_queries_unchecked,
+    own_erase_id,
+)
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.graph_operations_erasure_result import ErasureResult
 
@@ -35,7 +39,7 @@ def _number(derived: Mapping[str, object], key: str) -> int:
 
 
 def derived_summary(derived: Mapping[str, object]) -> dict[str, int | bool]:
-    """The derived-cleanup counters reported in the reply and kept in the stored result."""
+    """The derived-cleanup counters reported in the reply; the stored result keeps no counts."""
     return {
         "entities_deleted": _size(derived, "entities_deleted"),
         "entities_flagged": _size(derived, "entities_flagged"),
@@ -234,6 +238,66 @@ def record_late_twin_follow_up(
         add=[*_follow_reasons(follow), *(() if finished else (_LATE_TWIN_ERASE_FAILED,))],
         remove=() if not finished else (_LATE_TWIN_ERASE_FAILED,),
     )
+
+
+def erase_late_twin(
+    journal: GraphOperationsJournal,
+    graph_adapter: object,
+    node_uuid: str,
+    outcome: Mapping[str, object],
+    *,
+    erase: Callable[[], dict[str, object]],
+    erased_incomplete: str,
+    succeeded: frozenset[str],
+) -> dict[str, object]:
+    """Erase a twin flagged after the targets were resolved, and fold it into the reply.
+
+    The erase in ``outcome`` is already committed, so a graph error here must not lose its id: it
+    comes back as ``late_twin_erase_failed`` on that erase. A follow-up that failed with its own
+    notice still raises, because that notice names the erase that is unfinished.
+    """
+    op_id = own_erase_id(outcome)
+    pending = getattr(graph_adapter, "erasure_compensation_pending", None)
+    if not callable(pending):
+        return dict(outcome)
+    try:
+        if not pending(node_uuid):
+            return dict(outcome)
+        if op_id is not None:
+            mark_late_twin_pending(journal, op_id)
+        follow = erase()
+    except Exception as exc:
+        if op_id is None or getattr(exc, "erasure_notice", None) is not None:
+            raise
+        logger.warning("erasure %s: late twin check failed: %s", op_id, type(exc).__name__)
+        mark_late_twin_pending(journal, op_id)
+        return _late_twin_unknown(outcome, erased_incomplete=erased_incomplete)
+    finished = follow.get("reason") in succeeded or only_saved_queries_unchecked(follow)
+    clear = getattr(graph_adapter, "clear_erasure_compensation", None)
+    if callable(clear) and finished:
+        try:
+            clear(node_uuid)  # otherwise the flag stays, and the sweep tries again
+        except Exception as exc:
+            if op_id is None:
+                raise
+            # The twin is gone; only its flag is left, so the result does not change.
+            logger.warning("erasure %s: twin flag not cleared: %s", op_id, type(exc).__name__)
+    if op_id is not None:
+        record_late_twin_follow_up(journal, op_id, follow, finished=finished)
+    # CF-325: a follow-up that is itself erased_incomplete left residue; the outer reply
+    # must not stay a success class over it.
+    return late_twin_outcome(
+        outcome, follow, finished=finished,
+        erased_incomplete=erased_incomplete, succeeded=succeeded,
+    )
+
+
+def _late_twin_unknown(
+    outcome: Mapping[str, object], *, erased_incomplete: str
+) -> dict[str, object]:
+    """The reply when the twin check or its erase could not run."""
+    codes = dict.fromkeys([*_follow_reasons(outcome), _LATE_TWIN_ERASE_FAILED])
+    return {**outcome, "reason": erased_incomplete, "incomplete_reasons": list(codes)}
 
 
 def late_twin_outcome(

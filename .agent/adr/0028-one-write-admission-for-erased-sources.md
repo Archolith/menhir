@@ -378,6 +378,10 @@ Known limits:
   first addition, or if that addition fails and the second one fails or never happens (the follow-up
   raises or the process stops).
 - A late twin that the sweep finishes later leaves the old `late_twin_erase_failed` code in place.
+- A graph error while checking for a late twin saves `late_twin_erase_failed` even if there was none.
+- A replay that repeats the purge saves what the repeat run found, not what the first run found.
+- The reasons a re-sent namespace erase carries over are lost if it stops before its commit. The
+  earlier erase's own record keeps them.
 
 ## Rollout
 

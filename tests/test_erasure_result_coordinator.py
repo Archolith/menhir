@@ -21,7 +21,7 @@ from menhir.infrastructure.graph_operations_erasure_result import (
     read_erasure_result,
 )
 from menhir.infrastructure.graph_operations_graph_step import parse_graph_step_record
-from menhir.services import erasure_coordinator
+from menhir.services import erasure_coordinator, erasure_result_outcome
 from menhir.services.erasure_coordinator import (
     ERASED,
     ERASED_INCOMPLETE,
@@ -373,8 +373,11 @@ def test_late_twin_that_fails_keeps_the_failure_code_and_its_reasons(tmp_path, m
     }
 
 
-def test_late_twin_follow_up_raising_keeps_the_pessimistic_code(tmp_path, monkeypatch):
-    coord = _coordinator(tmp_path, _PendingOnce())
+@pytest.mark.parametrize("noticed", [False, True])
+def test_late_twin_follow_up_raising_keeps_the_pessimistic_code(tmp_path, monkeypatch, noticed):
+    """The first erase keeps its id; a follow-up with its own notice raises to name itself."""
+    adapter = _PendingOnce()
+    coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     _seed_revision(db, "q-1")
     real_run = coord._run
@@ -383,15 +386,90 @@ def test_late_twin_follow_up_raising_keeps_the_pessimistic_code(tmp_path, monkey
     def fail_the_follow_up(*args, **kwargs):
         calls["count"] += 1
         if calls["count"] == 2:
-            raise RuntimeError("follow-up failed")
+            error = RuntimeError("follow-up failed")
+            if noticed:
+                error.erasure_notice = "Erase follow-op did not finish."
+            raise error
         return real_run(*args, **kwargs)
 
     monkeypatch.setattr(coord, "_run", fail_the_follow_up)
 
-    with pytest.raises(RuntimeError, match="follow-up failed"):
-        coord.erase_memory("q-1")
+    if noticed:
+        with pytest.raises(RuntimeError, match="follow-up failed"):
+            coord.erase_memory("q-1")
+    else:
+        out = coord.erase_memory("q-1")
+        assert out["op_id"] == _only_op_id(db)
+        assert out["reason"] == ERASED_INCOMPLETE
+        assert out["incomplete_reasons"] == ["late_twin_erase_failed"]
 
+    assert adapter.cleared == []
     assert _stored(coord, _only_op_id(db)) == {
+        "reason": ERASED_INCOMPLETE,
+        "incomplete_reasons": ["late_twin_erase_failed"],
+        "resumed": False,
+    }
+
+
+def test_a_graph_error_in_the_twin_check_keeps_the_erase_id(tmp_path, caplog):
+    """The connection drops right after the commit: the reply still names the finished erase."""
+
+    def dropped():
+        raise RuntimeError("SECRET-GRAPH-TEXT")
+
+    adapter = _PendingOnce(on_pending=dropped)
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    _seed_revision(db, "q-1")
+
+    with caplog.at_level(logging.WARNING):
+        out = coord.erase_memory("q-1")
+
+    assert out["op_id"] == _only_op_id(db)
+    assert out["reason"] == ERASED_INCOMPLETE
+    assert out["incomplete_reasons"] == ["late_twin_erase_failed"]
+    assert adapter.deleted_nodes == ["q-1"]
+    assert "SECRET-GRAPH-TEXT" not in caplog.text
+    assert coord.journal.get(out["op_id"])["state"] == "COMMITTED"
+    assert _stored(coord, out["op_id"]) == {
+        "reason": out["reason"],
+        "incomplete_reasons": out["incomplete_reasons"],
+        "resumed": False,
+    }
+
+
+def test_a_graph_error_clearing_the_flag_keeps_the_finished_result(tmp_path, monkeypatch):
+    adapter = _PendingOnce()
+    coord = _coordinator(tmp_path, adapter)
+    db = tmp_path / "t.db"
+    _seed_revision(db, "q-1")
+    monkeypatch.setattr(adapter, "clear_erasure_compensation", _die)
+
+    out = coord.erase_memory("q-1")
+
+    assert out["reason"] == ERASED and out["late_twin_erased"] == ERASED
+    assert _stored(coord, out["op_id"]) == {
+        "reason": ERASED,
+        "incomplete_reasons": [],
+        "resumed": False,
+    }
+
+
+def test_the_second_amend_repeats_the_code_when_the_first_one_failed(tmp_path, monkeypatch):
+    coord = _coordinator(tmp_path, _PendingOnce())
+    db = tmp_path / "t.db"
+    _seed_revision(db, "q-1")
+    replies = [coord._run, lambda **_kw: {"reason": ERASED_INCOMPLETE, "op_id": "follow-op"}]
+    monkeypatch.setattr(coord, "_run", lambda **kw: replies.pop(0)(**kw))
+    amends = [_die, coord.journal.amend_erasure_result]
+    monkeypatch.setattr(
+        coord.journal, "amend_erasure_result", lambda op, **kw: amends.pop(0)(op, **kw)
+    )
+
+    out = coord.erase_memory("q-1")
+
+    assert replies == [] and amends == []
+    assert _stored(coord, out["op_id"]) == {
         "reason": ERASED_INCOMPLETE,
         "incomplete_reasons": ["late_twin_erase_failed"],
         "resumed": False,
@@ -403,15 +481,18 @@ def test_death_between_the_amend_and_the_follow_up_keeps_the_code(tmp_path, monk
     coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     _seed_revision(db, "q-1")
-    real_mark = erasure_coordinator.mark_late_twin_pending
+    real_mark = erasure_result_outcome.mark_late_twin_pending
+
+    class _Death(BaseException):
+        """Not an Exception, so no handler can turn it into a reply."""
 
     def mark_then_die(journal, op_id):
         real_mark(journal, op_id)
-        raise _Crash("died before follow-up")
+        raise _Death
 
-    monkeypatch.setattr(erasure_coordinator, "mark_late_twin_pending", mark_then_die)
+    monkeypatch.setattr(erasure_result_outcome, "mark_late_twin_pending", mark_then_die)
 
-    with pytest.raises(_Crash):
+    with pytest.raises(_Death):
         coord.erase_memory("q-1")
 
     assert adapter.deleted_nodes == ["q-1"] and adapter.cleared == []
