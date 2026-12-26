@@ -66,6 +66,40 @@ class AdoptMixin:
         for query in self._adopt_statements():
             self.neo4j.execute(query, params)
 
+    def rows_to_adopt(self, project_name: str, project_id: str | None) -> list[dict[str, object]]:
+        """What `adopt_rows` would touch, so that a caller can plan for it; nothing when it is not needed.
+
+        That is a row another identity left behind, a row without an id, which may double one of the
+        publisher's own, and one of its own rows under another name.
+        """
+        if not project_id:
+            return []
+        columns = "o.structure_path AS path, o.structure_role AS role, o.source AS source"
+        params = {"project": project_name, "project_id": project_id}
+        return [
+            *self.neo4j.execute(
+                _ADOPTABLE
+                + f"""
+      AND o.structure_path IS NOT NULL AND coalesce(o.structure_project_id, '') <> $project_id
+      AND (o.structure_project_id IS NOT NULL OR o.structure_role <> 'document' OR o.source = 'project-scan')
+    RETURN {columns}
+""",
+                params,
+            ),
+            *self.neo4j.execute(
+                f"""
+                MATCH (o:Entity {{structure_project_id: $project_id}})
+                WHERE o.structure_path IS NOT NULL AND o.structure_project <> $project
+                  AND (o.structure_role <> 'document' OR o.source = 'project-scan')
+                RETURN {columns}
+                """,
+                params,
+            ),
+        ]
+
+    def adopt_rows(self, project_name: str, project_id: str | None) -> None:
+        self._adopt_rows_under_name(project_name, project_id)
+
     @staticmethod
     def _adopt_statements() -> list[str]:
         def move(rel_type: str, key: str | None = None) -> str:

@@ -10,6 +10,7 @@
   ],
   "watches": [
     "src/menhir/config/settings_model.py",
+    "src/menhir/infrastructure/falkor_publish.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",

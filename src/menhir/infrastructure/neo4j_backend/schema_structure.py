@@ -131,6 +131,7 @@ class SchemaStructureMixin:
         attribution: object | None = None,
     ) -> dict[str, int]:
         from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.structure_publication import SaveStep, plan_folder_saves, save_steps
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
             WRITE_AUTH_SYSTEM,
@@ -140,6 +141,7 @@ class SchemaStructureMixin:
             admit_structure_writer,
             lock_structure_project,
             release_structure_writer,
+            renew_structure_writer,
         )
 
         if not getattr(scan, "project_id", None):
@@ -164,28 +166,34 @@ class SchemaStructureMixin:
             )
         if attribution is None:
             attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
-        handle = admit_structure_writer(
-            self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
-        )
+        label = str(getattr(scan, "name", "") or "")
+        handle = admit_structure_writer(self._store, label=label, claim=claim)
+        # The publish writes their project rows, so it locks every name it refers to.
+        referred_names = [
+            ref.target_project for ref in (getattr(scan, "cross_project_refs", []) or [])
+        ] + [nested.name for nested in (getattr(scan, "nested_repos", []) or [])]
         try:
-            def _publish(tx: Any) -> dict[str, int]:
-                # The publish writes their project rows, so it locks every name it refers to.
-                lock_structure_project(
-                    tx, claim, scan_generation=int(generation),
-                    structure_name=str(getattr(scan, "name", "") or ""),
-                    referred_names=[
-                        ref.target_project
-                        for ref in (getattr(scan, "cross_project_refs", []) or [])
-                    ] + [
-                        nested.name
-                        for nested in (getattr(scan, "nested_repos", []) or [])
-                    ],
-                    observation_at=observation_at,
-                    attribution=attribution,
-                )
-                return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
+            def _publish(step: SaveStep | None) -> dict[str, int]:
+                def _work(tx: Any) -> dict[str, int]:
+                    lock_structure_project(
+                        tx, claim, scan_generation=int(generation),
+                        structure_name=str(getattr(scan, "name", "") or ""),
+                        referred_names=referred_names,
+                        observation_at=observation_at,
+                        attribution=attribution,
+                        record=step is None or step.final,
+                    )
+                    writer = StructureGraphWriter(tx)
+                    return writer.write_project(scan, session_id, user_id) if step is None else step.apply(writer)
 
-            return self._store.execute_write(_publish)
+                return self._store.execute_write(_work)
+
+            def _renew() -> None:
+                nonlocal handle
+                handle = renew_structure_writer(self._store, handle, label=label, claim=claim)
+
+            steps = plan_folder_saves(StructureGraphWriter(self._store), scan, session_id, user_id)
+            return save_steps(steps, _publish, _renew)
         finally:
             release_structure_writer(self._store, handle)
 

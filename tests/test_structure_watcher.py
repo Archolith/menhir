@@ -32,6 +32,7 @@ def _legacy_identity_file(root, project_id: str) -> None:
 class _StubGraphAdapter:
     """Minimal graph adapter stub for structure watcher tests."""
     _projects: list[dict[str, str]] = field(default_factory=list)
+    active_writers: list[dict[str, object]] = field(default_factory=list)
     _fingerprints: dict[str, str] = field(default_factory=dict)
     _write_calls: list[tuple[str, str, str]] = field(default_factory=list)
 
@@ -86,6 +87,9 @@ class _StubGraphAdapter:
         self, project_name: str, *, project_id: str | None = None
     ) -> str | None:
         return self._fingerprints.get(project_name)
+
+    def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
+        return self.active_writers
 
     def begin_structure_scan(self, claim: object) -> int:
         return 1
@@ -191,6 +195,27 @@ class TestRefreshStructureGraphs:
         assert result["skipped"] == 1
         assert result["scanned"] == 0
         assert len(adapter._write_calls) == 0
+
+    @pytest.mark.parametrize(("age_s", "skipped"), [(5, 1), (901, 0)])
+    async def test_a_project_being_saved_is_left_alone(self, tmp_path, age_s, skipped):
+        """A new scan number would stop the save. A slot past 15 minutes belongs to a dead writer."""
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        _legacy_identity_file(tmp_path, "id-my-proj")
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(tmp_path)}],
+            active_writers=[{"id": "w", "age_s": age_s}],
+        )
+        with (
+            patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner,
+            patch.object(adapter, "begin_structure_scan", return_value=1) as begin,
+        ):
+            scanner.return_value.scan.return_value = _FakeScan(name="my-proj")
+            result = await refresh_structure_graphs(adapter)
+
+        assert (result["skipped"], result["scanned"]) == (skipped, 1 - skipped)
+        assert begin.called is not bool(skipped)
+        assert result["details"][0]["status"] == ("save_in_progress" if skipped else "refreshed")
 
     async def test_changed_fingerprint_rescans(self, tmp_path):
         from menhir.services.scheduler_tasks import refresh_structure_graphs

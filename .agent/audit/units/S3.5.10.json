@@ -18,7 +18,9 @@
     "src/menhir/mcp/contracts_tool.py",
     "src/menhir/mcp/service_access.py",
     "src/menhir/cli/output.py",
-    "src/menhir/domain/retrieval_tuning.py"
+    "src/menhir/domain/retrieval_tuning.py",
+    "src/menhir/domain/profile_line.py",
+    "src/menhir/domain/value_change.py"
   ],
   "entry_points": [
     "src/menhir/services/context_builder.py#ContextBuilderService.build_context",

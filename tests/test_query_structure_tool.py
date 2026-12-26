@@ -1128,3 +1128,31 @@ def test_list_structure_projects_rows_carry_host_and_index_fields(engine: str) -
         "coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty",
     ):
         assert needle in query, needle
+
+
+@pytest.mark.parametrize("first_scan", [True, False])
+@pytest.mark.parametrize("query_type", ["blast_radius", "affected_tests", "imports", "tests", "overview"])
+def test_a_project_that_is_still_being_saved_gives_no_all_clear(query_type: str, first_scan: bool) -> None:
+    """A large project is saved folder by folder, and any folder to come may hold a caller."""
+    coverage = {"known": True, "partial_index": True, "files_eligible": 100, "files_indexed": 100,
+                "folders_total": 40, "folders_pending": 12, "first_scan": first_scan}
+    data = {
+        "blast_radius": _blast(coverage=coverage),
+        "affected_tests": {"changed_files": ["a.py"], "affected_source_files": [], "test_files": [],
+                           "test_command": "pytest", "coverage": coverage},
+        "imports": {"imports": [], "imported_by": []},
+        "tests": [],
+        "overview": {"project": "p1", "description": "", "stack": "python", "entities": {}, "edges": {},
+                     "coverage": coverage, "contains_repos": []},
+    }[query_type]
+    out = _run_text(_backend(_projects(**coverage), data), query_type=query_type, project="p1", path="a.py")
+    assert "12 of 40 folders" in out
+    assert ("not stored yet" if first_scan else "still show the previous scan") in out
+    assert "fully indexed" not in out and "100/100" not in out and "cap dropped" not in out
+
+
+def test_the_project_list_says_which_project_is_still_being_saved() -> None:
+    projects = _projects(partial_index=True, folders_total=40, folders_pending=12, first_scan=True)
+    out = _run(_backend(projects, None), query_type="projects")
+    assert "STILL BEING SAVED" in out and "12 of 40 folders" in out
+    assert "cap" not in out

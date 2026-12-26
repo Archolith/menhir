@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.project_scanner_core import FileEntry, ImportEdge
 from menhir.infrastructure.polyglot_treesitter_bindings import (
     FileImports, ImportTarget,
@@ -25,7 +26,7 @@ from menhir.infrastructure.polyglot_treesitter_rust import bind_rust_imports
 from menhir.infrastructure.polyglot_treesitter_symbols import _read_go_module_path
 
 if TYPE_CHECKING:
-    from tree_sitter import Node
+    from tree_sitter import Node, Tree
 
 
 
@@ -127,49 +128,58 @@ def _extract_go_package(tree: Node, data: bytes) -> str:
     return _node_text(ident, data).strip() if ident is not None else ""
 
 
-@dataclass
-class _ParsedFiles:
-    """Every parsed file's tree plus the lookups the import pass resolves names against."""
+#: A file in one of these can only be linked once every file in them has been read.
+_RESOLVED_AGAINST = frozenset({*_TS_JS_LANGS, *_JVM_LANGS, "go"})
 
-    parsed: dict[str, tuple[str, Any, bytes]] = field(default_factory=dict)
+
+@dataclass
+class _PackageIndex:
+    """The lookups the import pass resolves names against."""
+
     jvm_by_fqn: dict[str, str] = field(default_factory=dict)
     jvm_by_pkg: dict[str, list[str]] = field(default_factory=dict)
     go_by_dir: dict[str, list[str]] = field(default_factory=dict)
     packages: dict[str, str] = field(default_factory=dict)
 
+    @classmethod
+    def of(cls, files: list[tuple[str, str]]) -> _PackageIndex:
+        index = cls()
+        for path, lang in files:
+            if lang == "go" and not path.endswith("_test.go"):
+                index.go_by_dir.setdefault(os.path.dirname(path), []).append(path)
+        return index
 
-def _parse_and_index(
-    root: Path, files: list[FileEntry], read_text_fn: Callable[[Path], str]
-) -> _ParsedFiles:
-    """Parse every Tier-1 file once and record the JVM/Go package indexes."""
-    index = _ParsedFiles()
-    for fe in files:
-        lang = lang_for_path(fe.rel_path)
-        if lang is None:
-            continue
-        if lang == "go" and not fe.rel_path.endswith("_test.go"):
-            index.go_by_dir.setdefault(os.path.dirname(fe.rel_path), []).append(fe.rel_path)
+    def add_package(self, path: str, lang: str, tree: Tree, data: bytes) -> None:
+        """Record the package a JVM or Go file declares."""
+        if lang == "go":
+            package = _extract_go_package(tree, data)
+        else:
+            package, _ = _extract_jvm_package_and_imports(tree, data, lang)
+        if not package:
+            return
+        self.packages[path] = package
+        if lang in _JVM_LANGS:
+            stem = os.path.splitext(os.path.basename(path))[0]
+            self.jvm_by_fqn[f"{package}.{stem}"] = path
+            self.jvm_by_pkg.setdefault(package, []).append(path)
+
+
+def _parsed_files(
+    root: Path, files: Iterable[tuple[str, str]], read_text_fn: Callable[[Path], str]
+) -> Iterator[tuple[str, str, Tree, bytes]]:
+    """Path, language, tree and bytes of each readable file, one at a time.
+
+    A tree takes many times the size of its file, so holding every tree of a large project at once
+    took gigabytes.
+    """
+    for path, lang in files:
         try:
-            text = read_text_fn(root / fe.rel_path)
+            text = read_text_fn(root / path)
         except OSError:
             continue
-        parse_lang = "cpp" if lang == "c" and fe.rel_path.lower().endswith(".h") else lang
-        tree, data = _parse_tree(text, parse_lang)
-        if tree is None:
-            continue
-        index.parsed[fe.rel_path] = (lang, tree, data)
-        if lang in _JVM_LANGS:
-            pkg, _ = _extract_jvm_package_and_imports(tree, data, lang)
-            stem = os.path.splitext(os.path.basename(fe.rel_path))[0]
-            if pkg:
-                index.jvm_by_fqn[f"{pkg}.{stem}"] = fe.rel_path
-                index.jvm_by_pkg.setdefault(pkg, []).append(fe.rel_path)
-                index.packages[fe.rel_path] = pkg
-        elif lang == "go":
-            pkg = _extract_go_package(tree, data)
-            if pkg:
-                index.packages[fe.rel_path] = pkg
-    return index
+        tree, data = _parse_tree(text, "cpp" if lang == "c" and path.lower().endswith(".h") else lang)
+        if tree is not None:
+            yield path, lang, tree, data
 
 
 def extract_polyglot_imports(
@@ -188,9 +198,9 @@ def extract_polyglot_imports(
     if not is_treesitter_available():
         return [], {}
 
-    file_set = {f.rel_path for f in files}
-    known_files = frozenset(file_set)
-    index = _parse_and_index(root, files, read_text_fn)
+    known_files = frozenset(f.rel_path for f in files)
+    file_set = set(known_files)
+    languages = [(f.rel_path, lang) for f in files if (lang := lang_for_path(f.rel_path)) is not None]
     go_module = _read_go_module_path(root)
     edges: list[ImportEdge] = []
     seen_edges: set[tuple[str, str]] = set()
@@ -203,18 +213,22 @@ def extract_polyglot_imports(
             seen_edges.add(key)
             edges.append(ImportEdge(source_path=src, target_path=tgt))
 
-    for rel_path, (lang, tree, data) in index.parsed.items():
+    file_imports: dict[str, FileImports] = {}
+    index = _PackageIndex.of(languages)
+    # First what other files are resolved against: exports, and the packages files declare.
+    first = [(path, lang) for path, lang in languages if lang in _RESOLVED_AGAINST]
+    for rel_path, lang, tree, data in _parsed_files(root, first, read_text_fn):
         if lang in _TS_JS_LANGS:
+            file_imports[rel_path] = FileImports(file_set=known_files)  # `JsModules` holds its imports
             for tgt in js_modules.add(rel_path, tree, data):
                 add_edge(rel_path, tgt)
+        else:
+            index.add_package(rel_path, lang, tree, data)
 
-    file_imports: dict[str, FileImports] = {}
-    for rel_path, (lang, tree, data) in index.parsed.items():
-        bound = FileImports(
-            package=index.packages.get(rel_path, ""), file_set=known_files
-        )
-        if lang not in _TS_JS_LANGS:  # `JsModules` holds what these files import
-            bound.class_fields = class_field_table(tree.root_node, data, lang)
+    rest = [(path, lang) for path, lang in languages if lang not in _TS_JS_LANGS]
+    for rel_path, lang, tree, data in _parsed_files(root, rest, read_text_fn):
+        bound = FileImports(package=index.packages.get(rel_path, ""), file_set=known_files)
+        bound.class_fields = class_field_table(tree.root_node, data, lang)
         file_imports[rel_path] = bound
         _bind_file_imports(
             rel_path, lang, tree, data, file_set, add_edge, bound, index, go_module
@@ -231,7 +245,7 @@ def _bind_file_imports(
     file_set: set[str],
     add_edge: Callable[[str, str], None],
     bound: FileImports,
-    index: _ParsedFiles,
+    index: _PackageIndex,
     go_module: str,
 ) -> None:
     if lang in _JVM_LANGS:
@@ -251,7 +265,7 @@ def _bind_file_imports(
 
 def _bind_jvm(
     rel_path: str, lang: str, tree: Node, data: bytes,
-    add_edge: Callable[[str, str], None], bound: FileImports, index: _ParsedFiles,
+    add_edge: Callable[[str, str], None], bound: FileImports, index: _PackageIndex,
 ) -> None:
     bound.top_level_types = _jvm_top_level_types(tree.root_node, data, lang)
     _, imports = _extract_jvm_imports(tree, data)
@@ -271,7 +285,7 @@ def _bind_jvm(
 
 def _bind_jvm_member(
     rel_path: str, path: str, alias: str, add_edge: Callable[[str, str], None],
-    bound: FileImports, index: _ParsedFiles,
+    bound: FileImports, index: _PackageIndex,
 ) -> None:
     """`import x.C.m` and `import static x.C.m` bind m to the member m of the class C."""
     parent, sym = path.rsplit(".", 1) if "." in path else ("", path)
@@ -290,7 +304,7 @@ def _bind_jvm_member(
 
 def _bind_go(
     rel_path: str, tree: Node, data: bytes, add_edge: Callable[[str, str], None],
-    bound: FileImports, index: _ParsedFiles, go_module: str,
+    bound: FileImports, index: _PackageIndex, go_module: str,
 ) -> None:
     if rel_path.endswith("_test.go"):
         for tgt in index.go_by_dir.get(os.path.dirname(rel_path), ()):
@@ -308,7 +322,7 @@ def _bind_go(
                 bound.bind((), _go_local_name(alias, tgt, index, written), ImportTarget(tgt, ""))
 
 
-def _go_local_name(alias: str, target: str, index: _ParsedFiles, written: bool) -> str:
+def _go_local_name(alias: str, target: str, index: _PackageIndex, written: bool) -> str:
     """A written alias binds itself; an unaliased import binds the declared package name."""
     if written:
         return alias

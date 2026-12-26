@@ -219,6 +219,9 @@ def test_watcher_refreshes_the_binding_when_files_are_unchanged(
         def list_structure_projects(self) -> list[dict[str, str]]:
             return [{"name": "shop", "root_path": str(root)}]
 
+        def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
+            return []
+
         def get_scan_fingerprint(self, name: str, *, project_id: str | None = None) -> str:
             return fingerprint
 

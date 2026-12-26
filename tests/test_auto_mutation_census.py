@@ -182,6 +182,10 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories":
+        ("derived", "code index rebuild"),
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in":
+        ("derived", "code index rebuild"),
     _I + "structure_queries_retire.py::RetireMixin._retire_rows":
         ("derived", "code index rebuild; retires file, directory and document rows (#910)"),
     _I + "structure_queries_retire.py::RetireMixin._collect_removed_files":
@@ -360,6 +364,8 @@ EXEMPT: dict[str, str] = {
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_project_call_edges": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_directories": _CODE_INDEX,
     _I + "structure_queries_cleanup.py::CleanupMixin._delete_stale_role_entities": _CODE_INDEX,
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_directories": _CODE_INDEX,
+    _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in": _CODE_INDEX,
     _I + "structure_queries_retire.py::RetireMixin._retire_rows": _CODE_INDEX,
     _I + "structure_queries_retire.py::RetireMixin._collect_removed_files": _CODE_INDEX,
     _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements": _CODE_INDEX,
