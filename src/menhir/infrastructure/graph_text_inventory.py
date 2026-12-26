@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
+from uuid import UUID
 
 
 class HolderSelector(str, Enum):
@@ -62,6 +64,76 @@ class TextHolder:
 #: absorbs another memory; followed by ``<uuid>) on <date> ---``. The erase cuts these blocks.
 ABSORBED_BLOCK_SEPARATOR = "\n\n--- Absorbed from superseded memory ("
 
+
+def _has_absorbed_block(text: str, uuid: str) -> bool:
+    return f"{ABSORBED_BLOCK_SEPARATOR}{uuid})" in text
+
+
+def _absorbed_block_sources(text: str) -> list[str]:
+    """Uuids heading the absorbed blocks of ``text``. Anything else after the separator is a
+    memory's own words and must not reach a structural property."""
+    sources = []
+    for part in text.split(ABSORBED_BLOCK_SEPARATOR)[1:]:
+        head = part.split(")", 1)[0]
+        try:
+            if str(UUID(head)) == head:
+                sources.append(head)
+        except ValueError:
+            continue
+    return sources
+
+
+def _absorbed_carriers(row: dict[str, Any]) -> dict[str, list[str]]:
+    """Every memory whose text ``row`` took in, with the uuids whose block holds that text."""
+    carriers: dict[str, list[str]] = {}
+    for source in [
+        *(str(u) for u in row.get("absorbed_from") or []),
+        *_absorbed_block_sources(str(row.get("content") or "")),
+        *_absorbed_block_sources(str(row.get("original_content") or "")),
+    ]:
+        carriers[source] = [source]
+    for link in row.get("absorbed_via") or []:
+        source, _, carrier = str(link).partition(">")
+        if carrier not in carriers.setdefault(source, []):
+            carriers[source].append(carrier)
+    return carriers
+
+
+def absorbed_via_links(
+    keep_uuid: str, keep: dict[str, Any], target_uuid: str, target: dict[str, Any]
+) -> list[str]:
+    """New ``absorbed_via`` entries for ``keep`` when it takes in ``target``'s content (#902).
+
+    An entry is ``<source>><carrier>``: erasing ``source`` must also cut ``carrier``'s block. The
+    carrier is the source itself while its own block is still in the text being merged, and the
+    target once the target's text was rewritten over it. ``keep`` is the carrier when it had
+    already taken the source in and was rewritten since: no block marks that text, so the erase
+    blanks it. ``keep`` can itself be a source (a merged-away memory that came back): the link is
+    kept for the next memory that takes ``keep`` in. Rows are the locked reads, before the target's
+    block is appended.
+    """
+    content = str(target.get("content") or "")
+    keep_content = str(keep.get("content") or "")
+    known = _absorbed_carriers(keep)
+    taken = _absorbed_carriers(target)
+    links = [
+        f"{source}>{carrier if _has_absorbed_block(content, carrier) else target_uuid}"
+        for source, carriers in taken.items()
+        for carrier in carriers
+    ]
+    links += [
+        f"{source}>{keep_uuid}"
+        for source in [target_uuid, *taken]
+        if source in known
+        and not any(_has_absorbed_block(keep_content, c) for c in known[source])
+    ]
+    present = set(keep.get("absorbed_via") or [])
+    return [
+        link for link in dict.fromkeys(links)
+        if link not in present and link != f"{keep_uuid}>{keep_uuid}"
+    ]
+
+
 #: Entity properties that never hold memory text. Everything else on an Entity is text.
 #: Each group says why it is structural; a property belongs here only with that argument.
 ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
@@ -85,7 +157,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         # Erasure and rederive state (uuids, epochs, flags).
         "rederive_pending", "rederive_reason", "rederive_flagged_at", "created_epoch",
         "erasure_scrubbed_epoch", "raw_capture", "raw_capture_for", "absorbed_from",
-        "merged_from", "merge_irreversible",
+        "absorbed_via", "merged_from", "merge_irreversible",
         # Entity split bookkeeping: which original a split node came from (`split_from`), the op
         # id of each split (`split_by_op`), and the audit list of one entry per split (an op id,
         # a new uuid, an instant and three counts; never summary or content text).

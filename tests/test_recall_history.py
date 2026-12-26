@@ -489,9 +489,3 @@ def test_in_feature_taxonomy() -> None:
     from menhir.explorer.feature_taxonomy import PARENTS
 
     assert "recall_history" in PARENTS["retrieve"]
-
-
-def test_in_ratable_operations() -> None:
-    from menhir.mcp.feedback import RATABLE_OPERATIONS
-
-    assert "recall_history" in RATABLE_OPERATIONS

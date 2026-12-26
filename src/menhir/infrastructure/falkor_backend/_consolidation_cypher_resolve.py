@@ -19,7 +19,10 @@ from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher
 from menhir.infrastructure.falkor_backend.clock import falkor_now
-from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.graph_text_inventory import (
+    ABSORBED_BLOCK_SEPARATOR,
+    absorbed_via_links,
+)
 from menhir.infrastructure.fence_reasons import resolve_refusal_detail
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
@@ -168,7 +171,8 @@ def resolve_conflict_group_falkor(
             RETURN n.uuid AS uuid, n.scope AS scope, n.name AS name,
                    {fence_key_cypher("n")} AS fence_key, n.freshness AS freshness,
                    n.content AS content, n.original_content AS original_content,
-                   n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from
+                   n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from,
+                   n.absorbed_via AS absorbed_via
             """,
             group_params,
         )
@@ -194,8 +198,10 @@ def resolve_conflict_group_falkor(
         keep_marker = keep_row.get("marker")
         keep_compressed = keep_row.get("freshness") == "COMPRESSED"
         absorbed_from = [str(u) for u in (keep_row.get("absorbed_from") or [])]
+        absorbed_via = [str(v) for v in (keep_row.get("absorbed_via") or [])]
 
         new_absorbed_targets: list[str] = []
+        new_links: list[str] = []
         set_original = False
         set_marker = False
         for target_uuid in remove_uuids:
@@ -216,6 +222,14 @@ def resolve_conflict_group_falkor(
                 f"{remove_content}"
             )
             merged = f"{keep_content}{block}"
+            # Text the target itself had taken in comes along (#902).
+            links = absorbed_via_links(
+                keep_uuid,
+                {"content": keep_content, "original_content": keep_original,
+                 "absorbed_from": absorbed_from, "absorbed_via": absorbed_via},
+                target_uuid,
+                target,
+            )
             next_original, next_marker = keep_original, keep_marker
             if keep_compressed:
                 if keep_original is not None and keep_marker == summary_sha256_fn(keep_content):
@@ -232,6 +246,8 @@ def resolve_conflict_group_falkor(
             keep_original, keep_marker = next_original, next_marker
             absorbed_from.append(target_uuid)
             new_absorbed_targets.append(target_uuid)
+            absorbed_via.extend(links)
+            new_links.extend(links)
 
         bridge_sources = []
         bridge_pairs: dict[tuple[str, str], dict[str, str]] = {}
@@ -293,6 +309,9 @@ def resolve_conflict_group_falkor(
             "cap_plus_one": max_bridge_neighbours + 1,
             "bridge_now": falkor_now(),
         }
+        if new_links:
+            keep_set_parts.append("k.absorbed_via = coalesce(k.absorbed_via, []) + $new_links")
+            atomic_params["new_links"] = new_links
         if set_original:
             keep_set_parts.append("k.original_content = $keep_original")
             atomic_params["keep_original"] = keep_original

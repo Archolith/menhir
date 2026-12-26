@@ -19,7 +19,10 @@ from menhir.infrastructure.cypher import Cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_fence_cypher import episode_erasure_lookup_cypher
 from menhir.infrastructure.fence_reasons import resolve_refusal_detail
-from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.graph_text_inventory import (
+    ABSORBED_BLOCK_SEPARATOR,
+    absorbed_via_links,
+)
 from menhir.infrastructure.publish_fence import (
     CopyFenced,
     execute_copy_fenced,
@@ -206,7 +209,8 @@ class ConflictResolveMixin:
             .return_raw("n.uuid AS uuid, n.scope AS scope, n.name AS name, "
                         f"{fence_key_cypher('n')} AS fence_key, n.freshness AS freshness, "
                         "n.content AS content, n.original_content AS original_content, "
-                        "n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from")
+                        "n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from, "
+                        "n.absorbed_via AS absorbed_via")
             .build()
         )
 
@@ -242,6 +246,7 @@ class ConflictResolveMixin:
             keep_marker = keep_row.get("marker")
             keep_compressed = keep_row.get("freshness") == "COMPRESSED"
             absorbed_from = [str(u) for u in (keep_row.get("absorbed_from") or [])]
+            absorbed_via = [str(v) for v in (keep_row.get("absorbed_via") or [])]
 
             for target_uuid in remove_uuids:
                 target = by_uuid[target_uuid]
@@ -280,6 +285,17 @@ class ConflictResolveMixin:
                     "target": target_uuid,
                     **namespace_params,
                 }
+                # Text the target itself had taken in comes along (#902).
+                links = absorbed_via_links(
+                    keep_uuid,
+                    {"content": keep_content, "original_content": keep_original,
+                     "absorbed_from": absorbed_from, "absorbed_via": absorbed_via},
+                    target_uuid,
+                    target,
+                )
+                if links:
+                    assignments.append("n.absorbed_via = coalesce(n.absorbed_via, []) + $links")
+                    absorb_params["links"] = links
                 next_original, next_marker = keep_original, keep_marker
                 if keep_compressed:
                     # A COMPRESSED keep holds its replaced body in original_content: the block goes
@@ -323,6 +339,7 @@ class ConflictResolveMixin:
                 keep_content = merged
                 keep_original, keep_marker = next_original, next_marker
                 absorbed_from.append(target_uuid)
+                absorbed_via.extend(links)
 
             # --- Step 1: GONE selected members, re-checking group and PROMOTED ---
             gone_rows = tx.execute(

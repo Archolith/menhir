@@ -145,6 +145,10 @@ competing publishers; refresh/retirement and native View temporals remain unqual
 `validate_phase3_realdata.py` (hook triage -> TurnEvidence -> Views -> recall),
 `probe/probe_sharpness_cosine_floor.py`, `run_suburbs_extraction_gate.py`.
 
+### Test selection
+`select_tests.py` (which test files a change can affect; CI uses it on every pull request push. By
+hand: `python scripts/select_tests.py --base origin/main`, plus `--online` for the graph-backed job).
+
 ### Section audit tooling (offline, P0–P2)
 
 `section_audit/` — permanent section-audit registry, Git inventory, evidence

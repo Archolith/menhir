@@ -25,7 +25,8 @@ Checks (all mandatory; there is no flag that skips one and still allows `--tag`)
                  test Neo4j (the online job); an UNREACHABLE test instance is a failure,
                  not a skip -- an unexecuted online lane is exactly how v0.2.1 shipped
   9. ci          every `tests` workflow run for HEAD's SHA is completed and green (waits
-                 while runs are in progress)
+                 while runs are in progress), and one of them is not a pull request run,
+                 which covers only the affected tests
  10. image       the newest scheduled or dispatched `release image dry run` for HEAD's SHA
                  is green, with build and verify passing on every release runner (waits
                  while it runs; with no run, prints the `gh workflow run` command). A tag
@@ -486,11 +487,12 @@ def check_ci(ctx: Context) -> str:
     while True:
         runs = gh_json(
             "run", "list", "--commit", sha, "--workflow", "tests",
-            "--json", "status,conclusion,url",
+            "--json", "status,conclusion,url,event",
         )
-        if not runs:
+        # A pull request run covers only the affected tests (scripts/select_tests.py).
+        if all(r["event"] == "pull_request" for r in runs):
             raise CheckFailed(
-                f"no `tests` workflow run exists for {sha[:8]}; push the commit and let CI run"
+                f"no complete `tests` workflow run exists for {sha[:8]}; push the commit and let CI run"
             )
         pending = [r for r in runs if r["status"] != "completed"]
         if pending:

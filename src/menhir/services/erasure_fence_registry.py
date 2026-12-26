@@ -294,7 +294,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
         "execute_copy_fenced with the kept and removed uuids as sources and the other group "
-        "members as anchors; records absorbed_from for the erase",
+        "members as anchors; records absorbed_from and absorbed_via for the erase",
     ),
     CopierEntry(
         _I + "correlation_queries_split", "CorrelationSplitMixin.split_entity",

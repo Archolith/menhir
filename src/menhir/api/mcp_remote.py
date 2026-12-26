@@ -13,7 +13,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp.types import ContentBlock, TextContent
+from mcp.types import TextContent
 from mcp.types import Resource as MCPResource
 from mcp.types import ResourceTemplate as MCPResourceTemplate
 from mcp.types import Tool as MCPTool
@@ -21,7 +21,6 @@ from starlette.types import ASGIApp
 
 from menhir.mcp import instructions as _instructions_module
 from menhir.mcp.contracts import _tier_allows, resource_listed_for_request
-from menhir.mcp.feedback import suspend_receipt_feedback
 from menhir.mcp.instructions import SERVER_INSTRUCTIONS
 from menhir.mcp.resources import register_memory_resources
 from menhir.core.request_context import get_request_tool_allowlist
@@ -323,22 +322,6 @@ class TierFilteredFastMCP(FastMCP):
         return [t for t in templates if _listed(t.uriTemplate)]
 
 
-class StatelessHTTPFastMCP(TierFilteredFastMCP):
-    """Stateless HTTP cannot prove continuity with the receipt's issuing session."""
-
-    async def _filtered_tools(self) -> list[MCPTool]:
-        return [tool for tool in await super()._filtered_tools() if tool.name != "rate_recall"]
-
-    async def call_tool(
-        self, name: str, arguments: dict[str, Any],
-    ) -> Sequence[ContentBlock] | dict[str, Any]:
-        if name == "rate_recall":
-            raise ToolError("Recall ratings are unavailable on stateless HTTP.")
-        # Also applies to recalls dispatched through the optional tool search wrapper.
-        with suspend_receipt_feedback():
-            return await super().call_tool(name, arguments)
-
-
 def create_remote_tool_only_mcp() -> FastMCP:
     """Build the remote MCP surface.
 
@@ -378,7 +361,7 @@ def create_mcp_streamable_http_app() -> tuple[ASGIApp, "FastMCP"]:
     auth via BearerAuthMiddleware and the endpoint is intended for remote
     access through tunnels/proxies.
     """
-    remote_mcp = StatelessHTTPFastMCP(
+    remote_mcp = TierFilteredFastMCP(
         "menhir",
         instructions=_served_instructions(),
         host="0.0.0.0",  # disables DNS rebinding protection — auth via BearerAuthMiddleware
