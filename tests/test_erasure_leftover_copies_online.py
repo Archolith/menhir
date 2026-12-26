@@ -220,12 +220,28 @@ def test_linked_copy_waits_for_its_queue_node_when_that_erase_fails(rig: _Rig) -
     failed = sweep_erased_twin_compensations(
         rig.adapter, coordinator_factory=lambda _: _RefusesQueueNode()
     )
-    assert failed["errors"] == 1
+    assert failed["errors"] == 1 and failed["retried"] == 0
+    assert rig.left() == 2
 
     assert rig.sweep()["errors"] == 0
     assert rig.left() == 0
     assert rig.queue_state()["pending"] is None
     assert rig.sweep()["errors"] == 0
+
+
+def test_marked_copy_that_a_live_memory_links_is_kept(rig: _Rig) -> None:
+    rig.seed_queue()
+    copy = rig.seed_copy()
+    assert rig.adapter.mark_erasure_leftover(rig.queue, copy, require_name_proof=False)
+    rig.repo.execute(
+        "CREATE (:Episodic {uuid: $u, group_id: $ns, processing_state: 'READY', "
+        "resolved_episode_uuid: $copy})",
+        params={"u": f"{rig.queue}-live", "ns": rig.ns, "copy": copy},
+    )
+
+    assert rig.adapter.list_erasure_leftovers(10) == []
+    assert rig.sweep()["retried"] == 0
+    assert rig.left() == 2
 
 
 def test_conflicting_copy_with_an_unproven_name_is_kept(rig: _Rig) -> None:

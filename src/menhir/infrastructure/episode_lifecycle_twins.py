@@ -164,11 +164,15 @@ class EpisodeTwinMixin:
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
     def list_erasure_leftovers(self, limit: int) -> list[dict]:
-        """Marked copies that still exist; the marker goes with the copy when it is erased."""
+        """Marked copies no queue node links; a linked one belongs to that node, which may be live."""
         rows = self.neo4j.execute(
             """
             MATCH (e:Episodic)
             WHERE e.erasure_leftover_of IS NOT NULL
+            OPTIONAL MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = e.uuid
+            WITH e, count(q) AS links
+            WHERE links = 0
             RETURN e.uuid AS uuid, e.erasure_leftover_of AS queue_uuid
             LIMIT $limit
             """,
