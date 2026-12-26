@@ -33,6 +33,35 @@ def _absorbed_block_cut(expr: str) -> str:
         f"WHERE p STARTS WITH (u + ')')) THEN acc ELSE acc + {sep} + p END) END"
     )
 
+
+def _has_block(expr: str) -> str:
+    """Cypher: whether ``expr`` holds the absorbed block of ``u``."""
+    return f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')')"
+
+
+_IN_CONTENT = _has_block("h.content")
+_IN_ORIGINAL = _has_block("h.original_content")
+
+#: #902: a cut source the holder absorbed, whose block is no longer in ``content``: the content was
+#: rewritten by a model (compression, rehydration merge) and can restate it.
+_CONTENT_RESTATES = (
+    f"(u IN coalesce(h.absorbed_from, []) OR {_IN_ORIGINAL}) AND NOT {_IN_CONTENT}"
+)
+
+#: #902: ``original_content`` is clean once cut, so the holder can go back to it. Either it is the
+#: body a marked compression replaced, and still has the block of every cut source the holder
+#: absorbed (also after the holder was woken up), or it is the snapshot from before the first
+#: absorption, on a holder no model has rewritten (a duplicate merge replaced its content).
+_ORIGINAL_RESTORABLE = (
+    "((h.freshness = 'COMPRESSED' OR h IN restating) "
+    "AND h.compressed_summary_sha256 IS NOT NULL "
+    "AND all(u IN cut_uuids WHERE u IS NULL "
+    f"OR NOT (u IN coalesce(h.absorbed_from, []) OR {_IN_CONTENT}) OR {_IN_ORIGINAL})) "
+    "OR (h IN restating AND h.original_content IS NOT NULL "
+    "AND coalesce(h.freshness, 'ACTIVE') = 'ACTIVE' AND h.compressed_summary_sha256 IS NULL "
+    "AND coalesce(toInteger(h.rehydration_count), 0) = 0)"
+)
+
 #: Keys a shared entity keeps through a derived erasure on FalkorDB (CF-330): the structural keys,
 #: the summary (blanked, then re-derived) and the rederive state. The Neo4j form keeps any key
 #: starting with ``rederive_``; FalkorDB has no dynamic key access, so these are the ones written.
@@ -65,6 +94,9 @@ class DerivedErasureMixin(MemoryQueryBase):
     # the marker text is the fallback selector. A block is a copy of its source entity's text, so
     # it goes whenever that text goes: the erase targets, and in the cascade also every entity it
     # deleted or scrubbed (__CUT_SET__). Shared by the cascade and the target-absent path.
+    # #902: a holder whose content was rewritten over the block goes back to its own full text,
+    # without the blocks; with no such text to go back to, it is blanked. Going back also drops what
+    # was merged in since, so its links go too: a later erase must not blank the text over them.
     @staticmethod
     def _render_erasure(template: str, dialect: CypherDialect) -> str:
         """Fill the engine-specific slots of a derived-erasure template (#1220)."""
@@ -101,6 +133,23 @@ class DerivedErasureMixin(MemoryQueryBase):
           __HOLDER_NS_FILTER__
         WITH __CARRY__ cut_uuids,
              [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
+        WITH __CARRY__ cut_uuids, holders,
+             [h IN holders WHERE any(u IN cut_uuids WHERE __RESTATES__)] AS restating,
+             [h IN holders WHERE any(u IN cut_uuids WHERE __RESTATES__
+                                     AND NOT __IN_ORIGINAL__)] AS restating_original
+        WITH __CARRY__ cut_uuids, holders, restating, restating_original,
+             [h IN holders WHERE __RESTORABLE__] AS restored
+        FOREACH (h IN [x IN restating WHERE NOT x IN restored] | SET h.content = null)
+        FOREACH (h IN [x IN restating_original WHERE NOT x IN restored] |
+            SET h.original_content = null)
+        FOREACH (h IN restored |
+            SET h.absorbed_from = [u IN coalesce(h.absorbed_from, [])
+                                   WHERE __IN_ORIGINAL__ OR NOT __IN_CONTENT__]
+        )
+        FOREACH (h IN restored |
+            SET h.content = h.original_content, h.freshness = 'ACTIVE'
+            REMOVE h.compressed_summary_sha256
+        )
         FOREACH (h IN holders |
             SET h.content = __CUT__(h.content),
                 h.original_content = __CUT__(h.original_content),
@@ -129,6 +178,12 @@ class DerivedErasureMixin(MemoryQueryBase):
                          rr.status = CASE WHEN rr.status IN ['pending', 'embed_pending'] THEN rr.status ELSE 'pending' END
         )
         """
+    ).replace(
+        "__RESTORABLE__", _ORIGINAL_RESTORABLE
+    ).replace("__RESTATES__", _CONTENT_RESTATES).replace(
+        "__IN_ORIGINAL__", _IN_ORIGINAL
+    ).replace(
+        "__IN_CONTENT__", _IN_CONTENT
     ).replace(
         "__CUT__(h.content)", _absorbed_block_cut("h.content")
     ).replace(
