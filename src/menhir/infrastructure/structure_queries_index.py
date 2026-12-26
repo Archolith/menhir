@@ -19,7 +19,11 @@ from menhir.domain.structure_paths import (
     normalize_query_paths,
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
-from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
+from menhir.infrastructure.project_identity_binding import (
+    REMOTE_HOST_PREFIX,
+    nested_links_wrong,
+    resolve_nested_repos,
+)
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
@@ -139,6 +143,14 @@ class IndexMixin:
         if rows and rows[0].get("fp"):
             return str(rows[0]["fp"])
         return None
+
+    def nested_links_wrong(
+        self, project_name: str, root_path: str, rel_paths: list[str], host: str
+    ) -> bool:
+        """True when this umbrella's stored CONTAINS_REPO links disagree with current bindings."""
+        store = self.neo4j
+        targets = resolve_nested_repos(store, root_path, rel_paths, host=host)
+        return nested_links_wrong(store, project_name, targets)
 
     def _query_path(self, project: str, path: str, *, prefix: bool = False) -> str:
         """Caller spelling -> stored `structure_path` spelling (#679). Reads root_path only

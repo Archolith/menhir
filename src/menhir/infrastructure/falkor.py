@@ -30,6 +30,7 @@ from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_identity_binding import NestedTarget
     from menhir.infrastructure.structure_publication import SaveStep
     from menhir.infrastructure.structure_write_fence import WriteAttribution
 
@@ -660,6 +661,7 @@ class FalkorLiteRepository:
         observation_at: int | None = None,
         attribution: WriteAttribution | None = None,
         step: SaveStep | None = None,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> dict[str, int]:
         """Publish a scan, or one *step* of a folder-by-folder save, in one guarded native command."""
         from menhir.infrastructure.structure_write_fence import (
@@ -673,7 +675,7 @@ class FalkorLiteRepository:
 
         query, params = _project_publication_statement(
             self, claim, scan, session_id, user_id, observation_at=observation_at,
-            attribution=attribution, step=step,
+            attribution=attribution, step=step, nested_targets=nested_targets,
         )
         rows = self.execute(query, params)
         if not rows:
@@ -813,6 +815,7 @@ def _project_publication_statement(
     observation_at: int | None = None,
     attribution: WriteAttribution | None = None,
     step: SaveStep | None = None,
+    nested_targets: dict[str, NestedTarget] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Prepare only StructureGraphWriter's project operation or one planned step of it.
 
@@ -901,7 +904,11 @@ def _project_publication_statement(
                 capture.edge_batch = False
 
     planner = Planner(capture)
-    counts = planner.write_project(scan, session_id, user_id) if step is None else step.apply(planner)
+    counts = (
+        planner.write_project(scan, session_id, user_id, nested_targets=nested_targets)
+        if step is None
+        else step.apply(planner)
+    )
     if not steps or steps[-1][2] != "updated" or any(step[2] == "updated" for step in steps[:-1]):
         raise ValueError("unrecognized project completion contract")
     parameters: dict[str, Any] = {

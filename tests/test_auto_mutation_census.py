@@ -186,6 +186,8 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "structure_queries_folders.py::FolderSaveMixin.delete_symbols_not_in":
         ("derived", "code index rebuild"),
+    _I + "structure_queries_writes.py::StructureWritesMixin._write_contains_repo_edge":
+        ("derived", "code index rebuild; replaces other CONTAINS_REPO links of one rel_path (#908)"),
     _I + "structure_queries_retire.py::RetireMixin._retire_rows":
         ("derived", "code index rebuild; retires file, directory and document rows (#910)"),
     _I + "structure_queries_retire.py::RetireMixin._collect_removed_files":
@@ -370,6 +372,7 @@ EXEMPT: dict[str, str] = {
     _I + "structure_queries_retire.py::RetireMixin._collect_removed_files": _CODE_INDEX,
     _I + "structure_queries_adopt.py::AdoptMixin._adopt_statements": _CODE_INDEX,
     _I + "structure_queries_writes.py::StructureWritesMixin._write_symbols": _CODE_INDEX,
+    _I + "structure_queries_writes.py::StructureWritesMixin._write_contains_repo_edge": _CODE_INDEX,
 }
 
 _DELETE_RE = re.compile(r"DETACH\s+DELETE|(?<![A-Za-z_])DELETE\s+(?!FROM\b)[a-z_(]")
