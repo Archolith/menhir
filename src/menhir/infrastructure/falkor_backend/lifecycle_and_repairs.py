@@ -7,6 +7,10 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from menhir.infrastructure.claim_reread_block import (
+    claim_reread_blocked_turn_filter,
+    claim_reread_blocked_turns_block,
+)
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import (
     namespace_to_group_id,
@@ -728,12 +732,14 @@ class FalkorReversionRepository:
             SET m.rank = CASE WHEN old < $rank THEN $rank ELSE old END,
                 m.perceiver_version = CASE WHEN old <= $rank THEN $pv ELSE m.perceiver_version END
             WITH count(m) AS marked
+            {claim_reread_blocked_turns_block("marked")}
             OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion)
             WHERE {tenant_scope_cypher("a")}
               AND coalesce(a.claim_ordinal, 0) = 0
               AND a.episode_uuid IN $turn_ids
               AND coalesce(a.perceiver_rank, 0) < $rank
               AND NOT (a.assertion_id IN $keep)
+              AND {claim_reread_blocked_turn_filter("a")}
             SET a.superseded = true, a.expired_at = $now, a.retired_reason = $reason,
                 a.retired_by_rank = $rank
             DELETE cr

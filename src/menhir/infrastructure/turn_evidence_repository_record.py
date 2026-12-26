@@ -11,6 +11,7 @@ from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.namespace import normalize_namespace, stamped_namespace
 from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
+from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -129,6 +130,7 @@ class TurnEvidenceRecordMixin:
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
                   AND coalesce(t.origin, '') <> 'candidate_approval'
+                  AND """ + claim_reread_allowed_cypher("t") + """
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})
@@ -204,6 +206,7 @@ class TurnEvidenceRecordMixin:
             WHERE __IN_KEYS__
                   AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
                   AND coalesce(t.origin, '') <> 'candidate_approval'
+                  AND """ + claim_reread_allowed_cypher("t") + """
             """ + marker_native_match_cypher("t", "_em", id_prop="turn_id") + """
             """ + fence_idle_match_cypher("t") + """
             WITH t, _em, _ef
