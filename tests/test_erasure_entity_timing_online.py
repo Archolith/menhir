@@ -161,6 +161,11 @@ def _sealed_epoch(db: Path, op_id: str) -> int:
     return int(bounds["sealed_epoch"])
 
 
+def _fence_epoch(adapter: MemoryGraphAdapter, namespace: str) -> int:
+    """The epoch a history writer reads from the graph now."""
+    return dict(adapter.namespace_erasure_epochs())[namespace]
+
+
 def _erase_op_id(db: Path) -> str:
     [(op_id,)] = _sql(
         db,
@@ -266,8 +271,11 @@ def test_previewed_entity_shared_before_the_delete_survives_and_keeps_history(
         assert _denylist(db) == {ids["queue"], ids["twin"], ids["edge"]}
         epoch = _sealed_epoch(db, outcome["op_id"])
         assert epoch >= 1
-        assert _history_writer(db, ids["entity"], epoch - 1) is False
-        assert _history_writer(db, ids["entity"], epoch) is True
+        # Finishing the erase moves the fence on: text read while it ran stays refused.
+        assert _history_writer(db, ids["entity"], epoch) is False
+        current = _fence_epoch(adapter, ids["ns"])
+        assert current > epoch
+        assert _history_writer(db, ids["entity"], current) is True
     finally:
         _cleanup(repo, tag)
 
@@ -312,8 +320,11 @@ def test_previewed_fact_shared_before_the_delete_survives_and_keeps_history(
         assert _denylist(db) == {ids["queue"], ids["twin"]}
         epoch = _sealed_epoch(db, outcome["op_id"])
         assert epoch >= 1
-        assert _history_writer(db, ids["edge"], epoch - 1) is False
-        assert _history_writer(db, ids["edge"], epoch) is True
+        # Finishing the erase moves the fence on: text read while it ran stays refused.
+        assert _history_writer(db, ids["edge"], epoch) is False
+        current = _fence_epoch(adapter, ids["ns"])
+        assert current > epoch
+        assert _history_writer(db, ids["edge"], current) is True
     finally:
         _cleanup(repo, tag)
 
