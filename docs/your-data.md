@@ -92,7 +92,10 @@ namespace delete and unmerge do not depend on either switch.
   from the memory is cut out of the surviving entity. If that entity was rewritten since
   (compressed, woken up with new context, or replaced by a longer duplicate), it goes back to its
   own full text without the absorbed part, and what was added after that text was saved is dropped;
-  if no text is left that is known to be clean, its content is blanked. One case is still missed (#902, below). Views built from the memory stay as empty nodes: their text, values and subject names
+  if no text is left that is known to be clean, its content is blanked. The same goes for an entity
+  the text reached through another one: if A was merged into B and rewritten there, and B was then
+  merged into C, erasing A also cuts B's part out of C. Some older or duplicate merges are still
+  missed (#902, below). Views built from the memory stay as empty nodes: their text, values and subject names
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
   an erase finishes, history recorded afterwards for the "you" entity is saved. So is history for an
@@ -241,11 +244,12 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
-- **Text merged twice.** Conflict resolution can merge memory A's text into B, and later B's text
-  into C. If B or C was rewritten since (compressed, or merged with new context), C's text may no
-  longer show which part came from A, so erasing A can leave it in C (#902). Erase C as well to
-  remove it. Erases from before this fix are not repaired either: they removed the link to the
-  compressed memory, whose summary can still repeat the erased text.
+- **Merged text with no link.** Three cases can leave an erased memory's text in another one
+  (#902). Conflict resolution merged A into B and B into C before Menhir recorded such chains,
+  and B or C was rewritten since. Or B took in A's text, was then merged into C as a duplicate,
+  and that text was rewritten there. Or the erase ran before this fix: it removed the link to the
+  compressed memory, whose summary can still repeat the text. Erase the other memory as well to
+  remove it.
 - **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
   from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
   the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id

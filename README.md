@@ -746,8 +746,8 @@ These are known gaps in 0.3.22, each with a planned fix:
     sidecar rows).
   - Nothing yet verifies that a model-written paraphrase of the erased memory doesn't survive in
     re-derived text.
-  - If conflict resolution merged the memory's text into another memory, and later both into a
-    third, the third can keep it if either was rewritten since (#902).
+  - Text that reached another memory through an older chain of merges, or through a duplicate
+    merge, can stay there if that memory was rewritten since (#902).
   - Erasing only a typed assertion leaves the turn it came from, so the claim can come back (#903).
   - Erasing a namespace misses history text stored only under the id of an item that was already
     gone (#895).
