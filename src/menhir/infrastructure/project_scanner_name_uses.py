@@ -15,7 +15,7 @@ import builtins
 import re
 import sys
 from collections import Counter
-from collections.abc import Container, Iterable, Iterator
+from collections.abc import Callable, Container, Iterable, Iterator
 from dataclasses import dataclass, field
 
 from menhir.domain.utils import symbol_structure_path
@@ -98,29 +98,37 @@ class _FileReader:
     bound: set[str] = field(default_factory=set)
 
 
-class _PyNameUses:
-    """Counts the uses of function names while the project's Python files are read.
+@dataclass
+class LinkedUses:
+    """What drawing the links of one file says about uses."""
 
-    When in doubt a use counts: a count that is too high costs a search, one that misses a use makes live
-    code look unused.
-    """
+    unmatched: Counter[str] = field(default_factory=Counter)  # calls that got no link
+    own: Counter[str] = field(default_factory=Counter)  # calls a function makes to itself
 
-    def __init__(self, paths: Iterable[str]) -> None:
-        paths = set(paths)
-        #: Every folder and file name in the project. An import that starts with none of them is from
-        #: outside; one that does may be the project's, also when a script puts its folder on `sys.path`.
-        self._inside = {part.removesuffix(".py") for path in paths for part in path.split("/")}
-        #: The root is itself a package, whose name the files under it do not tell.
-        self._is_package = "__init__.py" in paths
-        self._files: dict[str, _FileNames] = {}
-        self.uses: Counter[str] = Counter()
-        #: Uses no call link shows: calls whose target is not certain, and uses that are not calls.
-        self.unmatched: Counter[str] = Counter()
-        #: Assignments to an attribute, a use only when a property of that name has a setter.
-        self._assigned: Counter[str] = Counter()
-        self._setters: set[str] = set()
 
-    def add(self, path: str, tree: ast.Module) -> None:
+@dataclass
+class FileUses:
+    """The uses of names in one file."""
+
+    names: _FileNames | None = None  # None for a file that cannot be parsed
+    uses: Counter[str] = field(default_factory=Counter)
+    #: Uses no call link shows: calls whose target is not certain, and uses that are not calls.
+    unmatched: Counter[str] = field(default_factory=Counter)
+    #: Assignments to an attribute, a use only when a property of that name has a setter.
+    assigned: Counter[str] = field(default_factory=Counter)
+    setters: set[str] = field(default_factory=set)
+    #: First name of each absolute import -> whether it may be in the project.
+    inside: dict[str, bool] = field(default_factory=dict)
+
+
+class _UsesReader:
+    """Counts the uses of names in one file."""
+
+    def __init__(self, is_inside: Callable[[str], bool]) -> None:
+        self._inside = is_inside
+        self.found = FileUses()
+
+    def read(self, tree: ast.Module) -> FileUses:
         """Count every use of a name in one file."""
         names = _FileNames({node.name: {node.name} for node in tree.body if isinstance(node, _DEFINITIONS)})
         found = _FileReader(names)
@@ -132,11 +140,18 @@ class _PyNameUses:
         for node in _nodes(bodies):
             self._read(node, found)
         names.modules -= found.bound | names.functions.keys()
-        self._files[path] = names
+        self.found.names = names
         for read in found.reads:
             for name in names.of(read):
-                self.uses[name] += 1
-                self.unmatched[name] += id(read) not in found.calls
+                self.found.uses[name] += 1
+                self.found.unmatched[name] += id(read) not in found.calls
+        return self.found
+
+    def read_text(self, text: str) -> FileUses:
+        """Count each word of a file that cannot be parsed once, so nothing in it looks unused."""
+        for word in set(re.findall(r"[^\W\d]\w*", text)):
+            self._add_value(word)
+        return self.found
 
     def _read(self, node: ast.AST, found: _FileReader) -> None:
         kind = type(node)
@@ -146,7 +161,7 @@ class _PyNameUses:
             elif kind is ast.Name:
                 found.bound.add(node.id)
             else:
-                self._assigned[node.attr] += 1
+                self.found.assigned[node.attr] += 1
         elif kind is ast.Call:
             found.calls.add(id(node.func))
             # `getattr(x, "name")` is a use that shows no name.
@@ -166,28 +181,13 @@ class _PyNameUses:
             return
         decorators = {_last(d) for d in node.decorator_list}
         if decorators & {"setter", "deleter"}:
-            self._setters.add(node.name)
+            self.found.setters.add(node.name)
         if decorators - _PLAIN_DECORATORS:
             self._add_value(node.name)
 
-    def add_text(self, text: str) -> None:
-        """Count each word of a file that cannot be parsed once, so nothing in it looks unused."""
-        for word in set(re.findall(r"[^\W\d]\w*", text)):
-            self._add_value(word)
-
-    def add_unmatched(self, path: str, called: ast.expr) -> None:
-        """Count a call to *called* that gets no link."""
-        if path in self._files:
-            self.unmatched.update(self._files[path].of(called))
-
-    def drop_own_call(self, path: str, called: ast.expr, name: str) -> None:
-        """Take back the count of a call the function *name* makes to itself."""
-        if path in self._files and name in self._files[path].of(called):
-            self.uses[name] -= 1
-
     def _add_value(self, name: str) -> None:
-        self.uses[name] += 1
-        self.unmatched[name] += 1
+        self.found.uses[name] += 1
+        self.found.unmatched[name] += 1
 
     def _add_class_body(self, node: ast.ClassDef) -> None:
         """Count the methods a class body uses by their bare name, as in `size = property(_get_size)`."""
@@ -214,6 +214,63 @@ class _PyNameUses:
 
     def _is_inside(self, module: str) -> bool:
         first = module.split(".")[0]
+        return self.found.inside.setdefault(first, self._inside(first))
+
+
+class PyNameUses:
+    """Counts the uses of function names while the project's Python files are read.
+
+    When in doubt a use counts: a count that is too high costs a search, one that misses a use makes live
+    code look unused.
+    """
+
+    def __init__(self, paths: Iterable[str]) -> None:
+        paths = set(paths)
+        #: Every folder and file name in the project. An import that starts with none of them is from
+        #: outside; one that does may be the project's, also when a script puts its folder on `sys.path`.
+        self._inside = {part.removesuffix(".py") for path in paths for part in path.split("/")}
+        #: The root is itself a package, whose name the files under it do not tell.
+        self._is_package = "__init__.py" in paths
+        self._files: dict[str, _FileNames] = {}
+        self.uses: Counter[str] = Counter()
+        self.unmatched: Counter[str] = Counter()
+        self._assigned: Counter[str] = Counter()
+        self._setters: set[str] = set()
+        #: What drawing the links of the current file changed.
+        self.linked = LinkedUses()
+
+    def read(self, tree: ast.Module | None, text: str) -> FileUses:
+        """The uses in one file; *tree* is None when it cannot be parsed."""
+        reader = _UsesReader(self._is_inside)
+        return reader.read_text(text) if tree is None else reader.read(tree)
+
+    def still_hold(self, found: FileUses) -> bool:
+        """Whether every import in the file is still inside or outside the project, as when it was read."""
+        return all(self._is_inside(first) == inside for first, inside in found.inside.items())
+
+    def add(self, path: str, found: FileUses) -> None:
+        if found.names is not None:
+            self._files[path] = found.names
+        self.uses.update(found.uses)
+        self.unmatched.update(found.unmatched)
+        self._assigned.update(found.assigned)
+        self._setters |= found.setters
+
+    def add_unmatched(self, path: str, called: ast.expr) -> None:
+        """Count a call to *called* that gets no link."""
+        if path in self._files:
+            self.linked.unmatched.update(self._files[path].of(called))
+
+    def drop_own_call(self, path: str, called: ast.expr, name: str) -> None:
+        """Take back the count of a call the function *name* makes to itself."""
+        if path in self._files and name in self._files[path].of(called):
+            self.linked.own[name] += 1
+
+    def add_linked(self, linked: LinkedUses) -> None:
+        self.unmatched.update(linked.unmatched)
+        self.uses.subtract(linked.own)
+
+    def _is_inside(self, first: str) -> bool:
         return first in self._inside or (self._is_package and first not in sys.stdlib_module_names)
 
     def rows(

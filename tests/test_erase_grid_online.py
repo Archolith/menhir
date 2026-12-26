@@ -131,12 +131,14 @@ def _erase_once(rig: _Rig, erase_kind: str, ctx: GridCtx) -> dict[str, Any]:
 
 
 #: What the first erase of each scenario reports; the repeat always finds nothing left in the graph.
+#: Single-key erases leave the namespace-keyed recall query log unchecked, so they report
+#: ``erased_incomplete``; a namespace erase clears that row and stays ``erased``.
 _FIRST_REASON = {
-    "memory": "erased",
-    "entity": "erased",
-    "absent": "graph_already_absent",
-    "absent_assertions": "erased",
-    "absent_twin": "erased",
+    "memory": "erased_incomplete",
+    "entity": "erased_incomplete",
+    "absent": "erased_incomplete",
+    "absent_assertions": "erased_incomplete",
+    "absent_twin": "erased_incomplete",
     "namespace": "erased",
     "namespace_after_loss": "erased",
 }
@@ -156,6 +158,13 @@ def _reply_problems(
         problems.append(
             f"{label} erase reported {reply.get('reason')!r} "
             f"{reply.get('incomplete_reasons') or ''}, expected {reason!r}"
+        )
+    if reason == "erased_incomplete" and reply.get("incomplete_reasons") != [
+        "saved_queries_unchecked"
+    ]:
+        problems.append(
+            f"{label} erase reported incomplete_reasons="
+            f"{reply.get('incomplete_reasons')!r}, expected ['saved_queries_unchecked']"
         )
     left = sorted(
         f"{box[1]}.{box[3]}"
@@ -438,12 +447,18 @@ def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
 
     second = _erase_once(rig, erase_kind, ctx)
     # A repeated namespace erase finds no members, so it cannot check the uuid-keyed columns and
-    # also reports the ones that hold other records' rows.
+    # also reports the ones that hold other records' rows. A repeated single-key erase still
+    # matches the already-blank sidecar rows and the saved query row survives, so it reports the
+    # saved-query gap instead.
     problems.extend(
         _reply_problems(
             "repeat",
             second,
-            "graph_already_absent",
+            (
+                "graph_already_absent"
+                if erase_kind in ("namespace", "namespace_after_loss")
+                else "erased_incomplete"
+            ),
             outcomes,
             may_report_more=erase_kind in ("namespace", "namespace_after_loss"),
         )

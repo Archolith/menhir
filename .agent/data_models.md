@@ -424,7 +424,7 @@ fingerprint, coverage and observation time are written only with the last step. 
 an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges. An
 interrupted save by folder leaves whole steps, and the next scan continues with the folders that are left.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
-file cap (10,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
+file cap (100,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
 partial coverage and cannot authorize pruning unseen paths; a save by folder deletes only files the
 walk did not see (`capped_files`). When the cap binds, data files are dropped first, then tests, then
 source. A project also holds at most 100,000 symbols, or 20,000 from a remote client:
@@ -975,6 +975,29 @@ A dry run reads the same sources and writes nothing.
 
 The uuids an erase purges this way are recorded in `erasure_subjects` as subject type
 `DEPARTED_UUID`: purged and denylisted like `NODE_UUID`, but never a graph delete target.
+
+## unmatched_history_clear (SQLite sidecar, #895)
+
+The one-row state of the one-time clear of unmatched history text
+(`infrastructure/unmatched_history.py`, `services/unmatched_history_clear.py`). It records when
+the clear was claimed, the window it runs inside and whether it finished, so a retry reuses the
+first start's cutoff. A start clears only when the claim is at least 24 hours old. Classified in `infrastructure/telemetry/erasure_inventory.py` as non-content.
+
+| column | type | notes |
+| --- | --- | --- |
+| `id` | INTEGER PRIMARY KEY | fixed to `1` by a `CHECK` |
+| `started_at` | TEXT NOT NULL | ISO timestamp when the first start claimed the row |
+| `cutoff` | TEXT NOT NULL | ISO timestamp one hour before `started_at`; rows with a time before it may be cleared |
+| `done_at` | TEXT | ISO timestamp when the clear finished; NULL until then, and a set value makes later starts skip it |
+
+`unmatched_history_clear_stores` lists every graph store a normal start has used with this sidecar
+while the clear was not done. It is written before any other check, and re-read inside each write
+transaction: with more than one row the clear never runs.
+
+| column | type | notes |
+| --- | --- | --- |
+| `store_identity` | TEXT PRIMARY KEY | JSON-encoded graph store identity |
+| `first_seen_at` | TEXT NOT NULL | ISO timestamp of the first start that used it |
 
 ## Domain Types (Python)
 

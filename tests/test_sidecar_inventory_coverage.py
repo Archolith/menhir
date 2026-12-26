@@ -30,6 +30,7 @@ from menhir.infrastructure.telemetry.recall_store_query_log import (
     initialize_recall_query_log_schema,
 )
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
+from menhir.infrastructure.unmatched_history import ensure_schema
 
 SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "menhir"
 
@@ -48,6 +49,13 @@ OTHER_DB_TABLES: dict[str, str] = {
         "ids and seqs; no content); drop_namespace on erasure"
     ),
     "graphiti_rebuild_state": "graphiti_migrate_paid_store.py: the run store's rebuild erase state (no content)",
+    **{
+        f"scan_memory_{table}": (
+            "infrastructure/scan_memory.py: ScanMemory(path) - one cache file per scanned project folder, plain "
+            "sqlite3.connect; names, signatures and docstrings from its code, no memory content"
+        )
+        for table in ("about", "files", "parts")
+    },
 }
 
 # (table, column) -> reason / R2 tag. Unclassified today; this list may only shrink.
@@ -172,6 +180,8 @@ INITIALIZERS = [
     ("SchedulerLeaseStore._ensure_ready", _init_scheduler_leases),
     # erasure_residue_waiver: created lazily by the operator waiver action.
     ("record_residue_waiver", _with_conn(_waiver)),
+    # unmatched_history.py: the one-time clear's own state tables (#895).
+    ("unmatched_history.ensure_schema", _with_conn(ensure_schema)),
 ]
 
 

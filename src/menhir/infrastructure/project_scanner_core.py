@@ -271,10 +271,10 @@ _CONFIG_NAMES = {
 _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", "manage.py", "cli.py"}
 
 # Runaway guard, not a routine constraint. Sized to sit above a large real project's
-# eligible-file count (menhir: 3,281 in December 2026; the old 2,000 dropped most of its tests).
+# eligible-file count (menhir: 3,281 in December 2026; all of Linux: 78,040).
 # When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
 # answers rather than reporting absence as fact.
-_MAX_KEY_FILES = 10_000
+_MAX_KEY_FILES = 100_000
 # Functions and classes cost far more than files. Past this a file keeps its node, imports and test
 # links but not its symbols, tests first (`_extract_within_budget`). Saving is no longer what bounds
 # it (`structure_publication` keeps a transaction small at any size): the scan holds everything in

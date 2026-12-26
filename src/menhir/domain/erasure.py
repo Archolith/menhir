@@ -18,6 +18,7 @@ that reads it need the same definition, and duplicating the key is how the two d
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 #: Key identifying an erasure marker. Dunder-ish so it cannot collide with real payload fields.
@@ -27,6 +28,9 @@ ERASED_MARKER_KEY = "__erased__"
 #: timestamp and no operation id: the marker replaces content, and must not reintroduce a
 #: detail about who was erased.
 ERASED_MARKER = json.dumps({ERASED_MARKER_KEY: True, "by": "CF-165"}, sort_keys=True)
+
+#: The one gap that still leaves an erase finished (a memory erase cannot check the query log).
+SAVED_QUERIES_UNCHECKED = "saved_queries_unchecked"
 
 
 def is_erased_marker(value: Any) -> bool:
@@ -49,4 +53,21 @@ def is_erased_marker(value: Any) -> bool:
     return isinstance(parsed, dict) and parsed.get(ERASED_MARKER_KEY) is True
 
 
-__all__ = ["ERASED_MARKER", "ERASED_MARKER_KEY", "is_erased_marker"]
+def only_saved_queries_unchecked(outcome: Mapping[str, Any]) -> bool:
+    """Whether ``outcome`` finished and the query log is its only unchecked gap.
+
+    Such an erase cannot do better by repeating it: the log is keyed by namespace, which a
+    single-memory erase never names.
+    """
+    return outcome.get("reason") == "erased_incomplete" and set(
+        outcome.get("incomplete_reasons") or []
+    ) == {SAVED_QUERIES_UNCHECKED}
+
+
+__all__ = [
+    "ERASED_MARKER",
+    "ERASED_MARKER_KEY",
+    "SAVED_QUERIES_UNCHECKED",
+    "is_erased_marker",
+    "only_saved_queries_unchecked",
+]

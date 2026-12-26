@@ -471,15 +471,15 @@ _CONFLICT = (
 _MERGE_AUDIT_NEEDLE = (
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2077-2097)."
+        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2087-2107)."
     ),
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2077-2097)."
+        "uuid (memory_queries_namespace_erase.py:154-290; erasure_coordinator.py:2087-2107)."
     ),
     gone(
         "The scrub runs after the per-target loop even for an absent target "
-        "(erasure_coordinator.py:2077-2097; memory_queries_namespace_erase.py:203-270)."
+        "(erasure_coordinator.py:2087-2107; memory_queries_namespace_erase.py:203-270)."
     ),
     gone(
         "Namespace erase deletes the survivor Entity by n.group_id = $group_id "
@@ -688,21 +688,21 @@ def _graph_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
 _SIDECAR_ALL = gone(
     "The purge matches a subject-keyed column (erasure_purge.py:358-422) for every erase kind: "
     "uuid subjects are the targets/members and namespace subjects are supplied by namespace "
-    "erase (erasure_coordinator.py:153-168, 402-407). For a namespace erase the uuid-keyed "
+    "erase (erasure_coordinator.py:155-170, 407-412). For a namespace erase the uuid-keyed "
     "columns are also covered for items that departed the namespace before the erase."
 )
 _SIDECAR_NAMESPACE_GONE = gone(
-    "Namespace erase supplies the namespace subject (erasure_coordinator.py:402-407) and the "
+    "Namespace erase supplies the namespace subject (erasure_coordinator.py:407-412) and the "
     "purge blanks the bounded column (erasure_purge.py:763-804)."
 )
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
-    "(erasure_inventory.py:354-385; erasure_purge.py:384-400, 776-804)."
+    "(erasure_inventory.py:361-392; erasure_purge.py:384-400, 776-804)."
 )
 _SIDECAR_REPLAY_ALL = gone(
     "The replay index matches subject_uuid via graphiti_replay_subjects and namespace for "
-    "namespace erases (erasure_inventory.py:386-411; erasure_purge.py:384-400)."
+    "namespace erases (erasure_inventory.py:393-418; erasure_purge.py:384-400)."
 )
 _SIDECAR_RECEIPT = (
     kept(
@@ -710,15 +710,15 @@ _SIDECAR_RECEIPT = (
         "to NULL and two triggers null later writes (schema_migrations.py:95-115, 401-403), so the "
         "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
         "it; it reports the column in not_covered (erasure_purge.py:756-773; "
-        "erasure_coordinator.py:1100).",
+        "erasure_coordinator.py:1113).",
         "target",
     ),
 ) * len(ERASE_KINDS)
 
 _SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py:342-352); a uuid-keyed erase supplies no namespace subject "
-    "(erasure_coordinator.py:153-168), so the purge skips it (erasure_purge.py:223-231, 358-422).",
+    "(erasure_inventory.py:349-359); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_coordinator.py:155-170), so the purge skips it (erasure_purge.py:223-231, 358-422).",
     "target",
 )
 _SIDECAR_NAMESPACE_ONLY = (
