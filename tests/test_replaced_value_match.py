@@ -245,6 +245,7 @@ def test_a_stated_value_is_compared_with_the_views_own_text(stated, current, sam
     ("cat_allergy", "user has cats but no allergy", True, False),
     ("cat_allergy", "user has an allergy to cats", True, True),
     ("cat_allergy", "user has an allergy to cats", False, False),
+    ("volunteer_shelter", "user volunteers at a no-kill shelter", True, True),
     ("never_smoked", "user has never smoked", True, True),
     ("never_smoked", "user has never smoked", False, False),
 ])

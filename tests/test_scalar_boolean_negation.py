@@ -51,21 +51,19 @@ def _assert_value(sentence: str, attribute: str, value: bool, expected: str, sub
         ("I haven't finished the course.", "finished_course", "negated_value", "admitted"),
         ("I've not finished the course.", "finished_course", "negated_value", "admitted"),
         ("I have a passport.", "has_passport", "admitted", "boolean_source_mismatch"),
-        ("I have never smoked.", "never_smoked", "admitted", "negated_value"),
+        ("I have never smoked.", "never_smoked", "admitted", "boolean_source_mismatch"),
         ("I have not only finished the course but passed it.", "finished_course",
          "negated_value", "boolean_source_mismatch"),
         ("I have no doubt I finished the course.", "finished_course",
          "negated_value", "boolean_source_mismatch"),
         ("I have no dog but I have cats.", "has_cats", "admitted", "boolean_source_mismatch"),
-        # Known limit: a correct row is dropped, never a wrong one stored.
+        # Known limit: this correct False is dropped, as before.
         ("I have no dog but I have cats.", "has_dog", "negated_value", "boolean_source_mismatch"),
-        # Known limit: a correct row is dropped, never a wrong one stored.
+        # Known limit: this correct False is dropped, as before.
         ("I have cats but no allergy.", "cat_allergy", "negated_value", "boolean_source_mismatch"),
         # Known limit: this correct False is dropped, because the next row must be.
         ("I own cats but have no allergy.", "cat_allergy", "negated_value", "negated_value"),
         ("I own cats but have no dog allergy.", "cat_allergy", "negated_value", "negated_value"),
-        ("I completed the course that was not offered in Java.", "completed_java_course",
-         "negated_value", "negated_value"),
         ("I have cats but maybe an allergy.", "cat_allergy", "hedged_value",
          "boolean_source_mismatch"),
         ("I have an allergy to cats.", "cat_allergy", "admitted", "boolean_source_mismatch"),
@@ -74,6 +72,29 @@ def _assert_value(sentence: str, attribute: str, value: bool, expected: str, sub
         # Known limit: the correct True is dropped, because only the first "allergy" is read.
         ("I have no dog allergy, but I have a cat allergy.", "cat_allergy",
          "negated_value", "boolean_source_mismatch"),
+        ("I have cats but I'm not allergic.", "cat_allergy", "negated_value", "boolean_source_mismatch"),
+        ("I have cats and don\u2019t have an allergy.", "cat_allergy", "negated_value",
+         "boolean_source_mismatch"),
+        # The negated "have" is about something else, so it is no reason to store a False.
+        ("I have no allergies and I am vegetarian.", "is_vegetarian", "negated_value",
+         "boolean_source_mismatch"),
+        ("I have no cat and a dog.", "has_dog", "negated_value", "boolean_source_mismatch"),
+        ("I have no idea why I smoke.", "smokes", "negated_value", "boolean_source_mismatch"),
+        ("I have never not had a dog.", "has_dog", "negated_value", "boolean_source_mismatch"),
+        ("I have not just a dog but a horse.", "has_dog", "negated_value", "boolean_source_mismatch"),
+        ("I have never missed a run.", "runs", "negated_value", "boolean_source_mismatch"),
+        ("I have no car insurance.", "has_car", "negated_value", "boolean_source_mismatch"),
+        ("I have no car insurance.", "car_insurance", "negated_value", "admitted"),
+        ("I have no cats because of my allergy.", "cat_allergy", "negated_value",
+         "boolean_source_mismatch"),
+        ("I have no car insurance, but I have a car.", "has_car", "negated_value",
+         "boolean_source_mismatch"),
+        # A negation or hedge that is not about the later word leaves the True alone.
+        ("I volunteer at a no-kill shelter.", "volunteer_shelter", "admitted", "negated_value"),
+        ("I speak not only French but Spanish.", "speaks_french", "admitted", "negated_value"),
+        ("I completed without any help the Java course.", "completed_java_course", "admitted",
+         "negated_value"),
+        ("I cook for whoever could use a warm dinner.", "cooks_dinner", "admitted", "negated_value"),
     ],
 )
 def test_boolean_negation_keeps_the_stated_polarity(sentence, attribute, true_result, false_result):

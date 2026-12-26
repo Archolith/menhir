@@ -31,6 +31,7 @@ from menhir.services.typed_scalar_rules_proposal import (
     _decimal_number,
 )
 from menhir.services.typed_scalar_rules_source import (
+    _BOOLEAN_POSITIVE_RE,
     _FREQUENCY_INTERVAL_RE,
     _DURATION_UNIT_SECONDS,
     _ended_state,
@@ -399,12 +400,70 @@ def _clause_before(text: str) -> str:
     return text[last.end():] if last else text
 
 
-def _negated_at(text: str, position: int, own: Collection[int] = ()) -> bool:
-    """Whether a negation governs the word at ``position``. A negation that is itself one of the
+#: Between a negation or hedge and a later attribute word it governs: filler, then at most one other
+#: word ("no dog allergy"). "Not only French" and "no doubt" deny nothing.
+_GOVERNED_GAP_RE = re.compile(
+    r"(?:\s+(?:a|an|any|the|my|have|has|had|be|been|really|yet|ever))*"
+    r"(?:\s+(?!(?:only|just|merely|simply|doubt)\b)[\w'\u2019]+)?\s+",
+    re.IGNORECASE,
+)
+#: "I have no", "she has never had a": a negated "have" that reaches the word right after it.
+_NEGATED_HAVE_RE = re.compile(
+    r"\b(?:i|we|you|they|he|she|it)\s+(?:have|has)\s+(?:(?:still|also|really|actually)\s+)?"
+    r"(?:not|no|never)(?:\s+(?:yet|ever|been|had|got|a|an|any|the))*\s+$",
+    re.IGNORECASE,
+)
+_DETERMINERS = frozenset({"no", "a", "an", "any", "the"})
+_NEW_CLAUSE_WORD_RE = re.compile(
+    r"\b(?:and|but|so|because|since|as|while|if|who|that|which|when|where)\b", re.IGNORECASE)
+#: What may follow a noun that is complete: "no car" but not "no car insurance".
+_NOUN_END_RE = re.compile(
+    r"\s*(?:$|[^\w\s-]|(?:and|or|but|so|because|since|to|for|of|in|at|on|with|from|yet|now|right|anymore)\b)",
+    re.IGNORECASE,
+)
+
+
+def _governs(cue: re.Pattern[str], text: str, position: int, own: Collection[int]) -> bool:
+    """Whether ``cue`` stands right before the word at ``position``. A cue that is itself one of the
     attribute's words (``own``) does not count: "I have never smoked" states ``never_smoked``."""
     clause = _clause_before(text[:position])
     start = position - len(clause)
-    return any(start + match.start() not in own for match in _SOURCE_NEGATION_RE.finditer(clause))
+    return any(
+        start + match.start() not in own and _GOVERNED_GAP_RE.fullmatch(clause, match.end())
+        for match in cue.finditer(clause)
+    )
+
+
+def _later_word_mismatch(text: str, positions: list[int]) -> str | None:
+    """Why a yes named by several words does not hold: a later word is hedged or negated (#1506)."""
+    for position in positions[1:]:
+        if _governs(_SOURCE_UNCERTAIN_RE, text, position, positions):
+            return "hedged_value"
+        if _governs(_SOURCE_NEGATION_RE, text, position, positions):
+            return "negated_value"
+    return None
+
+
+def _denied_by_have(attribute: str, quote: str) -> bool:
+    """Whether the quote's only "have" is negated and denies this attribute (#1505).
+
+    "I have no passport" denies ``has_passport``. "I have no idea why I smoke" says nothing against
+    ``smokes``, and "I have no car insurance" nothing against ``has_car``.
+    """
+    positions = _attribute_positions(attribute, quote)
+    if not positions or len(_BOOLEAN_POSITIVE_RE.findall(quote)) != 1:
+        return False
+    lead = _NEGATED_HAVE_RE.search(quote[: positions[0]])
+    if lead is None or _NEW_CLAUSE_WORD_RE.search(quote[positions[0]: positions[-1]]):
+        return False
+    if lead.group().split()[-1].lower() not in _DETERMINERS:
+        return True
+    end = positions[0]
+    for word in _WORD_TOKEN_RE.finditer(quote, positions[0]):
+        if word.start() not in positions:
+            break
+        end = word.end()
+    return _NOUN_END_RE.match(quote, end) is not None
 
 
 def _sentence_before(text: str) -> str:
@@ -428,6 +487,7 @@ def _scalar_source_mismatch(
     ):
         return None
     quote = content[span_start:span_end]
+    words: list[int] = []
     if value_kind == "duration":
         positions = _duration_positions(value, quote)
     elif value_kind == "frequency":
@@ -441,7 +501,8 @@ def _scalar_source_mismatch(
     elif value_kind == "status":
         positions = _status_positions(value, quote)
     else:
-        positions = _attribute_positions(attribute, quote)
+        words = _attribute_positions(attribute, quote)
+        positions = words[:1]
     if not positions:
         return "value_not_in_span"
     # A question asserts nothing: "Am I married?", "Is 7 hours enough?".
@@ -450,12 +511,7 @@ def _scalar_source_mismatch(
         return "hedged_value"
 
     hedged = negated = False
-    own = {span_start + p for p in positions} if value_kind == "boolean" else set()
-    if value is False:
-        # True needs every word clean, but a negated later word does not make the whole attribute
-        # false: "I own cats but have no dog allergy" says nothing about a cat allergy.
-        positions = positions[:1]
-    for index, position in enumerate(positions):
+    for position in positions:
         # Read back past the quote's own start: a model can quote "a vegetarian" from
         # "I'm not a vegetarian".
         leading = content[: span_start + position]
@@ -463,31 +519,25 @@ def _scalar_source_mismatch(
         is_hedged = bool(_SOURCE_UNCERTAIN_RE.search(clause)) or bool(
             _SOURCE_ASPIRATION_RE.search(clause) and not _STATED_RECORD_RE.search(clause)
         )
-        is_negated = _negated_at(content, span_start + position, own)
-        if index == 0:
-            # Only the first word: a later word may sit in a relative clause
-            # ("the course that was offered in Java").
-            if value_kind in ("boolean", "status") and _is_self_reference(subject_text):
-                sentence = _sentence_before(leading)
-                if _THIRD_PARTY_CLAUSE_RE.search(sentence) or (
-                    value_kind == "boolean" and not _FIRST_PERSON_RE.search(sentence)
-                ):
-                    return "value_not_in_span"
-            # "I was married" is not "I am married". Numeric kinds are exempt: "my best was 25:50" stands.
-            if value_kind in ("boolean", "status") and value is not False and _PAST_STATE_RE.search(clause):
-                is_negated = True
+        is_negated = bool(_SOURCE_NEGATION_RE.search(clause))
+        if value_kind in ("boolean", "status") and _is_self_reference(subject_text):
+            sentence = _sentence_before(leading)
+            if _THIRD_PARTY_CLAUSE_RE.search(sentence) or (
+                value_kind == "boolean" and not _FIRST_PERSON_RE.search(sentence)
+            ):
+                return "value_not_in_span"
+        # "I was married" is not "I am married". Numeric kinds are exempt: "my best was 25:50" stands.
+        if value_kind in ("boolean", "status") and value is not False and _PAST_STATE_RE.search(clause):
+            is_negated = True
         if value_kind == "boolean":
             # False needs a stated negative or ended state; true needs neither.
             if value is False:
                 is_negated = not (is_negated or _ended_state(quote))
         if not is_hedged and not is_negated:
-            if value is True:
-                continue
-            return None
+            # False rests on its first word: "I own cats but have no dog allergy" denies no cat allergy.
+            return _later_word_mismatch(content, [span_start + w for w in words]) if value is True else None
         hedged = hedged or is_hedged
         negated = negated or is_negated
-    if not hedged and not negated:
-        return None
     return "hedged_value" if hedged else "negated_value"
 
 

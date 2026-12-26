@@ -22,13 +22,14 @@ from menhir.domain.typed_assertion import normalize_scalar
 from menhir.services.typed_scalar_rules_binding import SELF_TOKENS
 from menhir.services.typed_scalar_rules_grounding import (
     _PAST_STATE_RE,
+    _SOURCE_NEGATION_RE,
     _SOURCE_NUMBER_WORDS,
     _WORD_TOKEN_RE,
     _attribute_positions,
     _clause_before,
     _duration_positions,
     _frequency_positions,
-    _negated_at,
+    _later_word_mismatch,
     _span_states_value,
     _stated_numbers,
     _status_positions,
@@ -161,11 +162,9 @@ def _states_value(row: Mapping[str, Any], value: object, text: str) -> bool:
         positions = _attribute_positions(str(row.get("attribute") or ""), text)
         if not positions or not isinstance(value, bool):
             return False
-        # As at extraction: True needs every word clean, False needs the first one negated.
-        checked = positions if value else positions[:1]
-        negated = any(_negated_at(text, p, positions) for p in checked)
-        past = bool(_PAST_STATE_RE.search(_clause_before(text[: positions[0]])))
-        return value is not (negated or past)
+        clause = _clause_before(text[: positions[0]])
+        denied = bool(_SOURCE_NEGATION_RE.search(clause) or _PAST_STATE_RE.search(clause))
+        return value is not denied and not (value and _later_word_mismatch(text, positions))
     return _span_states_value(value, text)
 
 
