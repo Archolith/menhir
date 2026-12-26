@@ -306,6 +306,9 @@ def test_query_documents_absolute_filter_finds_scanned_and_ingested(
         reader = _reader(engine_repo)
         folder = reader.query_documents(name, path_filter=str(root / "docs"))
         assert {row["path"] for row in folder} == {"docs/readme.md", ingested}
+        for spelling in ("docs", "./docs", "docs/"):
+            relative = reader.query_documents(name, path_filter=spelling)
+            assert {row["path"] for row in relative} == {"docs/readme.md", ingested}, spelling
         exact = reader.query_documents(name, path_filter=ingested)
         assert [row["path"] for row in exact] == [ingested]
     finally:

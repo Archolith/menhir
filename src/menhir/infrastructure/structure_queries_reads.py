@@ -30,6 +30,15 @@ def _absolute_prefix_spellings(raw: str) -> list[str]:
     return list(dict.fromkeys(variants))
 
 
+def _under_root_spellings(root: str, relative: str) -> list[str]:
+    """*relative* joined to the recorded root, as an ingested document's path is stored."""
+    joined = root.rstrip("/\\") + "/" + relative
+    if root.startswith("/"):
+        return [joined]
+    forward = joined.replace("\\", "/")
+    return [forward.replace("/", "\\"), forward]
+
+
 class StructureReadMixin:
     """Read queries behind the query_structure MCP tool."""
 
@@ -125,12 +134,11 @@ class StructureReadMixin:
     def _document_prefixes(self, project: str, path_filter: str) -> list[str]:
         """Prefix spellings a document path filter can be stored under.
 
-        A relative spelling is normalized as every other read normalizes it. An absolute one
-        is made repo-relative when it lies under the project root, and also keeps its own
-        spellings: `write_document` stores the absolute path it was handed. The recorded root
-        joined with the relative part is added too, so `c:\\repo\\docs` or `/c/Repo/docs` also
-        finds a document stored as `C:\\Repo\\docs\\guide.md`. The root itself (any spelling),
-        "." and "./" mean the whole project and add no path condition.
+        Scanned documents are stored repo-relative, ingested ones under the absolute path
+        `write_document` was handed. So a filter under the project root, relative or absolute,
+        becomes its repo-relative form plus that form joined to the recorded root. An absolute
+        filter also keeps its own spellings, and a `doc:` one is only itself. The root itself
+        (any spelling), "." and "./" mean the whole project and add no path condition.
         """
         raw = path_filter.strip()
         if not raw:
@@ -140,7 +148,12 @@ class StructureReadMixin:
         absolute = network_share or (is_absolute_spelling(raw) and not raw.startswith("\\"))
         if not absolute:
             normalized = normalize_query_path(raw, prefix=True)
-            return [normalized] if normalized else []
+            if not normalized:
+                return []
+            if normalized.startswith("doc:"):
+                return [normalized]
+            root = self.get_project_root_path(project) or ""
+            return [normalized, *(_under_root_spellings(root, normalized) if root else [])]
         root = self.get_project_root_path(project) or ""
         if root and normalize_query_path(raw, root, prefix=True) == "":
             return []
@@ -149,11 +162,7 @@ class StructureReadMixin:
             relative = normalize_query_path(raw, root, prefix=True)
             if relative:
                 prefixes.insert(0, relative)
-                rooted = root.rstrip("/\\") + "/" + relative
-                if not root.startswith("/"):
-                    rooted = rooted.replace("\\", "/")
-                    prefixes.append(rooted.replace("/", "\\"))
-                prefixes.append(rooted)
+                prefixes.extend(_under_root_spellings(root, relative))
         return list(dict.fromkeys(prefixes))
 
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:

@@ -301,8 +301,10 @@ class _DocumentStore:
 @pytest.mark.parametrize(
     ("path_filter", "expected"),
     [
-        ("./.agent", [".agent"]),
-        ("\\.agent", [".agent"]),
+        # A relative filter also reaches documents ingested under the project root.
+        ("./.agent", [".agent", "C:\\Repo\\.agent", "C:/Repo/.agent"]),
+        ("\\.agent", [".agent", "C:\\Repo\\.agent", "C:/Repo/.agent"]),
+        ("docs/", ["docs/", "C:\\Repo\\docs\\", "C:/Repo/docs/"]),
         ("C:\\Repo\\.agent", [".agent", "C:\\Repo\\.agent", "C:/Repo/.agent"]),
         # ingest_document keeps the absolute path it was given, so an absolute filter
         # outside the root must reach the graph exactly as the caller spelled it.
@@ -368,6 +370,19 @@ def test_query_documents_filter_finds_the_recorded_root_spelling(
     assert any(stored.startswith(prefix) for prefix in prefixes)
     assert any("docs/readme.md".startswith(prefix) for prefix in prefixes)
     assert not any("C:\\Repo\\other\\x.md".startswith(prefix) for prefix in prefixes)
+
+
+@pytest.mark.parametrize(
+    ("root", "expected"), [("", ["docs"]), ("/srv/repo", ["docs", "/srv/repo/docs"])]
+)
+def test_query_documents_relative_filter_joins_only_a_recorded_root(
+    root: str, expected: list[str]
+) -> None:
+    store = _DocumentStore(root=root)
+
+    StructureGraphWriter(neo4j=store).query_documents("proj", path_filter="docs")
+
+    assert store.prefixes() == [expected]
 
 
 def test_query_documents_posix_absolute_filter_under_root_has_no_backslash_form() -> None:
