@@ -12,6 +12,7 @@ from uuid import uuid4
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.project_identity_binding import NestedTarget
 from menhir.infrastructure.project_scanner import (
     ProjectScanResult,
     SymbolEntry,
@@ -34,6 +35,117 @@ from menhir.infrastructure.structure_queries_core import (
     _symbol_path,
     logger,
 )
+
+
+_CONTAINS_REPO_TARGET_CYPHER = """
+    OPTIONAL MATCH (legacy:Entity {
+        structure_project: $target_name,
+        structure_path: '.',
+        structure_role: 'project'
+    })
+    WITH head(collect(legacy)) AS legacy
+    OPTIONAL MATCH (child:Entity {
+        structure_project_id: $child_id,
+        structure_path: '.',
+        structure_role: 'project'
+    })
+    WHERE $child_id IS NOT NULL
+    WITH legacy, head(collect(child)) AS child
+    OPTIONAL MATCH (bound:ProjectIdentity {project_id: legacy.structure_project_id})
+    WHERE legacy IS NOT NULL AND coalesce(bound.state, 'bound') = 'bound'
+    WITH legacy, child, head(collect(bound)) AS bound
+    OPTIONAL MATCH (qualified:Entity {
+        structure_project: $qualified_name,
+        structure_path: '.',
+        structure_role: 'project'
+    })
+    WITH legacy, child, bound, head(collect(qualified)) AS qualified
+    WITH legacy, child, bound, qualified,
+         $resolved AND legacy IS NOT NULL
+           AND bound IS NOT NULL
+           AND NOT coalesce(legacy.structure_project_id, '') IN $same_root_ids
+             AS use_qualified
+    CALL {
+        WITH child
+        WITH child WHERE child IS NOT NULL
+        RETURN child AS target
+        UNION
+        WITH legacy, child, use_qualified
+        WITH legacy, child, use_qualified WHERE child IS NULL AND NOT use_qualified AND legacy IS NOT NULL
+        SET legacy.structure_project = $target_name,
+            legacy.structure_role = 'project',
+            legacy.name = $target_name,
+            legacy.structure_project_id = coalesce(
+                legacy.structure_project_id, $target_project_id
+            ),
+            legacy.identity_source = coalesce(legacy.identity_source, 'inferred')
+        RETURN legacy AS target
+        UNION
+        WITH legacy, child, use_qualified
+        WITH legacy, child, use_qualified WHERE child IS NULL AND NOT use_qualified AND legacy IS NULL
+        MERGE (target:Entity { structure_project_id: $target_project_id, structure_path: '.' })
+        ON CREATE SET
+            target.uuid = $uuid,
+            target.identity_source = 'inferred',
+            target.content = $target_name,
+            target.type = 'SEMANTIC',
+            target.scope = 'PERSISTENT',
+            target.source = 'project-scan',
+            target.source_confidence = $sc_inferred,
+            target.user_flagged = false,
+            target.group_id = '',
+            target.session_id = $session_id,
+            target.user_id = $user_id,
+            target.created_at = $now,
+            target.last_accessed = $now
+        SET target.structure_project = $target_name,
+            target.structure_role = 'project',
+            target.name = $target_name,
+            target.structure_project_id = coalesce(
+                target.structure_project_id, $target_project_id
+            ),
+            target.identity_source = coalesce(target.identity_source, 'inferred')
+        RETURN target
+        UNION
+        WITH legacy, child, qualified, use_qualified
+        WITH child, qualified, use_qualified WHERE child IS NULL AND use_qualified AND qualified IS NOT NULL
+        SET qualified.structure_project = $qualified_name,
+            qualified.structure_role = 'project',
+            qualified.name = $qualified_name,
+            qualified.structure_project_id = coalesce(
+                qualified.structure_project_id, $qualified_project_id
+            ),
+            qualified.identity_source = coalesce(qualified.identity_source, 'inferred')
+        RETURN qualified AS target
+        UNION
+        WITH child, qualified, use_qualified
+        WITH child, qualified, use_qualified WHERE child IS NULL AND use_qualified AND qualified IS NULL
+        MERGE (target:Entity { structure_project_id: $qualified_project_id, structure_path: '.' })
+        ON CREATE SET
+            target.uuid = $uuid,
+            target.identity_source = 'inferred',
+            target.content = $qualified_name,
+            target.type = 'SEMANTIC',
+            target.scope = 'PERSISTENT',
+            target.source = 'project-scan',
+            target.source_confidence = $sc_inferred,
+            target.user_flagged = false,
+            target.group_id = '',
+            target.session_id = $session_id,
+            target.user_id = $user_id,
+            target.created_at = $now,
+            target.last_accessed = $now
+        SET target.structure_project = $qualified_name,
+            target.structure_role = 'project',
+            target.name = $qualified_name,
+            target.structure_project_id = coalesce(
+                target.structure_project_id, $qualified_project_id
+            ),
+            target.identity_source = coalesce(target.identity_source, 'inferred')
+        RETURN target
+    }
+    WITH target
+"""
 
 
 def _scrub_row_content(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -455,8 +567,9 @@ class StructureWritesMixin:
         session_id: str,
         user_id: str,
         now: str,
+        target: NestedTarget | None = None,
     ) -> None:
-        """Write a CONTAINS_REPO edge from an umbrella project to a nested repository.
+        """Write the one CONTAINS_REPO edge from an umbrella to a nested repository.
 
         Deliberately NOT `CONTAINS`: that is the within-repo project→directory→file chain that
         `blast_radius` traverses, and reusing it would let impact analysis cross a repository
@@ -464,16 +577,25 @@ class StructureWritesMixin:
         `CALLS`, which means a runtime/import dependency; containing a repo implies no such
         thing.
 
-        Like `_write_calls_edge`, the target project entity is MERGEd, so an umbrella may be
-        scanned before its children and the edges still land; each child fills in its own
-        detail when scanned directly.
+        *target* is the resolution for the nested folder. A resolved child project row is linked
+        as it is; an unresolved path keeps the inferred placeholder behaviour, under the qualified
+        `<umbrella>/<rel_path>` name when a same-named row belongs to another bound identity.
         """
-        # Keyed on rel_path: the child is found by basename, so same-named nested repos
-        # (a/utils, b/utils) share one target node and would otherwise share one edge.
+        qualified_name = f"{umbrella_project}/{nested.rel_path}"
+        # Keyed on rel_path: the same nested path has one edge, and any older one is replaced.
         self.neo4j.execute(
-            _INFERRED_PROJECT_TARGET_CYPHER
+            _CONTAINS_REPO_TARGET_CYPHER
             + f"""
-            MATCH (source:Entity {{structure_project: $source_name, structure_path: '.', structure_role: 'project'}})
+            MATCH (source:Entity {{
+                structure_project: $source_name,
+                structure_path: '.',
+                structure_role: 'project'
+            }})
+            OPTIONAL MATCH (source)-[old_link:CONTAINS_REPO {{rel_path: $rel_path}}]->(other)
+            WHERE other <> target
+            WITH source, target, collect(old_link) AS old_links
+            FOREACH (stale IN [x IN old_links WHERE x IS NOT NULL] | DELETE stale)
+            WITH source, target
             MERGE (source)-[r:CONTAINS_REPO {{rel_path: $rel_path}}]->(target)
             ON CREATE SET r.source = 'project-scan', r.created_at = {self._edge_clock_expression}
             """,
@@ -481,8 +603,13 @@ class StructureWritesMixin:
                 "source_name": umbrella_project,
                 "target_name": nested.name,
                 "rel_path": nested.rel_path,
+                "qualified_name": qualified_name,
                 "uuid": str(uuid4()),
                 "target_project_id": _inferred_project_id(nested.name),
+                "qualified_project_id": _inferred_project_id(qualified_name),
+                "child_id": target.child_id if target else None,
+                "same_root_ids": list(target.same_root_ids) if target else [],
+                "resolved": target is not None,
                 "session_id": session_id,
                 "user_id": user_id,
                 "now": now,

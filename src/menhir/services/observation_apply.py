@@ -112,7 +112,12 @@ def _apply_once(
         stored_fingerprint = graph_adapter.get_scan_fingerprint(
             name, project_id=claim.project_id
         )
-        if stored_fingerprint == scan.scan_fingerprint:
+        skip = bool(stored_fingerprint == scan.scan_fingerprint)
+        nested = [str(n.rel_path) for n in (scan.nested_repos or [])]
+        if skip and nested:
+            # An unchanged observation still writes when the umbrella's nested links are wrong.
+            skip = not graph_adapter.nested_links_wrong(name, root_path, nested, claim.host)
+        if skip:
             graph_adapter.refresh_indexed_binding(
                 name,
                 scan.scan_fingerprint,

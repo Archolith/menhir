@@ -276,7 +276,18 @@ class IngestScanMixin:
                 self.built.graph_adapter.get_scan_fingerprint, project_name,
                 project_id=claim.project_id,
             )
-            if stored_fp and stored_fp == scan.scan_fingerprint:
+            skip = bool(stored_fp and stored_fp == scan.scan_fingerprint)
+            nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
+            if skip and nested:
+                # An unchanged scan still rewrites when the umbrella's nested-repo links are wrong.
+                skip = not await self._off_loop(
+                    self.built.graph_adapter.nested_links_wrong,
+                    project_name,
+                    scan.root_path,
+                    nested,
+                    claim.host,
+                )
+            if skip:
                 # Same files, possibly a new commit: keep the evidence binding current.
                 await self._off_loop(
                     self.built.graph_adapter.refresh_indexed_binding,

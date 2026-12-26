@@ -144,7 +144,14 @@ async def refresh_structure_graphs(
         stored_fp = await asyncio.to_thread(
             graph_adapter.get_scan_fingerprint, name, project_id=claim.project_id
         )
-        if stored_fp and stored_fp == scan.scan_fingerprint:
+        skip = bool(stored_fp and stored_fp == scan.scan_fingerprint)
+        nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
+        if skip and nested:
+            # An unchanged umbrella still rewrites when its nested-repo links are wrong.
+            skip = not await asyncio.to_thread(
+                graph_adapter.nested_links_wrong, name, scan.root_path, nested, claim.host
+            )
+        if skip:
             try:
                 refresh = getattr(graph_adapter, "refresh_indexed_binding", None)
                 if refresh is not None:

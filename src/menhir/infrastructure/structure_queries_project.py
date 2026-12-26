@@ -12,6 +12,7 @@ from datetime import (
 from uuid import uuid4
 
 from menhir.domain.utils import symbol_structure_path
+from menhir.infrastructure.project_identity_binding import NestedTarget
 from menhir.infrastructure.project_scanner import (
     SCANNER_SCHEMA_VERSION,
     ProjectScanResult,
@@ -34,6 +35,8 @@ class ProjectWriteMixin:
         scan: ProjectScanResult,
         session_id: str,
         user_id: str,
+        *,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> dict[str, int]:
         """MERGE structural entities + edges from a scan result.
 
@@ -369,7 +372,8 @@ class ProjectWriteMixin:
         #     One file that was not read could still hold a reference that was not found again.
         saw_every_file = not scan.partial_index and not unread
         edge_count += self.write_other_projects(
-            scan, session_id=session_id, user_id=user_id, now=now, prune_calls=saw_every_file
+            scan, session_id=session_id, user_id=user_id, now=now, prune_calls=saw_every_file,
+            nested_targets=nested_targets,
         )
 
         # 11d. The symbols of a file that could not be read are old, or missing for a new or returned file.
@@ -464,7 +468,14 @@ class ProjectWriteMixin:
         )
 
     def write_other_projects(
-        self, scan: ProjectScanResult, *, session_id: str, user_id: str, now: str, prune_calls: bool
+        self,
+        scan: ProjectScanResult,
+        *,
+        session_id: str,
+        user_id: str,
+        now: str,
+        prune_calls: bool,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> int:
         """Links to projects this one calls and to repositories nested in it. Returns how many.
 
@@ -491,7 +502,10 @@ class ProjectWriteMixin:
         #      declined to descend through.
         nested_repos = list(getattr(scan, "nested_repos", []) or [])
         for nested in nested_repos:
-            self._write_contains_repo_edge(scan.name, nested, session_id, user_id, now)
+            target = (nested_targets or {}).get(nested.rel_path)
+            self._write_contains_repo_edge(
+                scan.name, nested, session_id, user_id, now, target=target
+            )
             written += 1
 
         # 11c. Prune CONTAINS_REPO edges for repos the scan no longer finds. Only the EDGE is

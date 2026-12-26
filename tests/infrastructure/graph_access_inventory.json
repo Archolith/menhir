@@ -832,7 +832,7 @@
     "query": 2
   },
   "src/menhir/infrastructure/project_identity_binding.py": {
-    "query": 12
+    "query": 14
   },
   "src/menhir/infrastructure/projection_coverage_repository.py": {
     "query": 2
@@ -872,6 +872,9 @@
   "src/menhir/infrastructure/structural_anchoring.py": {
     "query": 3
   },
+  "src/menhir/infrastructure/structure_publication.py": {
+    "driver": 1
+  },
   "src/menhir/infrastructure/structure_queries_adopt.py": {
     "driver": 3,
     "query": 3
@@ -886,7 +889,7 @@
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
-    "driver": 21,
+    "driver": 22,
     "query": 9
   },
   "src/menhir/infrastructure/structure_queries_project.py": {

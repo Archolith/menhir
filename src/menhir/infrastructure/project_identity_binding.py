@@ -51,6 +51,7 @@ ambiguous; two ids on one directory makes a claim wrong. Different damage, diffe
 from __future__ import annotations
 
 import socket
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -76,6 +77,9 @@ __all__ = [
     "ensure_binding_constraint",
     "bind_project_identity",
     "binding_for_root",
+    "NestedTarget",
+    "resolve_nested_repos",
+    "nested_links_wrong",
     "root_binding",
     "read_binding",
     "clear_conflict",
@@ -593,6 +597,123 @@ def binding_for_root(neo4j: Any, root_path: str, *, host: str | None = None) -> 
         if claimed and claimed == target:
             return str(row["id"])
     return None
+
+
+@dataclass(frozen=True)
+class NestedTarget:
+    """What a nested repository folder resolves to on the publishing host."""
+
+    child_id: str | None
+    child_name: str | None
+    same_root_ids: tuple[str, ...]
+
+
+def resolve_nested_repos(
+    neo4j: Any,
+    root_path: str,
+    rel_paths: Iterable[str],
+    *,
+    host: str,
+) -> dict[str, NestedTarget]:
+    """Resolve each nested folder to the project identity bound at that folder on *host*.
+
+    One read of every bound ProjectIdentity across all hosts, with its project row (if any),
+    so root keys and host matching happen in Python as in :func:`binding_for_root`. Empty
+    *rel_paths* returns {} without reading.
+    """
+    paths = list(dict.fromkeys(rel_paths))
+    if not paths:
+        return {}
+    rows = neo4j.execute(
+        """
+        MATCH (p:ProjectIdentity)
+        WHERE coalesce(p.state, 'bound') = 'bound'
+        OPTIONAL MATCH (row:Entity {
+            structure_project_id: p.project_id,
+            structure_path: '.',
+            structure_role: 'project'
+        })
+        RETURN p.project_id AS id, p.root_key AS root_key,
+               p.canonical_root_path AS root, p.bound_host AS host,
+               row.structure_project AS structure_project
+        """,
+        {},
+    )
+    by_key: dict[str, dict[str, tuple[str, str | None]]] = {}
+    for row in rows:
+        claimed = str(row.get("root_key") or "")
+        if not claimed and row.get("root"):
+            claimed = root_key_for(str(row["root"]))
+        if not claimed:
+            continue
+        project_id = str(row["id"])
+        by_key.setdefault(claimed, {})[project_id] = (
+            str(row.get("host") or ""),
+            None
+            if row.get("structure_project") is None
+            else str(row["structure_project"]),
+        )
+    targets: dict[str, NestedTarget] = {}
+    for rel_path in paths:
+        bound = by_key.get(root_key_for(f"{root_path}/{rel_path}"), {})
+        same_root_ids = tuple(sorted(bound))
+        child_id = None
+        child_name = None
+        for project_id in same_root_ids:
+            row_host, name = bound[project_id]
+            if row_host == host:
+                child_id, child_name = project_id, name
+                break
+        targets[rel_path] = NestedTarget(child_id, child_name, same_root_ids)
+    return targets
+
+
+def nested_links_wrong(
+    neo4j: Any, umbrella_name: str, targets: dict[str, NestedTarget]
+) -> bool:
+    """True when the umbrella's stored CONTAINS_REPO links disagree with *targets*.
+
+    One read of the umbrella's links, each link target's project id, and whether a bound
+    ProjectIdentity holds that id. Empty *targets* returns False without reading.
+    """
+    if not targets:
+        return False
+    rows = neo4j.execute(
+        """
+        MATCH (umbrella:Entity {
+            structure_project: $umbrella,
+            structure_path: '.',
+            structure_role: 'project'
+        })
+        OPTIONAL MATCH (umbrella)-[link:CONTAINS_REPO]->(child:Entity)
+        OPTIONAL MATCH (bound:ProjectIdentity {project_id: child.structure_project_id})
+        WHERE coalesce(bound.state, 'bound') = 'bound'
+        RETURN link.rel_path AS rel_path,
+               child.structure_project_id AS child_id,
+               bound IS NOT NULL AS target_bound
+        """,
+        {"umbrella": umbrella_name},
+    )
+    links: dict[str, list[tuple[str | None, bool]]] = {}
+    for row in rows:
+        rel_path = row.get("rel_path")
+        if rel_path is None:
+            continue
+        child = row.get("child_id")
+        links.setdefault(str(rel_path), []).append(
+            (None if child is None else str(child), bool(row.get("target_bound")))
+        )
+    for rel_path, target in targets.items():
+        found = links.get(rel_path, [])
+        if target.child_id and target.child_name:
+            if not any(child == target.child_id for child, _ in found):
+                return True
+            if any(child != target.child_id for child, _ in found):
+                return True
+        for child, bound in found:
+            if bound and child not in target.same_root_ids:
+                return True
+    return False
 
 
 def root_binding(neo4j: Any, root_path: str, *, host: str | None = None) -> RootBinding | None:

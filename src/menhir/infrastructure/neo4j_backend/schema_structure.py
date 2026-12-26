@@ -130,7 +130,11 @@ class SchemaStructureMixin:
         observation_at: int | None = None,
         attribution: object | None = None,
     ) -> dict[str, int]:
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.project_identity_binding import (
+            binding_host,
+            resolve_nested_repos,
+            root_key_for,
+        )
         from menhir.infrastructure.structure_publication import SaveStep, plan_folder_saves, save_steps
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
@@ -168,11 +172,27 @@ class SchemaStructureMixin:
             attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
         label = str(getattr(scan, "name", "") or "")
         handle = admit_structure_writer(self._store, label=label, claim=claim)
-        # The publish writes their project rows, so it locks every name it refers to.
-        referred_names = [
-            ref.target_project for ref in (getattr(scan, "cross_project_refs", []) or [])
-        ] + [nested.name for nested in (getattr(scan, "nested_repos", []) or [])]
         try:
+            nested_repos = list(getattr(scan, "nested_repos", []) or [])
+            nested_targets = resolve_nested_repos(
+                self._store,
+                str(getattr(scan, "root_path", "") or ""),
+                [
+                    str(nested.rel_path)
+                    for nested in nested_repos
+                    if getattr(nested, "rel_path", None)
+                ],
+                host=claim.host,
+            )
+            # The publish writes their project rows, so it locks every name it refers to.
+            referred_names = [
+                ref.target_project for ref in (getattr(scan, "cross_project_refs", []) or [])
+            ] + [nested.name for nested in nested_repos] + [
+                target.child_name
+                for target in nested_targets.values()
+                if target.child_name
+            ] + [f"{label}/{rel_path}" for rel_path in nested_targets]
+
             def _publish(step: SaveStep | None) -> dict[str, int]:
                 def _work(tx: Any) -> dict[str, int]:
                     lock_structure_project(
@@ -184,7 +204,13 @@ class SchemaStructureMixin:
                         record=step is None or step.final,
                     )
                     writer = StructureGraphWriter(tx)
-                    return writer.write_project(scan, session_id, user_id) if step is None else step.apply(writer)
+                    if step is None:
+                        if nested_repos:
+                            return writer.write_project(
+                                scan, session_id, user_id, nested_targets=nested_targets
+                            )
+                        return writer.write_project(scan, session_id, user_id)
+                    return step.apply(writer)
 
                 return self._store.execute_write(_work)
 
@@ -192,7 +218,9 @@ class SchemaStructureMixin:
                 nonlocal handle
                 handle = renew_structure_writer(self._store, handle, label=label, claim=claim)
 
-            steps = plan_folder_saves(StructureGraphWriter(self._store), scan, session_id, user_id)
+            steps = plan_folder_saves(
+                StructureGraphWriter(self._store), scan, session_id, user_id, nested_targets
+            )
             return save_steps(steps, _publish, _renew)
         finally:
             release_structure_writer(self._store, handle)
