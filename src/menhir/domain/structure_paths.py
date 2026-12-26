@@ -16,6 +16,9 @@ _DRIVE = re.compile(r"^([A-Za-z]):/")
 # Git Bash `/c/...` and WSL `/mnt/c/...` spellings of a Windows drive.
 _POSIX_DRIVE = re.compile(r"^/(?:mnt/)?([A-Za-z])/")
 
+# The structure roles that are real indexed files; every other role is not a file.
+INDEXED_FILE_ROLES = frozenset({"file", "entrypoint", "config", "test", "document"})
+
 
 def _drive_form(path: str) -> str | None:
     """`c:/rest` for a Windows-drive path in any spelling, else None."""
@@ -40,6 +43,20 @@ def _relative(path: str) -> str:
     return p.lstrip("/")
 
 
+def _root_form(path: str) -> str:
+    """One spelling for comparing a path with the project root, drive letters lowercased."""
+    p = str(path).strip().replace("\\", "/")
+    if len(p) > 1:
+        p = p.rstrip("/")
+    drive = _drive_form(p + "/")
+    return drive.rstrip("/").lower() if drive is not None else p
+
+
+def _is_root(path: str, root_path: str) -> bool:
+    root = str(root_path or "").strip().replace("\\", "/")
+    return bool(path and root) and _root_form(path) == _root_form(root)
+
+
 def normalize_query_path(path: str, root_path: str = "", *, prefix: bool = False) -> str:
     """Return the stored spelling of *path*, or the path unchanged when it cannot be mapped.
 
@@ -51,8 +68,15 @@ def normalize_query_path(path: str, root_path: str = "", *, prefix: bool = False
     (`C:/...`, `/c/...`, `/mnt/c/...`) comes back forward-slashed but still absolute, so it
     reports as not indexed instead of matching a different file. A plain leading `/` is read as
     repo-relative (`/src/a.py` -> `src/a.py`), as it always was; callers echo the rewrite.
+
+    The root itself (in any accepted spelling) and `./` read as `.` for an exact query, or as
+    empty (the whole project) for a prefix query.
     """
     raw = str(path).strip().replace("\\", "/")
+    if not raw:
+        return ""
+    if raw in (".", "./") or (is_absolute_spelling(raw) and _is_root(raw, root_path)):
+        return "" if prefix else "."
     trailing = prefix and raw.endswith("/")
     if is_absolute_spelling(raw):
         rel = path_relative_to_root(raw, root_path)
@@ -106,6 +130,7 @@ def normalize_query_paths(paths: list[str], root_path: str = "") -> tuple[list[s
 
 
 __all__ = [
+    "INDEXED_FILE_ROLES",
     "is_absolute_spelling",
     "normalize_query_path",
     "normalize_query_paths",

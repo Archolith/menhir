@@ -537,3 +537,594 @@ def test_no_affected_tests_omits_no_runner_section_when_absent_or_empty(extra: d
                     project="p1", path="src/app.py")
 
     assert "No test runner known for:" not in out
+
+
+# ---------------------------------------------------------------------------
+# A path that is in the graph but is not a file says what it is
+#
+# blast_radius and affected_tests report those paths in non_file_paths, by role. Telling
+# the caller to re-scan for a directory, a symbol or the project root is advice that cannot
+# work: the path is indexed, it is merely not a file. A backend that sends no
+# non_file_paths (an older server) keeps today's wording exactly.
+# ---------------------------------------------------------------------------
+
+_DIRECTORY_NOTE = (
+    "src/pkg is a directory; list its files with query_type=files path=src/pkg/ and pass those"
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "role", "expected"),
+    [
+        ("src/pkg", "directory", _DIRECTORY_NOTE),
+        ("a.py::Foo", "symbol", "a.py::Foo is a symbol; pass its file a.py"),
+        (".", "project", ". is the project root; pass changed files"),
+        ("endpoint:x.py:GET /x", "endpoint", "endpoint:x.py:GET /x is an endpoint, not a file"),
+    ],
+)
+def test_blast_radius_says_what_a_non_file_path_is(path: str, role: str, expected: str) -> None:
+    data = _blast(unindexed_paths=[path], non_file_paths={path: role})
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="blast_radius", project="p1", path=path))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert f"  ? {expected}" in out
+    assert "Cannot answer blast radius for p1: not indexed." in out
+    assert "Re-scan with ingest_project" not in out
+
+
+def test_blast_radius_names_a_non_file_and_a_missing_path_apart() -> None:
+    data = _blast(unindexed_paths=["src/pkg", "ghost.py"], non_file_paths={"src/pkg": "directory"})
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="blast_radius", project="p1", path="src/pkg,ghost.py"))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert f"  ? {_DIRECTORY_NOTE}" in out
+    assert "  ? ghost.py" in out
+    assert "ghost.py is a" not in out
+    assert "Re-scan with ingest_project(path=..., force=True), then retry." in out
+
+
+def test_blast_radius_without_non_file_paths_keeps_todays_refusal_exactly() -> None:
+    data = _blast(unindexed_paths=["ghost.py"])
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="blast_radius", project="p1", path="ghost.py"))
+    error_of(raw, code="not_indexed")
+
+    assert text_of(raw) == (
+        "Cannot answer blast radius for p1: not indexed.\n\n"
+        "  ? ghost.py\n\n"
+        "These paths are absent from the structure graph, so no dependency, test, or "
+        "impact conclusion can be drawn about them -- an empty result would be misleading "
+        "rather than reassuring. Project index holds 100/100 eligible files.\n"
+        "Re-scan with ingest_project(path=..., force=True), then retry."
+    )
+
+
+def test_a_directory_note_never_doubles_the_slash() -> None:
+    from menhir.mcp.tools.recall.query_structure import _unindexed_path_line
+
+    assert _unindexed_path_line("src/pkg/", "directory") == f"  ? {_DIRECTORY_NOTE}"
+
+
+@pytest.mark.parametrize(
+    ("path", "role", "expected"),
+    [
+        ("src/pkg", "directory", _DIRECTORY_NOTE),
+        ("a.py::Foo", "symbol", "a.py::Foo is a symbol; pass its file a.py"),
+        (".", "project", ". is the project root; pass changed files"),
+        ("endpoint:x.py:GET /x", "endpoint", "endpoint:x.py:GET /x is an endpoint, not a file"),
+    ],
+)
+def test_no_affected_tests_says_what_a_non_file_path_is(
+    path: str, role: str, expected: str
+) -> None:
+    data = _affected_tests(
+        test_files=[], test_commands=[], test_command="pytest",
+        changed_files=[path], unindexed_paths=[path], non_file_paths={path: role},
+    )
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="affected_tests", project="p1", path=path))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert f"  ? {expected}" in out
+    assert "Re-scan with ingest_project" not in out
+
+
+def test_no_affected_tests_names_a_non_file_and_a_missing_path_apart() -> None:
+    data = _affected_tests(
+        test_files=[], test_commands=[], test_command="pytest",
+        changed_files=["src/pkg", "ghost.py"],
+        unindexed_paths=["src/pkg", "ghost.py"],
+        non_file_paths={"src/pkg": "directory"},
+    )
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="affected_tests", project="p1", path="src/pkg,ghost.py"))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert f"  ? {_DIRECTORY_NOTE}" in out
+    assert "  ? ghost.py" in out
+    assert "Re-scan with ingest_project(path=..., force=True), then retry." in out
+
+
+def test_no_affected_tests_without_non_file_paths_keeps_todays_refusal() -> None:
+    data = _affected_tests(
+        test_files=[], test_commands=[], test_command="pytest",
+        changed_files=["ghost.py"], unindexed_paths=["ghost.py"],
+    )
+    raw = asyncio.run(_make_tool(_backend(_projects(), data)).execute(
+        query_type="affected_tests", project="p1", path="ghost.py"))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert "  ? ghost.py" in out
+    assert "An empty test set here reflects a missing index, not untested code." in out
+    assert "Re-scan with ingest_project(path=..., force=True), then retry." in out
+
+
+def test_affected_tests_selector_says_what_a_non_file_path_is() -> None:
+    data = _affected_tests(
+        changed_files=["src/app.py", "a.py::Foo"],
+        unindexed_paths=["a.py::Foo"],
+        non_file_paths={"a.py::Foo": "symbol"},
+    )
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,a.py::Foo")
+
+    assert "INCOMPLETE" in out
+    assert "  ? a.py::Foo is a symbol; pass its file a.py" in out
+    assert "tests/test_app.py" in out
+
+
+def test_affected_tests_selector_without_non_file_paths_keeps_todays_warning() -> None:
+    data = _affected_tests(changed_files=["src/app.py", "ghost.py"], unindexed_paths=["ghost.py"])
+    out = _run(_backend(_projects(), data), query_type="affected_tests",
+               project="p1", path="src/app.py,ghost.py")
+
+    assert "INCOMPLETE: these changed files are not in the structure graph" in out
+    assert "  ? ghost.py" in out
+    assert "ghost.py is a" not in out
+
+
+def _probe_backend(answer: object, context: object):
+    """Projects plus *answer* for the query under test, *context* for the indexed probe."""
+    backend = MagicMock()
+
+    async def fake(project, query_type, params=None):
+        if query_type == "projects":
+            return _projects()
+        return context if query_type == "context" else answer
+
+    backend.query_structure = AsyncMock(side_effect=fake)
+    return backend
+
+
+@pytest.mark.parametrize(
+    ("query_type", "answer"),
+    [
+        ("imports", {"imports": [], "imported_by": []}),
+        ("tests", []),
+        ("symbols", {"symbols": [], "truncated": False}),
+    ],
+)
+def test_a_non_file_path_is_refused_instead_of_answering_none_found(
+    query_type: str, answer: object
+) -> None:
+    """_path_indexed probes with the context query, which now matches only file roles."""
+    backend = _probe_backend(answer, {"error": "File not found in structure graph: src/pkg"})
+    raw = asyncio.run(_make_tool(backend).execute(
+        query_type=query_type, project="p1", path="src/pkg"))
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert "not indexed" in out
+    assert "fully indexed" not in out
+    assert "not an indexed file (absent, or a directory, symbol or other non-file entry)" in out
+    assert "pass a file path" in out
+
+
+class _QueryStore:
+    """Records the Cypher a structure read sends; answers no rows."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def execute(self, query: str, params: dict | None = None) -> list[dict]:
+        self.calls.append((query, dict(params or {})))
+        return []
+
+
+def test_context_query_matches_only_indexed_file_roles() -> None:
+    from menhir.domain.structure_paths import INDEXED_FILE_ROLES
+    from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
+    store = _QueryStore()
+    result = GraphStructureReads(store).query_context("p1", "src/pkg")
+
+    assert result == {"error": "File not found in structure graph: src/pkg"}
+    query, params = store.calls[0]
+    role_list = ", ".join(f"'{role}'" for role in sorted(INDEXED_FILE_ROLES))
+    assert f"f.structure_role IN [{role_list}]" in query
+    assert "coalesce(f.structure_role, '') <> 'removed_file'" in query
+    assert params == {"p": "p1", "path": "src/pkg"}
+
+
+_LINK_GAP_CASES = [
+    ("src/A.java", "Java files can use each other without an import, and Menhir's file links come only from imports"),
+    ("src/A.kt", "Kotlin files can use each other without an import, and Menhir's file links come only from imports"),
+    ("pkg/a.go", "Go files can use each other without an import, and Menhir's file links come only from imports"),
+    ("src/a.c", "C files can use each other without an import, and Menhir's file links come only from imports"),
+    ("src/a.rb", "Menhir does not read import links for .rb files"),
+    ("web/app.min.js", "Menhir does not read import links for .min.js files"),
+]
+
+
+def _fully_indexed_coverage():
+    return {
+        "known": True, "partial_index": False, "files_eligible": 100, "files_indexed": 100,
+    }
+
+
+def _negative_answer(query_type: str, path: str):
+    coverage = _fully_indexed_coverage()
+    return {
+        "blast_radius": _blast(coverage=coverage),
+        "affected_tests": {
+            "changed_files": [path], "affected_source_files": [], "test_files": [],
+            "test_command": "pytest", "coverage": coverage,
+        },
+        "imports": {"imports": [], "imported_by": []},
+        "tests": [],
+    }[query_type]
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("src/A.java", "Java files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/A.kt", "Kotlin files can use each other without an import, and Menhir's file links come only from imports"),
+        ("pkg/a.go", "Go files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/a.c", "C files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/a.cpp", "C++ files can use each other without an import, and Menhir's file links come only from imports"),
+        ("src/a.rb", "Menhir does not read import links for .rb files"),
+        ("ui/App.vue", "Menhir does not read import links for .vue files"),
+        ("web/app.min.js", "Menhir does not read import links for .min.js files"),
+        ("Makefile", "Menhir does not read import links for files with no extension"),
+        ("src/a.py", ""),
+        ("src/a.ts", ""),
+        ("src/a.tsx", ""),
+        ("src/a.js", ""),
+        ("src/a.rs", "Rust files can use each other without an import, and Menhir's file links come only from imports"),
+        ("", ""),
+        (".", ""),
+    ],
+)
+def test_import_link_gap(path: str, expected: str) -> None:
+    from menhir.infrastructure.polyglot_treesitter_core import import_link_gap
+
+    assert import_link_gap(path) == expected
+
+
+@pytest.mark.parametrize("query_type", ["blast_radius", "affected_tests", "imports", "tests"])
+@pytest.mark.parametrize(("path", "clause"), _LINK_GAP_CASES)
+def test_an_unlinked_language_never_reads_as_fully_indexed(
+    query_type: str, path: str, clause: str
+) -> None:
+    out = _run(
+        _backend(_projects(), _negative_answer(query_type, path)),
+        query_type=query_type, project="p1", path=path,
+    )
+
+    assert clause in out
+    assert "fully indexed" not in out
+
+
+@pytest.mark.parametrize("query_type", ["blast_radius", "affected_tests", "imports", "tests"])
+@pytest.mark.parametrize("path", ["src/a.py", "src/a.ts"])
+def test_linked_languages_still_say_project_fully_indexed(query_type: str, path: str) -> None:
+    out = _run(
+        _backend(_projects(), _negative_answer(query_type, path)),
+        query_type=query_type, project="p1", path=path,
+    )
+
+    assert "project fully indexed" in out
+
+
+@pytest.mark.parametrize(
+    ("query_type", "answer"),
+    [
+        (
+            "blast_radius",
+            _blast(
+                coverage=_fully_indexed_coverage(),
+                changed=["pkg/a.go"],
+                directly_affected=["pkg/b.go"],
+                affected_tests=[{"test": "pkg/a_test.go", "covers": "pkg/a.go", "via": "covers"}],
+            ),
+        ),
+        (
+            "affected_tests",
+            {
+                "changed_files": ["pkg/a.go"], "affected_source_files": [],
+                "test_files": ["pkg/a_test.go"], "test_command": "go test ./...",
+                "test_commands": ["go test ./..."], "coverage": _fully_indexed_coverage(),
+            },
+        ),
+        ("imports", {"imports": ["pkg/b.go"], "imported_by": ["pkg/c.go"]}),
+        ("tests", [{"test": "pkg/a_test.go", "source": "pkg/a.go"}]),
+        ("context", {"path": "pkg/a.go", "symbols": [], "imported_by": ["pkg/b.go"]}),
+    ],
+)
+def test_a_listed_answer_for_an_unlinked_language_warns_once(
+    query_type: str, answer: object
+) -> None:
+    out = _run(
+        _backend(_projects(), answer),
+        query_type=query_type, project="p1", path="pkg/a.go",
+    )
+
+    clause = "Go files can use each other without an import, and Menhir's file links come only from imports"
+    assert out.count(clause) == 1
+    assert "fully indexed" not in out
+
+
+@pytest.mark.parametrize(
+    ("query_type", "answer"),
+    [
+        ("blast_radius", _blast(coverage={
+            "known": True, "partial_index": False,
+            "files_eligible": 100, "files_indexed": 100, "files_unfollowed_imports": 3,
+        })),
+        ("affected_tests", {
+            "changed_files": ["src/a.ts", "pkg/b.go"], "affected_source_files": [],
+            "test_files": [], "test_command": "pytest",
+            "coverage": {
+                "known": True, "partial_index": False,
+                "files_eligible": 100, "files_indexed": 100, "files_unfollowed_imports": 3,
+            },
+        }),
+    ],
+)
+def test_unfollowed_imports_and_a_link_gap_share_one_line(
+    query_type: str, answer: object
+) -> None:
+    out = _run(
+        _backend(_projects(files_unfollowed_imports=3), answer),
+        query_type=query_type, project="p1", path="src/a.ts,pkg/b.go",
+    )
+
+    lines = [
+        line for line in out.splitlines()
+        if "could not follow" in line or "Go files can use each other" in line
+    ]
+    assert len(lines) == 1
+    assert "could not follow" in lines[0]
+    assert "Go files can use each other" in lines[0]
+
+
+# ---------------------------------------------------------------------------
+# #104: a project bound to ANOTHER host is not STALE here
+#
+# Only the host that owns a project's directory can tell whether its root still exists.
+# Reporting another host's project as STALE because a local path is missing reads the
+# absence of the directory on THIS machine as the deletion of the project.
+# ---------------------------------------------------------------------------
+
+_THIS_HOST = "workstation"
+_OTHER_HOST = "laptop"
+_OTHER_HOST_NOTE = (
+    f"Note: p1 was indexed on host {_OTHER_HOST}; its root cannot be checked from here, "
+    "so this is as of its last scan."
+)
+
+
+def _pin_binding_host(monkeypatch: pytest.MonkeyPatch, host: str = _THIS_HOST) -> None:
+    from menhir.mcp.tools.recall import query_structure
+
+    monkeypatch.setattr(query_structure, "binding_host", lambda: host)
+
+
+def test_an_other_host_project_is_listed_without_stale_and_with_a_footer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="C:/Not/On/This/Machine/p1", bound_host=_OTHER_HOST)
+    out = _run(_backend(projects, []), query_type="projects")
+
+    assert "STALE" not in out
+    assert f"[OTHER HOST: {_OTHER_HOST}]" in out
+    assert "OTHER HOST (1): p1" in out
+    assert _THIS_HOST in out
+    assert "cannot be checked from here" in out
+    assert "as of its last scan" in out
+    assert "menhir sync --send-observation <PROJECT_KEY>" in out
+    assert 'identity_action="adopt"' in out
+    assert "adopt_project_id" in out
+    assert "operator tier" in out
+
+
+def test_a_host_that_differs_only_in_case_is_still_checked_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch, "workstation")
+    projects = _projects(
+        root_path="no-such-root-104-anywhere", bound_host="WorkStation"
+    )
+    out = _run(_backend(projects, []), query_type="projects")
+
+    assert "[STALE: root_path missing]" in out
+    assert "STALE (1): p1" in out
+    assert "OTHER HOST" not in out
+
+
+def test_a_project_with_no_bound_host_keeps_todays_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="")
+    out = _run(_backend(projects, []), query_type="projects")
+
+    assert "[NEVER SCANNED: no root_path]" in out
+    assert "OTHER HOST" not in out
+    assert "indexed:" not in out
+    assert _THIS_HOST not in out
+
+
+def test_other_host_status_decides_without_calling_isdir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.mcp.tools.recall import query_structure
+
+    _pin_binding_host(monkeypatch)
+    probed: list[str] = []
+    monkeypatch.setattr(
+        query_structure.os.path, "isdir", lambda p: probed.append(str(p)) or False
+    )
+
+    status = query_structure._root_status(
+        {"name": "p1", "root_path": "/srv/p1", "bound_host": _OTHER_HOST}
+    )
+
+    assert status == "other_host"
+    assert probed == []
+    # Before the no-root case too: an other-host stub is still that host's project.
+    assert query_structure._root_status(
+        {"name": "p1", "root_path": "", "bound_host": _OTHER_HOST}
+    ) == "other_host"
+
+
+def test_a_remote_host_project_says_to_sync_from_that_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="C:/Not/Here/p1", bound_host="remote:laptop")
+    out = _run(_backend(projects, []), query_type="projects")
+
+    assert "[OTHER HOST: remote:laptop]" in out
+    assert "STALE" not in out
+    assert "menhir sync --send-observation <PROJECT_KEY>" in out
+
+
+@pytest.mark.parametrize(
+    ("indexed_commit", "indexed_dirty", "expected"),
+    [
+        ("abcdef0123456789abcdef", False, " [indexed: abcdef01]"),
+        ("abcdef0123456789abcdef", True, " [indexed: abcdef01 +uncommitted]"),
+        ("", False, None),
+        ("", True, None),
+    ],
+)
+def test_projects_listing_shows_the_indexed_commit_and_dirty_flag(
+    indexed_commit: str, indexed_dirty: bool, expected: str | None
+) -> None:
+    projects = _projects(indexed_commit=indexed_commit, indexed_dirty=indexed_dirty)
+    out = _run(_backend(projects, []), query_type="projects")
+
+    if expected is None:
+        assert "indexed:" not in out
+        return
+    assert expected in out
+    assert "abcdef0123456789" not in out, "only the first 8 characters are shown"
+
+
+def test_single_project_on_another_host_gets_a_note_not_a_stale_banner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="C:/Not/On/This/Machine/p1", bound_host=_OTHER_HOST)
+    out = _run(
+        _backend(projects, _blast(coverage=_fully_indexed_coverage())),
+        query_type="blast_radius", project="p1", path="a.py",
+    )
+
+    assert "[STALE]" not in out
+    assert out.startswith(_OTHER_HOST_NOTE)
+
+
+def test_the_other_host_note_is_kept_on_a_not_indexed_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="C:/Not/On/This/Machine/p1", bound_host=_OTHER_HOST)
+    raw = asyncio.run(
+        _make_tool(_backend(projects, _blast(unindexed_paths=["ghost.py"]))).execute(
+            query_type="blast_radius", project="p1", path="ghost.py"
+        )
+    )
+    error_of(raw, code="not_indexed")
+    out = text_of(raw)
+
+    assert out.startswith(_OTHER_HOST_NOTE)
+    assert "[STALE]" not in out
+
+
+def test_a_single_project_on_this_host_with_no_root_keeps_the_stale_banner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _pin_binding_host(monkeypatch)
+    projects = _projects(root_path="no-such-root-104-anywhere", bound_host=_THIS_HOST)
+    out = _run(
+        _backend(projects, _blast(coverage=_fully_indexed_coverage())),
+        query_type="blast_radius", project="p1", path="a.py",
+    )
+
+    assert out.startswith("[STALE] p1")
+    assert "OTHER HOST" not in out
+
+
+class _ProjectsStore:
+    """Answers the project-listing query with fixed rows; records the Cypher it was sent."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.calls: list[tuple[str, dict]] = []
+
+    def execute(self, query: str, params: dict | None = None) -> list[dict]:
+        self.calls.append((query, dict(params or {})))
+        return self.rows
+
+
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_list_structure_projects_rows_carry_host_and_index_fields(engine: str) -> None:
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+    from menhir.infrastructure.neo4j_backend import Neo4jBackend
+
+    rows = [
+        {
+            "name": "bound", "description": "", "lw_by": None, "lw_source": None,
+            "lw_auth": None, "lw_at": None, "stack": "python", "root_path": "/srv/bound",
+            "files_eligible": 2, "files_indexed": 1, "partial_index": False,
+            "files_unfollowed_imports": None, "bound_host": _OTHER_HOST,
+            "indexed_commit": "abcdef0123456789", "indexed_dirty": True,
+        },
+        {
+            "name": "unset", "description": "", "lw_by": None, "lw_source": None,
+            "lw_auth": None, "lw_at": None, "stack": "python", "root_path": "",
+            "files_eligible": None, "files_indexed": None, "partial_index": False,
+            "files_unfollowed_imports": None, "bound_host": None,
+            "indexed_commit": None, "indexed_dirty": None,
+        },
+    ]
+    store = _ProjectsStore(rows)
+    backend = Neo4jBackend(store) if engine == "neo4j" else FalkorBackend(store)
+
+    listed = {r["name"]: r for r in backend.list_structure_projects()}
+
+    assert listed["bound"]["bound_host"] == _OTHER_HOST
+    assert listed["bound"]["indexed_commit"] == "abcdef0123456789"
+    assert listed["bound"]["indexed_dirty"] is True
+    assert listed["unset"]["bound_host"] == ""
+    assert listed["unset"]["indexed_commit"] == ""
+    assert listed["unset"]["indexed_dirty"] is False
+
+    query = store.calls[0][0]
+    for needle in (
+        "coalesce(pi.bound_host, '') AS bound_host",
+        "coalesce(properties(n)['indexed_commit'], '') AS indexed_commit",
+        "coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty",
+    ):
+        assert needle in query, needle

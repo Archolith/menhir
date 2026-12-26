@@ -50,7 +50,10 @@ class ReadsProvenanceMixin:
                    properties(n)['files_eligible'] AS files_eligible,
                    properties(n)['files_indexed'] AS files_indexed,
                    coalesce(properties(n)['partial_index'], false) AS partial_index,
-                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports
+                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports,
+                   coalesce(pi.bound_host, '') AS bound_host,
+                   coalesce(properties(n)['indexed_commit'], '') AS indexed_commit,
+                   coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty
             ORDER BY name
             """,
         )
@@ -64,6 +67,9 @@ class ReadsProvenanceMixin:
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
                 "files_unfollowed_imports": r.get("files_unfollowed_imports"),
+                "bound_host": str(r.get("bound_host") or ""),
+                "indexed_commit": str(r.get("indexed_commit") or ""),
+                "indexed_dirty": bool(r.get("indexed_dirty")),
                 "last_write": (
                     {
                         "by": r.get("lw_by"),

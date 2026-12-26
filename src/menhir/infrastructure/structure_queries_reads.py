@@ -7,6 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.structure_paths import (
+    INDEXED_FILE_ROLES,
+    normalize_query_path,
+    path_relative_to_root,
+)
 from menhir.infrastructure.structure_queries_core import (
     _command_for,
     _join_test_commands,
@@ -62,7 +67,7 @@ class StructureReadMixin:
     def query_documents(
         self, project: str, path_filter: str = "", document_type: str | None = None
     ) -> list[dict[str, str]]:
-        """List document entities ingested via ingest_document for a project.
+        """List document entities for a project: scanned documents too, not only ingested ones.
 
         Args:
             project: Project name.
@@ -74,7 +79,7 @@ class StructureReadMixin:
 
         if path_filter:
             conditions.append("n.structure_path STARTS WITH $prefix")
-            params["prefix"] = path_filter
+            params["prefix"] = self._document_prefix(project, path_filter)
 
         if document_type:
             conditions.append("n.document_type = $doc_type")
@@ -102,6 +107,21 @@ class StructureReadMixin:
             for r in rows
         ]
 
+    def _document_prefix(self, project: str, path_filter: str) -> str:
+        """Stored prefix spelling for a document path filter.
+
+        A relative spelling is normalized like every other read. An absolute one is made
+        repo-relative only when it lies under the project root: `write_document` stores the
+        absolute path it was handed, so any other absolute filter must reach the graph as given.
+        """
+        raw = path_filter.strip()
+        if not (raw.startswith("/") or (len(raw) > 1 and raw[1] == ":")):
+            return normalize_query_path(raw, prefix=True)
+        root = self.get_project_root_path(project) or ""
+        if path_relative_to_root(raw, root) is None:
+            return path_filter
+        return normalize_query_path(raw, root, prefix=True)
+
     def query_imports(self, project: str, file_path: str) -> dict[str, list[str]]:
         """Return what a file imports and what imports it."""
         from menhir.infrastructure.graph_backend import build_graph_backend
@@ -115,6 +135,8 @@ class StructureReadMixin:
 
         if file_path:
             file_path = self._query_path(project, file_path)
+            if file_path == ".":
+                file_path = ""  # the project root means every mapping
         return (self._backend or build_graph_backend(self.neo4j)).structure_reads().query_tests(project, file_path)
 
     def query_endpoints(self, project: str) -> list[dict[str, str]]:
@@ -248,6 +270,15 @@ class StructureReadMixin:
         test_commands, test_cmd = self._emitted_commands(
             commands, fallback_commands, fallbacks, project_stacks
         )
+        # `.` stands for the project's own suites here, not an unindexed file.
+        unindexed_paths = [
+            p for p in radius.get("unindexed_paths", []) if p != "."
+        ]
+        non_file_paths = {
+            path: role
+            for path, role in (radius.get("non_file_paths") or {}).items()
+            if path != "."
+        }
 
         return {
             "changed_files": file_paths,
@@ -260,7 +291,8 @@ class StructureReadMixin:
             "test_commands": test_commands,
             # Carried through from the blast-radius traversal: an empty test set is only
             # meaningful when the inputs were indexed and the project index is complete.
-            "unindexed_paths": radius.get("unindexed_paths", []),
+            "unindexed_paths": unindexed_paths,
+            "non_file_paths": non_file_paths,
             "coverage": radius.get("coverage", {}),
             "max_depth": max_depth,
             "depth_truncated": radius.get("depth_truncated", False),
@@ -289,19 +321,24 @@ class StructureReadMixin:
         return groups
 
     def _path_stamps(self, project: str, paths: list[str]) -> dict[str, tuple[str, str, str]]:
-        """(stack root, runner, role) the scan stamped on each indexed path in *paths*."""
+        """(stack root, runner, role) the scan stamped on each indexed file in *paths*."""
         if not paths:
             return {}
         rows = self.neo4j.execute(
             """
             UNWIND $paths AS tp
             MATCH (t:Entity {structure_project: $p, structure_path: tp})
+            WHERE t.structure_role IN $roles
             RETURN t.structure_path AS path,
                    t.structure_stack_root AS stack_root,
                    t.structure_test_runner AS runner,
                    t.structure_role AS role
             """,
-            {"p": project, "paths": sorted(set(paths))},
+            {
+                "p": project,
+                "paths": sorted(set(paths)),
+                "roles": sorted(INDEXED_FILE_ROLES),
+            },
         )
         return {
             str(r["path"]): (

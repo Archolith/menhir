@@ -97,6 +97,39 @@ def lang_for_path(rel_path: str) -> str | None:
     return EXT_TO_LANG.get(ext)
 
 
+_IMPORT_GAP_LANG_NAMES = {
+    "java": "Java",
+    "kotlin": "Kotlin",
+    "go": "Go",
+    "c": "C",
+    "cpp": "C++",
+    "rust": "Rust",
+}
+
+
+def import_link_gap(rel_path: str) -> str:
+    """Why *rel_path* has no import links, as a clause, or "" when Menhir reads them."""
+    if rel_path in ("", "."):
+        return ""
+    low = rel_path.lower()
+    for suffix in _MINIFIED_SUFFIXES:
+        if low.endswith(suffix):
+            return f"Menhir does not read import links for {suffix} files"
+    ext = os.path.splitext(rel_path)[1].lower()
+    if ext == ".py":
+        return ""
+    lang = EXT_TO_LANG.get(ext)
+    if lang in _TS_JS_LANGS:
+        return ""
+    if lang in _IMPORT_GAP_LANG_NAMES:
+        return (
+            f"{_IMPORT_GAP_LANG_NAMES[lang]} files can use each other without an import, "
+            "and Menhir's file links come only from imports"
+        )
+    kind = f"{ext} files" if ext else "files with no extension"
+    return f"Menhir does not read import links for {kind}"
+
+
 def _get_parser(lang: str) -> Any | None:
     if not is_treesitter_available():
         return None

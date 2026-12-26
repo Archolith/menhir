@@ -231,6 +231,101 @@ class TestRefreshStructureGraphs:
         assert result["scanned"] == 0
         assert result["details"][0]["status"] == "path_missing"
 
+    async def test_other_host_project_is_skipped_without_touching_disk(
+        self, tmp_path, monkeypatch
+    ):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "other-proj"
+        project_dir.mkdir()
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+        probed: list[str] = []
+        monkeypatch.setattr(
+            scheduler_tasks_structure.os.path,
+            "isdir",
+            lambda p: probed.append(str(p)) or False,
+        )
+
+        adapter = _StubGraphAdapter(
+            _projects=[{
+                "name": "other-proj",
+                "root_path": str(project_dir),
+                "bound_host": "laptop",
+            }],
+        )
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["projects_known"] == 1
+        assert result["skipped"] == 1
+        assert result["errors"] == 0
+        assert result["scanned"] == 0
+        assert result["details"] == [
+            {"project": "other-proj", "status": "other_host", "host": "laptop"}
+        ]
+        assert probed == []
+        assert len(adapter._write_calls) == 0
+
+    async def test_same_host_in_another_case_is_still_processed(self, tmp_path, monkeypatch):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        (project_dir / "main.py").write_text("print('hello')")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+
+        adapter = _StubGraphAdapter(
+            _projects=[{
+                "name": "my-proj",
+                "root_path": str(project_dir),
+                "bound_host": "WorkStation",
+            }],
+            _fingerprints={"my-proj": "old-fp"},
+        )
+
+        fake_scan = _FakeScan(name="my-proj", scan_fingerprint="new-fp")
+        with patch(
+            "menhir.infrastructure.project_scanner.ProjectScanner"
+        ) as MockScanner:
+            MockScanner.return_value.scan.return_value = fake_scan
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert result["errors"] == 0
+        assert len(adapter._write_calls) == 1
+
+    async def test_no_bound_host_behaves_as_before(self, tmp_path, monkeypatch):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        (project_dir / "main.py").write_text("print('hello')")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+
+        adapter = _StubGraphAdapter(
+            _projects=[
+                {"name": "my-proj", "root_path": str(project_dir)},
+                {"name": "gone", "root_path": "/nonexistent/path/xyz", "bound_host": ""},
+            ],
+        )
+
+        fake_scan = _FakeScan(name="my-proj", scan_fingerprint="new-fp")
+        with patch(
+            "menhir.infrastructure.project_scanner.ProjectScanner"
+        ) as MockScanner:
+            MockScanner.return_value.scan.return_value = fake_scan
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert result["errors"] == 1
+        assert result["details"][1] == {"project": "gone", "status": "path_missing"}
+
     async def test_scan_exception_counts_as_error(self, tmp_path):
         from menhir.services.scheduler_tasks import refresh_structure_graphs
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from menhir.infrastructure.project_identity_binding import binding_host
 from menhir.infrastructure.structure_write_fence import WRITE_AUTH_SYSTEM, WriteAttribution
 from menhir.services.scheduler_protocols import SchedulerGraphAdapter
 from menhir.services.scheduler_tasks_core import logger
@@ -59,6 +60,12 @@ async def refresh_structure_graphs(
         if name in remote_names:
             skipped += 1
             details.append({"project": name, "status": "remote"})
+            continue
+        bound_host = str(proj.get("bound_host", "") or "")
+        if bound_host and bound_host.casefold() != binding_host().casefold():
+            # #104: another host's checkout -- its root is not this machine's to touch.
+            skipped += 1
+            details.append({"project": name, "status": "other_host", "host": bound_host})
             continue
         if not root_path or not await asyncio.to_thread(os.path.isdir, root_path):
             errors += 1
