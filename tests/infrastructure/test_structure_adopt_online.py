@@ -20,6 +20,7 @@ import pytest
 from neo4j.exceptions import TransientError
 
 import menhir.infrastructure.neo4j as neo4j_module
+from menhir.infrastructure import structure_publication
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor_instant import decode_instant
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -30,9 +31,19 @@ from menhir.infrastructure.project_scanner import (
     ProjectScanner,
     ProjectScanResult,
 )
+from menhir.infrastructure.structure_queries_folders import FolderSaveMixin
 from menhir.infrastructure.structure_write_fence import IdentityClaim
 
 pytestmark = [pytest.mark.online]
+
+
+@pytest.fixture(params=["whole", "by folder"], autouse=True)
+def way_of_saving(request, monkeypatch):
+    """Every rule here holds for a small project saved in one transaction and a large one saved in steps."""
+    if request.param == "by folder":
+        monkeypatch.setattr(structure_publication, "STEP_COST_KB", 90)
+        monkeypatch.setattr(FolderSaveMixin, "saved_by_folder", lambda *_: True)
+    return request.param
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -147,6 +158,7 @@ def _publish_capped(
     remaining = [entry for entry in scan.files if entry.rel_path != dropped]
     assert len(remaining) < len(scan.files), f"{dropped} was not a scanned file"
     scan.files = remaining
+    scan.capped_files = [dropped]
     scan.files_indexed = len(scan.files)
     scan.files_eligible = max(scan.files_eligible, scan.files_indexed + 1)
     assert scan.partial_index, "a capped scan must report the truncation writers gate on"

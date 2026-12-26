@@ -48,6 +48,7 @@ from menhir.infrastructure.structure_queries_core import (
 )
 from menhir.infrastructure.structure_queries_adopt import AdoptMixin
 from menhir.infrastructure.structure_queries_project import ProjectWriteMixin
+from menhir.infrastructure.structure_queries_folders import FolderSaveMixin
 from menhir.infrastructure.structure_queries_index import IndexMixin
 from menhir.infrastructure.structure_queries_cleanup import CleanupMixin
 from menhir.infrastructure.structure_queries_retire import RetireMixin
@@ -88,6 +89,7 @@ __all__ = [
 class StructureGraphWriter(
     AdoptMixin,
     ProjectWriteMixin,
+    FolderSaveMixin,
     IndexMixin,
     CleanupMixin,
     RetireMixin,

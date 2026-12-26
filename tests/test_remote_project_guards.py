@@ -80,6 +80,9 @@ class _StubGraphAdapter:
                 return proj.get("root_path", "")
         return None
 
+    def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
+        return []
+
     def begin_structure_scan(self, claim: object) -> int:
         return 1
 

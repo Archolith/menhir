@@ -309,3 +309,18 @@ def test_a_project_that_cannot_fit_is_refused_by_size(
     monkeypatch.setattr(observation, "MAX_OBSERVATION_BYTES", 200)
     with pytest.raises(observation.ObservationTooLarge, match="too_large"):
         encode_project(tmp_path)
+
+
+def test_a_client_scan_keeps_the_limits_that_fit_an_upload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A local scan may be larger, because it is saved folder by folder and never sent."""
+    for name in "abc":
+        (tmp_path / f"{name}.py").write_text("def one(): pass\ndef two(): pass\n")
+    monkeypatch.setattr(observation_scan, "REMOTE_MAX_KEY_FILES", 2)
+    monkeypatch.setattr(observation_scan, "REMOTE_MAX_SYMBOLS", 2)
+
+    sent, local = scan_observation(tmp_path), ProjectScanner().scan(tmp_path)
+
+    assert (len(sent.files), len(sent.symbols), sent.partial_index) == (2, 2, True)
+    assert sent.capped_files == ["c.py"]
+    assert (len(local.files), len(local.symbols), local.capped_files) == (3, 6, [])
+    assert sent.scan_fingerprint == local.scan_fingerprint

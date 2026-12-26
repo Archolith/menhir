@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from menhir.infrastructure.polyglot_treesitter import _get_parser, lang_for_path
+from menhir.infrastructure.project_scanner_core import REMOTE_MAX_KEY_FILES, REMOTE_MAX_SYMBOLS
 from menhir.infrastructure.project_scanner import (
     _MAX_FILE_BYTES,
     ProjectScanner,
@@ -57,7 +58,10 @@ def scan_observation(path: Path, *, max_symbols: int | None = None) -> ProjectSc
     """Run the shared scanner directly without staging source or contacting a server."""
     try:
         root = _checked_root(path)
-        scan = ProjectScanner().scan(root, max_symbols=max_symbols)
+        scan = ProjectScanner().scan(
+            root, max_files=REMOTE_MAX_KEY_FILES,
+            max_symbols=REMOTE_MAX_SYMBOLS if max_symbols is None else min(max_symbols, REMOTE_MAX_SYMBOLS),
+        )
         _check_transfer_limits(root, scan)
         return scan
     except ObservationScanError:

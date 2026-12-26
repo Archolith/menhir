@@ -153,6 +153,9 @@ stored before lost them.
 
 ### Why symbols have their own cap
 
+These are the figures for one transaction. A larger project is now saved in several: see
+[Saving folder by folder](#saving-folder-by-folder).
+
 One publication is one transaction, and symbols fill it. Peak transaction memory on Neo4j 5 in CI, with a
 made-up project shaped like Menhir (13 symbols and 13 calls per file):
 
@@ -251,6 +254,40 @@ count for the changed functions. Measured on Menhir at `3632abc7`, functions and
   last group is left out when a file was not read or the file cap left some out.
 - Files past the symbol cap have no recorded calls. Their calls count for a function without a caller,
   but do not show as further callers of one that has some.
+
+## Saving folder by folder
+
+A scan estimated at more than 55 MB of transaction memory is saved in steps of at most that much
+(`structure_publication.py`). Peak transaction memory on Neo4j 5, in a container on one cloud machine:
+
+| Project | Step | One transaction | By folder |
+|---|---|---|---|
+| Made up, 20,000 functions | Replacing an older copy | 740 MB, 125 s | 30 MB, 23 s |
+| Made up, 40,000 functions | Replacing an older copy | 1,472 MB, 542 s | 30 MB, 52 s |
+| Linux 6.8, 10,000 files, 99,982 functions, 137,007 calls | First save | not tried | 56 MB, 195 s, 72 steps |
+| The same | Nothing changed | | 2 MB, 3 s |
+| The same | One file edited | | 2 MB, 6.5 s |
+
+- The made-up rows come from a prototype of the save. The Linux rows come from the built one, on a heap
+  of 384 MB. The longest step took 8.6 s.
+- The Linux scan is the 10,000 files that the cap keeps of 78,040 eligible ones. `blast_radius` on
+  `include/linux/list.h`, which 525 of them include, took 3 s.
+
+The local caps are 10,000 files and 100,000 functions. Transactions no longer limit them, but the scan
+holds its result in memory at once. It also held the syntax tree of every file that is not Python, which
+is fixed:
+
+| Project | Caps | Peak memory of the scan | Time |
+|---|---|---|---|
+| Linux 6.8 | 5,000 and 20,000, all trees held | 1,924 MB | 166 s |
+| Linux 6.8 | 10,000 and 100,000, all trees held | 3,602 MB | 320 s |
+| Linux 6.8 | 10,000 and 100,000, one tree at a time | 404 MB | 357 s |
+| Python packages, 11,414 eligible files | 5,000 and 20,000 | 556 MB | 90 s |
+| The same, 80,766 functions kept | 10,000 and 100,000 | 824 MB | 153 s |
+
+- The two large Linux scans gave the same result, field by field.
+- Several measurements ran at the same time, so the times are rough.
+- Python still holds the tree of every file.
 
 ## Limits
 

@@ -198,6 +198,10 @@ def _patched_backend(
     import menhir.infrastructure.structure_write_fence as fence
     from menhir.infrastructure.neo4j_backend import Neo4jBackend
 
+    # A project this small is saved in one step.
+    monkeypatch.setattr(
+        "menhir.infrastructure.structure_publication.plan_folder_saves", lambda *args: None
+    )
     monkeypatch.setattr(
         fence,
         "admit_structure_writer",

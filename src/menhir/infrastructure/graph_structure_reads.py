@@ -19,6 +19,9 @@ from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
 
+#: How often an answer made of several queries is asked again while a save changes the graph.
+_CONSISTENT_READ_TRIES = 3
+
 
 @graph_operations("structure_reads")
 class GraphStructureReads:
@@ -49,7 +52,10 @@ class GraphStructureReads:
                    n.files_indexed    AS indexed,
                    n.partial_index    AS partial,
                    n.files_symbols_truncated AS without_symbols,
-                   n.files_unfollowed_imports AS unfollowed_imports
+                   n.files_unfollowed_imports AS unfollowed_imports,
+                   n.folders_total    AS folders_total,
+                   n.folders_pending  AS folders_pending,
+                   n.scanner_schema   AS scanner_schema
             """,
             {"p": project_name},
         )
@@ -65,7 +71,22 @@ class GraphStructureReads:
             "partial_index": bool(r.get("partial")),
             "files_symbols_truncated": int(r.get("without_symbols") or 0),
             "files_unfollowed_imports": int(r.get("unfollowed_imports") or 0),
+            # A save by folder that is under way, or was cut short (`structure_publication`).
+            "folders_total": int(r.get("folders_total") or 0),
+            "folders_pending": int(r.get("folders_pending") or 0),
+            "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
         }
+
+    def _revision(self, project: str) -> tuple[Any, Any]:
+        """Changes with every transaction that saves scanned structure for *project*."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+            RETURN n.structure_revision AS revision, n.scan_fingerprint AS fingerprint
+            """,
+            {"p": project},
+        )
+        return (rows[0].get("revision"), rows[0].get("fingerprint")) if rows else (None, None)
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
         """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
@@ -608,9 +629,23 @@ class GraphStructureReads:
             "cross_project_dependents": [...],
         }
 
+        The answer takes several queries, so it is asked again when a save moved the graph under
+        it. After ``_CONSISTENT_READ_TRIES`` the last answer stands: ``coverage`` says that a save
+        is under way.
+
         `cross_project_refs` are projects this one calls; `cross_project_dependents` are the
         projects that call this one, so only those are impacted by the change (#913).
         """
+        for _ in range(_CONSISTENT_READ_TRIES):
+            before = self._revision(project)
+            answer = self._blast_radius(project, file_paths, max_depth, namespace=namespace)
+            if self._revision(project) == before:
+                break
+        return answer
+
+    def _blast_radius(
+        self, project: str, file_paths: list[str], max_depth: int, namespace: str | None
+    ) -> dict[str, Any]:
         # Imported lazily: structure_queries is the writer this reader mirrors, and a
         # module-level import would be circular. Reading the caps and _test_selection off the
         # module (rather than copying the values) keeps any test monkeypatching of them in

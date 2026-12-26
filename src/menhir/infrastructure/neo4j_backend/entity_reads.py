@@ -95,7 +95,10 @@ class EntityReadMixin:
                    properties(n)['files_eligible'] AS files_eligible,
                    properties(n)['files_indexed'] AS files_indexed,
                    coalesce(properties(n)['partial_index'], false) AS partial_index,
-                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports
+                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports,
+                   properties(n)['folders_total'] AS folders_total,
+                   properties(n)['folders_pending'] AS folders_pending,
+                   properties(n)['scanner_schema'] AS scanner_schema
             ORDER BY name
             """,
         )
@@ -109,6 +112,9 @@ class EntityReadMixin:
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
                 "files_unfollowed_imports": r.get("files_unfollowed_imports"),
+                "folders_total": int(r.get("folders_total") or 0),
+                "folders_pending": int(r.get("folders_pending") or 0),
+                "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
                 "last_write": (
                     {
                         "by": r.get("lw_by"),

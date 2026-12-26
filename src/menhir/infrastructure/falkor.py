@@ -30,6 +30,7 @@ from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.structure_publication import SaveStep
     from menhir.infrastructure.structure_write_fence import WriteAttribution
 
 logger = logging.getLogger(__name__)
@@ -658,8 +659,9 @@ class FalkorLiteRepository:
         self, claim: Any, scan: Any, session_id: str, user_id: str,
         observation_at: int | None = None,
         attribution: WriteAttribution | None = None,
+        step: SaveStep | None = None,
     ) -> dict[str, int]:
-        """Publish this specific structure operation in one guarded native command."""
+        """Publish a scan, or one *step* of a folder-by-folder save, in one guarded native command."""
         from menhir.infrastructure.structure_write_fence import (
             StaleStructureScan,
             StructureNameOwned,
@@ -671,7 +673,7 @@ class FalkorLiteRepository:
 
         query, params = _project_publication_statement(
             self, claim, scan, session_id, user_id, observation_at=observation_at,
-            attribution=attribution,
+            attribution=attribution, step=step,
         )
         rows = self.execute(query, params)
         if not rows:
@@ -810,12 +812,14 @@ def _project_publication_statement(
     user_id: str,
     observation_at: int | None = None,
     attribution: WriteAttribution | None = None,
+    step: SaveStep | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Prepare only StructureGraphWriter's project operation, never arbitrary callbacks.
+    """Prepare only StructureGraphWriter's project operation or one planned step of it.
 
     Mtime reads determine the shared Python incremental/partial policy. Recheck the exact
     inputs in the atomic command. Write results used only for diagnostic counters are
     deferred; batch-edge counts and the exact-one completion assertion execute server-side.
+    A step reads nothing: it was planned under this scan generation, which the guard checks.
     """
     from menhir.infrastructure.project_identity_binding import root_key_for
     from menhir.infrastructure.structure_queries import StructureGraphWriter
@@ -847,7 +851,9 @@ def _project_publication_statement(
             reads.append((query, dict(params), sorted(rows, key=lambda row: (row["path"], row["mtime"]))))
             return rows
 
-    mtimes = StructureGraphWriter(ReadCapture()).get_file_mtimes(scan.name, scan.project_id)
+    mtimes: dict[str, float] = {}
+    if step is None:
+        mtimes = StructureGraphWriter(ReadCapture()).get_file_mtimes(scan.name, scan.project_id)
     steps: list[tuple[str, dict[str, Any], str, bool]] = []
 
     class WriteCapture:
@@ -894,7 +900,8 @@ def _project_publication_statement(
             finally:
                 capture.edge_batch = False
 
-    counts = Planner(capture).write_project(scan, session_id, user_id)
+    planner = Planner(capture)
+    counts = planner.write_project(scan, session_id, user_id) if step is None else step.apply(planner)
     if not steps or steps[-1][2] != "updated" or any(step[2] == "updated" for step in steps[:-1]):
         raise ValueError("unrecognized project completion contract")
     parameters: dict[str, Any] = {
@@ -938,7 +945,8 @@ WHERE coalesce(actual{i}=$snapshot{i},false)
     # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
     # keeps its row or raises, and a raise rolls this SET back with the writes.
     # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
-    parts.append("WITH identity AS p" + record_cypher_for(attribution))
+    if step is None or step.final:
+        parts.append("WITH identity AS p" + record_cypher_for(attribution))
     parts.append("WITH 0 AS stage_initial")
     previous = "stage_initial"
     edge_counts = ["$project_fixed_edges"]
