@@ -50,7 +50,7 @@
     },
     {
       "id": "I5",
-      "text": "The query log is written from the MCP path through log_recall_query (recall_query_log.py:44-56), from REST /api/recall through _log_api_recall_query (watched api/routes_recall.py:32), and off the event loop through the async_writer wrapper (watched async_writer.py:173-179); the table is created by store.py:205. The token column is legacy: no new row writes it, and the recall_receipts table it referenced is covered only by erasure, export, reason scrubbing and the 90-day prune."
+      "text": "The query log is written from the MCP path through log_recall_query (recall_query_log.py:44-56), from REST /api/recall through _log_api_recall_query (watched api/routes_recall.py:32), and off the event loop through the async_writer wrapper (watched async_writer.py:173-179); the table is created by store.py:205. The token column is legacy: no new row writes it, and the recall_receipts table it referenced is listed in the erasure inventory, but no erase removes its rows; it is covered by whole-store export, reason scrubbing and the 90-day prune."
     }
   ],
   "audits": [
