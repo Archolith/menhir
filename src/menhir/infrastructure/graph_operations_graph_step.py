@@ -37,6 +37,10 @@ GRAPH_STEP_REASONS = frozenset(
 )
 
 
+class UndecodableGraphOperationError(GraphOperationError):
+    """A journal row exists, but a column no reader may default is not valid UTF-8."""
+
+
 class _UndecodableText(bytes):
     """TEXT bytes that are not valid UTF-8. Only ever seen between the driver and the row builder."""
 
@@ -102,7 +106,7 @@ def operation_row_to_dict(row: Mapping[str, object]) -> dict[str, object]:
             elif key == "request_json" and operation_kind == "EXPLICIT_ERASURE":
                 value = UNDECODABLE_RECORD_TEXT
             else:
-                raise GraphOperationError(
+                raise UndecodableGraphOperationError(
                     f"column {key!r} of graph_operations is not valid UTF-8"
                 )
         out[key] = value

@@ -180,6 +180,10 @@ class RecallBackend(Protocol):
         """``{namespace, known, similar}``: whether any record carries exactly this namespace."""
         ...
 
+    async def erase_status(self, op_id: str, *, namespace: str = "") -> dict[str, Any]:
+        """What happened to one erase: ``{found, erase?}`` from its journal row, read-only."""
+        ...
+
     async def fetch_recent_memories(
         self, limit: int = 20, namespace: str | None = None
     ) -> list[dict[str, Any]]:

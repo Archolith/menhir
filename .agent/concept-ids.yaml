@@ -230,6 +230,9 @@ mcp:
   mcp.tool.delete_namespace:
     owner: endpoints.md
     meaning: Tear down a throwaway/eval namespace silo, gated by node count
+  mcp.tool.erase_status:
+    owner: endpoints.md
+    meaning: Read one erase's recorded progress and outcome by its op_id
   mcp.tool.ingest_project:
     owner: endpoints.md
     meaning: Scan a project directory and ingest its deterministic structure
