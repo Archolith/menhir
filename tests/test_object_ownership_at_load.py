@@ -9,7 +9,7 @@ applied to the remaining fourteen and factored into `menhir.mcp.ownership`.
 injected as an argument, so tenancy must be checked at load". In practice every one of the
 fourteen could take the argument -- what they lacked was the parameter, not the ability to have
 one. Two were not object-addressed at all (`add_candidate`'s `cluster_id` is a grouping label on
-a new write; `rate_recall`'s `recall_id` is a telemetry receipt token), and the other twelve
+a new write; the rating tool, since removed, took a telemetry token), and the other twelve
 now declare `namespace` and check it. `test_no_tool_is_object_addressed_any_more` records that,
 because it is a claim about the design that a future reader should be able to re-check rather
 than take on trust.

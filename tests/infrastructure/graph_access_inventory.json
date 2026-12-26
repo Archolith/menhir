@@ -499,8 +499,8 @@
     "query": 4
   },
   "src/menhir/infrastructure/episode_lifecycle_twins.py": {
-    "driver": 19,
-    "query": 14
+    "driver": 20,
+    "query": 15
   },
   "src/menhir/infrastructure/episode_maintenance.py": {
     "construction": 1,
@@ -524,6 +524,9 @@
   "src/menhir/infrastructure/erasure_fence_attempts.py": {
     "query": 8,
     "transaction": 2
+  },
+  "src/menhir/infrastructure/erasure_old_copies.py": {
+    "query": 2
   },
   "src/menhir/infrastructure/erasure_receipts.py": {
     "query": 2
@@ -721,6 +724,9 @@
     "driver": 2,
     "schema": 5
   },
+  "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py": {
+    "driver": 1
+  },
   "src/menhir/infrastructure/memory_queries_candidate.py": {
     "construction": 3,
     "driver": 7,
@@ -745,8 +751,8 @@
     "query": 8
   },
   "src/menhir/infrastructure/memory_queries_namespace_erase.py": {
-    "driver": 5,
-    "query": 6
+    "driver": 11,
+    "query": 12
   },
   "src/menhir/infrastructure/memory_queries_overview.py": {
     "construction": 2,

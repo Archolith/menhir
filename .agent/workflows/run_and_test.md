@@ -14,7 +14,8 @@ commit, not a routine after-every-edit local command.
 Local targeted testing and full CI are complementary:
 
 - local tests provide fast, change-specific evidence and make failures diagnosable;
-- CI runs every offline test plus the supported graph-backed lane on one immutable SHA;
+- the merge queue runs every offline test plus the supported graph-backed lane on one immutable SHA,
+  the commit that becomes `main`; a push to a pull request runs only the affected tests;
 - neither may be reported as evidence for the other.
 
 ## Default workflow
@@ -25,7 +26,9 @@ Local targeted testing and full CI are complementary:
 - For each changed source file, use
   `query_structure(query_type="affected_tests", project="menhir", path="...")` when the structural
   index is available.
-- Treat that result as a starting point, not an authority. The index can be stale, capped, or lack a
+- `python scripts/select_tests.py --base origin/main` prints the tests CI will run on the push. It
+  follows imports in the current files, so it needs no index, but it does not see runtime links.
+- Treat either result as a starting point, not an authority. The index can be stale, capped, or lack a
   test edge. Empty output never means "no tests needed."
 - Confirm the selection from imports, callers, public contracts, existing test names, and the
   behavior changed. Include tests for every changed API/MCP/storage/deployment boundary.
@@ -134,7 +137,9 @@ exemptions for future diagnostics; full E3 remains a separate rollout gate.
 
 ### 4. Push the reviewed commit and use CI for integration
 
-`.github/workflows/tests.yml` owns the full integration check:
+`.github/workflows/tests.yml` owns the full integration check. A pull request push runs it on the
+affected tests only (`.github/scripts/pr_scope.sh`, which falls back to everything when it cannot map
+a change). The merge queue runs all of it:
 
 - selective Ruff correctness gates;
 - the complete offline suite with no marker filter; and
@@ -142,8 +147,10 @@ exemptions for future diagnostics; full E3 remains a separate rollout gate.
   requiring an LLM. For local Falkor verification on Linux, install the `falkordblite` version
   pinned in the online job's dependency step.
 
-Required CI must be green on the exact SHA being merged or released. A later local edit invalidates
-an earlier CI result. PyPI publication already enforces this exact-SHA test gate.
+A complete run (merge queue, push to `main`, or manual) must be green on the exact SHA being merged or
+released; a pull request run does not count, because it can be partial. A later local edit invalidates
+an earlier CI result. PyPI publication already enforces this exact-SHA test gate. To get a complete
+run on a branch, start the workflow by hand: `gh workflow run tests.yml --ref <branch>`.
 
 For graph boundary changes, run `tests/infrastructure/test_graph_access_boundary.py` to check for
 direct driver and query access from application code. Run

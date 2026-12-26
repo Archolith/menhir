@@ -32,7 +32,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Scan memory | What the last scan read from each file of a project on the server's own machine, so that a rescan reads only changed files: names, paths, signatures, imports, call targets, first-line docstrings, endpoint paths and a hash of the content | One SQLite file per project folder in `<state dir>/scan-memory` | Rewritten by each scan; a deleted file's rows go with the next one. Kept when the project folder is gone | Delete the files while no scan runs. The next scan reads everything again. |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
 | Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; the one-time unmatched history clear blanks unmatched rows (below); `menhir erasure-backfill` for legacy rows |
-| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks), `recall_receipts` | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; the one-time unmatched history clear blanks unmatched `failure_events` rows (below) |
+| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks); the legacy `recall_receipts` table (old recall ratings, no longer written) | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; the one-time unmatched history clear blanks unmatched `failure_events` rows (below). No erase removes existing `recall_receipts` rows, which hold no memory text; they go when they age out. An export of the whole store includes them, a namespace export does not |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid; the one-time unmatched history clear blanks unmatched rows (below) |
 | Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item; the one-time unmatched history clear blanks unmatched closed delete snapshots and errors (see below) |
@@ -250,13 +250,23 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   and that text was rewritten before or after the duplicate merge. Or the erase ran before this fix: it removed the link to the
   compressed memory, whose summary can still repeat the text. Erase the other memory as well to
   remove it.
+- **Merge history removed by an earlier erase.** An erase reads a shared entity's merge history
+  before removing it, so entities merged away from the erased memory are purged too (#904). When an
+  earlier erase already removed that history, a later erase can no longer find older text of
+  entities that were merged into it from another memory.
+- **Some extra processed copies.** A memory processed more than once can have extra processed
+  copies that nothing links to it. A cleanup that runs every ten minutes finds and erases them once
+  the erase is about an hour old, if the copy's name ends with the erased memory's id (#883). It
+  keeps a copy that is in another namespace or that has the same name as a live memory. It does not
+  find copies whose name was changed, copies of captured messages, copies left by a namespace
+  erase, or copies of memories erased by a release that kept no erase record.
 - **A typed assertion's source turn.** Erasing a typed assertion erases every version of it and
   marks the turn it was read from, so Menhir never reads claims from that turn again. The turn and
   its other claims stay, and its text is still stored until the turn itself is erased. Erasing an
   entity does the same for the turn behind every claim it deletes. The delete reply names the
-  marked turns (up to 10 ids, in `derived.reread_blocked_sources`), and `erase_status` and the REST
-  routes show the list. Erasing the turn itself is unchanged. Claims erased before this change are
-  not covered: they can still be read again.
+  marked turns (at most 10 ids); `erase_status` and the REST delete response list all of them as
+  `reread_blocked_sources`. Claims erased before this change are not covered: they can still be
+  read again (#903).
 - Views are not fully rebuilt. Views built from an erased memory stay as empty nodes: their text,
   values and subject names are removed from every version (current, superseded and retired),
   including text that came from other memories. A current-value or value-history View
@@ -275,16 +285,17 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   Snapshots of completed deletes and TTL deletes are cleared after the diagnostic retention window.
   Merge snapshots are kept until the merged item is erased, because unmerge needs them. Journal
   rows themselves are kept; after these purges they hold ids and request metadata, not memory text.
-- **A single-memory erase keeps saved search queries and recall notes.** A saved search query
+- **A single-memory erase keeps saved search queries and legacy recall notes.** A saved search query
   (`recall_query_log.query`) is keyed by the namespace the recall ran in and its session, not by
   the memory, so only erasing that namespace (`delete_namespace`) scrubs the query text; its ids,
   scores and hash stay. While any saved query text exists, erasing a memory therefore replies
   `erased_incomplete` with the reason `saved_queries_unchecked`. If that is the only reason, the
   erase has finished: nothing is blocked or retried, and repeating it changes nothing. Saved
   queries from any namespace count, and turning the log off does not remove those already saved.
-  The query log is off by default. An operator-written recall note (`recall_receipts.reason`) is keyed by
-  session only and carries no namespace, so no erase reaches it. Current versions do not keep
-  these notes: the store clears them as they are written, and its upgrade cleared older ones.
+  The query log is off by default. The legacy `recall_receipts` table (old recall ratings) is no
+  longer written. Its `reason` text is keyed by session only and carries no namespace, so no erase
+  reaches it. The store clears any reason value as it is written, and its upgrade cleared older
+  ones.
 - **A namespace erase also purges the history of items that already left that namespace.** Items
   that were deleted, merged away, expired or rebuilt before the erase are found through
   `departed_subjects` (below), and their sidecar history is purged: revision, lifecycle and
@@ -374,8 +385,8 @@ erasure journal and the erased-id suppression record.
   not save them, and the first start of this version deletes the runs older versions saved.
 - `MENHIR_TELEMETRY_RECORD_RECALL_QUERIES` defaults to off. When on, each recall (MCP recall tools and
   `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text (credentials
-  redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, the ordered result ids and scores,
-  and the recall receipt token. Rows are kept for 90 days. With `MENHIR_PRIVACY_REDACT=true` the query
+  redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, and the ordered result ids and
+  scores. Rows are kept for 90 days. With `MENHIR_PRIVACY_REDACT=true` the query
   text is not stored; only the hash, ids and scores are. Each row records the namespace the recall ran
   in, or `default` when none was given. Erasing that namespace scrubs the query text; the ids, scores
   and hash stay.
