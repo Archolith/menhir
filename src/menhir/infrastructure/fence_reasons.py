@@ -10,8 +10,8 @@ the retry poller bounds with TRANSIENT_RETRY_CAP. ``twin_missing`` and ``twin_er
 erase, so they are neither requeued unbounded nor parked. ``source_rederive_pending`` is unknown
 for the same kind of reason: a repair clears the flag, but one that used up its requeues leaves it
 set for ever, so the retry must be bounded. ``links_not_written`` (falkor_publish.py
-PublishCapture.run) is unknown for the same kind of reason: the missing endpoint may or may not
-come back on a retry, so it is neither requeued unbounded nor parked.
+PublishCapture.run) is unknown too: a retry normally writes the links, but a cause that stays would
+fail every time, so it is neither requeued unbounded nor parked.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ REASON_EVIDENCE = {
     "key_mismatch": "publish_fence.py:924 — execute_copy_fenced raises CopyFenced when the key does not match the claim; permanent, structural.",
     "retry_key_erased": "publish_fence.py — execute_copy_fenced raises CopyFenced when an ErasedRetryKey records the write's retry key; permanent, the record never expires.",
     "stage_refused": "graphiti_observation_store.py:53 — StageRefused(PublishFenced) uses reason stage_refused; permanent, the staged row is ignored on every retry.",
-    "links_not_written": "falkor_publish.py PublishCapture.run — the composed command rolls back when Graphiti's MENTIONS or saved-fact link step wrote fewer links than rows; unknown, the missing endpoint may or may not come back on a retry, so it is retried under the transient cap.",
+    "links_not_written": "falkor_publish.py PublishCapture.run — the composed command rolls back when Graphiti's MENTIONS or saved-fact link step wrote fewer links than rows; unknown, the endpoints are saved by the same command, so a retry normally links them, but a cause that stays would fail every time, so it is retried under the transient cap.",
 }
 
 

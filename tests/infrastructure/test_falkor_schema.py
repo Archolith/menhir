@@ -38,6 +38,17 @@ def test_native_mapping_covers_the_existing_phase_one_contract():
     assert schema._constraints_ready(_constraints())
 
 
+def test_startup_covers_every_scalar_index_on_a_label_it_already_indexes():
+    """An index added to such a label while saves run can lose their links (#1633)."""
+    startup_labels = {row[0] for row in schema.INDEXES.values()} | {row[0] for row in schema.UNIQUE_NODES}
+    needed = {(label, props) for label, props, _ in schema.SCALAR_RULES.values() if label in startup_labels}
+    startup = schema._startup_scalar_indexes()
+
+    assert ("Entity", ("ss_view_key_current",), "RANGE") in startup
+    assert {(label, props) for label, props, _ in startup} == needed
+    assert {kind for _, _, kind in startup} == {"RANGE"}
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -273,8 +284,12 @@ def _range_properties(repo):
 def test_no_lazy_schema_step_adds_an_index_to_a_label_startup_indexed(tmp_path):
     """These steps run beside saves, and a new index property on a saved label can drop links (#1633)."""
     pytest.importorskip("redislite.falkordb_client")
-    from menhir.infrastructure.falkor_backend.projection_lifecycle_core import _FALKOR_INDEX_DDL
-    from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorWorkArtifactRepository
+    from menhir.infrastructure.falkor_backend.projection_lifecycle_core import (
+        _FALKOR_INDEX_DDL,
+    )
+    from menhir.infrastructure.falkor_backend.todos_and_artifacts import (
+        FalkorWorkArtifactRepository,
+    )
 
     repo = FalkorLiteRepository(tmp_path / "lazy.rdb")
     try:
