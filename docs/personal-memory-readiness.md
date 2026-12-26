@@ -122,9 +122,10 @@ and it is flagged for re-derivation from the remaining sources.
 These limits remain. Data stored before provenance was recorded cannot be matched to the memory, so
 it is left in place and the reply says `erased_incomplete`; the same reply covers other steps that
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
-model-written paraphrase of the erased memory does not survive in re-derived text. Text merged into
-another memory that was later compressed can stay in that summary (#902), and erasing only a typed
-assertion leaves the turn it came from, so the claim can come back (#903).
+model-written paraphrase of the erased memory does not survive in re-derived text. Text that was
+merged into one memory, rewritten there, and then merged into another can stay in the last one
+(#902), and erasing only a typed assertion leaves the turn it came from, so the claim can come back
+(#903).
 
 Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most,
 but it misses history text stored only under the id of an item that was already gone (#895). The

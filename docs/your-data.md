@@ -89,8 +89,9 @@ namespace delete and unmerge do not depend on either switch.
   scrubbed and it is rebuilt from the remaining sources, and it can be left with an empty summary.
   The separate inferred "you" entity can still be deleted, and passing the id of either one to
   `delete_memory` still deletes it. Content that conflict resolution absorbed
-  from the memory is cut out of the surviving entity, except from a compressed summary (#902,
-  below). Views built from the memory stay as empty nodes: their text, values and subject names
+  from the memory is cut out of the surviving entity. If that entity was compressed since, it goes
+  back to its own full text without the absorbed part; if no clean copy of that text is left, its
+  content is blanked. One case is still missed (#902, below). Views built from the memory stay as empty nodes: their text, values and subject names
   are removed from every version (current, superseded and retired), including text that came from
   other memories. A namespace erase and the turn-evidence purge on both engines do the same. After
   an erase finishes, history recorded afterwards for the "you" entity is saved. So is history for an
@@ -239,9 +240,10 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - **Re-derived text.** A shared entity or fact is blanked at erase time and re-derived from its
   other sources. Nothing yet verifies that a model-written paraphrase of the erased memory does not
   survive in another memory's derived text.
-- **Merged text in a compressed memory.** Conflict resolution can merge one memory's text into
-  another. If the surviving memory was then compressed, erasing the merged-in memory leaves the
-  compressed summary as it is, and that summary can restate the erased text (#902).
+- **Text merged twice.** Conflict resolution can merge memory A's text into B, and later B's text
+  into C. If B's text was rewritten in between (compressed, or merged with new context), C's copy of
+  it no longer shows which part came from A, so erasing A leaves that copy in C (#902). Erase B or C
+  as well to remove it.
 - **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read
   from, so a later consolidation run can record the claim again (#903). Erasing an entity leaves
   the turns behind its assertions in the same way. To prevent that, erase the source turn. Its id

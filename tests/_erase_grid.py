@@ -267,7 +267,7 @@ _ENTITY_OPEN_ALL_GONE = (
     gone(
         "A derived candidate Entity is deleted or scrubbed: keep_only removes every "
         "non-structural key, summary is blanked and content nulled "
-        "(memory_queries_derived.py:449-478, 90-136)."
+        "(memory_queries_derived.py:490-519, 115-177)."
     ),
     gone("The target :Entity is DETACH DELETEd by the cascade (memory_queries_erasure.py:772-775)."),
     None,  # absent: per property
@@ -283,30 +283,30 @@ _ENTITY_OPEN_ALL_GONE = (
 
 _ABSENT_VIEW_TEXT = gap(
     "The absent branch clears this property on an absorbed-block holder "
-    "(memory_queries_derived.py:105, 281-289), but a View whose view_subject_uuid is a leftover "
+    "(memory_queries_derived.py:142, 322-330), but a View whose view_subject_uuid is a leftover "
     "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324).",
     "raw_capture_subject_view",
 )
 _ABSENT_VIEW_NAMES = gap(
     "A View whose view_subject_uuid is a leftover raw capture is not matched by "
     "_absent_view_predicate (memory_queries_erasure.py:308-324). The absorbed-block holder is a "
-    "different, surviving Entity and keeps its own names (memory_queries_derived.py:104-113).",
+    "different, surviving Entity and keeps its own names (memory_queries_derived.py:141-150).",
     "raw_capture_subject_view",
     kept_variants=("absorbed_block",),
 )
 _ABSORBED_ORIGINAL = gone(
     "The absent ledge holder scrub cuts the absorbed block from original_content "
-    "(memory_queries_derived.py:106, 133-136, 281-289) in the absent edge statement."
+    "(memory_queries_derived.py:143, 174-177, 322-330) in the absent edge statement."
 )
 _ABSORBED_OWN_TEXT = kept(
     "The absorbed-block holder is a different, surviving Entity: the scrub cuts the erased block "
     "and what was derived from it, and leaves the holder's own properties, as it does for a live "
-    "target (memory_queries_derived.py:104-113).",
+    "target (memory_queries_derived.py:141-150).",
     "absorbed_block",
 )
 _ABSORBED_VECTOR = gone(
     "The absent holder scrub REMOVEs content_embedding "
-    "(memory_queries_derived.py:112, 281-302)."
+    "(memory_queries_derived.py:149, 322-343)."
 )
 
 
@@ -328,17 +328,17 @@ def _entity_open_outcomes(prop: str) -> tuple[Outcome, ...]:
 _RAW_CAPTURE = (
     gone(
         "raw_capture_for = $erased_uuids is matched and DETACH DELETEd by the derived entity "
-        "write (memory_queries_derived.py:482-505)."
+        "write (memory_queries_derived.py:523-546)."
     ),
     kept(
         "raw_capture_for names an :Episodic uuid, not the erased Entity, so an entity erase "
-        "never selects the raw capture (memory_queries_derived.py:483-485; "
+        "never selects the raw capture (memory_queries_derived.py:524-526; "
         "episode_lifecycle_twins.py:247-255).",
         "raw",
     ),
     gone(
         "The absent raw-capture statement deletes rc where raw_capture_for IN $erased_uuids "
-        "(memory_queries_derived.py:318-372; memory_queries_erasure.py:205-215)."
+        "(memory_queries_derived.py:359-413; memory_queries_erasure.py:205-215)."
     ),
     gone(
         "Namespace erase deletes the raw capture Entity by n.group_id = $group_id "
@@ -353,16 +353,16 @@ _RAW_CAPTURE = (
 _RELATES_TO_SCRUB = (
     gone(
         "Dead hit edges are DELETEd and live ones scrub fact/fact_embedding/time_* "
-        "(memory_queries_derived.py:177-195, 215)."
+        "(memory_queries_derived.py:218-236, 256)."
     ),
     gone(
         "Every RELATES_TO edge incident to the target Entity is in node_edges and DELETEd "
-        "(memory_queries_derived.py:139-145, 160-179, 215)."
+        "(memory_queries_derived.py:180-186, 201-220, 256)."
     ),
     gone(
         "The absent edge statement deletes dead hit edges and scrubs live ones "
-        "(memory_queries_derived.py:294-303, 177-195); raw-capture edges drop with their "
-        "endpoint (memory_queries_derived.py:492-505)."
+        "(memory_queries_derived.py:335-344, 218-236); raw-capture edges drop with their "
+        "endpoint (memory_queries_derived.py:533-546)."
     ),
     gone(
         "Namespace erase deletes the Entity endpoints, so their RELATES_TO edges die with them "
@@ -377,13 +377,13 @@ _RELATES_TO_NAME = (
     kept(
         "A live edge still has other sources; its name is the relation label, and "
         "_derived_edge_body clears fact/fact_embedding and PRESERVED_EDGE_ATTRIBUTES only "
-        "(memory_queries_derived.py:183-195; anchored_time_persist.py:68).",
+        "(memory_queries_derived.py:224-236; anchored_time_persist.py:68).",
         "live",
     ),
     _RELATES_TO_SCRUB[1],
     kept(
         "A live edge still has other sources; its name is the relation label, and the scrub "
-        "clears fact/fact_embedding/time_* only (memory_queries_derived.py:183-195, 294-303).",
+        "clears fact/fact_embedding/time_* only (memory_queries_derived.py:224-236, 335-344).",
         "absent_live",
     ),
     _RELATES_TO_SCRUB[3],
@@ -448,16 +448,16 @@ _TYPED_ASSERTION = (
 _CONFLICT = (
     gone(
         "A conflict whose kept/cause edge dies, cause_episode_uuids or endpoint_uuids names "
-        "the erased uuid is DETACH DELETEd (memory_queries_derived.py:220-229)."
+        "the erased uuid is DETACH DELETEd (memory_queries_derived.py:261-270)."
     ),
     gone(
         "A conflict naming the target Entity in endpoint_uuids or a dropped incident edge is "
-        "DETACH DELETEd (memory_queries_derived.py:220-229, 139-179)."
+        "DETACH DELETEd (memory_queries_derived.py:261-270, 180-220)."
     ),
     gone(
         "The absent edge cleanup deletes conflicts on dropped edges/episodes/endpoints "
-        "(memory_queries_derived.py:220-229, 294-303) and the raw-capture cleanup deletes "
-        "conflicts on dropped edges (memory_queries_derived.py:507-514)."
+        "(memory_queries_derived.py:261-270, 335-344) and the raw-capture cleanup deletes "
+        "conflicts on dropped edges (memory_queries_derived.py:548-555)."
     ),
     gone(
         "Namespace erase matches EdgeInvalidationConflict by n.group_id = $group_id "
@@ -584,7 +584,7 @@ _STALE_NOTE = (
 _EVIDENCE = (
     kept(
         "Evidence belongs to an artifact Entity (artifact_repository.py:96-121). An artifact is "
-        "never derived from the erased episode (memory_queries_derived.py:381), so a memory "
+        "never derived from the erased episode (memory_queries_derived.py:422), so a memory "
         "erase leaves both.",
         "evidence",
     ),
