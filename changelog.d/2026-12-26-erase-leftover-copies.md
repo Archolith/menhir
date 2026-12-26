@@ -1,7 +1,7 @@
-## 2026-12-26 - An erase no longer leaves a second processed copy when two copies compete
+## 2026-12-26 - The erase cleanup no longer abandons a copy it found
 
-- When a memory was erased while it was being processed, two processed copies of its text could
-  exist and the erase removed only the one linked to the memory. The copy that loses that link is
-  now erased too, and an erase of it that is interrupted is finished by the hourly cleanup (#883).
-  Workers that use the current write check cannot create the second copy; it comes from a worker
-  that runs without that check, such as one from an older version.
+- The hourly cleanup looks for a processed copy of an erased memory that was never linked to it. If
+  another worker linked a different copy at that moment, the cleanup gave up on the one it had
+  found, and that copy kept the erased text. It is now erased too, and an interrupted erase of it is
+  finished by a later cleanup (#883). Only a worker without the current write check, such as one
+  from an older version, can create such a second copy.

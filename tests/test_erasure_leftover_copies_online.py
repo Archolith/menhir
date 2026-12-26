@@ -209,6 +209,25 @@ def test_crash_after_marking_is_finished_by_the_sweep(rig: _Rig, linked: bool) -
     assert rig.sweep()["retried"] == 0
 
 
+def test_linked_copy_waits_for_its_queue_node_when_that_erase_fails(rig: _Rig) -> None:
+    rig.seed_queue()
+    assert rig.worker(rig.seed_copy(), coordinator=_Refusing()) == {"error": "RuntimeError"}
+
+    class _RefusesQueueNode:
+        def erase_memory(self, uuid: str) -> dict:
+            return (_Refusing() if uuid == rig.queue else rig.coord).erase_memory(uuid)
+
+    failed = sweep_erased_twin_compensations(
+        rig.adapter, coordinator_factory=lambda _: _RefusesQueueNode()
+    )
+    assert failed["errors"] == 1
+
+    assert rig.sweep()["errors"] == 0
+    assert rig.left() == 0
+    assert rig.queue_state()["pending"] is None
+    assert rig.sweep()["errors"] == 0
+
+
 def test_conflicting_copy_with_an_unproven_name_is_kept(rig: _Rig) -> None:
     rig.name = "a name two memories may share"
     rig.seed_queue()

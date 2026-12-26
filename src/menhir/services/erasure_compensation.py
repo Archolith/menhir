@@ -136,7 +136,6 @@ def sweep_erased_twin_compensations(
                 type(exc).__name__,
             )
 
-    # After the queue nodes: erasing a linked copy first would leave its queue node pending.
     _erase_leftover_copies(graph_adapter, limit, coordinator_factory, counts)
 
     try:
