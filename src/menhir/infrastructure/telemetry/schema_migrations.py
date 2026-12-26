@@ -15,12 +15,15 @@ process, so a migration re-runs constantly and must be a no-op once applied.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
+from pathlib import Path
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.telemetry.erasure_denylist import ensure_erasure_denylist
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 
+logger = logging.getLogger(__name__)
 
 _NON_EPISODE_SUBJECT_KEY = "__non_episode__"
 _EXTRACTION_LAB_UNSCOPED_KEY = "__extraction_lab_unscoped__"
@@ -470,6 +473,7 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
     ensure_erasure_denylist(conn)
 
     conn.execute("CREATE TABLE IF NOT EXISTS lab_runs_cleared (done_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS audit_details_cleared (done_at TEXT NOT NULL)")
 
 
 def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
@@ -569,7 +573,61 @@ def clear_saved_lab_runs_once(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def clear_saved_audit_details_once(conn: sqlite3.Connection) -> None:
+    """Null the audit details older versions saved, once per sidecar, and commit.
+
+    Older consolidation/recall audit rows could quote a memory, no erase of one memory can find
+    them, and current writers keep only ids, counts, outcomes and fixed reason codes. Runs whether
+    or not an audit flag is on, and a fresh database records the marker too. Its own transaction,
+    after the schema commit: a clear that fails must not close the store.
+
+    The marker is checked inside the write transaction: two processes opening together would
+    otherwise both read "not done", and the second would clear rows written after the marker
+    exists.
+    """
+    if conn.in_transaction:
+        # BEGIN IMMEDIATE fails while a transaction is already open on this connection.
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM audit_details_cleared LIMIT 1").fetchone():
+            conn.commit()
+            return
+        conn.execute(
+            "UPDATE lifecycle_events SET details_json = NULL "
+            "WHERE phase IN ('consolidation_audit', 'recall_audit') "
+            "AND details_json IS NOT NULL"
+        )
+        conn.execute(
+            "INSERT INTO audit_details_cleared (done_at) "
+            "VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+        )
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+
+
+def clear_saved_audit_details_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Run :func:`clear_saved_audit_details_once`, warning instead of failing the open.
+
+    A failed clear must not keep the store closed, and the next start tries again. Only the
+    exception class is logged: the sqlite message can quote the row content being cleared.
+    """
+    try:
+        clear_saved_audit_details_once(conn)
+    except sqlite3.Error as exc:
+        # Its own rollback: a failed lab-run clear must not skip it, nor the reverse.
+        conn.rollback()
+        logger.warning(
+            "Could not clear saved audit details in %s (%s); the next start tries again",
+            db_path, type(exc).__name__,
+        )
+
+
 __all__ = [
+    "clear_saved_audit_details_once",
+    "clear_saved_audit_details_or_warn",
     "clear_saved_lab_runs_once",
     "ensure_lineage_columns",
     "ensure_replay_observation_schema",

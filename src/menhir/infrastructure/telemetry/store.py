@@ -12,6 +12,7 @@ from typing import Any, Iterable
 
 from menhir.infrastructure.paths import telemetry_db_path
 from menhir.infrastructure.telemetry.schema_migrations import (
+    clear_saved_audit_details_or_warn,
     clear_saved_lab_runs_once,
     ensure_lineage_columns,
 )
@@ -402,6 +403,7 @@ class McpTelemetryStore(
                         "Could not delete saved lab runs in %s; the next start tries again: %s",
                         self.db_path, exc,
                     )
+                clear_saved_audit_details_or_warn(conn, self.db_path)
             self._initialized = True
 
 

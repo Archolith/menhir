@@ -26,8 +26,30 @@ def _assertion_slot(assertion: dict[str, Any]) -> tuple[str, ...]:
     ])
 
 
+def _event_details(event: dict[str, Any]) -> dict[str, Any]:
+    details = event.get("details")
+    return details if isinstance(details, dict) else {}
+
+
+def _assertion_ids_from(raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, (list, tuple)):
+        return ()
+    return tuple(str(value) for value in raw if value)
+
+
+def _detail_assertion_ids(details: dict[str, Any]) -> set[str]:
+    """Every assertion id an audit payload names, including failed history slots' ids."""
+    ids = set(_assertion_ids_from(details.get("assertion_ids")))
+    failed_slots = details.get("failed_slots")
+    if isinstance(failed_slots, (list, tuple)):
+        for failure in failed_slots:
+            if isinstance(failure, dict):
+                ids.update(_assertion_ids_from(failure.get("assertion_ids")))
+    return ids
+
+
 def _audit_slot(event: dict[str, Any]) -> tuple[str, ...] | None:
-    details = event.get("details") or {}
+    details = _event_details(event)
     raw_slot = details.get("slot")
     if not isinstance(raw_slot, (list, tuple)):
         return None
@@ -72,6 +94,9 @@ def _read_audit(
             details = json.loads(details_json or "{}")
         except (TypeError, ValueError):
             details = {"_raw": details_json}
+        if not isinstance(details, dict):
+            # A cleared row (NULL details_json) or any non-object payload names nothing.
+            details = {}
         pid = str(pass_id or "")
         parsed.append({
             "id": int(row_id),
@@ -85,6 +110,7 @@ def _read_audit(
         if (
             str(details.get("assertion_id") or "") in assertion_ids
             or str(details.get("source_key") or "") in source_keys
+            or not _detail_assertion_ids(details).isdisjoint(assertion_ids)
         ):
             relevant_passes.add(pid)
 
@@ -105,6 +131,51 @@ def _read_audit(
         if row["pass_id"] == pass_id
     ]
     return pass_id, events, None
+
+
+def _record_outcome(
+    slot_outcomes: dict[tuple[str, ...], dict[str, str]],
+    id_outcomes: dict[str, dict[str, str]],
+    assertion_ids: tuple[str, ...],
+    slot: tuple[str, ...] | None,
+    outcome: dict[str, str],
+) -> None:
+    """Key an outcome by the event's assertion ids, or by its slot for legacy audit rows."""
+    if assertion_ids:
+        for assertion_id in assertion_ids:
+            id_outcomes[assertion_id] = outcome
+    elif slot:
+        slot_outcomes[slot] = outcome
+
+
+def _record_failed_history_slots(
+    details: dict[str, Any],
+    slot_outcomes: dict[tuple[str, ...], dict[str, str]],
+    id_outcomes: dict[str, dict[str, str]],
+) -> None:
+    """Record the slots a history rebuild failed to write, in either audit row shape."""
+    failed_slots = details.get("failed_slots")
+    if not isinstance(failed_slots, (list, tuple)):
+        return
+    for failure in failed_slots:
+        if not isinstance(failure, dict):
+            continue
+        reason = str(
+            failure.get("error_type")
+            or failure.get("error")
+            or "scalar_history write failed"
+        )
+        raw_slot = failure.get("slot_key")
+        slot = (
+            _normalized_slot(raw_slot)
+            if isinstance(raw_slot, (list, tuple)) and len(raw_slot) == 5
+            else None
+        )
+        _record_outcome(
+            slot_outcomes, id_outcomes,
+            _assertion_ids_from(failure.get("assertion_ids")), slot,
+            {"status": "write_failed", "reason": reason},
+        )
 
 
 def annotate_assertion_fold_outcomes(
@@ -133,34 +204,40 @@ def annotate_assertion_fold_outcomes(
 
     state_events: dict[tuple[str, ...], dict[str, str]] = {}
     history_events: dict[tuple[str, ...], dict[str, str]] = {}
+    state_id_events: dict[str, dict[str, str]] = {}
+    history_id_events: dict[str, dict[str, str]] = {}
     for event in audit:
+        details = _event_details(event)
         slot = _audit_slot(event)
+        assertion_ids = _assertion_ids_from(details.get("assertion_ids"))
         event_name = str(event.get("event") or "")
         event_state = str(event.get("state") or "")
-        details = event.get("details") or {}
-        if slot and event_name == "fold" and event_state in {"abstain", "expiry"}:
-            state_events[slot] = {
-                "status": "abstained" if event_state == "abstain" else "expired",
-                "reason": str(details.get("reason") or event_state),
-            }
-        elif slot and event_name == "view_write" and event_state == "stale_skipped":
-            state_events[slot] = {
-                "status": "write_failed",
-                "reason": "stale scalar_state write was skipped",
-            }
-        elif slot and event_name == "history_fold" and event_state == "abstain":
-            history_events[slot] = {
-                "status": "abstained",
-                "reason": str(details.get("reason") or event_state),
-            }
+        if event_name == "fold" and event_state in {"abstain", "expiry"}:
+            _record_outcome(
+                state_events, state_id_events, assertion_ids, slot,
+                {
+                    "status": "abstained" if event_state == "abstain" else "expired",
+                    "reason": str(details.get("reason") or event_state),
+                },
+            )
+        elif event_name == "view_write" and event_state == "stale_skipped":
+            _record_outcome(
+                state_events, state_id_events, assertion_ids, slot,
+                {
+                    "status": "write_failed",
+                    "reason": "stale scalar_state write was skipped",
+                },
+            )
+        elif event_name == "history_fold" and event_state == "abstain":
+            _record_outcome(
+                history_events, history_id_events, assertion_ids, slot,
+                {
+                    "status": "abstained",
+                    "reason": str(details.get("reason") or event_state),
+                },
+            )
         elif event_name == "history_rebuild" and event_state == "incomplete":
-            for failure in details.get("failed_slots") or []:
-                failed_slot = failure.get("slot_key")
-                if isinstance(failed_slot, (list, tuple)) and len(failed_slot) == 5:
-                    history_events[_normalized_slot(failed_slot)] = {
-                        "status": "write_failed",
-                        "reason": str(failure.get("error") or "scalar_history write failed"),
-                    }
+            _record_failed_history_slots(details, history_events, history_id_events)
 
     annotated: list[dict[str, Any]] = []
     for assertion in assertions:
@@ -172,7 +249,9 @@ def annotate_assertion_fold_outcomes(
             state = {"status": "not_folded", "reason": "subject binding is pending"}
             history = {"status": "not_folded", "reason": "subject binding is pending"}
         else:
-            state = state_events.get(slot)
+            state = state_id_events.get(assertion_id)
+            if state is None:
+                state = state_events.get(slot)
             if assertion_id in current_state_ids:
                 state = {"status": "current", "reason": "contributes to the current scalar_state view"}
             elif state is None and assertion_id in historical_state_ids:
@@ -189,7 +268,9 @@ def annotate_assertion_fold_outcomes(
                     ),
                 }
 
-            history = history_events.get(slot)
+            history = history_id_events.get(assertion_id)
+            if history is None:
+                history = history_events.get(slot)
             if assertion_id in current_history_ids:
                 history = {"status": "recorded", "reason": "recorded in the current scalar_history view"}
             elif history is None and assertion_id in historical_history_ids:

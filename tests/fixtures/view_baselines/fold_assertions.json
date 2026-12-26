@@ -194,6 +194,9 @@
   "a0-base-a/me/match": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:walk1"
+        ],
         "reason": "routine_only",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -205,6 +208,9 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6"
       },
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -608,6 +614,9 @@
   "a0-base-a/me/off": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -889,6 +898,9 @@
   "a0-base-a/me/on": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:walk1"
+        ],
         "reason": "routine_only",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -900,6 +912,9 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6"
       },
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",

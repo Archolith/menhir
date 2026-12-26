@@ -10,13 +10,154 @@ from datetime import datetime
 from typing import Any
 from menhir.domain.assertion_operations import is_counting_occurrence, is_listed_in_history
 from menhir.domain.namespace import normalize_namespace
-from menhir.domain.scalar_history import build_history
+from menhir.domain.scalar_history import HistoryResult, ScalarHistoryProjection, build_history
+from menhir.domain.scalar_state_fold import FoldResult, FoldedScalarState
 from menhir.infrastructure import consolidation_audit as _audit
 from menhir.infrastructure.publish_fence import CopyFenced, GateFence
 from menhir.infrastructure.saga_revocation import SagaOwnershipRevoked
 from menhir.services.scalar_state_service_core import (
     logger, _slot_of_view, _blank_spellings, _retirement_reason, _blocked_slots, _count_match_audit, _evaluation_time, _projection_complete,
 )
+
+def _state_assertion_ids(state: FoldedScalarState) -> list[str]:
+    """Sorted assertion ids behind one folded state: the live contributors plus the prior anchors
+    and absorbed occurrences it superseded (`superseded_anchor_ids` and
+    `absorbed_occurrence_ids` are assertion ids; a stated state carries none of the latter)."""
+    ids: set[str] = set(state.contributor_ids)
+    for attr in ("superseded_anchor_ids", "absorbed_occurrence_ids"):
+        ids.update(getattr(state, attr, ()) or ())
+    ids.discard("")
+    return sorted(ids)
+
+
+def _retirement_assertion_ids(
+    vslot: tuple[str, str, str, str], result: FoldResult,
+) -> list[str] | None:
+    """Assertion ids of the expiry or abstention matching `vslot` (the same slot comparison as
+    `_retirement_reason`); None when the slot matches neither."""
+    for _e in result.expiries:
+        if tuple(_e.slot_key[1:]) == vslot:
+            return sorted(_e.contributor_ids)
+    for _a in result.abstentions:
+        if tuple(_a.slot_key[1:]) == vslot:
+            return list(_a.assertion_ids)
+    return None
+
+
+def _audit_rebuild_stale_skipped(
+    namespace: str, subject_uuid: str, state: FoldedScalarState, res: dict[str, object],
+) -> None:
+    """Record a write the sink rejected as stale (ids only: the folded state's assertion ids plus the
+    surviving View's uuid)."""
+    _stale_details: dict[str, object] = {"assertion_ids": _state_assertion_ids(state)}
+    if res.get("uuid"):
+        _stale_details["view_uuid"] = res.get("uuid")
+    _audit.audit(
+        "view_write", "stale_skipped", namespace=namespace,
+        subject_uuid=subject_uuid, details=_stale_details,
+    )
+
+
+def _audit_rebuild_retire(
+    namespace: str, subject_uuid: str, *, vslot: tuple[str, str, str, str],
+    result: FoldResult, still_desired: bool, view: dict[str, object],
+) -> None:
+    """Record why a current ScalarStateView was retired: ``respelled`` when the slot is still desired
+    under another slug, else the load-bearing retirement reason (`expiry` / `abstain` / `vanished`)."""
+    _reason = "respelled" if still_desired else _retirement_reason(vslot, result)
+    _retire_details: dict[str, object] = {}
+    _matched_ids = _retirement_assertion_ids(vslot, result)
+    if _matched_ids is not None:
+        _retire_details["assertion_ids"] = _matched_ids
+    if view.get("uuid") is not None:
+        _retire_details["view_uuid"] = view.get("uuid")
+    _audit.audit(
+        "reconcile_retire", _reason, namespace=namespace,
+        subject_uuid=subject_uuid, details=_retire_details,
+    )
+
+
+def _audit_rebuild_fold_outcomes(
+    namespace: str, subject_uuid: str, result: FoldResult, *,
+    written: int, retired: int, stale_skipped: int,
+) -> None:
+    """Record the fold's abstentions and expiries, then the rebuild summary (ids and counts only)."""
+    for _ab in result.abstentions:
+        _audit.audit(
+            "fold", "abstain", namespace=namespace, subject_uuid=subject_uuid,
+            details={"reason": _ab.reason, "assertion_ids": list(_ab.assertion_ids)},
+        )
+    for _ex in result.expiries:
+        _audit.audit(
+            "fold", "expiry", namespace=namespace, subject_uuid=subject_uuid,
+            details={"assertion_ids": sorted(_ex.contributor_ids)},
+        )
+    _audit.audit(
+        "rebuild", "done", namespace=namespace, subject_uuid=subject_uuid,
+        details={
+            "written": written, "retired": retired,
+            "abstained": len(result.abstentions), "expired": len(result.expiries),
+            "stale_skipped": stale_skipped,
+        },
+    )
+
+
+def _audit_history_reconcile_retire(
+    namespace: str, subject_uuid: str, *, vslot: tuple[str, str, str, str],
+    result: HistoryResult, still_desired: bool, view: dict[str, object],
+) -> None:
+    """Record why a current scalar_history View was retired: ``respelled`` when the slot is still
+    desired under another slug, else ``vanished``, with the matching abstention's assertion ids."""
+    _retire_details: dict[str, object] = {}
+    _ab = next((a for a in result.abstentions if tuple(a.slot_key[1:]) == vslot), None)
+    if _ab is not None:
+        _retire_details["assertion_ids"] = list(_ab.assertion_ids)
+    if view.get("uuid") is not None:
+        _retire_details["view_uuid"] = view.get("uuid")
+    _audit.audit(
+        "history_reconcile_retire", "respelled" if still_desired else "vanished",
+        namespace=namespace, subject_uuid=subject_uuid, details=_retire_details,
+    )
+
+
+def _audit_history_fold_outcomes(
+    namespace: str, subject_uuid: str, result: HistoryResult, *,
+    written: int, retired: int, complete: bool, failed_audit: list[dict[str, object]],
+) -> None:
+    """Record the history fold's abstentions and the rebuild summary (ids and counts only)."""
+    for _ab in result.abstentions:
+        _audit.audit(
+            "history_fold", "abstain", namespace=namespace, subject_uuid=subject_uuid,
+            details={
+                "reason": _ab.reason, "assertion_ids": list(_ab.assertion_ids),
+                "malformed_assertion_ids": list(_ab.malformed_assertion_ids),
+            },
+        )
+    _audit.audit(
+        "history_rebuild", "done" if complete else "incomplete",
+        namespace=namespace, subject_uuid=subject_uuid,
+        details={
+            "written": written, "retired": retired,
+            "abstained": len(result.abstentions), "failed_slots": failed_audit,
+        },
+    )
+
+
+def _record_history_projection_failure(
+    failed_slots: list[dict[str, object]], failed_audit: list[dict[str, object]],
+    proj: ScalarHistoryProjection, exc: Exception,
+) -> None:
+    """Record one failed scalar_history projection: the slot receipt and the audit entry, which
+    carries only assertion ids and the error class (the message can hold memory text)."""
+    failed_slots.append({
+        "slot_key": list(proj.slot_key),
+        "error": f"{type(exc).__name__}: {exc}",
+    })
+    failed_audit.append({
+        "assertion_ids": sorted(e.assertion_id for e in proj.all_entries),
+        "error_type": type(exc).__name__,
+    })
+
 
 class ScalarRebuildMixin:
     """Scalar-state/history fold and rebuild."""
@@ -80,12 +221,7 @@ class ScalarRebuildMixin:
                 # correctly materialized, so it must NOT count as written and must NOT protect the
                 # (stale) View from retirement — surface it instead of concealing the failure.
                 stale_skipped.append({"slot_key": list(slot), "view_key": res.get("view_key")})
-                _audit.audit(
-                    "view_write", "stale_skipped", namespace=namespace,
-                    subject_uuid=subject_uuid, slot=slot,
-                    details={"value": state.value, "valid_at": state.valid_at,
-                             "view_key": res.get("view_key")},
-                )
+                _audit_rebuild_stale_skipped(namespace, subject_uuid, state, res)
                 continue
             desired_slots.add(slot)
             written.append({
@@ -106,10 +242,10 @@ class ScalarRebuildMixin:
                 _write_state = "unchanged"
             _audit.audit(
                 "view_write", _write_state,
-                namespace=namespace, subject_uuid=subject_uuid, slot=slot,
-                details={"value": state.value, "valid_at": state.valid_at,
-                         "effective_tier": state.effective_tier, "view_key": res.get("view_key"),
-                         "uuid": res.get("uuid"), "winner_sig": res.get("winner_sig")},
+                namespace=namespace, subject_uuid=subject_uuid,
+                details={"assertion_ids": _state_assertion_ids(state),
+                         "effective_tier": state.effective_tier,
+                         "uuid": res.get("uuid")},
             )
 
             # Phase 3 (7.D/G11): draw the View's provenance edges from the fold's algebra (anchor +
@@ -157,25 +293,14 @@ class ScalarRebuildMixin:
                     # The load-bearing "why did the current View vanish" signal: the slot folded to no
                     # desired state (abstention / expiry / vanished / moved), so its View is retired with
                     # NO replacement. Record the reason class so a replay explains it without log spelunk.
-                    _reason = ("respelled" if vslot in desired_slots
-                               else _retirement_reason(vslot, result))
-                    _audit.audit(
-                        "reconcile_retire", _reason, namespace=namespace,
-                        subject_uuid=subject_uuid, slot=vslot,
-                        details={"view_key": view.get("view_key"), "retired_value": view.get("ss_value")},
+                    _audit_rebuild_retire(
+                        namespace, subject_uuid, vslot=vslot, result=result,
+                        still_desired=vslot in desired_slots, view=view,
                     )
 
-        for _ab in result.abstentions:
-            _audit.audit("fold", "abstain", namespace=namespace, subject_uuid=subject_uuid,
-                         slot=_ab.slot_key, details={"reason": _ab.reason})
-        for _ex in result.expiries:
-            _audit.audit("fold", "expiry", namespace=namespace, subject_uuid=subject_uuid,
-                         slot=_ex.slot_key, details={"expired_value": _ex.expired_value, "valid_at": _ex.valid_at})
-        _audit.audit(
-            "rebuild", "done", namespace=namespace, subject_uuid=subject_uuid,
-            details={"written": len(written), "retired": len(retired),
-                     "abstained": len(result.abstentions), "expired": len(result.expiries),
-                     "stale_skipped": len(stale_skipped)},
+        _audit_rebuild_fold_outcomes(
+            namespace, subject_uuid, result, written=len(written), retired=len(retired),
+            stale_skipped=len(stale_skipped),
         )
 
         return {
@@ -239,6 +364,7 @@ class ScalarRebuildMixin:
         desired_slots: set[tuple[str, str, str, str]] = set()
         written: list[dict[str, Any]] = []
         failed_slots: list[dict[str, Any]] = []
+        failed_audit: list[dict[str, Any]] = []
 
         for proj in result.projections:
             slot = (proj.attribute, proj.scope, proj.value_kind, proj.unit)
@@ -289,10 +415,7 @@ class ScalarRebuildMixin:
                 logger.warning(
                     "scalar_history projection incomplete for %s: %s",
                     subject_uuid, type(exc).__name__)
-                failed_slots.append({
-                    "slot_key": list(proj.slot_key),
-                    "error": f"{type(exc).__name__}: {exc}",
-                })
+                _record_history_projection_failure(failed_slots, failed_audit, proj, exc)
                 continue
 
             desired_slots.add(slot)
@@ -307,11 +430,11 @@ class ScalarRebuildMixin:
 
             _audit.audit(
                 "history_write", "created" if res.get("created") else "unchanged",
-                namespace=namespace, subject_uuid=subject_uuid, slot=proj.slot_key,
-                details={"entry_count": proj.entry_count,
+                namespace=namespace, subject_uuid=subject_uuid,
+                details={"assertion_ids": sorted(e.assertion_id for e in proj.all_entries),
+                         "entry_count": proj.entry_count,
                          "payload_entry_count": proj.payload_entry_count,
                          "omitted_entry_count": proj.omitted_entry_count,
-                         "view_key": res.get("view_key"),
                          "uuid": res.get("uuid")},
             )
 
@@ -332,29 +455,16 @@ class ScalarRebuildMixin:
                     if hasattr(self._views, "retire_scalar_history") and \
                        self._views.retire_scalar_history(view_key=str(view.get("view_key"))):
                         retired.append(str(view.get("view_key")))
-                        _audit.audit(
-                            "history_reconcile_retire",
-                            "respelled" if vslot in desired_slots else "vanished",
-                            namespace=namespace, subject_uuid=subject_uuid, slot=vslot,
-                            details={"view_key": view.get("view_key")},
+                        _audit_history_reconcile_retire(
+                            namespace, subject_uuid, vslot=vslot, result=result,
+                            still_desired=vslot in desired_slots, view=view,
                         )
-
-        for _ab in result.abstentions:
-            _audit.audit("history_fold", "abstain", namespace=namespace,
-                         subject_uuid=subject_uuid, slot=_ab.slot_key,
-                         details={"reason": _ab.reason,
-                                  "malformed_assertion_ids": list(_ab.malformed_assertion_ids)})
 
         complete = not failed_slots and not blocked_slots
 
-        _audit.audit(
-            "history_rebuild", "done" if complete else "incomplete",
-            namespace=namespace, subject_uuid=subject_uuid,
-            details={"written": len(written), "retired": len(retired),
-                     "abstained": len(result.abstentions),
-                     # Type only: the audit is stored, and the text can quote erased content.
-                     "failed_slots": [
-                         {**slot, "error": slot["error"].split(":", 1)[0]} for slot in failed_slots]},
+        _audit_history_fold_outcomes(
+            namespace, subject_uuid, result, written=len(written), retired=len(retired),
+            complete=complete, failed_audit=failed_audit,
         )
 
         return {

@@ -9,9 +9,11 @@ so toggling this changes only what is recorded, never what consolidation does.
 
 Every event is stamped ``component="consolidation_audit"`` and carries the consolidation
 ``pass_id`` in the row's ``episode_uuid`` column (indexed) so a whole pass replays with one
-indexed lookup; richer correlation keys (namespace, subject_uuid, slot, values, reasons) ride in
-``details``. Read it back with :func:`read_pass` / :func:`read_recent`, the ``get_consolidation_audit``
-ops tool, or ``scripts/inspect_consolidation_audit.py`` against a run's telemetry DB.
+indexed lookup. ``details`` keeps only ids, counts, outcomes and fixed reason codes, filtered by
+:func:`menhir.infrastructure.audit_details.filter_audit_details`; the logs never store memory
+values or text taken from memories, and slots are identified by ``assertion_ids``. Read it back
+with :func:`read_pass` / :func:`read_recent`, the ``get_consolidation_audit`` ops tool, or
+``scripts/inspect_consolidation_audit.py`` against a run's telemetry DB.
 
 The toggle is sourced from (in order): an explicit :func:`set_enabled` call (bootstrap wires this
 from ``MemorySettings.personal_memory_consolidation_audit_enabled``) and, as a fallback for scripts
@@ -28,6 +30,7 @@ import threading
 import uuid
 from typing import Any, Optional, Sequence
 
+from menhir.infrastructure.audit_details import filter_audit_details
 from menhir.infrastructure.telemetry import record_lifecycle_event, telemetry_store
 
 from menhir.config.settings_helpers import parse_bool_env
@@ -99,7 +102,9 @@ def audit(
 
     ``event`` names the decision point (e.g. ``"fold"``, ``"view_write"``, ``"reconcile_retire"``),
     ``state`` its outcome (e.g. ``"anchor"``, ``"ambiguous_anchor"``, ``"created"``, ``"stale_skipped"``,
-    ``"retired"``). Correlation keys and any decision inputs/outputs go in ``details``. This function
+    ``"retired"``). Correlation keys go in ``details``, which :func:`filter_audit_details` narrows
+    to ids, counts, outcomes and fixed reason codes (no memory values or text taken from memories;
+    slots are identified by ``assertion_ids``). ``slot`` is kept for compatibility. This function
     is defensive: it must never raise into the consolidation path.
     """
     if not _enabled:
@@ -125,7 +130,7 @@ def audit(
             event=str(event),
             state=str(state),
             episode_uuid=pass_id,
-            details=payload or None,
+            details=filter_audit_details(payload),
         )
     except Exception as exc:  # pragma: no cover - audit must never break consolidation
         # CF-110: warning, not debug -- DEBUG emits at no sink under the shipped INFO level.

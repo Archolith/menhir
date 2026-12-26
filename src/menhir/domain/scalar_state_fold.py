@@ -23,7 +23,7 @@ Rules (from the plan, review-tightened):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -111,6 +111,8 @@ class Abstention:
     slot_key: tuple[str, str, str, str, str]
     reason: str
     subject_uuid: str
+    # Every claim in the slot (all its member rows), sorted: the slot's identity in the audit log.
+    assertion_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -409,6 +411,12 @@ def fold_assertions(
             anchor_id=anchor_id, contributed_delta_ids=contributed_delta_ids,
             superseded_anchor_ids=superseded_anchor_ids,
         ))
+    # ONE place: every abstention names ALL the claims of its slot (the slot's audit identity).
+    result.abstentions = [
+        replace(a, assertion_ids=tuple(sorted({
+            str(m.get("assertion_id") or "") for m in slots[a.slot_key]} - {""})))
+        for a in result.abstentions
+    ]
     return result
 
 

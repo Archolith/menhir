@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -25,6 +26,8 @@ from menhir.explorer.bench_runs import (
     _redact_nested,
     default_bench_run_provider,
     _CACHED_CATALOG,
+    _read_audit,
+    annotate_assertion_fold_outcomes,
 )
 
 
@@ -493,6 +496,146 @@ class TestLiveQuery:
         for section in lg["recall_packet"]["sections"]:
             for entry in section["entries"]:
                 assert entry.get("source_quote") in {None, "", "[hidden]"}
+
+
+# ---------------------------------------------------------------------------
+# Consolidation audit rows
+# ---------------------------------------------------------------------------
+
+
+def _audit_assertion(**kw):
+    row = {
+        "id": "as-1", "subject_uuid": "subj-1", "attribute": "city", "scope": "",
+        "value_kind": "text", "unit": "", "binding_pending": False, "superseded": False,
+    }
+    row.update(kw)
+    return row
+
+
+def _write_audit_db(path, rows):
+    """Create mcp_telemetry.db with (event, status, pass_id, details_json) audit rows."""
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute(
+            "CREATE TABLE lifecycle_events (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "recorded_at TEXT NOT NULL, phase TEXT NOT NULL, event TEXT NOT NULL, "
+            "status TEXT NOT NULL, episode_uuid TEXT, details_json TEXT)"
+        )
+        for event, state, pass_id, details_json in rows:
+            conn.execute(
+                "INSERT INTO lifecycle_events (recorded_at, phase, event, status, "
+                "episode_uuid, details_json) VALUES (?, 'consolidation_audit', ?, ?, ?, ?)",
+                ("2026-01-01T00:00:00Z", event, state, pass_id, details_json),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class TestAuditFoldOutcomes:
+    def _outcomes(self, audit):
+        annotated = annotate_assertion_fold_outcomes([_audit_assertion()], [], [], audit)
+        return annotated[0]["fold_outcome"]
+
+    def test_new_shape_matches_by_assertion_ids(self):
+        outcomes = self._outcomes([
+            {"event": "fold", "state": "abstain",
+             "details": {"assertion_ids": ["as-1"], "reason": "no_anchor"}},
+            {"event": "history_fold", "state": "abstain",
+             "details": {"assertion_ids": ["as-1"], "reason": "no_valid_entries"}},
+        ])
+        assert outcomes["state"] == {"status": "abstained", "reason": "no_anchor"}
+        assert outcomes["history"] == {"status": "abstained", "reason": "no_valid_entries"}
+
+    def test_new_shape_expiry_tolerates_absent_removed_keys(self):
+        outcomes = self._outcomes([
+            {"event": "fold", "state": "expiry", "details": {"assertion_ids": ["as-1"]}},
+        ])
+        assert outcomes["state"] == {"status": "expired", "reason": "expiry"}
+
+    def test_new_shape_view_write_stale_skipped(self):
+        outcomes = self._outcomes([
+            {"event": "view_write", "state": "stale_skipped",
+             "details": {"assertion_ids": ["as-1"]}},
+        ])
+        assert outcomes["state"] == {
+            "status": "write_failed", "reason": "stale scalar_state write was skipped",
+        }
+
+    def test_new_shape_history_failure_uses_error_type(self):
+        outcomes = self._outcomes([
+            {"event": "history_rebuild", "state": "incomplete",
+             "details": {"failed_slots": [{"assertion_ids": ["as-1"], "error_type": "RuntimeError"}]}},
+        ])
+        assert outcomes["history"] == {"status": "write_failed", "reason": "RuntimeError"}
+
+    def test_legacy_slot_shape_still_matches(self):
+        slot = ["subj-1", "city", "", "text", ""]
+        outcomes = self._outcomes([
+            {"event": "fold", "state": "abstain",
+             "details": {"slot": slot, "reason": "no_anchor", "value": "Paris", "view_key": "vk-1"}},
+            {"event": "history_fold", "state": "abstain",
+             "details": {"slot": slot, "reason": "no_valid_entries", "view_key": "vk-2"}},
+        ])
+        assert outcomes["state"] == {"status": "abstained", "reason": "no_anchor"}
+        assert outcomes["history"] == {"status": "abstained", "reason": "no_valid_entries"}
+
+    def test_legacy_history_failure_falls_back_to_error(self):
+        slot = ["subj-1", "city", "", "text", ""]
+        outcomes = self._outcomes([
+            {"event": "history_rebuild", "state": "incomplete",
+             "details": {"failed_slots": [{"slot_key": slot, "error": "RuntimeError: boom"}]}},
+        ])
+        assert outcomes["history"] == {"status": "write_failed", "reason": "RuntimeError: boom"}
+
+    def test_cleared_details_do_not_raise(self):
+        outcomes = self._outcomes([
+            {"event": "fold", "state": "abstain", "details": None},
+            {"event": "history_rebuild", "state": "incomplete",
+             "details": {"failed_slots": [None, {}]}},
+        ])
+        assert outcomes["state"]["status"] == "not_materialized"
+        assert outcomes["history"]["status"] == "not_materialized"
+
+
+class TestReadAuditRows:
+    def test_new_shape_rows_select_pass_and_null_details_row_is_skipped(self, tmp_path):
+        db = tmp_path / "mcp_telemetry.db"
+        _write_audit_db(db, [
+            ("fold", "abstain", "pass-1",
+             json.dumps({"namespace": "lme-item-001", "assertion_ids": ["as-1"], "reason": "no_anchor"})),
+            ("rebuild", "done", "pass-1", None),
+            ("history_rebuild", "incomplete", "pass-1",
+             json.dumps({"namespace": "lme-item-001",
+                         "failed_slots": [{"assertion_ids": ["as-1"], "error_type": "RuntimeError"}]})),
+        ])
+        pass_id, events, warning = _read_audit(db, "lme-item-001", [_audit_assertion()])
+        assert pass_id == "pass-1"
+        assert warning is None
+        assert [event["event"] for event in events] == ["fold", "history_rebuild"]
+        outcomes = annotate_assertion_fold_outcomes(
+            [_audit_assertion()], [], [], events,
+        )[0]["fold_outcome"]
+        assert outcomes["state"] == {"status": "abstained", "reason": "no_anchor"}
+        assert outcomes["history"] == {"status": "write_failed", "reason": "RuntimeError"}
+
+    def test_legacy_rows_still_select_pass_and_match_by_slot(self, tmp_path):
+        db = tmp_path / "mcp_telemetry.db"
+        slot = ["subj-1", "city", "", "text", ""]
+        _write_audit_db(db, [
+            ("gate", "commit", "pass-1",
+             json.dumps({"namespace": "lme-item-001", "assertion_id": "as-1"})),
+            ("fold", "abstain", "pass-1",
+             json.dumps({"namespace": "lme-item-001", "slot": slot, "reason": "no_anchor"})),
+        ])
+        pass_id, events, warning = _read_audit(db, "lme-item-001", [_audit_assertion()])
+        assert pass_id == "pass-1"
+        assert warning is None
+        fold_events = [event for event in events if event["event"] == "fold"]
+        outcomes = annotate_assertion_fold_outcomes(
+            [_audit_assertion()], [], [], fold_events,
+        )[0]["fold_outcome"]
+        assert outcomes["state"] == {"status": "abstained", "reason": "no_anchor"}
 
 
 # ---------------------------------------------------------------------------

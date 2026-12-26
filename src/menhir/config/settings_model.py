@@ -344,7 +344,10 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # pending-repair, scalar fold outcome, View write/retire/supersede, reconcile, counters, merges,
     # lifecycle promote/demote/delete) to the telemetry lifecycle_events store under
     # component='consolidation_audit'. Emission is best-effort and can never raise into the caller, so
-    # toggling it changes only what is recorded, never what consolidation does. Read it back with the
+    # toggling it changes only what is recorded, never what consolidation does. Events keep ids,
+    # counts, outcomes, fixed reason codes and exception class names, never memory values or text, so
+    # they do not show which value was accepted or rejected. Details saved by older versions are
+    # cleared once on the first open with this version. Read it back with the
     # get_consolidation_audit ops tool or menhir.infrastructure.consolidation_audit helpers.
     personal_memory_consolidation_audit_enabled: bool = False
     # Recall audit trail. OFF by default and behavior-neutral: when on, the recall path emits
@@ -352,7 +355,9 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # suppression events are not emitted while HIDE_REPLACED_MEMORIES is off (#1672). Events go to
     # the telemetry lifecycle_events store under component='recall_audit'. Emission is best-effort and
     # can never raise into recall, so toggling it changes only what is recorded, never what recall
-    # returns. Read it back with menhir.infrastructure.audit_trail.RECALL or the inspect script.
+    # returns. Events keep ids, counts, outcomes, fixed reason codes and exception class names, never
+    # memory values or text; details saved by older versions are cleared once on the first open with
+    # this version. Read it back with menhir.infrastructure.audit_trail.RECALL or the inspect script.
     personal_memory_recall_audit_enabled: bool = False
     # ScalarHistory projection: advisory, slot-keyed, ordered assertion history Views. When on, the projection coordinator also builds scalar_history Views alongside
     # scalar_state, and the recall path includes a dedicated advisory history lane. When off,
