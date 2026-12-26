@@ -419,7 +419,7 @@ query_structure(query_type="projects")
 
 A very large repository has more functions than one scan keeps by default (100,000). The server then
 fills in the rest by itself, some folders at a time: first those with recent commits or uncommitted
-edits, then the others by name. To have the folders you work in right away, name them:
+edits, then those that other code uses most. To have the folders you work in right away, name them:
 
 ```text
 ingest_project(path="<absolute-repository-path>", function_folders=["kernel", "mm"])

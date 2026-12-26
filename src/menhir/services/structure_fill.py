@@ -1,8 +1,8 @@
 """Fills in the functions of a large project, some folders at a time, in the background.
 
 A scan keeps the functions of the folders someone chose, or as many as the symbol cap allows. This job
-adds the other folders: those edited last first, then the rest by name. Each run adds one piece to one
-project, and stores with it which folders are filled, so a restart goes on from there.
+adds the other folders: first those edited last, then those that other code uses most. Each run adds one
+piece to one project, and stores with it which folders are filled, so a restart goes on from there.
 
 It gives way to every other scan of the project, and it stops while the computer is short of memory.
 """
@@ -233,12 +233,14 @@ class _Guard:
 
 def _plan(
     root: str, asked: Sequence[str], guard: _Guard
-) -> Callable[[Mapping[str, int], list[str], list[str]], list[str]]:
-    def fill(sizes: Mapping[str, int], chosen: list[str], filled: list[str]) -> list[str]:
+) -> Callable[[Mapping[str, int], list[str], list[str], Mapping[str, int]], list[str]]:
+    def fill(
+        sizes: Mapping[str, int], chosen: list[str], filled: list[str], users: Mapping[str, int]
+    ) -> list[str]:
         done = [*chosen, *filled]
         folders = folders_asked_for(sizes, done, asked, ASKED_BYTES)
         if folders == clean_function_folders(done):
-            folders = next_folders(sizes, done, recently_edited(root), PIECE_BYTES)
+            folders = next_folders(sizes, done, recently_edited(root), users, PIECE_BYTES)
         kept = set(folders)
         source = sum(size for path, size in sizes.items() if lies_in_any(path, kept))
         guard.leave_memory(int(len(sizes) * _BYTES_PER_FILE + source * _BYTES_PER_SOURCE_BYTE))
@@ -252,7 +254,7 @@ def recently_edited(root: str) -> list[str]:
     found: dict[str, None] = {}
     for args in (
         ("diff", "--name-only", "--no-ext-diff", "--relative", "-z", "HEAD"),
-        ("log", "--name-only", "--no-renames", "--no-ext-diff", "--relative", "-z", "--format=", "-n", "300"),
+        ("log", "--name-only", "--no-renames", "--no-ext-diff", "--relative", "-z", "--format=", "-n", "50"),
     ):
         done = run_git(Path(root), *args)
         if done is not None and done.returncode == 0:
@@ -311,9 +313,13 @@ def folders_asked_for(
 
 
 def next_folders(
-    sizes: Mapping[str, int], done: Collection[str], recent: Sequence[str], piece: int
+    sizes: Mapping[str, int], done: Collection[str], recent: Sequence[str], users: Mapping[str, int], piece: int
 ) -> list[str]:
     """The *done* folders and the ones to add next: about *piece* bytes of the files in *sizes*.
+
+    First those with *recent* edits, then those with the most *users* for their size. When a function comes
+    in, the calls of every file that uses it are worked out again, so what is used everywhere costs least
+    while few files are filled in.
 
     A folder larger than a piece is added one subfolder at a time, and as a whole once nothing else in it
     is missing. A folder that lies in another one is not listed.
@@ -323,12 +329,18 @@ def next_folders(
     place = {path: i for i, path in enumerate(recent)}
     last = len(place)
     edited: dict[str, int] = defaultdict(lambda: last)
+    used: dict[str, int] = defaultdict(int)
     for path in missing.files:
         for folder in _folders_of(path):
             edited[folder] = min(edited[folder], place.get(path, last))
+            used[folder] += users.get(path, 0)
+
+    def rank(folder: str) -> tuple[int, float, str]:
+        return edited[folder], -used[folder] / max(missing.total[folder], 1), folder
+
     added = 0
     units = missing.units(".", piece) if missing.files else []
-    for unit in sorted(units, key=lambda folder: (edited[folder], folder)):
+    for unit in sorted(units, key=rank):
         size = missing.total[unit]
         if added and added + size > piece:
             break

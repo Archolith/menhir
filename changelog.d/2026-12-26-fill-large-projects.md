@@ -1,6 +1,6 @@
 ## 2026-12-26 - A large project fills in by itself (#1487)
 
-- A project with more than 100,000 functions, or with folders chosen for it, no longer stays without the functions of its other folders. The server adds them in the background, some folders at a time: chosen folders first, then those with recent commits or uncommitted edits, then the rest by name.
+- A project with more than 100,000 functions, or with folders chosen for it, no longer stays without the functions of its other folders. The server adds them in the background, some folders at a time: chosen folders first, then those with recent commits or uncommitted edits, then those that other code uses most.
 - A query for functions that are not indexed yet says `NOT INDEXED YET` instead of finding none, and the server fills in that part next. This holds for `symbols`, `context` and `blast_radius`, which also counts the directly affected files whose calls it cannot show.
 - `query_structure` names the folders that still miss functions until all are filled in.
 - The fill goes on after a restart, makes way for any other scan of the project, and pauses while the computer is short of memory. `query_structure` says when it is paused.

@@ -32,10 +32,10 @@ SIZES = {
 }
 
 
-def _rounds(done: list[str], recent: list[str], piece: int, sizes: dict[str, int] = SIZES) -> list[list[str]]:
+def _rounds(done: list[str], recent: list[str], piece: int, sizes: dict[str, int] = SIZES, users: dict[str, int] | None = None) -> list[list[str]]:
     rounds = []
     while done != ["."]:
-        done = next_folders(sizes, done, recent, piece)
+        done = next_folders(sizes, done, recent, users or {}, piece)
         rounds.append(done)
         assert len(rounds) < 200
     return rounds
@@ -52,15 +52,24 @@ def test_folders_edited_last_come_first_and_the_rest_follow_by_name() -> None:
     ]
 
 
+def test_what_most_files_use_comes_before_the_rest() -> None:
+    users = {"lib/util.c": 40, "kernel/fork.c": 50, "kernel/sched/core.c": 50, "drivers/net/a.c": 60}
+    assert _rounds([], ["drivers/usb/u.c"], 10, users=users)[:3] == [
+        ["drivers/usb", "lib"],  # by use for its size: 13 for each byte of lib, 10 of kernel, 5 of drivers/net
+        ["drivers/usb", "kernel", "lib"],
+        ["drivers/net", "drivers/usb", "kernel", "lib"],
+    ]
+
+
 def test_a_chosen_folder_is_not_added_again() -> None:
-    assert next_folders(SIZES, ["kernel", "lib"], [], 10) == ["drivers/gpu", "kernel", "lib"]
-    assert next_folders(SIZES, ["."], [], 10) == ["."]
-    assert next_folders(SIZES, ["kernel/sched"], ["kernel/fork.c"], 5) == ["kernel"]
+    assert next_folders(SIZES, ["kernel", "lib"], [], {}, 10) == ["drivers/gpu", "kernel", "lib"]
+    assert next_folders(SIZES, ["."], [], {}, 10) == ["."]
+    assert next_folders(SIZES, ["kernel/sched"], ["kernel/fork.c"], {}, 5) == ["kernel"]
 
 
 def test_what_fits_in_one_piece_is_added_at_once() -> None:
-    assert next_folders(SIZES, [], [], 1000) == ["."]
-    assert next_folders({"a/one.c": 50, "b/two.c": 1}, [], [], 10) == ["a"]  # a folder is never cut in two
+    assert next_folders(SIZES, [], [], {}, 1000) == ["."]
+    assert next_folders({"a/one.c": 50, "b/two.c": 1}, [], [], {}, 10) == ["a"]  # a folder is never cut in two
 
 
 @pytest.mark.parametrize("piece", [1, 3, 7, 12, 40])
@@ -143,8 +152,9 @@ def test_a_project_that_fits_is_scanned_as_before(root: Path) -> None:
 def test_the_scan_asks_which_folders_to_fill(root: Path, tmp_path: Path) -> None:
     asked = []
 
-    def fill(sizes: Any, chosen: list[str], filled: list[str]) -> list[str]:
+    def fill(sizes: Any, chosen: list[str], filled: list[str], users: Any) -> list[str]:
         asked.append((dict(sizes), chosen, filled))
+        assert not any(users.values())  # no file imports another
         return [*filled, "net/"]
 
     memory = ScanMemory(tmp_path / "m.db")
@@ -153,6 +163,30 @@ def test_the_scan_asks_which_folders_to_fill(root: Path, tmp_path: Path) -> None
     assert sizes == {path.relative_to(root).as_posix(): path.stat().st_size for path in root.rglob("*.py")}
     assert (chosen, filled, scan.filled_folders) == (["lib"], ["kernel"], ["kernel", "net"])
     assert scan == ProjectScanner().scan(root, function_folders=["lib"], filled_folders=["kernel", "net"])
+
+
+def test_the_scan_counts_who_uses_a_file(tmp_path: Path) -> None:
+    pytest.importorskip("tree_sitter")
+    for path, text in {
+        "include/api.h": "int shared(int a);\nint missing(void);\n",
+        "lib/shared.c": "int shared(int a) { return a; }\nstatic int own(void) { return 1; }\n",
+        "drv/one.c": '#include "../include/api.h"\nint one(void) { return shared(1); }\n',
+        "drv/two.c": '#include "../include/api.h"\nint two(void) { return shared(2); }\n',
+        "py/a.py": "def f(): ...\n",
+        "py/b.py": "from py.a import f\n\ndef g(): f()\n",
+    }.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    counted: dict[str, int] = {}
+
+    def fill(sizes: Any, chosen: list[str], filled: list[str], users: Any) -> list[str]:
+        counted.update({path: users.get(path, 0) for path in sizes})
+        return filled
+
+    ProjectScanner().scan(tmp_path, fill=fill)
+    assert counted == {
+        "include/api.h": 2, "lib/shared.c": 2, "drv/one.c": 0, "drv/two.c": 0, "py/a.py": 1, "py/b.py": 0,
+    }
 
 
 # -- stopping --------------------------------------------------------------------------------

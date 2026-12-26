@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -141,7 +142,7 @@ from menhir.infrastructure.project_scanner_symbols import (
 # Compatibility re-exports: existing callers and tests import these names
 # (including privates) from menhir.infrastructure.project_scanner.
 if TYPE_CHECKING:
-    from menhir.infrastructure.polyglot_treesitter import JsModules, PolyglotImports
+    from menhir.infrastructure.polyglot_treesitter import FileImports, JsModules, PolyglotImports
 
 
 __all__ = [
@@ -252,9 +253,25 @@ __all__ = [
 # Scanner
 # ---------------------------------------------------------------------------
 
-#: Told the size of each file that can have functions, the chosen folders and the filled ones, it returns
-#: the folders to fill, those included.
-Fill = Callable[[Mapping[str, int], list[str], list[str]], list[str]]
+#: Told the size of each file that can have functions, the chosen folders, the filled ones and how many
+#: files use each file, it returns the folders to fill, those included.
+Fill = Callable[[Mapping[str, int], list[str], list[str], Mapping[str, int]], list[str]]
+
+
+def _users_of_files(imports: list[ImportEdge], bindings: Mapping[str, FileImports]) -> dict[str, int]:
+    """About how many files use each file: those that import it.
+
+    No file includes a C source file. It counts for the files that include a header with one of its functions.
+    """
+    users = Counter(edge.target_path for edge in imports)
+    declared: dict[str, int] = {}  # function name -> files that include a header which declares it
+    for path, bound in bindings.items():
+        for name in bound.c_prototypes:
+            declared[name] = max(declared.get(name, 0), users[path])
+    for path, bound in bindings.items():
+        seen_by = [declared.get(name, 0) for name, static in bound.c_functions.items() if not static]
+        users[path] = max(users[path], *seen_by, 0)
+    return users
 
 
 def _has_symbols(path: str) -> bool:
@@ -483,16 +500,6 @@ class ProjectScanner:
             capped_files=sorted(eligible_paths - {f.rel_path for f in file_entries}),
         )
 
-        if fill is not None:
-            sizes = _SELECTED_FILES.get() or {}
-            filled_folders = clean_function_folders(fill(
-                {f.rel_path: sizes.get(root / f.rel_path, 0) for f in result.files if _has_symbols(f.rel_path)},
-                function_folders, filled_folders,
-            ))
-        if filled_folders:
-            fingerprint_lines.append(f"__filled_folders__:{','.join(filled_folders)}")
-        result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
-
         # Parse imports, test edges, endpoints, cross-project refs
         python_calls = _PyCallResolver(_PyModuleIndex(file_entries, stack_roots))
         result.imports = _analyze_python_imports(
@@ -527,6 +534,16 @@ class ProjectScanner:
         result.cross_project_refs = _detect_cross_project_refs(
             root, file_entries, project_name, result.import_sources_unread, memory
         )
+
+        if fill is not None:
+            sizes = _SELECTED_FILES.get() or {}
+            filled_folders = clean_function_folders(fill(
+                {f.rel_path: sizes.get(root / f.rel_path, 0) for f in result.files if _has_symbols(f.rel_path)},
+                function_folders, filled_folders, _users_of_files(result.imports, poly.file_imports),
+            ))
+        if filled_folders:
+            fingerprint_lines.append(f"__filled_folders__:{','.join(filled_folders)}")
+        result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
         def read_symbols(path: str) -> tuple[list[SymbolEntry], bool]:
