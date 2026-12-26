@@ -307,7 +307,9 @@ def test_previewed_fact_shared_before_the_delete_survives_and_keeps_history(
         assert edge is not None, "the shared fact edge was deleted"
         assert list(edge["episodes"]) == [ids["other"]]
         assert ids["edge"] not in _denylist(db), "the surviving fact was denylisted"
-        assert _denylist(db) == {ids["queue"], ids["twin"], ids["entity"]}
+        # The fact another memory still supports also keeps the entity it belongs to.
+        assert _exists(repo, ids["entity"]) is True
+        assert _denylist(db) == {ids["queue"], ids["twin"]}
         epoch = _sealed_epoch(db, outcome["op_id"])
         assert epoch >= 1
         assert _history_writer(db, ids["edge"], epoch - 1) is False
