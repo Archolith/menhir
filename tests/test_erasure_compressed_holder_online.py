@@ -99,10 +99,10 @@ class _Rig:
 
     def compress(self, summary: str) -> None:
         self.model.text = summary
-        node = self.props()
+        node, state = self.props(), self.adapter.fetch_rehydration_state(self.holder)
         ok, _ = asyncio.run(self.lifecycle._compress_candidate(
             {"content": node["content"], "summary": node.get("summary"), "type": "SEMANTIC",
-             "fence_key": self.ns, "fence_epoch": 0},
+             "fence_key": state["fence_key"], "fence_epoch": state["fence_epoch"]},
             self.holder, 0,
         ))
         assert ok and self.props()["freshness"] == "COMPRESSED"

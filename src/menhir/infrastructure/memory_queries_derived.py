@@ -23,20 +23,38 @@ from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 ABSORBED_BLOCK_SEPARATOR_CYPHER = json.dumps(ABSORBED_BLOCK_SEPARATOR)
 
 
+#: #902: the uuids whose text goes from holder ``h``: the cut set, and every memory whose block in
+#: ``h`` carries the text of one of them (``absorbed_via``, ``<source>><carrier>``).
+_HOLDER_CUT = (
+    "(cut_uuids + [v IN coalesce(h.absorbed_via, []) "
+    "WHERE any(c IN cut_uuids WHERE v STARTS WITH (c + '>')) | split(v, '>')[1]])"
+)
+
+#: Whether ``h`` took in the text of ``u``, directly or inside another memory's block.
+_ABSORBED = (
+    "(u IN coalesce(h.absorbed_from, []) "
+    "OR any(v IN coalesce(h.absorbed_via, []) WHERE v ENDS WITH ('>' + u)))"
+)
+
+
 def _absorbed_block_cut(expr: str) -> str:
-    """Cypher: ``expr`` with every absorbed block whose source is in ``cut_uuids`` removed (null
-    stays null)."""
+    """Cypher: ``expr`` with every absorbed block whose source is in :data:`_HOLDER_CUT` removed
+    (null stays null)."""
     sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
     return (
         f"CASE WHEN {expr} IS NULL THEN null ELSE reduce(acc = head(split({expr}, {sep})), "
-        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN cut_uuids "
+        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN {_HOLDER_CUT} "
         f"WHERE p STARTS WITH (u + ')')) THEN acc ELSE acc + {sep} + p END) END"
     )
 
 
 def _has_block(expr: str) -> str:
-    """Cypher: whether ``expr`` holds the absorbed block of ``u``."""
-    return f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')')"
+    """Cypher: whether ``expr`` holds the absorbed block of ``u``. Never true for ``h`` itself: a
+    block headed by its own id is an older copy, and cutting it leaves ``h``'s own words."""
+    return (
+        f"(coalesce(u <> h.uuid, true) AND "
+        f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')'))"
+    )
 
 
 _IN_CONTENT = _has_block("h.content")
@@ -45,7 +63,7 @@ _IN_ORIGINAL = _has_block("h.original_content")
 #: #902: a cut source the holder absorbed, whose block is no longer in ``content``: the content was
 #: rewritten by a model (compression, rehydration merge) and can restate it.
 _CONTENT_RESTATES = (
-    f"(u IN coalesce(h.absorbed_from, []) OR {_IN_ORIGINAL}) AND NOT {_IN_CONTENT}"
+    f"({_ABSORBED} OR {_IN_ORIGINAL}) AND NOT {_IN_CONTENT}"
 )
 
 #: #902: ``original_content`` is clean once cut, so the holder can go back to it. Either it is the
@@ -55,8 +73,8 @@ _CONTENT_RESTATES = (
 _ORIGINAL_RESTORABLE = (
     "((h.freshness = 'COMPRESSED' OR h IN restating) "
     "AND h.compressed_summary_sha256 IS NOT NULL "
-    "AND all(u IN cut_uuids WHERE u IS NULL "
-    f"OR NOT (u IN coalesce(h.absorbed_from, []) OR {_IN_CONTENT}) OR {_IN_ORIGINAL})) "
+    f"AND all(u IN {_HOLDER_CUT} WHERE u IS NULL "
+    f"OR NOT ({_ABSORBED} OR {_IN_CONTENT}) OR {_IN_ORIGINAL})) "
     "OR (h IN restating AND h.original_content IS NOT NULL "
     "AND coalesce(h.freshness, 'ACTIVE') = 'ACTIVE' AND h.compressed_summary_sha256 IS NULL "
     "AND coalesce(toInteger(h.rehydration_count), 0) = 0)"
@@ -97,6 +115,8 @@ class DerivedErasureMixin(MemoryQueryBase):
     # #902: a holder whose content was rewritten over the block goes back to its own full text,
     # without the blocks; with no such text to go back to, it is blanked. Going back also drops what
     # was merged in since, so its links go too: a later erase must not blank the text over them.
+    # Text that reached the holder inside another memory's block takes that block with it
+    # (__HOLDER_CUT__).
     @staticmethod
     def _render_erasure(template: str, dialect: CypherDialect) -> str:
         """Fill the engine-specific slots of a derived-erasure template (#1220)."""
@@ -127,6 +147,8 @@ class DerivedErasureMixin(MemoryQueryBase):
         OPTIONAL MATCH (h:Entity)
         WHERE NOT h.uuid IN $erased_uuids AND NOT h.uuid IN __DELETED__
           AND (any(u IN coalesce(h.absorbed_from, []) WHERE u IN cut_uuids)
+               OR any(v IN coalesce(h.absorbed_via, [])
+                      WHERE any(c IN cut_uuids WHERE v STARTS WITH (c + '>')))
                OR any(u IN cut_uuids
                       WHERE coalesce(h.content, '') CONTAINS (__ABSORB_SEP__ + u + ')')
                          OR coalesce(h.original_content, '') CONTAINS (__ABSORB_SEP__ + u + ')')))
@@ -134,8 +156,8 @@ class DerivedErasureMixin(MemoryQueryBase):
         WITH __CARRY__ cut_uuids,
              [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
         WITH __CARRY__ cut_uuids, holders,
-             [h IN holders WHERE any(u IN cut_uuids WHERE __RESTATES__)] AS restating,
-             [h IN holders WHERE any(u IN cut_uuids WHERE __RESTATES__
+             [h IN holders WHERE any(u IN __HOLDER_CUT__ WHERE __RESTATES__)] AS restating,
+             [h IN holders WHERE any(u IN __HOLDER_CUT__ WHERE __RESTATES__
                                      AND NOT __IN_ORIGINAL__)] AS restating_original
         WITH __CARRY__ cut_uuids, holders, restating, restating_original,
              [h IN holders WHERE __RESTORABLE__] AS restored
@@ -144,7 +166,10 @@ class DerivedErasureMixin(MemoryQueryBase):
             SET h.original_content = null)
         FOREACH (h IN restored |
             SET h.absorbed_from = [u IN coalesce(h.absorbed_from, [])
-                                   WHERE __IN_ORIGINAL__ OR NOT __IN_CONTENT__]
+                                   WHERE __IN_ORIGINAL__ OR NOT __IN_CONTENT__],
+                h.absorbed_via = [w IN coalesce(h.absorbed_via, [])
+                                  WHERE any(u IN [split(w, '>')[1]]
+                                            WHERE __IN_ORIGINAL__ OR NOT __IN_CONTENT__)]
         )
         FOREACH (h IN restored |
             SET h.content = h.original_content, h.freshness = 'ACTIVE'
@@ -154,11 +179,22 @@ class DerivedErasureMixin(MemoryQueryBase):
             SET h.content = __CUT__(h.content),
                 h.original_content = __CUT__(h.original_content),
                 h.summary = '',
-                h.absorbed_from = [u IN coalesce(h.absorbed_from, []) WHERE NOT u IN cut_uuids],
+                h.absorbed_from = [u IN coalesce(h.absorbed_from, [])
+                                   WHERE NOT u IN __HOLDER_CUT__],
                 h.rederive_pending = true,
                 h.rederive_reason = 'source_erased',
                 h.rederive_flagged_at = __NOW__
             REMOVE h.content_embedding
+        )
+        FOREACH (h IN holders |
+            SET h.absorbed_via = [w IN coalesce(h.absorbed_via, [])
+                                  WHERE NOT split(w, '>')[0] IN cut_uuids
+                                    AND NOT split(w, '>')[1] IN __HOLDER_CUT__]
+        )
+        // No text left: links to it would make a later erase blank text merged in afterwards.
+        FOREACH (h IN holders |
+            SET h.absorbed_from = CASE WHEN __NO_TEXT__ THEN [] ELSE h.absorbed_from END,
+                h.absorbed_via = CASE WHEN __NO_TEXT__ THEN [] ELSE h.absorbed_via END
         )
         FOREACH (h IN holders |
             MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + h.uuid})
@@ -188,7 +224,11 @@ class DerivedErasureMixin(MemoryQueryBase):
         "__CUT__(h.content)", _absorbed_block_cut("h.content")
     ).replace(
         "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
-    ).replace("__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER), dialect)
+    ).replace("__HOLDER_CUT__", _HOLDER_CUT).replace(
+        "__NO_TEXT__", "coalesce(h.content, '') = '' AND coalesce(h.original_content, '') = ''"
+    ).replace(
+        "__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER
+    ), dialect)
 
     #: The live target's own fact edges, about to go with it (#895).
     _LIVE_TARGET_EDGES = (
@@ -513,6 +553,8 @@ class DerivedErasureMixin(MemoryQueryBase):
         FOREACH (e IN shared |
             SET e.summary = '',
                 e.content = null,
+                e.absorbed_from = null,
+                e.absorbed_via = null,
                 e.rederive_pending = true,
                 e.rederive_reason = 'source_erased',
                 e.rederive_flagged_at = __NOW__
