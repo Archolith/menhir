@@ -68,6 +68,22 @@ class MemoryQueryMixin:
         """Return which of ``uuids`` still exist in the graph, across every label."""
         return self._backend.live_node_uuids(uuids)
 
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` some relationship of any type carries as ``r.uuid``."""
+        return self._backend.live_relationship_uuids(uuids)
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` any Episodic node names as reserved or resolved."""
+        return self._backend.reserved_episode_uuids_among(uuids)
+
+    def oldest_item_created_at(self) -> str | None:
+        """Return the oldest ``created_at`` over Entity and Episodic nodes, as a string."""
+        return self._backend.oldest_item_created_at()
+
+    def snapshot_store_identity(self) -> tuple[str, str | None] | None:
+        """Return the underlying store's snapshot identity, or None when unavailable."""
+        return self._backend.snapshot_store_identity()
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:

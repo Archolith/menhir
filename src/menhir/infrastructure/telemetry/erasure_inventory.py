@@ -85,8 +85,15 @@ class ContentColumn:
     residual_exempt: str | None = None
 
 
+#: Journal states an operation never leaves: a row in one of these will not resume, so its
+#: snapshot is no longer undo data for a pending saga. Public so a reader that classifies the
+#: same states (the unmatched-history clear) shares this one declaration.
+GRAPH_OPS_TERMINAL_STATES: tuple[str, ...] = ("COMMITTED", "FAILED", "REVERSED")
+
 # Unresolved saga rows still need their snapshot to replay; never purge under them.
-_GRAPH_OPS_TERMINAL = "state IN ('COMMITTED', 'FAILED', 'REVERSED')"
+_GRAPH_OPS_TERMINAL = (
+    "state IN (" + ", ".join(f"'{state}'" for state in GRAPH_OPS_TERMINAL_STATES) + ")"
+)
 
 _GRAPH_OPS_INDEX_NOTE = (
     "Journal snapshot/error text holds node properties and relationships (memory text). "
@@ -721,6 +728,15 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_outcomes", "reason"),
         ("graphiti_replay_outcomes", "started_at"),
         ("graphiti_replay_outcomes", "completed_at"),
+        # unmatched_history_clear -- the one-time clear's own state row (#895): the row id, the
+        # timestamps that bound the run, and in the second table the graph store identities seen
+        # on this sidecar. No memory text.
+        ("unmatched_history_clear", "id"),
+        ("unmatched_history_clear", "started_at"),
+        ("unmatched_history_clear", "cutoff"),
+        ("unmatched_history_clear", "done_at"),
+        ("unmatched_history_clear_stores", "store_identity"),
+        ("unmatched_history_clear_stores", "first_seen_at"),
     }
 )
 

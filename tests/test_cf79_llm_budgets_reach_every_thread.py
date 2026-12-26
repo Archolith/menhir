@@ -41,6 +41,7 @@ _KNOWN_RAW_THREADS = {
     "infrastructure/own_thread.py": "one getaddrinfo (#409) or publish settle per thread, copied context -- no model calls",
     "infrastructure/telemetry/async_writer.py": "telemetry SQLite writer (#527) -- no model calls",
     "services/cross_encoder_rerank.py": "pinned rerank model download + local ONNX load -- no LLM calls",
+    "services/unmatched_history_clear.py": "one-time history clear (#895): graph reads and SQLite writes -- no model calls",
     "cli/turn_capture.py": "capture hook deadline: one :TurnEvidence graph write (#1110) -- no model calls",
 }
 
