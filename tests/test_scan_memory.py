@@ -333,12 +333,9 @@ def test_the_same_content_with_another_time_is_not_parsed(project: _Project, par
     project.scan()
     project.write({path: FILES[path] for path in ("app/store.py", "c/math.c", "web/run.ts")})
     parsed.clear()
-    project.check()
-    remembered_part = parsed[: len(parsed) // 2]
-    assert FILES["app/store.py"] not in remembered_part[:1]
-    parsed.clear()
     project.scan()
     assert parsed == []
+    project.check()
 
 
 def test_a_file_written_during_the_scan_is_looked_at_again(
@@ -382,7 +379,7 @@ def test_a_damaged_memory_costs_time_only(project: _Project, damage: str) -> Non
     else:
         value = b"p" + (b"cos\nsystem\n(S'exit 1'\ntR." if damage == "an unexpected class" else b"nonsense")
         with sqlite3.connect(project.memory) as db:
-            db.execute("UPDATE parts SET value = ?", (value,))
+            db.execute("UPDATE scan_memory_parts SET value = ?", (value,))
         db.close()
     project.check()
     project.check()

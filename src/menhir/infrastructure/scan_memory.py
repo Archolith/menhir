@@ -51,9 +51,9 @@ _SETTLED_SECONDS = 2.0
 _COMPRESS_BYTES = 200
 
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, stamp TEXT, content BLOB) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS parts (
+CREATE TABLE IF NOT EXISTS scan_memory_about (name TEXT PRIMARY KEY, value BLOB) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scan_memory_files (path TEXT PRIMARY KEY, stamp TEXT, content BLOB) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scan_memory_parts (
     part TEXT, path TEXT, content BLOB, value BLOB, PRIMARY KEY (part, path)
 ) WITHOUT ROWID;
 """
@@ -176,11 +176,11 @@ class ScanMemory:
             db.execute("BEGIN IMMEDIATE")
             for statement in _SCHEMA.split(";"):
                 db.execute(statement)
-            row = db.execute("SELECT value FROM about WHERE name = 'rules'").fetchone()
+            row = db.execute("SELECT value FROM scan_memory_about WHERE name = 'rules'").fetchone()
             if fresh or row is None or row[0] != _scanner_rules():
-                for table in ("about", "files", "parts"):
+                for table in ("scan_memory_about", "scan_memory_files", "scan_memory_parts"):
                     db.execute(f"DELETE FROM {table}")  # noqa: S608 - three fixed names
-                db.execute("INSERT INTO about VALUES ('rules', ?)", (_scanner_rules(),))
+                db.execute("INSERT INTO scan_memory_about VALUES ('rules', ?)", (_scanner_rules(),))
         except sqlite3.OperationalError:  # another scan holds the lock
             db.close()
             raise
@@ -205,15 +205,15 @@ class ScanMemory:
             return
         now = time.time()
         try:
-            stored = {path: (stamp, content) for path, stamp, content in self._db.execute("SELECT * FROM files")}
+            stored = {path: (stamp, content) for path, stamp, content in self._db.execute("SELECT * FROM scan_memory_files")}
             rows = []
             for path in paths:
                 stamp, content = self._look(root, path, now, *stored.pop(path, ("", b"")))
                 self._content[path] = content
                 rows.append((path, stamp, content))
             self._gone = sorted(stored)
-            self._db.execute("DELETE FROM files")
-            self._db.executemany("INSERT INTO files VALUES (?, ?, ?)", rows)
+            self._db.execute("DELETE FROM scan_memory_files")
+            self._db.executemany("INSERT INTO scan_memory_files VALUES (?, ?, ?)", rows)
         except sqlite3.Error as error:
             self._failed(error)
 
@@ -244,7 +244,7 @@ class ScanMemory:
             return
         try:
             if self._gone:
-                self._db.execute("DELETE FROM parts WHERE path NOT IN (SELECT path FROM files)")
+                self._db.execute("DELETE FROM scan_memory_parts WHERE path NOT IN (SELECT path FROM scan_memory_files)")
         except sqlite3.Error as error:
             self._failed(error)
 
@@ -286,7 +286,7 @@ class ScanMemory:
             return
         try:
             self._db.execute(
-                "INSERT OR REPLACE INTO parts VALUES (?, ?, ?, ?)", (part, path, content, _pack(value))
+                "INSERT OR REPLACE INTO scan_memory_parts VALUES (?, ?, ?, ?)", (part, path, content, _pack(value))
             )
         except sqlite3.Error as error:
             self._failed(error)
@@ -297,7 +297,7 @@ class ScanMemory:
         if self._db is None:
             return
         try:
-            self._db.executemany("DELETE FROM parts WHERE part = ? AND path = ?", ((part, p) for p in paths))
+            self._db.executemany("DELETE FROM scan_memory_parts WHERE part = ? AND path = ?", ((part, p) for p in paths))
         except sqlite3.Error as error:
             self._failed(error)
 
@@ -306,7 +306,7 @@ class ScanMemory:
             return None
         try:
             return self._db.execute(
-                "SELECT content, value FROM parts WHERE part = ? AND path = ?", (part, path)
+                "SELECT content, value FROM scan_memory_parts WHERE part = ? AND path = ?", (part, path)
             ).fetchone()
         except sqlite3.Error as error:
             self._failed(error)

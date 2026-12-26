@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from menhir.core.backend_runtime import RuntimeProvider
+from menhir.infrastructure import scan_memory
 from menhir.infrastructure.project_scanner import ProjectScanner, ProjectScanResult
 from menhir.infrastructure.structure_write_fence import IdentityClaim
 from menhir.services import project_identity_service
@@ -55,6 +56,7 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
     for module in ("bundler", "upload_client", "observation", "observation_scan"):
         monkeypatch.setitem(sys.modules, f"menhir.snapshot.{module}", None)
     connect = Mock(side_effect=AssertionError("unexpected network connection"))
+    scan_memory._scanner_rules()  # reads the installed parser versions, which opens Python's own zip; cached
     archive = Mock(side_effect=AssertionError("unexpected archive"))
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(zipfile.ZipFile, "__init__", archive)
