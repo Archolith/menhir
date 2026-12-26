@@ -183,6 +183,7 @@ LOOKUP_TABLES: tuple[str, ...] = (
     "departed_subjects",
     "erasure_subjects",
     "graph_operation_subjects",
+    "merge_audit",
 )
 
 #: The marker table the departed-subjects backfill writes when it has finished.
@@ -225,6 +226,8 @@ def handled_columns() -> frozenset[tuple[str, str]]:
 
 #: The one row recording the boundaries this one-time clear runs inside.
 STATE_TABLE = "unmatched_history_clear"
+#: Every graph store a normal start has used with this sidecar while the clear was not done.
+STORES_TABLE = "unmatched_history_clear_stores"
 
 # The table name is written out here so a reader of the DDL sees the table it creates; the
 # statements below keep using ``STATE_TABLE``.
@@ -233,8 +236,13 @@ CREATE TABLE IF NOT EXISTS unmatched_history_clear (
     id             INTEGER PRIMARY KEY CHECK (id = 1),
     started_at     TEXT NOT NULL,
     cutoff         TEXT NOT NULL,
-    store_identity TEXT NOT NULL,
     done_at        TEXT
+)
+"""
+_STORES_DDL = """
+CREATE TABLE IF NOT EXISTS unmatched_history_clear_stores (
+    store_identity TEXT PRIMARY KEY,
+    first_seen_at  TEXT NOT NULL
 )
 """
 
@@ -247,28 +255,27 @@ _ERASURE_SUBJECTS_INDEX_DDL = (
 
 _STATE_DONE_AT_SQL = f"SELECT done_at FROM {STATE_TABLE} WHERE id = 1"
 _INSERT_STATE_SQL = (
-    f"INSERT OR IGNORE INTO {STATE_TABLE} (id, started_at, cutoff, store_identity) "
-    "VALUES (1, ?, ?, ?)"
+    f"INSERT OR IGNORE INTO {STATE_TABLE} (id, started_at, cutoff) VALUES (1, ?, ?)"
 )
 _SELECT_STATE_SQL = (
-    f"SELECT started_at, cutoff, store_identity, done_at FROM {STATE_TABLE} WHERE id = 1"
+    f"SELECT started_at, cutoff, done_at FROM {STATE_TABLE} WHERE id = 1"
 )
 _MARK_DONE_SQL = f"UPDATE {STATE_TABLE} SET done_at = ? WHERE id = 1"
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
-    """Create the state table and the erasure-subjects value index. Runs DDL; never commits."""
+    """Create both state tables and the erasure-subjects value index. Runs DDL; never commits."""
     conn.execute(_STATE_DDL)
+    conn.execute(_STORES_DDL)
     conn.execute(_ERASURE_SUBJECTS_INDEX_DDL)
 
 
 @dataclass(frozen=True)
 class ClearState:
-    """The one state row: when the clear started, its cutoff and the store it was taken on."""
+    """The one state row: when the clear was claimed, its cutoff and when it finished."""
 
     started_at: str
     cutoff: str
-    store_identity: str
     done_at: str | None
 
 
@@ -288,11 +295,27 @@ def fetch_done_at(conn: sqlite3.Connection) -> str | None:
     return None if row is None or row[0] is None else str(row[0])
 
 
-def insert_state(
-    conn: sqlite3.Connection, *, started_at: str, cutoff: str, store_identity: str
-) -> None:
+def insert_state(conn: sqlite3.Connection, *, started_at: str, cutoff: str) -> None:
     """Claim the boundaries of the clear if no process has yet; never commits."""
-    conn.execute(_INSERT_STATE_SQL, (started_at, cutoff, store_identity))
+    conn.execute(_INSERT_STATE_SQL, (started_at, cutoff))
+
+
+def record_store(conn: sqlite3.Connection, store_identity: str, seen_at: str) -> None:
+    """Record that a start used this graph store with this sidecar; never commits.
+
+    Creates only its own table, so it can run before any other store is ready.
+    """
+    conn.execute(_STORES_DDL)
+    conn.execute(
+        f"INSERT OR IGNORE INTO {STORES_TABLE} (store_identity, first_seen_at) VALUES (?, ?)",
+        (store_identity, seen_at),
+    )
+
+
+def only_store_seen(conn: sqlite3.Connection, store_identity: str) -> bool:
+    """Whether ``store_identity`` is the one graph store ever recorded for this sidecar."""
+    rows = conn.execute(f"SELECT store_identity FROM {STORES_TABLE} LIMIT 2").fetchall()
+    return [row[0] for row in rows] == [store_identity]
 
 
 def fetch_state(conn: sqlite3.Connection) -> ClearState | None:
@@ -303,8 +326,7 @@ def fetch_state(conn: sqlite3.Connection) -> ClearState | None:
     return ClearState(
         started_at=str(row[0]),
         cutoff=str(row[1]),
-        store_identity=str(row[2]),
-        done_at=None if row[3] is None else str(row[3]),
+        done_at=None if row[2] is None else str(row[2]),
     )
 
 
@@ -419,16 +441,34 @@ _PENDING_JOURNAL_LOOKUP_SQL = (
     f"WHERE s.subject_uuid IN ({{slots}}) AND g.state NOT IN "
     f"({_sql_literals(TERMINAL_OPERATION_STATES)})"
 )
+# An undo can bring back an item whose snapshot is still stored. Any state counts: an undo that
+# finishes after the graph answer leaves its forward row REVERSED with the item live again. The
+# last placeholder of both lookups is the erasure marker.
+_UNDO_AUDIT_LOOKUP_SQL = (
+    "SELECT DISTINCT absorbed_uuid FROM merge_audit WHERE absorbed_uuid IN ({slots}) "
+    "AND snapshot_json IS NOT NULL AND snapshot_json != '' AND snapshot_json != ?"
+)
+_UNDO_JOURNAL_LOOKUP_SQL = (
+    "SELECT DISTINCT s.subject_uuid FROM graph_operation_subjects s "
+    "JOIN graph_operations g ON g.op_id = s.op_id "
+    "WHERE s.subject_uuid IN ({slots}) "
+    f"AND g.operation_kind NOT IN ({_sql_literals(DELETE_OPERATION_KINDS)}) "
+    "AND g.before_snapshot_json IS NOT NULL AND g.before_snapshot_json != '' "
+    "AND g.before_snapshot_json != ?"
+)
 
 
 def _lookup_values(
-    conn: sqlite3.Connection, template: str, values: Sequence[str]
+    conn: sqlite3.Connection,
+    template: str,
+    values: Sequence[str],
+    trailing: tuple[str, ...] = (),
 ) -> set[str]:
     """The stored values of ``values`` found by ``template``; undecodable text matches nothing."""
     found: set[str] = set()
     for chunk in chunks(values):
         slots = ",".join("?" for _ in chunk)
-        for row in _rows(conn, template.format(slots=slots), chunk):
+        for row in _rows(conn, template.format(slots=slots), (*chunk, *trailing)):
             if row and isinstance(row[0], str):
                 found.add(row[0])
     return found
@@ -449,6 +489,20 @@ def sqlite_matches(
     found = _lookup_values(conn, _DEPARTED_LOOKUP_SQL, values)
     found |= _lookup_values(conn, _ERASURE_LOOKUP_SQL, values)
     found |= _lookup_values(conn, _PENDING_JOURNAL_LOOKUP_SQL, values)
+    return {candidate for candidate, group in forms.items() if group & found}
+
+
+def undoable_matches(
+    conn: sqlite3.Connection, forms: Mapping[str, frozenset[str]]
+) -> set[str]:
+    """Candidates that undo data still stored could bring back to the graph.
+
+    Kept apart from ``sqlite_matches``: the erase reply asks that one about the undo rows
+    themselves, and here every such row would match itself.
+    """
+    values = sorted({form for group in forms.values() for form in group})
+    found = _lookup_values(conn, _UNDO_AUDIT_LOOKUP_SQL, values, (ERASED_MARKER,))
+    found |= _lookup_values(conn, _UNDO_JOURNAL_LOOKUP_SQL, values, (ERASED_MARKER,))
     return {candidate for candidate, group in forms.items() if group & found}
 
 

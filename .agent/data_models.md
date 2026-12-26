@@ -969,17 +969,25 @@ The uuids an erase purges this way are recorded in `erasure_subjects` as subject
 ## unmatched_history_clear (SQLite sidecar, #895)
 
 The one-row state of the one-time clear of unmatched history text
-(`infrastructure/unmatched_history.py`, `services/unmatched_history_clear.py`). It records the
-window the clear runs inside and whether it finished, so a retry reuses the first run's cutoff
-and store identity. Classified in `infrastructure/telemetry/erasure_inventory.py` as non-content.
+(`infrastructure/unmatched_history.py`, `services/unmatched_history_clear.py`). It records when
+the clear was claimed, the window it runs inside and whether it finished, so a retry reuses the
+first start's cutoff. A start clears only when the claim is at least 24 hours old. Classified in `infrastructure/telemetry/erasure_inventory.py` as non-content.
 
 | column | type | notes |
 | --- | --- | --- |
 | `id` | INTEGER PRIMARY KEY | fixed to `1` by a `CHECK` |
-| `started_at` | TEXT NOT NULL | ISO timestamp when the first run claimed the row |
+| `started_at` | TEXT NOT NULL | ISO timestamp when the first start claimed the row |
 | `cutoff` | TEXT NOT NULL | ISO timestamp one hour before `started_at`; rows with a time before it may be cleared |
-| `store_identity` | TEXT NOT NULL | JSON-encoded graph store identity the clear was claimed on; a different identity stops the run |
 | `done_at` | TEXT | ISO timestamp when the clear finished; NULL until then, and a set value makes later starts skip it |
+
+`unmatched_history_clear_stores` lists every graph store a normal start has used with this sidecar
+while the clear was not done. It is written before any other check, and re-read inside each write
+transaction: with more than one row the clear never runs.
+
+| column | type | notes |
+| --- | --- | --- |
+| `store_identity` | TEXT PRIMARY KEY | JSON-encoded graph store identity |
+| `first_seen_at` | TEXT NOT NULL | ISO timestamp of the first start that used it |
 
 ## Domain Types (Python)
 

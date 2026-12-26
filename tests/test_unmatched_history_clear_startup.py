@@ -1,8 +1,8 @@
 """Runtime startup/shutdown wiring for the one-time unmatched-history clear.
 
 The clear runs as a background task on a worker thread: neither candidate-readonly nor benchmark
-mode starts it, normal startup never waits for it or fails because of it, and shutdown waits out
-the worker before closing graph or SQLite connections.
+mode starts it, normal startup never waits for it or fails because of it, and shutdown gives the
+worker a bounded time to finish before closing graph or SQLite connections.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import pytest
 
 from menhir.config import MemorySettings
 from menhir.core import runtime as runtime_mod
-from menhir.core import runtime_init, runtime_scheduler
+from menhir.core import runtime_init, runtime_scheduler, runtime_shutdown
 from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
@@ -33,6 +33,8 @@ from menhir.infrastructure.telemetry import (
     McpTelemetryStore,
     default_telemetry_db_path,
 )
+from menhir.infrastructure.unmatched_history import ensure_schema, insert_state
+from menhir.services import unmatched_history_clear as clear
 
 
 def _caps(**overrides: Any) -> RuntimeCapabilities:
@@ -234,10 +236,15 @@ def test_task_creation_failure_is_a_warning_not_an_error(
     assert any("unmatched history clear did not start" in record.message for record in caplog.records)
 
 
+#: A live item the prepared history names, so the clear accepts the graph as the right one.
+_ANCHOR = str(uuidlib.uuid4())
+
+
 class _BlockingGraph:
-    """A graph whose first read blocks until the test releases it."""
+    """A graph that blocks on the first page it is asked about until the test releases it."""
 
     def __init__(self) -> None:
+        self.asked = 0
         self.entered = threading.Event()
         self.release = threading.Event()
         self.finished = threading.Event()
@@ -249,8 +256,11 @@ class _BlockingGraph:
         return (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
 
     def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        self.asked += 1
+        if self.asked == 1:  # the check that this is the right graph
+            return {_ANCHOR}
         self.entered.set()
-        assert self.release.wait(timeout=5.0), "test did not release the worker"
+        assert self.release.wait(timeout=30.0), "test did not release the worker"
         self.finished.set()
         return set()
 
@@ -271,10 +281,18 @@ def _prepare_sidecar_row() -> tuple[Path, str]:
     moment = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
     conn = sqlite3.connect(db_path)
     try:
-        conn.execute(
-            "INSERT INTO memory_revisions (recorded_at, node_uuid, field, old_value, "
-            "new_value, changed_by) VALUES (?, ?, 'content', ?, ?, 'ingest')",
-            (moment, dead, "CANARY-unmatched-startup", "CANARY-unmatched-startup"),
+        for key in (_ANCHOR, dead):
+            conn.execute(
+                "INSERT INTO memory_revisions (recorded_at, node_uuid, field, old_value, "
+                "new_value, changed_by) VALUES (?, ?, 'content', ?, ?, 'ingest')",
+                (moment, key, "CANARY-unmatched-startup", "CANARY-unmatched-startup"),
+            )
+        ensure_schema(conn)
+        claimed = datetime.now(timezone.utc) - timedelta(hours=25)
+        insert_state(
+            conn,
+            started_at=claimed.isoformat(),
+            cutoff=(claimed - timedelta(hours=1)).isoformat(),
         )
         conn.commit()
     finally:
@@ -348,3 +366,79 @@ async def test_shutdown_waits_for_the_worker_before_cleanup_and_leaves_no_done_m
                 await shutdown_task
         await _drain_tasks()
         runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_shutdown_goes_on_when_the_worker_is_stuck_in_a_graph_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduler stop and the graph close still run, and the late answer writes nothing."""
+    db_path, dead = _prepare_sidecar_row()
+    graph = _BlockingGraph()
+    events: list[str] = []
+
+    async def _ingest_shutdown() -> int:
+        events.append("cleanup")
+        return 0
+
+    async def _stop_scheduler() -> None:
+        events.append("scheduler")
+
+    monkeypatch.setattr(clear, "STOP_WAIT_S", 0.1)
+    monkeypatch.setattr(runtime_shutdown, "STOP_WAIT_S", 0.1)
+    monkeypatch.setattr(runtime_shutdown, "_stop_scheduler", _stop_scheduler)
+    built = _built(MemorySettings(benchmark_mode=False), graph_adapter=graph)
+    built.ingest_service.shutdown = _ingest_shutdown
+    worker: threading.Thread | None = None
+    try:
+        runtime_mod._state.clear_all()
+        await _run_init(monkeypatch, settings=built.settings, built=built)
+        await _wait_threading_event(graph.entered)
+        worker = next(t for t in threading.enumerate() if t.name == "menhir-unmatched-history")
+
+        await asyncio.wait_for(runtime_mod._shutdown_runtime(), timeout=10.0)
+
+        assert events == ["scheduler", "cleanup"]
+        assert worker.is_alive() and worker.daemon
+        assert not graph.finished.is_set()
+        assert runtime_mod._state.unmatched_history_clear_task is None
+    finally:
+        graph.release.set()
+        if worker is not None:
+            await asyncio.to_thread(worker.join, 10.0)
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+    assert worker is not None and not worker.is_alive()
+    assert _row_state(db_path, dead) == ("CANARY-unmatched-startup", None)
+
+
+@pytest.mark.unit
+def test_a_stuck_worker_does_not_hold_up_the_event_loop_closing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``asyncio.run`` waits for executor threads on exit, so the worker must not be one."""
+    db_path, dead = _prepare_sidecar_row()
+    graph = _BlockingGraph()
+    monkeypatch.setattr(clear, "STOP_WAIT_S", 0.1)
+
+    async def _main() -> None:
+        task = asyncio.create_task(clear.run_unmatched_history_clear_async(graph, db_path))
+        await _wait_threading_event(graph.entered)
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    try:
+        started = time.monotonic()
+        asyncio.run(_main())
+        assert time.monotonic() - started < 10.0
+        assert not graph.finished.is_set()
+    finally:
+        graph.release.set()
+        for thread in threading.enumerate():
+            if thread.name == "menhir-unmatched-history":
+                thread.join(10.0)
+
+    assert _row_state(db_path, dead) == ("CANARY-unmatched-startup", None)

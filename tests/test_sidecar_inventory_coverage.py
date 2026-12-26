@@ -173,7 +173,7 @@ INITIALIZERS = [
     ("SchedulerLeaseStore._ensure_ready", _init_scheduler_leases),
     # erasure_residue_waiver: created lazily by the operator waiver action.
     ("record_residue_waiver", _with_conn(_waiver)),
-    # unmatched_history.py: the one-time clear's own state row (#895).
+    # unmatched_history.py: the one-time clear's own state tables (#895).
     ("unmatched_history.ensure_schema", _with_conn(ensure_schema)),
 ]
 

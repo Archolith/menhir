@@ -729,13 +729,14 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_outcomes", "started_at"),
         ("graphiti_replay_outcomes", "completed_at"),
         # unmatched_history_clear -- the one-time clear's own state row (#895): the row id, the
-        # timestamps that bound the run and the graph store identity it was taken on. No memory
-        # text.
+        # timestamps that bound the run, and in the second table the graph store identities seen
+        # on this sidecar. No memory text.
         ("unmatched_history_clear", "id"),
         ("unmatched_history_clear", "started_at"),
         ("unmatched_history_clear", "cutoff"),
-        ("unmatched_history_clear", "store_identity"),
         ("unmatched_history_clear", "done_at"),
+        ("unmatched_history_clear_stores", "store_identity"),
+        ("unmatched_history_clear_stores", "first_seen_at"),
     }
 )
 

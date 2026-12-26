@@ -5,11 +5,15 @@
   `lifecycle_actions`, `pending_actions`, `failure_events`, `episode_task_events`,
   `lifecycle_events`, `llm_usage_events` and closed delete rows of `graph_operations`. This is
   irreversible.
+- The first start after the upgrade only records the time. The text is cleared by the first start
+  at least a day later.
 - It keeps rows about items still in the graph, items with a recorded namespace, rows naming
-  several items unless all are unmatched, undo-merge and undo-split data, rows older than the
-  graph's oldest item, and rows from the hour before the first run or later.
-- It waits and retries at the next start if the graph is empty, younger than that cutoff, changed
-  or unreadable, or the `departed_subjects` backfill has not finished.
+  several items unless all are unmatched, undo-merge and undo-split data and the items it could
+  bring back, rows older than the graph's oldest item, and rows from the hour before that first
+  start or later.
+- It clears nothing and tries again at the next start if the graph is empty, unreadable, younger
+  than that cutoff or holds no item the older history names, or if the `departed_subjects` backfill
+  has not finished. It never clears if two graphs have used the same history file.
 - `delete_namespace` now adds `undo-merge history that no longer names its namespace` to
   `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
   checked` when the check cannot finish. This applies to `dry_run` and a real erase, and a real

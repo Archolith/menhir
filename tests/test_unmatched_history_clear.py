@@ -42,6 +42,9 @@ pytestmark = pytest.mark.unit
 
 CANARY = "CANARY-unmatched-history-text-9f3a"
 
+#: A live item the seeded history names: what tells the clear this is the history's own graph.
+ANCHOR = "0b8f6c1e-3d52-4a7b-9c10-5e2f7a4d8b36"
+
 _ENTITY_UNMERGE = "ENTITY_UNMERGE"
 
 #: ``table -> (key predicate, content columns)`` for the row a test planted.
@@ -67,7 +70,7 @@ class FakeGraph:
     """A graph whose answers the test controls: three uuid sets and an oldest instant."""
 
     def __init__(self) -> None:
-        self.live_nodes: set[str] = set()
+        self.live_nodes: set[str] = {ANCHOR}
         self.live_relationships: set[str] = set()
         self.reserved: set[str] = set()
         self.oldest: str | None = _ago(days=10)
@@ -75,6 +78,8 @@ class FakeGraph:
         self.calls: list[str] = []
         self.fail_on_call: int | None = None
         self.none_on_call: int | None = None
+        #: Runs while the graph answers about a page; not for the check on the first call that
+        #: this is the right graph, and not for a page that names the anchor alone.
         self.on_call: Callable[[str], None] | None = None
         self._node_calls = 0
 
@@ -100,7 +105,8 @@ class FakeGraph:
         self.calls.append(name)
         if name == "live_node_uuids":
             self._node_calls += 1
-            if self.on_call is not None:
+            about_a_page = self._node_calls > 1 and set(uuids) != {ANCHOR}
+            if self.on_call is not None and about_a_page:
                 self.on_call(name)
             if self.fail_on_call == self._node_calls:
                 raise RuntimeError("graph unavailable")
@@ -110,7 +116,7 @@ class FakeGraph:
 
 
 @pytest.fixture
-def db(tmp_path: Path) -> Path:
+def new_db(tmp_path: Path) -> Path:
     """A real sidecar: every store that owns a source table has created its own schema."""
     path = tmp_path / "telemetry.db"
     GraphOperationsJournal(db_path=path)._ensure_ready()
@@ -118,6 +124,14 @@ def db(tmp_path: Path) -> Path:
     PendingActionStore(db_path=path)._ensure_ready()
     ErasureSubjectStore(db_path=path).ensure_ready()
     return path
+
+
+@pytest.fixture
+def db(new_db: Path) -> Path:
+    """A sidecar whose clear was claimed over a day ago and whose history names ``ANCHOR``."""
+    _seed(new_db, "memory_revisions", ANCHOR)
+    _claim(new_db, hours_ago=25)
+    return new_db
 
 
 @pytest.fixture
@@ -189,6 +203,24 @@ def _ensure_state_table(db: Path) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def _claim(db: Path, *, hours_ago: float) -> None:
+    """The state row an earlier start left, with the cutoff that start would have chosen."""
+    _ensure_state_table(db)
+    _write(
+        db,
+        "INSERT OR REPLACE INTO unmatched_history_clear (id, started_at, cutoff) "
+        "VALUES (1, ?, ?)",
+        (_ago(hours=hours_ago), _ago(hours=hours_ago + 1)),
+    )
+
+
+def _stores(db: Path) -> set[str]:
+    return {
+        str(row[0])
+        for row in _rows(db, "SELECT store_identity FROM unmatched_history_clear_stores")
+    }
 
 
 def _seed(db: Path, table: str, key: str, *, when: str | None = None) -> None:
@@ -534,8 +566,9 @@ def test_an_empty_graph_clears_nothing_and_stays_due(db: Path, graph: FakeGraph)
     assert _done_at(db) is None
 
 
-def test_a_new_install_finishes_at_once(db: Path, graph: FakeGraph) -> None:
+def test_a_new_install_finishes_at_once(new_db: Path, graph: FakeGraph) -> None:
     """With no row that could ever be due, an empty graph must not keep the clear waiting."""
+    db = new_db
     graph.oldest = None
     fresh = _uuid()
     _seed(db, "memory_revisions", fresh, when=_now().isoformat())
@@ -592,21 +625,162 @@ def test_a_graph_younger_than_the_row_keeps_it(db: Path, graph: FakeGraph) -> No
     assert _done_at(db) is None
 
 
-def test_a_changed_store_identity_clears_nothing(db: Path, graph: FakeGraph) -> None:
+def test_the_first_start_only_claims_and_a_start_a_day_later_clears(
+    new_db: Path, graph: FakeGraph
+) -> None:
+    db, dead = new_db, _uuid()
+    _seed(db, "memory_revisions", ANCHOR)
+    _seed(db, "memory_revisions", dead)
+
+    # Twice: two processes starting together must not count as two starts a day apart.
+    assert _run(db, graph) == "not_due"
+    assert _run(db, graph) == "not_due"
+
+    assert _keeps_its_text(db, "memory_revisions", dead)
+    started, cutoff = _rows(db, "SELECT started_at, cutoff FROM unmatched_history_clear")[0]
+    assert datetime.fromisoformat(started) - datetime.fromisoformat(cutoff) == timedelta(hours=1)
+
+    _claim(db, hours_ago=23)
+    assert _run(db, graph) == "not_due"
+    _claim(db, hours_ago=25)
+    assert _run(db, graph) == "done"
+    assert not _keeps_its_text(db, "memory_revisions", dead)
+
+
+def test_a_wrong_graph_that_started_first_never_clears(new_db: Path, graph: FakeGraph) -> None:
+    """The review's case: the sidecar is used once with another graph, then with its own."""
+    db, dead = new_db, _uuid()
+    _seed(db, "memory_revisions", ANCHOR)
+    _seed(db, "memory_revisions", dead)
+    wrong = FakeGraph()
+    wrong.identity = ("neo4j", "wrong-store")
+    wrong.live_nodes = set()
+
+    assert _run(db, wrong) == "not_due"
+    assert _run(db, graph) == "not_due"
+    _claim(db, hours_ago=25)
+
+    for candidate in (wrong, graph):
+        assert _run(db, candidate) == "not_due"
+    assert _keeps_its_text(db, "memory_revisions", dead)
+    assert _done_at(db) is None
+
+
+def test_a_wrong_graph_alone_never_clears(db: Path, graph: FakeGraph) -> None:
+    """No second store ever shows up, but this graph knows none of the history's items."""
     dead = _uuid()
     _seed(db, "memory_revisions", dead)
-    _ensure_state_table(db)
-    _write(
-        db,
-        "INSERT INTO unmatched_history_clear (id, started_at, cutoff, store_identity) "
-        "VALUES (1, ?, ?, ?)",
-        (_ago(minutes=5), _ago(hours=2), json.dumps(["other-store", None])),
-    )
+    graph.live_nodes = {_uuid()}
 
     assert _run(db, graph) == "not_due"
 
     assert _keeps_its_text(db, "memory_revisions", dead)
     assert _done_at(db) is None
+
+
+def test_an_item_with_a_name_derived_uuid_does_not_prove_the_graph(
+    db: Path, graph: FakeGraph
+) -> None:
+    derived, dead = str(uuid.uuid5(uuid.NAMESPACE_OID, "same-name")), _uuid()
+    _seed(db, "memory_revisions", derived)
+    _seed(db, "memory_revisions", dead)
+    graph.live_nodes = {derived}
+
+    assert _run(db, graph) == "not_due"
+
+    assert _keeps_its_text(db, "memory_revisions", dead)
+
+
+def test_a_second_store_seen_during_the_graph_answer_clears_nothing(
+    db: Path, graph: FakeGraph
+) -> None:
+    dead = _uuid()
+    _seed(db, "memory_revisions", dead)
+    graph.on_call = lambda _name: _write(
+        db,
+        "INSERT OR IGNORE INTO unmatched_history_clear_stores (store_identity, first_seen_at) "
+        "VALUES ('other', ?)",
+        (_ago(minutes=0),),
+    )
+
+    assert _run(db, graph) == "failed"
+
+    assert _keeps_its_text(db, "memory_revisions", dead)
+    assert _done_at(db) is None
+
+
+def test_a_start_that_is_not_due_still_records_its_store(
+    new_db: Path, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise a wrong graph whose backfill had not finished would leave no trace."""
+    _seed(new_db, "memory_revisions", _uuid())
+    _write(new_db, "DELETE FROM departed_subjects_backfill")
+    monkeypatch.setattr(graph_operations_prepare, "backfill_departures_once", lambda conn: None)
+
+    assert _run(new_db, graph) == "not_due"
+
+    assert _stores(new_db) == {json.dumps(["neo4j", "store-1"])}
+
+
+# --------------------------------------------------------------- undo data
+
+
+def _merge_audit(db: Path, absorbed: str, snapshot: str) -> None:
+    _write(
+        db,
+        "INSERT INTO merge_audit (recorded_at, survivor_uuid, absorbed_uuid, similarity, "
+        "snapshot_json, survivor_namespace, absorbed_namespace) "
+        "VALUES (?, ?, ?, 0.9, ?, 'ns-a', 'ns-a')",
+        (_ago(days=2), _uuid(), absorbed, snapshot),
+    )
+
+
+@pytest.mark.parametrize("snapshot,kept", [("{}", True), (ERASED_MARKER, False), ("", False)])
+def test_an_item_an_old_merge_can_bring_back_keeps_its_history(
+    db: Path, graph: FakeGraph, snapshot: str, kept: bool
+) -> None:
+    absorbed = _uuid()
+    _merge_audit(db, absorbed, snapshot)
+    _seed(db, "memory_revisions", absorbed)
+
+    assert _run(db, graph) == "done"
+
+    assert _keeps_its_text(db, "memory_revisions", absorbed) is kept
+
+
+@pytest.mark.parametrize("state", ["COMMITTED", "REVERSED"])
+@pytest.mark.parametrize("kind", [ENTITY_MERGE, ENTITY_SPLIT])
+@pytest.mark.parametrize("snapshot,kept", [("{}", True), (ERASED_MARKER, False)])
+def test_an_item_a_journalled_undo_can_bring_back_keeps_its_history(
+    db: Path, graph: FakeGraph, kind: str, state: str, snapshot: str, kept: bool
+) -> None:
+    subject = _uuid()
+    _seed_operation(
+        db, f"op-{_uuid()}", kind, state=state, subjects=(subject,), canary=snapshot
+    )
+    _seed(db, "memory_revisions", subject)
+
+    assert _run(db, graph) == "done"
+
+    assert _keeps_its_text(db, "memory_revisions", subject) is kept
+
+
+def test_an_undo_that_finishes_during_the_graph_answer_keeps_the_history(
+    db: Path, graph: FakeGraph
+) -> None:
+    """The graph said the item was gone, then the undo brought it back and closed its rows."""
+    subject, op_id = _uuid(), f"op-{_uuid()}"
+    _seed_operation(
+        db, op_id, ENTITY_MERGE, state="COMMITTED", subjects=(subject,), canary="{}"
+    )
+    _seed(db, "memory_revisions", subject)
+    graph.on_call = lambda _name: _write(
+        db, "UPDATE graph_operations SET state = 'REVERSED' WHERE op_id = ?", (op_id,)
+    )
+
+    assert _run(db, graph) == "done"
+
+    assert _keeps_its_text(db, "memory_revisions", subject)
 
 
 def test_a_missing_backfill_marker_leaves_the_clear_not_due(
@@ -630,10 +804,11 @@ def test_a_graph_failure_on_page_two_leaves_no_marker_and_the_next_run_finishes(
     dead = [_uuid() for _ in range(3)]
     for uuid_text in dead:
         _seed(db, "memory_revisions", uuid_text)
+    # Calls: is this the right graph, the anchor's page, dead[0]'s page, dead[1]'s page.
     if failure == "raises":
-        graph.fail_on_call = 2
+        graph.fail_on_call = 4
     else:
-        graph.none_on_call = 2
+        graph.none_on_call = 4
 
     assert _run(db, graph, batch_size=1) == "failed"
 
@@ -731,7 +906,8 @@ def test_rows_after_the_cutoff_or_within_the_hour_before_it_are_kept(
     db: Path, graph: FakeGraph
 ) -> None:
     within_the_hour, after_the_cutoff, old = _uuid(), _uuid(), _uuid()
-    _seed(db, "memory_revisions", within_the_hour, when=_ago(minutes=30))
+    # The clear was claimed 25 hours ago, so its cutoff is 26 hours ago.
+    _seed(db, "memory_revisions", within_the_hour, when=_ago(hours=25, minutes=30))
     _seed(db, "memory_revisions", after_the_cutoff, when=_soon(hours=1))
     _seed(db, "memory_revisions", old, when=_ago(days=2))
 
@@ -855,13 +1031,9 @@ def test_every_content_column_is_handled_or_not_handled() -> None:
     )
 
 
-def test_the_state_table_columns_are_classified_non_content(db: Path) -> None:
-    _ensure_state_table(db)
-    conn = sqlite3.connect(db)
-    try:
-        columns = {
-            str(row[1]) for row in conn.execute("PRAGMA table_info(unmatched_history_clear)")
-        }
-    finally:
-        conn.close()
-    assert columns <= {column for table, column in NON_CONTENT_COLUMNS if table == "unmatched_history_clear"}
+@pytest.mark.parametrize("table", [uh.STATE_TABLE, uh.STORES_TABLE])
+def test_the_state_table_columns_are_classified_non_content(db: Path, table: str) -> None:
+    columns = {str(row[1]) for row in _rows(db, f"PRAGMA table_info({table})")}
+
+    assert columns
+    assert columns <= {column for name, column in NON_CONTENT_COLUMNS if name == table}

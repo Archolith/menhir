@@ -121,12 +121,26 @@ def _done_at(db_path: Path) -> object:
     return None if row is None else row[0]
 
 
+def _age_the_claim(db_path: Path) -> None:
+    claimed = datetime.now(timezone.utc) - timedelta(hours=25)
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "UPDATE unmatched_history_clear SET started_at = ?, cutoff = ? WHERE id = 1",
+            (claimed.isoformat(), (claimed - timedelta(hours=1)).isoformat()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _is_blank(value: object) -> bool:
     return value in (None, "", ERASED_MARKER)
 
 
 def test_clear_keeps_live_rows_and_blanks_dead_uuids(rig: _Rig) -> None:
-    live_node = rig.uid("live-node")
+    # Random, like a real item's: a name-derived uuid does not prove this is the right graph.
+    live_node = str(uuidlib.uuid4())
     other_node = rig.uid("other-node")
     live_edge = rig.uid("live-edge")
     dead_node = rig.uid("dead-node")
@@ -140,6 +154,12 @@ def test_clear_keeps_live_rows_and_blanks_dead_uuids(rig: _Rig) -> None:
     uuids = [live_node, live_edge, dead_node, dead_edge]
     for node_uuid in uuids:
         _insert_revision(db_path, node_uuid, recorded_at)
+
+    # The first start only claims the clear; one at least a day later may run it.
+    status = run_unmatched_history_clear(rig.adapter, db_path, stop=threading.Event())
+    assert status == "not_due"
+    assert set(_revision_rows(db_path, uuids).values()) == {(_CANARY, _CANARY)}
+    _age_the_claim(db_path)
 
     status = run_unmatched_history_clear(rig.adapter, db_path, stop=threading.Event())
 

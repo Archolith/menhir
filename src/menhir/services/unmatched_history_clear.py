@@ -12,6 +12,10 @@ with the cutoff, a graph answer that is not a set, a source table that is missin
 departed while the graph was being asked. Any doubt keeps the row and, where a run cannot rely
 on its own answer, the run stops without a done marker so the next start repeats it.
 
+The sidecar does not know which graph its history is about. So the start that claims the clear
+never clears: a start at least ``CLAIM_AGE`` later does, only if no other graph store was seen on
+this sidecar and this graph still holds an item named by history from before the claim.
+
 :func:`run_unmatched_history_clear` is started in the background by runtime startup and stopped
 by shutdown through :func:`run_unmatched_history_clear_async`. The SQL and every declaration live
 in :mod:`menhir.infrastructure.unmatched_history`; this module owns the order of operations, the
@@ -28,12 +32,12 @@ import sqlite3
 import threading
 import time
 import uuid as uuidlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from menhir.clock import utc_now_iso
 from menhir.infrastructure import unmatched_history as uh
@@ -46,6 +50,7 @@ __all__ = [
     "run_unmatched_history_clear",
     "run_unmatched_history_clear_async",
     "parse_instant",
+    "wait_out",
 ]
 
 logger = logging.getLogger(__name__)
@@ -56,13 +61,19 @@ DONE = "done"
 ALREADY_DONE = "already_done"
 #: The stop flag was set: the page in flight was rolled back and no marker was written.
 STOPPED = "stopped"
-#: A precondition is missing (graph age, store identity, backfill marker): nothing was touched.
+#: A precondition is missing (claim age, graph store, graph age, backfill): nothing was cleared.
 NOT_DUE = "not_due"
 #: Something failed: no done marker, the next start repeats the run.
 FAILED = "failed"
 
 #: How far before the run's start the cutoff is set: rows written since may still be in use.
 CUTOFF_LAG = timedelta(hours=1)
+
+#: How long after the claim the clear may run: time for another graph store to record itself.
+CLAIM_AGE = timedelta(days=1)
+
+#: How long a cancelled run waits for its worker. The worker clears nothing after the stop flag.
+STOP_WAIT_S = 5.0
 
 #: Stands in for the graph's oldest item when only the sidecar is being asked.
 _EPOCH = datetime.fromtimestamp(0, UTC)
@@ -97,7 +108,7 @@ def run_unmatched_history_clear(
 
     Returns a short status: ``"done"`` (this run finished the clear), ``"already_done"`` (an
     earlier run did, and no graph read is made), ``"stopped"`` (the flag was set; nothing is
-    marked done), ``"not_due"`` (a boundary could not be established; nothing was touched) or
+    marked done), ``"not_due"`` (a boundary could not be established; nothing was cleared) or
     ``"failed"`` (an answer was missing or raised; the next start repeats the run).
 
     Never raises: a failure is logged by exception type name only, so no row text can reach the
@@ -131,47 +142,34 @@ def _run(
     stop: threading.Event,
     batch_size: int,
 ) -> str:
-    """Claim the state row, then page every handled table, then mark the clear done."""
+    """Record this graph store, claim the state row, then clear once every boundary holds."""
     if uh.fetch_done_at(conn) is not None:
         return ALREADY_DONE
-    _ready_schemas(db_path)
-    uh.ensure_schema(conn)
-    conn.commit()
-    _require_source_tables(conn)
-    encoded_identity = _ready_identity(graph_adapter, conn)
-    if encoded_identity is None:
+    # First, so a start that is not due for any later reason still leaves its trace.
+    identity = _record_identity(graph_adapter, conn)
+    if identity is None:
         return NOT_DUE
-    state = _claim_state(conn, encoded_identity)
+    if not _ready_sidecar(conn, db_path):
+        return NOT_DUE
+    state = _claim_state(conn)
     if state.done_at is not None:
         return ALREADY_DONE
-    cutoff = parse_instant(state.cutoff)
-    if cutoff is None:
-        raise ValueError("stored cutoff is not an instant")
-    if not _anything_to_decide(conn, cutoff=cutoff, stop=stop, batch_size=batch_size):
-        # A new install: no row can ever become due, so the graph's age does not matter.
+    cutoff = _stored_instant(state.cutoff)
+    scan = partial(_decided_pages, conn, cutoff=cutoff, stop=stop, batch_size=batch_size)
+    if not any(scan(oldest=_EPOCH)):
+        # A new install: no row can ever become due, so the graph does not matter.
         uh.mark_done(conn, utc_now_iso())
         conn.commit()
         return DONE
-    if state.store_identity != encoded_identity:
-        logger.warning(
-            "unmatched history clear not due: the graph store identity changed since the clear "
-            "claimed its cutoff"
-        )
+    if not _store_is_settled(conn, state, identity):
         return NOT_DUE
     oldest = _oldest_before(graph_adapter, cutoff)
-    if oldest is None:
+    if oldest is None or not _graph_knows_this_history(
+        graph_adapter, scan(oldest=_EPOCH), stop=stop
+    ):
         return NOT_DUE
-    for spec in uh.HANDLED_TABLES:
-        _clear_table(
-            conn,
-            graph_adapter,
-            spec,
-            cutoff=cutoff,
-            oldest=oldest,
-            identity=encoded_identity,
-            stop=stop,
-            batch_size=batch_size,
-        )
+    for decided in scan(oldest=oldest):
+        _clear_page(conn, graph_adapter, decided, identity=identity, stop=stop)
     if stop.is_set():
         raise _Stopped
     uh.mark_done(conn, utc_now_iso())
@@ -179,39 +177,112 @@ def _run(
     return DONE
 
 
-def _ready_identity(
+def _ready_sidecar(conn: sqlite3.Connection, db_path: Path) -> bool:
+    """Create every table the clear reads; False while the departed backfill has not finished."""
+    _ready_schemas(db_path)
+    uh.ensure_schema(conn)
+    conn.commit()
+    _require_source_tables(conn)
+    if _backfill_marker_present(conn):
+        return True
+    logger.warning(
+        "unmatched history clear not due: the departed_subjects backfill has not finished"
+    )
+    return False
+
+
+def _stored_instant(text: str) -> datetime:
+    """A time this clear stored itself; an unreadable one fails the run."""
+    instant = parse_instant(text)
+    if instant is None:
+        raise ValueError("a stored time is not an instant")
+    return instant
+
+
+def _record_identity(
     graph_adapter: UnmatchedGraphQueries, conn: sqlite3.Connection
 ) -> str | None:
-    """The encoded store identity once the backfill has finished, or None when not due."""
-    if not _backfill_marker_present(conn):
-        logger.warning(
-            "unmatched history clear not due: the departed_subjects backfill has not finished"
-        )
-        return None
-    identity = graph_adapter.snapshot_store_identity()
-    if identity is None:
+    """Record and return this graph store's encoded identity, or None when it is unknown."""
+    raw = graph_adapter.snapshot_store_identity()
+    if raw is None:
         logger.warning("unmatched history clear not due: the graph store identity is unknown")
         return None
-    return json.dumps(identity)
+    identity = json.dumps(raw)
+    uh.record_store(conn, identity, utc_now_iso())
+    conn.commit()
+    return identity
 
 
-def _anything_to_decide(
-    conn: sqlite3.Connection, *, cutoff: datetime, stop: threading.Event, batch_size: int
+def _store_is_settled(
+    conn: sqlite3.Connection, state: uh.ClearState, identity: str
 ) -> bool:
-    """Whether any stored row could be cleared, judged from the sidecar alone."""
+    """Whether only this graph store used the sidecar, and others had time to show up.
+
+    The sidecar's path does not depend on the graph, so the first graph to start may not be the
+    one its history is about. The wait only gives another graph a chance to record itself.
+    """
+    if not uh.only_store_seen(conn, identity):
+        logger.warning(
+            "unmatched history clear not due: more than one graph store has used this sidecar"
+        )
+        return False
+    if datetime.now(UTC) - _stored_instant(state.started_at) < CLAIM_AGE:
+        logger.info("unmatched history clear not due: it was claimed less than a day ago")
+        return False
+    return True
+
+
+def _graph_knows_this_history(
+    graph_adapter: UnmatchedGraphQueries,
+    pages: Iterable[Sequence[_Decision]],
+    *,
+    stop: threading.Event,
+) -> bool:
+    """Whether a live node of this graph is named by a row from before the claim.
+
+    Only random (version 4) uuids count: one derived from a name can exist in two graphs.
+    """
+    for decided in pages:
+        names = sorted(
+            uuid for uuid in _candidate_forms(decided) if uuidlib.UUID(uuid).version == 4
+        )
+        for chunk in uh.chunks(names):
+            if _graph_answer(graph_adapter.live_node_uuids, chunk, stop):
+                return True
+    logger.warning(
+        "unmatched history clear not due: this graph holds no item the older history names"
+    )
+    return False
+
+
+def _decided_pages(
+    conn: sqlite3.Connection,
+    *,
+    cutoff: datetime,
+    oldest: datetime,
+    stop: threading.Event,
+    batch_size: int,
+) -> Iterator[list[_Decision]]:
+    """Each non-empty page of rows that could be cleared, judged from the sidecar alone.
+
+    Every handled table is paged by rowid. A page is read in full with no transaction open.
+    """
     for spec in uh.HANDLED_TABLES:
         after = 0
-        while rows := uh.fetch_page(conn, spec, after, batch_size):
+        while True:
             if stop.is_set():
                 raise _Stopped
+            rows = uh.fetch_page(conn, spec, after, batch_size)
+            if not rows:
+                break
             subjects = _page_subjects(conn, spec, rows)
-            if any(
-                _decide(spec, row, cutoff=cutoff, oldest=_EPOCH, subjects=subjects)
+            decisions = (
+                _decide(spec, row, cutoff=cutoff, oldest=oldest, subjects=subjects)
                 for row in rows
-            ):
-                return True
+            )
+            if decided := [decision for decision in decisions if decision is not None]:
+                yield decided
             after = rows[-1].rowid
-    return False
 
 
 def _oldest_before(
@@ -260,21 +331,18 @@ def _backfill_marker_present(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
-def _claim_state(conn: sqlite3.Connection, encoded_identity: str) -> uh.ClearState:
+def _claim_state(conn: sqlite3.Connection) -> uh.ClearState:
     """Insert the state row if this run is the first, commit, then read the stored one.
 
     Two processes can start at once: ``INSERT OR IGNORE`` on the fixed id lets the first writer
-    win, and this always reads the stored row, so a retry reuses the cutoff and the identity the
-    first run chose rather than moving them.
+    win, and this always reads the stored row, so a retry reuses the cutoff the first run chose
+    rather than moving it.
     """
     started_at = utc_now_iso()
     started = parse_instant(started_at)
     if started is None:
         raise ValueError("clock produced an unreadable timestamp")
-    cutoff = (started - CUTOFF_LAG).isoformat()
-    uh.insert_state(
-        conn, started_at=started_at, cutoff=cutoff, store_identity=encoded_identity
-    )
+    uh.insert_state(conn, started_at=started_at, cutoff=(started - CUTOFF_LAG).isoformat())
     conn.commit()
     state = uh.fetch_state(conn)
     if state is None:
@@ -307,68 +375,26 @@ def parse_instant(raw: object) -> datetime | None:
 # --------------------------------------------------------------------------- paging
 
 
-def _clear_table(
-    conn: sqlite3.Connection,
-    graph_adapter: UnmatchedGraphQueries,
-    spec: uh.HandledTable,
-    *,
-    cutoff: datetime,
-    oldest: datetime,
-    identity: str,
-    stop: threading.Event,
-    batch_size: int,
-) -> None:
-    """Page one handled table by rowid; each page is decided, asked and written on its own."""
-    after = 0
-    while True:
-        if stop.is_set():
-            raise _Stopped
-        rows = uh.fetch_page(conn, spec, after, batch_size)
-        if not rows:
-            return
-        _clear_page(
-            conn,
-            graph_adapter,
-            spec,
-            rows,
-            cutoff=cutoff,
-            oldest=oldest,
-            identity=identity,
-            stop=stop,
-        )
-        if len(rows) < batch_size:
-            return
-        after = rows[-1].rowid
-
-
 def _clear_page(
     conn: sqlite3.Connection,
     graph_adapter: UnmatchedGraphQueries,
-    spec: uh.HandledTable,
-    rows: Sequence[uh.PageRow],
+    decided: Sequence[_Decision],
     *,
-    cutoff: datetime,
-    oldest: datetime,
     identity: str,
     stop: threading.Event,
 ) -> None:
-    """Decide one page, ask the graph, then blank what is still unmatched in one transaction.
+    """Ask the graph about one decided page, then blank what is unmatched in one transaction.
 
     The page is read, decoded and asked about with NO transaction open, so no other process is
     ever waiting on this one's write lock. Only the short blanking transaction takes the lock,
     and it re-reads the SQLite sources first: an item that left the graph between the graph
     answer and this UPDATE already has a departed record by then, and is kept.
     """
-    subjects = _page_subjects(conn, spec, rows)
-    decided: list[_Decision] = []
-    for row in rows:
-        decision = _decide(spec, row, cutoff=cutoff, oldest=oldest, subjects=subjects)
-        if decision is not None:
-            decided.append(decision)
-    if not decided:
-        return
     forms = _candidate_forms(decided)
     live = _graph_matches(graph_adapter, forms, stop=stop)
+    # Shutdown may close the graph once stop is set; asking again could reopen it.
+    if stop.is_set():
+        raise _Stopped
     # Asked after the answers: a store swapped under a running server must not be believed.
     if json.dumps(graph_adapter.snapshot_store_identity()) != identity:
         raise RuntimeError("the graph store changed during the clear")
@@ -376,7 +402,10 @@ def _clear_page(
         raise _Stopped
     conn.execute("BEGIN IMMEDIATE")
     try:
+        if not uh.only_store_seen(conn, identity):
+            raise RuntimeError("another graph store started on this sidecar during the clear")
         unmatched = set(forms) - live - uh.sqlite_matches(conn, forms)
+        unmatched -= uh.undoable_matches(conn, forms)
         _blank_rows(conn, decided, unmatched)
         conn.commit()
     except Exception:
@@ -510,8 +539,8 @@ def _uuid_text(raw: object) -> str | None:
     """The stripped text of ``raw`` when it is a uuid in its usual spelling, else None.
 
     The graph compares uuids as text, so another spelling (upper case, no hyphens, braces)
-    could miss a live item; such a row is kept. Only values that parse are keys. Bytes (an undecodable read), numbers and text that is not a
-    uuid -- a name, ``__non_episode__``, a ``pre-cf29`` marker, a ``cap-`` or ``rq-`` id -- are
+    could miss a live item; such a row is kept. Bytes (an undecodable read), numbers and text
+    that is not a uuid -- a name, ``__non_episode__``, a ``pre-cf29`` marker, a ``cap-`` or ``rq-`` id -- are
     not keys, so the row that names them is kept.
     """
     if not isinstance(raw, str):
@@ -662,39 +691,48 @@ async def run_unmatched_history_clear_async(
     *,
     batch_size: int = uh.CHUNK_SIZE,
 ) -> str:
-    """Run the blocking clear off the event loop, stopping it cleanly on cancellation.
+    """Run the blocking clear off the event loop, stopping it on cancellation.
 
-    On cancellation the stop flag is set and the worker's future is awaited (shielded, so a
-    second cancellation cannot abandon the thread) before ``CancelledError`` is re-raised. A
-    caller therefore closes graph and SQLite connections only once the worker has finished.
+    On cancellation the stop flag is set and the worker is given ``STOP_WAIT_S`` before
+    ``CancelledError`` is re-raised. A worker still inside a graph call by then writes nothing:
+    it checks the flag after every answer and before its transaction. It has its own daemon
+    thread because the event loop and the interpreter both wait for executor threads on exit.
     """
     stop = threading.Event()
-    future = asyncio.get_running_loop().run_in_executor(
-        None,
-        partial(
-            run_unmatched_history_clear,
-            graph_adapter,
-            Path(db_path),
-            stop=stop,
-            batch_size=batch_size,
-        ),
-    )
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[str] = loop.create_future()
+
+    def _finish(status: str) -> None:
+        if not future.done():
+            future.set_result(status)
+
+    def _work() -> None:
+        status = run_unmatched_history_clear(
+            graph_adapter, Path(db_path), stop=stop, batch_size=batch_size
+        )
+        with contextlib.suppress(RuntimeError):  # the loop closed while a graph call was stuck
+            loop.call_soon_threadsafe(_finish, status)
+
+    threading.Thread(target=_work, name="menhir-unmatched-history", daemon=True).start()
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
         stop.set()
-        await _await_worker(future)
+        if not await wait_out(future, STOP_WAIT_S):
+            logger.warning("unmatched history clear is still in a graph call; not waiting for it")
         raise
 
 
-async def _await_worker(future: asyncio.Future[str]) -> None:
-    """Wait out a cancelled run's worker thread, ignoring further cancellations of this task."""
-    while not future.done():
-        try:
-            await asyncio.shield(future)
-        except asyncio.CancelledError:
-            continue
-        except Exception:
-            break
+async def wait_out(future: asyncio.Future[Any], limit_s: float) -> bool:
+    """Wait up to ``limit_s`` for ``future``, even if cancelled meanwhile; True once it is done.
+
+    Never cancels ``future`` and never raises its result.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + limit_s
+    while not future.done() and (remaining := deadline - loop.time()) > 0:
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait({future}, timeout=remaining)
     if future.done() and not future.cancelled():
-        future.exception()  # retrieve it: the caller reports the cancellation instead
+        future.exception()  # retrieve it, so it is not reported as never read
+    return future.done()

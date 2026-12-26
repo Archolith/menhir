@@ -12,6 +12,7 @@ from menhir.infrastructure.telemetry import record_lifecycle_event
 from .runtime_support import _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_scheduler import _stop_scheduler
+from menhir.services.unmatched_history_clear import STOP_WAIT_S, wait_out
 
 def _clear_runtime_state() -> None:
     _state.clear_all()
@@ -86,25 +87,17 @@ async def _cleanup_built_artifacts(built: object) -> None:
 
 
 async def _stop_unmatched_history_clear_task() -> None:
-    """Cancel the background clear and wait for its worker thread before closing connections."""
+    """Cancel the background clear and give it a bounded time to stop.
+
+    Cleanup then runs either way. Closing the graph under a stuck read is safe: the clear writes
+    nothing once it is stopped, and an embedded graph is only saved by its close.
+    """
     task = _state.unmatched_history_clear_task
     if isinstance(task, asyncio.Task) and not task.done():
         task.cancel()
-        await _wait_for_task(task)
+        # A little longer than the task's own wait for its worker, so that one normally ends it.
+        await wait_out(task, STOP_WAIT_S + 1.0)
     _state.unmatched_history_clear_task = None
-
-
-async def _wait_for_task(task: asyncio.Task[None]) -> None:
-    """Wait until ``task`` finishes, even when this waiter is cancelled again."""
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-        except Exception:
-            return
-    if not task.cancelled():
-        task.exception()
 
 
 async def _shutdown_runtime() -> None:

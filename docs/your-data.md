@@ -174,18 +174,29 @@ from the graph and whose namespace was never recorded. It covers `memory_revisio
 `lifecycle_events`, `llm_usage_events` and closed delete rows of `graph_operations`. It is
 irreversible.
 
+The first start after the upgrade only records the time. The text is cleared by the first start at
+least a day later, so a server that is never restarted does not clear anything.
+
 It keeps:
 - rows about items still in the graph (nodes, relationships, reserved or resolved episodes);
 - rows about items with a recorded namespace (`departed_subjects` or `erasure_subjects`), and
   items named by a journal row that has not finished;
 - rows naming several items, unless every one of them is unmatched;
-- undo-merge and undo-split data (`merge_audit` snapshots and merge or split journal rows);
+- undo-merge and undo-split data (`merge_audit` snapshots and merge or split journal rows), and
+  rows about items that such data could bring back;
 - rows older than the graph's oldest item;
-- rows from the hour before the first run or later.
+- rows from the hour before that first start or later.
 
-If there is no such row, as on a new install, the job is finished at once. Otherwise it waits
-and retries at the next start if the graph is empty, younger than that cutoff, changed
-or unreadable, or the `departed_subjects` backfill has not finished.
+If there is no older row, as on a new install, the job is finished at once. Otherwise it clears
+nothing and tries again at the next start if:
+- the graph is empty, unreadable or younger than that cutoff, or changed during the run;
+- the graph holds no item that the older history names, so it may be the wrong graph;
+- the `departed_subjects` backfill has not finished.
+
+The history file does not record which graph it belongs to. If it is used with two graphs before
+the job finishes, the job never clears anything. Two mix-ups cannot be detected: a second graph
+that was only used before the upgrade, and an older copy of the same graph restored beside newer
+history. In both, history about items missing from the current graph can be cleared.
 
 The `delete_namespace` reply adds `undo-merge history that no longer names its namespace` to
 `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
