@@ -101,3 +101,51 @@ def test_boolean_negation_keeps_the_stated_polarity(sentence, attribute, true_re
     subject = SUBJECTS.get(sentence, "user")
     _assert_value(sentence, attribute, True, true_result, subject)
     _assert_value(sentence, attribute, False, false_result, subject)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("sentence", "attribute"),
+    [
+        ("I have no passport yet.", "has_passport"),
+        ("I have no car right now.", "has_car"),
+        ("I like trains. I have no car. I walk to work.", "has_car"),
+        ("I have never been married.", "is_married"),
+        ("I have no dog allergy!", "dog_allergy"),
+    ],
+)
+def test_a_sentence_that_is_only_the_denial_keeps_its_no(sentence, attribute):
+    _assert_value(sentence, attribute, False, "admitted", "user")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("sentence", "attribute", "quote"),
+    [
+        # Words after the attribute change what is denied.
+        ("I have not been married long.", "is_married", None),
+        ("I have not visited Japan since 2010.", "visited_japan", None),
+        ("I have never smoked indoors.", "smokes", None),
+        ("I have no siblings but one sister.", "has_siblings", None),
+        ("I have no allergies to cats.", "has_allergies", None),
+        ("I have no allergies, except to penicillin.", "has_allergies", None),
+        ("I have no passport, I think.", "has_passport", None),
+        ("I have no pets; just a goldfish.", "has_pets", None),
+        ("I have no dog's bed.", "has_dog", None),
+        ("I have no car/bike insurance.", "has_car", None),
+        ("I have no dog-walker.", "has_dog", None),
+        ("I have no car... well, I've got my mum's old one.", "has_car", None),
+        ("I have not completed the Java course.", "completed_course", None),
+        ("I have no car?", "has_car", None),
+        # The quote leaves out the part that changes it.
+        ("I have no pets except a cat.", "has_pets", "I have no pets"),
+        ("I have no car insurance.", "has_car", "I have no car"),
+        ("It is not true that I have no car.", "has_car", "I have no car"),
+        ("She thinks I have no car.", "has_car", "I have no car"),
+        ("If I have no car, I take the bus.", "has_car", "I have no car"),
+    ],
+)
+def test_a_negated_have_that_says_more_is_no_reason_to_store_a_no(sentence, attribute, quote):
+    proposal, drops = _parse("boolean", sentence, False, attribute=attribute, span=quote)
+    assert proposal is None
+    assert drops in (["boolean_source_mismatch"], ["hedged_value"])

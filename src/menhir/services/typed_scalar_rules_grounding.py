@@ -407,18 +407,17 @@ _GOVERNED_GAP_RE = re.compile(
     r"(?:\s+(?!(?:only|just|merely|simply|doubt)\b)[\w'\u2019]+)?\s+",
     re.IGNORECASE,
 )
-#: "I have no", "she has never had a": a negated "have" that reaches the word right after it.
+#: The start of a sentence that denies the very next word: "I have no", "She has never had a".
 _NEGATED_HAVE_RE = re.compile(
-    r"\b(?:i|we|you|they|he|she|it)\s+(?:have|has)\s+(?:(?:still|also|really|actually)\s+)?"
-    r"(?:not|no|never)(?:\s+(?:yet|ever|been|had|got|a|an|any|the))*\s+$",
+    r"\s*(?:i|we|you|they|he|she|it)\s+(?:have|has)\s+(?:(?:still|also|really|actually)\s+)?"
+    r"(?:not|no|never)(?:\s+(?:yet|ever|been|had|got|a|an|any|the))*\s+",
     re.IGNORECASE,
 )
-_DETERMINERS = frozenset({"no", "a", "an", "any", "the"})
-_NEW_CLAUSE_WORD_RE = re.compile(
-    r"\b(?:and|but|so|because|since|as|while|if|who|that|which|when|where)\b", re.IGNORECASE)
-#: What may follow a noun that is complete: "no car" but not "no car insurance".
-_NOUN_END_RE = re.compile(
-    r"\s*(?:$|[^\w\s-]|(?:and|or|but|so|because|since|to|for|of|in|at|on|with|from|yet|now|right|anymore)\b)",
+_ATTRIBUTE_WORD_GAP_RE = re.compile(r"\s+(?:(?:a|an|any|the|my|to|in|of)\s+)*", re.IGNORECASE)
+#: The end of that sentence. A comma does not end it: "I have no allergies, except to penicillin".
+_DENIAL_END_RE = re.compile(
+    r"(?:\s+(?:yet|anymore|now|right\s+now|currently|at\s+the\s+moment|at\s+all))?"
+    r"\s*(?:$|[.!](?!\S))",
     re.IGNORECASE,
 )
 
@@ -444,26 +443,25 @@ def _later_word_mismatch(text: str, positions: list[int]) -> str | None:
     return None
 
 
-def _denied_by_have(attribute: str, quote: str) -> bool:
-    """Whether the quote's only "have" is negated and denies this attribute (#1505).
+def _denied_by_have(attribute: str, content: str, quote: str) -> bool:
+    """Whether the quote is from a source sentence that says only "I have no/not/never <attribute>" (#1505).
 
-    "I have no passport" denies ``has_passport``. "I have no idea why I smoke" says nothing against
-    ``smokes``, and "I have no car insurance" nothing against ``has_car``.
+    Any other word in the sentence can change what is denied ("no car insurance", "not been married
+    long", "She thinks I have no car"), so the check reads the source, not just the model's quote.
     """
-    positions = _attribute_positions(attribute, quote)
-    if not positions or len(_BOOLEAN_POSITIVE_RE.findall(quote)) != 1:
+    span = _ground_span(content, quote)
+    if span is None or len(_BOOLEAN_POSITIVE_RE.findall(quote)) != 1:
         return False
-    lead = _NEGATED_HAVE_RE.search(quote[: positions[0]])
-    if lead is None or _NEW_CLAUSE_WORD_RE.search(quote[positions[0]: positions[-1]]):
+    words = [span[0] + p for p in _attribute_positions(attribute, content[span[0]:span[1]])]
+    if not words or not _NEGATED_HAVE_RE.fullmatch(_sentence_before(content[:words[0]])):
         return False
-    if lead.group().split()[-1].lower() not in _DETERMINERS:
-        return True
-    end = positions[0]
-    for word in _WORD_TOKEN_RE.finditer(quote, positions[0]):
-        if word.start() not in positions:
-            break
-        end = word.end()
-    return _NOUN_END_RE.match(quote, end) is not None
+    end = words[0]
+    for start in words:
+        if start != words[0] and not _ATTRIBUTE_WORD_GAP_RE.fullmatch(content, end, start):
+            return False
+        word = _WORD_TOKEN_RE.match(content, start)
+        end = word.end() if word else start
+    return _DENIAL_END_RE.match(content, end) is not None
 
 
 def _sentence_before(text: str) -> str:

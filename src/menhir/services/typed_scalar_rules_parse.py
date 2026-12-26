@@ -316,7 +316,8 @@ def parse_scalar_row(
         return None
     if value_kind == "boolean":
         source_polarity = _boolean_source_polarity(stated_span)
-        if source_polarity is True and _denied_by_have(attribute, stated_span):
+        source = str(getattr(episodes[idx], "content", "") or "")
+        if source_polarity is True and _denied_by_have(attribute, source, stated_span):
             source_polarity = None  # the per-word source check below decides
         if source_polarity is not None and source_polarity is not value:
             drop("boolean_source_mismatch")
