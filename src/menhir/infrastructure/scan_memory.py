@@ -125,16 +125,27 @@ def _scanner_rules() -> str:
     return found.hexdigest()
 
 
+class ScanStopped(Exception):
+    """A background scan ended early. The text says why."""
+
+
 class ScanMemory:
     """The memory of one project for one scan. Without a *path* it remembers nothing.
 
     Use it as a context manager. What the scan stores is kept only when the block ends without an error.
-    A *fresh* one forgets the scans before this one.
+    A *fresh* one forgets the scans before this one. While another scan of the project uses the memory, it
+    waits up to *wait_s* seconds and then goes without. *stop* is called before each read; it raises
+    `ScanStopped` to end the scan.
     """
 
-    def __init__(self, path: Path | None = None, *, fresh: bool = False) -> None:
+    def __init__(
+        self, path: Path | None = None, *, fresh: bool = False, wait_s: float = 0,
+        stop: Callable[[], None] | None = None,
+    ) -> None:
         self._path = path
         self._fresh = fresh
+        self._wait_s = wait_s
+        self._stop = stop
         self._db: sqlite3.Connection | None = None
         self._content: dict[str, bytes] = {}  # path -> hash of what the file holds now
         self._gone: list[str] = []
@@ -144,10 +155,10 @@ class ScanMemory:
         return self._db is not None
 
     def __enter__(self) -> ScanMemory:
-        if self._path is None:
+        if self._path is None or self._db is not None:
             return self
         try:
-            self._db = self._open(self._path, self._fresh)
+            self._db = self._open(self._path, self._fresh, self._wait_s)
         except (sqlite3.Error, OSError) as error:
             logger.info("Scan runs without memory: %s", error)
         return self
@@ -166,10 +177,10 @@ class ScanMemory:
             db.close()
 
     @staticmethod
-    def _open(path: Path, fresh: bool) -> sqlite3.Connection:
+    def _open(path: Path, fresh: bool, wait_s: float) -> sqlite3.Connection:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))  # private from the start, its journal too
-        db = sqlite3.connect(path, timeout=0, isolation_level=None, check_same_thread=False)
+        db = sqlite3.connect(path, timeout=wait_s, isolation_level=None, check_same_thread=False)
         try:
             db.execute("PRAGMA synchronous = OFF")  # a cache: losing it costs one full scan
             db.execute("PRAGMA secure_delete = ON")  # what a file no longer says is not left behind
@@ -271,6 +282,8 @@ class ScanMemory:
 
     def remembered(self, part: str, path: str) -> list:
         """A list with the value of *part* for what the file holds now, or an empty one."""
+        if self._stop is not None:
+            self._stop()
         row = self._row(part, path)
         content = self._content.get(path)
         return self._value(row[1]) if row and content and row[0] == content else []
@@ -340,9 +353,16 @@ def reversed_links(links: Iterator[tuple[str, Iterable[str]]]) -> dict[str, list
     return back
 
 
-def memory_of(root: str | Path, *, fresh: bool = False) -> ScanMemory:
+#: A background fill lets go of the memory within seconds once another scan of the project begins.
+#: Reading every file of a large project takes many minutes, so waiting this long is the better deal.
+_WAIT_S = 30.0
+
+
+def memory_of(
+    root: str | Path, *, fresh: bool = False, wait_s: float = _WAIT_S, stop: Callable[[], None] | None = None
+) -> ScanMemory:
     """The memory this server keeps of the project at *root*."""
-    return ScanMemory(memory_file(state_dir(), Path(root)), fresh=fresh)
+    return ScanMemory(memory_file(state_dir(), Path(root)), fresh=fresh, wait_s=wait_s, stop=stop)
 
 
 def memory_file(state: Path, root: Path) -> Path:
