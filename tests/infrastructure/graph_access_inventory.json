@@ -525,6 +525,9 @@
     "query": 8,
     "transaction": 2
   },
+  "src/menhir/infrastructure/erasure_old_copies.py": {
+    "query": 2
+  },
   "src/menhir/infrastructure/erasure_receipts.py": {
     "query": 2
   },
@@ -720,6 +723,9 @@
     "construction": 1,
     "driver": 2,
     "schema": 5
+  },
+  "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py": {
+    "driver": 1
   },
   "src/menhir/infrastructure/memory_queries_candidate.py": {
     "construction": 3,
