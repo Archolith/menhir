@@ -27,6 +27,7 @@
   "tests": [
     "tests/test_recall_query_log.py",
     "tests/test_recall_query_log_ownership.py",
+    "tests/test_recall_rating_removed.py",
     "tests/test_context_builder.py",
     "tests/test_sidecar_inventory_coverage.py"
   ],
@@ -41,7 +42,7 @@
     },
     {
       "id": "I3",
-      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:407-414), which logs every JSON recall response before rendering it, and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
+      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:407-414), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
     },
     {
       "id": "I4",
@@ -49,7 +50,7 @@
     },
     {
       "id": "I5",
-      "text": "The query log is written from the MCP path through log_recall_query (recall_query_log.py:44-56), from REST /api/recall through _log_api_recall_query (watched api/routes_recall.py:32), and off the event loop through the async_writer wrapper (watched async_writer.py:173-175); the table is created by store.py:205. The token column is legacy: no new row writes it, and the recall_receipts table it referenced is covered only by erasure, export, reason scrubbing and the 90-day prune."
+      "text": "The query log is written from the MCP path through log_recall_query (recall_query_log.py:44-56), from REST /api/recall through _log_api_recall_query (watched api/routes_recall.py:32), and off the event loop through the async_writer wrapper (watched async_writer.py:173-179); the table is created by store.py:205. The token column is legacy: no new row writes it, and the recall_receipts table it referenced is covered only by erasure, export, reason scrubbing and the 90-day prune."
     }
   ],
   "audits": [

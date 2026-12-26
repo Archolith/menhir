@@ -295,6 +295,22 @@ def test_existing_receipts_and_tokenised_query_rows_survive_reopen(tmp_path):
     assert logs[0]["query"] == "legacy query"
 
 
+def test_legacy_receipts_age_out_with_diagnostic_retention(tmp_path):
+    store = _new_store(tmp_path)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute(
+            "INSERT INTO recall_receipts (token, operation, created_at) VALUES "
+            "('r-old', 'recall_memories', '2020-01-01T00:00:00'), "
+            "('r-new', 'recall_memories', datetime('now'))"
+        )
+        conn.commit()
+
+    deleted = store.prune_telemetry_tables(observability_days=30, diagnostic_days=90)
+
+    assert deleted["recall_receipts"] == 1
+    assert [row["token"] for row in _select(store, "SELECT token FROM recall_receipts")] == ["r-new"]
+
+
 def test_v3_profiles_load_but_explicit_rate_recall_allow_is_unknown(tmp_path):
     from tests.test_client_policy_v3 import _load, _payload
 

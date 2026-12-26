@@ -127,10 +127,10 @@ def test_render_recall_json_renders_payload_and_logs_query(wired, monkeypatch):
 
 def test_logging_failure_never_breaks_the_response(wired, monkeypatch):
     monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
-    monkeypatch.setattr(
-        wired, "record_recall_query", MagicMock(side_effect=RuntimeError("boom"))
-    )
+    failing_write = MagicMock(side_effect=RuntimeError("boom"))
+    monkeypatch.setattr(wired, "record_recall_query", failing_write)
     log_recall_query("recall_memories", _payload(), log_context=CTX)
+    failing_write.assert_called_once()
     assert _rows(wired) == []
 
 

@@ -43,6 +43,9 @@ def test_direct_recall_feedback_cannot_recreate_free_text_reason(tmp_path) -> No
                 "2026-01-01T00:01:00",
             ),
         )
+        # Checked before the update below, which would also clear it.
+        inserted = conn.execute("SELECT reason FROM recall_receipts WHERE token = 'r-1'").fetchone()
+        assert inserted == (None,)
         # The update trigger too: a later write cannot put the text back.
         conn.execute("UPDATE recall_receipts SET reason = 'private again' WHERE token = 'r-1'")
         conn.commit()

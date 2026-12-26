@@ -5,6 +5,8 @@
   age out (90 days by default); as before, no erase removes them.
 - The opt-in recall query log (`MENHIR_TELEMETRY_RECORD_RECALL_QUERIES`) still works.
 - UPGRADE STEP: a client policy file that names `rate_recall` stops the server at startup. Remove
-  the name, run `scripts/update_client_policy.py <policy> --out <new policy>` to rewrite the policy
-  and recompute its `canonical_digest` (without `--out` it is a dry run), then deploy that policy
-  together with this version and set `MENHIR_CLIENT_POLICY_DIGEST` to the printed digest.
+  the name, then from a source checkout of this version run
+  `scripts/update_client_policy.py <policy> --out <new policy>` to rewrite the policy and recompute
+  its `canonical_digest` (without `--out` it is a dry run). An older checkout adds the name back.
+  Deploy that policy together with this version and set `MENHIR_CLIENT_POLICY_DIGEST` to the printed
+  digest. Keep the old policy and digest: rolling back to an older version needs both.
