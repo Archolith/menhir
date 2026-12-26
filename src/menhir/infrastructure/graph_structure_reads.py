@@ -18,6 +18,7 @@ from typing import Any
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
+from menhir.domain.structure_paths import INDEXED_FILE_ROLES
 
 #: How often an answer made of several queries is asked again while a save changes the graph.
 _CONSISTENT_READ_TRIES = 3
@@ -91,26 +92,60 @@ class GraphStructureReads:
         return (rows[0].get("revision"), rows[0].get("fingerprint")) if rows else (None, None)
 
     def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
-        """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
+        """Subset of *file_paths* that exist as indexed files for *project*, matched EXACTLY.
 
-        Callers pass the spellings their traversal used (normalized by
-        `domain.structure_paths`). Normalizing again here, differently, is what let
-        `/src/a.py` count as indexed while the traversal matched nothing (#679).
-        A retired row (`removed_file`, #910) is not an indexed file: its file is gone.
+        Only a node whose ``structure_role`` is in ``INDEXED_FILE_ROLES`` counts as a file: a
+        directory, symbol, endpoint, project node, retired row (``removed_file``, #910) or a
+        node with no role is not one. Callers pass the spellings their traversal used
+        (normalized by `domain.structure_paths`). Normalizing again here, differently, is what
+        let `/src/a.py` count as indexed while the traversal matched nothing (#679).
         """
         if not file_paths:
             return set()
+        role_list = ", ".join(f"'{role}'" for role in sorted(INDEXED_FILE_ROLES))
         rows = self._store.execute(
             f"""
             UNWIND $paths AS p
             MATCH (n:Entity {{structure_project: $proj, structure_path: p}})
             WHERE coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
+              AND n.structure_role IN [{role_list}]
             RETURN DISTINCT n.structure_path AS path
             """,
             {"proj": project, "paths": list(dict.fromkeys(file_paths))},
         )
         wanted = set(file_paths)
         return {str(r["path"]) for r in rows if str(r.get("path") or "") in wanted}
+
+    def _non_file_paths(self, project: str, paths: list[str]) -> dict[str, str]:
+        """Roles of the requested *paths* that exist but are not indexed files.
+
+        A retired row (``removed_file``) and a row with no role are left out; these paths stay
+        in the caller's ``unindexed_paths`` so every refusal still fires.
+        """
+        if not paths:
+            return {}
+        rows = self._store.execute(
+            f"""
+            UNWIND $paths AS p
+            MATCH (n:Entity {{structure_project: $proj, structure_path: p}})
+            WHERE n.structure_role IS NOT NULL
+              AND NOT n.structure_role IN $roles
+              AND n.structure_role <> '{REMOVED_FILE_ROLE}'
+            RETURN DISTINCT n.structure_path AS path, n.structure_role AS role
+            """,
+            {
+                "proj": project,
+                "paths": list(dict.fromkeys(paths)),
+                "roles": sorted(INDEXED_FILE_ROLES),
+            },
+        )
+        wanted = set(paths)
+        return {
+            str(r["path"]): str(r["role"])
+            for r in rows
+            if r.get("path") and r.get("role") is not None
+            and str(r["path"]) in wanted
+        }
 
     # ------------------------------------------------------------------
     # Read queries -- used by query_structure MCP tool
@@ -312,7 +347,8 @@ class GraphStructureReads:
             rows = self._store.execute(
                 """
                 MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document']
+                  AND NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
                   AND n.structure_path STARTS WITH $prefix
                 RETURN n.structure_path AS path, n.structure_role AS role,
                        n.content AS description,
@@ -325,7 +361,8 @@ class GraphStructureReads:
             rows = self._store.execute(
                 """
                 MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document']
+                  AND NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
                 RETURN n.structure_path AS path, n.structure_role AS role,
                        n.content AS description,
                        coalesce(n.hot_count, 0) AS hot_count
@@ -351,14 +388,14 @@ class GraphStructureReads:
         """Return what a file imports and what imports it."""
         outgoing = self._store.execute(
             """
-            MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity)
+            MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity {structure_project: $p})
             RETURN b.structure_path AS path ORDER BY path
             """,
             {"p": project, "f": file_path},
         )
         incoming = self._store.execute(
             """
-            MATCH (a:Entity)-[:IMPORTS]->(b:Entity {structure_project: $p, structure_path: $f})
+            MATCH (a:Entity {structure_project: $p})-[:IMPORTS]->(b:Entity {structure_project: $p, structure_path: $f})
             RETURN a.structure_path AS path ORDER BY path
             """,
             {"p": project, "f": file_path},
@@ -373,7 +410,7 @@ class GraphStructureReads:
         if file_path:
             rows = self._store.execute(
                 """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: $f})
+                MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p, structure_path: $f})
                 RETURN t.structure_path AS test_file, s.structure_path AS source_file
                 ORDER BY t.structure_path
                 """,
@@ -382,7 +419,7 @@ class GraphStructureReads:
         else:
             rows = self._store.execute(
                 """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p})
+                MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p})
                 RETURN t.structure_path AS test_file, s.structure_path AS source_file
                 ORDER BY t.structure_path
                 """,
@@ -435,10 +472,15 @@ class GraphStructureReads:
         # anchor. That is a cross-project leak (filed CF-224) but fixing it here would change
         # what this returns under cover of a performance change. Pinned by
         # `test_context_does_not_cross_project_boundaries`.
+        # Only a row whose role is an indexed file role is a file (INDEXED_FILE_ROLES): a
+        # directory, symbol, endpoint or project node answers "File not found", not an empty
+        # context. Built by .replace so the Cypher braces below stay unescaped.
+        role_list = ", ".join(f"'{role}'" for role in sorted(INDEXED_FILE_ROLES))
         rows = self._store.execute(
             """
             MATCH (f:Entity {structure_project: $p, structure_path: $path})
             WHERE coalesce(f.structure_role, '') <> 'removed_file'
+              AND f.structure_role IN [FILE_ROLES]
             CALL {
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)
@@ -478,7 +520,7 @@ class GraphStructureReads:
                    [x IN raw_imports WHERE x IS NOT NULL] AS imports,
                    [x IN raw_imported_by WHERE x IS NOT NULL] AS imported_by,
                    [x IN raw_tested_by WHERE x IS NOT NULL] AS tested_by
-            """,
+            """.replace("FILE_ROLES", role_list),
             {"p": project, "path": path},
         )
         if not rows:
@@ -744,7 +786,7 @@ class GraphStructureReads:
         test_rows = self._store.execute(
             """
             UNWIND $paths AS src_path
-            MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: src_path})
+            MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p, structure_path: src_path})
             RETURN DISTINCT t.structure_path AS test_file, s.structure_path AS covers
             ORDER BY t.structure_path
             """,
@@ -891,6 +933,7 @@ class GraphStructureReads:
         # project's index complete? Without this the caller cannot distinguish "nothing
         # depends on this file" from "this file was never scanned".
         indexed = self.which_paths_indexed(project, list(file_paths))
+        unindexed = sorted(p for p in file_paths if p not in indexed)
         return {
             "changed": sorted(changed_set),
             "directly_affected": sorted(direct),
@@ -907,6 +950,7 @@ class GraphStructureReads:
             "uncertain_callers": self._uncertain_callers(project, file_paths),
             "max_depth": max_depth,
             "depth_truncated": depth_truncated,
-            "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
+            "unindexed_paths": unindexed,
+            "non_file_paths": self._non_file_paths(project, unindexed) if unindexed else {},
             "coverage": self.get_project_coverage(project),
         }

@@ -10,8 +10,10 @@ from menhir.domain.structure_paths import (
     normalize_query_path,
     normalize_query_paths,
 )
-from menhir.mcp.tools.base import BaseTextTool
+from menhir.infrastructure.polyglot_treesitter_core import import_link_gap, symbol_read_gap
+from menhir.infrastructure.project_identity_binding import binding_host
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 # Read-time existence check on a project's root_path — the structural-graph analogue of
@@ -33,14 +35,21 @@ STRUCT_STALE_ADVISORY = (
 def _root_status(entry: dict) -> str:
     """Classify a project by whether its recorded root still exists on disk.
 
-    Three states, not two. A project node with NO `root_path` is not evidence that the root is
+    Four states, not two. A project node with NO `root_path` is not evidence that the root is
     fine -- it is a project that was never scanned. Those nodes are created as MERGE targets by
     the CONTAINS_REPO and CALLS writers, which record a name and nothing else, and they also
     predate root_path being persisted. Collapsing "unrecorded" into "ok" is what let
-    `menhir` keep 3,199 entities while passing every staleness check.
+    `menhir` keep 3,199 entities while passing every staleness check. Nor is a project bound to
+    ANOTHER host's directory anything this machine can classify: only the host that owns the
+    root can say whether it still exists, and a local lookup would read "not on this machine"
+    as "deleted". That is decided first, without touching the filesystem.
 
-    Returns "ok", "missing" (root recorded, directory gone), or "unscanned" (no root recorded).
+    Returns "ok", "missing" (root recorded, directory gone), "unscanned" (no root recorded), or
+    "other_host" (bound to a host other than this server's).
     """
+    host = str(entry.get("bound_host", "") or "")
+    if host and host.casefold() != binding_host().casefold():
+        return "other_host"
     root = str(entry.get("root_path", ""))
     if not root:
         return "unscanned"
@@ -48,7 +57,10 @@ def _root_status(entry: dict) -> str:
 
 
 def _root_missing(projects: list[dict], project: str) -> str:
-    """Return the stale project's root_path if its directory no longer exists, else ""."""
+    """Return the stale project's root_path if its directory no longer exists, else "".
+
+    An other-host project never reports: its root is not this machine's to check.
+    """
     for p in projects:
         if str(p.get("name", "")) == project:
             root = str(p.get("root_path", ""))
@@ -75,6 +87,26 @@ def _last_write_tag(last_write: object) -> str:
         if last_write.get(key) is not None
     ]
     return f" [last write: {' '.join(parts)}]"
+
+
+def _indexed_tag(entry: dict) -> str:
+    """` [indexed: <commit8>]`, ` +uncommitted` when dirty, or "" with no recorded commit."""
+    commit = str(entry.get("indexed_commit", "") or "")
+    if not commit:
+        return ""
+    dirty = " +uncommitted" if entry.get("indexed_dirty") else ""
+    return f" [indexed: {_attr_value(commit[:8])}{dirty}]"
+
+
+def _other_host_note(entry: dict, project: str) -> str:
+    """One-line note for a project indexed on another host, or "" for any other project."""
+    if _root_status(entry) != "other_host":
+        return ""
+    host = _attr_value(entry.get("bound_host"))
+    return (
+        f"Note: {project} was indexed on host {host}; its root cannot be checked from here, "
+        "so this is as of its last scan.\n\n"
+    )
 
 
 async def query_structure(
@@ -104,7 +136,7 @@ async def query_structure(
               (path = comma-separated file paths)
             - "symbols" — list functions/classes/methods (path = exact file, dir prefix with /, or empty for all)
             - "context" — full picture of one file: summary + symbols + imports + tests (requires path)
-            - "documents" — documents ingested for the project (path = optional path filter)
+            - "documents" — scanned and ingested documents of the project (path = optional path filter)
         project: Project name (e.g. "menhir"). Required for all query types except "projects".
         path: File path filter. Used by "files" (prefix filter), "imports" (exact file), "tests" (source file),
             "blast_radius" and "affected_tests" (comma-separated list of changed file paths),
@@ -163,17 +195,23 @@ class QueryStructureTool(BaseTextTool):
             lines = ["Ingested projects:"]
             stale_names: list[str] = []
             unscanned_names: list[str] = []
+            other_host_names: list[str] = []
             partial_names: list[str] = []
             for p in projects:
                 status = _root_status(p)
+                host = str(p.get("bound_host", "") or "")
                 if status == "missing":
                     stale_names.append(str(p["name"]))
                 elif status == "unscanned":
                     unscanned_names.append(str(p["name"]))
+                elif status == "other_host":
+                    other_host_names.append(str(p["name"]))
                 tag = {
                     "missing": " [STALE: root_path missing]",
                     "unscanned": " [NEVER SCANNED: no root_path]",
+                    "other_host": f" [OTHER HOST: {_attr_value(host)}]",
                 }.get(status, "")
+                tag += _indexed_tag(p)
                 if saving := _save_under_way(p):
                     tag += f" [STILL BEING SAVED: {saving}]"
                 elif p.get("partial_index"):
@@ -198,6 +236,21 @@ class QueryStructureTool(BaseTextTool):
                 lines.append("")
                 lines.append(f"STALE ({len(stale_names)}): {', '.join(stale_names)}")
                 lines.append(f"  {STRUCT_STALE_ADVISORY}")
+            if other_host_names:
+                lines.append("")
+                lines.append(
+                    f"OTHER HOST ({len(other_host_names)}): {', '.join(other_host_names)}"
+                    f" (checked from host {_attr_value(binding_host())})"
+                )
+                lines.append(
+                    "  These projects were indexed on another machine, so their root cannot "
+                    "be checked from here and their index is as of its last scan. To refresh, "
+                    "scan from that host (for a remote: host run "
+                    "`menhir sync --send-observation <PROJECT_KEY>`). If this server's "
+                    "machine was renamed, run ingest_project here with "
+                    'identity_action="adopt" and adopt_project_id=<id> (operator tier; a '
+                    "plain ingest_project lists the candidate ids)."
+                )
             if unscanned_names:
                 lines.append("")
                 lines.append(
@@ -238,11 +291,19 @@ class QueryStructureTool(BaseTextTool):
         if project not in known_projects:
             raise McpToolRefusal(_format_unknown_project(project, projects), code="not_found")
 
+        _meta = next((p for p in projects if str(p.get("name", "")) == project), {})
+
+        # #679: answer for the stored spelling and say so, rather than letting `src\a.py` or
+        # `./src/a.py` miss the index and read as "nothing depends on this".
+        root = str(_meta.get("root_path", "") or "")
+        raw_path = path
+        path, rewrites = _normalize_for_query(query_type, path, root)
+        notes = _rewrite_notes(rewrites, root)
+
         # Coverage for THIS project, derived from the listing already fetched above rather
         # than a second round trip. Every completeness-sensitive answer below is qualified
         # with it, because "not in the index" only means "does not exist" when the index is
         # known complete.
-        _meta = next((p for p in projects if str(p.get("name", "")) == project), {})
         coverage = {
             "known": _meta.get("files_indexed") is not None,
             "files_eligible": _meta.get("files_eligible"),
@@ -250,22 +311,21 @@ class QueryStructureTool(BaseTextTool):
             "partial_index": bool(_meta.get("partial_index")),
             **{key: _meta.get(key) for key in ("folders_total", "folders_pending", "first_scan")},
         }
-        if query_type in _IMPORT_QUERY_TYPES and _scripts_may_import(path.split(",")):
-            coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
+        if query_type in _IMPORT_QUERY_TYPES:
+            if _scripts_may_import(raw_path.split(",")):
+                coverage["files_unfollowed_imports"] = _meta.get("files_unfollowed_imports")
+            paths = [p.strip() for p in path.split(",") if p.strip()]
+            if paths and (link_gap := _link_gap_clause(paths)):
+                coverage["import_link_gap"] = link_gap
         neg = _negative_qualifier(coverage)
 
+        other_host_note = _other_host_note(_meta, project)
         stale_root = _root_missing(projects, project)
-        stale_banner = (
+        stale_banner = other_host_note or (
             f"[STALE] {project} {STRUCT_STALE_ADVISORY} (root_path={stale_root})\n\n"
             if stale_root
             else ""
         )
-
-        # #679: answer for the stored spelling and say so, rather than letting `src\a.py` or
-        # `./src/a.py` miss the index and read as "nothing depends on this".
-        root = str(_meta.get("root_path", "") or "")
-        path, rewrites = _normalize_for_query(query_type, path, root)
-        notes = _rewrite_notes(rewrites, root)
 
         try:
             text = await self._dispatch(
@@ -280,7 +340,7 @@ class QueryStructureTool(BaseTextTool):
             raise
         except ValueError as e:
             raise McpToolRefusal(str(e), code="invalid_argument") from e
-        if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _unfollowed_imports(coverage)):
+        if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _import_gaps(coverage)):
             text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
         return stale_banner + notes + text
 
@@ -337,8 +397,10 @@ class QueryStructureTool(BaseTextTool):
                     project, "imports", {"file_path": path}
                 )
                 if not result["imports"] and not result["imported_by"]:
-                    if await _path_indexed(backend, project, path) is False:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
                         raise McpToolRefusal(_not_indexed(project, path, "imports"), code="not_indexed")
+                    neg = _probed_qualifier(neg, indexed)
                 lines = [f"Import graph for {path}:"]
                 if result["imports"]:
                     lines.append(f"  Imports ({len(result['imports'])}):")
@@ -355,15 +417,19 @@ class QueryStructureTool(BaseTextTool):
                 return "\n".join(lines)
 
             if query_type == "tests":
+                path = "" if path == "." else path  # the root means every mapping
                 kwargs = {"file_path": path} if path else {}
                 tests = await backend.query_structure(project, "tests", kwargs)
-                if not tests and path and await _path_indexed(backend, project, path) is False:
-                    raise McpToolRefusal(_not_indexed(project, path, "test mappings"), code="not_indexed")
+                if not tests and path:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
+                        raise McpToolRefusal(_not_indexed(project, path, "test mappings"), code="not_indexed")
+                    return f"No test mappings found{_probed_qualifier(neg, indexed)} for {path}."
                 if not tests:
+                    qualifier = "" if neg == " (project fully indexed)" else neg
                     return (
-                        f"No test mappings found{neg}"
-                        + (f" for {path}" if path else f" in {project}")
-                        + "."
+                        f"No test mappings found in {project}. Menhir maps tests only for "
+                        f"Python, TypeScript and JavaScript files.{qualifier}"
                     )
                 lines = [
                     "Test coverage"
@@ -430,8 +496,10 @@ class QueryStructureTool(BaseTextTool):
                 if path and not (result or {}).get("symbols") and not (result or {}).get("truncated"):
                     if path.endswith("/"):
                         return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
-                    if await _path_indexed(backend, project, path) is False:
+                    indexed = await _path_indexed(backend, project, path)
+                    if indexed is False:
                         raise McpToolRefusal(_not_indexed(project, path, "symbols"), code="not_indexed")
+                    neg = _probed_qualifier(neg, indexed)
                 return _format_symbols(result, path, project, neg=neg)
 
             if query_type == "context":
@@ -447,6 +515,8 @@ class QueryStructureTool(BaseTextTool):
                 kwargs = {"path": path} if path else {}
                 result = await backend.query_structure(project, "documents", kwargs)
                 if not result:
+                    if path:
+                        return _empty_prefix(f"No documents found for {project} under '{path}'", neg)
                     return f"No documents found for {project}.{neg}"
                 lines = [f"Documents for {project} ({len(result)}):"]
                 for d in result:
@@ -482,11 +552,27 @@ def _scripts_may_import(paths: list[str]) -> bool:
     return any(not p.strip().lower().endswith(_NOT_FOR_SCRIPTS) for p in paths)
 
 
+def _link_gap_clause(paths: list[str]) -> str:
+    """Distinct import-link gap clauses for *paths*, joined with '; ', or ''."""
+    clauses = dict.fromkeys(
+        clause for p in paths if (clause := import_link_gap(p.strip()))
+    )
+    return "; ".join(clauses)
+
+
 def _scope_unfollowed(data: dict, paths: list[str]) -> dict:
     """*data* without the count of unfollowed imports when none of them can concern *paths*."""
-    if _scripts_may_import(paths) or not data.get("coverage"):
+    coverage = data.get("coverage")
+    if not coverage:
         return data
-    return {**data, "coverage": {**data["coverage"], "files_unfollowed_imports": 0}}
+    updated = dict(coverage)
+    if not _scripts_may_import(paths):
+        updated["files_unfollowed_imports"] = 0
+    if gap := _link_gap_clause(paths):
+        updated["import_link_gap"] = gap
+    if updated == coverage:
+        return data
+    return {**data, "coverage": updated}
 
 
 def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, dict[str, str]]:
@@ -503,6 +589,8 @@ def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, di
     if query_type in _NORMALIZED_QUERY_TYPES:
         original = path.strip()
         new = normalize_query_path(original, root, prefix=query_type in _PREFIX_QUERY_TYPES)
+        if query_type == "tests" and new == ".":
+            new = ""  # the project root means every test mapping, as an empty path does
         changed = new != original or is_absolute_spelling(new)
         return new, ({original: new} if changed else {})
     return path, {}
@@ -511,7 +599,11 @@ def _normalize_for_query(query_type: str, path: str, root: str) -> tuple[str, di
 def _rewrite_notes(rewrites: dict[str, str], root: str) -> str:
     lines = []
     for original, new in rewrites.items():
-        if is_absolute_spelling(new):
+        if not original:
+            continue
+        if not new:
+            lines.append(f"Note: read '{original}' as the whole project.")
+        elif is_absolute_spelling(new):
             lines.append(
                 f"Note: '{original}' is an absolute path outside this project's recorded root "
                 f"({root or 'unknown'}); pass a path relative to the project root."
@@ -541,11 +633,23 @@ async def _path_indexed(backend, project: str, path: str) -> bool | None:
 def _not_indexed(project: str, path: str, what: str) -> str:
     return (
         f"Cannot answer {what} for {project}: not indexed.\n\n  ? {path}\n\n"
-        "This path is absent from the structure graph, so no import, test or symbol "
+        "This path is not an indexed file (absent, or a directory, symbol or other non-file "
+        "entry), so no import, test or symbol "
         "conclusion can be drawn about it -- an empty result would be misleading rather than "
-        "reassuring. Check the spelling (repo-relative, e.g. src/pkg/mod.py), or re-scan with "
+        "reassuring. Check the spelling (repo-relative, e.g. src/pkg/mod.py) and pass a file "
+        "path, or re-scan with "
         "ingest_project(path=..., force=True), then retry."
     )
+
+
+def _probed_qualifier(neg: str, indexed: bool | None) -> str:
+    """*neg* with the all-clear replaced when the index probe could not tell."""
+    if indexed is None and neg == " (project fully indexed)":
+        return (
+            " — NOTE: could not check whether this path is indexed, so this is not evidence "
+            "of absence."
+        )
+    return neg
 
 
 def _empty_prefix(head: str, neg: str) -> str:
@@ -612,8 +716,11 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"({cov.get('files_indexed')}/{cov.get('files_eligible')} files), so this is not "
             "evidence of absence."
         )
-    if unfollowed := _unfollowed_imports(cov):
-        return f" — NOTE: {unfollowed}, so this is not evidence of absence. Search the code for the file's name."
+    if gaps := _import_gaps(cov):
+        return (
+            " \u2014 NOTE: "
+            f"{gaps}, so this is not evidence of absence. Search the code for the file's name."
+        )
     return " (project fully indexed)"
 
 
@@ -636,20 +743,69 @@ def _unfollowed_imports(coverage: dict | None) -> str:
     return f"{files} project code in a way Menhir could not follow"
 
 
+def _import_gaps(coverage: dict | None) -> str:
+    """The unfollowed-import and unlinked-language clauses, joined when both apply."""
+    cov = coverage or {}
+    parts = [_unfollowed_imports(cov), str(cov.get("import_link_gap") or "")]
+    return "; ".join(part for part in parts if part)
+
+
+def _non_file_role_note(path: str, role: str) -> str:
+    """What a path that is in the graph but is not a file is, as a clause."""
+    if role == "directory":
+        return (
+            f"is a directory; list its files with query_type=files path={path.rstrip('/')}/ "
+            "and pass those"
+        )
+    if role == "symbol":
+        return f"is a symbol; pass its file {path.split('::', 1)[0]}"
+    if role == "project":
+        return "is the project root; pass changed files"
+    article = "an" if role[:1].lower() in "aeiou" else "a"
+    return f"is {article} {role}, not a file"
+
+
+def _unindexed_path_line(path: str, role: str | None) -> str:
+    """One `  ? path` line, saying what a non-file path is rather than only naming it."""
+    if not role:
+        return f"  ? {path}"
+    shown = path.rstrip("/") if role == "directory" else path
+    return f"  ? {shown} {_non_file_role_note(shown, role)}"
+
+
 def _unindexed_refusal(data: dict, project: str, what: str) -> str | None:
     """Refusal text when the requested paths are not in the index at all, else None."""
     missing = data.get("unindexed_paths") or []
     if not missing:
         return None
+    non_file = data.get("non_file_paths") or {}
+    absent = [p for p in missing if p not in non_file]
     cov = data.get("coverage") or {}
     indexed, eligible = cov.get("files_indexed"), cov.get("files_eligible")
     ratio = f" Project index holds {indexed}/{eligible} eligible files." if indexed and eligible else ""
+    paths = "\n".join(_unindexed_path_line(p, non_file.get(p)) for p in missing)
+    if not non_file:
+        return (
+            f"Cannot answer {what} for {project}: not indexed.\n\n"
+            + "\n".join(f"  ? {p}" for p in missing)
+            + f"\n\nThese paths are absent from the structure graph, so no dependency, test, or "
+            f"impact conclusion can be drawn about them -- an empty result would be misleading "
+            f"rather than reassuring.{ratio}\n"
+            "Re-scan with ingest_project(path=..., force=True), then retry."
+        )
+    if not absent:
+        return (
+            f"Cannot answer {what} for {project}: not indexed.\n\n"
+            + paths
+            + f"\n\nNo dependency, test, or impact conclusion can be drawn about the non-file "
+            f"paths above -- an empty result would be misleading rather than reassuring.{ratio}"
+        )
     return (
         f"Cannot answer {what} for {project}: not indexed.\n\n"
-        + "\n".join(f"  ? {p}" for p in missing)
-        + f"\n\nThese paths are absent from the structure graph, so no dependency, test, or "
-        f"impact conclusion can be drawn about them -- an empty result would be misleading "
-        f"rather than reassuring.{ratio}\n"
+        + paths
+        + f"\n\nPaths listed without a reason above are absent from the structure graph, so no "
+        f"dependency, test, or impact conclusion can be drawn about them -- an empty result "
+        f"would be misleading rather than reassuring.{ratio}\n"
         "Re-scan with ingest_project(path=..., force=True), then retry."
     )
 
@@ -700,10 +856,10 @@ def _gap_lines(data: dict) -> list[str]:
             f"\nFunctions in {left_out} files are missing or cut short (a symbol cap was reached), so "
             "calls from them may not be listed. The file and test lists do include those files."
         )
-    unfollowed = _unfollowed_imports(data.get("coverage"))
-    if unfollowed and data["affected_tests"]:  # with no test found, that line says so
+    gaps = _import_gaps(data.get("coverage"))
+    if gaps and data["affected_tests"]:  # with no test found, that line says so
         lines.append(
-            f"\n{unfollowed}, so files that use a changed file may be missing above. "
+            f"\n{gaps}, so files that use a changed file may be missing above. "
             "Search the code for its name."
         )
     return lines
@@ -887,11 +1043,17 @@ def _format_affected_tests_no_files(data: dict, neg: str) -> str:
         lines.append(
             f"Cannot determine the affected tests: {which} not in the structure graph."
         )
-        lines.extend(f"  ? {p}" for p in missing)
-        lines.append(
-            "\nAn empty test set here reflects a missing index, not untested code. "
-            "Re-scan with ingest_project(path=..., force=True), then retry."
-        )
+        non_file = data.get("non_file_paths") or {}
+        lines.extend(_unindexed_path_line(p, non_file.get(p)) for p in missing)
+        if [p for p in missing if p not in non_file]:
+            lines.append(
+                "\nAn empty test set here reflects a missing index, not untested code. "
+                "Re-scan with ingest_project(path=..., force=True), then retry."
+            )
+        else:
+            lines.append(
+                "\nAn empty test set here reflects the non-file paths above, not untested code."
+            )
     elif data.get("depth_truncated"):
         lines.append(
             f"No tests found within {data.get('max_depth')} import hops, and more importers "
@@ -943,12 +1105,13 @@ def _append_selector_warnings(data: dict, lines: list[str]) -> None:
             "\nINCOMPLETE: these changed files are not in the structure graph, so the tests "
             "covering them are not in this list:"
         )
-        lines.extend(f"  ? {p}" for p in missing)
+        non_file = data.get("non_file_paths") or {}
+        lines.extend(_unindexed_path_line(p, non_file.get(p)) for p in missing)
     caveat = _coverage_caveat(data)
     if caveat:
         lines.append(f"\n{caveat} Run the full suite before relying on this list.")
-    if unfollowed := _unfollowed_imports(data.get("coverage")):
-        lines.append(f"\n{unfollowed}, so tests may be missing from this list.")
+    if gaps := _import_gaps(data.get("coverage")):
+        lines.append(f"\n{gaps}, so tests may be missing from this list.")
     if data.get("depth_truncated"):
         lines.append(
             f"\nDEPTH LIMIT: the import trace stopped at {data.get('max_depth')} hops and more "
@@ -1007,6 +1170,8 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
     if not symbols and truncated:
         return f"Symbols in {scope}: {_SYMBOLS_LEFT_OUT}"
     if not symbols:
+        if path and not path.endswith("/") and (gap := symbol_read_gap(path)):
+            return f"No symbols for {scope}: {gap}."
         return f"No symbols found for {scope}.{neg}"
     lines = [
         f"Symbols in {scope} ({len(symbols)})"
@@ -1047,7 +1212,12 @@ def _format_context(data: dict) -> str:
             doc = f"  # {s['doc']}" if s.get("doc") else ""
             lines.append(f"{prefix}{s['sig']}{dec}{doc}  (line {s.get('line', '?')})")
     else:
-        lines.append(f"  {_SYMBOLS_LEFT_OUT}" if truncated else "  (none)")
+        if truncated:
+            lines.append(f"  {_SYMBOLS_LEFT_OUT}")
+        elif gap := symbol_read_gap(str(data.get("path", ""))):
+            lines.append(f"  {gap}.")
+        else:
+            lines.append("  (none)")
     imports = data.get("imports", [])
     if imports:
         lines.append(f"\nImports ({len(imports)}):")
