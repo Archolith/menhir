@@ -368,7 +368,9 @@ CALL {{ WITH {previous}
 # columns the host reads after the commit. It is engine-specific on purpose: Neo4j callers keep
 # their native transactions. A host composes its steps, dispatches ``compose()`` as one native
 # query, and reads the reply with ``interpret()``; a failed postcondition is a native execution
-# error that FalkorDB rolls back in full, so ``interpret`` never sees it.
+# error that FalkorDB rolls back in full, so ``interpret`` never sees it. A postcondition is
+# checked either as a count bound (a ``range()`` error) or, when ``retryable``, through a
+# ``substring()`` error the host may retry instead of treating the command as rolled back for good.
 
 #: Upper bound on the text of one composed command: the query plus the CYPHER parameter header
 #: the client sends in front of it. FalkorDB has no per-query memory quota (``QUERY_MEM_CAPACITY``
@@ -378,6 +380,11 @@ MAX_COMMAND_BYTES = 32 * 1024 * 1024
 #: The error a zero ``range()`` step raises; ``is_postcondition_abort`` matches it. Checked by the
 #: live tests against the pinned falkordblite, so a new wording fails loudly instead of silently.
 POSTCONDITION_ABORT_TEXT = "step argument to range() can't be 0"
+
+#: The error a ``retryable`` postcondition raises: ``substring()`` given a negative start. No
+#: Menhir or Graphiti statement otherwise raises it, unlike a division error, which must stay
+#: unmapped. Checked by the live tests too.
+RETRYABLE_ABORT_TEXT = "start must be a non-negative integer"
 
 #: The error for a statement past its time limit; ``is_statement_timeout`` matches it. Checked
 #: by the live tests too.
@@ -396,8 +403,9 @@ class FalkorCommandTooLarge(RuntimeError):
 class FalkorCommandAborted(FalkorAtomicWriteRolledBack):
     """A postcondition failed inside the command and FalkorDB rolled every write back.
 
-    ``failures`` holds the failure names of the plan's checks. The server's error cannot say
-    which check failed, so a host that needs one reason gives all its checks the same name.
+    ``failures`` holds the failure names of the checks of the kind that failed: the count bounds
+    for a range error, the retryable checks for a substring error. The server's error cannot say
+    which check failed, so a host that needs one reason gives its checks of a kind one name.
     """
 
     def __init__(self, failures: frozenset[str]) -> None:
@@ -429,8 +437,10 @@ class CommandGuard:
 class CommandStep:
     """One write. ``at_least``/``exactly`` make its summed row count a postcondition.
 
-    ``outputs`` are per-row integer expressions over the step's own variables, summed into
-    result columns the host reads after the commit.
+    A ``retryable`` postcondition is checked through a substring error instead of the range step,
+    so the host can tell a retryable miss from a final one. ``outputs`` are per-row integer
+    expressions over the step's own variables, summed into result columns the host reads after
+    the commit.
     """
 
     label: str
@@ -440,6 +450,7 @@ class CommandStep:
     exactly: int | None = None
     failure: str | None = None
     outputs: tuple[tuple[str, str], ...] = ()
+    retryable: bool = False
 
 
 @dataclass(frozen=True)
@@ -528,6 +539,7 @@ class FalkorCommandPlan:
         exactly: int | None = None,
         failure: str | None = None,
         outputs: dict[str, str] | None = None,
+        retryable: bool = False,
     ) -> None:
         if not _LABEL.match(label) or any(step.label == label for step in self.steps):
             raise ValueError(f"command step labels must be unique plain names, got {label!r}")
@@ -536,6 +548,8 @@ class FalkorCommandPlan:
                 raise ValueError(f"command output names must be plain names, got {name!r}")
         if (at_least is not None or exactly is not None) and not failure:
             raise ValueError("a command postcondition needs a failure name")
+        if retryable and at_least is None and exactly is None:
+            raise ValueError("a retryable command postcondition needs at_least or exactly")
         if len(self.steps) >= self.limits.max_steps:
             raise FalkorCommandTooLarge("falkor command over its step limit")
         self.steps.append(
@@ -547,6 +561,7 @@ class FalkorCommandPlan:
                 exactly=exactly,
                 failure=failure,
                 outputs=tuple((outputs or {}).items()),
+                retryable=retryable,
             )
         )
 
@@ -573,26 +588,43 @@ class FalkorCommandPlan:
         veto = f"coalesce({', '.join(vetoes)})" if vetoes else "null"
         parts.append(f"WITH {veto} AS mx_veto")
         checks: list[str] = []
+        retryable_checks: list[str] = []
         columns: list[str] = ["mx_veto AS veto"]
         for index, step in enumerate(self.steps):
             parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
             columns.append(f"{stage} AS {stage}")
             columns.extend(f"mx_o{index}_{name} AS mx_o{index}_{name}" for name, _ in step.outputs)
-            if step.at_least is not None:
-                checks.append(f"{stage} >= {int(step.at_least)}")
-            if step.exactly is not None:
-                checks.append(f"{stage} = {int(step.exactly)}")
+            step_checks = self._step_checks(stage, step)
+            (retryable_checks if step.retryable else checks).extend(step_checks)
         guard = " AND ".join(checks) if checks else "true"
         # A zero range step is a native execution error, which rolls back every write. A vetoed
         # command wrote nothing, so its zero counts are not a failure.
         columns.append(
             f"size(range(0,0,CASE WHEN mx_veto IS NOT NULL OR ({guard}) THEN 1 ELSE 0 END)) AS mx_ok"
         )
+        # A retryable check fails a substring() start instead, after the range column, so the range
+        # error of an ordinary check is the one the server reports when both fail. A veto passes.
+        if retryable_checks:
+            retry_guard = " AND ".join(retryable_checks)
+            columns.append(
+                f"size(substring('a',CASE WHEN mx_veto IS NOT NULL OR ({retry_guard}) "
+                "THEN 0 ELSE -1 END,0)) AS mx_ok2"
+            )
         parts.append("RETURN " + ", ".join(columns))
         query = "\n".join(parts)
         self._check_size(query, parameters)
         return query, parameters
+
+    @staticmethod
+    def _step_checks(stage: str, step: CommandStep) -> list[str]:
+        """The count checks of ``step``, as expressions over its summed count column."""
+        checks: list[str] = []
+        if step.at_least is not None:
+            checks.append(f"{stage} >= {int(step.at_least)}")
+        if step.exactly is not None:
+            checks.append(f"{stage} = {int(step.exactly)}")
+        return checks
 
     @staticmethod
     def _step_part(index: int, step: CommandStep, parameters: dict[str, object]) -> str:
@@ -635,8 +667,26 @@ class FalkorCommandPlan:
         return CommandOutcome(veto=None if veto is None else str(veto), counts=counts, outputs=outputs)
 
     def aborted(self) -> FalkorCommandAborted:
-        """The error for a postcondition abort of this plan."""
-        return FalkorCommandAborted(frozenset(step.failure for step in self.steps if step.failure))
+        """The error for an ordinary (non-retryable) postcondition abort of this plan."""
+        return FalkorCommandAborted(self._failures(retryable=False))
+
+    def abort_for(self, error: BaseException) -> FalkorCommandAborted | None:
+        """The abort ``error`` reports for this plan, or None when it reports another failure."""
+        if is_postcondition_abort(error):
+            return FalkorCommandAborted(self._failures(retryable=False))
+        if (
+            type(error).__name__ == "ResponseError"
+            and str(error) == RETRYABLE_ABORT_TEXT
+            and any(step.retryable for step in self.steps)
+        ):
+            return FalkorCommandAborted(self._failures(retryable=True))
+        return None
+
+    def _failures(self, *, retryable: bool) -> frozenset[str]:
+        """The failure names of the plan's steps of one kind; one server error names one kind."""
+        return frozenset(
+            step.failure for step in self.steps if step.failure and step.retryable is retryable
+        )
 
 
 def is_postcondition_abort(error: BaseException) -> bool:
