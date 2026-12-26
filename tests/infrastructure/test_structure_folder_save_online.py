@@ -401,8 +401,8 @@ def test_an_answer_is_asked_again_when_a_save_moves_the_graph(new_project, small
     first_part = GraphStructureReads._blast_radius
     answers: list[dict[str, Any]] = []
 
-    def moved(self, *args: Any) -> dict[str, Any]:
-        answers.append(first_part(self, *args))
+    def moved(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        answers.append(first_part(self, *args, **kwargs))
         if len(answers) == 1:
             project.save(_scan(2))
         return answers[-1]
