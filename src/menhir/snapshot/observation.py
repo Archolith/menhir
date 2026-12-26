@@ -448,6 +448,8 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             omitted_files=coverage["omitted_files"],
             files_unfollowed_imports=coverage["unfollowed_imports"],
             function_folders=[],  # an upload holds what its size allows
+            filled_folders=[],
+            folders_without_functions=None if body["truncated"] else [],
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None

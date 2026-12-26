@@ -96,9 +96,13 @@ def test_a_folder_outside_the_project_is_refused(folder: str) -> None:
 
 
 async def _chosen(root: Path, given: list[str] | None, stored: list[str]) -> list[str]:
-    graph = SimpleNamespace(get_function_folders=lambda project_id: stored)
+    graph = SimpleNamespace(
+        get_scan_folders=lambda project_id: {"function_folders": stored, "filled_folders": ["drivers"]}
+    )
     provider = RuntimeProvider(SimpleNamespace(graph_adapter=graph), process_session=None)
-    return await provider._function_folders(str(root), given, "id")
+    folders = await provider._scan_folders(str(root), given, "id")
+    assert folders["filled_folders"] == ["drivers"]  # a choice never takes back what was filled in
+    return folders["function_folders"]
 
 
 @pytest.mark.asyncio

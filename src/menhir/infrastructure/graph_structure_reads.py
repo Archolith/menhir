@@ -54,6 +54,9 @@ class GraphStructureReads:
                    n.partial_index    AS partial,
                    n.files_symbols_truncated AS without_symbols,
                    n.function_folders AS function_folders,
+                   n.filled_folders   AS filled_folders,
+                   n.folders_without_functions AS folders_without_functions,
+                   n.fill_stopped     AS fill_stopped,
                    n.files_unfollowed_imports AS unfollowed_imports,
                    n.folders_total    AS folders_total,
                    n.folders_pending  AS folders_pending,
@@ -73,6 +76,10 @@ class GraphStructureReads:
             "partial_index": bool(r.get("partial")),
             "files_symbols_truncated": int(r.get("without_symbols") or 0),
             "function_folders": [str(folder) for folder in r.get("function_folders") or []],
+            # What the background fill (services/structure_fill.py) did, has left and stopped for.
+            "filled_folders": [str(folder) for folder in r.get("filled_folders") or []],
+            "folders_without_functions": r.get("folders_without_functions"),
+            "fill_stopped": str(r.get("fill_stopped") or ""),
             "files_unfollowed_imports": int(r.get("unfollowed_imports") or 0),
             # A save by folder that is under way, or was cut short (`structure_publication`).
             "folders_total": int(r.get("folders_total") or 0),

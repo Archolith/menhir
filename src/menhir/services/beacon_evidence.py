@@ -112,6 +112,7 @@ class BeaconEvidenceGuard:
     writer_revision: str
     git: RepositoryGitState
     function_folders: tuple[str, ...] = ()
+    filled_folders: tuple[str, ...] = ()
 
 
 class BeaconEvidenceProjectReader(Protocol):
@@ -301,6 +302,7 @@ def _read_guard(
         writer_revision=str(raw.get("writer_revision") or ""),
         git=git,
         function_folders=tuple(raw.get("function_folders") or ()),
+        filled_folders=tuple(raw.get("filled_folders") or ()),
     )
 
 
@@ -312,7 +314,7 @@ def _require_filesystem_match(guard: BeaconEvidenceGuard, project: str, repo_roo
     both change the manifest Beacon builds.
     """
     current_fingerprint = ProjectScanner().scan(
-        repo_root, function_folders=guard.function_folders,
+        repo_root, function_folders=guard.function_folders, filled_folders=guard.filled_folders,
     ).scan_fingerprint
     if guard.scan_fingerprint != current_fingerprint:
         raise BeaconEvidenceError(

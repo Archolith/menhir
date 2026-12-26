@@ -165,6 +165,7 @@ class MaintenanceScheduler(
     structure_watcher_interval_s: float = 1800.0
     structure_watcher_enabled: bool = True
     experience_counter_interval_s: float = 3600.0
+    structure_fill_enabled: bool = True
     experience_counter_enabled: bool = True
     experience_embed: Callable[[str], "list[float] | None"] | None = None
     experience_embed_version: str | None = None   # 4a.1: model id stamped on write-time observation embeddings
@@ -279,6 +280,8 @@ class MaintenanceScheduler(
         }
         if self.structure_watcher_enabled:
             self._jobs["refresh_structure_graphs"] = _JobState(interval_s=self.structure_watcher_interval_s)
+            if self.structure_fill_enabled:
+                self._jobs["fill_large_projects"] = _JobState(interval_s=60.0)
         if self.experience_counter_enabled:
             self._jobs["sync_experience_counters"] = _JobState(interval_s=self.experience_counter_interval_s)
         if self.verifier_sync_enabled and self.verifier_repo is not None:

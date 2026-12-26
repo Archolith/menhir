@@ -37,7 +37,7 @@ async def test_local_ingest_passes_native_scan_directly_to_graph(
         get_project_root_path=Mock(return_value=None),
         get_structure_existing_names=Mock(return_value=[]),
         begin_structure_scan=Mock(return_value=11),
-        get_function_folders=Mock(return_value=[]),
+        get_scan_folders=Mock(return_value={}),
         write_project_structure=Mock(return_value={}),
         remote_structure_project_names=set,
     )

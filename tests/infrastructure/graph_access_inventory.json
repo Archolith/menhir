@@ -890,13 +890,13 @@
     "query": 8
   },
   "src/menhir/infrastructure/structure_queries_folders.py": {
-    "driver": 12,
-    "query": 12
+    "driver": 13,
+    "query": 13
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
-    "driver": 22,
-    "query": 9
+    "driver": 27,
+    "query": 14
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
     "driver": 1,

@@ -236,6 +236,11 @@ class ProjectScanResult:
     # The folders whose functions are kept, when someone chose them. Empty: as many as the symbol cap allows.
     # None when the scan does not say, which leaves the stored choice alone.
     function_folders: list[str] | None = None
+    # The folders that Menhir filled in by itself, which keep all their functions too (services/structure_fill.py).
+    filled_folders: list[str] | None = None
+    # The folders at the top of the project in which the files left out for their number of functions lie,
+    # "." for files in none. None when the scan does not say.
+    folders_without_functions: list[str] | None = None
 
     @property
     def partial_index(self) -> bool:

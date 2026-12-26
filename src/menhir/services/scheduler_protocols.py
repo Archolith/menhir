@@ -74,6 +74,24 @@ class SchedulerGraphAdapter(Protocol):
     def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
         ...
 
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        ...
+
+    def list_projects_to_fill(self) -> list[dict[str, Any]]:
+        ...
+
+    def get_fill_state(self, project: str) -> dict[str, Any]:
+        ...
+
+    def files_with_functions_left_out(self, project: str, paths: list[str]) -> list[str]:
+        ...
+
+    def get_scan_generation(self, project_id: str) -> int:
+        ...
+
+    def note_fill(self, project_id: str, values: dict[str, Any]) -> None:
+        ...
+
     def refresh_indexed_binding(
         self, project_name: str, fingerprint: str, commit: str, repository: str,
         dirty: bool, *, claim: Any, scan_generation: int, observation_at: int | None = None,

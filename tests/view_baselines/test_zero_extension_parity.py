@@ -28,6 +28,7 @@ BASELINE_JOB_NAMES = [
     "erasure_fence_orphans",
     "erasure_retry",
     "erasure_twin_compensation",
+    "fill_large_projects",
     "observe_queue_health",
     "prune_telemetry_revisions",
     "prune_telemetry_tables",
