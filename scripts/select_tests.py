@@ -44,7 +44,7 @@ RUN_EVERYTHING = re.compile(
     r"(pyproject\.toml|pytest\.ini|uv\.lock|conftest\.py"
     r"|\.github/workflows/tests\.yml|\.github/scripts/.+|\.forgejo/.+|scripts/select_tests\.py"
     r"|tests/(__init__|conftest)\.py|tests/timing_files\.txt"
-    r"|tests/_(full_suite_guard|neo4j_worker_uri|shard_plugin|temp_cleanup|test_shard)\.py)"
+    r"|tests/_(full_suite_guard|neo4j_worker_uri|selection_plugin|shard_plugin|temp_cleanup|test_shard)\.py)"
 )
 #: Only the tests that read the repository look at these; those always run.
 DOCS = re.compile(r"(docs/|\.agent/|changelog\.d/).+|(?!src/|tests/).+\.md")

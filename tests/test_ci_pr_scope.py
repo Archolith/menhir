@@ -194,30 +194,4 @@ def test_every_job_names_its_scope_and_only_two_jobs_take_a_selection(name: str)
     assert sorted(re.findall(r"pr_scope\.sh (\w+)$", text, re.MULTILINE)) == [
         "offline", "online", "platform", "platform",
     ]
-    assert text.count("TEST_SELECTION: ${{ steps.scope.outputs.selection }}") == 2
-    assert text.count("bash .github/scripts/run_tests.sh") == 2
-
-
-def _run_tests(tmp_path: Path, exit_code: int, selection: str) -> tuple[int, str]:
-    fake = tmp_path / "bin" / "pytest"
-    fake.parent.mkdir()
-    fake.write_text(f'#!/bin/sh\necho "args: $*"\nexit {exit_code}\n', encoding="utf-8", newline="\n")
-    fake.chmod(0o755)
-    path = f"{fake.parent}{os.pathsep}{os.environ['PATH']}"
-    done = subprocess.run(
-        [_bash(), str(SCRIPT.with_name("run_tests.sh")), "-v", "-m", "online and not timing"],
-        env={**os.environ, "PATH": path, "TEST_SELECTION": selection}, capture_output=True, text=True,
-    )
-    return done.returncode, done.stdout
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="CI runs run_tests.sh on Linux only")
-@pytest.mark.parametrize(("exit_code", "selection", "expected"), [
-    (0, "", 0), (1, "", 1), (5, "", 5), (0, "picked.txt", 0), (1, "picked.txt", 1), (5, "picked.txt", 0),
-])
-def test_only_a_picked_run_may_collect_nothing(
-    tmp_path: Path, exit_code: int, selection: str, expected: int
-) -> None:
-    code, output = _run_tests(tmp_path, exit_code, selection)
-    assert code == expected
-    assert output.splitlines()[0] == "args: -v -m online and not timing" + (" @picked.txt" if selection else "")
+    assert text.count("MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}") == 2

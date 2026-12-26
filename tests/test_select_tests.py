@@ -151,8 +151,8 @@ def test_the_shared_setup_it_names_exists() -> None:
     named = [
         "pyproject.toml", "pytest.ini", "uv.lock", ".github/workflows/tests.yml",
         "tests/__init__.py", "tests/conftest.py", "tests/timing_files.txt",
-        "tests/_full_suite_guard.py", "tests/_neo4j_worker_uri.py", "tests/_shard_plugin.py",
-        "tests/_temp_cleanup.py", "tests/_test_shard.py", *picker.OTHER_CHECKS,
+        "tests/_full_suite_guard.py", "tests/_neo4j_worker_uri.py", "tests/_selection_plugin.py",
+        "tests/_shard_plugin.py", "tests/_temp_cleanup.py", "tests/_test_shard.py", *picker.OTHER_CHECKS,
     ]
     assert [path for path in named if not (root / path).is_file()] == []
     imported = picker.read_facts((root / "tests/conftest.py").read_text(encoding="utf-8")).imports

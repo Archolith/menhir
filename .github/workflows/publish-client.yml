@@ -64,11 +64,13 @@ jobs:
           fi
           echo "Tagged commit: $SHA"
           for attempt in $(seq 1 60); do
-            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests --json status,conclusion)
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests --json status,conclusion,event)
             pending=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
             total=$(jq 'length' <<< "$runs")
-            if [ "$total" -eq 0 ]; then
-              echo "::error::No tests.yml run exists for commit $SHA. The tag must point at a commit whose tests workflow has run and passed."
+            # A pull request run covers only the affected tests (scripts/select_tests.py).
+            complete=$(jq '[.[] | select(.event != "pull_request")] | length' <<< "$runs")
+            if [ "$complete" -eq 0 ]; then
+              echo "::error::No complete tests.yml run exists for commit $SHA. The tag must point at a commit whose full tests workflow has run and passed."
               exit 1
             fi
             if [ "$pending" -gt 0 ]; then

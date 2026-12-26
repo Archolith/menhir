@@ -269,8 +269,8 @@ jobs:
       - name: Run offline tests
         working-directory: menhir
         env:
-          TEST_SELECTION: ${{ steps.scope.outputs.selection }}
-        run: bash .github/scripts/run_tests.sh -v -m "not timing and not section_audit_live" -n auto --dist loadfile
+          MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
+        run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
@@ -653,14 +653,14 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         env:
-          TEST_SELECTION: ${{ steps.scope.outputs.selection }}
+          MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
-        run: bash .github/scripts/run_tests.sh -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
+        run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
 
       - name: Run online timing tests serially
         if: steps.scope.outputs.run == 'true' && matrix.shard == '1/3'
