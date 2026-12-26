@@ -92,8 +92,39 @@ def test_resolution_matches_the_host_with_root_key_fallback() -> None:
     assert len(store.calls) == 1
     query, params = store.calls[0]
     assert params == {}
-    assert "coalesce(p.state, 'bound') = 'bound'" in query
+    assert "coalesce(p.state, 'bound') <> 'superseded'" in query
     assert "OPTIONAL MATCH (row:Entity" in query
+
+
+def _bound_row(project_id: str, root: str, host: str) -> dict[str, Any]:
+    return {
+        "id": project_id, "root_key": root_key_for(root), "root": root, "host": host,
+        "structure_project": "child",
+    }
+
+
+def test_a_linked_folder_resolves_to_the_checkout_it_points_at(monkeypatch) -> None:
+    from menhir.infrastructure import project_identity_binding as binding
+
+    real = "/srv/elsewhere/utils"
+    monkeypatch.setattr(binding.os.path, "realpath", lambda path: real)
+    store = _RecordingStore([_bound_row("child-id", real, binding.binding_host())])
+
+    local = resolve_nested_repos(
+        store, "/srv/umbrella", ["utils"], host=binding.binding_host()
+    )
+    remote = resolve_nested_repos(store, "/srv/umbrella", ["utils"], host="remote:h1")
+
+    assert local == {"utils": NestedTarget("child-id", "child", ("child-id",))}
+    assert remote == {"utils": NestedTarget(None, None, ())}
+
+
+def test_an_umbrella_at_the_filesystem_root_resolves_its_children() -> None:
+    store = _RecordingStore([_bound_row("child-id", "/x", "h1")])
+
+    resolved = resolve_nested_repos(store, "/", ["x"], host="h1")
+
+    assert resolved == {"x": NestedTarget("child-id", "child", ("child-id",))}
 
 
 class _FakeTx:
@@ -199,7 +230,7 @@ def test_predicate_is_false_for_the_right_child_link() -> None:
     assert nested_links_wrong(store, "umbrella", {"apps/utils": target}) is False
     query, params = store.calls[0]
     assert params == {"umbrella": "umbrella"}
-    assert "coalesce(bound.state, 'bound') = 'bound'" in query
+    assert "coalesce(bound.state, 'bound') <> 'superseded'" in query
 
 
 @pytest.mark.parametrize(
@@ -552,6 +583,17 @@ def test_watcher_writes_an_unchanged_umbrella_whose_nested_link_is_wrong(
     assert (result["skipped"], result["scanned"]) == (0, 1)
     assert adapter.write_calls == ["umbrella"]
     assert adapter.refresh_calls == []
+
+
+def test_a_failed_link_check_does_not_stop_the_sweep(tmp_path, monkeypatch) -> None:
+    def _fail(self, *args):
+        raise RuntimeError("query timed out")
+
+    monkeypatch.setattr(_WatcherAdapter, "nested_links_wrong", _fail)
+    result, adapter = _watcher_skip_case(tmp_path, monkeypatch, links_wrong=False)
+
+    assert (result["errors"], result["skipped"], result["scanned"]) == (1, 0, 0)
+    assert adapter.write_calls == []
 
 
 class _PlanStore:

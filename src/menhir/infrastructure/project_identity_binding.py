@@ -50,6 +50,7 @@ ambiguous; two ids on one directory makes a claim wrong. Different damage, diffe
 
 from __future__ import annotations
 
+import os
 import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -617,9 +618,9 @@ def resolve_nested_repos(
 ) -> dict[str, NestedTarget]:
     """Resolve each nested folder to the project identity bound at that folder on *host*.
 
-    One read of every bound ProjectIdentity across all hosts, with its project row (if any),
-    so root keys and host matching happen in Python as in :func:`binding_for_root`. Empty
-    *rel_paths* returns {} without reading.
+    One read of every ProjectIdentity that holds a root, across all hosts, with its project row
+    (if any), so root keys and host matching happen in Python as in :func:`binding_for_root`. A
+    conflicted identity still holds its root. Empty *rel_paths* returns {} without reading.
     """
     paths = list(dict.fromkeys(rel_paths))
     if not paths:
@@ -627,7 +628,7 @@ def resolve_nested_repos(
     rows = neo4j.execute(
         """
         MATCH (p:ProjectIdentity)
-        WHERE coalesce(p.state, 'bound') = 'bound'
+        WHERE coalesce(p.state, 'bound') <> 'superseded'
         OPTIONAL MATCH (row:Entity {
             structure_project_id: p.project_id,
             structure_path: '.',
@@ -655,7 +656,12 @@ def resolve_nested_repos(
         )
     targets: dict[str, NestedTarget] = {}
     for rel_path in paths:
-        bound = by_key.get(root_key_for(f"{root_path}/{rel_path}"), {})
+        folder = f"{root_path.rstrip('/')}/{rel_path}"
+        bound = dict(by_key.get(root_key_for(folder), {}))
+        if host == binding_host():
+            # Required because ingest binds a checkout at its real path, and the nested folder may
+            # be a symlink or junction to it. Only this host can follow the link.
+            bound.update(by_key.get(root_key_for(os.path.realpath(folder)), {}))
         same_root_ids = tuple(sorted(bound))
         child_id = None
         child_name = None
@@ -673,8 +679,8 @@ def nested_links_wrong(
 ) -> bool:
     """True when the umbrella's stored CONTAINS_REPO links disagree with *targets*.
 
-    One read of the umbrella's links, each link target's project id, and whether a bound
-    ProjectIdentity holds that id. Empty *targets* returns False without reading.
+    One read of the umbrella's links, each link target's project id, and whether a
+    ProjectIdentity that is not superseded holds that id. Empty *targets* returns False without reading.
     """
     if not targets:
         return False
@@ -687,7 +693,7 @@ def nested_links_wrong(
         })
         OPTIONAL MATCH (umbrella)-[link:CONTAINS_REPO]->(child:Entity)
         OPTIONAL MATCH (bound:ProjectIdentity {project_id: child.structure_project_id})
-        WHERE coalesce(bound.state, 'bound') = 'bound'
+        WHERE coalesce(bound.state, 'bound') <> 'superseded'
         RETURN link.rel_path AS rel_path,
                child.structure_project_id AS child_id,
                bound IS NOT NULL AS target_bound

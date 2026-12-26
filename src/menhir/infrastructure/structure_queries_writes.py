@@ -52,7 +52,7 @@ _CONTAINS_REPO_TARGET_CYPHER = """
     WHERE $child_id IS NOT NULL
     WITH legacy, head(collect(child)) AS child
     OPTIONAL MATCH (bound:ProjectIdentity {project_id: legacy.structure_project_id})
-    WHERE legacy IS NOT NULL AND coalesce(bound.state, 'bound') = 'bound'
+    WHERE legacy IS NOT NULL AND coalesce(bound.state, 'bound') <> 'superseded'
     WITH legacy, child, head(collect(bound)) AS bound
     OPTIONAL MATCH (qualified:Entity {
         structure_project: $qualified_name,

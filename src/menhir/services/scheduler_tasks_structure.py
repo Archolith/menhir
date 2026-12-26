@@ -141,16 +141,22 @@ async def refresh_structure_graphs(
         scan.identity_generation = claim.generation
         scan.scan_generation = scan_generation
 
-        stored_fp = await asyncio.to_thread(
-            graph_adapter.get_scan_fingerprint, name, project_id=claim.project_id
-        )
-        skip = bool(stored_fp and stored_fp == scan.scan_fingerprint)
         nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
-        if skip and nested:
-            # An unchanged umbrella still rewrites when its nested-repo links are wrong.
-            skip = not await asyncio.to_thread(
-                graph_adapter.nested_links_wrong, name, scan.root_path, nested, claim.host
+        try:
+            stored_fp = await asyncio.to_thread(
+                graph_adapter.get_scan_fingerprint, name, project_id=claim.project_id
             )
+            skip = bool(stored_fp and stored_fp == scan.scan_fingerprint)
+            if skip and nested:
+                # An unchanged umbrella still rewrites when its nested-repo links are wrong.
+                skip = not await asyncio.to_thread(
+                    graph_adapter.nested_links_wrong, name, scan.root_path, nested, claim.host
+                )
+        except Exception as exc:  # noqa: BLE001 - one project must not stop the sweep
+            errors += 1
+            details.append({"project": name, "status": f"skip_check_error: {exc}"})
+            logger.warning("Structure watcher skip check failed for %s: %s", name, exc)
+            continue
         if skip:
             try:
                 refresh = getattr(graph_adapter, "refresh_indexed_binding", None)

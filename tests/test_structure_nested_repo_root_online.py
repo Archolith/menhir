@@ -337,6 +337,82 @@ def test_an_unchanged_folder_by_folder_save_still_replaces_a_wrong_link(
     assert _contains_repo_edges(engine_repo, umbrella) == [(child_name, rel)]
 
 
+def _set_conflicted(engine: Any, project_id: str) -> None:
+    engine.execute(
+        "MATCH (p:ProjectIdentity {project_id: $id}) SET p.state = 'conflicted'",
+        {"id": project_id},
+    )
+
+
+def test_a_conflicted_child_keeps_its_link(engine_repo, tmp_path) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    child_name = f"child-{suffix}"
+    umbrella = f"umbrella-{suffix}"
+    umbrella_id = f"umbrella-id-{suffix}"
+    child_id = f"child-id-{suffix}"
+    umbrella_root = (tmp_path / f"umbrella-{suffix}").resolve()
+    rel = f"apps/folder-{suffix}"
+    _write_file(umbrella_root, "pyproject.toml", "[project]\nname='umbrella'\n")
+    _nested_repo(umbrella_root, rel)
+    _bind(engine_repo, umbrella_id, umbrella_root)
+    _bind(engine_repo, child_id, umbrella_root / rel)
+    _seed_project_row(engine_repo, child_name, child_id)
+    _set_conflicted(engine_repo, child_id)
+
+    _publish(engine_repo, umbrella_root, umbrella, _claim(umbrella_id, umbrella_root))
+
+    assert _contains_repo_edges(engine_repo, umbrella) == [(child_name, rel)]
+    assert _links_wrong(engine_repo, umbrella, umbrella_root, rel) is False
+
+
+def test_an_unrelated_conflicted_project_with_the_folder_name_is_not_linked(
+    engine_repo, tmp_path
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    base = f"utils-{suffix}"
+    umbrella = f"umbrella-{suffix}"
+    umbrella_id = f"umbrella-id-{suffix}"
+    unrelated_id = f"unrelated-id-{suffix}"
+    umbrella_root = (tmp_path / f"umbrella-{suffix}").resolve()
+    rel = f"apps/{base}"
+    _write_file(umbrella_root, "pyproject.toml", "[project]\nname='umbrella'\n")
+    _nested_repo(umbrella_root, rel)
+    _bind(engine_repo, umbrella_id, umbrella_root)
+    _bind(engine_repo, unrelated_id, (tmp_path / f"other-{suffix}").resolve())
+    _seed_project_row(engine_repo, base, unrelated_id)
+    _set_conflicted(engine_repo, unrelated_id)
+
+    _publish(engine_repo, umbrella_root, umbrella, _claim(umbrella_id, umbrella_root))
+
+    assert _contains_repo_edges(engine_repo, umbrella) == [(f"{umbrella}/{rel}", rel)]
+
+
+def test_a_symlinked_nested_repository_links_to_the_checkout_it_points_at(
+    engine_repo, tmp_path
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    child_name = f"child-{suffix}"
+    umbrella = f"umbrella-{suffix}"
+    umbrella_id = f"umbrella-id-{suffix}"
+    child_id = f"child-id-{suffix}"
+    umbrella_root = (tmp_path / f"umbrella-{suffix}").resolve()
+    checkout = (tmp_path / f"elsewhere-{suffix}").resolve()
+    rel = f"folder-{suffix}"
+    _write_file(umbrella_root, "pyproject.toml", "[project]\nname='umbrella'\n")
+    (checkout / ".git").mkdir(parents=True)
+    try:
+        (umbrella_root / rel).symlink_to(checkout, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    _bind(engine_repo, umbrella_id, umbrella_root)
+    _bind(engine_repo, child_id, checkout)
+    _seed_project_row(engine_repo, child_name, child_id)
+
+    _publish(engine_repo, umbrella_root, umbrella, _claim(umbrella_id, umbrella_root))
+
+    assert _contains_repo_edges(engine_repo, umbrella) == [(child_name, rel)]
+
+
 def test_t5_an_unrelated_publish_over_a_placeholder_moves_the_umbrella_link_out(
     engine_repo, tmp_path
 ) -> None:
