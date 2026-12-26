@@ -49,8 +49,12 @@ def _absorbed_block_cut(expr: str) -> str:
 
 
 def _has_block(expr: str) -> str:
-    """Cypher: whether ``expr`` holds the absorbed block of ``u``."""
-    return f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')')"
+    """Cypher: whether ``expr`` holds the absorbed block of ``u``. Never true for ``h`` itself: a
+    block headed by its own id is an older copy, and cutting it leaves ``h``'s own words."""
+    return (
+        f"(coalesce(u <> h.uuid, true) AND "
+        f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')'))"
+    )
 
 
 _IN_CONTENT = _has_block("h.content")
@@ -187,6 +191,11 @@ class DerivedErasureMixin(MemoryQueryBase):
                                   WHERE NOT split(w, '>')[0] IN cut_uuids
                                     AND NOT split(w, '>')[1] IN __HOLDER_CUT__]
         )
+        // No text left: links to it would make a later erase blank text merged in afterwards.
+        FOREACH (h IN holders |
+            SET h.absorbed_from = CASE WHEN __NO_TEXT__ THEN [] ELSE h.absorbed_from END,
+                h.absorbed_via = CASE WHEN __NO_TEXT__ THEN [] ELSE h.absorbed_via END
+        )
         FOREACH (h IN holders |
             MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + h.uuid})
             ON CREATE SET rr.item_uuid = h.uuid,
@@ -216,6 +225,8 @@ class DerivedErasureMixin(MemoryQueryBase):
     ).replace(
         "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
     ).replace("__HOLDER_CUT__", _HOLDER_CUT).replace(
+        "__NO_TEXT__", "coalesce(h.content, '') = '' AND coalesce(h.original_content, '') = ''"
+    ).replace(
         "__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER
     ), dialect)
 
@@ -542,6 +553,8 @@ class DerivedErasureMixin(MemoryQueryBase):
         FOREACH (e IN shared |
             SET e.summary = '',
                 e.content = null,
+                e.absorbed_from = null,
+                e.absorbed_via = null,
                 e.rederive_pending = true,
                 e.rederive_reason = 'source_erased',
                 e.rederive_flagged_at = __NOW__

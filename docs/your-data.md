@@ -246,8 +246,8 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   survive in another memory's derived text.
 - **Merged text with no link.** Three cases can leave an erased memory's text in another one
   (#902). Conflict resolution merged A into B and B into C before Menhir recorded such chains,
-  and B or C was rewritten since. Or B took in A's text, was then merged into C as a duplicate,
-  and that text was rewritten there. Or the erase ran before this fix: it removed the link to the
+  and B or C was rewritten since. Or B took in A's text and was then merged into C as a duplicate,
+  and that text was rewritten before or after the duplicate merge. Or the erase ran before this fix: it removed the link to the
   compressed memory, whose summary can still repeat the text. Erase the other memory as well to
   remove it.
 - **A typed assertion's source turn.** Erasing only a typed assertion leaves the turn it was read

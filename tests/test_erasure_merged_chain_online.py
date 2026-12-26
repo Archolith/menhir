@@ -7,6 +7,7 @@ engines, the production merge, compression and rehydration, a scripted model.
 
 from __future__ import annotations
 
+import uuid as uuidlib
 from typing import Any
 
 import pytest
@@ -64,6 +65,12 @@ class _Chain:
         """What the re-derive job leaves behind: a memory that decay may compress again."""
         self.rig.repo.execute(
             "MATCH (e:Entity {uuid: $u}) REMOVE e.rederive_pending", params={"u": uid}
+        )
+
+    def come_back(self, uid: str) -> None:
+        """A merged-away memory is active again."""
+        self.rig.repo.execute(
+            "MATCH (e:Entity {uuid: $u}) SET e.freshness = 'ACTIVE'", params={"u": uid}
         )
 
     def rewrite_twice(self, uid: str, text: str) -> None:
@@ -224,6 +231,93 @@ def test_first_memory_reaches_the_last_one_twice(chain: _Chain) -> None:
     chain.merge(chain.a, chain.c)
     chain.rewrite_twice(chain.c, f"restating {canary}")
     chain.merge(chain.b, chain.c)
+
+    chain.rig.erase(chain.a)
+
+    assert chain.rig.leaks(canary) == []
+    # Blanked: the rewritten text can't be told apart from the first memory's.
+    assert not chain.props(chain.c).get("content")
+
+
+def test_text_merged_in_after_a_blank_survives_the_next_erase(chain: _Chain) -> None:
+    canary = new_canary("K902K")
+    second = chain.rig.seed("a source of the other branch")
+    other = chain.rig.seed("the other branch")
+    chain.write(chain.a, f"first: {canary}")
+    chain.merge(chain.a, chain.b)
+    chain.merge(second, other)
+    chain.compress(chain.b, f"summary restating {canary}")
+    chain.compress(other, "summary of the other branch")
+    chain.merge(chain.b, chain.c)
+    chain.merge(other, chain.c)
+    chain.rewrite_twice(chain.c, f"restating {canary}")
+    chain.rig.erase(chain.a)
+    blank = chain.props(chain.c)
+    assert not blank.get("content") and not blank.get("original_content"), blank
+    assert blank["absorbed_from"] == [] and blank["absorbed_via"] == [], blank
+    chain.settle_rederive(chain.c)
+    chain.merge(chain.rig.seed("merged in later"), chain.c)
+
+    chain.rig.erase(second)
+
+    assert chain.rig.leaks(canary) == []
+    assert "merged in later" in chain.props(chain.c)["content"]
+
+
+def test_text_merged_in_after_a_shared_scrub_survives_the_next_erase(chain: _Chain) -> None:
+    canary = new_canary("K902L")
+    _rewritten_middle(chain, canary)
+    episodes = [str(uuidlib.uuid4()) for _ in range(2)]
+    chain.rig.repo.execute(
+        """
+        MATCH (e:Entity {uuid: $c}) UNWIND $eps AS u
+        CREATE (:Episodic {uuid: u, name: u, group_id: $ns, namespace: $ns,
+                           content: 'an episode'})-[:MENTIONS {uuid: u + '-m', group_id: $ns}]->(e)
+        """,
+        params={"c": chain.c, "eps": episodes, "ns": chain.rig.ns},
+    )
+    chain.rig.erase(episodes[0])
+    scrubbed = chain.props(chain.c)
+    assert scrubbed and not scrubbed.get("content"), scrubbed
+    assert not scrubbed.get("absorbed_from") and not scrubbed.get("absorbed_via"), scrubbed
+    chain.settle_rederive(chain.c)
+    chain.merge(chain.rig.seed("merged in later"), chain.c)
+
+    chain.rig.erase(chain.a)
+
+    assert chain.rig.leaks(canary) == []
+    assert "merged in later" in chain.props(chain.c)["content"]
+
+
+def test_memory_merged_back_into_its_own_source(chain: _Chain) -> None:
+    """A goes into B, comes back and takes B in, then goes into C."""
+    canary = new_canary("K902M")
+    chain.write(chain.a, f"first: {canary}")
+    chain.merge(chain.a, chain.b)
+    chain.compress(chain.b, f"summary restating {canary}")
+    chain.come_back(chain.a)
+    chain.merge(chain.b, chain.a)
+    chain.merge(chain.a, chain.c)
+
+    chain.rig.erase(chain.a)
+
+    assert chain.rig.leaks(canary) == []
+    assert chain.props(chain.c)["content"] == C_TEXT
+
+
+def test_own_older_copy_does_not_hide_that_the_text_restates_the_source(chain: _Chain) -> None:
+    """C ends up holding a block headed by its own id, beside rewritten text of its own."""
+    canary = new_canary("K902N")
+    chain.write(chain.a, f"first: {canary}")
+    chain.merge(chain.a, chain.c)
+    chain.come_back(chain.a)
+    chain.merge(chain.a, chain.b)
+    chain.compress(chain.c, f"summary restating {canary}")
+    chain.merge(chain.c, chain.b)
+    chain.come_back(chain.c)
+    chain.compress(chain.c, f"second summary restating {canary}")
+    chain.merge(chain.b, chain.c)
+    assert ABSORBED_BLOCK_SEPARATOR + chain.c in chain.props(chain.c)["content"]
 
     chain.rig.erase(chain.a)
 

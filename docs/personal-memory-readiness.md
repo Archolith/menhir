@@ -124,7 +124,7 @@ it is left in place and the reply says `erased_incomplete`; the same reply cover
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
 model-written paraphrase of the erased memory does not survive in re-derived text. Text that
 reached another memory through an older chain of merges, or through a duplicate merge, can stay
-there if that memory was rewritten (#902), and erasing only a typed assertion leaves the turn it came
+there if it was rewritten along the way (#902), and erasing only a typed assertion leaves the turn it came
 from, so the claim can come back (#903).
 
 Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most,

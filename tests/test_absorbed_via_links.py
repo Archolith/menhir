@@ -51,7 +51,20 @@ def test_source_the_keep_already_restates_marks_the_keep() -> None:
     assert absorbed_via_links(C, keep, B, target) == [f"{A}>{A}", f"{A}>{C}"]
 
 
-def test_keep_is_never_a_source_and_known_links_are_not_repeated() -> None:
-    target = {"content": "summary", "absorbed_from": [A, C]}
+def test_known_links_are_not_repeated() -> None:
+    target = {"content": "summary", "absorbed_from": [A]}
     keep = {"content": "c", "absorbed_via": [f"{A}>{B}"]}
     assert absorbed_via_links(C, keep, B, target) == [f"{A}>{C}"]
+
+
+def test_a_keep_that_comes_back_inside_another_memory_is_linked_to_it() -> None:
+    target = {"content": "summary", "absorbed_from": [C]}
+    links = absorbed_via_links(C, {"content": "c"}, B, target)
+    assert links == [f"{C}>{B}"]
+    keep = {"content": "c" + _block(B), "absorbed_from": [B], "absorbed_via": links}
+    assert f"{C}>{B}" in absorbed_via_links(D, {"content": "d"}, C, keep)
+
+
+def test_a_keep_is_not_its_own_carrier() -> None:
+    target = {"content": "b" + _block(C), "absorbed_from": [C]}
+    assert absorbed_via_links(C, {"content": "c"}, B, target) == []

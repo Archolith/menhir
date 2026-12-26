@@ -108,7 +108,9 @@ def absorbed_via_links(
     carrier is the source itself while its own block is still in the text being merged, and the
     target once the target's text was rewritten over it. ``keep`` is the carrier when it had
     already taken the source in and was rewritten since: no block marks that text, so the erase
-    blanks it. Rows are the locked reads, before the target's block is appended.
+    blanks it. ``keep`` can itself be a source (a merged-away memory that came back): the link is
+    kept for the next memory that takes ``keep`` in. Rows are the locked reads, before the target's
+    block is appended.
     """
     content = str(target.get("content") or "")
     keep_content = str(keep.get("content") or "")
@@ -128,7 +130,7 @@ def absorbed_via_links(
     present = set(keep.get("absorbed_via") or [])
     return [
         link for link in dict.fromkeys(links)
-        if link not in present and not link.startswith(f"{keep_uuid}>")
+        if link not in present and link != f"{keep_uuid}>{keep_uuid}"
     ]
 
 
