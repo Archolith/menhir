@@ -433,6 +433,13 @@ the project node's `files_symbols_truncated`. `function_folders` on the project 
 symbols someone chose to keep with `ingest_project(function_folders=[...])`, sorted, `.` for all of them. The
 per-project cap does not apply to them, and files elsewhere are treated like files past the cap. The first
 transaction of a save stores it, every later local scan reads it, and it is part of the scan fingerprint.
+`filled_folders` lists the folders that the background fill (`services/structure_fill.py`) added, and is stored
+and read the same way. Files in them keep all their symbols and do not count towards the cap.
+`folders_without_functions` lists the top-level folders (`.` for the root's own files) that still hold a file left
+out for its number of symbols; the fill works on a project while it is not empty, and null means that the
+project was last saved before this was counted. `fill_first` holds the paths that queries asked for and found
+without symbols, the newest first; the next run of the fill serves them. `fill_stopped` is `memory` while the fill waits for free memory,
+since `fill_stopped_at` (Unix seconds).
 `files_unfollowed_imports` on the project node counts files
 that import project code in a way the scanner could not follow to a file. Dependents and tests may be
 missing then, so an empty answer is not called complete. The project node's `name_uses` holds one

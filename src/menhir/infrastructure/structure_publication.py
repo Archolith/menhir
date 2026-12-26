@@ -35,6 +35,7 @@ from uuid import uuid4
 from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_identity_binding import nested_links_wrong
 from menhir.infrastructure.project_scanner import DirEntry, FileEntry, ProjectScanResult, SymbolEntry
+from menhir.infrastructure.saga_revocation import raise_if_revoked
 from menhir.infrastructure.structure_queries_core import STRUCTURE_SOURCE, logger
 from menhir.infrastructure.structure_write_fence import WRITER_RENEW_SECONDS
 
@@ -139,13 +140,15 @@ def save_steps(
 ) -> dict[str, int]:
     """Publish *steps* in order, or the whole scan (``publish(None)``) when there are none.
 
-    *renew* is called between steps once the writer's slot is getting old.
+    *renew* is called between steps once the writer's slot is getting old. A caller that must stop
+    (`revocation_scope`) is stopped between steps too; the next scan continues from there.
     """
     if steps is None:
         return publish(None)
     saved = {"entities": 0, "edges": 0}
     slot_taken = time.monotonic()
     for position, step in enumerate(steps):
+        raise_if_revoked("a save by folder was stopped between two steps")
         if position and time.monotonic() - slot_taken > WRITER_RENEW_SECONDS:
             renew()
             slot_taken = time.monotonic()

@@ -25,6 +25,7 @@ from menhir.services.scheduler_tasks import (
     advance_candidate_approvals, derived_rederive, erasure_fence_orphans, erasure_retry,
     erasure_twin_compensation, sidecar_compaction,
 )
+from menhir.services.structure_fill import fill_large_projects
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -132,6 +133,12 @@ class MaintenanceRunLoopMixin:
                     await self._run_job(job, "scheduler_review_unresolved_conflicts", self._make_review_unresolved_conflicts())
             elif name == "refresh_structure_graphs":
                 await self._run_job(job, "scheduler_refresh_structure_graphs", self._make_refresh_structure_graphs())
+            elif name == "fill_large_projects":
+                await self._run_job(
+                    job,
+                    "scheduler_fill_large_projects",
+                    fill_large_projects(self.graph_adapter, should_stop=self._should_stop_between_items),
+                )
             elif name == "sync_experience_counters":
                 await self._run_job(job, "scheduler_sync_experience_counters", self._make_sync_experience_counters())
             elif name == "sync_verifiers":

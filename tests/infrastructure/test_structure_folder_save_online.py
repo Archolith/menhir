@@ -298,7 +298,7 @@ def test_a_new_choice_of_function_folders_adds_and_removes_functions(new_project
         clean = new_project()
         clean.save(_choosing(_scan(2), folders))
         assert project.graph() == clean.graph(), folders
-        assert project.adapter.get_function_folders(project.claim.project_id) == folders
+        assert project.adapter.get_scan_folders(project.claim.project_id)["function_folders"] == folders
         coverage = StructureGraphWriter(project.repo).get_project_coverage(project.name)
         assert coverage["function_folders"] == folders and coverage["partial_index"] is False
 
@@ -311,9 +311,9 @@ def test_a_stopped_save_keeps_the_new_choice(new_project, small_steps, monkeypat
         _stop_after(patch, 1)
         with pytest.raises(ConnectionError):
             project.save(_choosing(_scan(1), ["pkg/a"]))
-    assert project.adapter.get_function_folders(project.claim.project_id) == ["pkg/a"]
+    assert project.adapter.get_scan_folders(project.claim.project_id)["function_folders"] == ["pkg/a"]
     project.save(replace(_choosing(_scan(1), ["pkg/a"]), function_folders=None))  # a scan that does not say
-    assert project.adapter.get_function_folders(project.claim.project_id) == ["pkg/a"]
+    assert project.adapter.get_scan_folders(project.claim.project_id)["function_folders"] == ["pkg/a"]
 
 
 def test_a_small_change_to_a_large_project_is_one_transaction(new_project, monkeypatch):

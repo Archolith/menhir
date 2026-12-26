@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from menhir.config import MemorySettings
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.project_scanner_symbols import clean_function_folders
 from menhir.infrastructure.scan_memory import memory_of
@@ -157,15 +158,21 @@ class IngestScanMixin:
             "narrative": f'Document "{p.name}" ({structure_project}):\n\n{narrative}',
         }
 
-    async def _function_folders(self, path: str, chosen: list[str] | None, project_id: str) -> list[str]:
-        """The *chosen* folders, or the ones stored for the project when this call does not say."""
+    async def _scan_folders(self, path: str, chosen: list[str] | None, project_id: str) -> dict[str, list[str]]:
+        """The folders that keep all functions: the *chosen* ones, or those stored when this call does not say.
+
+        A new choice keeps what the background fill added. With the fill switched off nothing would bring
+        the other folders back, so there it leaves exactly the folders that were chosen.
+        """
+        stored = await self._off_loop(self.built.graph_adapter.get_scan_folders, project_id)
         if chosen is None:
-            return await self._off_loop(self.built.graph_adapter.get_function_folders, project_id)
+            return stored
         folders = clean_function_folders(chosen)
         missing = await asyncio.to_thread(lambda: [f for f in folders if not Path(path, f).is_dir()])
         if missing:
             raise ValueError(f"Project scan refused: no such folder in the project: {', '.join(missing)}")
-        return folders
+        fills = MemorySettings.from_env().structure_fill_enabled
+        return {"function_folders": folders, "filled_folders": stored["filled_folders"] if fills else []}
 
     async def _nested_links_wrong(self, project_name: str, scan: ProjectScanResult, host: str) -> bool:
         nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
@@ -268,7 +275,7 @@ class IngestScanMixin:
             # `force` also reads every file again, for when what is remembered of them is in doubt.
             scan = await asyncio.to_thread(
                 ProjectScanner().scan, path, project_name, memory=memory_of(path, fresh=force),
-                function_folders=await self._function_folders(path, function_folders, claim.project_id),
+                **await self._scan_folders(path, function_folders, claim.project_id),
             )
         except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers

@@ -36,6 +36,8 @@ _SETTINGS = (
         'Retain detailed revision provenance.', False, ()),
     ('structure_watcher_enabled', 'MENHIR_STRUCTURE_WATCHER_ENABLED', True, 'runtime',
         'Enable background structural watching.', False, ()),
+    ('structure_fill_enabled', 'MENHIR_STRUCTURE_FILL_ENABLED', True, 'runtime',
+        'Fill in the functions of large projects in the background.', False, ()),
     ('artifact_reconcile_mode', 'MENHIR_ARTIFACT_RECONCILE_MODE', 'audit', 'runtime',
         'Configure artifact reconcile mode.', False, ()),
     ('experience_counter_enabled', 'MENHIR_EXPERIENCE_COUNTER_ENABLED', True, 'runtime',

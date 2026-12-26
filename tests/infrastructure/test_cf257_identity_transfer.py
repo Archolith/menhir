@@ -258,6 +258,8 @@ EXPECTED_STRUCTURE_WRITERS = {
     "menhir/core/backend_runtime_data_ops_structure.py::_background_symbol_rescan",
     # the unattended watcher; settles and reports rather than writing id-less nodes
     "menhir/services/scheduler_tasks_structure.py::refresh_structure_graphs",
+    # the background fill of large projects; settles like the watcher, and stops if the identity is another
+    "menhir/services/structure_fill.py::_scan_and_save",
     # remote observation apply: settle_remote_checkout binds a remote-host identity from the
     # hosted-repository registry (no disk, no git), then begin_structure_scan fences the write
     "menhir/services/observation_apply.py::_apply_once",

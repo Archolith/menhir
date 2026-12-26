@@ -146,6 +146,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         # Structure-graph project bookkeeping.
         "files_discovered", "files_eligible", "files_indexed", "partial_index",
         "files_symbols_truncated", "files_unfollowed_imports", "function_folders", "name_uses", "name_uses_partial",
+        "filled_folders", "folders_without_functions", "fill_first", "fill_stopped", "fill_stopped_at",
         "scan_fingerprint", "scanner_schema", "symbols_truncated",
         # Episode processing fields the cascade tombstone writes.
         "processing_state", "processing_stage", "processing_substage",

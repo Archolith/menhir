@@ -122,6 +122,9 @@ class MemorySettingsEnvMixin:
                 minimum=1.0,
             ),
             structure_watcher_enabled=parse_bool_env(_getenv("MENHIR_STRUCTURE_WATCHER_ENABLED", default=str(cls.structure_watcher_enabled))),
+            structure_fill_enabled=parse_bool_env(
+                _getenv("MENHIR_STRUCTURE_FILL_ENABLED", default=str(cls.structure_fill_enabled))
+            ),
             artifact_reconcile_mode=_normalize_reconcile_mode(
                 _getenv("MENHIR_ARTIFACT_RECONCILE_MODE", default=cls.artifact_reconcile_mode)
             ),
