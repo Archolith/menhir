@@ -140,6 +140,11 @@ class _ScopedAdapter:
     def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
         return [u for u in self._inner.list_unlinked_erased_queue_nodes(100000) if u in self._only]
 
+    def list_erasure_leftovers(self, limit: int) -> list[dict]:
+        return [
+            r for r in self._inner.list_erasure_leftovers(100000) if r["queue_uuid"] in self._only
+        ]
+
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         return [
             r for r in self._inner.list_erased_twin_compensations(100000) if r["uuid"] in self._only

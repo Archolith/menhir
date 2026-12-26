@@ -156,6 +156,9 @@ class _SweepAdapter(FakeAdapter):
     def list_erased_twin_compensations(self, limit: int = 50) -> list[dict[str, str]]:
         return [{"uuid": uuid} for uuid in self._pending]
 
+    def list_erasure_leftovers(self, limit: int = 50) -> list[dict[str, str]]:
+        return []
+
     def list_unlinked_erased_queue_nodes(self, limit: int = 50) -> list[str]:
         return []
 

@@ -130,6 +130,52 @@ class EpisodeTwinMixin:
         )
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
+    def mark_erasure_leftover(
+        self, episode_uuid: str, copy_uuid: str, *, require_name_proof: bool
+    ) -> bool:
+        """Mark a Graphiti copy of an erased queue node, so it is erased even if never linked (#883).
+
+        False when the queue node is not erased, the copy is gone, or another queue node owns it.
+        ``require_name_proof`` is for a copy found by name: the shared name must end with the queue
+        node's own uuid, because any other name can also belong to an unrelated memory.
+        """
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+            MATCH (e:Episodic {uuid: $copy_uuid})
+            WHERE e.uuid <> n.uuid
+              AND e.processing_state IS NULL
+              AND ($require_name_proof = false
+                   OR (e.name = n.name AND e.name ENDS WITH n.uuid))
+            OPTIONAL MATCH (q:Episodic)
+            WHERE q.resolved_episode_uuid = e.uuid AND q.uuid <> n.uuid
+            WITH n, e, count(q) AS owners
+            WHERE owners = 0
+            SET e.erasure_leftover_of = n.uuid
+            RETURN count(e) AS c
+            """,
+            params={
+                "episode_uuid": episode_uuid,
+                "copy_uuid": copy_uuid,
+                "require_name_proof": require_name_proof,
+            },
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def list_erasure_leftovers(self, limit: int) -> list[dict]:
+        """Marked copies that still exist; the marker goes with the copy when it is erased."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (e:Episodic)
+            WHERE e.erasure_leftover_of IS NOT NULL
+            RETURN e.uuid AS uuid, e.erasure_leftover_of AS queue_uuid
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [dict(row) for row in rows]
+
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         """Erased queue nodes whose linked twin still needs erasing."""
         rows = self.neo4j.execute(
