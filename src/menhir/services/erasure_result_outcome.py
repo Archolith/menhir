@@ -38,7 +38,19 @@ def _number(derived: Mapping[str, object], key: str) -> int:
     return value
 
 
-def derived_summary(derived: Mapping[str, object]) -> dict[str, int | bool]:
+def _strings(derived: Mapping[str, object], key: str) -> list[str]:
+    value = derived.get(key)
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return []
+    out: list[str] = []
+    for item in value:
+        text = str(item)
+        if item and text not in out:
+            out.append(text)
+    return out
+
+
+def derived_summary(derived: Mapping[str, object]) -> dict[str, object]:
     """The derived-cleanup counters reported in the reply; the stored result keeps no counts."""
     return {
         "entities_deleted": _size(derived, "entities_deleted"),
@@ -52,10 +64,11 @@ def derived_summary(derived: Mapping[str, object]) -> dict[str, int | bool]:
         "merge_audits_unscrubbed": _number(derived, "merge_audits_unscrubbed"),
         "leftover_views_scrubbed": _number(derived, "leftover_views_scrubbed"),
         "leftover_notes_deleted": _number(derived, "leftover_notes_deleted"),
+        "reread_blocked_sources": _strings(derived, "reread_blocked_sources"),
     }
 
 
-def derived_changed(summary: Mapping[str, int | bool]) -> bool:
+def derived_changed(summary: Mapping[str, object]) -> bool:
     """Whether this run's graph work removed or hid any derived data."""
     return any(
         int(summary.get(key) or 0) > 0
@@ -127,9 +140,15 @@ def _commit_result(
     base: str,
     incomplete_reasons: Sequence[str],
     carried_reasons: Sequence[str] | None,
+    reread_blocked_sources: Sequence[str] = (),
 ) -> ErasureResult:
     codes = tuple(dict.fromkeys([*incomplete_reasons, *(carried_reasons or ())]))
-    return ErasureResult(base=base, codes=codes, resumed=False)
+    return ErasureResult(
+        base=base,
+        codes=codes,
+        resumed=False,
+        reread_blocked_sources=tuple(dict.fromkeys(reread_blocked_sources)),
+    )
 
 
 def finish_erasure_outcome(
@@ -149,7 +168,7 @@ def finish_erasure_outcome(
     erased_incomplete: str,
     graph_already_absent: str,
     nothing_to_erase: str,
-) -> tuple[str, dict[str, int | bool], ErasureResult]:
+) -> tuple[str, dict[str, object], ErasureResult]:
     """Compute the reply reason and the result stored with the commit, before committing."""
     summary = derived_summary(derived)
     base = _base_reason(
@@ -169,7 +188,13 @@ def finish_erasure_outcome(
         )
         if saved_queries_unchecked:
             incomplete_reasons.append(SAVED_QUERIES_UNCHECKED)
-    result = _commit_result(base, incomplete_reasons, carried_reasons)
+    blocked = summary["reread_blocked_sources"]
+    result = _commit_result(
+        base,
+        incomplete_reasons,
+        carried_reasons,
+        blocked if isinstance(blocked, list) else (),
+    )
     return (erased_incomplete if incomplete_reasons else base), summary, result
 
 
@@ -187,13 +212,16 @@ def _replay_base(read_record: Callable[[], Mapping[str, object] | None]) -> str:
 
 
 def replay_erasure_result(
-    read_record: Callable[[], Mapping[str, object] | None], reasons: Sequence[str]
+    read_record: Callable[[], Mapping[str, object] | None],
+    reasons: Sequence[str],
+    reread_blocked_sources: Sequence[str] = (),
 ) -> ErasureResult:
     """The result of a replay that skipped the purge: re-derived codes and ``resumed``."""
     return ErasureResult(
         base=_replay_base(read_record),
         codes=tuple(dict.fromkeys(reasons)),
         resumed=True,
+        reread_blocked_sources=tuple(dict.fromkeys(reread_blocked_sources)),
     )
 
 

@@ -227,6 +227,14 @@ class MemoryQueryMixin:
                 )
         return result
 
+    def read_reread_blocked_sources(
+        self, receipt_op: str, *, scope_namespace: str | None = None
+    ) -> list[str]:
+        """Read the source messages an erase marked never to read claims from again."""
+        return self._memory_queries.read_reread_blocked_sources(
+            receipt_op, scope_namespace=scope_namespace
+        )
+
     def repair_erased_projections(self, *, op_id: str | None = None) -> dict[str, int]:
         """Rebuild the scalar Views an erase left pending receipts for, after its fence opened.
 
