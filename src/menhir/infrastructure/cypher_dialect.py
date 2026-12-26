@@ -22,6 +22,7 @@ stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
+anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -179,6 +180,17 @@ class CypherDialect:
     def to_string_or_null(self, expr: str) -> str:
         """``expr`` as a string, or NULL when it has no string form (a list, NULL, ...)."""
         return f"toString({expr})" if self.native else f"toStringOrNull({expr})"
+
+    def regex_matches(self, expr: str, param: str) -> str:
+        """True when ``expr`` matches the regex bound to ``param``.
+
+        Neo4j's ``=~`` matches the whole string; FalkorDB's ``string.matchRegEx`` finds a match
+        anywhere. Anchor the pattern with ``^...$`` so both read it the same way.
+        """
+        placeholder = f"${_param(param)}"
+        if self.native:
+            return f"size(string.matchRegEx({expr}, {placeholder})) > 0"
+        return f"{expr} =~ {placeholder}"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

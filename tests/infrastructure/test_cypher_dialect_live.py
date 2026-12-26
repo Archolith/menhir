@@ -140,6 +140,20 @@ def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) 
     }
 
 
+def test_regex_matches_an_anchored_pattern_against_the_whole_string(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, hit: 'src/app.py', miss: 'see src/app.py now'})",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN "
+        f"{d.regex_matches('n.hit', 'rx')} AS hit, {d.regex_matches('n.miss', 'rx')} AS miss",
+        params={"t": tag, "rx": r"^src/[a-z]+\.py$"},
+    )
+    assert rows[0] == {"hit": True, "miss": False}
+
+
 def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:
     d = dialect_for(store)
     labels, params = d.labels("probe_labels", ["DialectProbe", "DialectExtra"])
