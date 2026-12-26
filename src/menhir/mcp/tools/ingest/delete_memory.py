@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -73,6 +74,12 @@ def _gap_sentences(outcome: dict[str, Any]) -> list[tuple[str, str]]:
             "wal_checkpoint_incomplete",
             "The telemetry database's write-ahead log could not be checkpointed, so erased "
             "bytes may remain in it until the next checkpoint.",
+        ),
+        (
+            SAVED_QUERIES_UNCHECKED in (outcome.get("incomplete_reasons") or []),
+            SAVED_QUERIES_UNCHECKED,
+            "Saved search queries (the opt-in query log) could not be checked "
+            "for this memory's text; deleting its namespace clears them.",
         ),
     )
     return [(code, sentence) for found, code, sentence in checks if found]

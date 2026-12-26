@@ -20,6 +20,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, only_saved_queries_unchecked
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.graph_backend import (
     GraphOperationNotImplemented,
@@ -61,6 +62,7 @@ from menhir.infrastructure.telemetry.erasure_purge import (
     count_unaddressable_content,
     namespace_bounds_missing_tables,
     purge_content,
+    saved_queries_left,
 )
 from menhir.services.erasure_departed import departed_for_namespace
 from menhir.services.erasure_ended_mark import marking_ended, unfinished_message
@@ -297,7 +299,10 @@ class ErasureCoordinator:
                 node_uuid, caller_namespace=caller_namespace, _follow_late_twin=False
             )
             clear = getattr(self.graph_adapter, "clear_erasure_compensation", None)
-            if callable(clear) and follow.get("reason") in DELETION_SUCCEEDED_REASONS:
+            finished = follow.get("reason") in DELETION_SUCCEEDED_REASONS or (
+                only_saved_queries_unchecked(follow)
+            )
+            if callable(clear) and finished:
                 clear(node_uuid)  # otherwise the flag stays, and the sweep tries again
             outcome = {**outcome, "late_twin_erased": follow.get("reason")}
             # CF-325: a follow-up that is itself erased_incomplete left residue; the outer reply
@@ -308,7 +313,7 @@ class ErasureCoordinator:
                     dict.fromkeys(
                         [
                             *outcome.get("incomplete_reasons", []),
-                            "late_twin_erase_failed",
+                            *([] if finished else ["late_twin_erase_failed"]),
                             *(follow.get("incomplete_reasons") or []),
                         ]
                     )
@@ -1082,6 +1087,8 @@ class ErasureCoordinator:
                     stranded, stranded_known, wal_checkpoint_complete, observations_dropped
                 )
             )
+            if "recall_query_log.query" in result.skipped_no_subjects:
+                incomplete_reasons.append(SAVED_QUERIES_UNCHECKED)
         if incomplete_reasons:
             reason = ERASED_INCOMPLETE
 
@@ -1187,12 +1194,15 @@ class ErasureCoordinator:
             bounds_incomplete = record is not None and _bounds_incomplete(
                 conn, op_id, bounds_from_record(record)
             )
+            saved_queries_unchecked = saved_queries_left(conn, op_id)
             conn.commit()
         wal_checkpoint_complete = self._checkpoint_wal(op_id)
         stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
         reasons = _verification_reasons(
             stranded, stranded_known, wal_checkpoint_complete, observations_dropped
         )
+        if saved_queries_unchecked:
+            reasons.append(SAVED_QUERIES_UNCHECKED)
         return [BOUNDS_INCOMPLETE, *reasons] if bounds_incomplete else reasons
 
     # ------------------------------------------------------------------ recovery
