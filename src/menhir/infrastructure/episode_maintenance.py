@@ -15,6 +15,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
@@ -302,6 +303,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .match("(n:Episodic)")
             .where(
                 "n.processing_state = 'READY'",
+                menhir_queue_episode_cypher("n"),
                 "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
                 "coalesce(toInteger(n.enriched_nodes_touched), 0) <= 1",
                 "coalesce(toInteger(n.enriched_edges_touched), 0) = 0",
@@ -359,6 +361,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where(
                 "n.scope = 'SESSION'",
                 "n.processing_state = 'READY'",
+                menhir_queue_episode_cypher("n"),
                 "coalesce(n.user_flagged, false) = false",
                 "NOT EXISTS { MATCH (n)-[]-(e:Entity) }",
                 "coalesce(trim(n.content), '') = ''",
