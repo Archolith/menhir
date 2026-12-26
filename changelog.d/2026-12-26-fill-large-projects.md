@@ -7,5 +7,6 @@
 - It is on by default. `MENHIR_STRUCTURE_FILL_ENABLED=false` switches it off; then `ingest_project(function_folders=[...])` keeps only the functions of the folders it names, as before.
 - With the fill on, a new choice of folders keeps what was already filled in.
 - A project that already has all its functions is not touched. A remote client's upload is not affected.
+- Adding a folder to a large project no longer saves every folder that calls into it again.
 - A scan that finds another scan of the same project under way now waits up to 30 seconds for what that one remembers, instead of reading every file again.
 - A connected agent sees the changed description of `function_folders` after it reconnects.

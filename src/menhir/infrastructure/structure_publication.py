@@ -26,7 +26,7 @@ import hashlib
 import json
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -113,6 +113,8 @@ class _Stored:
     project_digest: str
     #: Paths with a row that the save takes over or merges first, so what is stored proves nothing.
     adopted: set[str]
+    #: Files with functions left out.
+    truncated: set[str]
 
 
 def plan_folder_saves(
@@ -178,6 +180,10 @@ def _edge(source: str, target: str) -> _Edge:
     return {"source_path": source, "target_path": target}
 
 
+def _truncated(rows: list[dict[str, Any]]) -> set[str]:
+    return {str(row["path"]) for row in rows if row.get("truncated")}
+
+
 def _slices(rows: Sequence[Any], size: int) -> Iterator[Sequence[Any]]:
     for start in range(0, len(rows), size):
         yield rows[start:start + size]
@@ -230,6 +236,8 @@ class _Plan:
         self.changed = [
             f for f in self.folders.values() if not f.digest or self.stored.digests.get(f.path) != f.digest
         ]
+        self.relinked = self._only_new_calls()
+        self.changed = [f for f in self.changed if f.path not in self.relinked]
 
     # -- reading ----------------------------------------------------------------------------
 
@@ -249,8 +257,26 @@ class _Plan:
             folder.digest = self._folder_digest(folder)
         return folders
 
-    def _folder_digest(self, folder: _Folder) -> str:
-        """A hash of everything saved for *folder*, or "" when a file in it could not be read."""
+    def _only_new_calls(self) -> dict[str, _Folder]:
+        """Folders where nothing changed but calls into files that had no function stored so far.
+
+        Those calls are saved with the functions they lead to (`_calls_into`). Without this, filling in
+        one folder of a large project would save again every folder that calls into it.
+        """
+        truncated = [path for path in self.stored.truncated if self.symbols.get(path)]
+        counts = self.writer.stored_symbol_counts(self.name, self.project_id, truncated)
+        filled = {path for path in truncated if not counts.get(path)}
+        return {
+            folder.path: folder for folder in self.changed
+            if filled and folder.digest and folder.path in self.stored.digests
+            and self._folder_digest(folder, not_into=filled) == self.stored.digests[folder.path]
+        }
+
+    def _folder_digest(self, folder: _Folder, not_into: Collection[str] = ()) -> str:
+        """A hash of everything saved for *folder*, or "" when a file in it could not be read.
+
+        Without the calls that lead into the files *not_into*.
+        """
         if any(f.rel_path in self.unread for f in folder.files):
             return ""
         rows = [
@@ -262,7 +288,10 @@ class _Plan:
                     for s in self.symbols.get(f.rel_path, ())
                 ),
                 *(
-                    sorted([e["source_path"], e["target_path"]] for e in edges.get(f.rel_path, ()))
+                    sorted(
+                        [e["source_path"], e["target_path"]] for e in edges.get(f.rel_path, ())
+                        if edges is not self.calls or _file_of(e["target_path"]) not in not_into
+                    )
                     for edges in (self.imports, self.tests, self.calls)
                 ),
             ]
@@ -277,7 +306,8 @@ class _Plan:
         digests: dict[str, str] = {}
         project_digest = ""
         adopted: set[str] = set()
-        for row in self.writer.stored_files_and_folders(self.name, self.project_id):
+        rows = self.writer.stored_files_and_folders(self.name, self.project_id)
+        for row in rows:
             path, role = str(row["path"]), str(row["role"])
             if row.get("digest"):
                 digests[path] = str(row["digest"])
@@ -300,16 +330,17 @@ class _Plan:
                 mtimes[path] = 0.0
             digests.pop(path, None)
             digests.pop(_folder_of(_file_of(path)), None)
-        return _Stored(mtimes, scanned, directories, digests, project_digest, adopted)
+        return _Stored(mtimes, scanned, directories, digests, project_digest, adopted, _truncated(rows))
 
     # -- planning ---------------------------------------------------------------------------
 
     def steps(self) -> list[SaveStep]:
         total = len(self.folders)
-        units = [[self._open(total)], *self._listing(), *self._folder_units(), *self._deletions(),
+        units = [[self._open(total)], *self._listing(), *self._folder_units(), *self._relinked_digests(),
+                 *self._deletions(),
                  *self._project_rows()]
         packed = self._pack(units)
-        pending = len(self.changed)
+        pending = len(self.changed) + len(self.relinked)
         steps = []
         for position, ops in enumerate(packed):
             pending -= sum(op.done for op in ops)
@@ -397,6 +428,14 @@ class _Plan:
                 if _folder_of(_file_of(edge["source_path"])) in done
             ])
             done.add(folder.path)
+
+    def _relinked_digests(self) -> Iterator[list[_Op]]:
+        """After the folders that got the new functions: a save that stops before knows of no new call yet."""
+        rows = [{"path": folder.path, "digest": folder.digest} for folder in self.relinked.values()]
+        for part in _slices(rows, STEP_COST_KB // _FILE_KB):
+            yield [_Op(len(part) * _FILE_KB, lambda writer, part=part: (
+                writer.set_folder_digests(self.name, list(part)), (0, 0)
+            )[1], done=len(part))]
 
     def _calls_into(self, changed: set[str]) -> dict[str, list[_Edge]]:
         """Calls from another folder into each changed one, for functions that may be new to it.

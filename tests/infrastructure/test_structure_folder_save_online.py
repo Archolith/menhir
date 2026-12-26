@@ -303,6 +303,38 @@ def test_a_new_choice_of_function_folders_adds_and_removes_functions(new_project
         assert coverage["function_folders"] == folders and coverage["partial_index"] is False
 
 
+def test_filling_in_a_folder_does_not_save_its_callers_again(new_project, small_steps):
+    """Every folder calls into every other one, so all of them have new calls to store."""
+    project = new_project()
+    project.save(_choosing(_scan(2), ["pkg/a", "pkg/b", "tests"]))
+    saved = project.save(_choosing(_scan(2), ["pkg/a", "pkg/b", "pkg/c", "tests"]))
+    files = [f.rel_path for f in _scan(2).files if f.rel_path.startswith("pkg/c/")]
+    assert saved["entities"] == 1 + len(files) * (1 + 3)  # the project, and each file with its three functions
+    clean = new_project()
+    clean.save(_choosing(_scan(2), ["pkg/a", "pkg/b", "pkg/c", "tests"]))
+    assert project.graph() == clean.graph()
+    assert len(_steps(project, _choosing(_scan(2), ["pkg/a", "pkg/b", "pkg/c", "tests"]))) == 1
+
+
+@pytest.mark.timeout(180)
+def test_filling_in_stopped_anywhere_is_finished_by_the_next_scan(new_project, small_steps, monkeypatch):
+    before, after = _choosing(_scan(2), ["pkg/a", "tests"]), _choosing(_scan(2), ["pkg", "tests"])
+    clean = new_project()
+    clean.save(before)
+    total = len(_steps(clean, after))
+    clean.save(after)
+    assert total > 4
+    for stop in range(1, total):
+        project = new_project()
+        project.save(before)
+        with monkeypatch.context() as patch:
+            _stop_after(patch, stop)
+            with pytest.raises(ConnectionError):
+                project.save(after)
+        project.save(after)
+        assert project.graph() == clean.graph(), f"stopped after {stop} of {total} steps"
+
+
 def test_a_stopped_save_keeps_the_new_choice(new_project, small_steps, monkeypatch):
     """The scan that continues it may be the watcher's, which only knows the stored choice."""
     project = new_project()

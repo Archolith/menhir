@@ -423,6 +423,8 @@ than `STEP_COST_KB` is published in several, each with the same lock and checks
 fingerprint, coverage and observation time are written only with the last step. A missing or superseded scan generation refuses before changing the index;
 an interrupted transaction leaves the previous fingerprint, coverage, entities, and edges. An
 interrupted save by folder leaves whole steps, and the next scan continues with the folders that are left.
+A folder whose only news is calls into files that had no symbol stored so far is not written again: its
+calls are saved with those symbols, and then it gets its new `folder_digest`.
 Traversal, stat, or required-file read failures abort the scan before publication. A deliberate
 file cap (100,000 for a local scan, 5,000 for a remote client's, which must fit an upload) records
 partial coverage and cannot authorize pruning unseen paths; a save by folder deletes only files the

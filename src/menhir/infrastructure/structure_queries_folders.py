@@ -42,7 +42,7 @@ class FolderSaveMixin:
                 WHERE {owner} AND n.structure_path IS NOT NULL
                   AND n.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document', 'directory', 'project']
                 RETURN n.structure_path AS path, n.structure_role AS role, n.source AS source,
-                       n.file_mtime AS mtime, n.folder_digest AS digest,
+                       n.file_mtime AS mtime, n.folder_digest AS digest, n.symbols_truncated AS truncated,
                        n.project_rows_digest AS project_digest,
                        CASE WHEN n.structure_role = 'directory' THEN n.content END AS content
                 """,
@@ -144,6 +144,17 @@ class FolderSaveMixin:
             SET d.folder_digest = $digest
             """,
             {"project": project_name, "path": path, "digest": digest},
+        )
+
+    def set_folder_digests(self, project_name: str, digests: list[dict[str, str]]) -> None:
+        """As `set_folder_digest`, for the ``path`` and ``digest`` of many folders."""
+        self.neo4j.execute(
+            """
+            UNWIND $digests AS row
+            MATCH (d:Entity {structure_project: $project, structure_path: row.path})
+            SET d.folder_digest = row.digest
+            """,
+            {"project": project_name, "digests": digests},
         )
 
     def set_project_rows_digest(self, project_name: str, digest: str) -> None:
