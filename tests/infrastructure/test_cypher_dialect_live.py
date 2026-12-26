@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid as uuidlib
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +91,36 @@ def test_now_is_the_current_instant(store: Any, tag: str) -> None:
         raw = raw.to_native()
     at = decode_instant(raw)
     assert before <= at <= datetime.now(UTC)
+
+
+def test_now_shifted_is_the_current_instant_moved_by_the_seconds(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    shift = 3600
+    now = datetime.now(UTC)
+    # FalkorDB reads the bound instants; Neo4j reads the seconds. Each binds what its form needs.
+    params = {"t": tag, "shift_s": shift}
+    if d.native:
+        params["later_at"] = (now + timedelta(seconds=shift)).isoformat()
+        params["earlier_at"] = (now - timedelta(seconds=shift)).isoformat()
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, "
+        f"later: {d.now_shifted('shift_s', param='later_at', later=True)}, "
+        f"earlier: {d.now_shifted('shift_s', param='earlier_at', later=False)}}})",
+        params=params,
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.later AS later, n.earlier AS earlier",
+        params={"t": tag},
+    )
+    got = {}
+    for key in ("later", "earlier"):
+        raw = rows[0][key]
+        if hasattr(raw, "to_native"):
+            raw = raw.to_native()
+        got[key] = decode_instant(raw)
+    slack = timedelta(seconds=60)
+    assert abs(got["later"] - (now + timedelta(seconds=shift))) < slack
+    assert abs(got["earlier"] - (now - timedelta(seconds=shift))) < slack
 
 
 def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) -> None:

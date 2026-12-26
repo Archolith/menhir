@@ -22,10 +22,7 @@ from typing import Any
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.falkor import (
-    FalkorLiteRepository,
-    encode_instant,
-)
+from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -297,14 +294,11 @@ class _EpisodeGraphTime:
 
     @property
     def _lease_deadline_expression(self) -> str:
-        return (
-            "$episode_deadline" if isinstance(self.neo4j, FalkorLiteRepository)
-            else "datetime() + duration({seconds: $lease_seconds})"
-        )
+        return self._dialect.now_shifted("lease_seconds", param="episode_deadline", later=True)
 
     @property
     def _claim_instant_expression(self) -> str:
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             return "n.processing_started_at = $claim_started_at"
         return (
             "n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds"
@@ -314,19 +308,18 @@ class _EpisodeGraphTime:
     @property
     def _within_enrichment_window_expression(self) -> str:
         return (
-            "n.processing_started_at > $episode_oldest_start" if isinstance(self.neo4j, FalkorLiteRepository)
+            "n.processing_started_at > $episode_oldest_start" if self._dialect.native
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 
     @property
     def _park_recheck_cutoff_expression(self) -> str:
-        return (
-            "$episode_park_recheck_cutoff" if isinstance(self.neo4j, FalkorLiteRepository)
-            else "datetime() - duration({seconds: $park_recheck_s})"
+        return self._dialect.now_shifted(
+            "park_recheck_s", param="episode_park_recheck_cutoff", later=False
         )
 
     def _native_params(self, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
-        if not isinstance(self.neo4j, FalkorLiteRepository):
+        if not self._dialect.native:
             return params
         now = datetime.now(UTC)
         out = dict(params or {})
@@ -369,6 +362,6 @@ class _EpisodeGraphTime:
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         target = executor or self.neo4j
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             query = self._native_not_marked_query(query)
         return target.execute(query, params=self._native_params(params), **kwargs)
