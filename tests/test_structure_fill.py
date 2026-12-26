@@ -150,7 +150,7 @@ def test_the_scan_asks_which_folders_to_fill(root: Path, tmp_path: Path) -> None
     memory = ScanMemory(tmp_path / "m.db")
     scan = ProjectScanner().scan(root, function_folders=["lib"], filled_folders=["kernel"], fill=fill, memory=memory)
     ((sizes, chosen, filled),) = asked
-    assert set(sizes.values()) == {26} and len(sizes) == 6
+    assert sizes == {path.relative_to(root).as_posix(): path.stat().st_size for path in root.rglob("*.py")}
     assert (chosen, filled, scan.filled_folders) == (["lib"], ["kernel"], ["kernel", "net"])
     assert scan == ProjectScanner().scan(root, function_folders=["lib"], filled_folders=["kernel", "net"])
 
@@ -243,6 +243,7 @@ def test_answers_say_nothing_of_folders_once_all_are_filled() -> None:
     (["main.c"], 20, ["lib", "main.c"]),  # never the whole project for a file at the top
     (["drivers/top.c", "drivers/usb/u.c"], 10, ["drivers/top.c", "drivers/usb", "lib"]),
     (["drivers/"], 10, ["drivers/gpu", "lib"]),  # a large folder in parts
+    (["kernel/fork.c", "drivers/gpu/x.c", "main.c"], 12, ["kernel", "lib", "main.c"]),  # what still fits
     (["drivers/"], 100, ["drivers", "lib"]),
     (["lib/util.c", "gone.c", "nowhere/"], 10, ["lib"]),
 ])

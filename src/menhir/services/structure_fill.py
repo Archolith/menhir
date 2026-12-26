@@ -303,10 +303,8 @@ def folders_asked_for(
         else:
             units = missing.units(path, piece) if path in missing.total else []
         for unit in units:
-            if lies_in_any(unit, done):
+            if lies_in_any(unit, done) or (added and added + missing.total[unit] > piece):
                 continue
-            if added and added + missing.total[unit] > piece:
-                return clean_function_folders(done)
             done.add(unit)
             added += missing.total[unit]
     return clean_function_folders(done)
