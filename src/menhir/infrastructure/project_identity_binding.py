@@ -54,7 +54,7 @@ import os
 import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from menhir.domain.project_identity import normalize_project_root_path
 from menhir.domain.remote_host import REMOTE_HOST_PREFIX, remote_host
@@ -600,6 +600,10 @@ def binding_for_root(neo4j: Any, root_path: str, *, host: str | None = None) -> 
     return None
 
 
+class _GraphReader(Protocol):
+    def execute(self, query: str, params: dict[str, Any], /) -> list[dict[str, Any]]: ...
+
+
 @dataclass(frozen=True)
 class NestedTarget:
     """What a nested repository folder resolves to on the publishing host."""
@@ -610,7 +614,7 @@ class NestedTarget:
 
 
 def resolve_nested_repos(
-    neo4j: Any,
+    neo4j: _GraphReader,
     root_path: str,
     rel_paths: Iterable[str],
     *,
@@ -683,7 +687,7 @@ def resolve_nested_repos(
 
 
 def nested_links_wrong(
-    neo4j: Any, umbrella_name: str, targets: dict[str, NestedTarget]
+    neo4j: _GraphReader, umbrella_name: str, targets: dict[str, NestedTarget]
 ) -> bool:
     """True when the umbrella's stored CONTAINS_REPO links disagree with *targets*.
 

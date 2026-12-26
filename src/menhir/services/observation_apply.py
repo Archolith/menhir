@@ -80,6 +80,11 @@ def apply_observation(
     return result
 
 
+def _nested_links_wrong(graph_adapter, scan, *, name: str, root_path: str, host: str) -> bool:
+    nested = [str(n.rel_path) for n in (scan.nested_repos or [])]
+    return bool(nested) and graph_adapter.nested_links_wrong(name, root_path, nested, host)
+
+
 def _apply_once(
     graph_adapter,
     observation: dict,
@@ -112,12 +117,10 @@ def _apply_once(
         stored_fingerprint = graph_adapter.get_scan_fingerprint(
             name, project_id=claim.project_id
         )
-        skip = bool(stored_fingerprint == scan.scan_fingerprint)
-        nested = [str(n.rel_path) for n in (scan.nested_repos or [])]
-        if skip and nested:
-            # An unchanged observation still writes when the umbrella's nested links are wrong.
-            skip = not graph_adapter.nested_links_wrong(name, root_path, nested, claim.host)
-        if skip:
+        # An unchanged observation still writes when the umbrella's nested links are wrong.
+        if stored_fingerprint == scan.scan_fingerprint and not _nested_links_wrong(
+            graph_adapter, scan, name=name, root_path=root_path, host=claim.host
+        ):
             graph_adapter.refresh_indexed_binding(
                 name,
                 scan.scan_fingerprint,
