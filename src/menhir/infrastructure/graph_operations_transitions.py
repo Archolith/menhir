@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Iterable
 from typing import Any
 
 from menhir.infrastructure.graph_operations_model import (
@@ -19,6 +20,14 @@ from menhir.infrastructure.graph_operations_model import (
     GraphOperationError,
     _LOCK_RELEASE_STATES,
     _participants_from_request_json,
+)
+from menhir.infrastructure.graph_operations_erasure_result import (
+    ERASURE_RESULT_REASONS,
+    UNRECOGNIZED_REASON,
+    ErasureResult,
+    decode_stored_erasure_result,
+    encode_erasure_result,
+    read_erasure_result,
 )
 from menhir.infrastructure.graph_operations_graph_step import lenient_text
 from menhir.infrastructure.graph_operations_participants import _reopen_participants
@@ -89,12 +98,38 @@ def _record_journal_event(
         )
 
 
+def _add_commit_fields(
+    sets: list[str],
+    params: list[object],
+    commit_graph_work: bool | None,
+    erasure_result: ErasureResult | None,
+    token: str,
+    to_state: str,
+) -> None:
+    """Add the commit-only SET clauses (graph work marker and erasure result)."""
+    if commit_graph_work is not None:
+        sets.append("commit_graph_work = ?")
+        params.append(1 if commit_graph_work else 0)
+    if erasure_result is not None and to_state == "COMMITTED":
+        # Same UPDATE as COMMITTED; only an EXPLICIT_ERASURE row stores a result.
+        sets.append(
+            "erasure_result = CASE WHEN operation_kind = 'EXPLICIT_ERASURE' "
+            "THEN ? ELSE erasure_result END"
+        )
+        params.append(encode_erasure_result(erasure_result, token))
+
+
 class _GraphOperationsTransitionsMixin:
     """Guarded state transitions for journal rows."""
 
     # ------------------------------------------------------------------ transitions
     def mark_committed(
-        self, op_id: str, *, owner_token: str, after_graph_work: bool = True
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        after_graph_work: bool = True,
+        erasure_result: ErasureResult | None = None,
     ) -> None:
         """Move PREPARED -> COMMITTED. Only a PREPARED row may commit.
 
@@ -106,6 +141,9 @@ class _GraphOperationsTransitionsMixin:
         writer can tell "the committer did graph work too" from "the committer only observed mine".
         A refused commit after graph work leaves a durable record (CF-271 F2); one without graph
         work is only logged, because no graph state is in question.
+
+        ``erasure_result`` is written to ``erasure_result`` in the same UPDATE, encoded with this
+        call's token, for an EXPLICIT_ERASURE row only; None leaves the SQL as it was.
         """
         token = _require_token(owner_token, method="mark_committed")
         try:
@@ -116,6 +154,7 @@ class _GraphOperationsTransitionsMixin:
                 set_committed_at=True,
                 owner_token=token,
                 commit_graph_work=after_graph_work,
+                erasure_result=erasure_result,
             )
         except StaleTransitionError as exc:
             if after_graph_work:
@@ -126,6 +165,66 @@ class _GraphOperationsTransitionsMixin:
                     op_id, exc.refusal, exc,
                 )
             raise
+
+    def amend_erasure_result(
+        self,
+        op_id: str,
+        *,
+        add: Iterable[str] = (),
+        remove: Iterable[str] = (),
+    ) -> bool:
+        """Add/remove reason codes on a trusted COMMITTED erasure result.
+
+        One BEGIN IMMEDIATE; refuses (False, no write) unless read_erasure_result trusts the row.
+        Removes run before adds; an unknown added code becomes ``unrecognized_reason``. Only the
+        codes change: base, resumed and the stored token stay as they were.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN IMMEDIATE")
+            with lenient_text(conn):
+                raw = conn.execute(
+                    "SELECT operation_kind, state, resolved_by_token, erasure_result "
+                    "FROM graph_operations WHERE op_id = ?",
+                    (op_id,),
+                ).fetchone()
+            row = None if raw is None else dict(raw)
+            if row is None or read_erasure_result(row) is None:
+                conn.rollback()
+                return False
+            stored = decode_stored_erasure_result(row.get("erasure_result"))
+            if stored is None:
+                conn.rollback()
+                return False
+            codes = set(stored.result.codes)
+            for code in remove:
+                if isinstance(code, str):
+                    codes.discard(code)
+            for code in add:
+                if isinstance(code, str) and code in ERASURE_RESULT_REASONS:
+                    codes.add(code)
+                else:
+                    codes.add(UNRECOGNIZED_REASON)
+            updated = encode_erasure_result(
+                ErasureResult(
+                    base=stored.result.base,
+                    codes=tuple(sorted(codes)),
+                    resumed=stored.result.resumed,
+                ),
+                stored.token,
+            )
+            cursor = conn.execute(
+                "UPDATE graph_operations SET erasure_result = ? "
+                "WHERE op_id = ? AND operation_kind = 'EXPLICIT_ERASURE' "
+                "  AND state = 'COMMITTED' AND resolved_by_token = ?",
+                (updated, op_id, stored.token),
+            )
+            if cursor.rowcount != 1:
+                conn.rollback()
+                return False
+            conn.commit()
+            return True
 
     def _record_commit_lost(self, op_id: str, exc: StaleTransitionError) -> None:
         """Best effort: never mask the StaleTransitionError the caller must see."""
@@ -479,6 +578,7 @@ class _GraphOperationsTransitionsMixin:
         set_committed_at: bool = False,
         last_error: str | None = None,
         commit_graph_work: bool | None = None,
+        erasure_result: ErasureResult | None = None,
         refuse_committed_without_erasure_record: bool = False,
     ) -> None:
         """Compare-and-set transition (CF-271).
@@ -518,9 +618,9 @@ class _GraphOperationsTransitionsMixin:
             if last_error is not None:
                 sets.append("last_error = ?")
                 params.append(last_error)
-            if commit_graph_work is not None:
-                sets.append("commit_graph_work = ?")
-                params.append(1 if commit_graph_work else 0)
+            _add_commit_fields(
+                sets, params, commit_graph_work, erasure_result, token, to_state
+            )
             # Retire the live-owner claim the moment the row leaves PREPARED (CF-20b). PREPARED is
             # the only state in which "someone is executing this right now" can be true, so any
             # transition out of it ends the claim.

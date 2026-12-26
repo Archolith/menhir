@@ -663,12 +663,12 @@ class _Backend(NamespaceDeleteMixin):
 
 def test_delete_namespace_reports_the_finished_erase(tmp_path):
     rig = _Rig(tmp_path)
-    rig.crash("namespace")
+    op_id = rig.crash("namespace")
 
     reply = asyncio.run(_Backend(rig).delete_namespace(KEY))
 
     assert (reply["reason"], reply["deleted"], reply["complete"]) == ("erased", 2, True)
-    assert "op_id" not in reply and "message" not in reply
+    assert reply["op_id"] == op_id and "message" not in reply
 
 
 def test_delete_namespace_reply_to_a_refusal_carries_the_op_and_the_command(tmp_path):
