@@ -33,11 +33,13 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from menhir.domain.utils import symbol_structure_path
+from menhir.infrastructure.project_identity_binding import nested_links_wrong
 from menhir.infrastructure.project_scanner import DirEntry, FileEntry, ProjectScanResult, SymbolEntry
 from menhir.infrastructure.structure_queries_core import STRUCTURE_SOURCE, logger
 from menhir.infrastructure.structure_write_fence import WRITER_RENEW_SECONDS
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_identity_binding import NestedTarget
     from menhir.infrastructure.structure_queries import StructureGraphWriter
 
 __all__ = ["STEP_COST_KB", "SaveStep", "plan_folder_saves", "save_steps"]
@@ -113,7 +115,11 @@ class _Stored:
 
 
 def plan_folder_saves(
-    writer: StructureGraphWriter, scan: ProjectScanResult, session_id: str, user_id: str
+    writer: StructureGraphWriter,
+    scan: ProjectScanResult,
+    session_id: str,
+    user_id: str,
+    nested_targets: dict[str, NestedTarget] | None = None,
 ) -> list[SaveStep] | None:
     """The steps that save *scan*, or None when ``write_project`` should save it in one.
 
@@ -123,7 +129,7 @@ def plan_folder_saves(
     """
     if _scan_cost(scan) <= STEP_COST_KB and not writer.saved_by_folder(scan.name):
         return None
-    return _Plan(writer, scan, session_id, user_id).steps()
+    return _Plan(writer, scan, session_id, user_id, nested_targets).steps()
 
 
 def save_steps(
@@ -182,9 +188,15 @@ class _Plan:
     """Compares one scan with the graph and lists the writes that are left."""
 
     def __init__(
-        self, writer: StructureGraphWriter, scan: ProjectScanResult, session_id: str, user_id: str
+        self,
+        writer: StructureGraphWriter,
+        scan: ProjectScanResult,
+        session_id: str,
+        user_id: str,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> None:
         self.scan = scan
+        self.nested_targets = nested_targets
         self.name = scan.name
         self.project_id = scan.project_id
         self.stamps = {
@@ -521,6 +533,12 @@ class _Plan:
                 writer.delete_directories(self.name, list(rows), self.project_id), (0, 0)
             )[1])]
 
+    def _nested_links_wrong(self) -> bool:
+        """True when the stored CONTAINS_REPO links disagree with the resolved nested targets."""
+        if not self.nested_targets:
+            return False
+        return nested_links_wrong(self.writer.neo4j, self.name, self.nested_targets)
+
     def _project_rows(self) -> Iterator[list[_Op]]:
         """What belongs to the project as a whole: dependencies, endpoints and other projects."""
         scan = self.scan
@@ -531,7 +549,7 @@ class _Plan:
             sorted([r.target_project, r.mechanism, r.evidence] for r in scan.cross_project_refs),
             sorted([n.rel_path, n.name] for n in scan.nested_repos),
         ]])
-        if digest == self.stored.project_digest:
+        if digest == self.stored.project_digest and not self._nested_links_wrong():
             return
         rows = [
             (self._row(f"dep:{dep}", "dependency", dep, f"Dependency: {dep}"), "DEPENDS_ON")
@@ -556,6 +574,7 @@ class _Plan:
             linked = writer.write_other_projects(
                 scan, session_id=self.stamps["session_id"], user_id=self.stamps["user_id"],
                 now=self.stamps["now"], prune_calls=self.prune_calls,
+                nested_targets=self.nested_targets,
             )
             if complete:
                 # A file that was not read reported no endpoints.

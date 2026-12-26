@@ -63,6 +63,11 @@ class SchedulerGraphAdapter(Protocol):
     ) -> str | None:
         ...
 
+    def nested_links_wrong(
+        self, project_name: str, root_path: str, rel_paths: list[str], host: str
+    ) -> bool:
+        ...
+
     def begin_structure_scan(self, claim: Any) -> int:
         ...
 

@@ -17,6 +17,7 @@ from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_scanner import ProjectScanResult
     from menhir.infrastructure.structure_write_fence import IdentityClaim, WriteAttribution
 
 
@@ -166,6 +167,14 @@ class IngestScanMixin:
             raise ValueError(f"Project scan refused: no such folder in the project: {', '.join(missing)}")
         return folders
 
+    async def _nested_links_wrong(self, project_name: str, scan: ProjectScanResult, host: str) -> bool:
+        nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
+        if not nested:
+            return False
+        return await self._off_loop(
+            self.built.graph_adapter.nested_links_wrong, project_name, scan.root_path, nested, host
+        )
+
     async def scan_and_write_project(
         self,
         path: str,
@@ -276,7 +285,12 @@ class IngestScanMixin:
                 self.built.graph_adapter.get_scan_fingerprint, project_name,
                 project_id=claim.project_id,
             )
-            if stored_fp and stored_fp == scan.scan_fingerprint:
+            # An unchanged scan still rewrites when the umbrella's nested-repo links are wrong.
+            if (
+                stored_fp
+                and stored_fp == scan.scan_fingerprint
+                and not await self._nested_links_wrong(project_name, scan, claim.host)
+            ):
                 # Same files, possibly a new commit: keep the evidence binding current.
                 await self._off_loop(
                     self.built.graph_adapter.refresh_indexed_binding,

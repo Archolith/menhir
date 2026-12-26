@@ -72,6 +72,12 @@ class StructureMixin:
     ) -> str | None:
         return self._structure.get_scan_fingerprint(project_name, project_id=project_id)
 
+    def nested_links_wrong(
+        self, project_name: str, root_path: str, rel_paths: list[str], host: str
+    ) -> bool:
+        """True when the umbrella's stored CONTAINS_REPO links disagree with its bindings."""
+        return self._structure.nested_links_wrong(project_name, root_path, rel_paths, host)
+
     def get_function_folders(self, project_id: str) -> list[str]:
         return self._structure.get_function_folders(project_id)
 
