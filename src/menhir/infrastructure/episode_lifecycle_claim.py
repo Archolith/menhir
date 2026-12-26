@@ -46,7 +46,7 @@ class EpisodeClaimMixin:
         """
         completed_expr = (
             f"({_TWIN_LINK_OUTCOME_OK} OR size(entities) > 0)"
-            if isinstance(self.neo4j, FalkorLiteRepository)
+            if self._dialect.native
             else _TWIN_LINK_COMPLETE
         )
         rows = self._execute(
@@ -328,7 +328,7 @@ class EpisodeClaimMixin:
         )
         if rows:
             claimed = dict(rows[0])
-            if isinstance(self.neo4j, FalkorLiteRepository):
+            if self._dialect.native:
                 for field in ("reference_time", "queued_at", "processing_started_at", "processing_lease_expires_at"):
                     if claimed.get(field) is not None:
                         claimed[field] = decode_instant(claimed[field])
