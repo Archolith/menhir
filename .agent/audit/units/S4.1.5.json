@@ -2,11 +2,10 @@
   "schema": 1,
   "id": "S4.1.5",
   "title": "get_provenance receipt expansion",
-  "responsibility": "Expand a memory or View node into its receipts: after an ownership check against the caller's namespace, fetch the node's source episodes (uuid, episode_id, source, created_at, clipped content), its SUPPORTED_BY evidence references and its ANCHORED_TO structural paths, and return them as JSON.",
+  "responsibility": "Expand a memory or View node into its receipts: after an ownership check against the caller's namespace, fetch the node's source episodes (uuid, episode_id, source, created_at, clipped content), its SUPPORTED_BY evidence references and its ANCHORED_TO structural paths, and return them as JSON. The receipt query itself lives in the profile reads module that S3.5.12 owns.",
   "parent": "S4.1",
   "risk": "medium",
   "owns": [
-    "src/menhir/infrastructure/memory_queries_provenance.py",
     "src/menhir/mcp/tools/ops/get_provenance.py"
   ],
   "watches": [
@@ -15,7 +14,9 @@
     "src/menhir/core/backend_protocol_ops.py",
     "src/menhir/core/backend_runtime_data_ops_records.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
-    "src/menhir/infrastructure/graph_repository_contracts.py"
+    "src/menhir/infrastructure/graph_repository_contracts.py",
+    "src/menhir/infrastructure/memory_queries_provenance.py",
+    "src/menhir/mcp/withheld.py"
   ],
   "entry_points": [
     "src/menhir/mcp/tools/ops/get_provenance.py#GetProvenanceTool",

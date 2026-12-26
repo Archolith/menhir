@@ -45,6 +45,7 @@
     "src/menhir/domain/turn_role.py",
     "src/menhir/domain/utils.py",
     "src/menhir/infrastructure/__init__.py",
+    "src/menhir/infrastructure/departed_subjects.py",
     "src/menhir/infrastructure/episode_lifecycle_evidence.py",
     "src/menhir/infrastructure/episode_lifecycle_pending.py",
     "src/menhir/infrastructure/episode_lifecycle_twins.py",

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S5.1.5",
   "title": "Structure graph writer",
-  "responsibility": "The Cypher writer that publishes one ProjectScanResult into the structure graph: StructureGraphWriter and its write mixins (project write order and completion marker, document writes, indexed-binding refresh, mtime reads, identity-keyed owner arms, stale-entity and stale-edge pruning, batch entity/symbol/edge MERGEs, inferred cross-project edges), the split of a large scan into folder steps that each fit one transaction (structure_publication.py), plus the Falkor backend mixin that admits a structure writer under the fence before delegating to it. The structure_queries_reads mixin the facade composes is the 13 query modes and belongs to S5.2; the identity settle/fence/transfer machinery belongs to S5.1.4.",
+  "responsibility": "The Cypher writer that publishes one ProjectScanResult into the structure graph: StructureGraphWriter and its write mixins (project write order and completion marker, document writes, indexed-binding refresh, mtime reads, identity-keyed owner arms, stale-entity and stale-edge pruning, batch entity/symbol/edge MERGEs, inferred cross-project edges), the split of a large scan into folder steps that each fit one transaction (structure_publication.py), plus the Falkor backend mixin that admits a structure writer under the fence before delegating to it. The structure_queries_reads mixin the facade composes is the 13 query modes and belongs to S5.2; the identity settle/fence/transfer machinery belongs to S5.1.4. Also owns taking over rows that earlier identities left under a project's name, and keeping the row of a removed file while a memory or todo still points at it.",
   "parent": "S5.1",
   "risk": "high",
   "owns": [
@@ -14,7 +14,9 @@
     "src/menhir/infrastructure/structure_queries_index.py",
     "src/menhir/infrastructure/structure_queries_cleanup.py",
     "src/menhir/infrastructure/structure_queries_writes.py",
-    "src/menhir/infrastructure/falkor_backend/structure_writes.py"
+    "src/menhir/infrastructure/falkor_backend/structure_writes.py",
+    "src/menhir/infrastructure/structure_queries_adopt.py",
+    "src/menhir/infrastructure/structure_queries_retire.py"
   ],
   "watches": [
     "src/menhir/infrastructure/structure_queries_reads.py",
@@ -34,7 +36,9 @@
     "src/menhir/infrastructure/structure_queries_writes.py#StructureWritesMixin._write_symbols",
     "src/menhir/infrastructure/structure_queries_cleanup.py#CleanupMixin._delete_stale_role_entities",
     "src/menhir/infrastructure/falkor_backend/structure_writes.py#StructureWritesMixin.write_project_structure",
-    "src/menhir/infrastructure/falkor_backend/structure_writes.py#StructureWritesMixin.write_document"
+    "src/menhir/infrastructure/falkor_backend/structure_writes.py#StructureWritesMixin.write_document",
+    "src/menhir/infrastructure/structure_queries_adopt.py#AdoptMixin",
+    "src/menhir/infrastructure/structure_queries_retire.py#RetireMixin"
   ],
   "tests": [
     "tests/test_structure_queries.py",
@@ -42,7 +46,8 @@
     "tests/infrastructure/test_structure_folder_save_online.py",
     "tests/test_structure_edges_c2.py",
     "tests/infrastructure/test_cf99_prune_identity_keying.py",
-    "tests/infrastructure/test_cf257_detached_write_identity.py"
+    "tests/infrastructure/test_cf257_detached_write_identity.py",
+    "tests/test_structure_adopt.py"
   ],
   "invariants": [
     {

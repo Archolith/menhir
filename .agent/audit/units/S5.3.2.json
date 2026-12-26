@@ -26,7 +26,10 @@
     "src/menhir/domain/namespace.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/clock.py",
-    "src/menhir/infrastructure/neo4j_backend/entity_reads.py"
+    "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/structure_queries_retire.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/tool_event_repository.py#ToolEventRepository",

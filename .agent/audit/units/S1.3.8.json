@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "S1.3.8",
+  "title": "Erase attempts, checked deletes and namespace member list",
+  "responsibility": "Prove that the attempt still running owns the fence at every erase write: take and release a per-attempt fence entry by compare-and-set on the erasure epoch, run each delete only after re-checking that entry under the fence locks, build and check the exact list of nodes a namespace erase may delete, and share the one predicate that says what is in a namespace erase's scope.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+    "src/menhir/infrastructure/namespace_erase_member_listing.py",
+    "src/menhir/infrastructure/namespace_erase_members.py",
+    "src/menhir/infrastructure/namespace_erase_scope.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_cypher.py",
+    "src/menhir/infrastructure/memory_queries_erasure.py",
+    "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+    "src/menhir/infrastructure/neo4j.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/erasure_fence_attempts.py#take_attempt",
+    "src/menhir/infrastructure/erasure_fence_attempts.py#release_attempt",
+    "src/menhir/infrastructure/erasure_fence_attempts.py#take_attempt_for_namespace_replay",
+    "src/menhir/infrastructure/erasure_attempt_guard.py#run_checked",
+    "src/menhir/infrastructure/erasure_attempt_guard.py#run_checked_members",
+    "src/menhir/infrastructure/namespace_erase_members.py#check_rows",
+    "src/menhir/infrastructure/namespace_erase_member_listing.py#list_namespace_members",
+    "src/menhir/infrastructure/erasure_fence_loop_guard.py#warn_if_on_event_loop"
+  ],
+  "tests": [
+    "tests/test_erased_key_records.py",
+    "tests/test_erased_key_records_online.py",
+    "tests/test_erasure_attempt_guard.py",
+    "tests/test_erasure_attempt_guard_online.py",
+    "tests/test_erasure_attempt_replay.py",
+    "tests/test_erasure_attempt_wiring.py",
+    "tests/test_erasure_coordinator.py",
+    "tests/test_erasure_departed.py",
+    "tests/test_erasure_ended_mark.py",
+    "tests/test_erasure_fence_attempts.py",
+    "tests/test_erasure_fence_attempts_online.py",
+    "tests/test_erasure_repair_row_fence.py",
+    "tests/test_erasure_repair_row_fence_online.py",
+    "tests/test_namespace_erase_members.py",
+    "tests/test_namespace_erase_members_online.py",
+    "tests/test_saga_complete_erasure.py",
+    "tests/test_typed_assertion_erase_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Taking a fence is a compare-and-set on its erasure epoch: a changed epoch updates nothing and starts the round again, and an attempt with no id or no ownership check is refused before any write. (src/menhir/infrastructure/erasure_fence_attempts.py:124-153; src/menhir/infrastructure/erasure_fence_attempts.py:156-205)"
+    },
+    {
+      "id": "I2",
+      "text": "Neo4j takes all of an attempt's fences in one transaction or none; FalkorDB holds the fence locks, resolves the keys again under the hold, and leaves keys taken before a failure for the next attempt, because there is no rollback. (src/menhir/infrastructure/erasure_fence_attempts.py:225-265; src/menhir/infrastructure/erasure_fence_attempts.py:268-306)"
+    },
+    {
+      "id": "I3",
+      "text": "Every guarded delete re-scans the fences under the locks and refuses when another attempt's entry lists the op, or when a sealed attempt finds no fence at all. (src/menhir/infrastructure/erasure_attempt_guard.py:83-109; src/menhir/infrastructure/erasure_attempt_guard.py:133-147; src/menhir/infrastructure/erasure_attempt_guard.py:150-175)"
+    },
+    {
+      "id": "I4",
+      "text": "On Neo4j the check and the delete commit in one transaction, so a refusal leaves the graph unchanged. (src/menhir/infrastructure/erasure_attempt_guard.py:112-130; src/menhir/infrastructure/erasure_attempt_guard.py:178-201)"
+    },
+    {
+      "id": "I5",
+      "text": "A member-checked delete restarts when the doomed set changes and gives up with an ordinary error after a fixed number of rounds rather than deleting an unlisted node. (src/menhir/infrastructure/erasure_attempt_guard.py:204-229; src/menhir/infrastructure/namespace_erase_members.py:214-242)"
+    },
+    {
+      "id": "I6",
+      "text": "One scope predicate decides which nodes a namespace erase removes directly, shared by the delete, count and key records; the member listing runs the deletes' own selection text. (src/menhir/infrastructure/namespace_erase_scope.py:12-28; src/menhir/infrastructure/namespace_erase_member_listing.py:27-58)"
+    },
+    {
+      "id": "I7",
+      "text": "Calling a blocking fence operation on the event loop is logged and never raises. (src/menhir/infrastructure/erasure_fence_loop_guard.py:23-38)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.3.3",
+    "S1.3.4",
+    "S1.3.6",
+    "S1.3.7"
+  ],
+  "exclusions": []
+}
