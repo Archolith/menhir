@@ -474,8 +474,9 @@
     "driver": 8
   },
   "src/menhir/infrastructure/episode_lifecycle_embedding.py": {
-    "driver": 11,
-    "query": 6
+    "construction": 1,
+    "driver": 4,
+    "query": 3
   },
   "src/menhir/infrastructure/episode_lifecycle_evidence.py": {
     "driver": 2,
@@ -808,7 +809,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 12,
+    "query": 15,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {

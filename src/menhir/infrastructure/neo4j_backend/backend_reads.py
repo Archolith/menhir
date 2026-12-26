@@ -36,6 +36,134 @@ class BackendReadsMixin:
 
         return GraphStructureReads(self._store)
 
+    # --- Source embedding backfill and re-embed listings (#1158) ------------------------------------
+
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.episode_lifecycle_core import (
+            SOURCE_EMBEDDING_FAILURE_COOLDOWN,
+            source_embedding_population_cypher,
+        )
+
+        where = [
+            *source_embedding_population_cypher(),
+            "(n.content_embedding IS NULL OR ($model IS NOT NULL"
+            " AND coalesce(n.content_embedding_model, '') <> $model))",
+            "($after_uuid IS NULL OR n.uuid > $after_uuid)",
+            "($ready_only = false OR n.processing_state = 'READY')",
+            "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
+            "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
+            " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
+        ]
+        params: dict[str, Any] = {
+            "limit": limit,
+            "after_uuid": after_uuid,
+            "model": model,
+            "ready_only": bool(ready_only),
+            "settled_only": bool(settled_only),
+            "max_failures": max_failures,
+            "failure_cooldown": SOURCE_EMBEDDING_FAILURE_COOLDOWN,
+            **tenant_scope_params(namespace),
+        }
+        where.append(tenant_scope_cypher("n"))
+        rows = self._store.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(where)}
+            RETURN n.uuid AS uuid, n.content AS content
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params=params,
+        )
+        return list(rows)
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
+        from menhir.infrastructure.episode_lifecycle_core import (
+            VECTOR_RECEIPT_CURRENT_CYPHER,
+            source_embedding_population_cypher,
+        )
+        from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+
+        rows = self._store.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(source_embedding_population_cypher())}
+              AND {fence_key_cypher("n")} IN $namespaces
+              AND n.processing_state IN ['READY', 'FAILED']
+              AND ($uuids IS NULL OR n.uuid IN $uuids)
+              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+              AND NOT (coalesce(size(n.content_embedding), 0) > 0
+                       AND coalesce(n.content_embedding_model, '') = $model
+                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
+                   toString(n.content_embedding_at) AS content_embedding_at
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params={
+                "namespaces": list(namespaces),
+                "model": model,
+                "uuids": list(uuids) if uuids is not None else None,
+                "after_uuid": after_uuid,
+                "limit": limit,
+                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
+            },
+            timeout_s=60.0,
+        )
+        return list(rows)
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+        from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+
+        rows = self._store.execute(
+            f"""
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WITH namespace, coalesce(size(f.erasing_ops), 0) AS erasing
+            CALL (namespace) {{
+                MATCH (n:Episodic)
+                WHERE {menhir_queue_episode_cypher()}
+                  AND n.processing_state IN ['PENDING', 'ENRICHING']
+                  AND {fence_key_cypher("n")} = namespace
+                RETURN count(n) AS in_flight
+            }}
+            RETURN namespace, erasing, in_flight
+            """,
+            params={"namespaces": list(namespaces)},
+            timeout_s=60.0,
+        )
+        return {
+            str(row["namespace"]): {
+                "erasing": int(row["erasing"]),
+                "in_flight": int(row["in_flight"]),
+            }
+            for row in rows
+        }
+
     def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 

@@ -138,6 +138,36 @@ class GraphBackend(ABC):
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
         raise GraphOperationNotImplemented(self.name, "embedding_dimension_health")
 
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_missing_content_embedding")
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_needing_reembed")
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        raise GraphOperationNotImplemented(self.name, "episodes.reembed_scope_state")
+
     def client_read_timeout_seconds(self) -> float | None:
         raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
 

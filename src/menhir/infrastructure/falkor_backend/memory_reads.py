@@ -256,3 +256,65 @@ class MemoryReadsMixin:
         return MemoryQueryRepository(self._store)._load_derived_rederive_item_impl(  # noqa: SLF001 - composed read mixin, same package
             item_kind, item_uuid, namespace, native=True
         )
+
+    # --- Source embedding backfill and re-embed listings (#1158) ------------------------------------
+
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        from menhir.infrastructure.episode_lifecycle_core import SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_episodes_missing_content_embedding_falkor,
+        )
+
+        return list_episodes_missing_content_embedding_falkor(
+            self._store,
+            namespace=namespace,
+            model=model,
+            after_uuid=after_uuid,
+            ready_only=ready_only,
+            settled_only=settled_only,
+            max_failures=max_failures,
+            failure_cooldown_days=SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS,
+            limit=limit,
+        )
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_episodes_needing_reembed_falkor,
+        )
+
+        return list_episodes_needing_reembed_falkor(
+            self._store,
+            namespaces=list(namespaces),
+            model=model,
+            uuids=list(uuids) if uuids is not None else None,
+            after_uuid=after_uuid,
+            limit=limit,
+        )
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            reembed_scope_state_falkor,
+        )
+
+        return reembed_scope_state_falkor(self._store, namespaces)
