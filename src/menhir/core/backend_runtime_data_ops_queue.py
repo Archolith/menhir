@@ -30,6 +30,10 @@ class QueueMixin:
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
     ) -> dict[str, Any]:
         session = new_session(user_id, session_id=session_id)
         queue_kwargs: dict[str, Any] = {
@@ -49,10 +53,25 @@ class QueueMixin:
             queue_kwargs["bootstrap_scope"] = bootstrap_scope
         if store_only:
             queue_kwargs["store_only"] = True
+        if applies_to is not None or project is not None or situation is not None or explicit:
+            from menhir.domain.preference_input import preference_input
+            from menhir.infrastructure.preference_scopes import resolve_preference
+
+            if idempotency_key or store_only or flagged or bootstrap_scope or turn_evidence_uuid or role or diff:
+                raise ValueError("Use a standalone preference write without other episode options.")
+            preference = preference_input(applies_to, project, situation, explicit, user_statement)
+            queue_kwargs["preference"] = await self._off_loop(
+                resolve_preference, self.built.graph_adapter, preference
+            )
         result = await self.built.ingest_service.queue_episode_for_enrichment(
             text, session, source, **queue_kwargs
         )
-        return _to_jsonable(result)
+        response = _to_jsonable(result)
+        if "preference" in queue_kwargs:
+            from menhir.domain.preference_input import preference_receipt
+
+            response["preference_receipt"] = preference_receipt(queue_kwargs["preference"])
+        return response
 
     async def record_turn_evidence(
         self,

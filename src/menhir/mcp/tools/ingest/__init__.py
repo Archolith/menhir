@@ -3,6 +3,7 @@
 from .add_candidate import AddCandidateTool
 from .add_memory import AddMemoryTool
 from .add_memory_and_track import AddMemoryAndTrackTool
+from .add_preference import AddPreferenceTool
 from .close_memory import CloseMemoryTool
 from .delete_memories import DeleteMemoriesTool
 from .delete_memory import DeleteMemoryTool
@@ -23,4 +24,4 @@ from .review_merge import ReviewMergeTool
 from .review_split import ReviewSplitTool
 from .unflag_memory import UnflagMemoryTool
 
-INGEST_TOOLS = [AddMemoryTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, RetireMemoryTool, RestoreMemoryTool, DeleteMemoryTool, DeleteMemoriesTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool, ListCandidatesTool, ReviewCandidateTool, ReviewMergeTool, ReviewSplitTool, HostRepositoryTool, UnhostRepositoryTool, ListHostedRepositoriesTool]
+INGEST_TOOLS = [AddMemoryTool, AddPreferenceTool, AddMemoryAndTrackTool, FlagMemoryTool, UnflagMemoryTool, PromoteMemoryTool, RetireMemoryTool, RestoreMemoryTool, DeleteMemoryTool, DeleteMemoriesTool, IngestProjectTool, IngestDocumentTool, CloseMemoryTool, AddCandidateTool, ListCandidatesTool, ReviewCandidateTool, ReviewMergeTool, ReviewSplitTool, HostRepositoryTool, UnhostRepositoryTool, ListHostedRepositoriesTool]

@@ -582,6 +582,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "uuid, no retry key, source or anchor is read from the graph",
     ),
     CopierEntry(
+        _I + "candidate_repository", "pending_candidate_refresh",
+        "updated evidence from the scanner for a pending candidate", Gate.G_COPY,
+        "Query builder shared by CandidateRepository.create_candidate and the separately "
+        "registered FalkorCandidateRepository.create_candidate. Both check the candidate retry "
+        "key under execute_copy_fenced with NEW_TEXT. MATCH cannot recreate a rejection.",
+        gate_at=(_I + "candidate_repository", "CandidateRepository.create_candidate"),
+    ),
+    CopierEntry(
         _I + "candidate_repository", "CandidateRepository.create_candidate",
         "candidate content from the caller", Gate.G_COPY,
         "runs under execute_copy_fenced with NEW_TEXT and the candidate retry key "

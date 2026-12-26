@@ -67,6 +67,13 @@ class TemporalBackend(Protocol):
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: object = None,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
+        user_statement: str | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]:
         """Create/refresh a CANDIDATE :Entity node (review tier). Bypasses enrichment queue.
 

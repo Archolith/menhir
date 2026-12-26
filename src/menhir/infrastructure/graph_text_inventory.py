@@ -159,12 +159,12 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
 ENTITY_KNOWN_TEXT_PROPERTIES: tuple[str, ...] = (
     "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
     "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-    "candidate_structured",
+    "candidate_structured", "candidate_projects", "preference_json", "preference_key",
 )
 
 GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     TextHolder(
-        "Episodic", "node", ("content", "source_description", "name"),
+        "Episodic", "node", ("content", "source_description", "name", "preference_json", "preference_key"),
         (HolderSelector.UUID, HolderSelector.CLOSURE), EraseAction.DELETE_OR_TOMBSTONE,
     ),
     TextHolder(

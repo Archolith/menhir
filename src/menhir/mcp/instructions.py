@@ -45,4 +45,5 @@ or degraded results; continue from local evidence only when sufficient. Use auth
 Store durable, verified lessons when permitted; never secrets. Write a decision together with its \
 reason and the alternative rejected, so a later "why" can be recalled. Use add_memory_and_track \
 when the write must be recallable in this session; keep its episode id and observe that id with \
-get_enrichment_status, never by writing again. Otherwise use add_memory."""
+get_enrichment_status, never by writing again. For standing instructions use add_preference with general, project, situation or unknown. \
+Only mark scope explicit when the user states it. Otherwise use add_memory."""

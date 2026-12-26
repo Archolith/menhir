@@ -795,6 +795,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                         n.processing_llm_active_endpoint = null
                     // The node is kept so the queue stops. the erased text is not.
                     REMOVE n.content, n.content_embedding, n.content_embedding_model,
+                           n.preference_json, n.preference_key,
                            n.diff, n.ingest_key, n.ingest_request_sha256,
                            n.ingest_source_capture_version, n.ingest_embedding_input_version,
                            n.ingest_embedding_input_sha256, n.ingest_embedding_input_at,

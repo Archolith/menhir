@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from menhir.domain.preference import Preference
     from collections.abc import Callable, Collection, Mapping, Sequence
     from datetime import datetime
     from menhir.infrastructure.graph_tx_types import GraphExecutor
@@ -90,6 +91,9 @@ class CandidateRepositoryContract(Protocol):
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: StructuredCandidate | None = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(

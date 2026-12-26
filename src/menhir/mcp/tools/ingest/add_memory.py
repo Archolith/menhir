@@ -145,7 +145,7 @@ async def add_memory(
     role: str | None = None,
     idempotency_key: str | None = None,
 ) -> str:
-    """Queue a memory for enrichment. Use this to remember facts, preferences, decisions, or anything worth keeping.
+    """Queue a memory for enrichment. Use this for facts and decisions. Use add_preference for standing preferences.
 
     Args:
         text: The memory content to store. Be specific and self-contained.
@@ -182,7 +182,7 @@ class AddMemoryTool(BaseTextTool):
     read_only_hint = False
     destructive_hint = False
     open_world_hint = True
-    description = "Queue a memory for enrichment (TEMPORAL + valid_at writes directly instead)."
+    description = "Queue a memory for enrichment (TEMPORAL + valid_at writes directly instead). Use add_preference for standing preferences."
 
     async def endpoint(
         self,
@@ -199,7 +199,7 @@ class AddMemoryTool(BaseTextTool):
         role: str | None = None,
         idempotency_key: str | None = None,
     ) -> str:
-        """Queue a memory for enrichment. Use this to remember facts, preferences, decisions, or anything worth keeping.
+        """Queue a memory for enrichment. Use this for facts and decisions. Use add_preference for standing preferences.
 
         Args:
             text: The memory content to store. Be specific and self-contained.

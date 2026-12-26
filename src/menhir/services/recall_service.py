@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from menhir.domain.recall import QueryPreset, RecallResult
@@ -19,6 +19,7 @@ from menhir.services.recall_policies import (
     _oracle_similarity as _oracle_similarity,
 )
 from menhir.services.recall_pipeline import run_recall, run_recall_history
+from menhir.services.recall_pipeline_core import _PROGRAMMING_ERRORS
 from menhir.services.recall_support import RecallSupportMixin
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 from menhir.services.scoring_service import (
@@ -97,7 +98,7 @@ class RecallService(RecallSupportMixin):
             raise ValueError("limit must be positive")
         if candidate_k <= 0:
             raise ValueError("candidate_k must be positive")
-        return await run_recall(
+        result = await run_recall(
             self, query,
             preset=preset,
             limit=limit,
@@ -118,6 +119,39 @@ class RecallService(RecallSupportMixin):
             update_access=update_access and not self.read_only,
             source_memory_limit=source_memory_limit, counted_verdict_limit=counted_verdict_limit,
             source_memory_sources=source_memory_sources,
+        )
+
+        return await self._label_preferences(result, namespace, file_context_project)
+
+    async def _label_preferences(
+        self, result: RecallResult, namespace: str | None, project: str | None,
+    ) -> RecallResult:
+        """Resolve only final hits, once for both ranked entities and source episodes."""
+        lookup = getattr(self.graph_adapter, "preference_scopes", None)
+        if lookup is None:
+            return result
+        ids = list(dict.fromkeys(item.uuid for item in (*result.results, *(result.source_memories or ()))))
+        if not ids:
+            return result
+        try:
+            scopes = await asyncio.to_thread(lookup, ids, namespace=namespace, project=project)
+        except _PROGRAMMING_ERRORS:
+            raise
+        except Exception:  # noqa: BLE001 - preserve recall during a graph outage, withhold applicability
+            warning = "Preference scope unavailable. Verify standing instructions before applying them."
+            result = replace(result, note=" ".join(filter(None, (result.note, warning))))
+            scopes = {uuid: {"applies_to": "unknown", "applies_here": False, "warning": warning}
+                      for uuid in ids}
+        if not scopes:
+            return result
+        return replace(
+            result,
+            results=[replace(row, preference_scope=scopes[row.uuid]) if row.uuid in scopes else row
+                     for row in result.results],
+            source_memories=tuple(
+                replace(row, preference_scope=scopes[row.uuid]) if row.uuid in scopes else row
+                for row in result.source_memories
+            ) if result.source_memories is not None else None,
         )
 
     recall_history = run_recall_history  # drill-down; run_recall_history takes the service first

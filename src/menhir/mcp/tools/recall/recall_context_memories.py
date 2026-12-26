@@ -148,6 +148,7 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     {
                         "uuid": scored.get("uuid"),
                         "name": scored.get("name"),
+                        "preference_scope": scored.get("preference_scope"),
                         "changed_values": scored.get("changed_values"),
                         "scope": scored.get("scope"),
                         "type": scored.get("memory_type"),
