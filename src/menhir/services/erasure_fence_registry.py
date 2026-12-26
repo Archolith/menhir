@@ -641,6 +641,10 @@ COPIERS: tuple[CopierEntry, ...] = (
         "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digests",
+        "hashes of folders' code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
         _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
         "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
     ),
