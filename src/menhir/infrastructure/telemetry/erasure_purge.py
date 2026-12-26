@@ -807,3 +807,17 @@ def purge_content(
         skipped_unaddressable=tuple(skipped),
         skipped_no_subjects=tuple(no_subjects),
     )
+
+
+def saved_queries_left(conn: sqlite3.Connection, op_id: str) -> bool:
+    """Whether the opt-in query log still holds query text this operation cannot address.
+
+    Only a namespace erase reaches it (the log is namespace-keyed); a memory erase carries no
+    NAMESPACE subject and leaves its rows behind. A missing table holds nothing, so it is False.
+    """
+    present = _present_types(conn, ErasureSubjects(op_id=op_id))
+    return (
+        "NAMESPACE" not in (present or frozenset())
+        and _table_exists(conn, "recall_query_log")
+        and _has_content(conn, "recall_query_log", "query")
+    )

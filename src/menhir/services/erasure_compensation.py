@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
+from menhir.domain.erasure import only_saved_queries_unchecked
+
 logger = logging.getLogger(__name__)
 
 
@@ -19,7 +21,10 @@ def _erase_and_clear(graph_adapter: Any, episode_uuid: str, factory: Callable[[A
 
     coordinator = (factory or _default_coordinator)(graph_adapter)
     outcome = coordinator.erase_memory(episode_uuid)
-    if outcome.get("reason") not in DELETION_SUCCEEDED_REASONS:
+    finished = outcome.get("reason") in DELETION_SUCCEEDED_REASONS or (
+        only_saved_queries_unchecked(outcome)
+    )
+    if not finished:
         raise RuntimeError("Coordinator did not confirm complete twin erasure")
     getattr(graph_adapter, "clear_erasure_compensation")(episode_uuid)
 

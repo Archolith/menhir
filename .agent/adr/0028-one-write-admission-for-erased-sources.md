@@ -251,7 +251,8 @@ Three related fixes complete the behavior but are not part of the admission:
   which retires those Views and leaves their text in place.
 - Remaining reads, including fetch by id, use the existing shared read predicates (#884).
 - An erase that knows it skipped copies it cannot address reports `erased_incomplete` (#895).
-  Today it lists them in `not_covered`, which does not change the erase's `reason`. Saved lab runs
+  For the opt-in query log a memory erase does so with the reason `saved_queries_unchecked`. The
+  erase is still finished: that reason alone never blocks writes or causes a retry. Saved lab runs
   are the exception (amended 2026-12-24): the labs are meant to move out of Menhir (#72) and no
   longer save runs, so a memory erase leaves old saved runs to the diagnostic retention window and
   is not incomplete because of them. `not_covered` still lists them. Amended 2026-12-25 (#895): the

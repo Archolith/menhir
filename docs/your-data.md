@@ -247,7 +247,11 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - **A single-memory erase keeps saved search queries and recall notes.** A saved search query
   (`recall_query_log.query`) is keyed by the namespace the recall ran in and its session, not by
   the memory, so only erasing that namespace (`delete_namespace`) scrubs the query text; its ids,
-  scores and hash stay. An operator-written recall note (`recall_receipts.reason`) is keyed by
+  scores and hash stay. While any saved query text exists, erasing a memory therefore replies
+  `erased_incomplete` with the reason `saved_queries_unchecked`. If that is the only reason, the
+  erase has finished: nothing is blocked or retried, and repeating it changes nothing. Saved
+  queries from any namespace count, and turning the log off does not remove those already saved.
+  The query log is off by default. An operator-written recall note (`recall_receipts.reason`) is keyed by
   session only and carries no namespace, so no erase reaches it. Current versions do not keep
   these notes: the store clears them as they are written, and its upgrade cleared older ones.
 - **A namespace erase also purges the history of items that already left that namespace.** Items
@@ -279,10 +283,21 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   anyway and tries again at the next start. If an older version still runs against the same sidecar
   after that, a run it saves stays until its namespace is erased or the diagnostic retention window
   ends. Erasing one memory does not remove it.
+- **A search running during a namespace erase.** With the query log on, a search that started
+  before the erase can save its query just after the erase cleared the log. That text stays until
+  the namespace is erased again or the 90 days are over.
+- **An erase can end the undo of a merge.** Undo data that names an erased item, or a shared
+  entity or fact whose text the erase had to hide, is cleared. Undoing that merge is then refused
+  with `snapshot_erased`, also when the other merged item was not erased.
+- **A dry run can count too little.** Some derived items are found only while the real erase
+  runs, so it can clear more sidecar rows than its preview showed.
 - Log files may contain memory text and are never rewritten.
 - Backups are not touched by erasure.
 - No tool deletes a single fact edge, a TODO, or a WorkArtifact.
-- Whether Neo4j store files keep deleted bytes after a delete is unknown.
+- **Deleted text can stay in the graph database's files.** After an erase no query returns the
+  text, but Neo4j does not overwrite the old bytes: they were still in its store files,
+  transaction logs and full-text index in a test on Neo4j 5.26 Community. Someone who can read the
+  raw files could recover them. FalkorDB has not been checked (#1706).
 
 The sidecar is compacted hourly (`VACUUM`, then a WAL checkpoint), so content that a purge blanked
 does not survive in free pages after the next compaction.
