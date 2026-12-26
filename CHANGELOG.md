@@ -1,3 +1,27 @@
+## 2026-12-25 - v0.4.0: erases that survive crashes and retries, an embedded FalkorDBLite backend, a people registry and project sync
+
+FalkorDBLite, the people registry and project sync are off until you turn them on. FalkorDBLite needs the `falkor` extra and does not run on native Windows.
+
+Before upgrading from 0.3.22:
+
+- Stop every server on the older version, then back up the graph database and the state directory (default `~/.menhir`). Older versions ignore the new erase records and can open fences that are still held.
+- Do not try to finish an unfinished namespace erase or reset on 0.3.22. Its replay (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) deletes everything now in the namespace, including memories stored since. Upgrade first; 0.4.0 sets such an erase aside for review instead.
+- Replace blank settings with `false`. `X=` now means "not set", so a feature you turned off that way comes back on, including some that call a paid model.
+- If a client policy file lists tools one by one (version 1 or 2), add `get_entity_profile`, `host_repository`, `list_entities`, `list_hosted_repositories`, `review_merge`, `review_split` and `unhost_repository`, or the server refuses to start.
+- Old recall-history rows that never recorded a namespace lose their query text on upgrade. This cannot be undone.
+
+After upgrading:
+
+- Run `menhir saga list --state PREPARED` and `menhir saga list --state NEEDS_REVIEW` to find unfinished erases. Menhir retries `PREPARED` ones itself: it finishes a single-memory erase and moves an old namespace erase to review. A namespace whose erase is in review refuses writes that derive from stored memories until you finish it.
+- `menhir saga complete-erasure OP_ID --by NAME` shows what finishing one would delete. Adding `--apply` runs it. A namespace erase left by 0.3.22 also needs `--include-newer`, which deletes everything now in the namespace, so save what you want to keep first. A reset left by 0.3.22 finishes as an erase: later writes that reuse its old retry keys are refused.
+- `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently. It cannot find an older version that is not linked to an erased View.
+- Each local project is rescanned once. On Neo4j, saving the first index of a large project into a new database could stall for minutes; it now takes seconds (#1700).
+- 0.4.0 installs a Neo4j Python driver older than 6.4, and downgrades a newer one. Drivers 6.4.0 and 6.4.1, which a fresh install of 0.3.22 can pick up, can hang a request forever when several writes run at once (#1704).
+
+What an erase still leaves behind is listed in `docs/your-data.md`.
+
+- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. No dependency changes in this commit.
+
 ## 2026-12-24 - Refresh the SBOM, the third-party license list and the model record
 
 - `sbom.json` now matches the locked runtime dependencies. It was missing 17 packages, among them `onnxruntime`, `tokenizers`, `huggingface-hub`, `tree-sitter` and `detect-secrets`, and listed old versions of 7 others, including `pydantic`.
@@ -31,7 +55,7 @@
 - An erase finished over missing subjects reports the incomplete reason `stored_request_damaged`, with the row closed but the result incomplete.
 - Missing-twin, unknown-provenance and unfenced-in-flight gaps are still reported when a crashed erase is finished later.
 - An erase that only removed or hid derived data now answers `erased` instead of `nothing_to_erase`.
-- Upgrade: finish unfinished namespace erases before upgrading. One left unfinished can need `menhir saga complete-erasure OP_ID --by NAME --apply --include-newer`, plus `--namespace NAME` if its stored request is damaged or its recorded subjects are missing, including when a namespace erase has no recorded namespace.
+- Upgrade: finish namespace erases left unfinished by 0.3.22 after upgrading, not before (see v0.4.0 above). One left unfinished can need `menhir saga complete-erasure OP_ID --by NAME --apply --include-newer`, plus `--namespace NAME` if its stored request is damaged or its recorded subjects are missing, including when a namespace erase has no recorded namespace.
 
 ## 2026-12-24 - delete_namespace refuses a name with spaces around it (#1548)
 
@@ -161,7 +185,7 @@
 
 - `src/menhir/infrastructure/erased_key_records.py` and `src/menhir/services/erasure_coordinator.py`: Before an erase deletes a memory or a namespace, it stores a SHA-256 hash of each turn key and ingest key it is about to remove, with the namespace name and the operation id. No erased text is stored. A reset stores nothing. Nothing reads these records yet; a later change uses them to stop a retried write from bringing erased text back. If they cannot be stored, nothing is deleted and the erase is retried.
 - `src/menhir/infrastructure/schema.py` and `src/menhir/infrastructure/falkor_schema.py`: Two new required indexes. An existing install creates them at its next start.
-- Before you upgrade, let any unfinished namespace reset finish. One left over from an older release counts as an erase, so finishing it after the upgrade records its keys.
+- A namespace reset left unfinished by an older release counts as an erase, so finishing it after the upgrade records its keys. Do not finish it on 0.3.22 (see v0.4.0 above).
 
 ## 2026-12-23 - A retried memory write can no longer bring erased text back (ADR 0028)
 
