@@ -6,8 +6,12 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 from typing import Any
-from .tenancy import pinned_namespace
+
+from menhir.infrastructure.graph_operations_model import encodes_utf8
+from menhir.services.erasure_status import describe_erase_status
+
 from .backend_shared import _to_jsonable
+from .tenancy import pinned_namespace
 
 
 class RecordReadsMixin:
@@ -57,6 +61,29 @@ class RecordReadsMixin:
             pin or (namespace or ""),
             include_similar=not pin,
         )
+
+    async def erase_status(self, op_id: str, *, namespace: str = "") -> dict[str, Any]:
+        """Describe one erase's journal row, bounded by the pin else *namespace*.
+
+        An empty *namespace* with no pin means no limit, so pass None rather than "" to
+        ``describe_erase_status`` (which would normalize it to the default silo).
+        """
+        limit = pinned_namespace() or (namespace or "").strip() or None
+        if (
+            not isinstance(op_id, str)
+            or not op_id.strip()
+            or len(op_id) > 200
+            or not encodes_utf8(op_id)
+        ):
+            return {"found": False}
+        row = await self._off_loop(self._erase_status_row, op_id)
+        described = describe_erase_status(row, namespace=limit)
+        if described is None:
+            return {"found": False}
+        return {"found": True, "erase": described}
+
+    def _erase_status_row(self, op_id: str) -> dict[str, Any] | None:
+        return self._erasure().journal.get(op_id)
 
     async def fetch_node_receipts(
         self, node_uuid: str, *, namespace: str | None = None

@@ -42,6 +42,7 @@ EXPECTED_TOOL_NAMES = frozenset({
     "delete_memories",
     "delete_memory",
     "delete_namespace",
+    "erase_status",
     "list_namespace_memories",
     "flag_memory",
     "force_reenrich",

@@ -109,6 +109,8 @@ stays `PREPARED`, and its `last_error` and the server log name the failure by ex
 The exception is a first attempt that the write fence refused for tenancy before it closed: its
 row is `FAILED`, with no `last_error`, and the same request can be sent again. The subjects it
 recorded stay suppressed.
+An operator can read an erase's recorded progress and outcome at any time with `erase_status`
+(operator tier), giving it the `op_id`; it changes nothing.
 A failure while the graph is deleted leaves writes blocked. A failure in the sidecar purge happens
 after the fence has opened, and a fence that was never sealed blocks nothing.
 
