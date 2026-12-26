@@ -193,10 +193,16 @@ nothing and tries again at the next start if:
 - the graph holds no item that the older history names, so it may be the wrong graph;
 - the `departed_subjects` backfill has not finished.
 
-The history file does not record which graph it belongs to. If it is used with two graphs before
-the job finishes, the job never clears anything. Two mix-ups cannot be detected: a second graph
-that was only used before the upgrade, and an older copy of the same graph restored beside newer
-history. In both, history about items missing from the current graph can be cleared.
+The history file does not record which graph it belongs to. Each normal start records the graph it
+uses, and if two graphs are recorded before the job finishes, the job never clears anything. Some
+mix-ups cannot be detected:
+- a second graph that was only used before the upgrade;
+- a second graph that was only served in benchmark or candidate-readonly mode, or whose identity
+  could not be read;
+- an older copy of the same graph restored beside newer history.
+
+In these cases, history about items missing from the current graph can be cleared. Give each graph
+its own history file to avoid this.
 
 The `delete_namespace` reply adds `undo-merge history that no longer names its namespace` to
 `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be

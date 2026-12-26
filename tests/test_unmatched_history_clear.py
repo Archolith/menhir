@@ -709,6 +709,20 @@ def test_a_second_store_seen_during_the_graph_answer_clears_nothing(
     assert _done_at(db) is None
 
 
+def test_an_unknown_store_identity_clears_nothing_and_is_not_recorded(
+    db: Path, graph: FakeGraph
+) -> None:
+    """Two graphs that both answered "unknown" would otherwise count as the same store."""
+    dead = _uuid()
+    _seed(db, "memory_revisions", dead)
+    graph.identity = None
+
+    assert _run(db, graph) == "not_due"
+
+    assert _keeps_its_text(db, "memory_revisions", dead)
+    assert _rows(db, "SELECT store_identity FROM unmatched_history_clear_stores") == []
+
+
 def test_a_start_that_is_not_due_still_records_its_store(
     new_db: Path, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ) -> None:
