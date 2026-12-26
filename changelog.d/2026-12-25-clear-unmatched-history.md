@@ -13,7 +13,8 @@
   start or later.
 - It clears nothing and tries again at the next start if the graph is empty, unreadable, younger
   than that cutoff or holds no item the older history names, or if the `departed_subjects` backfill
-  has not finished. It never clears if two graphs have used the same history file.
+  has not finished. It never clears if normal starts have recorded two graphs in the same history
+  file; a graph served only in benchmark or candidate-readonly mode is not recorded.
 - `delete_namespace` now adds `undo-merge history that no longer names its namespace` to
   `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
   checked` when the check cannot finish. This applies to `dry_run` and a real erase, and a real
