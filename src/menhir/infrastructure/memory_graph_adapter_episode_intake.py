@@ -124,6 +124,16 @@ class EpisodeIntakeMixin:
     def link_erased_twin(self, episode_uuid: str, resolved_episode_uuid: str) -> bool:
         return self._episodes.link_erased_twin(episode_uuid, resolved_episode_uuid)
 
+    def mark_erasure_leftover(
+        self, episode_uuid: str, copy_uuid: str, *, require_name_proof: bool
+    ) -> bool:
+        return self._episodes.mark_erasure_leftover(
+            episode_uuid, copy_uuid, require_name_proof=require_name_proof
+        )
+
+    def list_erasure_leftovers(self, limit: int) -> list[dict]:
+        return self._episodes.list_erasure_leftovers(limit)
+
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         return self._episodes.list_erased_twin_compensations(limit)
 
