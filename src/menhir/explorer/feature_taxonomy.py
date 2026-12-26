@@ -93,7 +93,6 @@ PARENTS: dict[str, list[str]] = {
     "stats": [
         "get_memory_stats",
         "get_client_context",
-        "rate_recall",
         "review_inbox",
         "list_candidates",
         "view_entropy",

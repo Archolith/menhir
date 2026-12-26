@@ -30,12 +30,19 @@ async def delete_memory(request: Request, uuid: str) -> dict:
         raise_if_refused(outcome)
     codes = outcome.get("incomplete_reasons")
     op_id = own_erase_id(outcome)
+    derived = outcome.get("derived")
+    blocked = derived.get("reread_blocked_sources") if isinstance(derived, dict) else None
     return {
         "uuid": uuid,
         "deleted": outcome.get("reason") in DELETION_SUCCEEDED_REASONS,
         "reason": outcome.get("reason"),
         **({"op_id": op_id} if op_id is not None else {}),
         **({"incomplete_reasons": list(codes)} if codes else {}),
+        **(
+            {"derived": {"reread_blocked_sources": list(blocked)}}
+            if isinstance(blocked, list) and blocked
+            else {}
+        ),
     }
 
 

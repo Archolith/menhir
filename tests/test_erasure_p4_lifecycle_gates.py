@@ -92,3 +92,21 @@ def test_record_cypher_is_gated_on_the_anchor_marker() -> None:
         "subject_uuid: $episode_uuid"
         in _RECORD_CYPHER.split("MERGE (h:TypedAssertionHead")[0]
     )
+
+
+def test_record_cypher_refuses_a_new_claim_from_a_reread_blocked_source() -> None:
+    from menhir.infrastructure.typed_assertion_models import _record_cypher
+
+    for query in (_RECORD_CYPHER, _record_cypher(native=True)):
+        gate = query.split("MERGE (h:TypedAssertionHead")[0]
+        assert "OPTIONAL MATCH (_rb_turn:TurnEvidence)" in gate
+        assert "WHERE _rb_turn.turn_id = $episode_uuid" in gate
+        assert "coalesce(_rb_turn.claim_reread_blocked, false) = true" in gate
+        assert "OPTIONAL MATCH (_rb_episode:Episodic)" in gate
+        assert "WHERE _rb_episode.uuid = $episode_uuid" in gate
+        assert "coalesce(_rb_episode.claim_reread_blocked, false) = true" in gate
+        assert "OPTIONAL MATCH (_rb_existing:TypedAssertion {assertion_key: $assertion_key})" in gate
+        assert "WHERE _rb_marked_cnt = 0 OR _rb_existing_cnt > 0" in gate
+        assert gate.index("$assertion_key") > gate.index("_rb_turn")
+        # The first count keeps a grouping key, so an ErasureMarker refusal stays zero rows.
+        assert "WITH count(_rb_turn)" not in gate

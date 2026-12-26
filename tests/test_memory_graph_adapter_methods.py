@@ -626,7 +626,7 @@ def test_delete_memory_returns_true_for_a_surfaced_assertion() -> None:
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.delete_memory("assertion-1") is True
-    assert "a.assertion_id = $node_uuid" in neo4j.calls[1]["query"]
+    assert "matched_assertion.assertion_id = $node_uuid" in neo4j.calls[1]["query"]
     assert "as_of" not in neo4j.calls[1]["params"]
 
 

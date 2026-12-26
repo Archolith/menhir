@@ -110,12 +110,9 @@ class TelemetryWriter:
             try:
                 write()
             except Exception as exc:  # noqa: BLE001 - telemetry must never break anything
-                if label == "recall_receipt":
-                    logger.warning("Could not register queued recall receipt (%s)", type(exc).__name__)
-                else:
-                    logger.warning(
-                        "Off-loop telemetry write %s failed (%s): %s", label, type(exc).__name__, exc
-                    )
+                logger.warning(
+                    "Off-loop telemetry write %s failed (%s): %s", label, type(exc).__name__, exc
+                )
             finally:
                 self._queue.task_done()
 
@@ -178,15 +175,6 @@ class OffLoopObservabilityWritesMixin:
         if event_loop_caller_waits():
             queued_kwargs = {**kwargs, "created_at": kwargs.get("created_at") or _utc_now_iso()}
             if TELEMETRY_WRITER.submit("recall_query", lambda: parent(*args, **queued_kwargs)):
-                return None
-        return parent(*args, **kwargs)
-
-    # rate_recall reads receipts back, through ``_connect``, which drains this queue first.
-    def record_recall_receipt(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-        parent = super().record_recall_receipt  # type: ignore[misc]
-        if event_loop_caller_waits():
-            queued_kwargs = {**kwargs, "created_at": kwargs.get("created_at") or _utc_now_iso()}
-            if TELEMETRY_WRITER.submit("recall_receipt", lambda: parent(*args, **queued_kwargs)):
                 return None
         return parent(*args, **kwargs)
 

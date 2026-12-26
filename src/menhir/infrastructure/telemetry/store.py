@@ -307,8 +307,8 @@ class McpTelemetryStore(
                     )
                     """
                 )
-                # Self-reported recall usefulness (R8: agent_inference grade — an
-                # operational quality signal only; it never feeds memory heat/promotion).
+                # Legacy: self-reported recall ratings. No longer written; kept for existing
+                # data, which erasure, export, scrubbing and pruning still cover.
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS recall_receipts (

@@ -833,12 +833,10 @@ async def test_public_mcp_budget_is_validated_before_backend(max_tokens):
 
 
 @pytest.mark.asyncio
-async def test_context_mcp_receipt_and_temporal_lookup_keep_session_context_off_loop(monkeypatch):
+async def test_context_mcp_query_log_and_temporal_lookup_keep_session_context_off_loop(monkeypatch):
     import asyncio
     import threading
     from contextvars import ContextVar
-
-    from menhir.mcp import feedback
 
     owner_thread = threading.get_ident()
     session = ContextVar("c22_test_session", default="missing")
@@ -850,24 +848,23 @@ async def test_context_mcp_receipt_and_temporal_lookup_keep_session_context_off_
         calls.append(("lookup", threading.get_ident(), session.get()))
         return "_synthetic header_"
 
-    def footer(*args, **kwargs):
-        calls.append(("footer", threading.get_ident(), session.get()))
-        return "synthetic receipt"
+    def log_query(*args, **kwargs):
+        calls.append(("query_log", threading.get_ident(), session.get()))
 
     backend = MagicMock()
     backend.build_context = AsyncMock(return_value={"context": "synthetic context"})
     tool = BuildContextTool()
     tool.get_backend = MagicMock(return_value=backend)
     monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lookup)
-    monkeypatch.setattr(feedback, "recall_receipt_footer", footer)
+    monkeypatch.setattr("menhir.mcp.recall_query_log.log_recall_query", log_query)
     try:
         output = await tool.endpoint(query="format rows", max_tokens=100, session_id="synthetic-session")
     finally:
         session.reset(token)
     assert asyncio.get_running_loop().is_running()
-    assert [row[0] for row in calls] == ["lookup", "footer"]
+    assert [row[0] for row in calls] == ["lookup", "query_log"]
     assert all(thread != owner_thread and name == "synthetic-session" for _, thread, name in calls)
-    assert "synthetic header" in output and "synthetic receipt" in output
+    assert "synthetic header" in output and "synthetic context" in output
 
 
 def test_rest_context_request_keeps_public_allowance():
@@ -1139,7 +1136,7 @@ async def test_context_result_warden_fields_are_none_when_recall_has_none(show):
 async def test_mcp_context_text_ignores_warden_keys_in_backend_result(monkeypatch):
     monkeypatch.setattr("menhir.mcp.tools.recall.build_context._build_temporal_header", lambda _sid: None)
     monkeypatch.setattr("menhir.mcp.formatters.session_start_warning_lines", AsyncMock(return_value=[]))
-    monkeypatch.setattr("menhir.mcp.feedback.recall_receipt_footer", lambda *a, **k: "")
+    monkeypatch.setattr("menhir.mcp.recall_query_log.log_recall_query", lambda *a, **k: None)
     base = {"context": "packed", "memory_count": 1, "token_estimate": 5, "estimation_mode": "tokenizer",
             "memory_ids": ["m1"], "truncated": False, "preset": "knowledge"}
     extra = {"warden_status": {"state": "SENTINEL-STATUS"}, "warden_notice": "SENTINEL-NOTICE"}

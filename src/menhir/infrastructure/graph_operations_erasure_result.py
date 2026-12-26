@@ -47,6 +47,7 @@ ERASURE_RESULT_REASONS = frozenset(
 )
 
 _RESULT_KEYS = frozenset({"v", "base", "codes", "resumed", "token"})
+_REREAD_KEY = "reread_blocked_sources"
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class ErasureResult:
     base: str
     codes: tuple[str, ...] = ()
     resumed: bool = False
+    reread_blocked_sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -85,26 +87,40 @@ def _encoded_codes(codes: object) -> set[str]:
     return out
 
 
+def _encoded_sources(sources: object) -> list[str]:
+    if not isinstance(sources, (list, tuple, set, frozenset)):
+        return []
+    out: list[str] = []
+    for item in sources:
+        if isinstance(item, str) and item and item not in out:
+            out.append(item)
+    return out
+
+
 def encode_erasure_result(result: ErasureResult, token: str) -> str:
     """Canonical JSON for the column. Unknown values become fixed fallbacks (P3)."""
     try:
         base = result.base if isinstance(result.base, str) else ""
         codes = _encoded_codes(result.codes)
         resumed = result.resumed if isinstance(result.resumed, bool) else False
+        sources = _encoded_sources(result.reread_blocked_sources)
     except Exception:
         base = ""
         codes = {UNRECOGNIZED_REASON}
         resumed = False
+        sources = []
     if base not in ERASURE_RESULT_BASES:
         base = UNKNOWN_BASE_FALLBACK
         codes.add(UNRECOGNIZED_REASON)
-    payload = {
+    payload: dict[str, object] = {
         "v": 1,
         "base": base,
         "codes": sorted(codes),
         "resumed": resumed,
         "token": token if isinstance(token, str) else "",
     }
+    if sources:
+        payload[_REREAD_KEY] = sources
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -115,7 +131,10 @@ def _decoded_json(raw: object) -> dict[str, object] | None:
         obj = json.loads(raw)
     except (TypeError, ValueError, RecursionError):
         return None
-    if not isinstance(obj, dict) or set(obj) != _RESULT_KEYS:
+    if not isinstance(obj, dict):
+        return None
+    keys = set(obj)
+    if keys != _RESULT_KEYS and keys != _RESULT_KEYS | {_REREAD_KEY}:
         return None
     return obj
 
@@ -147,6 +166,21 @@ def _decoded_token(obj: Mapping[str, object]) -> str | None:
     return token if isinstance(token, str) and token else None
 
 
+def _decoded_sources(obj: Mapping[str, object]) -> tuple[str, ...] | None:
+    if _REREAD_KEY not in obj:
+        return ()
+    raw = obj.get(_REREAD_KEY)
+    if not isinstance(raw, list):
+        return None
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item:
+            return None
+        if item not in out:
+            out.append(item)
+    return tuple(out)
+
+
 def decode_stored_erasure_result(raw: object) -> StoredErasureResult | None:
     """Total decoder: any damaged, unknown or wrongly typed stored value reads as None."""
     obj = _decoded_json(raw)
@@ -156,9 +190,21 @@ def decode_stored_erasure_result(raw: object) -> StoredErasureResult | None:
     codes = _decoded_codes(obj)
     resumed = obj.get("resumed")
     token = _decoded_token(obj)
-    if base is None or codes is None or not isinstance(resumed, bool) or token is None:
+    sources = _decoded_sources(obj)
+    if (
+        base is None
+        or codes is None
+        or not isinstance(resumed, bool)
+        or token is None
+        or sources is None
+    ):
         return None
-    return StoredErasureResult(ErasureResult(base=base, codes=codes, resumed=resumed), token)
+    return StoredErasureResult(
+        ErasureResult(
+            base=base, codes=codes, resumed=resumed, reread_blocked_sources=sources
+        ),
+        token,
+    )
 
 
 def decode_erasure_result(raw: object) -> ErasureResult | None:
@@ -195,8 +241,11 @@ def read_erasure_result(row: Mapping[str, object]) -> dict[str, object] | None:
     if stored is None or stored.token != resolved:
         return None
     result = stored.result
-    return {
+    payload: dict[str, object] = {
         "reason": ERASED_INCOMPLETE if result.codes else result.base,
         "incomplete_reasons": list(result.codes),
         "resumed": result.resumed,
     }
+    if result.reread_blocked_sources:
+        payload[_REREAD_KEY] = list(result.reread_blocked_sources)
+    return payload

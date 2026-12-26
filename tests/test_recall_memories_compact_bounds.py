@@ -11,7 +11,7 @@ import pytest
 from menhir.mcp.tools.recall import recall_memories as rm
 from menhir.mcp.tools.recall.recall_memories import RecallMemoriesTool
 
-_VOLATILE = ("retrieved_at", "recall_id")
+_VOLATILE = ("retrieved_at",)
 
 
 def _sources(count: int, length: int) -> list[dict]:

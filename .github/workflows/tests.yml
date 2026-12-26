@@ -10,8 +10,9 @@ on:
     # Docs-only pushes skip CI; their PR already ran the docs-reading offline suite (pr_scope.sh rules).
     paths-ignore: ["docs/**", ".agent/**", "*.md"]
   pull_request:
-  # GitHub merge queue: runs every job a pull_request runs (pr_scope.sh treats any non-PR event as a
-  # full run, and stdio-e2e is skipped as on a PR). Forgejo never emits this event.
+  # GitHub merge queue: the full suite on the exact commit that becomes main. A pull_request run
+  # covers only the affected tests (pr_scope.sh), so this run is the one that gates main; stdio-e2e
+  # is skipped as on a PR. Forgejo never emits this event, so its pull_request runs stay full.
   merge_group:
   # Manual runs; also the way to run stdio-e2e outside a release (see that job).
   workflow_dispatch:
@@ -193,6 +194,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: menhir
+          fetch-depth: 2
+
+      # On a PR push: only the affected tests. The run's summary names every test file left out.
+      - name: Decide test scope
+        id: scope
+        working-directory: menhir
+        run: bash .github/scripts/pr_scope.sh offline
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -229,7 +237,8 @@ jobs:
       #
       # Do not reintroduce `-m unit` to speed this up. Any test added without an
       # explicit marker silently stops running, and the failure mode is invisible:
-      # the job still reports green.
+      # the job still reports green. pr_scope.sh narrows a PR push by file instead, names what it
+      # left out in the run's summary, and never narrows the merge queue or a push to main.
       #
       # Parallel (-n auto, one worker per file with --dist loadfile). It was serial after a
       # 2026-07-12 report of a crashed worker hanging the run; the job's timeout-minutes and
@@ -256,9 +265,11 @@ jobs:
 
       # Runs on every PR, docs-only ones included: this is the job that holds the tests reading
       # real docs (test_docs_tool_references, test_canonical_self_contract_docs, ...). Do not gate it
-      # on .github/scripts/pr_scope.sh.
+      # on the scope step's `run` output.
       - name: Run offline tests
         working-directory: menhir
+        env:
+          MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
         run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
@@ -305,42 +316,42 @@ jobs:
           path: menhir
           fetch-depth: 2
 
-      # Docs-only PRs skip this job's work: steps are gated rather than the whole job, because a
-      # matrix job skipped by a job-level `if` may not report its expanded check names, and those
-      # are required checks. The Ubuntu offline-tests job always runs the docs-reading tests.
+      # A PR push skips this job's work unless every test must run; the merge queue runs it. Steps
+      # are gated rather than the whole job, because a matrix job skipped by a job-level `if` may
+      # not report its expanded check names, and those are required checks.
       - name: Decide test scope
         id: scope
         working-directory: menhir
-        run: bash .github/scripts/pr_scope.sh
+        run: bash .github/scripts/pr_scope.sh platform
 
       - name: Set up Python
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
 
       - name: Install uv
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: python -m pip install uv
 
       - name: Locate uv cache
         id: uv-cache
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache uv downloads
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ steps.uv-cache.outputs.dir }}
           key: uv-${{ runner.os }}-py${{ matrix.python }}-${{ hashFiles('menhir/pyproject.toml') }}
 
       - name: Install dependencies
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: uv pip install --system -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
 
       - name: Install isolated Beacon integration dependency
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         env:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
@@ -352,13 +363,13 @@ jobs:
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         run: pytest -v -m "not timing and not section_audit_live" -n auto --dist loadfile
 
       # Wall-clock tests (pytest.ini `timing` marker) must not share a runner with xdist workers.
       - name: Run timing tests serially
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
@@ -394,42 +405,42 @@ jobs:
           path: menhir
           fetch-depth: 2
 
-      # Docs-only PRs skip this job's work: steps are gated rather than the whole job, because a
-      # matrix job skipped by a job-level `if` may not report its expanded check names, and those
-      # are required checks. The Ubuntu offline-tests job always runs the docs-reading tests.
+      # A PR push skips this job's work unless every test must run; the merge queue runs it. Steps
+      # are gated rather than the whole job, because a matrix job skipped by a job-level `if` may
+      # not report its expanded check names, and those are required checks.
       - name: Decide test scope
         id: scope
         working-directory: menhir
-        run: bash .github/scripts/pr_scope.sh
+        run: bash .github/scripts/pr_scope.sh platform
 
       - name: Set up Python
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install uv
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: python -m pip install uv
 
       - name: Locate uv cache
         id: uv-cache
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache uv downloads
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ steps.uv-cache.outputs.dir }}
           key: uv-${{ runner.os }}-py3.12-${{ hashFiles('menhir/pyproject.toml') }}
 
       - name: Install dependencies
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: uv pip install --system -e ./menhir pytest pytest-asyncio pytest-xdist pytest-timeout
 
       - name: Install isolated Beacon integration dependency
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         env:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
@@ -441,7 +452,7 @@ jobs:
           echo "MENHIR_TEST_BEACON_PYTHON=$beacon_python" >> "$GITHUB_ENV"
 
       - name: Run offline tests
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         env:
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
@@ -451,7 +462,7 @@ jobs:
       # Timing tests run only on shard 1/2, without MENHIR_TEST_SHARD, so they run once per
       # leg rather than once per shard.
       - name: Run timing tests serially
-        if: steps.scope.outputs.code == 'true' && matrix.shard == '1/2'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == '1/2'
         working-directory: menhir
         run: pytest -v -m timing $(tr -d '\r' < tests/timing_files.txt)
 
@@ -490,7 +501,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     services:
       # One Neo4j per pytest-xdist worker (tests run unscoped DETACH DELETE; Community has one database).
       # Memory is capped because the runner host is memory-constrained.
@@ -553,30 +564,30 @@ jobs:
           path: menhir
           fetch-depth: 2
 
-      # Docs-only PRs skip this job's work (see offline-tests-platforms); no online test reads
-      # real docs.
+      # On a PR push: only the affected online tests, and none for a docs-only PR (no online test
+      # reads real docs).
       - name: Decide test scope
         id: scope
         working-directory: menhir
-        run: bash .github/scripts/pr_scope.sh
+        run: bash .github/scripts/pr_scope.sh online
 
       - name: Set up Python
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install uv
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: python -m pip install uv
 
       - name: Locate uv cache
         id: uv-cache
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: echo "dir=$(uv cache dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache uv downloads
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ steps.uv-cache.outputs.dir }}
@@ -585,14 +596,14 @@ jobs:
       # ./menhir/examples installs the decision timeline as its own non-editable package, so the
       # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
       # the active Graphiti E2E-6 runs in the separate stdio job below.
       - name: Install isolated Beacon integration dependency
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         env:
           BEACON_READ_TOKEN: ${{ secrets.BEACON_READ_TOKEN }}
         run: |
@@ -606,7 +617,7 @@ jobs:
       # container would leave this job GREEN while running nothing at all. Prove connectivity
       # before pytest, so a skip can never be caused by an unreachable database.
       - name: Verify test Neo4j is reachable
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         run: |
           python - <<'PY'
@@ -639,9 +650,10 @@ jobs:
       # one); tests/conftest.py pytest_configure maps gwN to the Nth URI in MENHIR_TEST_NEO4J_URIS.
       # Wall-clock `timing` tests run serially afterwards, as in the offline jobs.
       - name: Run online tests (graph-backed, parallel)
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.run == 'true'
         working-directory: menhir
         env:
+          MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
@@ -651,7 +663,7 @@ jobs:
         run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
 
       - name: Run online timing tests serially
-        if: steps.scope.outputs.code == 'true' && matrix.shard == '1/2'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == '1/4'
         working-directory: menhir
         env:
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
@@ -674,7 +686,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # Fail unless needs.online-shard.result == 'success'.
-      - name: Require both online shards to pass
+      - name: Require every online shard to pass
         run: |
           if [ "${{ needs.online-shard.result }}" != "success" ]; then
             echo "::error::online-shard result was '${{ needs.online-shard.result }}', expected 'success'"

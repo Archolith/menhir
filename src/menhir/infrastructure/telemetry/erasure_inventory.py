@@ -609,7 +609,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("session_registry", "first_accessed"),
         ("session_registry", "last_accessed"),
         # recall_receipts -- free-text reasons are scrubbed by the schema migration and no
-        # longer persisted by rate_recall; remaining fields are operational metrics only.
+        # longer written (legacy table); remaining fields are operational metrics only.
         ("recall_receipts", "token"),
         ("recall_receipts", "operation"),
         ("recall_receipts", "client_id"),

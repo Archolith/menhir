@@ -226,6 +226,28 @@ def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     )
 
 
+#: Outcomes whose reply names the sources Menhir will never read claims from again.
+_REREAD_REPLY_REASONS = ("erased", "graph_already_absent", "erased_incomplete")
+#: At most this many blocked source ids are listed in a reply.
+_REREAD_ID_LIMIT = 10
+
+
+def _reread_sentence(outcome: dict[str, Any]) -> str:
+    """The reply sentence naming the sources this erase blocked from being read again."""
+    derived = outcome.get("derived") or {}
+    sources = [str(u) for u in derived.get("reread_blocked_sources") or [] if u]
+    if not sources:
+        return ""
+    listed = ", ".join(sources[:_REREAD_ID_LIMIT])
+    more = len(sources) - _REREAD_ID_LIMIT
+    suffix = f" and {more} more" if more > 0 else ""
+    return (
+        f" Menhir will not read claims from {len(sources)} source message(s) again. "
+        "The message text is still stored; to remove it, erase the message as well: "
+        f"{listed}{suffix}."
+    )
+
+
 def describe_erase(
     node_uuid: str, outcome: dict[str, Any], *, include_id: bool = True
 ) -> str:
@@ -238,6 +260,8 @@ def describe_erase(
     op_id = own_erase_id(outcome)
     if include_id and op_id is not None:
         message += f" Erase id: {op_id}."
+    if outcome.get("reason") in _REREAD_REPLY_REASONS:
+        message += _reread_sentence(outcome)
     return message
 
 

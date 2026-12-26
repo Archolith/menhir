@@ -235,7 +235,7 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/memory_queries_core.py", "EXISTS {"): 3,
     ("infrastructure/memory_queries_derived.py", "EXISTS {"): 3,
     ("infrastructure/memory_queries_derived.py", "elementId("): 1,
-    ("infrastructure/memory_queries_erasure.py", "EXISTS {"): 10,
+    ("infrastructure/memory_queries_erasure.py", "EXISTS {"): 9,
     ("infrastructure/memory_queries_flagged.py", "EXISTS {"): 1,
     ("infrastructure/memory_queries_namespace_erase.py", "EXISTS {"): 4,
     ("infrastructure/memory_queries_overview.py", "datetime("): 2,
