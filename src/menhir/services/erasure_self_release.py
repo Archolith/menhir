@@ -62,6 +62,15 @@ def _stored_request(conn: sqlite3.Connection, op_id: str) -> dict[str, Any]:
     return request if isinstance(request, dict) else {}
 
 
+def _encodable(name: str) -> bool:
+    """False for a damaged name holding a lone surrogate: no self id can be derived from it."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _request_namespaces(request: dict[str, Any]) -> set[str]:
     namespaces: set[str] = set()
     for key in _REQUEST_TEXT_KEYS:
@@ -71,7 +80,7 @@ def _request_namespaces(request: dict[str, Any]) -> set[str]:
     keys = request.get("namespace_keys")
     if isinstance(keys, list):
         namespaces.update(item for item in keys if isinstance(item, str))
-    return namespaces
+    return {name for name in namespaces if _encodable(name)}
 
 
 def release_self_subjects_for_op(
@@ -82,8 +91,8 @@ def release_self_subjects_for_op(
     The namespaces come from the op's NAMESPACE inventory rows and from its stored
     ``graph_operations.request_json`` (``namespace``, ``scoped_namespace``,
     ``caller_namespace`` and ``namespace_keys``). Missing rows, unreadable JSON, missing keys
-    and non-string values are ignored; ``""`` is kept as the default silo. Caller owns the
-    transaction: this never commits.
+    and non-string or unencodable values are ignored; ``""`` is kept as the default silo.
+    Caller owns the transaction: this never commits.
     """
     namespaces = _inventory_namespaces(conn, op_id) | _request_namespaces(
         _stored_request(conn, op_id)

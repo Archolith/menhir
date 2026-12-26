@@ -8,3 +8,5 @@
   Before, it was silently dropped forever.
 - A background pass at startup repairs databases already affected, except ids whose erase epoch is
   unknown, which stay blocked.
+- On FalkorDB, a memory erase no longer lists an entity as deletable when a fact from another
+  memory still supports it.
