@@ -27,7 +27,6 @@ from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_filter_cypher,
     episode_erasure_lookup_cypher,
 )
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -158,7 +157,7 @@ class EpisodeProcessingMixin:
             if retry_after_s > 0
             else "n.retry_after = null"
         )
-        native_retry = isinstance(self.neo4j, FalkorLiteRepository) and retry_after_s > 0
+        native_retry = dialect_for(self.neo4j).native and retry_after_s > 0
         if native_retry:
             retry_clause = "n.retry_after = $episode_retry_at"
         query = (
@@ -240,7 +239,7 @@ class EpisodeProcessingMixin:
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = dialect_for(self.neo4j).native
         # Same as the source-memory read: FAILED stays searchable (#662). A
         # hidden status row is still available to workers, never to pending recall.
         recall_visible = " AND ".join((

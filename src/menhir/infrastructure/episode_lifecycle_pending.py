@@ -18,7 +18,6 @@ from menhir.domain.secret_scrub import (
     ensure_scrubbed,
 )
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -264,7 +263,7 @@ class PendingEpisodeMixin:
         vector's write time, so a pre-receipt writer that replaces the vector without
         touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         marker_lookup = (
             "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})\n"
             "            WITH n, f, _em"
@@ -331,28 +330,16 @@ class PendingEpisodeMixin:
         """
         if not episode_uuids:
             return {}
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            rows = self._execute(
-                f"""
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = {self._clock_expression}
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = datetime()
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
+        rows = self._execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE n.uuid IN $uuids
+            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                n.source_embedding_last_failed_at = {self._clock_expression}
+            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+            """,
+            params={"uuids": list(episode_uuids)},
+        )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows
