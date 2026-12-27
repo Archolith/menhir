@@ -124,6 +124,9 @@ class MaintenanceJobsMixin:
             "deleted": result.deleted,
             "edges_bridged": result.edges_bridged,
             "orphan_subgraphs_cleaned": result.orphan_subgraphs_cleaned,
+            "delete_refused": result.delete_refused,
+            "delete_failed": result.delete_failed,
+            "bridge_skipped_hubs": list(result.bridge_skipped_hubs),
         }
 
     @staticmethod
