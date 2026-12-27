@@ -27,6 +27,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from menhir.infrastructure.falkor_atomic import (
     MAX_ATOMIC_WRITE_STEPS,
@@ -154,6 +155,23 @@ def _link_rows(params: dict[str, object], key: str) -> list[object] | None:
     return rows if isinstance(rows, list) else None
 
 
+@lru_cache(maxsize=1)
+def _loaded_edge_save_query() -> str:
+    """The fork's save of a batch that holds only loaded edges."""
+    from graphiti_core.driver.driver import GraphProvider
+    from graphiti_core.models.edges.edge_db_queries import get_entity_edge_save_bulk_query
+
+    return str(get_entity_edge_save_bulk_query(GraphProvider.FALKORDB, stored=True))
+
+
+def _loaded_edge_uuids(query: str, params: dict[str, object], rows: list[object]) -> set[object]:
+    """The facts this statement updates only if they still exist, so a missing one is no failure."""
+    if query == _loaded_edge_save_query():
+        return {row.get("uuid") for row in rows if isinstance(row, dict)}
+    loaded = params.get(_LOADED_UUIDS)
+    return set(loaded) if isinstance(loaded, list) else set()
+
+
 def _link_endpoints_saved(row: object, saved_uuids: set[str]) -> bool:
     """Whether both endpoints of a saved-fact row are entity nodes saved in this command."""
     if not isinstance(row, dict):
@@ -208,10 +226,14 @@ class PublishCapture:
             return
         entity = _link_rows(params, "entity_edges")
         if entity is not None:
-            checked = [row for row in entity if _link_endpoints_saved(row, self._saved_entity_uuids)]
-            rest = [
-                row for row in entity if not _link_endpoints_saved(row, self._saved_entity_uuids)
-            ]
+            loaded = _loaded_edge_uuids(query, params, entity)
+            checked: list[object] = []
+            rest: list[object] = []
+            for row in entity:
+                must_write = _link_endpoints_saved(row, self._saved_entity_uuids) and not (
+                    isinstance(row, dict) and row.get("uuid") in loaded
+                )
+                (checked if must_write else rest).append(row)
             self._capture_link_steps(query, params, "entity_edges", checked, rest)
             return
         self.capture(query, params)
@@ -224,10 +246,9 @@ class PublishCapture:
         checked: list[object],
         unchecked: list[object],
     ) -> None:
-        """Record a link save, counting the rows whose endpoints this command saves.
+        """Record a link save. Every ``checked`` row must write a link, or the publish rolls back.
 
-        A loaded edge that was deleted meanwhile saves no row, so the count is short and the
-        publish rolls back and retries against the current graph.
+        A loaded edge is never checked: when another writer deleted it, it is skipped, as on Neo4j.
         """
         if not checked and not unchecked:
             self.capture(query, {**params, key: []})

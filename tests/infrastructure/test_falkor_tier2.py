@@ -281,8 +281,8 @@ def test_falkor_phase2_typed_repairs_view_repairs_and_project_identity(tmp_path)
 
 @pytest.mark.online
 def test_falkor_tier2_adapter_full_crud_parity(tmp_path) -> None:
-    from menhir.domain.work_artifact import ArtifactSourceSpec
     """Exercise Tier 2 methods through MemoryGraphAdapter (todos, artifacts, work artifacts, candidates, verifiers)."""
+    from menhir.domain.work_artifact import ArtifactSourceSpec
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 

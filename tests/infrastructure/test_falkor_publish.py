@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.edges import EntityEdge, EpisodicEdge
+from graphiti_core.edges import EntityEdge, EpisodicEdge, save_entity_edge_rows
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx
 
@@ -339,10 +339,33 @@ async def test_a_save_of_new_and_loaded_facts_keeps_its_checks_and_its_loaded_uu
 
     assert result is None  # the fork must not read "no rows yet" as "every loaded fact was deleted"
     checked, unchecked = [step for step in capture.plan.steps if "entity_edges" in step.params]
-    assert checked.params == {"entity_edges": rows[:2], "loaded_uuids": loaded}
-    assert (checked.at_least, checked.failure, checked.retryable) == (2, "links_not_written", True)
-    assert unchecked.params == {"entity_edges": rows[2:], "loaded_uuids": loaded}
+    assert checked.params == {"entity_edges": rows[:1], "loaded_uuids": loaded}
+    assert (checked.at_least, checked.failure, checked.retryable) == (1, "links_not_written", True)
+    # A loaded fact may have been deleted meanwhile: it is skipped, even between saved entities.
+    assert unchecked.params == {"entity_edges": rows[1:], "loaded_uuids": loaded}
     assert (unchecked.at_least, unchecked.failure, unchecked.retryable) == (None, None, False)
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["loaded", "new"])
+async def test_only_a_batch_of_loaded_facts_may_write_fewer_links(stored: bool) -> None:
+    """The fork saves an all-loaded batch with its own statement, without ``loaded_uuids``."""
+    capture = fp.PublishCapture(object(), dict)
+    ada, rome = (EntityNode(name=name, group_id="ns") for name in ("Ada", "Rome"))
+    await capture.run(
+        "UNWIND $nodes AS node MERGE (n:Entity {uuid: node.uuid}) SET n = node",
+        nodes=[{"uuid": ada.uuid}, {"uuid": rome.uuid}],
+    )
+    fact = EntityEdge(
+        group_id="ns", source_node_uuid=ada.uuid, target_node_uuid=rome.uuid,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC), name="LIVES_IN", fact="Ada lives in Rome",
+    )
+    fact._loaded_from_store = stored
+    row = {"uuid": fact.uuid, "source_node_uuid": ada.uuid, "target_node_uuid": rome.uuid}
+    await save_entity_edge_rows(capture.run, [fact], [row], GraphProvider.FALKORDB)
+
+    [step] = [step for step in capture.plan.steps if "entity_edges" in step.params]
+    assert step.params == {"entity_edges": [row]}
+    assert step.at_least == (None if stored else 1)
 
 
 async def test_empty_link_lists_keep_todays_unchecked_step() -> None:

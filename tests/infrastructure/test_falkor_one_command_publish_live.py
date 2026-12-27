@@ -219,10 +219,12 @@ async def _publish(
     store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True,
     rome_labels: list[str] | None = None, new_fact_invalid_at: datetime | None = None,
     new_fact_expired_at: datetime | None = None, loaded_fact: Any = None, save_paris: bool = False,
+    save_new: bool = True,
 ) -> None:
     """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris.
 
-    ``loaded_fact`` is saved instead of the expired Paris fact; ``save_paris`` also saves that entity.
+    ``loaded_fact`` is saved instead of the expired Paris fact; ``save_paris`` also saves that entity;
+    ``save_new=False`` leaves the new fact out.
     """
     from graphiti_core.edges import EntityEdge, EpisodicEdge
     from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
@@ -256,7 +258,8 @@ async def _publish(
         for uuid in (g.ada, g.rome)
     ]
     await add_nodes_and_edges_bulk(
-        driver, [twin], mentions, entities, [new_fact, loaded_fact or expired], embedder=None,
+        driver, [twin], mentions, entities,
+        [*([new_fact] if save_new else []), loaded_fact or expired], embedder=None,
         publish_fence=_fence(g, store, extras, capture=capture), fence_episode_uuid=g.twin,
         previous_episode_uuids=[g.ep0],
     )
@@ -1073,34 +1076,26 @@ async def test_a_stale_loaded_fact_does_not_undo_an_expiry(backend: tuple[Any, A
 
 
 @pytest.mark.timeout(120)
-@pytest.mark.parametrize("save_paris", [False, True], ids=["endpoint-unsaved", "endpoints-saved"])
-async def test_a_stale_loaded_fact_is_not_recreated(backend: tuple[Any, Any], save_paris: bool) -> None:
-    """The fact was deleted after this publish loaded it. It never comes back.
-
-    Neo4j skips it. FalkorDB does too, unless the publish also saves both its entities: then the
-    missing row fails the link count and the whole publish rolls back to be retried.
-    """
+@pytest.mark.parametrize(
+    ("save_paris", "save_new"), [(False, True), (True, True), (True, False)],
+    ids=["endpoint-unsaved", "endpoints-saved", "endpoints-saved-no-new-fact"],
+)
+async def test_a_stale_loaded_fact_is_not_recreated(
+    backend: tuple[Any, Any], save_paris: bool, save_new: bool
+) -> None:
+    """The fact was deleted after this publish loaded it: it is skipped and the rest is saved."""
     store, driver = backend
     g = _Graph("gone-" + uuid4().hex[:10])
     await _seed(store, driver, g)
     stale = await _load_old_fact(driver, g)
     store.execute("MATCH ()-[r:RELATES_TO {uuid: $u}]->() DELETE r", {"u": g.old_fact})
-    before = _dump(store, g.ns)
 
-    if _native(store) and save_paris:
-        with pytest.raises(pf.PublishFenced) as refused:
-            await _publish(store, driver, g, loaded_fact=stale, save_paris=True)
-        assert refused.value.reason == "links_not_written"
-        assert classify_enrichment_failure(refused.value) == "retryable"
-        assert _dump(store, g.ns) == before
-        return
-
-    await _publish(store, driver, g, loaded_fact=stale, save_paris=save_paris)
+    await _publish(store, driver, g, loaded_fact=stale, save_paris=save_paris, save_new=save_new)
 
     assert _old_fact_rows(store, g) == []
     [row] = store.execute(
-        "MATCH (q:Episodic {uuid: $q}) MATCH ()-[new:RELATES_TO {uuid: $new}]->() "
+        "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH ()-[new:RELATES_TO {uuid: $new}]->() "
         "RETURN q.resolved_episode_uuid AS linked, new.fact AS fact",
         {"q": g.q, "new": g.new_fact},
     )
-    assert row == {"linked": g.twin, "fact": "Ada lives in Rome"}
+    assert row == {"linked": g.twin, "fact": "Ada lives in Rome" if save_new else None}
