@@ -69,7 +69,8 @@ retention or assignment based on guesswork.
 
 ## Consequences
 
-- Erased ids stay in `erasure_subjects` permanently; that is the only trace.
+- Erased ids stay in `erasure_subjects` permanently; that is the only trace, apart from the ones the
+  amendments below add.
 - Compaction rewrites the sidecar file on an hourly schedule; a busy run changes nothing and retries.
 - Adding a content-bearing column requires classifying it, or the test fails.
 - Known gaps: log files and backups are not touched by erasure, and journal and audit tables keep
