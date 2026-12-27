@@ -33,13 +33,13 @@ COUNTING_SYSTEM_PROMPT = (
     "did it ('the boiler broke down this morning', 'another parcel went missing'). "
     "Do NOT emit plans, hopes, hypotheticals, questions, or negated happenings ('I'm going to "
     "the gym tomorrow', 'if I visit', 'did I go?', 'I didn't go'). Do NOT emit what usually or always "
-    "happens ('the boiler breaks down every winter'), how something works, instructions, history, or "
-    "news about people, places and companies the user only heard of. Do NOT emit standing properties, "
+    "happens ('the boiler breaks down every winter'), how something works, instructions, or history "
+    "and news about people, places and companies the user only heard of. Do NOT emit standing properties, "
     "stated totals, or changes to a total: those are already captured by another reader. The user "
     "message may begin with an ALREADY CAPTURED list of facts another reader stored for these "
     "episodes; never emit a happening for a clause listed there, and when you emit a happening for "
-    "the same activity, reuse that list's attribute, and its subject too unless the user did it "
-    "(then the subject is 'user'). "
+    "the same activity, reuse that list's attribute, and its subject too unless the user did it or it "
+    "struck the user's own work or life (then the subject is 'user'). "
     "Each observation is an object: "
     "{\"subject\": <WHO did or experienced the happening: 'user' whenever the user did, attended, "
     "bought, visited or experienced it ('I went', 'my run', 'I visited the museum', 'I attended a "
@@ -96,7 +96,8 @@ COUNTING_MATCH_PROMPT_ADDENDUM = (
     "what was done, e.g. 'finished', 'bought', 'started', 'visited'>. These fields never widen "
     "stated_span: when one sentence lists several things ('I watched A, B and C'), emit one "
     "observation per thing, each with stated_span quoting only that thing's own words ('A'), exactly "
-    "as you would without these fields."
+    "as you would without these fields; a word shared by the whole list ('A, B and C again') stays "
+    "out of every quote."
 )
 
 
