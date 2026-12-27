@@ -9,6 +9,7 @@ import uuid as uuidlib
 from typing import TYPE_CHECKING
 
 from menhir.domain.candidate_write import TURN_ID_NAMESPACE
+from menhir.domain.episode_nodes import graphiti_episode_cypher
 
 from menhir.domain.namespace import normalize_namespace
 
@@ -139,12 +140,12 @@ class EpisodeTwinMixin:
         node's own uuid, because any other name can also belong to an unrelated memory.
         """
         rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic {uuid: $episode_uuid})
+            f"""
+            MATCH (n:Episodic {{uuid: $episode_uuid}})
             WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
-            MATCH (e:Episodic {uuid: $copy_uuid})
+            MATCH (e:Episodic {{uuid: $copy_uuid}})
             WHERE e.uuid <> n.uuid
-              AND e.processing_state IS NULL
+              AND {graphiti_episode_cypher("e")}
               AND ($require_name_proof = false
                    OR (e.name = n.name AND e.name ENDS WITH n.uuid))
             OPTIONAL MATCH (q:Episodic)

@@ -25,6 +25,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
+from menhir.domain.episode_nodes import graphiti_episode_cypher
 from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
@@ -288,11 +289,14 @@ async def _run_composed_publish(
         return result
 
 
-_CLEANUP_UNLINKED_TWIN_CYPHER = """
+_CLEANUP_UNLINKED_TWIN_CYPHER = (
+    """
 MATCH (q:Episodic {uuid: $q_uuid})
 WHERE q.resolved_episode_uuid IS NULL OR q.resolved_episode_uuid <> $episode_uuid
 OPTIONAL MATCH (g:Episodic {uuid: $episode_uuid})
-WHERE g.processing_state IS NULL
+WHERE """
+    + graphiti_episode_cypher("g")
+    + """
 WITH q, g
 CALL {
     WITH g
@@ -312,6 +316,7 @@ CALL {
 FOREACH (_ IN CASE WHEN g IS NULL THEN [] ELSE [1] END | DETACH DELETE g)
 RETURN CASE WHEN g IS NULL THEN 0 ELSE 1 END AS twins_deleted, pruned_edges
 """
+)
 
 _SWEEP_UNLINKED_RESERVED_TWINS_CYPHER = """
 MATCH (q:Episodic)

@@ -630,7 +630,7 @@ def test_twin_published_between_twin_lookup_and_graph_delete_does_not_survive_th
 def test_sweep_never_takes_a_live_queue_node_for_the_twin(test_neo4j_repo) -> None:
     """A live Menhir memory with the same anchor name, same namespace and a later created_at must
     not be a candidate, or the backstop would erase a memory the user kept. Breaks if the
-    `processing_state IS NULL` guard is dropped (the result becomes ambiguous or the wrong node)."""
+    `graphiti_episode_cypher` guard is dropped (the result becomes ambiguous or the wrong node)."""
     repo = test_neo4j_repo
     tag = f"test-race-live-queue-{uuidlib.uuid4()}"
     try:
