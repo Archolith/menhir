@@ -329,8 +329,11 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   already left the graph, this happens only when `departed_subjects` names its namespace.
   The failed message's own last error in the graph (`processing_error`) is reduced in the same way:
   only the fixed words that decide whether the message is retried are kept, so its retry does not
-  change. One limit: an older Menhir version running beside this one still stores failures with
-  their full text and without a namespace, and only the next erase clears them.
+  change. The queue health report groups failures by their error text, so after an erase it can
+  name "error text cleared" as the top cause and its counts can change. Two limits. Erases that
+  finished before this version are not repeated: failure text they left stays until the next
+  memory erase in that namespace. An older Menhir version running beside this one still stores
+  failures with their full text and without a namespace, and only the next erase clears them.
 - **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo
   leaves the graph other than by an explicit erase, menhir keeps that item's id, its namespace
   name, a kind label and a timestamp in the SQLite sidecar (`departed_subjects`). Only ids and

@@ -74,7 +74,7 @@ _LOCKED_ERRORS_CYPHER = (
     "RETURN n.uuid AS uuid, n.processing_error AS error"
 )
 
-#: A changed error was written after the epoch moved, so its writer already reduced it.
+#: This version's writers already reduced an error that changed since; an older one's stays raw.
 _REPLACE_ERRORS_CYPHER = (
     f"UNWIND $changes AS c MATCH (n:Episodic {{uuid: c.uuid}}) {_LOCK} "
     "WITH n, c WHERE n.processing_error = c.old SET n.processing_error = c.new "
