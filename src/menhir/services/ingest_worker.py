@@ -72,6 +72,7 @@ from menhir.infrastructure.publish_fence import (
     PublishFenced,
 )
 from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
+from menhir.services.failure_text import with_failure_text_epoch
 from menhir.services.ingest_gate import IngestGate
 
 logger = logging.getLogger(__name__)
@@ -310,6 +311,7 @@ class IngestWorkerMixin:
             # cannot happen before that instant plus the remaining lease; we abandon locally first.
             try:
                 async with asyncio.timeout(self._max_enrichment_seconds) as deadline:
+                    ctx = await with_failure_text_epoch(ctx)
                     # Store-only: embed for the source-memory lane, then finish READY. Ahead of
                     # reconcile/preflight/budget, which are all about extraction.
                     by_turn_role = self._store_only_by_turn_role(claimed)

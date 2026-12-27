@@ -92,6 +92,9 @@ class EnrichmentContext:
     claim_fence: ClaimFence | None = None
     #: The namespace erasure epoch read right after gate entry; set by the gate-entering step.
     gate_fence: GateFence | None = None
+    #: The erasure epoch read before any step loaded content, stored with a failure's text. None
+    #: when it could not be read or an erase was open: an erase then never keeps that text.
+    failure_text_epoch: int | None = None
     #: #469 replay capture. ``None`` reads ``MENHIR_GRAPHITI_REPLAY_CAPTURE`` (default off).
     graphiti_replay_capture: bool | None = None
     #: #469 migration: fingerprint of the result-affecting settings (``config.result_settings``);

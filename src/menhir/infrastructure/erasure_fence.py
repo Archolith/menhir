@@ -179,6 +179,17 @@ class ErasureFenceRepository:
         )
         return {str(row["uuid"]) for row in rows if row.get("uuid")} - erased
 
+    def episodes_outside(self, uuids: set[str], keys: set[str]) -> set[str]:
+        """Which of these episodes exist in a namespace other than *keys*."""
+        ids = sorted(uuids)
+        found: set[str] = set()
+        for start in range(0, len(ids), 500):
+            rows = self._store.execute(
+                _FOREIGN_CYPHER, params={"ids": ids[start : start + 500], "keys": sorted(keys)}
+            )
+            found.update(str(row["uuid"]) for row in rows)
+        return found
+
     def record_namespace_keys(
         self, attempt: ErasureAttempt, group_id: str, namespace: str | None
     ) -> int:

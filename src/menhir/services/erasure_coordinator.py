@@ -120,6 +120,7 @@ from menhir.services.erasure_resend import (
     resend_unfinished,
     unfinished_reply,
 )
+from menhir.services.failure_text import FailureTextClear, plan_failure_text_clear
 from menhir.services.saga_reconcile_outcomes import (
     DRIFTED,
     REPLAYED,
@@ -1077,6 +1078,13 @@ class ErasureCoordinator:
                     caller_namespace=(derived or {}).get("caller_namespace"),
                 )
             self.subjects.ensure_ready()
+            failure_text = FailureTextClear()
+            if not purge.namespaces:  # a namespace erase reaches each failed message by its uuid
+                failure_text = plan_failure_text_clear(
+                    self._connect, self._erasure_fence(), op_id,
+                    sealed=key_epochs if survivor_epoch >= 1 else {},
+                    caller_namespace=(derived or {}).get("caller_namespace"),
+                )
             with contextlib.closing(self._connect()) as conn, conn:
                 # A replaced attempt must not purge, or move the row another owner holds.
                 _lock_owned_row(conn, op_id, owner_token)
@@ -1090,6 +1098,7 @@ class ErasureCoordinator:
                 # predicates stay unbounded automatically.
                 op_purge = ErasureSubjects(op_id=op_id)
                 result = purge_content(conn, op_purge, dry_run=False, bounds=bounds)
+                failure_text.apply(conn)
                 leftover = count_residual_content(conn, op_purge, bounds=bounds)
                 if not leftover:
                     self.subjects.mark_purged(op_id, conn=conn)

@@ -549,6 +549,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("failure_events", "classification"),
         ("failure_events", "worker_id"),
         ("failure_events", "error_type"),
+        ("failure_events", "namespace"),
         # episode_task_events
         ("episode_task_events", "recorded_at"),
         ("episode_task_events", "episode_uuid"),
@@ -752,6 +753,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_subjects", "observation_sha256"),
         ("graphiti_replay_subjects", "role"),
         ("erasure_namespace_floor", "namespace"),
+        ("failure_text_floor", "namespace"),
         # graphiti_replay_outcomes: structural replay results (ids, outcome label, reason code).
         ("graphiti_replay_outcomes", "run_id"),
         ("graphiti_replay_outcomes", "namespace"),
