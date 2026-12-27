@@ -157,13 +157,18 @@ class _SnapshotStore:
 
     def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:  # noqa: C901
         key = params.get("key")
+        if "WITH f, item WHERE coalesce(f.erasure_epoch, 0) = item.epoch" in query:
+            self.log.append(("write", self.held))
+            return self._take_write_items(params)
         if "WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch" in query:
             self.log.append(("write", self.held))
             return self._take_write(key, params)
         if "SET f.lock_nonce = $fence_nonce" in query:
-            # The legacy seal bump of ``_lock_and_bump``: bump the epoch, append the op, no entry.
-            # Checked BEFORE the release-memory pattern: ``_BUMP_AND_APPEND`` (A6) now also drops
-            # this op's attempt entries, so its statement carries ``WHERE NOT e STARTS WITH`` too.
+            # The legacy seal bump of ``_lock_and_bump`` and ``bump_epochs``: bump the epoch,
+            # append the op, no entry. Checked BEFORE the release-memory pattern:
+            # ``_BUMP_AND_APPEND`` (A6) now also drops this op's attempt entries, so its statement
+            # carries ``WHERE NOT e STARTS WITH`` too. Native writes every key in ONE statement
+            # (``UNWIND $items``), so both handlers read ``items`` as well as ``key``.
             self.log.append(("write", self.held))
             return self._legacy_bump_write(key, params)
         if "WHERE NOT e STARTS WITH $entry_prefix" in query:
@@ -171,6 +176,8 @@ class _SnapshotStore:
             return self._release_memory_write(key, params)
         if "WHERE e <> $entry]" in query:
             self.log.append(("write", self.held))
+            if "items" in params:
+                return self._release_write_items(params)
             return self._release_write(key, params)
         if "SET f.lock_nonce = $nonce RETURN f.namespace_key AS key" in query:
             # The lock-only statement: it takes the node write lock and returns the key row.
@@ -254,35 +261,97 @@ class _SnapshotStore:
         self.writes_since.append("take")
         return [{"key": key, "epoch": f.epoch}]
 
+    def _take_write_items(self, params: dict[str, Any]) -> list[dict]:
+        """The native multi-key take: MERGE every fence, check ALL guards, then apply all or none.
+
+        The MERGE runs for every item before any guard is evaluated, so a missing fence can be
+        created at epoch 0 even by a refused take; it then stays created and nothing else is
+        stamped. Any missed guard returns no row and leaves every fence's epoch, ops, attempts
+        and timestamps unchanged. All guards passing applies every item and returns one row per
+        key.
+        """
+        items = list(params.get("items", []))
+        for item in items:
+            self.fence(str(item["key"]))
+        refused = any(
+            self.fences[str(item["key"])].epoch != item["epoch"]
+            or (
+                item["require_listed"]
+                and params["op_id"] not in self.fences[str(item["key"])].erasing_ops
+            )
+            for item in items
+        )
+        if refused or not items:
+            return []
+        rows: list[dict] = []
+        for item in items:
+            f = self.fences[str(item["key"])]
+            f.epoch += 1
+            if params["op_id"] not in f.erasing_ops:
+                f.erasing_ops.append(params["op_id"])
+            prefix = params["entry_prefix"]
+            f.erasing_attempts = [e for e in f.erasing_attempts if not e.startswith(prefix)]
+            f.erasing_attempts.append(params["entry"])
+            f.locked_at = "stamped"
+            f.last_seal_at = "stamped"
+            rows.append({"key": item["key"], "epoch": f.epoch})
+        self.writes_since.append("take")
+        return rows
+
+    @staticmethod
+    def _keys_of(key: str | None, params: dict[str, Any]) -> list[str]:
+        """The keys one statement writes: ``item.key`` of every item, or the one ``$key``."""
+        if "items" in params:
+            return [str(item["key"]) for item in params["items"]]
+        return [key] if key is not None else []
+
     def _legacy_bump_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
         """The legacy seal bump: MERGE the fence, bump the epoch, append the op, no attempt entry.
 
         ``_BUMP_AND_APPEND`` (A6) also drops this op's stale attempt entries: the sweep reuses it,
-        so a legacy bump must clear ``"<op>:*"`` entries the same way the release does.
+        so a legacy bump must clear ``"<op>:*"`` entries the same way the release does. The native
+        path sends every key in ONE statement (``UNWIND $items``), one bumper row per key;
+        ``bump_epochs`` sends no ``op_id`` and only bumps the epoch. The whole statement errors or
+        it applies every key.
         """
-        f = self.fences.get(key) if key is not None else None
-        if f is None:
-            f = self.fence(key)
-        f.epoch += 1
-        if params["op_id"] not in f.erasing_ops:
-            f.erasing_ops.append(params["op_id"])
-        f.erasing_attempts = [
-            e for e in f.erasing_attempts if not e.startswith(params["entry_prefix"])
-        ]
+        rows: list[dict] = []
+        for one in self._keys_of(key, params):
+            f = self.fences.get(one)
+            if f is None:
+                f = self.fence(one)
+            f.epoch += 1
+            op_id = params.get("op_id")
+            if op_id is not None:
+                if op_id not in f.erasing_ops:
+                    f.erasing_ops.append(op_id)
+                f.erasing_attempts = [
+                    e for e in f.erasing_attempts if not e.startswith(params["entry_prefix"])
+                ]
+            rows.append({"key": one, "epoch": f.epoch})
         self.writes_since.append("legacy_bump")
-        return [{"key": key, "epoch": f.epoch}]
+        return rows
 
     def _release_memory_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
-        f = self.fences.get(key) if key is not None else None
-        if f is None or params["op_id"] not in f.erasing_ops:
-            return []
-        f.erasing_ops = [o for o in f.erasing_ops if o != params["op_id"]]
-        f.erasing_attempts = [
-            e for e in f.erasing_attempts if not e.startswith(params["entry_prefix"])
-        ]
-        f.epoch += 1
-        self.writes_since.append("release_memory")
-        return [{"key": key, "epoch": f.epoch}]
+        """Release the op on every key the statement names, skipping a fence that lost it.
+
+        The native path sends every key in ONE statement (``UNWIND $items``). Its guard is per key
+        and NOT all-or-nothing: a key whose fence no longer lists the op returns no row and does
+        not stop the others. One row per released fence, whatever its markers.
+        """
+        rows: list[dict] = []
+        for one in self._keys_of(key, params):
+            f = self.fences.get(one)
+            if f is None or params["op_id"] not in f.erasing_ops:
+                continue
+            f.erasing_ops = [o for o in f.erasing_ops if o != params["op_id"]]
+            f.erasing_attempts = [
+                e for e in f.erasing_attempts if not e.startswith(params["entry_prefix"])
+            ]
+            f.epoch += 1
+            rows.append({"key": one, "epoch": f.epoch})
+        if rows:
+            self.writes_since.append("release_memory")
+        return rows
 
     def _release_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
         f = self.fences.get(key) if key is not None else None
@@ -293,6 +362,33 @@ class _SnapshotStore:
         f.epoch += 1
         self.writes_since.append("release")
         return [{"key": key, "epoch": f.epoch}]
+
+    def _release_write_items(self, params: dict[str, Any]) -> list[dict]:
+        """The native multi-key release: check EVERY guard, then release all or none.
+
+        Any missed guard returns no row and leaves every fence's ops, attempts, epoch and
+        timestamps unchanged. All guards passing applies every key, stamps the primary markers (as
+        the single-key release does with its marker statement) and returns one row per key.
+        """
+        items = list(params.get("items", []))
+        refused = any(
+            (f := self.fences.get(str(item["key"]))) is None
+            or params["op_id"] not in f.erasing_ops
+            or params["entry"] not in f.erasing_attempts
+            for item in items
+        )
+        if refused or not items:
+            return []
+        rows: list[dict] = []
+        for item in items:
+            f = self.fences[str(item["key"])]
+            f.erasing_ops = [o for o in f.erasing_ops if o != params["op_id"]]
+            f.erasing_attempts = [e for e in f.erasing_attempts if e != params["entry"]]
+            f.epoch += 1
+            rows.append({"key": item["key"], "epoch": f.epoch})
+        self.writes_since.append("release")
+        self._stamp_markers(params)
+        return rows
 
     def _stamp_markers(self, params: dict[str, Any]) -> None:
         op = params.get("op_id")
@@ -672,6 +768,7 @@ def test_is_fence_lock_query_detects_the_attempt_write() -> None:
 # guarded write: the pre-read epoch is the guard, and a no-row write rolls the round back
 # ---------------------------------------------------------------------------------------------
 _GUARD = "WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch"
+_ITEM_GUARD = "WITH f, item WHERE coalesce(f.erasure_epoch, 0) = item.epoch"
 
 
 class _Neo4jStyleStore(_SnapshotStore):
@@ -802,7 +899,9 @@ def test_take_write_cypher_stamps_last_seal_at_only_on_the_native_path() -> None
 
     assert "last_seal_at" in native
     assert "last_seal_at" not in portable
-    assert _GUARD in native and _GUARD in portable
+    assert _ITEM_GUARD in native and "$epoch" not in native
+    assert "item.require_listed" in native and "$require_listed" not in native
+    assert _GUARD in portable
 
 
 # ---------------------------------------------------------------------------------------------
@@ -938,16 +1037,15 @@ def test_falkor_release_retries_with_a_new_key_set_when_a_fence_appears() -> Non
 
     assert out == ReleaseResult(released=["ns", "other"], attempt_lost=False)
     # Round 1: unlocked listing, held re-scan that sees the new fence, no write. Round 2: the
-    # listing now returns both keys, so the re-scan and both writes are under the hold.
+    # listing now returns both keys, so the re-scan and the single all-or-nothing write are held.
     assert store.log == [
         ("read", False),
         ("read", True),
         ("read", False),
         ("read", True),
         ("write", True),
-        ("write", True),
     ]
-    assert [held for _, held in store.log[1:]] == [True, False, True, True, True]
+    assert [held for _, held in store.log[1:]] == [True, False, True, True]
     assert store.held is False
     assert f.erasing_ops == [] and f.erasing_attempts == []
     assert other.erasing_ops == [] and other.erasing_attempts == []
@@ -1012,6 +1110,93 @@ def test_falkor_refused_take_leaves_the_timestamps_untouched() -> None:
     held_round = [("read", True), ("read", True), ("write", True)]
     assert store.log == [("read", False), *held_round] * 2
     assert store.held is False
+
+
+def test_falkor_take_refuses_both_keys_when_one_guard_misses() -> None:
+    """One missed guard refuses the one statement: neither key's fence changes."""
+    store = _FalkorStyleStore()
+    a = store.fence("a")
+    a.epoch = 2
+    a.locked_at = "sentinel-a"
+    a.last_seal_at = "sentinel-a"
+    b = store.fence("b")
+    b.epoch = 3
+    b.erasing_ops = [OP]
+    b.erasing_attempts = [attempt_entry(OP, "A")]
+
+    def owns() -> bool:
+        # b stops listing the op before the write: a still passes its epoch guard, b's listed
+        # guard misses.
+        b.erasing_ops = []
+        return True
+
+    with pytest.raises(ErasureAttemptContendedError):
+        take_attempt(store, OP, ["a"], "B", owns, max_attempts=1)
+
+    assert a.epoch == 2
+    assert a.erasing_ops == [] and a.erasing_attempts == []
+    assert a.locked_at == "sentinel-a" and a.last_seal_at == "sentinel-a"
+    assert b.epoch == 3 and b.erasing_ops == []
+    assert b.erasing_attempts == [attempt_entry(OP, "A")]
+    assert store.writes_since == []
+
+
+def test_falkor_take_write_error_leaves_both_keys_unchanged() -> None:
+    """The single write is atomic: an error raised by it leaves both fences untouched."""
+    class _FailingWriteStore(_FalkorStyleStore):
+        def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+            if "items" in params and "MERGE (f:EvidenceNamespaceFence" in query:
+                raise RuntimeError("take write failed")
+            return super()._dispatch(query, params)
+
+    store = _FailingWriteStore()
+    a = store.fence("a")
+    a.epoch = 2
+    a.erasing_ops = [OP]
+    a.erasing_attempts = [attempt_entry(OP, "A")]
+    a.locked_at = "sentinel-a"
+    a.last_seal_at = "sentinel-a"
+    b = store.fence("b")
+    b.epoch = 4
+    b.erasing_ops = [OP]
+    b.erasing_attempts = [attempt_entry(OP, "A")]
+    b.locked_at = "sentinel-b"
+    b.last_seal_at = "sentinel-b"
+
+    with pytest.raises(RuntimeError, match="take write failed"):
+        take_attempt(store, OP, ["a", "b"], "B", _owns_true)
+
+    assert a.epoch == 2 and a.locked_at == "sentinel-a" and a.last_seal_at == "sentinel-a"
+    assert b.epoch == 4 and b.locked_at == "sentinel-b" and b.last_seal_at == "sentinel-b"
+    assert a.erasing_ops == [OP] and a.erasing_attempts == [attempt_entry(OP, "A")]
+    assert b.erasing_ops == [OP] and b.erasing_attempts == [attempt_entry(OP, "A")]
+    assert store.writes_since == []
+
+
+def test_falkor_two_key_take_issues_one_write_statement() -> None:
+    """Both keys are written by ONE statement carrying every item, sorted by key."""
+    store = _FalkorStyleStore()
+    a, b = store.fence("a"), store.fence("b")
+
+    epoch = take_attempt(store, OP, ["b", "a"], "A", _owns_true)
+
+    assert epoch == 1
+    assert a.epoch == 1 and b.epoch == 1
+    assert a.erasing_ops == [OP] and b.erasing_ops == [OP]
+    assert a.erasing_attempts == [attempt_entry(OP, "A")]
+    assert b.erasing_attempts == [attempt_entry(OP, "A")]
+    writes = [
+        (query, params)
+        for query, params in store.calls
+        if "items" in params and "MERGE (f:EvidenceNamespaceFence" in query
+    ]
+    assert len(writes) == 1
+    query, params = writes[0]
+    assert [item["key"] for item in params["items"]] == ["a", "b"]
+    assert [item["epoch"] for item in params["items"]] == [0, 0]
+    assert [item["require_listed"] for item in params["items"]] == [False, False]
+    assert "UNWIND $items AS item" in query
+    assert store.log.count(("write", True)) == 1
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1278,6 +1463,7 @@ def test_release_attempt_is_lost_when_b_takes_over_a_second_listing_fence() -> N
 # B3: the guarded statements carry the new guards, and the release locks before it re-scans
 # ---------------------------------------------------------------------------------------------
 _LISTED_GUARD = "AND (NOT $require_listed OR $op_id IN coalesce(f.erasing_ops, []))"
+_ITEM_LISTED_GUARD = "AND (NOT item.require_listed OR $op_id IN coalesce(f.erasing_ops, []))"
 _RELEASE_OP_GUARD = "WITH f WHERE $op_id IN coalesce(f.erasing_ops, [])"
 _RELEASE_ENTRY_GUARD = "AND $entry IN coalesce(f.erasing_attempts, [])"
 _RELEASE_EPOCH_BUMP = "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1"
@@ -1287,14 +1473,16 @@ def test_take_statement_has_the_epoch_and_listed_guards() -> None:
     """The guarded take: the epoch guard (CAS) AND the ``require_listed`` guard, both before SET."""
     for dialect in (cypher_dialect.NEO4J, cypher_dialect.FALKOR):
         cypher = attempts._take_write_cypher(dialect)
-        assert _GUARD in cypher
-        assert _LISTED_GUARD in cypher
+        epoch_guard = _ITEM_GUARD if dialect.native else _GUARD
+        listed_guard = _ITEM_LISTED_GUARD if dialect.native else _LISTED_GUARD
+        assert epoch_guard in cypher
+        assert listed_guard in cypher
         # Both guards sit between the lock-nonce SET and the conditional SET that writes the state.
-        assert cypher.index(_GUARD) < cypher.index(_LISTED_GUARD) < cypher.index(
+        assert cypher.index(epoch_guard) < cypher.index(listed_guard) < cypher.index(
             "SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1"
         )
         # The lock-nonce SET comes first: it takes the node write lock before the guard is evaluated.
-        assert cypher.index("SET f.lock_nonce = $fence_nonce") < cypher.index(_GUARD)
+        assert cypher.index("SET f.lock_nonce = $fence_nonce") < cypher.index(epoch_guard)
 
 
 @pytest.mark.parametrize("dialect", [cypher_dialect.NEO4J, cypher_dialect.FALKOR], ids=["neo4j", "falkor"])
@@ -1769,24 +1957,78 @@ def test_neo4j_seal_marks_the_same_keys_it_fenced() -> None:
     assert marked == [[{"key": "ns", "uuid": target}]]
 
 
-class _EntryLostAfterFirstReleaseStore(_FalkorStyleStore):
-    """After the first release write, the next fence loses A's entry to a writer without locks."""
+class _EntryLostBeforeReleaseWriteStore(_FalkorStyleStore):
+    """Right before the single release write, b loses A's entry to a writer without locks."""
 
-    def _release_write(self, key: str | None, params: dict[str, Any]) -> list[dict]:
-        rows = super()._release_write(key, params)
+    def _release_write_items(self, params: dict[str, Any]) -> list[dict]:
         self.fence("b").erasing_attempts = [attempt_entry(OP, "B")]
-        return rows
+        return super()._release_write_items(params)
 
 
-def test_falkor_release_reports_a_partial_release_as_lost() -> None:
-    store = _EntryLostAfterFirstReleaseStore()
+def test_falkor_release_whose_guard_misses_reports_the_loss_and_releases_nothing() -> None:
+    store = _EntryLostBeforeReleaseWriteStore()
     for key in ("a", "b"):
         f = store.fence(key)
         f.epoch, f.erasing_ops, f.erasing_attempts = 1, [OP], [attempt_entry(OP, "A")]
 
-    assert release_attempt(store, OP, "A") == ReleaseResult(released=["a"], attempt_lost=True)
-    assert store.fence("a").erasing_ops == []
-    assert store.fence("b").erasing_ops == [OP]
+    assert release_attempt(store, OP, "A") == ReleaseResult(released=[], attempt_lost=True)
+    # The single statement matched no row, so it wrote nothing: the next round re-scans the loss.
+    a, b = store.fence("a"), store.fence("b")
+    assert a.erasing_ops == [OP] and a.erasing_attempts == [attempt_entry(OP, "A")]
+    assert b.erasing_ops == [OP] and b.erasing_attempts == [attempt_entry(OP, "B")]
+    assert a.epoch == 1 and b.epoch == 1
+    assert "release" not in store.writes_since
+
+
+def test_falkor_release_write_error_leaves_both_fences_unchanged() -> None:
+    """The single write is atomic: an error raised by it leaves both fences untouched."""
+
+    class _FailingWriteStore(_FalkorStyleStore):
+        def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+            if "items" in params and "WHERE e <> $entry]" in query:
+                raise RuntimeError("release write failed")
+            return super()._dispatch(query, params)
+
+    store = _FailingWriteStore()
+    for key in ("a", "b"):
+        f = store.fence(key)
+        f.epoch, f.erasing_ops, f.erasing_attempts = 2, [OP], [attempt_entry(OP, "A")]
+        f.locked_at = f"sentinel-{key}"
+
+    with pytest.raises(RuntimeError, match="release write failed"):
+        release_attempt(store, OP, "A")
+
+    for key in ("a", "b"):
+        f = store.fence(key)
+        assert f.epoch == 2 and f.locked_at == f"sentinel-{key}"
+        assert f.erasing_ops == [OP] and f.erasing_attempts == [attempt_entry(OP, "A")]
+    assert store.writes_since == []
+
+
+def test_falkor_two_key_release_issues_one_write_statement() -> None:
+    """Both keys are released by ONE statement carrying every item, sorted by key."""
+    store = _FalkorStyleStore()
+    for key in ("a", "b"):
+        f = store.fence(key)
+        f.epoch, f.erasing_ops, f.erasing_attempts = 1, [OP], [attempt_entry(OP, "A")]
+
+    out = release_attempt(store, OP, "A")
+
+    assert out == ReleaseResult(released=["a", "b"], attempt_lost=False)
+    writes = [
+        (query, params)
+        for query, params in store.calls
+        if "items" in params and "WHERE e <> $entry]" in query
+    ]
+    assert len(writes) == 1
+    query, params = writes[0]
+    assert [item["key"] for item in params["items"]] == ["a", "b"]
+    assert "UNWIND $items AS item" in query
+    assert store.log.count(("write", True)) == 1
+    for key in ("a", "b"):
+        f = store.fence(key)
+        assert f.erasing_ops == [] and f.erasing_attempts == []
+        assert f.epoch == 2
 
 
 @pytest.mark.parametrize(
@@ -2009,3 +2251,219 @@ def test_neo4j_take_retries_when_a_fence_starts_listing_the_op_after_the_resolve
 def test_legacy_bump_statement_drops_this_ops_attempt_entries() -> None:
     """An op-less seal must not leave an old attempt's entry that could still release it."""
     assert "WHERE NOT e STARTS WITH $entry_prefix]" in ef._BUMP_AND_APPEND
+
+
+# ---------------------------------------------------------------------------------------------
+# Unit 3: the native seal bump, memory release and epoch bump write every fence in ONE statement
+# ---------------------------------------------------------------------------------------------
+class _FailingItemsStore(_FalkorStyleStore):
+    """A Falkor store whose one native write of ``items`` matching ``marker`` raises."""
+
+    def __init__(self, marker: str) -> None:
+        super().__init__()
+        self.marker = marker
+        self.failed = 0
+
+    def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+        if "items" in params and self.marker in query:
+            self.failed += 1
+            raise RuntimeError("write failed")
+        return super()._dispatch(query, params)
+
+
+class _ShortItemsStore(_FalkorStyleStore):
+    """A Falkor store whose epoch-bump statement returns rows for ``b`` only."""
+
+    def _dispatch(self, query: str, params: dict[str, Any]) -> list[dict]:
+        rows = super()._dispatch(query, params)
+        if "items" in params and "SET f.lock_nonce = $fence_nonce" in query:
+            return [row for row in rows if row.get("key") == "b"]
+        return rows
+
+
+def _two_fences(store: Any, *, epoch: int = 2) -> tuple[_Fence, _Fence]:
+    """Two fences listing ``OP`` under attempt A's entry, each at ``epoch``."""
+    a, b = store.fence("a"), store.fence("b")
+    for f in (a, b):
+        f.epoch = epoch
+        f.erasing_ops = [OP]
+        f.erasing_attempts = [attempt_entry(OP, "A")]
+    return a, b
+
+
+def _items_writes(store: Any, marker: str) -> list[tuple[str, dict[str, Any]]]:
+    """Every statement carrying ``items`` whose text contains ``marker``."""
+    return [
+        (query, params)
+        for query, params in store.calls
+        if "items" in params and marker in query
+    ]
+
+
+def test_native_lock_and_bump_writes_both_keys_in_one_statement() -> None:
+    store = _FalkorStyleStore()
+    a, b = store.fence("a"), store.fence("b")
+    with store.fence_locks.hold(["a", "b"]):
+        epoch = ef._lock_and_bump(store, ["b", "a", "b"], OP, "nonce", native=True)
+
+    assert epoch == 1
+    assert a.epoch == 1 and b.epoch == 1
+    assert a.erasing_ops == [OP] and b.erasing_ops == [OP]
+    writes = _items_writes(store, "SET f.lock_nonce = $fence_nonce")
+    assert len(writes) == 1
+    query, params = writes[0]
+    assert [item["key"] for item in params["items"]] == ["a", "b"]  # de-duplicated, sorted
+    assert "UNWIND $items AS item MERGE (f:EvidenceNamespaceFence {namespace_key: item.key})" in query
+    assert "last_seal_at" in query
+    assert store.log == [("write", True)]
+
+
+def test_native_lock_and_bump_matches_the_per_key_version() -> None:
+    native, portable = _FalkorStyleStore(), _SnapshotStore()
+    with native.fence_locks.hold(["a", "b"]):
+        native_epoch = ef._lock_and_bump(native, ["b", "a"], OP, "nonce", native=True)
+    portable_epoch = ef._lock_and_bump(portable, ["b", "a"], OP, "nonce")
+
+    assert native_epoch == portable_epoch == 1
+    for key in ("a", "b"):
+        nf, pf_ = native.fence(key), portable.fence(key)
+        assert (nf.epoch, nf.erasing_ops, nf.erasing_attempts) == (
+            pf_.epoch,
+            pf_.erasing_ops,
+            pf_.erasing_attempts,
+        )
+
+
+def test_native_lock_and_bump_write_error_leaves_both_keys_unchanged() -> None:
+    store = _FailingItemsStore("SET f.lock_nonce = $fence_nonce")
+    a, b = _two_fences(store, epoch=2)
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        ef._lock_and_bump(store, ["a", "b"], OP, "nonce", native=True)
+
+    assert store.failed == 1
+    for f in (a, b):
+        assert (f.epoch, f.erasing_ops, f.erasing_attempts) == (2, [OP], [attempt_entry(OP, "A")])
+
+
+def test_native_lock_and_bump_zero_keys_issues_no_statement() -> None:
+    store = _FalkorStyleStore()
+    assert ef._lock_and_bump(store, [], OP, "nonce", native=True) == 0
+    assert store.calls == []
+
+
+def test_native_release_memory_writes_both_keys_in_one_statement() -> None:
+    store = _FalkorStyleStore()
+    a, b = _two_fences(store, epoch=2)
+
+    released = release_memory(store, OP)
+
+    assert released == ["a", "b"]
+    assert a.epoch == 3 and b.epoch == 3
+    assert a.erasing_ops == [] and b.erasing_ops == []
+    assert a.erasing_attempts == [] and b.erasing_attempts == []
+    writes = _items_writes(store, "WHERE NOT e STARTS WITH $entry_prefix")
+    assert len(writes) == 1
+    query, params = writes[0]
+    assert [item["key"] for item in params["items"]] == ["a", "b"]
+    assert "UNWIND $items AS item MATCH (f:EvidenceNamespaceFence {namespace_key: item.key})" in query
+    # The primary-marker stamping is in the SAME statement and groups by fence: a fence with
+    # several markers returns ONE row, and a fence with no marker is still returned.
+    assert query.index("WITH f OPTIONAL MATCH (m:ErasureMarker") < query.index("RETURN f.namespace_key")
+    assert "WITH f, collect(m) AS primaries" in query
+    assert query.count("RETURN f.namespace_key AS key, f.erasure_epoch AS epoch") == 1
+    assert store.log == [("read", False), ("write", True)]
+
+
+def test_native_release_memory_skips_a_key_that_no_longer_lists_the_op() -> None:
+    store = _FalkorStyleStore()
+    a, b = _two_fences(store, epoch=2)
+    b.erasing_ops = []
+
+    released = release_memory(store, OP)
+
+    assert released == ["a"]
+    assert a.erasing_ops == [] and a.epoch == 3
+    assert b.erasing_ops == [] and b.epoch == 2
+    assert len(_items_writes(store, "WHERE NOT e STARTS WITH $entry_prefix")) == 1
+
+
+def test_native_release_memory_matches_the_per_key_version() -> None:
+    native, portable = _FalkorStyleStore(), _SnapshotStore()
+    for store in (native, portable):
+        _two_fences(store, epoch=2)
+
+    assert release_memory(native, OP) == release_memory(portable, OP) == ["a", "b"]
+    for key in ("a", "b"):
+        nf, pf_ = native.fence(key), portable.fence(key)
+        assert (nf.epoch, nf.erasing_ops, nf.erasing_attempts) == (
+            pf_.epoch,
+            pf_.erasing_ops,
+            pf_.erasing_attempts,
+        )
+
+
+def test_native_release_memory_write_error_leaves_both_keys_unchanged() -> None:
+    store = _FailingItemsStore("WHERE NOT e STARTS WITH $entry_prefix")
+    a, b = _two_fences(store, epoch=2)
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        release_memory(store, OP)
+
+    assert store.failed == 1
+    for f in (a, b):
+        assert (f.epoch, f.erasing_ops, f.erasing_attempts) == (2, [OP], [attempt_entry(OP, "A")])
+
+
+def test_native_bump_epochs_writes_both_keys_in_one_statement() -> None:
+    store = _FalkorStyleStore()
+    a, b = store.fence("a"), store.fence("b")
+    a.epoch, b.epoch = 2, 5
+
+    assert ef.bump_epochs(store, {"b", "a"}) == {"a": 3, "b": 6}
+
+    writes = _items_writes(store, "SET f.lock_nonce = $fence_nonce")
+    assert len(writes) == 1
+    query, params = writes[0]
+    assert [item["key"] for item in params["items"]] == ["a", "b"]
+    assert "UNWIND $items AS item MERGE (f:EvidenceNamespaceFence {namespace_key: item.key})" in query
+    assert "op_id" not in params
+    assert store.log == [("write", True)]
+
+
+def test_native_bump_epochs_matches_the_per_key_version() -> None:
+    native, portable = _FalkorStyleStore(), _SnapshotStore()
+    for store in (native, portable):
+        store.fence("a").epoch = 2
+        store.fence("b").epoch = 5
+
+    expected = {"a": 3, "b": 6}
+    assert ef.bump_epochs(native, {"b", "a"}) == expected
+    assert ef.bump_epochs(portable, {"b", "a"}) == expected
+
+
+def test_native_bump_epochs_write_error_leaves_both_keys_unchanged() -> None:
+    store = _FailingItemsStore("SET f.lock_nonce = $fence_nonce")
+    a, b = store.fence("a"), store.fence("b")
+    a.epoch, b.epoch = 2, 5
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        ef.bump_epochs(store, {"a", "b"})
+
+    assert store.failed == 1
+    assert (a.epoch, b.epoch) == (2, 5)
+
+
+def test_native_bump_epochs_raises_when_a_key_is_missing_from_the_rows() -> None:
+    store = _ShortItemsStore()
+    store.fence("a")
+    store.fence("b")
+
+    with pytest.raises(KeyError):
+        ef.bump_epochs(store, {"a", "b"})
+
+
+def test_native_bump_epochs_zero_keys_issues_no_statement() -> None:
+    store = _FalkorStyleStore()
+    assert ef.bump_epochs(store, set()) == {}
+    assert store.calls == []

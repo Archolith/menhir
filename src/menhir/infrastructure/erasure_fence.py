@@ -436,25 +436,46 @@ _PRIMARY_MARKER_CYPHER = (
 def _lock_and_bump(
     tx: Any, keys: list[str], op_id: str, nonce: str, *, native: bool = False
 ) -> int:
-    """Lock the fences in sorted key order, bump ``erasure_epoch`` and append ``op_id``."""
-    epoch = 0
+    """Lock the fences in sorted key order, bump ``erasure_epoch`` and append ``op_id``.
+
+    One statement per key on Neo4j. The native path writes every key in ONE statement
+    (``UNWIND $items``: each item carries ``key``) and returns the highest epoch over its rows.
+    Keys are de-duplicated; a zero-key call issues no statement.
+    """
+    ordered = sorted(set(keys))
+    if not ordered:
+        return 0
     dialect = FALKOR if native else NEO4J
     now_expr = dialect.now("fence_now")
     params_extra: dict[str, Any] = dialect.now_params("fence_now")
     # Normal publish traffic rewrites locked_at. Only a fresh seal should extend
     # the single-owner recovery window for a markerless operation.
     stamp = f", f.last_seal_at = {now_expr}" if native else ""
-    for key in sorted(keys):
-        rows = tx.execute(
-            fence_lock_cypher("$key", now_expression=now_expr) + stamp + " " + _BUMP_AND_APPEND,
-            {
-                "key": key,
-                "fence_nonce": nonce,
-                "op_id": op_id,
-                "entry_prefix": _entry_prefix(op_id),
-                **params_extra,
-            },
+    params: dict[str, Any] = {
+        "fence_nonce": nonce,
+        "op_id": op_id,
+        "entry_prefix": _entry_prefix(op_id),
+        **params_extra,
+    }
+    if native:
+        # ``WITH f`` between the lock SET and ``_BUMP_AND_APPEND``: FalkorDB needs the clause
+        # boundary. Every item is written by the one statement, so an error changes no fence.
+        statement = (
+            "UNWIND $items AS item "
+            + fence_lock_cypher("item.key", now_expression=now_expr)
+            + stamp
+            + " WITH f "
+            + _BUMP_AND_APPEND
         )
+        batches: list[dict[str, Any]] = [{"items": [{"key": key} for key in ordered], **params}]
+    else:
+        statement = (
+            fence_lock_cypher("$key", now_expression=now_expr) + stamp + " " + _BUMP_AND_APPEND
+        )
+        batches = [{"key": key, **params} for key in ordered]
+    epoch = 0
+    for batch in batches:
+        rows = tx.execute(statement, batch)
         for row in rows:
             epoch = max(epoch, int(row.get("epoch") or 0))
     return epoch
@@ -849,6 +870,14 @@ def seal_namespace(
 def _release_memory_body(
     tx: Any, op_id: str, *, native: bool = False, keys: list[str] | None = None
 ) -> list[str]:
+    """Drop ``op_id`` from the fences of ``keys`` and bump their epochs.
+
+    One statement per key on Neo4j. The native path writes every key in ONE statement
+    (``UNWIND $items``: each item carries ``key``) with the primary-marker stamping in the same
+    statement. A key whose fence no longer lists the op is skipped --- it is not an error and it
+    does not stop the others --- and a fence with no primary marker is still released. Returns
+    the released keys, sorted.
+    """
     nonce = uuidlib.uuid4().hex
     if keys is None:
         held = tx.execute(
@@ -857,7 +886,9 @@ def _release_memory_body(
             {"op_id": op_id},
         )
         keys = sorted({str(r["key"]) for r in held if r.get("key") is not None})
-    released: list[str] = []
+    ordered = sorted(set(keys))
+    if not ordered:
+        return []
     dialect = FALKOR if native else NEO4J
     now_expr = dialect.now("fence_now")
     params_extra: dict[str, Any] = dialect.now_params("fence_now")
@@ -869,22 +900,37 @@ def _release_memory_body(
         "WITH f, collect(m) AS primaries "
         "FOREACH (m IN primaries | SET m.released_epoch = f.erasure_epoch, m.cascade_done = true) "
     ) if native else ""
-    for key in sorted(keys):
-        rows = tx.execute(
-            "MATCH (f:EvidenceNamespaceFence {namespace_key: $key}) "
-            "WHERE $op_id IN coalesce(f.erasing_ops, []) "
-            f"SET f.lock_nonce = $nonce, f.locked_at = {now_expr}, "
-            "f.erasing_ops = [o IN f.erasing_ops WHERE o <> $op_id], "
-            "f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) "
-            "  WHERE NOT e STARTS WITH $entry_prefix], "
-            "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
-            f"{stamp}RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
-            {"key": key, "op_id": op_id, "entry_prefix": _entry_prefix(op_id),
-             "nonce": nonce, **params_extra},
-        )
-        for row in rows:
-            released.append(str(row["key"]))
-    if released and not native:
+    key_expr = "item.key" if native else "$key"
+    unwind = "UNWIND $items AS item " if native else ""
+    statement = (
+        f"{unwind}MATCH (f:EvidenceNamespaceFence {{namespace_key: {key_expr}}}) "
+        "WHERE $op_id IN coalesce(f.erasing_ops, []) "
+        f"SET f.lock_nonce = $nonce, f.locked_at = {now_expr}, "
+        "f.erasing_ops = [o IN f.erasing_ops WHERE o <> $op_id], "
+        "f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) "
+        "  WHERE NOT e STARTS WITH $entry_prefix], "
+        "f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
+        f"{stamp}RETURN f.namespace_key AS key, f.erasure_epoch AS epoch"
+    )
+    params: dict[str, Any] = {
+        "op_id": op_id,
+        "entry_prefix": _entry_prefix(op_id),
+        "nonce": nonce,
+        **params_extra,
+    }
+    if native:
+        batches: list[dict[str, Any]] = [{"items": [{"key": key} for key in ordered], **params}]
+    else:
+        batches = [{"key": key, **params} for key in ordered]
+    rows: list[Any] = []
+    for batch in batches:
+        rows.extend(tx.execute(statement, batch))
+    if native:
+        # Rows come back in any order; a fence with several markers still returns ONE row
+        # (``collect(m)`` groups by ``f``). Sort the released keys.
+        return sorted({str(row["key"]) for row in rows if row.get("key") is not None})
+    released = [str(row["key"]) for row in rows]
+    if released:
         tx.execute(
             f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
             "WHERE m.sealed_epoch IS NOT NULL "
@@ -929,24 +975,48 @@ def bump_epochs(neo4j: FenceStore, namespace_keys: set[str]) -> dict[str, int]:
 
     For an erase that sealed nothing: text read before the bump is older than the epoch returned.
     The fence never closes, so a crash after it leaves nothing to release, and a repeat only
-    raises the epoch again.
+    raises the epoch again. One statement per key on Neo4j; the native path bumps every key in
+    ONE statement (``UNWIND $items``: each item carries ``key``) under the fence locks. A key
+    missing from the rows raises, as indexing the single row did.
     """
     warn_if_on_event_loop("bump_epochs")
     keys = sorted(namespace_keys)
     if not keys:
         return {}
     dialect = dialect_for(neo4j)
-    statement = (
-        fence_lock_cypher("$key", now_expression=dialect.now("fence_now"))
-        + " SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
-        "RETURN f.erasure_epoch AS epoch"
-    )
+    now_expr = dialect.now("fence_now")
+    bump = " SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1 "
     params = {"fence_nonce": uuidlib.uuid4().hex, **dialect.now_params("fence_now")}
+    if dialect.native:
+        # ``WITH f`` between the lock SET and the bump SET: FalkorDB needs the clause boundary.
+        statement = (
+            "UNWIND $items AS item "
+            + fence_lock_cypher("item.key", now_expression=now_expr)
+            + " WITH f"
+            + bump
+            + "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch"
+        )
+        batches: list[dict[str, Any]] = [{"items": [{"key": key} for key in keys], **params}]
+    else:
+        statement = (
+            fence_lock_cypher("$key", now_expression=now_expr)
+            + bump
+            + "RETURN f.erasure_epoch AS epoch"
+        )
+        batches = [{"key": key, **params} for key in keys]
 
     def work(tx: FenceExecutor) -> dict[str, int]:
-        return {
-            key: int(tx.execute(statement, {"key": key, **params})[0]["epoch"]) for key in keys
-        }
+        epochs: dict[str, int] = {}
+        for batch in batches:
+            rows = tx.execute(statement, batch)
+            if dialect.native:
+                for row in rows:
+                    if row.get("key") is not None:
+                        epochs[str(row["key"])] = int(row["epoch"])
+            else:
+                epochs[str(batch["key"])] = int(rows[0]["epoch"])
+        # Rows come back in any order: key the epochs, and require a row for every key.
+        return {key: epochs[key] for key in keys}
 
     if dialect.native:
         with neo4j.fence_locks.hold(keys):
