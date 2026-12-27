@@ -57,7 +57,7 @@
     },
     {
       "id": "I5",
-      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (186-187), a blocking result exits 4 (189-195), and missing_vectors > 0 only warns (197-208)."
+      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (187-188), a blocking result exits 4 (190-196), and missing_vectors > 0 only warns (198-209)."
     },
     {
       "id": "I6",

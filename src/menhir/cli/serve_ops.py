@@ -227,7 +227,7 @@ def _run_uvicorn(app: "FastAPI", host: str, port: int) -> None:
         )
     except SystemExit as exc:
         # Uvicorn's own exit code for a failed startup is also 3. Report a plain failure, so
-        # the watchdog retries; if the port was taken meanwhile, the retry's check says so.
+        # the watchdog retries. The retry checks the port again, on IPv4 only.
         if exc.code == EXIT_PORT_IN_USE:
             raise SystemExit(1) from None
         raise
