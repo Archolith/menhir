@@ -19,9 +19,9 @@ refused with ``_Retry`` and simply drops out of the next resolve.
 Engine safety is asymmetric in mechanism, not in outcome. On Neo4j the whole round is one
 transaction: every key is written or none is. FalkorDB has no rollback, so every take and every
 release writes all keys in ONE statement: a single missed guard refuses the whole write and
-leaves every fence unchanged, so a partial release exists on neither engine. A missed guard is
-never reported as a partial release --- the next round re-scans and reports the attempt lost
-with ``released=[]``.
+claims or releases nothing (only ``lock_nonce`` is stamped, and a take may create an empty
+fence), so a partial release exists on neither engine. A missed guard is never reported as a
+partial release --- the next round re-scans and decides from what it finds.
 """
 
 from __future__ import annotations
@@ -124,13 +124,20 @@ def _read_epochs(tx: FenceExecutor, keys: list[str]) -> dict[str, int]:
     return epochs
 
 
+#: Every item passed its guard, counted by key too, so a duplicate fence cannot stand in for a miss.
+_ALL_ITEMS_PASSED = (
+    " WITH collect(f) AS passed, count(DISTINCT f.namespace_key) AS passed_keys "
+    "WHERE size(passed) = size($items) AND passed_keys = size($items) UNWIND passed AS f"
+)
+
+
 def _take_write_cypher(dialect: CypherDialect) -> str:
     """The guarded write: only where ``erasure_epoch`` still equals the expected epoch, do all three.
 
     One template renders both engines: Neo4j writes one key per statement (``$key``, ``$epoch``,
     ``$require_listed``), while the native path writes every key in ONE statement (``UNWIND
     $items``: each item carries ``key``, ``epoch`` and ``require_listed``) and proceeds only when
-    every item passed its guard (``size(passed) = size($items)``).
+    every item passed its guard (``_ALL_ITEMS_PASSED``).
 
     ``MERGE`` creates the fence like ``fence_lock_cypher`` does. Before the guard the ``SET``
     only stamps ``lock_nonce``; the conditional ``SET`` after it appends the op (when missing),
@@ -151,10 +158,7 @@ def _take_write_cypher(dialect: CypherDialect) -> str:
     listed_expr = "item.require_listed" if native else "$require_listed"
     unwind = "UNWIND $items AS item " if native else ""
     with_item = ", item" if native else ""
-    all_passed = (
-        " WITH collect(f) AS passed WHERE size(passed) = size($items) UNWIND passed AS f"
-        if native else ""
-    )
+    all_passed = _ALL_ITEMS_PASSED if native else ""
     return (
         f"{unwind}MERGE (f:EvidenceNamespaceFence {{namespace_key: {key_expr}}}) "
         f"ON CREATE SET f.generation = 0, f.created_at = {now_expr}, f.erasure_epoch = 0 "
@@ -325,8 +329,8 @@ def _take_falkor(
     held once and read again inside it: a key the second resolve does not hold starts the next
     round with the new key set. An empty second resolve checks ``owns`` and returns nothing without
     writing. Every key is written in ONE guarded statement (``UNWIND $items``) that returns rows
-    only when every key's guard passed: a single miss leaves every fence unchanged and ``_Retry``
-    starts the next round.
+    only when every key's guard passed: a single miss claims no fence and ``_Retry`` starts the
+    next round.
     """
     for _ in range(max_attempts):
         first = resolve()
@@ -385,7 +389,7 @@ def take_attempt(
     fence is created, plus every other fence that already lists the op, which is re-claimed but
     never closed again after a release), read every key's epoch (absent = 0), check ``owns()`` (raising
     ``ErasureAttemptLostError`` and writing nothing when it is gone), then write --- all keys or
-    none on Neo4j --- where every key's epoch still equals what was read. A mismatch restarts the
+    none --- where every key's epoch still equals what was read. A mismatch restarts the
     resolve; ``max_attempts`` rounds in total, then ``ErasureAttemptContendedError``. Returns the
     maximum resulting epoch of ``keys``, or 0 when there are none. A re-claimed fence outside
     ``keys`` never counts: its epoch is unrelated and may be far ahead.
@@ -422,7 +426,7 @@ def _release_attempt_cypher(dialect: CypherDialect) -> str:
 
     One template renders both engines: Neo4j releases one key per statement (``$key``), while the
     native path releases every key in ONE statement (``UNWIND $items``: each item carries ``key``)
-    and proceeds only when every item passed its guard (``size(passed) = size($items)``).
+    and proceeds only when every item passed its guard (``_ALL_ITEMS_PASSED``).
 
     Shaped like the take: the ``SET`` before the guard only stamps ``lock_nonce`` (the node write
     lock), the conditional ``SET`` after it removes the op and the entry, bumps the epoch and
@@ -435,10 +439,7 @@ def _release_attempt_cypher(dialect: CypherDialect) -> str:
     native = dialect.native
     key_expr = "item.key" if native else "$key"
     unwind = "UNWIND $items AS item " if native else ""
-    all_passed = (
-        " WITH collect(f) AS passed WHERE size(passed) = size($items) UNWIND passed AS f"
-        if native else ""
-    )
+    all_passed = _ALL_ITEMS_PASSED if native else ""
     stamp = (
         "WITH f OPTIONAL MATCH (m:ErasureMarker {op_id: $op_id}) "
         "WHERE m.namespace_key = f.namespace_key AND m.sealed_epoch IS NOT NULL "
@@ -568,8 +569,8 @@ def _release_falkor(
     The first scan only learns the keys to hold. A second scan that shows a listing fence outside
     the held keys starts the next round with the new key set; ``max_attempts`` rounds, then
     ``ErasureAttemptContendedError``. The guarded release writes every key in ONE all-or-nothing
-    statement: a no-row write changed nothing, so the next round re-scans and reports the loss
-    (``released=[]``, ``attempt_lost=True``). A partial release does not exist.
+    statement: a no-row write released nothing, so the next round re-scans and decides again
+    from what it finds. A partial release does not exist.
     """
     for _ in range(max_attempts):
         keys = _listing_keys(neo4j, op_id)
@@ -605,9 +606,8 @@ def release_attempt(
     alone and sets ``attempt_lost``. An op listed nowhere is idempotent (``released=[]``,
     ``attempt_lost=False``). If the scan under the locks shows any key lost, nothing is released.
     A release is all or nothing on both engines: Neo4j writes one key per statement inside one
-    transaction, FalkorDB writes every key in ONE statement, so a missed guard leaves every fence
-    unchanged and the next round reports the loss (``released=[]``, ``attempt_lost=True``). The
-    entries are read under the fence locks (Neo4j: inside the write transaction; Falkor: under
+    transaction, FalkorDB writes every key in ONE statement, so a missed guard releases
+    nothing and the next round decides again from a new scan. The entries are read under the fence locks (Neo4j: inside the write transaction; Falkor: under
     ``fence_locks.hold``), never on read-committed data.
     """
     warn_if_on_event_loop("release_attempt")
@@ -627,7 +627,7 @@ def _release_attempt_locked(
     Neo4j writes one key per statement inside the transaction, so a no-row write raises ``_Retry``
     and the rollback releases every key or none. The native path writes every key in ONE
     all-or-nothing statement (``UNWIND $items``) that returns rows only when every key's guard
-    passed: a no-row write leaves every fence unchanged and raises ``_Retry``, so the caller starts
+    passed: a no-row write releases nothing and raises ``_Retry``, so the caller starts
     the round again and re-scans the loss. Neither engine returns a partial release.
     """
     ordered = sorted(set(keys))

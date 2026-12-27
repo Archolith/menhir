@@ -222,6 +222,8 @@ def test_guarded_take_statement_refuses_and_changes_nothing(rig, refusal) -> Non
         "epoch": epoch - 1 if refusal == "stale-epoch" else epoch,
         **dialect.now_params("fence_now"),
     }
+    if dialect.native:  # one statement for every key
+        params["items"] = [{k: params.pop(k) for k in ("key", "epoch", "require_listed")}]
 
     assert list(rig.repo.execute(attempts._take_write_cypher(dialect), params=params)) == []
     assert _raw_fence(rig, rig.ns) == before

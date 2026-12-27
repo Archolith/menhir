@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from menhir.infrastructure import erasure_fence as ef
+from menhir.infrastructure import erasure_fence_attempts as attempts
+from menhir.infrastructure.cypher_dialect import FALKOR
 
 pytestmark = pytest.mark.unit
 
@@ -81,3 +83,23 @@ def test_release_orphaned_absent_markerless_op_held():
 
     assert result == []
     mock_release.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Native statement text: the fakes elsewhere do not evaluate these clauses
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("build", [attempts._take_write_cypher, attempts._release_attempt_cypher])
+def test_native_attempt_writes_require_every_item_to_pass(build):
+    stmt = build(FALKOR)
+
+    guard = stmt.index("WHERE size(passed) = size($items) AND passed_keys = size($items)")
+    assert guard < stmt.index("f.erasing_ops = [" if build is attempts._release_attempt_cypher
+                              else "f.erasing_ops = CASE")
+
+
+def test_native_attempt_release_keeps_a_fence_without_a_primary_marker():
+    stmt = attempts._release_attempt_cypher(FALKOR)
+
+    assert "OPTIONAL MATCH (m:ErasureMarker {op_id: $op_id})" in stmt
+    assert "SET m.released_epoch = f.erasure_epoch, m.cascade_done = true" in stmt

@@ -460,3 +460,52 @@ def test_epoch_bump_error_after_set_rolls_back_both_fences_and_markers(
         return fences.bump_epochs(tx, {A, B})
 
     _assert_forced_error_rolls_back(repo, action)
+
+
+def test_attempt_take_creates_a_missing_fence_beside_an_existing_one(
+    repo: FalkorLiteRepository,
+) -> None:
+    _create_fence(repo, A, epoch=2, ops=[], entries=[])
+
+    epochs = attempts._take_locked(
+        repo, {A: False, B: False}, OP, ATTEMPT, {A: 2, B: 0}, dialect=FALKOR
+    )
+
+    assert epochs == {A: 3, B: 1}
+    for key in (A, B):
+        state = _fence_state(repo, key)
+        assert state["ops"] == [OP] and state["entries"] == [ENTRY]
+
+
+def test_memory_release_skips_a_fence_that_no_longer_lists_the_op(
+    repo: FalkorLiteRepository,
+) -> None:
+    _create_fence(repo, A, epoch=2, ops=[OP], entries=[ENTRY])
+    _create_fence(repo, B, epoch=4, ops=["other-op"], entries=["other-op:keep"])
+    before_b = _fence_state(repo, B)
+
+    assert fences._release_memory_body(repo, OP, native=True, keys=[A, B]) == [A]
+
+    assert _fence_state(repo, A)["ops"] == []
+    assert _fence_state(repo, B) == before_b
+
+
+@pytest.mark.parametrize("write", ["take", "release"])
+def test_a_duplicate_fence_does_not_stand_in_for_a_missed_guard(
+    repo: FalkorLiteRepository, write: str
+) -> None:
+    ops, entries = ([OP], [ENTRY]) if write == "release" else ([], [])
+    for _ in range(2):
+        _create_fence(repo, A, epoch=2, ops=ops, entries=entries)
+    _create_fence(repo, B, epoch=9, ops=["other-op"], entries=[])
+    before = _fence_states(repo)
+
+    with pytest.raises(attempts._Retry):
+        if write == "take":
+            attempts._take_locked(
+                repo, {A: False, B: False}, OP, ATTEMPT, {A: 2, B: 3}, dialect=FALKOR
+            )
+        else:
+            attempts._release_attempt_locked(repo, OP, ENTRY, [A, B], dialect=FALKOR)
+
+    assert _fence_states(repo) == before
