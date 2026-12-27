@@ -15,7 +15,7 @@ from menhir.infrastructure.claim_reread_block import (
     reread_blocked_sources_statement,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect
-from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, ErasureTargetMovedError
 from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
@@ -142,7 +142,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                 "evidence erasure target resolves to multiple canonical namespaces; refusing "
                 "an unfenced cross-namespace mutation"
             )
-        return self._delete_memory_with_scalar_cascade_in_namespace(
+        result = self._delete_memory_with_scalar_cascade_in_namespace(
             node_uuid,
             operation_id=operation_id,
             namespace_key=namespace_keys[0],
@@ -150,6 +150,17 @@ class MemoryErasureMixin(MemoryQueryBase):
             erased_uuids=erased or [node_uuid],
             deletable_entity_uuids=deletable_entity_uuids,
             attempt=attempt,
+        )
+        if result is not None:
+            return result
+        # Nothing matched: the target went away or changed namespace after the read above (#1324).
+        if self.erase_target_namespace_keys(node_uuid):
+            # Not retried here: this attempt sealed the namespace first read, not the current one.
+            raise ErasureTargetMovedError(
+                "erase target still exists but was not deleted: its namespace changed during the erase"
+            )
+        return self._erase_absent_target(
+            node_uuid, erased or [node_uuid], scope, receipt_op, operation_id, attempt
         )
 
     @staticmethod
@@ -597,8 +608,8 @@ class MemoryErasureMixin(MemoryQueryBase):
         erased_uuids: Sequence[str] | None = None,
         deletable_entity_uuids: Sequence[str] | None = None,
         attempt: ErasureAttempt | None = None,
-    ) -> dict[str, Any]:
-        """Apply one erasure after locking and revalidating its preflight namespace."""
+    ) -> dict[str, Any] | None:
+        """Apply one erasure after locking and revalidating its preflight namespace; None on a miss."""
         dialect = self._dialect
         native = dialect.native
         erased = list(erased_uuids) if erased_uuids else [node_uuid]
@@ -944,8 +955,8 @@ class MemoryErasureMixin(MemoryQueryBase):
             require_listed=True,
         )
         if not rows:
-            return self._empty_memory_erasure_result()
-        row = dict(rows[0]) if rows else {}
+            return None
+        row = dict(rows[0])
         return {
             "touched": bool(int(row.get("memory_touched", 0) or 0)
                             or int(row.get("assertions_deleted", 0) or 0)),

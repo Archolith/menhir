@@ -76,6 +76,13 @@ class ErasureUnsealedTargetError(RuntimeError):
     """
 
 
+class ErasureTargetMovedError(RuntimeError):
+    """The target still exists but the delete matched nothing under the namespace it was read in.
+
+    An ordinary failure: the erase stays unfinished, and a retry reads the namespace and seals again.
+    """
+
+
 #: Body of the guarded write: receives the transaction/repository the statement must run on.
 Work = Callable[[FenceExecutor], _T]
 

@@ -242,11 +242,11 @@ SIDECAR_PLANTERS: dict[tuple[str, str], Any] = {}
 _EPISODIC = (
     gone(
         "Memory erase DETACH DELETEs a finished target :Episodic "
-        "(memory_queries_erasure.py:839-840); the tombstone branch also removes content (:799)."
+        "(memory_queries_erasure.py:850-851); the tombstone branch also removes content (:810)."
     ),
     kept(
         "An entity erase selects the Entity uuid and its evidence, not an unrelated mentioning "
-        ":Episodic (memory_queries_erasure.py:745-747, 123).",
+        ":Episodic (memory_queries_erasure.py:756-758, 123).",
         "target",
     ),
     gone(
@@ -269,7 +269,7 @@ _ENTITY_OPEN_ALL_GONE = (
         "non-structural key, summary is blanked and content nulled "
         "(memory_queries_derived.py:544-562, 138-220)."
     ),
-    gone("The target :Entity is DETACH DELETEd by the cascade (memory_queries_erasure.py:772-775)."),
+    gone("The target :Entity is DETACH DELETEd by the cascade (memory_queries_erasure.py:783-786)."),
     None,  # absent: per property
     gone(
         "Namespace erase matches the Entity by n.group_id = $group_id "
@@ -284,12 +284,12 @@ _ENTITY_OPEN_ALL_GONE = (
 _ABSENT_VIEW_TEXT = gap(
     "The absent branch clears this property on an absorbed-block holder "
     "(memory_queries_derived.py:179, 365-373), but a View whose view_subject_uuid is a leftover "
-    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324).",
+    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:319-335).",
     "raw_capture_subject_view",
 )
 _ABSENT_VIEW_NAMES = gap(
     "A View whose view_subject_uuid is a leftover raw capture is not matched by "
-    "_absent_view_predicate (memory_queries_erasure.py:308-324). The absorbed-block holder is a "
+    "_absent_view_predicate (memory_queries_erasure.py:319-335). The absorbed-block holder is a "
     "different, surviving Entity and keeps its own names (memory_queries_derived.py:178-189).",
     "raw_capture_subject_view",
     kept_variants=("absorbed_block",),
@@ -338,7 +338,7 @@ _RAW_CAPTURE = (
     ),
     gone(
         "The absent raw-capture statement deletes rc where raw_capture_for IN $erased_uuids "
-        "(memory_queries_derived.py:413-456; memory_queries_erasure.py:205-215)."
+        "(memory_queries_derived.py:413-456; memory_queries_erasure.py:216-226)."
     ),
     gone(
         "Namespace erase deletes the raw capture Entity by n.group_id = $group_id "
@@ -393,20 +393,20 @@ _TURN_EVIDENCE = (
     gone(
         "An ADMITTED_ON turn of the target episode is resolved into the erase targets "
         "(episode_lifecycle_twins.py:247-315) and its :TurnEvidence is DETACH DELETEd "
-        "(memory_queries_erasure.py:843-846)."
+        "(memory_queries_erasure.py:854-857)."
     ),
     gone(
         "A candidate Entity's deterministic TurnEvidence turn_id (candidate_write.py:138) is "
         "resolved when candidate_structured is set (episode_lifecycle_twins.py:264-288) and "
-        "deleted (memory_queries_erasure.py:843-846)."
+        "deleted (memory_queries_erasure.py:854-857)."
     ),
     gap(
         "An ADMITTED_ON turn with a turn_id different from the absent uuid is left after its "
         "Episodic is gone: erase_target_namespace_keys finds no namespace for the absent uuid "
         "(memory_queries_erasure.py:59-69), the absent branch cleans only Views, notes, derived "
-        "edges and raw captures (memory_queries_erasure.py:124-133, 177-226), and the cascade "
+        "edges and raw captures (memory_queries_erasure.py:124-133, 188-237), and the cascade "
         "deletes a TurnEvidence only when its turn_id equals the target uuid "
-        "(memory_queries_erasure.py:635-636, 691, 747, 844). Once the Episodic is gone nothing in "
+        "(memory_queries_erasure.py:646-647, 702, 758, 855). Once the Episodic is gone nothing in "
         "the graph names the turn, so its id must be recorded when the Episodic leaves. A turn "
         "still linked to a leftover queue node is resolved through that node and deleted.",
         "turn",
@@ -425,16 +425,16 @@ _TURN_EVIDENCE = (
 _TYPED_ASSERTION = (
     gone(
         "TypedAssertion nodes matching assertion_id/episode_uuid/subject_uuid or admitted "
-        "evidence are DETACH DELETEd (memory_queries_erasure.py:50-52, 660-681)."
+        "evidence are DETACH DELETEd (memory_queries_erasure.py:50-52, 671-692)."
     ),
     gone(
         "A TypedAssertion whose subject_uuid is the erased Entity is DETACH DELETEd "
-        "(memory_queries_erasure.py:50-52, 660-681)."
+        "(memory_queries_erasure.py:50-52, 671-692)."
     ),
     gone(
         "The assertion resolves the target namespace through erase_target_namespace_keys "
         "(memory_queries_erasure.py:73-77), so the full cascade deletes it "
-        "(memory_queries_erasure.py:660-681)."
+        "(memory_queries_erasure.py:671-692)."
     ),
     gone(
         "Namespace erase deletes :TypedAssertion in the silo "
@@ -493,15 +493,15 @@ _MERGE_AUDIT_NEEDLE = (
 _MENTIONS = (
     gone(
         "The MENTIONS edge from the target :Episodic dies with its DETACH DELETE "
-        "(memory_queries_erasure.py:839-840)."
+        "(memory_queries_erasure.py:850-851)."
     ),
     gone(
         "The MENTIONS edge pointing at the target Entity dies with its DETACH DELETE "
-        "(memory_queries_erasure.py:772-775)."
+        "(memory_queries_erasure.py:783-786)."
     ),
     kept(
         "The absent branch touches only RELATES_TO edges, raw captures, conflicts, Views and "
-        "notes (memory_queries_erasure.py:177-226); a MENTIONS edge of live episodes is "
+        "notes (memory_queries_erasure.py:188-237); a MENTIONS edge of live episodes is "
         "unrelated and kept.",
         "absent_unrelated",
     ),
@@ -528,7 +528,7 @@ def _closure_owned(direct: bool, variant: str) -> tuple[Outcome, ...]:
         "graph_text_inventory.py:287-287)."
     )
     absent_reason = (
-        "The absent branch has no Todo/work-artifact selector (memory_queries_erasure.py:177-226); "
+        "The absent branch has no Todo/work-artifact selector (memory_queries_erasure.py:188-237); "
         "the record is unrelated and kept."
     )
     namespace_reason = (
@@ -560,15 +560,15 @@ _CLOSURE_OWNED = {
 _STALE_NOTE = (
     gone(
         "Notes whose memory_uuid is the target or a deleted derived entity are DETACH DELETEd "
-        "(memory_queries_erasure.py:710-718)."
+        "(memory_queries_erasure.py:721-729)."
     ),
     gone(
         "Notes whose memory_uuid is the target Entity are DETACH DELETEd "
-        "(memory_queries_erasure.py:710-718)."
+        "(memory_queries_erasure.py:721-729)."
     ),
     gone(
         "The absent note statement deletes notes whose memory_uuid is the erased uuid or a "
-        "dropped raw capture (memory_queries_erasure.py:229-255)."
+        "dropped raw capture (memory_queries_erasure.py:240-266)."
     ),
     gone(
         "Namespace erase deletes :StaleAnchorVerification in the silo and notes on doomed "
@@ -590,12 +590,12 @@ _EVIDENCE = (
     ),
     gone(
         "Evidence supported only by the target Entity (no other SUPPORTED_BY owner) is DETACH "
-        "DELETEd (memory_queries_erasure.py:719-736)."
+        "DELETEd (memory_queries_erasure.py:730-747)."
     ),
     gap(
         "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "
         "only way to write Evidence. If it is switched on, the absent branch has no Evidence "
-        "cleanup (memory_queries_erasure.py:177-226), so Evidence of a gone artifact stays.",
+        "cleanup (memory_queries_erasure.py:188-237), so Evidence of a gone artifact stays.",
         "evidence",
     ),
     gone(
