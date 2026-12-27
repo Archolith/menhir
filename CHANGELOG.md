@@ -1,3 +1,674 @@
+## 2026-12-25 - v0.4.0: erases that survive crashes and retries, an embedded FalkorDBLite backend, a people registry and project sync
+
+FalkorDBLite, the people registry and project sync are off until you turn them on. FalkorDBLite needs the `falkor` extra and does not run on native Windows.
+
+Before upgrading from 0.3.22:
+
+- Stop every server on the older version, then back up the graph database and the state directory (default `~/.menhir`). Older versions ignore the new erase records and can open fences that are still held.
+- Do not try to finish an unfinished namespace erase or reset on 0.3.22. Its replay (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) deletes everything now in the namespace, including memories stored since. Upgrade first; 0.4.0 sets such an erase aside for review instead.
+- Replace blank settings with `false`. `X=` now means "not set", so a feature you turned off that way comes back on, including some that call a paid model.
+- If a client policy file lists tools one by one (version 1 or 2), add `add_preference`, `erase_status`, `get_entity_profile`, `host_repository`, `list_entities`, `list_hosted_repositories`, `review_merge`, `review_split` and `unhost_repository`, and remove `rate_recall`, which is gone, or the server refuses to start. A version 3 policy also stops the server if `rate_recall` is in its `allow` or `deny` list, and gets `add_preference` and `erase_status` only once it is re-pinned to profile catalog 10. In both cases remove `rate_recall` by hand first, then run `python scripts/update_client_policy.py <policy> --out <new policy>` (add `--profile-catalog 10` for a version 3 policy) from a 0.4.0 source checkout with `PYTHONPATH=src` set: run against an older installed Menhir, it computes the old catalog and can add `rate_recall` back. Without `--out` it is a dry run. Deploy the new policy and set `MENHIR_CLIENT_POLICY_DIGEST` to the digest it prints. Keep the old policy and digest, which a rollback needs.
+- Update remote scan clients with the server: it refuses a scan from an older scanner (this release's scanner version is 24).
+- Some old text is cleared for good after the upgrade, so export anything you still need from it first:
+  - recall-history rows that never recorded a namespace lose their query text;
+  - details already saved in the consolidation and recall audit logs are cleared at the first start (#942);
+  - the old `payload_preview` and `error` text of MCP call-log rows that no erase can reach is cleared at the first start, including rows accepted earlier with a waiver (#894);
+  - saved Recall Lab and Extraction Lab runs are deleted at the first start, and names on old View repair receipts are blanked at every normal start (#895);
+  - history rows about items that are gone from the graph and never recorded a namespace lose their text at the first start a day or more after the upgrade (#895);
+  - failure records saved before the upgrade lose their error text, reply previews and tracebacks at the first memory erase in any namespace, unless their message is known to live in another one (#895).
+
+After upgrading:
+
+- Run `menhir saga list --state PREPARED` and `menhir saga list --state NEEDS_REVIEW` to find unfinished erases. Menhir retries `PREPARED` ones itself: it finishes a single-memory erase and moves an old namespace erase to review. A namespace whose erase is in review refuses writes that derive from stored memories until you finish it.
+- `menhir saga complete-erasure OP_ID --by NAME` shows what finishing one would delete. Adding `--apply` runs it. A namespace erase left by 0.3.22 also needs `--include-newer`, which deletes everything now in the namespace, so save what you want to keep first. A reset left by 0.3.22 finishes as an erase: later writes that reuse its old retry keys are refused.
+- `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently. It cannot find an older version that is not linked to an erased View.
+- Each local project is rescanned once. On Neo4j, saving the first index of a large project into a new database could stall for minutes; it now takes seconds (#1700).
+- Counting reads each install's stored turns once more, which uses model calls in proportion to history; counts can change while it runs.
+- An existing FalkorDBLite store builds a search index at its first normal start; until then a candidate-readonly start refuses it. A store written before this release can hold an entity stored twice under one uuid, which this release does not repair; `MATCH (n:Entity) WITH n.uuid AS uuid, count(n) AS copies WHERE copies > 1 RETURN uuid, copies` finds them (#1633).
+- A local scan keeps up to 100,000 files and 100,000 functions; a remote client still sends at most 5,000 files and 20,000 functions. For a large project the server fills in the remaining functions in the background (`MENHIR_STRUCTURE_FILL_ENABLED=false` turns that off), and each project folder gets a `scan-memory` SQLite file in the state directory, about 190 MB for a project the size of Linux (#1487).
+- `scripts/accept_erasure_residue.py` now needs `--column table.column` for each column it accepts; `resolve_conflict` refuses a group that spans namespaces unless the call names one; `POST /api/recall` answers 422 for a query over 8,000 characters.
+- 0.4.0 installs a Neo4j Python driver older than 6.4, and downgrades a newer one. Drivers 6.4.0 and 6.4.1, which a fresh install of 0.3.22 can pick up, can hang a request forever when several writes run at once (#1704).
+
+What an erase still leaves behind is listed in `docs/your-data.md`.
+
+- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. The version bump changes no dependency; the Neo4j driver limit is in the step above.
+
+## 2026-12-27 - Safer setup updates to dotenv files (#1204)
+
+- Multiline quoted values are updated in place instead of being split or duplicated.
+- Values containing literal `${...}` interpolation are rejected before the file is written.
+- Earlier duplicate entries referenced by an intervening `${KEY}` interpolation are preserved.
+- Bare keys are distinguished from explicit empty values, so `KEY=` is written for an empty value.
+- All updates are validated and planned before anything is written to disk.
+
+## 2026-12-27 - FalkorDB fence writes are all or nothing
+
+- On FalkorDB an error part way through no longer leaves an episode marked READY without its receipt, or a fence claimed or released in some namespaces and not others.
+- A seal, release or epoch bump now updates every affected namespace or none of them.
+- A memory release still skips a namespace that no longer lists the operation.
+
+## 2026-12-27 - Opening and closing the graph store on FalkorDB (#1319, #1496, #1498)
+
+- In FalkorDB mode, opening the graph store with a database, user, password or any extra argument now raises an error naming them instead of ignoring them.
+- Opening the graph store without settings or a full set of connection arguments now raises a clear error naming the missing ones instead of an AttributeError.
+- Commands that will not retry (serve preflight, beacon, artifacts, turn capture, explorer and hooks) release the FalkorDB lock and server even when the final save fails; server startup, hooks and turn capture also release it when setup fails after the store was opened. The save error is still raised or logged.
+- Normal server shutdown releases the FalkorDB lock and server too, even when the final save fails.
+- The saga and erasure-backfill commands release the graph store when they finish.
+- Closing the graph store now really stops the FalkorDB server, which used to keep running when other connections were open.
+
+## 2026-12-27 - Cancelling a FalkorDB publish, and write limits
+
+- In FalkorDB, cancelling a memory publish while Menhir is still waiting to learn whether the
+  write took effect now cancels the caller. It used to be reported as an "outcome unknown"
+  error.
+- In FalkorDB, deleting expired session memories or entities now runs under the same 30
+  second write time limit as other guarded writes. A write stopped by the limit is undone in
+  full and reported as an error. A write waiting behind a long one can use up its limit while
+  it waits.
+- In both FalkorDB and Neo4j, writes that refresh or replace the source history of stored facts
+  now run under the same 30 second write time limit (on Neo4j, only when they are not part of a
+  larger transaction).
+
+## 2026-12-27 - FalkorDB recall scores match Neo4j
+
+- On FalkorDB, recall no longer drops matching saved values because their similarity score was measured on a different scale from Neo4j. The same minimum similarity setting now means the same thing on either database.
+- Similarity scores shown for past messages on FalkorDB now match Neo4j. Their order is unchanged.
+- If you set `MENHIR_PERSONAL_MEMORY_SCALAR_VERDICT_MIN_SIMILARITY` to suit FalkorDB's old scores, convert it: the new value is (1 + old value) / 2.
+
+## 2026-12-27 - FalkorDB writes are all or nothing
+
+- In FalkorDB mode, a new todo, a new or registered work artifact, and the cleanup of a leftover duplicate memory are now saved completely or not at all, even if the write fails or the process stops part way.
+- In FalkorDB mode, a duplicate memory whose processing finished is now treated as finished even when nothing is linked to it or a leftover processing status is still set, so it and the link to it are kept.
+
+## 2026-12-27 - FalkorDB: an ingest no longer brings back a fact that ended or was deleted
+
+- An ingest that loaded a fact before another writer ended or deleted it could save its old copy
+  over the change on FalkorDB: the fact became current again, or came back. FalkorDB now keeps the
+  end of an expired fact and never recreates a deleted one, as Neo4j already did (#258).
+  The rest of the episode is saved as usual.
+- `MENHIR_FACT_ENDED_BY` is documented as Neo4j only; on FalkorDB it logs a warning and records
+  nothing.
+- Updates `archolith-graphiti-core` to the release that has the FalkorDB save rules this needs.
+
+## 2026-12-27 - FalkorDB opens reliably and its saga check stops warning about Neo4j
+
+- On FalkorDB, Menhir no longer fails to start when the graph server is still a moment away from accepting connections. It also waits up to about a minute, instead of about 12 seconds, for a large graph file to load.
+- On FalkorDB, `menhir saga-preflight` and startup no longer warn about a missing Neo4j read deadline.
+
+## 2026-12-27 - FalkorDB startup waits for every index build
+
+- On FalkorDB, startup now waits for Graphiti's index setup to finish instead of giving up after 15 seconds.
+- On FalkorDB, startup also waits until the node and relationship indexes it starts, or finds still being built, are finished before anything can save; Neo4j is unchanged.
+
+## 2026-12-27 - Restart Menhir on Linux without waiting for the port
+
+- Starting Menhir soon after it stopped no longer fails with "already in use; another server owns it" when nothing is running. `menhir serve-watch` also no longer gives up for this reason after the server crashes.
+
+## 2026-12-25 - queue counts, explorer lists and episode maintenance ignore Graphiti episodes (#219)
+
+- The memory overview's `ready_count` and the explorer's queued, failed, recovered and successful episode lists now select only Menhir's own queue `:Episodic` (`valid_at IS NULL`), not Graphiti's stamped episodes that the node-defaults migration marks READY.
+- Zero-extraction reset and SESSION orphan-episode cleanup apply the same discriminator on both the Neo4j and FalkorDBLite backends, so a bootstrap-stamped Graphiti episode is never requeued or deleted.
+
+## 2026-12-27 - Erasing a memory clears failure text in its namespace
+
+- Erasing a memory now also clears the error text, model reply previews and tracebacks saved in the
+  failure records of the same namespace, because that text can quote the erased memory (#895). A
+  message being processed during the erase stores its failure without text. When each failure
+  happened, its stage, classification and error type are kept.
+- Failure records written before this version have no namespace. The first erase clears their text
+  too, unless the message is known to live in another namespace.
+- The background retry job's failure records now name the retry decision instead of copying the
+  message's error, and the `episode_failed` and `circuit_breaker_requeue` lifecycle events keep only
+  the error type. A failed model call in an episode's trace (`episode_task_events`) now stores an
+  error code instead of the provider's error text. Erasing a memory clears the older copies too.
+- The failed message's own last error in the graph (`processing_error`) is cleared too. Only the
+  fixed words that decide whether the message is retried are kept, so retries do not change. The
+  queue health report can then show "error text cleared" as the top cause.
+- Erases that finished before this version are not repeated. Failure text they left stays until
+  the next memory erase in that namespace.
+
+## 2026-12-27 - To-dos behave the same on Neo4j and FalkorDB
+
+- An empty or whitespace-only todo is refused on Neo4j, as it already was on FalkorDB, and
+  spaces around the text are dropped. `add_todo` says the text is empty. Blank todos saved
+  earlier are kept (#1517).
+- On Neo4j, a new todo is no longer linked to a source memory in another namespace, as on
+  FalkorDB. Links made earlier are kept (#1518).
+- `add_todo` reports the source memory only when the link was made. When the id is unknown or
+  belongs to another namespace, it says the source was not linked. The todo is still
+  saved (#1519).
+- Todo keyword search on FalkorDB skips the same common words as Neo4j. For example, a search
+  containing "because" or "first" now also finds todos with those words, while "above" or
+  "needs" in a longer search no longer finds todos on its own (#1518).
+
+## 2026-12-26 - `MENHIR_STRUCTURE_MAX_FILES` lowers the file cap of a structure scan
+
+- A structure scan keeps at most 100,000 files (#1487). `MENHIR_STRUCTURE_MAX_FILES` lowers that
+  for every scan the server runs, for a machine that cannot hold a large index or a test that needs
+  the cap to bind. It cannot raise the cap. Unset or empty keeps 100,000. A value that is not a
+  whole number above 0 keeps it too, with a warning in the log.
+- The scan-cap step of the `stdio-e2e` isolation lane wrote one file more than the cap, so once the
+  cap rose to 100,000 its scan outlasted the call and the nightly run failed. That lane now runs its
+  backend with a cap of 200.
+- Setting, changing or clearing `MENHIR_STRUCTURE_MAX_FILES` re-scans a project that did not change
+  on disk, so its index takes the new cap.
+
+## 2026-12-27 - README quick start covers the embedded backend
+
+- `README.md`: the quick start starts with embedded FalkorDBLite (`pip install "archolith-menhir[falkor]"`, `menhir setup --backend falkor`, `menhir up`), with no Docker or database server; the Neo4j route follows. The prerequisites, configuration table and step-by-step section name both backends.
+- `docs/usability/first-run.md`: the first-run journey lists the embedded install and setup.
+
+## 2026-12-27 - Bound turn capture and preserve structured provenance (#1782, #1780)
+
+- REST, internal callers and both graph writers accept prompts up to 48,000 characters while retaining the existing 8,000-character storage prefix and full prompt identity.
+- Neo4j and FalkorDB validate path and label limits, scrub nested metadata values and enforce a 16 KiB UTF-8 budget before and after scrubbing. Unsafe keys and identifiers are rejected.
+
+## 2026-12-26 - pull request pushes run only the affected tests
+
+- A push to a pull request now runs only the tests the change can affect, on Ubuntu with Python 3.12. The merge queue still runs the whole suite, Windows and Python 3.13 included, before the change reaches `main`.
+- `python scripts/select_tests.py --base origin/main` prints the pick. It follows imports from each test file to the changed files, and tests that read the repository itself always run. When it cannot tell what a change affects, everything runs as before.
+- The run's summary names every test file it left out.
+- The release script and the PyPI publish workflow no longer accept a pull request run as proof that a commit is green, because it can be partial.
+
+## 2026-12-26 - Audit logs keep no memory values or text (#942)
+
+- The two optional audit logs (consolidation audit and recall audit, phases `consolidation_audit`
+  and `recall_audit` in `lifecycle_events`) no longer store memory values or text from memories: no
+  values, attribute names, scopes, units, source-derived times, vote labels, view keys or exception
+  messages.
+- They keep ids (assertion ids, View uuids), counts, outcomes, fixed reason codes and exception
+  class names. They also keep the namespace and a hashed query reference.
+- So the logs no longer show which value was accepted or rejected. On the first open with this
+  version, details already saved in both logs are cleared once, and Menhir cannot show them again.
+  Their bytes normally leave the database file straight away. If another process is reading the file
+  at that moment, they stay until a later SQLite checkpoint. Copies in backups made earlier are not
+  touched.
+
+## 2026-12-26 - Require an explicit permission tier for every backend operation (#1269)
+
+- `routes_support_admin.py` rejects missing, overlapping or unknown tier assignments at startup and refuses unclassified operations at dispatch. All 112 existing operations retain their permissions.
+- `memory_graph_adapter.py` points to the explicit read permission for structure queries.
+- `test_api_tier_enforcement.py` checks tier coverage, invalid configurations and the nine operations added since the original proposal.
+
+## 2026-12-26 - Negated yes/no facts are read more accurately (#1505, #1506)
+
+- "I have no passport.", "I have not finished the course." and "She has never smoked." no longer count
+  as a yes, so the correct "no" is kept. The sentence, or the line it starts on, must say nothing
+  else. With more in it ("I have no passport, so I stay home"), the "no" is still dropped, as before,
+  because the rest can change what is denied ("I have no car insurance", "I have not been married
+  long").
+- A yes/no fact named by several words is no longer stored as yes when "no", "not" or "might" stands
+  right before one of the later words: "I have cats but no allergy" is not a cat allergy. This can also
+  drop a correct yes, such as "I work at a no frills gym" for working at a gym.
+- A memory is no longer taken to state such a yes when its text denies it the same way.
+
+## 2026-12-26 - The call log and erasure (#894, #892)
+
+- An erase now reports `erased_incomplete` when the MCP call log (`mcp_events`) still holds old text
+  that no erase can reach. Before, rows from older versions with no memory id, namespace or session
+  were stamped with a placeholder session and then counted as reachable.
+- The first open with this version clears that unreachable text once (`payload_preview` and `error`)
+  and keeps the ids, times and outcomes. It cannot be undone. It includes rows accepted earlier with
+  a waiver. If the clear fails, Menhir still starts, logs a warning and tries again at the next start.
+- The log row for an erase call is no longer dropped. It is kept without text, and so are later calls
+  that name an erased memory. The erased memory's id therefore stays in the call log until the row
+  ages out (30 days by default).
+
+## 2026-12-26 - Erased claims no longer come back
+
+- Erasing a typed claim now erases every version of it, and marks the source message it was read from so Menhir never reads claims from that message again. The message and its other claims stay, and the message text is still stored until the message itself is erased.
+- Erasing an entity does the same for the source message of every claim it deletes, so Menhir stops reading any message a claim about that entity came from.
+- The delete reply names the marked messages (up to 10 ids). `erase_status` and the REST routes show the full list.
+- Claims erased before this version are not covered: they can still be read again. Erasing the message itself is unchanged.
+
+## 2026-12-26 - Resolving a conflict stays inside one namespace
+
+- `resolve_conflict` now refuses a conflict group whose memories are in more than one namespace,
+  unless the call names one. Before, it could change memories in a namespace the caller never
+  mentioned, and only the kept memory's namespace was checked for an erase in progress. The refusal
+  lists the namespaces; call again with `namespace` set to one of them and only its members change.
+  Where a namespace has only one member, only `keep_both` can resolve it.
+  Groups inside one namespace, which is every group Menhir creates today, work as before (#1346).
+
+## 2026-12-26 - Counting reads events that name nobody (#1110)
+
+- "The deploy failed again." said three times, in separate messages, now counts as 3. Before,
+  sentences that did not say who did something were usually not read as happenings, and the repeat
+  check treated the same words on the same day as one happening even when they said "again".
+- The same sentence repeated on one day without "again", "another" or "once more" is still normally
+  counted once, since it may be a retelling. With one of those words it is taken as a new happening,
+  so retelling the same failure in those words can count it twice. The exceptions are a message that
+  refers back ("like I said") and a word shared by a whole list ("A and B failed again").
+- UPGRADE NOTE: the counting version changes from `+x2` to `+x3`, so each install reads its stored
+  turns for counting once more after the upgrade. That uses model calls in proportion to history,
+  and counts can change while it runs.
+
+## 2026-12-26 - Counts stay right after an erase meets a counting-version change
+
+- After erasing a memory while the counting version was changing, one event could be counted twice. The next counting pass now keeps one of the two readings and retires the other. That repair itself needs no model call.
+- With count matching on, an item from the old version could stay uncounted because it was never decided again. Later counting passes now decide it, within the usual limits on attempts and model calls.
+
+## 2026-12-26 - Erasing a memory also removes its text from a memory that absorbed it and was compressed (#902)
+
+- Conflict resolution can merge one memory's text into another. If the surviving memory was then compressed, erasing the merged-in memory used to leave the compressed summary, which could repeat the erased text.
+- The surviving memory now goes back to its own full text, without the erased part, and is active again. This also covers a memory that was woken up with new context, or whose text was replaced by a longer duplicate; what was added after its own text was saved is dropped. If no text is left that is known to be clean, for example because it was compressed twice, its content is blanked.
+- This applies to erases from now on. Erases that already ran are not repaired: they removed the link that shows which memories were affected.
+
+## 2026-12-26 - An erase no longer forgets counts that still have to be rebuilt
+
+- Erasing a memory or a namespace made Menhir read the affected namespaces again, but also threw away
+  their list of counts still waiting to be rebuilt, so those counts could stay wrong. The list is now
+  kept, without the erased memories. Erasing a whole namespace still deletes that namespace's own
+  list. (#1656)
+- A counting pass that is running while an erase happens is still stopped and starts again.
+
+## 2026-12-26 - The erase cleanup no longer abandons a copy it found
+
+- The regular cleanup looks for a processed copy of an erased memory that was never linked to it.
+  If another worker linked a different copy at that moment, the cleanup gave up on the one it had
+  found, and that copy kept the erased text. It is now erased too, unless the other worker also
+  finished its own erase in that moment. An interrupted erase is finished by a later cleanup
+  (#883). Only a worker without the current write check, such as one
+  from an older version, can create such a second copy.
+
+## 2026-12-26 - Erasing a memory follows its text through a chain of merges (#902)
+
+- Conflict resolution can merge memory A into B, and later B into C. If B or C was rewritten in between, C no longer showed which part came from A, so erasing A left it there.
+- Each merge now records which memories' text came along. Erasing A also cuts B's part out of C, and C usually keeps its own text when a clean copy of it is left. If A reached C twice, C can be blanked even then. B is not deleted: it goes back to its own text.
+- This applies to merges from now on. Still missed: older chains, and text carried by a duplicate merge that was rewritten before or after it. See `docs/your-data.md`.
+
+## 2026-12-26 - The erase cleanup finds older copies of an erased memory
+
+- A memory that was processed more than once can have several processed copies, and only one is
+  linked to it. The regular cleanup skipped the others when there were several, when one was
+  already linked, or when a copy came from an earlier attempt, so they kept the erased text. It now
+  erases them too, also when the memory itself is already gone (#883).
+- A copy is erased only if its name ends with the erased memory's ID, both are in the same
+  namespace, no memory links it, and no live memory has the same name. This can take a little over
+  an hour after the erase.
+- A copy whose erase keeps failing no longer holds back the cleanup of other copies.
+- Not found: copies whose name was changed, copies of captured messages, copies left by a namespace
+  erase, and copies of memories erased by a release that kept no erase record.
+
+## 2026-12-26 - Clearer results for erases that did not fully work (#882)
+
+- When a memory erase could not start, or content was still found after it, the reply now says so.
+  Before, if a linked copy had appeared in the meantime, the reply could describe the erase of that
+  copy instead. The background sweep still erases the copy. If leftover content was found, it can
+  do so only after an operator finishes that erase (`menhir saga complete-erasure`), as before.
+- The scheduled erase retry job lists erases that ended but left something behind under
+  `finished_incomplete`. Before, they were listed under `finished` with the complete ones.
+
+## 2026-12-26 - An erase no longer reports success when its delete matched nothing
+
+- If a memory disappears while it is being erased, the erase now also cleans up the copies and notes
+  it left behind. Before, it reported success and left them.
+- If a memory changes namespace while it is being erased, the erase now stops with an error and stays
+  unfinished, so it is retried. Before, it reported success and the memory was still there. An erase
+  limited to one namespace never follows a memory out of it on its own. Writes in the old namespace
+  stay blocked until an operator finishes it with `menhir saga complete-erasure OP_ID --by NAME
+  --memory UUID --apply`, which erases the memory, its twin and its source messages where they are now.
+  Without `--apply` it lists what moved where. The caller's error says an operator is needed.
+- Retrying an erase whose memory changed namespace now also blocks writes in the new namespace while
+  it deletes there.
+- `scripts/migrate_namespace_default.py` now gives a node without a namespace the one its group names.
+  Before, it filed every such node under `default`.
+
+## 2026-12-26 - FalkorDB: counting on the default namespace no longer stops the database
+
+- On FalkorDB, saving the counting place of the `default` namespace stored an empty key in a property that must be unique, which stopped the database server. Those messages now use a key that is never empty (#1787).
+- The same happened for a namespace whose name begins or ends with a space, tab or line break. On FalkorDB, counting now skips messages in such a namespace. They are still stored.
+- On FalkorDB, erasing in the `default` namespace now also resets the reading place of messages stored without a namespace.
+- Neo4j was not affected.
+
+## 2026-12-26 - A large project fills in by itself (#1487)
+
+- A project with more than 100,000 functions, or with folders chosen for it, no longer stays without the functions of its other folders. The server adds them in the background, some folders at a time: chosen folders first, then those with recent commits or uncommitted edits, then those that other code uses most.
+- A query for functions that are not indexed yet says `NOT INDEXED YET` instead of finding none, and the server fills in that part next. This holds for `symbols`, `context` and `blast_radius`, which also counts the directly affected files whose calls it cannot show.
+- `query_structure` names the folders that still miss functions until all are filled in.
+- The fill goes on after a restart, makes way for any other scan of the project, and pauses while the computer is short of memory. `query_structure` says when it is paused.
+- It is on by default. `MENHIR_STRUCTURE_FILL_ENABLED=false` switches it off; then `ingest_project(function_folders=[...])` keeps only the functions of the folders it names, as before.
+- With the fill on, a new choice of folders keeps what was already filled in.
+- A project that already has all its functions is not touched. A remote client's upload is not affected.
+- Adding a folder to a large project no longer saves every folder that calls into it again.
+- A scan that finds another scan of the same project under way now waits up to 30 seconds for what that one remembers, instead of reading every file again.
+- A connected agent sees the changed description of `function_folders` after it reconnects.
+
+## 2026-12-26 - Choose the folders of a large project whose functions are kept (#1487)
+
+- `ingest_project(path=..., function_folders=["kernel", "mm"])` keeps the functions and calls of those folders, whatever their number. The limit of 100,000 functions does not apply to them. Every file, import and test link of the project is still indexed.
+- Menhir remembers the choice for later scans, also those of the watcher. `["."]` means every folder, and `[]` goes back to the default. A folder that does not exist is refused.
+- `query_structure` says which folders have functions when it cannot list callers from the others.
+- A project without a choice works as before. A remote client's upload is not affected.
+- A connected agent sees the new argument after it reconnects.
+
+## 2026-12-26 - Research proposal for explaining memory corrections
+
+- `docs/research/direction/memory-research-directions.md` proposes tests for how deletion affects derived claims, including indirect disclosures and namespace isolation.
+- `docs/research/README.md` records the criteria for promoting the experiment.
+- `docs/research/direction/README.md` links the proposal from the architecture notes.
+
+## 2026-12-26 - Erase also reaches entities that were merged away
+
+- Erasing a memory removed a shared entity's merge history from the graph before reading it, so saved history of entities that had been merged away could keep the erased text (#904).
+- The erase now reads that history first, purges the saved history of merged-away entities that came from the erased memory, and counts those merges as no longer reversible.
+- History removed by an earlier erase cannot be recovered this way. See `docs/your-data.md`.
+
+## 2026-12-26 - Docs for what is on by default (#1138)
+
+- New page `docs/default-features.md`: how to turn off each feature that is on by default, what happens to
+  the data it already wrote, and its known gaps.
+- New page `docs/release-evidence.md`: what was run before 0.3.0, on which commit, and what was not run.
+- The activation ledger lists every decision from #169 to #173 with its date, its comment and what it is
+  now, plus nine switches that ship off and were missing.
+- Corrected text that named removed settings or described scalar authority as off by default.
+
+## 2026-12-26 - Bound recall queries before retrieval (#1282)
+
+- `domain/recall.py` defines an 8,000-character query limit.
+- `api/routes_support_recall.py` rejects oversized queries with HTTP 422 on `POST /api/recall`.
+- `services/recall_service.py` enforces the same limit before running the retrieval pipeline for direct callers.
+- `tests/test_api_routes.py` checks ASCII and Unicode boundaries and verifies that rejected queries never reach retrieval.
+
+## 2026-12-26 - a release needs a complete test run on its exact commit
+
+- The release script and both publish workflows now check that the whole test suite ran and passed on the tagged commit. Before, a green nightly run or a manual `e2e_only` run, which run only `stdio-e2e`, could pass for a full test run.
+- When no complete run exists, the refusal names what was missing and the command that starts one.
+
+## 2026-12-26 - A rescan reads only the files that changed, and local scans keep all files of a project (#1487)
+
+- Menhir remembers what it read from each file of a project it scans on its own machine, so the watcher and `ingest_project` read only the files that changed since. A rescan of Linux takes 30 to 40 seconds after one edit, and a first scan 16 minutes. A rescan of Menhir itself takes 5 seconds instead of 60.
+- The result is the same as that of a scan that reads everything. After an edit, the call links of other files are worked out again when they could have changed.
+- A project keeps up to 100,000 files when Menhir scans it on its own machine, up from 10,000. The limit of 100,000 functions stays, so a project the size of Linux has every file and import, and the functions of part of them. A remote client still sends at most 5,000 files and 20,000 functions.
+- A project of more than 10,000 files gets the rest of them at its next scan after an edit, or at once with `force=True`.
+- The memory is one SQLite file per project folder in `scan-memory` under the state directory, readable by its owner only. It takes about 190 MB for Linux and 35 MB for Menhir. It empties itself when the scanner changes, and `force=True` empties it too. You can delete it at any time. See `docs/your-data.md`.
+
+## 2026-12-26 - Recall rating is removed (#1397)
+
+- The `rate_recall` MCP tool and the `recall_id` in recall responses are gone.
+- Nothing writes `recall_receipts` rows any more. Existing rows hold no memory text and go when they
+  age out (90 days by default); as before, no erase removes them.
+- The opt-in recall query log (`MENHIR_TELEMETRY_RECORD_RECALL_QUERIES`) still works.
+- UPGRADE STEP: a client policy file that names `rate_recall` stops the server at startup. Remove
+  the name, then from a source checkout of this version run
+  `python scripts/update_client_policy.py <policy> --out <new policy>` with `PYTHONPATH=src` set. It
+  rewrites the policy and recomputes its `canonical_digest` (without `--out` it is a dry run).
+  Without `PYTHONPATH=src` the script uses the installed Menhir, and an older one can add the name
+  back.
+  Deploy that policy together with this version and set `MENHIR_CLIENT_POLICY_DIGEST` to the printed
+  digest. Keep the old policy and digest: rolling back to an older version needs both.
+
+## 2026-12-26 - Remember where a preference applies (#1747)
+
+- Use `add_preference` for standing instructions. Menhir can infer a general preference from identical wording in two indexed projects. A scope stated by the user takes priority.
+- Scanner proposals can include project evidence for review. Recall labels preferences from other projects so agents can tell which instructions apply.
+
+## 2026-12-26 - Require same-namespace evidence for user and manual claims (#1273)
+
+- `admission_gate.py` treats omitted and blank namespaces as the default silo. Evidence from another namespace downgrades the stored source to `agent_inference`.
+- `test_admission_gate.py`, `test_temporal_repository.py` and `test_episode_admission_link.py` check scope, stored source and admission links.
+- `S4.1.4.json` records the distinct namespace and session rules.
+
+## 2026-12-26 - Retire the previous turn before attempting capture (#1779)
+
+- `menhir_turn_evidence_common.py` clears the session's prior association before triage, ignores late responses and omits rejected provenance from failure logs.
+- `test_turn_stash.py` covers all three producers, concurrent completion, failed capture, independent sessions and repeated admissions.
+
+## 2026-12-26 - Accepting unreachable leftover text names each column
+
+- `scripts/accept_erasure_residue.py` now needs `--column table.column` for each column whose
+  unreachable rows you accept (repeat it for more than one). It used to accept every column at
+  once, which could hide leftover text nobody had looked at. `--dry-run` lists the columns and
+  their row counts. An unknown column, or one whose table has no integer primary key, is refused
+  and nothing is recorded. Waivers you already recorded keep working unchanged.
+- The accepted row count and the cut-off row id now come from one read, so a row written in
+  between is no longer accepted without being counted.
+
+## 2026-12-25 - C calls into other files, and deeply nested files no longer stop a scan (#1487)
+
+- A C call is linked to the definition in another `.c` file, or in a header that another header includes. The calling file, or a header it reaches, must declare the function. With two possible definitions there is no link.
+- When a header declares a function and also defines an empty stand-in for builds without it, the link goes to the real function.
+- On the part of Linux that a standard build compiles, 88% of the calls written in the code are found, up from 49%, with the size limits lifted for the measurement. In Redis it is 93%, up from 47%, with the limits in place.
+- A file nested thousands of levels deep, such as `lib/test_bpf.c` in Linux, no longer ends the scan with a `RecursionError`. This holds for C, C++, Go, Java, Kotlin and Rust.
+- The size limits are unchanged: a project keeps 5,000 files and 20,000 functions, so most of Linux is still left out.
+- The scanner version is now 22, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+
+## 2026-12-25 - more complete call links, and stale ones removed (#908, #1353)
+
+- The Python call graph follows constructors, re-exports, `module.function()`, methods of base classes and calls on values with a known type. On Menhir's own source it finds 98% of the real call links, up from 65%; on code the rules were not written on, 95%, up from 50%. A call whose target is not certain still gets no link.
+- Calls inside a nested function or class all count for the function around it. Before, one level was counted and deeper ones were lost.
+- A scan removes call links it no longer finds, also in files that did not change. A scan that could not read every file, or left some out because of the file cap, removes nothing.
+- A project that refers to another in two ways keeps both references, and a reference that is gone is removed.
+- A file that cannot be read during a scan keeps its stored functions, and the next scan rewrites them.
+- After a scanner update, a file left out by the file cap is rewritten when it comes back.
+- The scanner version is now 17, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+
+## 2026-12-25 - old View repair receipts no longer keep an erased subject's name (#895)
+
+- Before 0.4, an erase left a repair receipt that could hold the subject's name. Menhir now clears those names, and old error text, at every normal start (not in candidate-readonly mode); `menhir erasure-blank-views --apply` still does it by hand. If the clearing fails, Menhir logs a warning, starts anyway and tries again at the next start.
+- The last error of a repair that will be retried is cleared too, so it shows again only after the next attempt.
+- Claiming a repair no longer copies a name from the View back onto its receipt.
+
+## 2026-12-25 - saved lab runs are deleted once at upgrade (#895)
+
+- Older versions saved Recall Lab and Extraction Lab runs, which can quote a memory that was erased later. The first start of this version deletes them all, so the lab history in the Explorer becomes empty. The labs already stopped saving new runs. If the deletion fails, Menhir logs a warning, starts anyway and tries again at the next start.
+
+## 2026-12-25 - Clear unmatched history text once at upgrade (#895)
+
+- A background job runs once after upgrade and blanks the text of history rows about items that
+  are gone from the graph and whose namespace was never recorded: `memory_revisions`,
+  `lifecycle_actions`, `pending_actions`, `failure_events`, `episode_task_events`,
+  `lifecycle_events`, `llm_usage_events` and closed delete rows of `graph_operations`. This is
+  irreversible.
+- The first start after the upgrade only records the time. The text is cleared by the first start
+  at least a day later.
+- It keeps rows about items still in the graph, items with a recorded namespace, rows naming
+  several items unless all are unmatched, undo-merge and undo-split data and the items it could
+  bring back, rows older than the graph's oldest item, and rows from the hour before that first
+  start or later.
+- It clears nothing and tries again at the next start if the graph is empty, unreadable, younger
+  than that cutoff or holds no item the older history names, or if the `departed_subjects` backfill
+  has not finished. It never clears if normal starts have recorded two graphs in the same history
+  file; a graph served only in benchmark or candidate-readonly mode is not recorded.
+- `delete_namespace` now adds `undo-merge history that no longer names its namespace` to
+  `not_covered` when an unattributed undo-merge row is kept, or `undo-merge history could not be
+  checked` when the check cannot finish. This applies to `dry_run` and a real erase, and a real
+  erase's `complete` is then false. Nothing else about the reply changes.
+
+## 2026-12-25 - Purge the history of items that already left an erased namespace (#895)
+
+- A namespace erase now also purges the sidecar history of items that already left that
+  namespace, whether deleted, merged away, expired or rebuilt: revision, lifecycle and failure
+  rows, and finished journal snapshots. It finds them through `departed_subjects`, plus the
+  uuids reserved by the namespace's Episodic queue nodes.
+- An item the graph still holds elsewhere keeps its history. Erasing a single memory is
+  unchanged.
+- `departed_subjects` is also filled from older journal and merge-audit rows, once when the
+  journal is first opened (guarded by the new one-row marker table
+  `departed_subjects_backfill(done_at)`) and again at every namespace erase.
+- `erasure_subjects` gains the subject type `DEPARTED_UUID`: purged and denylisted like
+  `NODE_UUID`, never a graph delete target.
+- If the departed list or the graph liveness check cannot be read, the erase deletes nothing
+  before it starts, or stops before the graph delete and is retried. A dry run includes these
+  items and writes nothing for them.
+- Limits: old history that nothing can match to a namespace is still left, and a snapshot of
+  another delete or merge that is still unfinished during the erase is cleared only by a later
+  erase of the same namespace.
+
+## 2026-12-25 - Erasing a memory handles entities that change while the erase runs (#883)
+
+- An entity or fact that an erase only planned to delete, and that survives because another
+  memory now supports it, is no longer blocked forever: history recorded after the erase finishes
+  is saved again. One exception: if the erased memory was already gone and the erase named no
+  namespace, a kept fact's history stays blocked, because nothing says which namespace it is in.
+- An entity that lost its other sources while the erase was running is now deleted too.
+- If another unfinished operation holds such an entity: if that operation is still in progress,
+  the erase stops before deleting anything and can be retried; if it is waiting for operator
+  review, the entity is left and the erase reports `erased_incomplete` with the new reason
+  `entity_held_by_other_operation`.
+- A refused erase no longer leaves the previewed items hidden.
+
+## 2026-12-25 - erasing by the id of a missing episode removes the copy it left behind (#895)
+
+- Releases before 0.3.0 erased only one of a memory's two stored copies. Erasing again with the id of the missing Graphiti episode now finds the surviving queue copy, and erases it with its captured turns and their projections.
+- A caller limited to one namespace reaches only copies in that namespace. Without a namespace, copies found in more than one namespace are left alone.
+- If the queue copy was the one erased, the surviving episode has no link back to it, so only erasing the namespace, or erasing by the episode's own id, removes it.
+
+## 2026-12-25 - erase replies name the erase, and its final result is saved (#895)
+
+- Erase replies now carry the erase's id: `op_id` in REST and structured replies, `Erase id: <id>.` in the `delete_memory` text. When an erase fails or does not finish, the id is in the error message.
+- Menhir saves each finished erase's final result (fixed result and reason codes only) with its journal record. Erases finished by older versions have none.
+- A namespace erase that leaves content behind now fails with a message that names the erase and says it waits for an operator (`menhir saga complete-erasure`). REST answers with the code `erasure_unfinished`; before, it returned a generic server error without the id. The leftover table names are in the server log only.
+
+## 2026-12-25 - Feature: read one erase back with erase_status
+
+- New MCP tool `erase_status` (read-only, operator tier, curate profile, catalog 9): read back one erase's recorded progress and outcome using the `op_id` its reply gave. It reports `found` and `erase` (`op_id`, `target`, `status` finished|closed_unfinished|unfinished|needs_operator|not_started|unknown, `result`, `result_recorded`, `started_at`, `finished_at`, `next_retry_at`, `next_step`) and changes nothing. `closed_unfinished` means an operator closed the erase with `menhir saga clear-review`, so some text may remain. A blank `op_id` is refused (`invalid_argument`); an erase the caller cannot see is refused (`not_found`). `namespace` is optional, and empty means any namespace; a pinned client's silo is forced. The backend operation is `erase_status`; there is no named REST route and no CLI command.
+- A client policy whose `profile_catalog` is pinned to an older catalog (version 3) does not get `erase_status` until it is re-pinned (`scripts/update_client_policy.py <policy> --profile-catalog 9 --out <new policy>`; without `--out` it is a dry run). A version 2 policy (explicit tool list) fails startup until `scripts/update_client_policy.py <policy> --out <new policy>` adds it. In both cases deploy the new policy and set `MENHIR_CLIENT_POLICY_DIGEST` to the printed digest. Connected clients see `erase_status` after they reconnect.
+- Docs: `.agent/endpoints.md`, `docs/your-data.md`, `.agent/workflows/operations_runbook.md`, `.agent/mcp-tools.yaml` and `.agent/concept-ids.yaml`.
+
+## 2026-12-25 - FalkorDB rescans with ordinary file times
+
+- `src/menhir/infrastructure/falkor.py`: FalkorDB replies with floats cut to 15 significant digits, so a stored file time with microseconds never matched itself and every rescan of such a project was refused with `StaleStructureScan`. The project publication now reads file times as whole numbers, which come back exact.
+
+## 2026-12-25 - FalkorDB saves no longer lose their links while an index is built
+
+- On FalkorDB, the first background consolidation added a search index to `Entity` while saves were running. A save at that moment could keep its new nodes but lose every link between them, without an error, or crash the embedded database. Startup now builds that index before anything writes, on existing stores too (#1633).
+- The same overlap could also store an entity twice under one uuid. This change removes the known cause but does not repair a store that already has such entities. To check one, run `MATCH (n:Entity) WITH n.uuid AS uuid, count(n) AS copies WHERE copies > 1 RETURN uuid, copies`.
+- An existing FalkorDB store needs one normal start to build the index. Until then, a candidate-readonly start refuses the store because its schema is incomplete.
+- As a safety net, a FalkorDB save whose links were not all written is undone and retried a bounded number of times, instead of being kept with links missing.
+- A stored fact whose endpoint was erased or merged in the meantime is still skipped, and does not fail the save.
+
+## 2026-12-25 - TypeScript and JavaScript imports are followed through aliases, packages and re-exports (#1487, #911)
+
+- The code graph follows `paths` and `baseUrl` from `tsconfig.json` or `jsconfig.json`, packages of the same workspace, `package.json` `imports`, and `import()`. In a front end that imports through `@/`, 87% of the import links are now found, up from 33%; in Excalidraw all but one, up from 73%.
+- `blast_radius` and `affected_tests` list what those imports reach. In three TypeScript projects every file now gets all the tests that reach it.
+- An imported name leads to the function it stands for, also when an `index.ts` re-exports or renames it. Between 57% and 59% of the real call links are found in those projects, up from 37% to 54%.
+- A TypeScript or JavaScript call to a name the file never imported no longer links to an imported file that happens to define one.
+- When some files import project code in a way Menhir cannot follow, `blast_radius` and `affected_tests` say how many, and an empty answer no longer says "project fully indexed". Imports inside `.astro`, `.svelte` and `.vue` files are not read, so such a file counts when it uses project code. The note is left out for files that no script can import, such as Python ones.
+- The scanner version is now 19, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+
+## 2026-12-25 - Keep the "you" entity when a memory is erased (#883)
+
+- Erasing a memory no longer deletes the anchored "you" entity of its namespace: its text is
+  scrubbed and it is rebuilt from the remaining sources, which can leave it with an empty summary.
+  The separate inferred "you" entity can still be deleted, and erasing a whole namespace deletes
+  both. Deleting the "you" entity by its own id still works.
+- After an erase finishes, also one retried after a restart, history recorded afterwards for the
+  "you" entity is saved. Before, it was silently dropped forever.
+- A background pass at startup repairs databases already affected, except ids whose erase epoch is
+  unknown, which stay blocked.
+- On FalkorDB, a memory erase no longer lists an entity as deletable when a fact from another
+  memory still supports it.
+
+## 2026-12-25 - a nested repository links to the project at its folder (#908)
+
+- A nested repository is now linked to the project registered at that folder, whatever its name. A folder that is a symlink or junction counts as the checkout it points at, for a project on this machine; for a project uploaded from another machine the link cannot be followed, and a placeholder may be linked instead. An unrelated project that only shares the folder name is no longer linked, and an old wrong link is replaced on the next scan.
+- A scan that finds nothing changed still saves the umbrella project when its stored `CONTAINS_REPO` links disagree with the repositories bound under its folders: a link missing for a child that has a project row, a link pointing at another project, or a link pointing at a project whose identity belongs under another root.
+- The watcher, project ingest and uploaded observations check this before skipping an unchanged scan, and a folder-by-folder save of an unchanged umbrella no longer skips its project rows when those links are wrong. An umbrella whose links are right is still skipped as before (#908).
+
+## 2026-12-25 - Call links outside Python follow components, constructors, objects and types (#1487)
+
+- TypeScript and JavaScript: using a component in JSX, `new` and `super()` count as calls. Functions held in an object or a namespace, class fields that hold a function, components wrapped in `memo` or `forwardRef`, constructors, abstract classes and interface methods are stored. A call through a value follows its written type, `new`, a declared return type or the object it was taken from, over any number of steps.
+- In three TypeScript projects, 76% to 93% of the real call links are now found, up from 55% to 59%, and none of the links is known to be wrong. Functions that wrongly show no caller fell from 44% to between 12% and 22%.
+- A TypeScript or JavaScript method is never linked because it is the only one of that name in a file.
+- Go: the methods of a type are found in every file of its package. In Caddy, 78% of the real call links are found, up from 73%.
+- Java, Kotlin and C++: making an object is a call of its class. Java constructors, and the methods of Go interfaces and Rust traits, are stored.
+- A file outside Python can hold 200 functions in the graph, as a Python file can; the limit was 60.
+- The scanner version is now 21, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+
+## 2026-12-25 - Record which namespace a departing item belonged to (#895)
+
+- When a memory, episode, candidate, todo or rebuild target leaves the graph other than by
+  an explicit erase, menhir now writes down which namespace it belonged to first, in the
+  same SQLite sidecar as the journal. A later change will let a namespace erase use this
+  to find the history rows about it.
+- Only identifiers are stored: the item's id, its namespace name, a kind label and a time.
+  Never any memory text. These rows are never pruned and stay after a namespace erase.
+- Where there is a journal, the note lands in the same transaction as the journal row, so a
+  delete cannot commit without it. Elsewhere the note is written just before the delete.
+- This change only records. It does not change what any erase removes, and it closes no
+  erase-grid gap on its own.
+
+## 2026-12-25 - Large projects are saved folder by folder, and local scans keep more (#1487)
+
+- A large scan is saved in steps, each its own transaction, so the graph database needs about the same memory at any project size. The first save of part of Linux (10,000 files, 100,000 functions) took 72 steps of at most 56 MB, on a Neo4j with a 384 MB heap. In one transaction, a made-up project of 40,000 functions took 1.5 GB.
+- A save that is stopped continues at the next scan. Folders that are already saved and have not changed are skipped.
+- While such a save is under way, `query_structure` says how many folders are still to come and does not call an empty answer complete. During a first save those folders have no functions or links yet. During an update they still show the previous scan.
+- A project keeps up to 10,000 files and 100,000 functions when Menhir scans it on its own machine, up from 5,000 and 20,000. A remote client still sends at most 5,000 files and 20,000 functions, because an upload is limited to 32 MB.
+- Scanning code other than Python needs much less memory: 404 MB instead of 3.6 GB for that part of Linux. The result is the same.
+- A small project is saved in one transaction, as before.
+- The scanner version is now 24, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+- Update all Menhir processes that share a graph together. An older process does not know the marks of a save that is under way.
+
+## 2026-12-25 - a memory erase says when saved search queries were not checked (#895)
+
+- With the opt-in query log on (`MENHIR_TELEMETRY_RECORD_RECALL_QUERIES`), erasing one memory now replies `erased_incomplete` with the reason `saved_queries_unchecked` while saved query text exists, because those queries cannot be checked for the memory's text. Before, it replied `erased`.
+- The erase is still finished: nothing is blocked or retried. Saved queries go when the namespace they were saved in is erased, or when their retention period ends.
+
+## 2026-12-25 - structure rows adopted when a name gets a new identity (#915, #907)
+
+- `src/menhir/infrastructure/structure_queries_adopt.py`, `src/menhir/infrastructure/structure_queries_index.py`: after a project gets a new identity under the same name, a publish adopts the old rows instead of leaving them as a second copy, and memory links on the removed duplicate rows move to the surviving ones (#915, #907). Scanned rows that the project still holds under another name move to the published name; ingested documents stay where they were filed.
+
+## 2026-12-25 - code graph answers name non-file paths and host-bound projects (#911, #104)
+
+- `src/menhir/infrastructure/graph_structure_reads.py`, `src/menhir/infrastructure/structure_queries_reads.py`: only a node whose role is an indexed file role counts as indexed. A directory, a symbol path, the project path `.` and a retired (removed) file stay in `unindexed_paths`; the first three are named with their role in `non_file_paths`, and the retired row is left out. A mixed file and directory request reports only the directory, and a real file stays indexed. `query_context` on a directory answers "File not found" with an `error` key.
+- `affected_tests` still treats `.` as the project's own suites, so `unindexed_paths` and `non_file_paths` leave `.` out. The tool says what a non-file path is instead of asking for a re-scan. For a file whose language links by something other than an import (Java, Kotlin, Go, C, C++, Rust), or whose import links Menhir does not read, an answer names that gap instead of "project fully indexed".
+- `src/menhir/domain/structure_paths.py`: the project root and `./` spellings normalize to `.` for exact queries and to the whole project for prefix queries, so root paths and trailing-slash filters match the stored spelling.
+- `src/menhir/infrastructure/graph_structure_reads.py`, `src/menhir/infrastructure/structure_queries_reads.py`: `files` lists scanned documents and skips documents written by document ingest, and `documents` normalizes a relative path filter. Imports, tests and the blast-radius test lookup are qualified by `structure_project` on both sides, so they no longer return another project's files.
+- `src/menhir/infrastructure/neo4j_backend/entity_reads.py`, `src/menhir/infrastructure/falkor_backend/reads_provenance.py`: `list_structure_projects` reports each project's `bound_host` (empty when it has no ProjectIdentity), `indexed_commit` and `indexed_dirty`. A project bound to another host shows OTHER HOST instead of STALE, and the scheduled rescan skips it instead of reporting a missing path.
+- `src/menhir/infrastructure/structure_queries_reads.py`: once a project has been scanned, a `documents` filter under its root, relative or absolute, finds both scanned documents (stored repo-relative) and ingested ones (stored under absolute paths): it matches the repo-relative form and that form joined to the recorded root, in both slash styles. So `docs`, `c:\repo\docs` and `/c/Repo/docs` give the same answer. A filter that is the root itself means the whole project.
+- `src/menhir/mcp/tools/recall/query_structure.py`: `tests` with no path and no rows says `Menhir maps tests only for Python, TypeScript and JavaScript files.`
+- `src/menhir/infrastructure/polyglot_treesitter_core.py`, `src/menhir/mcp/tools/recall/query_structure.py`: `symbols` and `context` on a file Menhir has no parser for say `Menhir does not read symbols from <kind> files` instead of `(none)` or an empty symbols list.
+- `src/menhir/mcp/tools/recall/query_structure.py`: a failed indexed-path probe no longer ends in `(project fully indexed)`; the answer says it could not check whether this path is indexed, so it is not evidence of absence.
+- `src/menhir/mcp/tools/recall/query_structure.py`: `tests` with the project root as its path answers as `tests` with no path.
+- `src/menhir/mcp/tools/recall/query_structure.py`: an empty filtered `documents` answer names the filter, e.g. `No documents found for <project> under '<filter>'`.
+
+## 2026-12-25 - structure name locks, nested-repo edges and Spring endpoints (#907, #908, #909)
+
+- `src/menhir/infrastructure/structure_queries_writes.py`: the `CONTAINS_REPO` edge is keyed by `rel_path`, so two nested repositories that share a basename keep two separate edges (#908).
+- `src/menhir/infrastructure/structure_write_fence.py`, `src/menhir/infrastructure/neo4j_backend/schema_structure.py`, `src/menhir/infrastructure/structure_queries_writes.py`: a project publication also locks the names of the projects it refers to, and document writes now take their name lock and the rival-owner check, so a document cannot land under a name another bound identity owns (#907, #908).
+- `src/menhir/infrastructure/project_scanner_edges.py`, `src/menhir/infrastructure/project_scanner_core.py`: Spring mapping annotations give endpoint names as `"<METHOD> /x"`, and `SCANNER_SCHEMA_VERSION` is 23, so each local project is rescanned once (#909). Remote clients must update: a server refuses a scan sent by an older scanner. A `)` inside a quoted path (`"/{id:(a|b)}"`) no longer ends the annotation, so that mapping is still found.
+- `src/menhir/api/routes_handlers.py`, `src/menhir/mcp/tools/ingest/ingest_document.py`, `src/menhir/mcp/tools/ingest/ingest_project.py`: a refused structure name is a clean refusal, HTTP 409 on the backend route and `name_conflict` from the `ingest_document` tool, and a refused document queues no episode. `ingest_project` answers `name_conflict` when its rename check refuses the name; a name recorded at another root is refused before the scan with a different error, and any other name another project owns is found in the background write and logged as a background error (#907).
+
+## 2026-12-25 - removed files keep their memory and todo links (#910)
+
+- `src/menhir/infrastructure/structure_queries_retire.py`, `src/menhir/infrastructure/structure_queries_cleanup.py`, `src/menhir/infrastructure/structure_queries_project.py`, `src/menhir/infrastructure/graph_structure_reads.py`, `src/menhir/infrastructure/tool_event_repository.py`: a memory or todo linked to a file stays linked when a complete scan no longer sees that file, and is on the same row when the file comes back (a branch switch). A memory about a removed file is reported as stale, and stays reported after the file comes back, even with the same content. The removed file is no longer counted or listed as a file. A removed file that nothing links to is deleted at the end of the publish. A capped scan removes nothing. A new or returned file that was missing for a moment during a scan (an editor's save) now gets its symbols from the next scan; before, they stayed missing until a file in the project changed, because `src/menhir/infrastructure/project_scanner.py` gave both scans the same fingerprint and the second was skipped (#910).
+
+## 2026-12-25 - blast_radius says when it can't tell who calls a function (#1487)
+
+- For each changed Python function, `blast_radius` now says when its callers are not certain: how often the name is used in ways no call link shows, such as a call on an object of unknown type or a function passed to other code. Before, such a function looked as if nothing called it.
+- It also lists the changed functions with no caller whose name nothing else in the Python code uses. They may be unused, or reached by a framework or a name built at run time.
+- The counts are by name, so they can include another function with the same name. Other languages do not have them yet.
+- The scanner version is now 18, so each local project is rescanned once by the watcher or its next ingest. Remote clients must update: a server refuses a scan sent by an older scanner.
+
+## 2026-12-24 - erasing a memory whose graph node is gone removes its leftovers (#895)
+
+- Erasing a memory whose graph node no longer exists now also removes its leftover raw captures together with their facts and conflict records, blanks and retires Views still naming it, and deletes stale-anchor notes.
+- An erase whose only work was such a View or note now reports `erased` instead of `nothing_to_erase`.
+- The same cleanup runs for items erased together with a live memory once they are gone from the graph, such as its raw captures: Views and notes naming them are cleaned too.
+
+## 2026-12-24 - erasing an entity removes its fact edges' invalidation conflicts (#895)
+
+- Erasing an Entity deletes the fact edges attached to it. The conflict records that copied those edges' text were left behind because cleanup only knew edges whose episodes named the erased id; they now go by edge uuid or by the entities they connect.
+- Kept-edge conflict records now store the endpoint entity ids of both facts, so a conflict whose cause edge was never saved is still found when either endpoint is erased. Existing records keep working through their edge ids.
+- Facts that named a dropped edge as their ended-by link lose that link.
+- On FalkorDB, erasing one memory deleted every edge-invalidation conflict record in the same namespace, resolved ones included. It now deletes only the records about the erased memory.
+
+## 2026-12-24 - Fix: code graph answers for impact, tests and calls (#912, #913, #1523, #1524)
+
+- `src/menhir/infrastructure/graph_structure_reads.py`, `query_structure.py`: "Cross-project impact" in `blast_radius` now lists the projects that depend on the changed one. Before, it listed the projects the changed one depends on; those now have their own section, marked as not impacted.
+- `structure_queries_reads.py`, `structure_queries_core.py`: `affected_tests` gives a full-suite command for each stack that has a changed file but no selected test. Before, a TypeScript change next to a Python change with tests got only the pytest command. Changed files with no known test runner are listed.
+- `polyglot_treesitter_rust.py` (new), `polyglot_treesitter_imports.py`: Rust `use` trees (`use crate::{a, b::c}`, `self`, `super`, aliases, inline modules) now give import edges to the right files.
+- `polyglot_treesitter_bindings.py`, `polyglot_treesitter_call_resolve.py` (new): a call gets an edge only when the scoping rules the scanner knows lead to one definition; with several candidates it gets none. Import aliases, same-package functions and parameters that hide an import are followed; a name imported from outside the repository, or whose target does not hold the definition, gets no edge. Before, the scanner picked a same-named function from any imported file.
+- `polyglot_treesitter_scope.py`, `polyglot_treesitter_fields.py` (new): names are resolved in real lexical scopes (hoisting, closures, shadowing) and field types come from the enclosing class only. A call on a local of unknown type now gets no edge, and neither does one on an array, slice, tuple or union of several types. In TS/JS only a written type counts for a local, so `const x = new C()` gives `x` none.
+- `polyglot_treesitter_chain.py`, `polyglot_treesitter_file_vars.py` (new): `a.b.m()` follows one typed field and longer chains get no edge; Go explicit import aliases and `T{}` literals are read; a C or C++ `static` function is called only from its own file or a file that includes it directly, and `obj.m()` on an unknown C or C++ receiver gets no edge.
+- `polyglot_treesitter_type_text.py` (new), `polyglot_treesitter_js.py`; Java, Kotlin and TypeScript: dotted types match by full name. A Java or Kotlin type from another file must be top-level, and the same package wins over a star import. A Kotlin same-package function in another file is called only from a top-level, non-extension function, outside lambdas and nested functions. A method called on an imported class, or on an imported `export const api = new Api()`, goes to that class or the nearest class it extends; for most other imported objects, and when a parent is not a plain class name (`extends Mixin(Base)`), it goes to the only function of that name in their file, as before, which can be the wrong one. Methods written in `module.exports = { f() {} }` are found, unless the file replaces them in one of the usual ways. `const self = this` keeps the class, also for `self.field.method()`. A name that an import also binds to something outside the repository gets no edge. In TS/JS a type name is looked up in the file that writes it, and one that is both imported and declared inside a function or namespace of that file gets no edge.
+- `polyglot_treesitter_rust_calls.py`, `polyglot_treesitter_rust_uses.py`, `polyglot_treesitter_rust_types.py` (new): Rust `use` through another `use`, globs included, works in any order; written type paths resolve through bindings, with no crate-root fallback; a method from an `impl` in an imported file is found; a `fn` beside a `use` of the same name wins, and a call gets no edge when either has `#[cfg]`.
+- `affected_tests` also covers changed test files that no selection runs, names selected tests with no known runner, and no longer adds a root `pytest` for paths missing from the index. A graph not scanned since the update has no stack recorded and keeps that `pytest`.
+- In a project past the 20,000-symbol cap, a call gets no edge when the scanner finds that a file without stored functions could also hold the definition. The per-file cap (60 functions, 200 for Python) has no such check.
+- The scanner schema is now 20, so each project is scanned in full once after the update. Remote clients must update: a server refuses a scan sent by an older scanner.
+- The `query_structure` description changed; connected clients see it only after they reconnect.
+
 ## 2026-12-24 - Refresh the SBOM, the third-party license list and the model record
 
 - `sbom.json` now matches the locked runtime dependencies. It was missing 17 packages, among them `onnxruntime`, `tokenizers`, `huggingface-hub`, `tree-sitter` and `detect-secrets`, and listed old versions of 7 others, including `pydantic`.
@@ -31,7 +702,7 @@
 - An erase finished over missing subjects reports the incomplete reason `stored_request_damaged`, with the row closed but the result incomplete.
 - Missing-twin, unknown-provenance and unfenced-in-flight gaps are still reported when a crashed erase is finished later.
 - An erase that only removed or hid derived data now answers `erased` instead of `nothing_to_erase`.
-- Upgrade: finish unfinished namespace erases before upgrading. One left unfinished can need `menhir saga complete-erasure OP_ID --by NAME --apply --include-newer`, plus `--namespace NAME` if its stored request is damaged or its recorded subjects are missing, including when a namespace erase has no recorded namespace.
+- Upgrade: finish namespace erases left unfinished by 0.3.22 after upgrading, not before (see v0.4.0 above). One left unfinished can need `menhir saga complete-erasure OP_ID --by NAME --apply --include-newer`, plus `--namespace NAME` if its stored request is damaged or its recorded subjects are missing, including when a namespace erase has no recorded namespace.
 
 ## 2026-12-24 - delete_namespace refuses a name with spaces around it (#1548)
 
@@ -161,7 +832,7 @@
 
 - `src/menhir/infrastructure/erased_key_records.py` and `src/menhir/services/erasure_coordinator.py`: Before an erase deletes a memory or a namespace, it stores a SHA-256 hash of each turn key and ingest key it is about to remove, with the namespace name and the operation id. No erased text is stored. A reset stores nothing. Nothing reads these records yet; a later change uses them to stop a retried write from bringing erased text back. If they cannot be stored, nothing is deleted and the erase is retried.
 - `src/menhir/infrastructure/schema.py` and `src/menhir/infrastructure/falkor_schema.py`: Two new required indexes. An existing install creates them at its next start.
-- Before you upgrade, let any unfinished namespace reset finish. One left over from an older release counts as an erase, so finishing it after the upgrade records its keys.
+- A namespace reset left unfinished by an older release counts as an erase, so finishing it after the upgrade records its keys. Do not finish it on 0.3.22 (see v0.4.0 above).
 
 ## 2026-12-23 - A retried memory write can no longer bring erased text back (ADR 0028)
 

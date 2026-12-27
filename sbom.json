@@ -5005,7 +5005,7 @@
       ],
       "name": "archolith-menhir",
       "type": "application",
-      "version": "0.3.22"
+      "version": "0.4.0"
     },
     "properties": [
       {
