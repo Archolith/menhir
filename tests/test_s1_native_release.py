@@ -11,10 +11,13 @@ pytestmark = pytest.mark.unit
 
 def test_release_retry_after_second_key_interruption():
     repo = Mock()
-    repo.execute.side_effect = [[{"key": "a", "epoch": 6}], RuntimeError("interrupt")]
+    repo.execute.side_effect = RuntimeError("interrupt")
     with pytest.raises(RuntimeError, match="interrupt"):
         ef._release_memory_body(repo, "op", native=True, keys=["b", "a"])
-    assert [c.args[1]["key"] for c in repo.execute.call_args_list] == ["a", "b"]
+    # ONE statement writes both keys, sorted and bound as items: a write error leaves both.
+    assert [c.args[1]["items"] for c in repo.execute.call_args_list] == [
+        [{"key": "a"}, {"key": "b"}]
+    ]
     for call in repo.execute.call_args_list:
         stmt = call.args[0]
         assert "m.namespace_key = f.namespace_key" in stmt
@@ -22,12 +25,12 @@ def test_release_retry_after_second_key_interruption():
         assert "m.sealed_epoch IS NOT NULL" in stmt
         assert "m.cascade_done = true" in stmt
         assert "WHERE $op_id IN coalesce(f.erasing_ops, [])" in stmt
-    repo.execute.side_effect = [[], [{"key": "b", "epoch": 14}]]
+    repo.execute.side_effect = [[{"key": "b", "epoch": 14}]]
     assert ef._release_memory_body(repo, "op", native=True, keys=["a", "b"]) == ["b"]
 
 
 def test_release_memory_body_native_single_key():
-    """One atomic statement per key: removes op, updates primary markers, single call."""
+    """One atomic statement for every key: removes op, updates primary markers, single call."""
     tx = Mock()
     tx.execute.return_value = [{"key": "ns", "epoch": 8}]
 
@@ -37,7 +40,7 @@ def test_release_memory_body_native_single_key():
     # Exactly one execute call — the atomic statement, no second transaction.
     assert tx.execute.call_count == 1
     query, params = tx.execute.call_args[0]
-    assert params["key"] == "ns"
+    assert params["items"] == [{"key": "ns"}]
     assert params["op_id"] == "op"
     # Primary-marker-only update: sealed_epoch IS NOT NULL filter.
     assert "m.sealed_epoch IS NOT NULL" in query
