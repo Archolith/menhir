@@ -498,10 +498,23 @@ def command_body(query: str) -> str:
     return query[:start]
 
 
+# compose() asks every guard twice, once per branch, and exactly one branch must yield its row.
+# A guard that reads the clock or a random value could answer differently the second time, so
+# both branches, or neither, would run.
+_GUARD_NONDETERMINISTIC = re.compile(
+    r"\b(?:timestamp|rand|randomUUID|date|datetime|localdatetime|localtime|time)\s*\(\s*\)",
+    re.IGNORECASE,
+)
+
+
 def _validated_guard(query: str) -> str:
     plain = _blank_tokens(query)
     if _READ_ONLY_FORBIDDEN.search(plain) or _COMMAND_UNCOMPOSABLE.search(plain):
         raise FalkorAtomicWriteUnsupported("a command guard must be a single read")
+    if _GUARD_NONDETERMINISTIC.search(plain):
+        raise FalkorAtomicWriteUnsupported(
+            "a command guard must not read the clock or a random value; pass it as a parameter"
+        )
     if not re.search(r"\bAS\s+veto\s*$", plain, re.IGNORECASE):
         raise FalkorAtomicWriteUnsupported("a command guard must end in RETURN ... AS veto")
     return query
@@ -566,18 +579,28 @@ class FalkorCommandPlan:
         )
 
     def compose(self) -> tuple[str, dict[str, object]]:
-        """One command that writes everything or nothing; refused when over a limit."""
+        """One command that writes everything or nothing; refused when over a limit.
+
+        The command is two branches joined by ``UNION ALL``, each re-asking the guards, and
+        exactly one of them yields its row. A vetoed command takes the first branch, which
+        returns the veto and writes nothing. An unvetoed one takes the second, which runs the
+        steps. Gating each step on the veto instead is not enough: a step that aggregates before
+        it writes (``WITH count(x) AS c CREATE ...``) gets one row back from the aggregation and
+        writes anyway. A branch filtered off at the top never reaches its steps, and FalkorDB
+        does not run them; a subquery that receives no row is not a safe gate either, because
+        FalkorDB 4.22 crashes on a ``CALL { ... UNION ... }`` that writes inside it.
+        """
         if not self.steps:
             raise ValueError("a command requires at least one write step")
         parameters: dict[str, object] = {}
-        parts = ["WITH 1 AS mx_seed"]
+        guard_parts = ["WITH 1 AS mx_seed"]
         vetoes: list[str] = []
         for index, guard in enumerate(self.guards):
             name = f"mx_g{index}"
             parameters[name] = dict(guard.params)
             body = _bind_parameters(guard.query, guard.params, name)
             carried = "".join(", " + previous for previous in vetoes)
-            parts.append(
+            guard_parts.append(
                 f"CALL {{ WITH mx_seed {body} }}\n"
                 f"WITH mx_seed{carried}, collect([veto]) AS mx_v{index}\n"
                 # One guard row, or the guard itself is wrong: fail closed, write nothing.
@@ -586,56 +609,48 @@ class FalkorCommandPlan:
             )
             vetoes.append(f"mx_c{index}")
         veto = f"coalesce({', '.join(vetoes)})" if vetoes else "null"
-        parts.append(f"WITH {veto} AS mx_veto")
+        guard_parts.append(f"WITH {veto} AS mx_veto")
         checks: list[str] = []
         retryable_checks: list[str] = []
         columns: list[str] = ["mx_veto AS veto"]
-        # A vetoed command must not reach any write. Gating each step with a WHERE is not
-        # enough: a step that aggregates before it writes (``WITH count(x) AS c CREATE ...``)
-        # gets one row back from the aggregation and writes anyway. So the steps run inside one
-        # subquery that receives no row at all when the command is vetoed, and their counts are
-        # carried out of it in one collected row, which is empty when the steps never ran.
-        parts.append(
-            "CALL { WITH mx_veto\n"
-            "    UNWIND CASE WHEN mx_veto IS NULL THEN [1] ELSE [] END AS mx_go"
-        )
-        results: list[str] = []
+        vetoed: list[str] = ["mx_veto AS veto"]
+        step_parts: list[str] = []
         for index, step in enumerate(self.steps):
-            parts.append(self._step_part(index, step, parameters))
+            step_parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
-            results.append(stage)
-            results.extend(f"mx_o{index}_{name}" for name, _ in step.outputs)
+            columns.append(f"{stage} AS {stage}")
+            vetoed.append(f"0 AS {stage}")
+            for name, _ in step.outputs:
+                columns.append(f"mx_o{index}_{name} AS mx_o{index}_{name}")
+                vetoed.append(f"0 AS mx_o{index}_{name}")
             step_checks = self._step_checks(stage, step)
             (retryable_checks if step.retryable else checks).extend(step_checks)
-        parts.append(f"    RETURN collect([{', '.join(results)}]) AS mx_all }}")
-        # One collected row when the steps ran; none (zeros) only when the command was vetoed.
-        parts.append(
-            "WITH mx_veto, size(mx_all) AS mx_ran, CASE WHEN size(mx_all) = 1 THEN mx_all[0] "
-            f"ELSE [{', '.join('0' for _ in results)}] END AS mx_all"
-        )
-        parts.append(
-            "WITH mx_veto, mx_ran, "
-            + ", ".join(f"mx_all[{position}] AS {result}" for position, result in enumerate(results))
-        )
-        columns.extend(f"{result} AS {result}" for result in results)
-        # An unvetoed command whose steps did not yield exactly one row fails closed.
-        checks.insert(0, "mx_ran = 1")
-        guard = " AND ".join(checks)
-        # A zero range step is a native execution error, which rolls back every write. A vetoed
-        # command wrote nothing, so its zero counts are not a failure.
+        guard = " AND ".join(checks) if checks else "true"
+        # A zero range step is a native execution error, which rolls back every write.
         columns.append(
             f"size(range(0,0,CASE WHEN mx_veto IS NOT NULL OR ({guard}) THEN 1 ELSE 0 END)) AS mx_ok"
         )
+        vetoed.append("1 AS mx_ok")
         # A retryable check fails a substring() start instead, after the range column, so the range
-        # error of an ordinary check is the one the server reports when both fail. A veto passes.
+        # error of an ordinary check is the one the server reports when both fail.
         if retryable_checks:
             retry_guard = " AND ".join(retryable_checks)
             columns.append(
                 f"size(substring('a',CASE WHEN mx_veto IS NOT NULL OR ({retry_guard}) "
                 "THEN 0 ELSE -1 END,0)) AS mx_ok2"
             )
-        parts.append("RETURN " + ", ".join(columns))
-        query = "\n".join(parts)
+            vetoed.append("0 AS mx_ok2")
+        guards = "\n".join(guard_parts)
+        query = "\n".join([
+            guards,
+            "WITH mx_veto WHERE mx_veto IS NOT NULL",
+            "RETURN " + ", ".join(vetoed),
+            "UNION ALL",
+            guards,
+            "WITH mx_veto WHERE mx_veto IS NULL",
+            *step_parts,
+            "RETURN " + ", ".join(columns),
+        ])
         self._check_size(query, parameters)
         return query, parameters
 
@@ -660,8 +675,8 @@ class FalkorCommandPlan:
         ]
         # The inner CALL isolates the step: a write that matches nothing still yields one
         # aggregate row (a sum over no rows is 0) instead of ending the pipeline before the
-        # postconditions are checked. The veto gate is the subquery compose() wraps every step
-        # in; the WHERE on mx_veto here is a second, redundant guard, not the gate.
+        # postconditions are checked. The veto gate is compose()'s branch filter; the WHERE on
+        # mx_veto here is always true where the step runs, a second guard, not the gate.
         return (
             f"CALL {{ WITH mx_veto\n"
             f"    CALL {{ WITH mx_veto WITH mx_veto WHERE mx_veto IS NULL {body}\n"

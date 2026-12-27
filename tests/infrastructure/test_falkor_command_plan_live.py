@@ -13,7 +13,10 @@ from typing import Any
 
 import pytest
 
-from menhir.infrastructure.falkor_atomic import FalkorCommandPlan, is_postcondition_abort
+from menhir.infrastructure.falkor_atomic import (
+    FalkorCommandPlan,
+    is_postcondition_abort,
+)
 
 pytestmark = pytest.mark.online
 

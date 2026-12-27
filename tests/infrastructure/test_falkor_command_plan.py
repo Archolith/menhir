@@ -62,14 +62,17 @@ def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
     }
     assert "$mx_p0.u" in query and "$mx_p1.q" in query and "$u" not in query
     assert "WITH coalesce(mx_c0, mx_c1) AS mx_veto" in query
-    assert query.count("WHERE mx_veto IS NULL") == 2
-    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s1 >= 1)" in query
+    assert query.count("WHERE mx_veto IS NULL") == 3  # the branch gate, then one per step
+    assert "mx_veto IS NOT NULL OR (mx_s1 >= 1)" in query
     assert "sum(mx_i1_seen) AS mx_o1_seen" in query
     # A guard that yields other than one row fails closed instead of letting writes through.
     assert "ELSE 'guard_cardinality'" in query
-    # Every step runs inside the subquery that a vetoed command never enters.
-    gate = query.index("UNWIND CASE WHEN mx_veto IS NULL THEN [1] ELSE [] END AS mx_go")
-    assert gate < query.index("MERGE (t:T") < query.index("RETURN collect([mx_s0, mx_s1, mx_o1_seen]) AS mx_all")
+    # Two branches re-ask the guards: the vetoed one writes nothing, the other runs the steps.
+    vetoed, unvetoed = query.split("\nUNION ALL\n")
+    assert "WITH mx_veto WHERE mx_veto IS NOT NULL" in vetoed and "MERGE (t:T" not in vetoed
+    assert vetoed.endswith("RETURN mx_veto AS veto, 0 AS mx_s0, 0 AS mx_s1, 0 AS mx_o1_seen, 1 AS mx_ok")
+    gate = unvetoed.index("WITH mx_veto WHERE mx_veto IS NULL\n")
+    assert unvetoed.index("CALL { WITH mx_seed") < gate < unvetoed.index("MERGE (t:T")
 
 
 def test_interpret_reads_the_veto_counts_and_outputs() -> None:
@@ -156,15 +159,14 @@ def test_a_retryable_check_uses_an_mx_ok2_substring_column_after_mx_ok() -> None
     )
     assert query.index("AS mx_ok") < query.index("AS mx_ok2")
     # The range column keeps only the ordinary check, so its error wins when both fail.
-    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
 
 
-def test_a_plan_of_only_retryable_checks_keeps_only_the_steps_ran_check_in_the_range_guard() -> None:
+def test_a_plan_of_only_retryable_checks_keeps_the_range_guard_true() -> None:
     plan = FalkorCommandPlan()
     plan.write("CREATE (:A)", label="a", at_least=1, failure="retry_later", retryable=True)
     query, _ = plan.compose()
-    # Only the steps-ran check is left in the range guard.
-    assert "CASE WHEN mx_veto IS NOT NULL OR (mx_ran = 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "CASE WHEN mx_veto IS NOT NULL OR (true) THEN 1 ELSE 0 END)) AS mx_ok" in query
     assert "CASE WHEN mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 0 ELSE -1 END,0)) AS mx_ok2" in query
 
 
@@ -218,3 +220,15 @@ def test_aborted_names_only_the_ordinary_failures() -> None:
     plan.write("CREATE (:A)", label="a", at_least=1, failure="link_target_missing")
     plan.write("CREATE (:B)", label="b", exactly=1, failure="retry_later", retryable=True)
     assert plan.aborted().failures == frozenset({"link_target_missing"})
+
+
+@pytest.mark.parametrize("call", ["timestamp()", "rand()", "randomUUID()", "datetime( )"])
+def test_a_guard_that_reads_the_clock_or_a_random_value_is_refused(call) -> None:
+    plan = FalkorCommandPlan()
+    with pytest.raises(FalkorAtomicWriteUnsupported, match="clock or a random value"):
+        plan.guard(f"RETURN CASE WHEN {call} > 0 THEN null ELSE 'x' END AS veto")
+
+
+def test_a_guard_may_compare_a_clock_parameter() -> None:
+    plan = FalkorCommandPlan()
+    plan.guard("RETURN CASE WHEN $now > 0 THEN null ELSE 'x' END AS veto", {"now": 1})
