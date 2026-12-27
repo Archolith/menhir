@@ -90,9 +90,14 @@ class TurnEvidenceOccurrencesMixin:
         rows = self._neo4j.execute(
             """
             OPTIONAL MATCH (w:CountingConsolidationWatermark {group_id: $ns})
-            WHERE w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch
-            SET w.last_retire_at = datetime()
-            WITH w, w IS NOT NULL AS fence_ok
+            // Lock, then check: an erase or a new owner may commit while this waits.
+            SET w.fence_lock = true
+            REMOVE w.fence_lock
+            WITH w, coalesce(w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch,
+                             false) AS fence_ok
+            FOREACH (_ IN CASE WHEN fence_ok THEN [1] ELSE [] END |
+                SET w.last_retire_at = datetime())
+            WITH w, fence_ok
             """ + claim_reread_blocked_turns_block("w, fence_ok") + """
             OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion)
             WHERE fence_ok AND """ + tenant_scope_cypher("a") + """

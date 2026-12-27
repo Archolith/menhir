@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.counting_consolidation_rebuild import _rebuild_owed_namespaces
 from tests.test_erase_blanks_view_text_online import (  # noqa: F401
@@ -180,6 +181,40 @@ def test_erasing_an_owed_subject_itself(case: SimpleNamespace) -> None:
     assert _marks(case)[case.erased_ns]["rebuild_subjects"] == ["unrelated"]
 
 
+@pytest.mark.parametrize("scoped", [True, False])
+def test_erasing_a_subject_already_gone(case: SimpleNamespace, scoped: bool) -> None:
+    """A scoped erase stays in its namespace; a raw capture it deletes leaves the list too."""
+    case.store.execute(
+        "CREATE (:Entity {uuid: 'leftover-capture', name: 'c', raw_capture_for: 'gone', "
+        "group_id: $ns, namespace: $ns})",
+        params={"ns": case.erased_ns},
+    )
+    owed = ["gone", "leftover-capture", "unrelated"]
+    for namespace in (case.erased_ns, case.keep_ns):
+        _owe(case, namespace, owed)
+
+    case.adapter.delete_memory_detailed(
+        "gone", scope_namespace=case.erased_ns if scoped else None
+    )
+
+    assert case.store.execute("MATCH (n:Entity) RETURN n.uuid AS uuid") == []
+    marks = _marks(case)
+    assert marks[case.erased_ns]["rebuild_subjects"] == ["unrelated"]
+    assert marks[case.keep_ns]["rebuild_subjects"] == (owed if scoped else ["unrelated"])
+    assert marks[case.erased_ns]["owner"] == "run-1"
+
+
+def test_a_subject_that_exists_again_stays_owed(case: SimpleNamespace) -> None:
+    _create_subject_entity(case, case.erased_ns)
+    _owe(case, case.erased_ns, [case.subject_uuid, "gone"])
+
+    MemoryQueryRepository(case.store)._erase_absent_target(
+        case.subject_uuid, [case.subject_uuid, "gone"], case.erased_ns, None, "op", None
+    )
+
+    assert _marks(case)[case.erased_ns]["rebuild_subjects"] == [case.subject_uuid]
+
+
 def test_a_default_erase_drops_its_list_under_every_spelling(case: SimpleNamespace) -> None:
     case.erased_ns = "default"
     _claimed_turn(case)
@@ -235,24 +270,49 @@ def _run(work: Any) -> tuple[threading.Thread, list[BaseException]]:
     return thread, errors
 
 
-@pytest.mark.parametrize("write", ["advance", "retire"])
+@pytest.fixture(params=["constraint", "no-constraint"])
+def watermark_constraint(request: pytest.FixtureRequest, neo4j_case: SimpleNamespace) -> None:
+    """With the constraint a write waits at another point than without it."""
+    if request.param == "constraint":
+        neo4j_case.adapter.activate_scalar_state()
+        return
+    neo4j_case.store.execute("DROP CONSTRAINT counting_watermark_group_unique IF EXISTS")
+
+
+@pytest.mark.parametrize("owed", [["still-owed"], []], ids=["owed", "nothing-owed"])
+@pytest.mark.parametrize("write", ["advance", "retire", "renew", "release"])
+@pytest.mark.usefixtures("watermark_constraint")
 def test_a_counting_write_waiting_for_the_erase_does_not_go_ahead(
-    neo4j_case: SimpleNamespace, write: str
+    neo4j_case: SimpleNamespace, write: str, owed: list[str]
 ) -> None:
-    """Its fence check passed before the erase took the lock."""
+    """It holds a claim that was good when the erase began."""
     from menhir.infrastructure.owed_counts_carry import reset_watermarks_cypher
 
     case = neo4j_case
-    old = _owe(case, case.erased_ns, ["still-owed"])
+    _claimed_turn(case)
+    # A count read by an older version: what a retire that still held the claim would retire.
+    case.store.execute(
+        "MATCH (a:TypedAssertion) SET a.operation = 'occurrence', a.claim_ordinal = 1, "
+        "a.perceiver_version = 'v1'"
+    )
+    old = _owe(case, case.erased_ns, owed)
+    held = {"run_id": "run-1", "incarnation": old["incarnation"]}
+    renewed: list[bool] = []
 
-    def advance() -> None:
-        _advance(case, case.erased_ns, old)
-
-    def retire() -> None:
-        case.adapter.retire_prior_version_occurrences(
-            case.erased_ns, ["some-turn"], perceiver_version="v2", run_id="run-1",
-            incarnation=old["incarnation"], epoch=old["epoch"],
-        )
+    def work() -> None:
+        if write == "advance":
+            _advance(case, case.erased_ns, old)
+        elif write == "retire":
+            case.adapter.retire_prior_version_occurrences(
+                case.erased_ns, [case.erased_turn], perceiver_version="v2",
+                epoch=old["epoch"], **held,
+            )
+        elif write == "renew":
+            renewed.append(case.adapter.renew_counting_claim(
+                case.erased_ns, epoch=old["epoch"], lease_seconds=600, now=_AT, **held
+            ))
+        else:
+            case.adapter.release_counting_claim(case.erased_ns, rebuilt_subjects=owed, **held)
 
     with case.store._get_driver().session(database=case.store.database) as session:
         erase = session.begin_transaction()
@@ -263,16 +323,66 @@ def test_a_counting_write_waiting_for_the_erase_does_not_go_ahead(
             + " RETURN size(watermarks) AS n",
             ns=case.erased_ns,
         ).consume()
-        thread, errors = _run(advance if write == "advance" else retire)
+        thread, errors = _run(work)
         _blocked(case, "CountingConsolidationWatermark")
         erase.commit()
         thread.join(30)
 
     assert not thread.is_alive()
-    assert errors, "the write went ahead"
+    refused = [CountingFenceLost] if write in ("advance", "retire") else []
+    assert [type(error) for error in errors] == refused
+    assert renewed == ([False] if write == "renew" else [])
+    [claim] = case.store.execute(
+        "MATCH (a:TypedAssertion) RETURN a.retired_reason AS reason, "
+        "EXISTS { (:TypedAssertionHead)-[:CURRENT]->(a) } AS current"
+    )
+    assert (claim["reason"], claim["current"]) == (None, True)
+    marks = _marks(case)
+    if not owed:
+        assert marks == {}
+        return
+    mark = marks[case.erased_ns]
+    assert mark["rebuild_subjects"] == owed
+    assert {"cursor_at", "owner", "lease_expires_at", "fence_lock"}.isdisjoint(mark)
+
+
+@pytest.mark.parametrize("write", ["renew", "release"])
+def test_a_write_waiting_for_a_new_owner_leaves_its_claim_alone(
+    neo4j_case: SimpleNamespace, write: str
+) -> None:
+    case = neo4j_case
+    old = _owe(case, case.erased_ns, ["still-owed"])
+    held = {"run_id": "run-1", "incarnation": old["incarnation"]}
+    renewed: list[bool] = []
+
+    def work() -> None:
+        if write == "renew":
+            renewed.append(case.adapter.renew_counting_claim(
+                case.erased_ns, epoch=old["epoch"], lease_seconds=600, now=_AT, **held
+            ))
+        else:
+            case.adapter.release_counting_claim(
+                case.erased_ns, rebuilt_subjects=["still-owed"], **held
+            )
+
+    with case.store._get_driver().session(database=case.store.database) as session:
+        takeover = session.begin_transaction()
+        takeover.run(
+            "MATCH (w:CountingConsolidationWatermark {group_id: $ns}) "
+            "SET w.owner = 'run-2', w.epoch = w.epoch + 1, w.lease_expires_at = datetime($at)",
+            ns=case.erased_ns, at=_AT,
+        ).consume()
+        thread, errors = _run(work)
+        _blocked(case, "CountingConsolidationWatermark")
+        takeover.commit()
+        thread.join(30)
+
+    assert not thread.is_alive()
+    assert errors == []
+    assert renewed == ([False] if write == "renew" else [])
     mark = _marks(case)[case.erased_ns]
-    assert mark["rebuild_subjects"] == ["still-owed"]
-    assert mark.get("cursor_at") is None and mark.get("owner") is None
+    assert (mark["owner"], mark["rebuild_subjects"]) == ("run-2", ["still-owed"])
+    assert mark["lease_expires_at"].iso_format().startswith("2026-07-20T00:00:00")
 
 
 def test_a_debt_added_while_the_erase_waits_is_kept(neo4j_case: SimpleNamespace) -> None:

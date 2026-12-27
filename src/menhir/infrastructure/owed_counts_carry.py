@@ -17,9 +17,9 @@ def reset_watermarks_cypher(*, own: str | None = None) -> str:
     leaves ``watermarks`` for the caller to count. ``own`` is a variable or parameter holding the
     namespace that is itself erased: its watermarks are deleted with their lists.
 
-    A watermark with subjects still owed is replaced, not updated in place. Required because a
-    counting write that matched the old node may be waiting for its lock with its fence check
-    already done; on a deleted node it fails, on an updated one it would go ahead.
+    A watermark with subjects still owed is replaced by one with no owner, so the run that held it
+    is refused. A counting write that was already waiting for the old node is refused too, because
+    it reads the owner only after it has the lock.
     """
     flag = f"CASE WHEN ns = {own} THEN true ELSE false END" if own else "false"
     return f"""WITH w, {flag} AS own_mark
@@ -43,15 +43,37 @@ def reset_watermarks_cypher(*, own: str | None = None) -> str:
                             rebuild_subjects: mark.subjects}}))"""
 
 
-def drop_erased_owed_subjects_calls(gone: str, *, imports: str) -> str:
+def drop_absent_owed_subjects_statement(namespace_filter: str = "") -> str:
+    """Take erased uuids that have no node (any more) off the owed lists.
+
+    For the erase of a target already gone. A uuid whose entity exists again is still owed.
+    ``namespace_filter`` is a predicate on ``cw`` that keeps a scoped erase in its own namespace.
+    """
+    calls = drop_erased_owed_subjects_calls(
+        "absent_uuids", imports="absent_uuids", namespace_filter=namespace_filter
+    )
+    return f"""
+            OPTIONAL MATCH (n:Entity)
+            WHERE n.uuid IN $gone_uuids
+            WITH collect(DISTINCT n.uuid) AS present_uuids
+            WITH [u IN $gone_uuids WHERE NOT (u IN present_uuids)] AS absent_uuids
+            {calls}
+            RETURN owed_lists_trimmed
+            """
+
+
+def drop_erased_owed_subjects_calls(
+    gone: str, *, imports: str, namespace_filter: str = ""
+) -> str:
     """CALL blocks taking the uuids in ``gone`` off every counting watermark's owed list.
 
     Runs after the reset. Two blocks, so the uuid list is never a grouping key: FalkorDB hashes
     such a list once per row.
     """
+    scope = f" AND {namespace_filter}" if namespace_filter else ""
     return f"""CALL {{
                 OPTIONAL MATCH (cw:CountingConsolidationWatermark)
-                WHERE size(coalesce(cw.rebuild_subjects, [])) > 0
+                WHERE size(coalesce(cw.rebuild_subjects, [])) > 0{scope}
                 RETURN collect(DISTINCT cw) AS owing_marks
             }}
             CALL {{
