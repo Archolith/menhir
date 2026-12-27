@@ -21,6 +21,8 @@ from menhir.services.delete_coordinator import (
     GATE_REFUSED,
     MISSING_READ_VALUES,
     POLICY_DECLINED,
+    PREPARE_FAILED,
+    SNAPSHOT_FAILED,
     DeleteCoordinator,
 )
 from menhir.services.lifecycle_models import (
@@ -339,6 +341,35 @@ async def test_one_failing_delete_does_not_end_the_sweep_and_refusals_are_logged
     assert result.bridge_skipped_hubs == ("d2",)
     assert "d2 declined: bridge_cap_exceeded" in caplog.text
     assert "failed=1" in caplog.text and "bridge_skipped_hubs=['d2']" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_reason", [PREPARE_FAILED, SNAPSHOT_FAILED])
+async def test_returned_coordinator_failure_counts_as_delete_failed_not_refused(
+    monkeypatch, tmp_path, caplog, failure_reason
+):
+    monkeypatch.setenv("MENHIR_AUTO_DELETE_MODE", "on")
+    _, svc = _service(tmp_path, [
+        _candidate(uuid="d1"), _candidate(uuid="d2"), _candidate(uuid="d3")])
+    coordinator = MagicMock()
+    coordinator.delete_decayed_node.side_effect = [
+        # The journaled delete never got as far as the mutation: nothing declined it.
+        {"deleted": [], "skipped": ["d1"], "reason": failure_reason},
+        {"deleted": [], "skipped": ["d2"], "reason": POLICY_DECLINED},
+        {"deleted": ["d3"], "edges_bridged": 1, "bridge_skipped_hubs": []},
+    ]
+    with caplog.at_level(logging.INFO), \
+            patch.object(LifecycleService, "should_delete", staticmethod(lambda node: True)), \
+            patch.object(LifecycleService, "_delete_coordinator", lambda self: coordinator):
+        result = await svc.apply_decay()
+
+    assert coordinator.delete_decayed_node.call_count == 3, "the sweep continues"
+    assert (result.deleted, result.edges_bridged) == (1, 1)
+    assert result.delete_failed == 1
+    assert result.delete_refused == 1
+    assert f"d1 failed: {failure_reason}" in caplog.text
+    assert "d2 declined: POLICY_DECLINED" in caplog.text
+    assert "refused=1 failed=1" in caplog.text
 
 
 class _Neo4j:
