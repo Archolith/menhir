@@ -8,6 +8,7 @@ from itertools import combinations
 from typing import Any
 
 from menhir.core.backend_protocol import MemoryBackend
+from menhir.infrastructure.fence_reasons import SEVERAL_NAMESPACES
 from menhir.mcp.formatters import _coerce_conflict_members, _count_unresolved_members
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
@@ -295,7 +296,9 @@ class ResolveConflictTool(BaseJsonTool):
             # A refused resolve carries its reason and changed nothing; it is never a success.
             if str(exc).startswith("Conflict resolve refused"):
                 hint = "Nothing was changed; retry the resolve once the cause clears."
-                if "source_rederive_pending" in str(exc):
+                if f"refused ({SEVERAL_NAMESPACES})" in str(exc):
+                    hint = "Nothing was changed. Call again with namespace set to one of them."
+                elif "source_rederive_pending" in str(exc):
                     hint = (
                         "Nothing was changed. The rebuild may never finish, so do not keep "
                         "retrying; keep_both resolves the group now."
