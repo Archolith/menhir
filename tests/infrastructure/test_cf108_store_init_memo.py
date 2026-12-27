@@ -1,6 +1,6 @@
 """CF-108: `PendingActionStore` schema init must run once per db_path, not per instance.
 
-`explorer/app.py` builds a fresh ``PendingActionStore`` on each request. Before this change the
+Callers build a fresh ``PendingActionStore`` per use, some of them on each request. Before this change the
 per-instance ``_initialized`` flag was ``False`` every time, so every request re-ran a ``mkdir``,
 a connect, and a ``CREATE TABLE IF NOT EXISTS``; the per-instance ``threading.Lock`` serialised
 nothing across requests. The fix memoizes initialization in class-level state keyed on the

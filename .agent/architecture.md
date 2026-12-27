@@ -139,7 +139,7 @@ Concept id: `runtime.stack`
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)
 - `pytest` / `pytest-asyncio` for tests
-- `fastapi` for the developer explorer UI
+- `fastapi` for the HTTP server
 - `python-dotenv` for config loading
 
 ## Active Ops Direction
@@ -338,7 +338,7 @@ src/menhir/
 |   |- lifecycle_service.py  Public LifecycleService dataclass and composition facade
 |   |- lifecycle_consolidation.py / lifecycle_decay.py / lifecycle_conflicts.py  Focused lifecycle workflows
 |- mcp/               FastMCP server (43 tools, 9 resources, SQLite telemetry, structured failure logs, deferred enrichment, scheduler)
-|- explorer/          FastAPI graph explorer with Cytoscape.js visualization
+|- explorer/          Extraction and shadow-judge lab code, imported only by scripts/
 
 Project tooling:
 |- integration_test.py    End-to-end graph + LLM extraction smoke/integration run
@@ -353,8 +353,7 @@ same families exist for `memory_queries`, `memory_graph_adapter`, `episode_lifec
 `anchored_time`, `scheduler_tasks`, `maintenance_scheduler`, `api/routes`, `api/auth`, `core/runtime` and others;
 list the directory (`<stem>*.py`) to find a family. The moved code reads its own module's globals, so a test that
 patches a name must patch the owner submodule, not the facade; patching the facade does not affect code that now
-lives in a submodule. Two families use a longer prefix: `cli/setup.py` uses `cli/cli_setup_*.py` and
-`explorer/app.py` uses `explorer/explorer_app_*.py`.
+lives in a submodule. One family uses a longer prefix: `cli/setup.py` uses `cli/cli_setup_*.py`.
 
 ## Current Runtime Shape
 
@@ -598,11 +597,6 @@ The system has a working ingestion pipeline:
       deletes the namespace-keyed event log and the independent watermark, and preserves a shared
       `:TypedEventAssertionHead` that still `HAS_VERSION` to a surviving assertion in another
       namespace (shared-head safety; its deleted CURRENT is repaired by a later idempotent write).
-    - **Recall Lab inspection**: benchmark task pages query the active or provenance-verified reused
-      graph for scalar-state, scalar-history, and event-history Views. A role map explains current
-      authority versus advisory numeric change history versus ordered event occurrences; grounded
-      event assertions and exact quotes remain inspectable without treating occurrences as current
-      ownership.
     The flow is: durable `TypedEventAssertion` (source of truth) → deterministic lane fold → event
     timeline View (disposable projection) → pure latest/predecessor selection. `valid_at`
     (world/source time) is the only ordering/selection time; `learned_at` is retained only as
@@ -624,26 +618,6 @@ The system has a working ingestion pipeline:
    - `EmbeddingCache` — SHA256-keyed LRU cache at the OpenAI-compatible client layer
    - SQLite sidecar expansion: `lifecycle_actions` and `memory_revisions` tables
    - Telemetry aggregation: p50/p95 latency, failure summaries, enrichment rate, lifecycle stats
-
-7. **Explorer** (`explorer/app.py` facade over `explorer/explorer_app_{core,helpers,router}.py`, `explorer/integration.py`)
-    - Mounted at `/explorer` on the main FastAPI app for inspecting the memory graph
-    - Shares the backend's Neo4j pool and supervised lifecycle (single process, one port)
-    - Recent episodes, sessions, flagged nodes, entity search
-    - Node detail with neighbors and mentioning episodes
-    - Cytoscape.js graph visualization API
-    - Auth-gated on non-loopback binds (bearer token required for remote access)
-    - Static assets at `/explorer/static` exempt from auth (CSS/JS can load)
-    - Off by default; enable with `MENHIR_EXPLORER_ENABLED=true`
-    - **Known limitation:** session views query by `n.session_id`, which means
-      persistent/promoted entities touched by a session (but not stamped with its
-      session_id due to conservative stamping) will not appear. "Session graph"
-      means "records stamped with this session," not "everything this session touched."
-    - **Bench-run explorer** (`explorer/bench_runs.py` facade; code in `explorer/bench_runs_{audit,catalog,checkpoint,core,helpers,identity,outcomes,reader}.py`): filesystem catalog + read-only task
-      projection for LongMemEval benchmark runs. Routes under `/explorer/recall-lab/bench-runs/`.
-      Reads manifests/checkpoints from `MENHIR_BENCH_RESULTS_ROOT`. Only the configured active
-      run (`MENHIR_BENCH_ACTIVE_RUN_ID`) joins artifact data with live graph projections.
-      Contract: `bench-inspection/v1`. Standalone `:8200` dashboard is temporary; Menhir Recall
-      Lab is the canonical owner.
 
 7. **Project ingestion + structural graph**
    - `ingest_project` scans a repo and writes deterministic structural entities for project, directories, files, endpoints, dependencies, cross-project references, and code symbols (classes, functions, methods)
@@ -954,9 +928,8 @@ Operational sidecar storage:
 - token telemetry is the durable usage source. Monetary cost remains a derived report concern so
   historical token evidence is not rewritten when provider price schedules change.
 - debug/lifecycle traces now persist to a dedicated `lifecycle_events` stream in the same SQLite sidecar so MCP boot, runtime init, queue transitions, and pre/post Graphiti call boundaries can be inspected without relying on transient stderr logs
-- Recall Lab still displays live results and verdicts, but it does not write a new `recall_lab_runs`
-  row without independent scope proof for every contribution. Extraction Lab does not save runs
-  either. The first start of 0.4 deletes the history older versions saved (#895).
+- nothing writes the `recall_lab_runs` and `extraction_lab_runs` tables any more. The first start of
+  0.4 deletes the history older versions saved (#895).
 - startup reconciliation now recovers orphaned/stale `ENRICHING` rows before normal queue resume, but rows that have already exhausted retry budget are failed instead of being recycled into dead `PENDING`
 - graceful MCP runtime shutdown now releases any `ENRICHING` rows owned by the current worker, again failing exhausted rows instead of requeueing work that no worker can claim
 - `failure_events` now distinguish malformed Graphiti output (`graphiti_invalid_output`, manual review) from oversized preflight rejection (`graphiti_preflight_rejected`, terminal), so retry sweeps stop wasting budget on those cases

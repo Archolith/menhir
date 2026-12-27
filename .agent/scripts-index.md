@@ -140,7 +140,7 @@ competing publishers; refresh/retirement and native View temporals remain unqual
 `dev/test_server.py` (throwaway server in a selectable auth shape).
 
 ### Recall and audit analysis
-`profile_recall.py` (latency phases), `analyze_recall_lab_scores.py`,
+`profile_recall.py` (latency phases),
 `inspect_audit_trail.py` / `inspect_consolidation_audit.py` (replay a run's telemetry DB),
 `validate_phase3_realdata.py` (hook triage -> TurnEvidence -> Views -> recall),
 `probe/probe_sharpness_cosine_floor.py`, `run_suburbs_extraction_gate.py`.

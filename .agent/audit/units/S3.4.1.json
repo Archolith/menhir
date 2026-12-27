@@ -15,7 +15,6 @@
     "src/menhir/domain/belief.py",
     "src/menhir/domain/truth/labels.py",
     "src/menhir/domain/truth/attestation.py",
-    "src/menhir/explorer/recall_lab.py",
     "src/menhir/services/assertion_pipeline.py",
     "src/menhir/services/recall_support_frontier.py"
   ],

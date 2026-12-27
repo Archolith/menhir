@@ -573,7 +573,7 @@ class CorrelationService(CorrelationChecksMixin):
             # names rendered through unquoted %s, which `redact_log_line` cannot see because it
             # only masks QUOTED spans. Quoting them here would not fix it either: a single-word
             # name is under the 12-char free-text floor and would pass the heuristic anyway.
-            # The uuids are already in scope, are structural by `privacy.STRUCTURAL_FIELDS`, and
+            # The uuids are already in scope, are never masked, and
             # identify the pair for anyone debugging a judge vote. Not emitting the content beats
             # emitting it and hoping a regex catches it.
             logger.debug(

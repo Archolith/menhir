@@ -283,18 +283,15 @@ and check row keys, case-sensitive named stamps, unchanged stored payload
 bytes and repeat opens. The upgraded fixture starts with today's table shape
 and no lineage trigger; it is not a restored database from an older release.
 
-The request model collapses omitted, null, empty and whitespace-only scope.
-The stored result field echoes the normalized request, not independently
-verified ownership. A stored `default`, empty value, named value, request-field
-presence or request/result JSON does not prove which scope supplied all the
-persisted content. The separate query-only illustration receives its “checked”
+The Recall Lab was removed 2026-12-27, so nothing writes these rows now. A stored
+`default`, empty value, named value, request-field presence or request/result JSON does not
+prove which scope supplied all the persisted content. The separate query-only illustration receives its “checked”
 status and scope entirely from the test fixture. It does not verify lineage,
 define a production provenance field or backfill rows.
 
 Decided (owner, 2026-12-18, #1422): when server-side evidence that every
 persisted arm and derived payload belongs to one silo is missing, ambiguous or
-spans several silos, Recall Lab keeps nothing. It shows live results but saves
-no new run, not even a metadata row. The first start of 0.4 deletes the existing history (#895).
+spans several silos, no run is kept, not even a metadata row. The first start of 0.4 deletes the existing history (#895).
 Still open before runtime D2 (#1448): which execution evidence provides that
 proof. The current erasure inventory keys query, arms, request and result
 content only by namespace. Once that provenance check exists, replace the

@@ -133,7 +133,7 @@ def test_the_operator_opt_in_binds_no_allowlist_on_mcp() -> None:
 
 
 def test_api_routes_keep_the_operator_tier_and_no_allowlist() -> None:
-    """The CLI and the explorer use /api; the loopback profile applies to MCP only."""
+    """The CLI uses /api; the loopback profile applies to MCP only."""
     seen = _run({"loopback_tool_allowlist": DEFAULT}, _scope("/api/internal/backend/pause"))
     assert seen["reached"] and seen["tier"] == "operator" and seen["allowlist"] is None
 

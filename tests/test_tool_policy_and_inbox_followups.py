@@ -4,8 +4,7 @@
   alone; MENHIR_CLIENT_TOOLS applies only without one. An empty bound policy denies every tool,
   at the invocation gate and in tools/list (the policy loader rejects one today; the gates must
   not depend on that).
-- #504: review_inbox does not send a production client to the explorer without saying that
-  production does not serve it.
+- #504: review_inbox does not send a production client to a surface production does not serve.
 - #507: over the stdio bridge, an unscoped review_inbox does not claim "all namespaces": the pin
   exists only server-side.
 """

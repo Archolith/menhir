@@ -13,7 +13,8 @@
     "src/menhir/main.py",
     "src/menhir/operator_diagnostics.py",
     "src/menhir/infrastructure/logging_config.py",
-    "src/menhir/__main__.py"
+    "src/menhir/__main__.py",
+    "src/menhir/privacy.py"
   ],
   "watches": [
     "src/menhir/api/server.py",
@@ -22,7 +23,6 @@
     "src/menhir/config/__init__.py",
     "src/menhir/core/__init__.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
-    "src/menhir/privacy.py",
     "src/menhir/services/view_erase_cleanup.py"
   ],
   "entry_points": [
@@ -34,7 +34,9 @@
   "tests": [
     "tests/test_cf41_console_key_privilege.py",
     "tests/test_cf42_console_scheme.py",
-    "tests/test_cli_check_output.py"
+    "tests/test_cli_check_output.py",
+    "tests/test_privacy.py",
+    "tests/test_cf96_log_line_redaction_boundary.py"
   ],
   "invariants": [
     {
@@ -76,6 +78,10 @@
     {
       "id": "I10",
       "text": "Diagnostics in src/menhir/operator_diagnostics.py: build_operator_diagnostics builds a redacted, JSON-serializable snapshot with no network, database or secrets (47-52, 280-306); resolve_auth_mode is the single source of truth for the reported auth mode (71-77); overall status is fail > warn > ok derived from checks plus the OAuth preflight checks (271-276)."
+    },
+    {
+      "id": "I11",
+      "text": "Log-tail mask: src/menhir/privacy.py redact_log_line masks quoted spans in an already-rendered log line when reveal is false and is used only by the console dashboard. It is a heuristic display mask, not a guarantee (CF-96)."
     }
   ],
   "audits": [

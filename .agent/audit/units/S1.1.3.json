@@ -20,7 +20,6 @@
     "src/menhir/api/routes_core.py",
     "src/menhir/api/routes_support_core.py",
     "src/menhir/cli/hook.py",
-    "src/menhir/explorer/explorer_app_core.py",
     "src/menhir/infrastructure/base/artifact_create.py",
     "src/menhir/infrastructure/candidate_repository.py",
     "src/menhir/infrastructure/episode_lifecycle_pending.py",
@@ -51,7 +50,6 @@
     "tests/test_recall_secret_guard.py",
     "tests/test_backend_scrub.py",
     "tests/test_api_response_scrub.py",
-    "tests/test_explorer_secret_scrub.py",
     "tests/test_hook_secret_scrub.py",
     "tests/test_secret_scrub_writers.py"
   ],

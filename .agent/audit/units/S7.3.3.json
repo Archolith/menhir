@@ -56,7 +56,7 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: the read summaries are fetch_lifecycle_actions_summary (143-177), fetch_operation_stats (186-238) and fetch_feature_stats (240-321); _percentile (179-184) is shared with the read-only tool-usage query."
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: the read summaries are fetch_lifecycle_actions_summary (142-176) and fetch_operation_stats (185-237); _percentile (178-183) is shared with the read-only tool-usage query."
     },
     {
       "id": "I6",

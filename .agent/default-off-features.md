@@ -66,7 +66,7 @@ differ, the later change won.
 | **#171: candidate sources** | | |
 | Source memories | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): on | Always on since 2026-10-27 |
 | Content vector, BM25 hybrid, fact edges | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Removed 2026-10-27 |
-| Facet candidates and facet shadow | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Off. No environment variable: per-request tuning only (`enable_facet_candidates`, `enable_facet_shadow`), used by Recall Lab |
+| Facet candidates and facet shadow | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6297672034): opt-in | Off. No environment variable: per-request tuning only (`enable_facet_candidates`, `enable_facet_shadow`) |
 | **#172: ranking and presentation** | | |
 | Oracle ranking (weight 0.25) | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6296289985): always on (#346) | Sets the order only when the reranker is off or unavailable, since 2026-11-25 (#981, `MENHIR_RECALL_RANKING_STRATEGY=reranker_only`) |
 | Intent lens | [2026-10-20](https://github.com/Archolith/menhir/issues/168#issuecomment-6296289985): always on (#346) | Always on |
@@ -82,6 +82,16 @@ differ, the later change won.
 is no separate policy for upgrades. How to turn a default off, and what happens to its stored data, is in
 [`docs/default-features.md`](../docs/default-features.md). What was run before the release is in
 [`docs/release-evidence.md`](../docs/release-evidence.md).
+
+## Removed 2026-12-27: the web explorer
+
+`MENHIR_EXPLORER_ENABLED` (off by default) and everything it served were removed: the graph pages, the
+candidates page, Recall Lab, Extraction Lab pages, the benchmark-run viewer and the feature usage page.
+Candidates are reviewed with `list_candidates` and `review_candidate`. The extraction and shadow-judge
+lab code that `scripts/` imports stayed in `src/menhir/explorer/`.
+
+Commit `a7f6ac97` on `main` still has it. To bring the explorer back, revert the removal; to read or
+run it as it was, check out that commit.
 
 ## Removed 2026-10-28 and 2026-10-29 (#399)
 
@@ -100,13 +110,13 @@ removal commits and restore steps are in
 
 ## Warden profiles and context wiring (2026-10-05)
 
-This section is a dated record. Since then the Warden gate and contradiction interrupt became always on
+This section is a dated record. The Recall Lab it names was removed 2026-12-27. Since then the Warden gate and contradiction interrupt became always on
 (2026-10-27), and the evidence anchor and belief gate were removed (2026-10-29).
 
 Detailed execution status is a per-call opt-in (`include_warden_status`, false by default), available
 without enabling the larger retrieval trace. It changes visibility only. Brief failed/unapplied or
 incomplete-check notices remain in default output; configured guard settings never certify checked
-results. Context diagnostics consume its normal token budget. Recall Lab requests detail explicitly.
+results. Context diagnostics consume its normal token budget.
 This receipt covers ranked Entity enforcement and labels pending bypasses; authority/source/TODO/
 recent bootstrap sections are outside its contract. No new-install default or activation decision is
 made by diagnostic tests. Ingest and paid usefulness qualification remain deferred.

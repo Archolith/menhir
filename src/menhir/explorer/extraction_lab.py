@@ -1,4 +1,4 @@
-"""Read-only extraction harness experiments for the Explorer Extraction Lab.
+"""Read-only extraction harness experiments for the Extraction Lab.
 
 Phase 0 (instrumentation): Replicate production extraction pipeline in a testable,
 multi-arm format to measure prompt/schema effects on entity extraction recall/precision.
@@ -52,45 +52,7 @@ from menhir.explorer.extraction_lab_scoring import (  # noqa: F401
     _text_matches,
 )
 
-from menhir.explorer.recall_lab import _redact_error_text
-from menhir.privacy import MASK
-
 logger = logging.getLogger(__name__)
-
-# String values under these keys carry no memory content: row/arm ids, timestamps, the arm
-# label, and tuning identifiers that are configuration (prompt variant, model name, namespace
-# id). Everything else is free text (current_message, episode text, gold lists, mention and
-# proposition text, known entities, retrieved_context, unknown future keys) and is masked.
-# Non-string scalars (scores, counts, flags, None) never carry text and pass through.
-_EXTRACTION_SAFE_STRING_KEYS: frozenset[str] = frozenset({
-    "id", "recorded_at", "created_at", "label", "prompt_variant", "model", "source_namespace",
-})
-
-
-def _redact_extraction_value(value: object, key: str | None) -> object:
-    if isinstance(value, dict):
-        return {k: _redact_extraction_value(v, k) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_redact_extraction_value(v, key) for v in value]
-    if isinstance(value, str):
-        if key == "error":
-            return _redact_error_text(value)
-        if key in _EXTRACTION_SAFE_STRING_KEYS or not value.strip():
-            return value
-        return MASK
-    return value
-
-
-def redact_extraction_lab_history_row(row: dict, *, reveal: bool) -> dict:
-    """Read-time redaction for a saved Extraction Lab run (list row or detail row).
-
-    Storage keeps the raw text; this masks it for a viewer without ``reveal``. Key-allowlist
-    style like Recall Lab: only ``_EXTRACTION_SAFE_STRING_KEYS`` strings survive, arm ``error``
-    text is reduced to the exception class name, and unknown keys are masked (fail closed).
-    """
-    if reveal or not isinstance(row, dict):
-        return row
-    return _redact_extraction_value(row, None)  # type: ignore[return-value]
 
 #: The prompt patch is process-global, so the patched window is a critical section:
 #: two concurrent lab requests would otherwise run arms under each other's prompts
@@ -378,10 +340,8 @@ async def run_extraction_lab(
 ) -> ExtractionLabRunPayload:
     """Run all enabled extraction arms.
 
-    Deliberately SEQUENTIAL, unlike recall_lab.py's run_recall_lab (which fans arms out
-    concurrently via asyncio.gather). Recall Lab's arms are safe to run concurrently
-    because RetrievalTuningConfig is passed as a plain function argument -- no shared
-    mutable state. Extraction arms are not: _apply_extraction_patches patches
+    Deliberately SEQUENTIAL. Extraction arms are not safe to run concurrently:
+    _apply_extraction_patches patches
     graphiti_core.prompts.prompt_library, a process-global object, for the duration of
     one arm's extraction call. Running arms concurrently would let one arm's patch
     apply while another arm's extraction call is still in flight, silently corrupting

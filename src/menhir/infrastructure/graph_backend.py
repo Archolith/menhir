@@ -22,7 +22,6 @@ from menhir.infrastructure.graph_repository_contracts import (
     CountDecisionRepositoryContract,
     EpisodeMaintenanceRepositoryContract,
     EvidencePublicationIntentRepositoryContract,
-    ExplorerRepositoryContract,
     PerceptionReversionRepositoryContract,
     PersonalMemoryRepositoryContract,
     ProjectIdentityBindingRepositoryContract,
@@ -194,9 +193,6 @@ class GraphBackend(ABC):
 
     def list_merge_survivors(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "list_merge_survivors")
-
-    def read_bench_graph_snapshot(self, namespace: str) -> dict[str, list[dict[str, Any]]]:
-        raise GraphOperationNotImplemented(self.name, "read_bench_graph_snapshot")
 
     def read_gate_fence(self, namespace_key: str) -> GateFence:
         raise GraphOperationNotImplemented(self.name, "read_gate_fence")
@@ -874,9 +870,6 @@ class GraphBackend(ABC):
         subject_uuid: str | None = None,
     ) -> dict[str, Any] | None:
         raise GraphOperationNotImplemented(self.name, "queries.timeline_anchor")
-
-    def explorer(self) -> ExplorerRepositoryContract:
-        raise GraphOperationNotImplemented(self.name, "explorer")
 
     def structure_reads(self) -> GraphStructureReads:
         raise GraphOperationNotImplemented(self.name, "structure_reads")

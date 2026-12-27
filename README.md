@@ -20,8 +20,7 @@ decisions, failed approaches, plans, and handoffs to the code they concern.
 Menhir adds repository indexing, coverage-aware impact analysis, provenance inspection,
 current and historical lifecycle policy, typed state, artifact governance, and scoped
 client authority. [Model Context Protocol](https://modelcontextprotocol.io/) is one access
-surface alongside REST, a local explorer, and a stdio bridge; it is not the product
-category.
+surface alongside REST and a stdio bridge; it is not the product category.
 
 The current package version is `0.3.22`. Menhir is built for a single operator, requires
 Python 3.12 or newer, and is designed for local or operator-controlled deployment. Read the
@@ -334,7 +333,6 @@ the enrichment queue, and the maintenance scheduler.
 |-----------|------------------|-------|
 | Remote MCP | `http://127.0.0.1:8100/mcp-http` | Streamable HTTP transport |
 | REST API | `http://127.0.0.1:8100/api` | Health, readiness, memory, and operator routes |
-| Explorer | `http://127.0.0.1:8100/explorer` | Browser-based graph inspection. Off by default; set `MENHIR_EXPLORER_ENABLED=true` |
 | Stdio bridge | `python -m menhir.mcp.server` | Trusted local bridge to a running backend |
 | Hermes Agent | [`integrations/hermes/menhir`](integrations/hermes/menhir/README.md) | Memory-provider plugin over the REST API; recall is automatic, writes need user approval |
 
@@ -480,9 +478,8 @@ running backend; it does not start one. A fresh loopback install needs no key. W
 agent gets the `core` and `curate` tools: recall, context, memories, todos, conflicts, artifacts
 and ingest. It does not get `add_candidate`, `review_candidate`, `review_merge` or `review_split`, the scheduler, lease and enrichment controls, or
 client and namespace administration. To give a keyless agent every tool, set
-`MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI and the
-explorer are not affected by this setting. With an agent key, described below, the key's tier
-decides instead.
+`MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI is
+not affected by this setting. With an agent key, described below, the key's tier decides instead.
 
 ```json
 {
@@ -1006,7 +1003,7 @@ src/menhir/
 |-- config/          Environment-backed runtime settings
 |-- core/            Runtime construction and service wiring
 |-- domain/          Memory models, policies, recall types, and scoring
-|-- explorer/        Browser-based graph explorer
+|-- explorer/        Extraction and shadow-judge lab code used by scripts/
 |-- infrastructure/  Neo4j, Graphiti, telemetry, and structure queries
 |-- mcp/             MCP tools, resources, contracts, and stdio bridge
 `-- services/        Ingestion, recall, lifecycle, conflict, and scheduler logic

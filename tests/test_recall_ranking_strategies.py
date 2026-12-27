@@ -24,7 +24,6 @@ from menhir.domain.oracles import (
 )
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.domain.temporal_lens import TemporalLens
-from menhir.explorer.recall_lab import RecallLabTuning, _redact_allowlist
 from menhir.services import cross_encoder_rerank as cer
 from menhir.services.oracle_executor import OracleExecutor
 from menhir.services.recall_service import RecallService
@@ -592,56 +591,7 @@ def test_settings_env_maps_strategy_into_tuning(monkeypatch):
     assert settings.retrieval_tuning().ranking_strategy == "oracle_combined"
 
 
-def test_recall_lab_tuning_validation_and_round_trip():
-    with pytest.raises(ValueError):
-        RecallLabTuning(ranking_strategy="bogus")
-    with pytest.raises(ValueError):
-        RecallLabTuning(oracle_weight_current=10.5)
-    domain = RecallLabTuning(ranking_strategy="oracle_combined", oracle_weight_current=0.5).to_domain()
-    assert domain.ranking_strategy == "oracle_combined"
-    assert domain.oracle_weight_current == 0.5
-    assert domain.oracle_role_weights == {**dict.fromkeys(ALL_ROLES, 1.0), "current": 0.5}
-
-
 # --------------------------------------------------------------------------- 13
-
-
-def test_redaction_keeps_ranking_numbers_and_closed_vocab_but_masks_free_text():
-    """Breaks if the allowlist drops ranking numbers (Lab unusable) or lets reason/rationale
-    (which can quote memory text) through."""
-    row = {
-        "uuid": "u-1",
-        "final_score": 0.7,
-        "ranking": {
-            "strategy": "oracle_combined",
-            "rerank_logit": 4.25,
-            "ranking_score": 5.5,
-            "combiner_rank": 0,
-            "decision": "refuse",
-            "warden_label": None,
-            "role_logits": {"relevant": 1.5, "current": 0.2, "blocked": 0.0, "rerank": 4.25},
-            "weights": {"relevant": 1.0, "rerank": 0.5},
-            "contributions": {"relevant": 1.5, "rerank": 2.125},
-            "reason": "wrong scope: project (secret-project-name)",
-            "rationale": ["+relevant semantic 0.64", "my private note"],
-        },
-    }
-    out = _redact_allowlist(row, reveal=False)["ranking"]
-    assert out["strategy"] == "oracle_combined" and out["decision"] == "refuse"
-    assert out["rerank_logit"] == 4.25 and out["ranking_score"] == 5.5 and out["combiner_rank"] == 0
-    assert out["role_logits"] == row["ranking"]["role_logits"]
-    assert out["weights"] == row["ranking"]["weights"]
-    assert out["contributions"] == row["ranking"]["contributions"]
-    assert out["reason"] == "[hidden]"
-    assert out["rationale"] == ["[hidden]", "[hidden]"]
-    # A strategy/decision outside the closed vocabulary is masked (it could carry free text).
-    leaky = _redact_allowlist({"ranking": {"strategy": "my secret", "decision": "free text"}}, reveal=False)
-    assert leaky["ranking"] == {"strategy": "[hidden]", "decision": "[hidden]"}
-
-
-def test_redaction_reveal_returns_ranking_untouched():
-    row = {"ranking": {"reason": "wrong scope", "rationale": ["x"]}}
-    assert _redact_allowlist(row, reveal=True) is row
 
 
 # --------------------------------------------------------------------------- tie order

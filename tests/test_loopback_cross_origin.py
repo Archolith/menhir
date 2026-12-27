@@ -41,16 +41,7 @@ def _mw(**kw):
     return BearerAuthMiddleware(app, **kw)
 
 
-# The credential-free loopback grants that hand out authority without a credential.
-_GRANTS = [
-    pytest.param("/api/phase3/reset", {}, id="no-auth-operator"),
-    pytest.param("/explorer/api/candidates/x/approve",
-                 {"operator_key": "secret", "loopback_bound": True}, id="explorer"),
-]
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path,kw", _GRANTS)
 @pytest.mark.parametrize("origin", [
     b"https://evil.example",
     b"http://evil.example:8100",
@@ -60,12 +51,11 @@ _GRANTS = [
     b"http://127.0.0.1.evil.example",
     b"file://",
 ])
-async def test_foreign_origin_is_refused(path, kw, origin):
-    assert not await _reached(_mw(**kw), _scope(path, origin=origin))
+async def test_foreign_origin_is_refused(origin):
+    assert not await _reached(_mw(), _scope("/api/phase3/reset", origin=origin))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path,kw", _GRANTS)
 @pytest.mark.parametrize("origin", [
     None,  # stdio bridge, CLI, BackendClient, curl
     b"http://localhost:8100",
@@ -74,8 +64,8 @@ async def test_foreign_origin_is_refused(path, kw, origin):
     b"http://[::1]:8100",
     b"HTTP://LOCALHOST:8100/",
 ])
-async def test_local_or_absent_origin_still_passes(path, kw, origin):
-    assert await _reached(_mw(**kw), _scope(path, origin=origin))
+async def test_local_or_absent_origin_still_passes(origin):
+    assert await _reached(_mw(), _scope("/api/phase3/reset", origin=origin))
 
 
 @pytest.mark.asyncio
@@ -86,17 +76,15 @@ async def test_configured_cors_origin_is_accepted():
 
 
 @pytest.mark.asyncio
-async def test_sec_fetch_site_cross_site_refuses_writes_but_not_navigation():
+async def test_sec_fetch_site_cross_site_is_refused():
     # No Origin header (older browsers): Sec-Fetch-Site still marks the request.
     assert not await _reached(_mw(), _scope("/api/x", sec_fetch_site=b"cross-site"))
     assert not await _reached(
         _mw(), _scope("/api/x", method="GET", sec_fetch_site=b"cross-site", scope_type="websocket")
     )
-    # A link click to the explorer is a cross-site GET navigation and must keep working.
-    assert await _reached(
-        _mw(operator_key="secret", loopback_bound=True),
-        _scope("/explorer", method="GET", sec_fetch_site=b"cross-site"),
-    )
+    assert not await _reached(_mw(), _scope("/api/x", method="GET", sec_fetch_site=b"cross-site"))
+    for local in (b"same-origin", b"same-site", b"none"):
+        assert await _reached(_mw(), _scope("/api/x", method="GET", sec_fetch_site=local))
     assert await _reached(_mw(), _scope("/api/x", sec_fetch_site=b"same-origin"))
 
 

@@ -168,14 +168,12 @@ emitters (e.g. recurring-friction clusters from `cth.painscan`) via the intake d
   shortcut, which skips the contradiction check we require for candidates.
 - **Excluded from recall** (`RecallService` drops `scope == CANDIDATE` unconditionally,
   even with `include_session=True`). This is the load-bearing guarantee of staged review.
-- Surfaced for human review in the explorer (`/explorer/partials/candidates`).
+- Surfaced for human review by `list_candidates`.
 
 Transitions:
 - **Approve** -> `PERSISTENT`. The canonical path is `CandidateService.approve` (exposed
   as backend `approve_candidate` for MCP/agent-driven approval): promote, then run the
   same contradiction check consolidation uses on freshly-promoted nodes (best-effort).
-  The explorer approve button performs the scope flip directly against its repo and
-  relies on the scheduled conflict scan over `PERSISTENT` nodes for the check.
 - **Reject** -> `DETACH DELETE`. (Re-emit after reject recreates the candidate; emitter-
   side run-state dedup is responsible for not re-staging rejected clusters.)
 

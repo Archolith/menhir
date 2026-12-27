@@ -35,12 +35,9 @@ def _mw(**kw):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path,kw", [
-    ("/explorer", {"operator_key": "secret", "loopback_bound": True}),  # explorer pass-through
-    ("/api/anything", {}),  # AuthMode.NONE grants operator tier
-])
-async def test_rebound_host_is_refused_and_local_hosts_still_pass(path, kw):
-    assert not await _reached(_mw(**kw), _scope(path, b"evil.example:8000"))
-    assert not await _reached(_mw(**kw), _scope(path, b"127.0.0.1.evil.example"))
+async def test_rebound_host_is_refused_and_local_hosts_still_pass():
+    path = "/api/anything"  # AuthMode.NONE grants operator tier
+    assert not await _reached(_mw(), _scope(path, b"evil.example:8000"))
+    assert not await _reached(_mw(), _scope(path, b"127.0.0.1.evil.example"))
     for ok in (b"127.0.0.1:8000", b"localhost", b"[::1]:8000", None):
-        assert await _reached(_mw(**kw), _scope(path, ok)), ok
+        assert await _reached(_mw(), _scope(path, ok)), ok

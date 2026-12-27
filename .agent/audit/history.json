@@ -10,6 +10,27 @@
       ]
     },
     {
+      "id": "S6.3.6",
+      "last_parent": "S6.3",
+      "reason": "The web explorer was removed 2026-12-27. Its app, router, taxonomy and read repositories were deleted. The two files that stay moved: the package marker to S6.3.9 and the console log mask (privacy.py) to S6.3.1.",
+      "successors": [
+        "S6.3.1",
+        "S6.3.9"
+      ]
+    },
+    {
+      "id": "S6.3.7",
+      "last_parent": "S6.3",
+      "reason": "The web explorer was removed 2026-12-27. Bench-run inspection was deleted with it; no owned file remains.",
+      "successors": []
+    },
+    {
+      "id": "S6.3.8",
+      "last_parent": "S6.3",
+      "reason": "The web explorer was removed 2026-12-27. The Recall Lab, the typed recall packet prototype and the lab-run store were deleted with it; no owned file remains.",
+      "successors": []
+    },
+    {
       "id": "S8.1.1",
       "last_parent": "S8.1",
       "reason": "S8.1 dissolved (section-map revision 2026-12-14): verifier sync moved to S2.3 Anchored Time & Experience Counters, which owns the counter Views it refreshes.",

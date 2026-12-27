@@ -32,7 +32,6 @@
     "src/menhir/cli/serve_ops.py",
     "src/menhir/config/settings_helpers.py",
     "src/menhir/config/settings_model.py",
-    "src/menhir/explorer/explorer_app_helpers.py",
     "src/menhir/mcp/contracts_resource.py",
     "src/menhir/mcp/contracts_scope.py",
     "src/menhir/mcp/contracts_tool.py",

@@ -168,8 +168,6 @@ the memory, or an unfinished erase in the namespace):
 - **Enrichment.** The queue listing leaves covered episodes out. The stale-enrichment read keeps
   the row but leaves out its name and error text.
 - **Todo links.** A todo's inbound links leave covered memories out.
-- **Explorer.** The web dashboard's lists and graphs leave covered memories out. A covered
-  memory's detail page says it is withheld and shows none of its text.
 - **Views.** `GET /views` leaves covered nodes out of its counters and their history.
 
 The operator's namespace listing (`list_namespace_memories`) stays visible.
@@ -346,8 +344,8 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - `merge_audit`, `llm_usage_events`, the registries, `erasure_subjects` and
   `departed_subjects` are never pruned.
   Erased ids stay in `erasure_subjects` permanently.
-- **Saved lab runs.** Recall Lab and Extraction Lab do not save runs. The first start of this
-  version deletes the runs older versions saved; if that fails, Menhir logs a warning, starts
+- **Saved lab runs.** Older versions could save Recall Lab and Extraction Lab runs. The first start
+  of this version deletes them; if that fails, Menhir logs a warning, starts
   anyway and tries again at the next start. If an older version still runs against the same sidecar
   after that, a run it saves stays until its namespace is erased or the diagnostic retention window
   ends. Erasing one memory does not remove it.
@@ -407,8 +405,8 @@ erasure journal and the erased-id suppression record.
 - `MENHIR_SECRET_POLICY` defaults to `redact`: recognised credentials in memory text are replaced with
   `[REDACTED:<kind>]` on write and on recall. `refuse` rejects such writes; `off` stores and returns
   text as given. See [security posture](security-posture.md).
-- `MENHIR_PRIVACY_REDACT` defaults to off. Recall Lab and Extraction Lab show their results but do
-  not save them, and the first start of this version deletes the runs older versions saved.
+- `MENHIR_PRIVACY_REDACT` defaults to off. When on, it masks memory contents in the console
+  dashboard's log tail and changes what the recall query log stores (next item).
 - `MENHIR_TELEMETRY_RECORD_RECALL_QUERIES` defaults to off. When on, each recall (MCP recall tools and
   `POST /api/recall`) adds a `recall_query_log` row to the sidecar with the query text (credentials
   redacted under `MENHIR_SECRET_POLICY`), a SHA-256 of the query, and the ordered result ids and
@@ -457,4 +455,4 @@ Paths are under `src/menhir/` unless they start with `scripts/` or `deploy/`, or
 - Access tiers and tool profiles: `tiers.py`, `access_contract.py`, `mcp/tool_profiles.py`,
   `api/client_policy.py`
 - Backups: `deploy/menhir-backup-local.sh`, `scripts/export_graph_backup.py`, `deploy/README.md`
-- Privacy: `config/feature_flags.py`, `explorer/recall_lab.py`
+- Privacy: `config/feature_flags.py`, `privacy.py`

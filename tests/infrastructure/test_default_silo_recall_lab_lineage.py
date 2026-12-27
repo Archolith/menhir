@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from menhir.explorer.recall_lab import RecallLabRequest
 from menhir.infrastructure.telemetry import McpTelemetryStore
 
 pytestmark = pytest.mark.unit
@@ -42,18 +41,6 @@ def _trigger_sql(path: Path) -> str:
     return sql
 
 
-def test_public_recall_lab_request_is_not_a_storage_lineage_record() -> None:
-    missing, null, blank, alias, named, lowercase = [
-        RecallLabRequest.model_validate({**_REQUEST, **scope}) for scope in _RESULT_SCOPES
-    ]
-    whitespace = RecallLabRequest.model_validate({**_REQUEST, "namespace": "  "})
-    assert missing.namespace is null.namespace is blank.namespace is whitespace.namespace is None
-    assert "namespace" not in missing.model_fields_set
-    assert "namespace" in null.model_fields_set and "namespace" in blank.model_fields_set
-    assert alias.namespace == "default" and named.namespace == "FixtureTeam"
-    assert lowercase.namespace == "fixtureteam"
-
-
 def _seed_legacy_rows(conn: sqlite3.Connection) -> None:
     # Model SQL-era historical rows without going through the current no-save boundary.
     conn.executemany(
@@ -68,8 +55,8 @@ def _seed_legacy_rows(conn: sqlite3.Connection) -> None:
 
 def test_fresh_legacy_insert_trigger_preserves_json_but_collapses_stamps(tmp_path: Path) -> None:
     path = tmp_path / "fresh-telemetry.sqlite"
-    store = McpTelemetryStore(path)
-    assert store.fetch_recall_lab_runs() == []
+    McpTelemetryStore(path)._ensure_ready()
+    assert _rows(path) == []
     with closing(sqlite3.connect(path)) as conn:
         _seed_legacy_rows(conn)
     initial = _rows(path)
@@ -80,14 +67,15 @@ def test_fresh_legacy_insert_trigger_preserves_json_but_collapses_stamps(tmp_pat
     trigger_before = _trigger_sql(path)
     for _ in range(2):
         # A new instance runs startup SQL again; the row identities, payloads and installed trigger remain.
-        McpTelemetryStore(path).fetch_recall_lab_runs()
+        McpTelemetryStore(path)._ensure_ready()
         assert _rows(path) == initial
         assert _trigger_sql(path) == trigger_before
 
 
 def test_legacy_reopen_rewrites_null_and_empty_even_with_trigger_already_installed(tmp_path: Path) -> None:
     schema_source = tmp_path / "empty-schema.sqlite"
-    assert McpTelemetryStore(schema_source).fetch_recall_lab_runs() == []
+    McpTelemetryStore(schema_source)._ensure_ready()
+    assert _rows(schema_source) == []
     with closing(sqlite3.connect(schema_source)) as conn:
         table_sql = conn.execute(
             "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'recall_lab_runs'"
@@ -104,7 +92,7 @@ def test_legacy_reopen_rewrites_null_and_empty_even_with_trigger_already_install
     before = _rows(path)
     assert [namespace for _, namespace, _, _ in before] == [None, None, "", "default", "FixtureTeam", "fixtureteam"]
 
-    McpTelemetryStore(path).fetch_recall_lab_runs()
+    McpTelemetryStore(path)._ensure_ready()
     after = [
         (run_id, stamp, request, result)
         for (run_id, _, request, result), stamp in zip(before, _CURRENT_STAMPS, strict=True)
@@ -121,14 +109,15 @@ def test_legacy_reopen_rewrites_null_and_empty_even_with_trigger_already_install
         None, "default", "", "default", "FixtureTeam", "fixtureteam",
     ]
     for _ in range(2):
-        McpTelemetryStore(path).fetch_recall_lab_runs()
+        McpTelemetryStore(path)._ensure_ready()
         assert _rows(path) == after
         assert _trigger_sql(path) == installed
 
 
 def test_installed_insert_trigger_only_rewrites_null_and_exact_empty(tmp_path: Path) -> None:
     path = tmp_path / "trigger-telemetry.sqlite"
-    assert McpTelemetryStore(path).fetch_recall_lab_runs() == []
+    McpTelemetryStore(path)._ensure_ready()
+    assert _rows(path) == []
     _trigger_sql(path)
     # Bypass the writer and do not reopen the store, isolating the SQL trigger from startup.
     with closing(sqlite3.connect(path)) as conn:

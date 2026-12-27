@@ -499,7 +499,7 @@ def test_ambiguous_untyped_method_call_gets_no_edge(tmp_path: Path) -> None:
 
 
 def test_minified_javascript_is_not_indexed(tmp_path: Path) -> None:
-    # menhir's own explorer/static/cytoscape.min.js yielded 60 single-letter symbols.
+    # A bundled cytoscape.min.js yielded 60 single-letter symbols.
     (tmp_path / "package.json").write_text('{"name": "demo"}\n', encoding="utf-8")
     static = tmp_path / "static"
     static.mkdir()

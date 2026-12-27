@@ -1,4 +1,4 @@
-"""Telemetry retention pruning and per-operation/feature statistics."""
+"""Telemetry retention pruning and per-operation statistics."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import math
 import sqlite3
 from typing import Any
 
-from menhir.infrastructure.telemetry.helpers import _span_days
 
 
 class TelemetryRetentionStatsMixin:
@@ -238,84 +237,3 @@ class TelemetryRetentionStatsMixin:
                     }
                 )
             return results
-
-    def fetch_feature_stats(
-        self,
-        *,
-        since_hours: int | None = None,
-        kinds: tuple[str, ...] = ("tool", "resource", "resource_template"),
-    ) -> list[dict[str, Any]]:
-        """Per-(operation, kind) usage + effectiveness stats for the feature dashboard.
-
-        Usage: total_calls, calls_per_day (derived from first/last seen span).
-        Effectiveness: success_rate (calls that did not error), p50/p95 latency, and
-        avg result size (mean serialized bytes returned by successful calls).
-
-        ``since_hours=None`` includes all-time history; otherwise only events whose
-        ``started_at`` is within the window are counted.
-
-        Note: there is deliberately no "hit rate" here. ``result_size`` measures the
-        whole serialized envelope, not item count, so it cannot reliably distinguish
-        an empty result from a populated one across tools.
-        """
-
-        self._ensure_ready()
-        placeholders = ",".join("?" for _ in kinds)
-        params: list[Any] = list(kinds)
-        window_clause = ""
-        if since_hours is not None:
-            window_clause = "AND substr(replace(started_at, 'T', ' '), 1, 19) >= datetime('now', '-' || ? || ' hours')"
-            params.append(since_hours)
-
-        with self._connect() as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                f"""
-                SELECT
-                    operation,
-                    kind,
-                    COUNT(*) AS total_calls,
-                    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) AS successes,
-                    AVG(CASE WHEN success = 1 THEN result_size END) AS avg_result_size,
-                    AVG(input_size) AS avg_input_size,
-                    MIN(started_at) AS first_seen,
-                    MAX(started_at) AS last_seen,
-                    group_concat(
-                        CASE WHEN duration_ms IS NOT NULL
-                             THEN CAST(duration_ms AS TEXT) END,
-                        ','
-                    ) AS latencies_csv
-                FROM mcp_events
-                WHERE kind IN ({placeholders})
-                {window_clause}
-                GROUP BY operation, kind
-                ORDER BY total_calls DESC
-                """,
-                tuple(params),
-            ).fetchall()
-
-        results: list[dict[str, Any]] = []
-        for row in rows:
-            total = int(row["total_calls"])
-            successes = int(row["successes"])
-            raw_csv: str | None = row["latencies_csv"]
-            latencies = sorted(int(v) for v in raw_csv.split(",") if v) if raw_csv else []
-            span_days = _span_days(row["first_seen"], row["last_seen"])
-            results.append(
-                {
-                    "operation": row["operation"],
-                    "kind": row["kind"],
-                    "total_calls": total,
-                    "successes": successes,
-                    "errors": total - successes,
-                    "success_rate_pct": round(successes / total * 100, 1) if total else 0.0,
-                    "calls_per_day": round(total / span_days, 2) if span_days else float(total),
-                    "p50_ms": self._percentile(latencies, 0.5),
-                    "p95_ms": self._percentile(latencies, 0.95),
-                    "avg_result_size": int(row["avg_result_size"]) if row["avg_result_size"] is not None else None,
-                    "avg_input_size": int(row["avg_input_size"]) if row["avg_input_size"] is not None else None,
-                    "first_seen": row["first_seen"],
-                    "last_seen": row["last_seen"],
-                }
-            )
-        return results
