@@ -110,7 +110,29 @@ class FencesFactoriesMixin:
     def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
-        return CorrelationRepository(self._store)
+        return CorrelationRepository(self._store, _backend=self)
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str,
+        write_namespace: str | None,
+    ) -> bool:
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            create_related_to_edge_falkor,
+        )
+
+        return create_related_to_edge_falkor(
+            self._store,
+            source_uuid,
+            target_uuid,
+            similarity=similarity,
+            source=source,
+            write_namespace=write_namespace,
+        )
 
     def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter

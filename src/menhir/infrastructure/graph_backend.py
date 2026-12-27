@@ -453,6 +453,21 @@ class GraphBackend(ABC):
         """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
         raise GraphOperationNotImplemented(self.name, "lookup_entities_by_normalized_names")
 
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str,
+        write_namespace: str | None,
+    ) -> bool:
+        """Create a correlation RELATES_TO edge between two same-tenant entities.
+
+        See ``CorrelationRepository.create_related_to_edge`` for the contract.
+        """
+        raise GraphOperationNotImplemented(self.name, "correlations.create_related_to_edge")
+
     def erasure_compensation_pending(self, episode_uuid: str) -> bool:
         """True when an erased queue node still links a twin that needs erasing."""
         raise GraphOperationNotImplemented(self.name, "episodes.erasure_compensation_pending")
