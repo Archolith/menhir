@@ -39,7 +39,7 @@
     },
     {
       "id": "I2",
-      "text": "Session and namespace checks are tolerant: a mismatch denies only when both the turn evidence and the ingestion supply a non-empty value and they differ (admission_gate.py:149-170). Evidence with no session_id or namespace, or an ingestion with none, passes that check. TEMPORAL ingestion passes session_id=None, so only the namespace is compared there (infrastructure/temporal_repository.py:95-101)."
+      "text": "The admission gate compares normalized namespaces on every user or manual claim. Omitted, blank and default namespaces denote the same silo. A named silo must match on both sides. Session IDs must agree only when both are explicit. TEMPORAL passes session_id=None and still requires a namespace match (#1273)."
     },
     {
       "id": "I3",
