@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
+from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from menhir.infrastructure.episode_failure_text import FailureTextGuard
 from menhir.infrastructure.departed_subjects import KIND_NODE, Departure, record_departures
 from menhir.infrastructure.publish_fence import ClaimFence
 from menhir.infrastructure.telemetry.recorders import (
@@ -94,6 +98,37 @@ def _record(rig: _Rig, uuid: str) -> SimpleNamespace:
     error, details, when, kind, error_type = rows[0]
     assert when and kind == "retryable" and error_type == "ValueError"
     return SimpleNamespace(text=f"{error} {details}", error=error, details=details)
+
+
+def _claim(rig: _Rig, uuid: str, namespace: str, **limits: int) -> EnrichmentContext | None:
+    """Claim a waiting message as the worker does, then read the epoch."""
+    claimed = rig.adapter.claim_pending_episode(
+        uuid, worker_id="w", lease_seconds=300, reserved_twin_uuid=f"{uuid}-twin",
+        **{"max_attempts": 5, **limits},
+    )
+    return replace(_start(rig, uuid, namespace), claimed=claimed) if claimed else None
+
+
+def _waiting(rig: _Rig, uuid: str, namespace: str) -> None:
+    _message(rig, uuid, namespace)
+    rig.repo.execute(
+        "MATCH (n:Episodic {uuid: $u}) SET n.processing_state = 'PENDING'", params={"u": uuid}
+    )
+
+
+def _fail_message(ctx: EnrichmentContext | None, error: str = f"{CANARY} timed out") -> None:
+    """The worker's whole failure step, which also stores the error on the message."""
+    assert ctx is not None
+    asyncio.run(enrichment_steps_failure.handle_enrichment_failure(ctx, ValueError(error)))
+
+
+def _message_error(rig: _Rig, uuid: str) -> str:
+    rows = rig.repo.execute(
+        "MATCH (n:Episodic {uuid: $u}) RETURN n.processing_error AS error, "
+        "n.processing_state AS state", params={"u": uuid},
+    )
+    assert rows[0]["state"] in ("FAILED", "PENDING")
+    return str(rows[0]["error"])
 
 
 def _holders(rig: _Rig) -> set[str]:
@@ -235,3 +270,110 @@ def test_a_failed_lookup_leaves_the_erase_to_be_retried(
 
     assert rig.replay() == "REPLAYED"
     assert CANARY not in _record(rig, b).text
+
+
+def test_erase_reduces_the_errors_other_messages_keep(rig: _Rig) -> None:
+    a, b, c = (f"{rig.ns}-{name}" for name in "abc")
+    _message(rig, a, rig.ns)
+    _waiting(rig, b, rig.ns)
+    _waiting(rig, c, rig.other)
+    _fail_message(_claim(rig, b, rig.ns), f"{CANARY} exceeds the available context window")
+    _fail_message(_claim(rig, c, rig.other))
+    assert CANARY in _message_error(rig, b)  # kept in full until the erase
+
+    _erase(rig, a, caller_namespace=rig.ns)
+
+    assert CANARY not in _message_error(rig, b)
+    assert "available context window" in _message_error(rig, b)
+    assert CANARY in _message_error(rig, c)
+    # Only a local context-window error may be claimed past max_attempts, and it still may be.
+    assert _claim(rig, b, rig.ns, max_attempts=1, context_retry_attempts=9) is not None
+
+
+def test_a_message_that_fails_after_the_erase_stores_a_reduced_error(rig: _Rig) -> None:
+    a, b, c = (f"{rig.ns}-{name}" for name in "abc")
+    _message(rig, a, rig.ns)
+    _waiting(rig, b, rig.ns)
+    _waiting(rig, c, rig.ns)
+    in_flight = _claim(rig, b, rig.ns)
+    _erase(rig, a, caller_namespace=rig.ns)
+    _fail_message(in_flight)
+    _fail_message(_claim(rig, c, rig.ns))
+
+    assert CANARY not in _message_error(rig, b) and "timed out" in _message_error(rig, b)
+    assert CANARY in _message_error(rig, c)  # started after the erase, so it was never shown A
+
+
+def test_a_departed_target_reduces_the_errors_too(rig: _Rig) -> None:
+    b, late = f"{rig.ns}-b", f"{rig.ns}-late"
+    _waiting(rig, b, rig.ns)
+    _waiting(rig, late, rig.ns)
+    _fail_message(_claim(rig, b, rig.ns))
+    in_flight = _claim(rig, late, rig.ns)
+    departed = f"{rig.ns}-departed"
+    record_departures([Departure(departed, rig.ns, KIND_NODE)], db_path=rig.db)
+
+    _erase(rig, departed, caller_namespace=rig.ns)
+    _fail_message(in_flight)
+
+    assert CANARY not in _message_error(rig, b)
+    assert CANARY not in _message_error(rig, late)
+
+
+def _wait_for_a_blocked_write(rig: _Rig) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        rows = rig.repo.execute("SHOW TRANSACTIONS YIELD status RETURN collect(status) AS found")
+        if any(str(status).startswith("Blocked") for status in rows[0]["found"]):
+            return
+        time.sleep(0.05)
+    pytest.fail("the write never waited for the message's lock")
+
+
+@pytest.mark.parametrize("rig", ["neo4j"], indirect=True)
+def test_a_failure_waiting_for_the_lock_reads_the_epoch_after_it(rig: _Rig) -> None:
+    """FalkorDB runs one write at a time, so only Neo4j can interleave here."""
+    b = f"{rig.ns}-b"
+    _waiting(rig, b, rig.ns)
+    ctx = _claim(rig, b, rig.ns)
+    fence = rig.coord._erasure_fence()
+    assert ctx is not None and fence is not None
+    guard = FailureTextGuard(reduced="reduced", namespace_key=rig.ns, epoch=ctx.failure_text_epoch)
+    failing = threading.Thread(
+        target=rig.adapter.mark_episode_failed, args=(b, CANARY),
+        kwargs={"worker_id": "w", "text_guard": guard},
+    )
+    with rig.repo._get_driver().session(database=rig.repo.database) as session:
+        holder = session.begin_transaction()
+        holder.run("MATCH (n:Episodic {uuid: $u}) SET n.held = true", u=b).consume()
+        failing.start()
+        _wait_for_a_blocked_write(rig)
+        fence.bump_epochs({rig.ns})
+        holder.commit()
+    failing.join(30)
+
+    assert _message_error(rig, b) == "reduced"
+
+
+@pytest.mark.parametrize("rig", ["neo4j"], indirect=True)
+def test_the_clear_waits_for_a_failure_being_written(rig: _Rig) -> None:
+    b = f"{rig.ns}-b"
+    _waiting(rig, b, rig.ns)
+    assert _claim(rig, b, rig.ns) is not None
+    fence = rig.coord._erasure_fence()
+    assert fence is not None
+    clearing = threading.Thread(
+        target=fence.clear_error_text, args=({rig.ns}, lambda _text: "reduced")
+    )
+    with rig.repo._get_driver().session(database=rig.repo.database) as session:
+        failing = session.begin_transaction()
+        failing.run(
+            "MATCH (n:Episodic {uuid: $u}) "
+            "SET n.processing_state = 'FAILED', n.processing_error = $error", u=b, error=CANARY,
+        ).consume()
+        clearing.start()
+        _wait_for_a_blocked_write(rig)
+        failing.commit()
+    clearing.join(30)
+
+    assert _message_error(rig, b) == "reduced"

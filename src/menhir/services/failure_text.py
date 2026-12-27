@@ -1,6 +1,7 @@
 """Clearing failure text when a memory is erased: the worker's epoch read and the erase's plan (#895).
 
-``infrastructure.telemetry.failure_text`` holds the rule and the SQL.
+``infrastructure.telemetry.failure_text`` holds the rule and the SQL for the sidecar records, and
+``infrastructure.episode_failure_text`` the graph statements for the message's own error.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository
 from menhir.infrastructure.telemetry import failure_text
+from menhir.services.enrichment_failures import content_free_failure_text
 from menhir.services.enrichment_steps_context import EnrichmentContext
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,9 @@ def plan_failure_text_clear(
     sealed: Mapping[str, int],
     caller_namespace: str | None,
 ) -> FailureTextClear:
-    """The namespaces to clear with their epochs, and the rows to clear that store no namespace.
+    """Clear the failed messages' own errors, and return what to clear in the sidecar.
+
+    The result names the namespaces with their epochs, and the rows that store no namespace.
 
     Such a row is cleared unless its episode is known to live in another namespace, so a row nobody
     can place is cleared too.
@@ -83,6 +87,8 @@ def plan_failure_text_clear(
         if not departed:
             return FailureTextClear()
         key_epochs = dict(fence.bump_epochs(departed))
+    # After the epochs moved: a failure written later compares them and stores reduced text.
+    fence.clear_error_text(set(key_epochs), content_free_failure_text)
     episodes = {row.episode_uuid for row in unplaced if row.episode_uuid}
     elsewhere = fence.episodes_outside(episodes, set(key_epochs)) if episodes else set()
     return FailureTextClear(

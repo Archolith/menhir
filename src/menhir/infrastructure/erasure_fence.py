@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid as uuidlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -55,6 +56,7 @@ from menhir.infrastructure.erasure_fence_attempts import (  # noqa: F401  (re-ex
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure import erased_key_records
+from menhir.infrastructure.episode_failure_text import clear_error_text
 from menhir.infrastructure.falkor_instant import decode_instant
 
 if TYPE_CHECKING:
@@ -189,6 +191,10 @@ class ErasureFenceRepository:
             )
             found.update(str(row["uuid"]) for row in rows)
         return found
+
+    def clear_error_text(self, keys: set[str], reduce: Callable[[str], str]) -> int:
+        """Reduce the errors stored on the messages of *keys*, whose epochs were raised (#895)."""
+        return clear_error_text(self._store, keys, reduce)
 
     def record_namespace_keys(
         self, attempt: ErasureAttempt, group_id: str, namespace: str | None

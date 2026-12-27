@@ -326,10 +326,11 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   namespace are harder to troubleshoot. Model-call and lifecycle events store only an error code or
   type. Rows written before this change have no namespace, and older events repeated the text: their
   text is cleared too, unless the message is known to live in another namespace. If the memory had
-  already left the graph, this happens only when `departed_subjects` names its namespace. Two
-  limits: the failed message itself still keeps its last error (`processing_error`) in the graph,
-  and an older Menhir version sharing the sidecar writes rows without a namespace, which only the
-  next erase clears.
+  already left the graph, this happens only when `departed_subjects` names its namespace.
+  The failed message's own last error in the graph (`processing_error`) is reduced in the same way:
+  only the fixed words that decide whether the message is retried are kept, so its retry does not
+  change. One limit: an older Menhir version running beside this one still stores failures with
+  their full text and without a namespace, and only the next erase clears them.
 - **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo
   leaves the graph other than by an explicit erase, menhir keeps that item's id, its namespace
   name, a kind label and a timestamp in the SQLite sidecar (`departed_subjects`). Only ids and

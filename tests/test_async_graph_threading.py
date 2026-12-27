@@ -48,7 +48,8 @@ async def test_failure_write_runs_off_loop_and_preserves_claim() -> None:
 
     ctx = SimpleNamespace(
         started=perf_counter(), episode_uuid="ep", worker_id="worker",
-        claimed={"processing_started_at": "start"}, graph_adapter=SimpleNamespace(mark_episode_failed=mark),
+        claimed={"processing_started_at": "start"}, claim_fence=None,
+        failure_text_epoch=None, graph_adapter=SimpleNamespace(mark_episode_failed=mark),
     )
     await handle_enrichment_failure(ctx, RuntimeError("failed"))
     assert len(calls) == 1 and calls[0][1:] == ("ep", "worker", "start")
