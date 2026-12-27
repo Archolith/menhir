@@ -224,6 +224,107 @@ async def test_shared_todo_inbound_scope(matrix_store: Any, monkeypatch: pytest.
 
 
 @pytest.mark.online
+@pytest.mark.parametrize("content", ["", "   ", "\t\n"])
+def test_blank_todo_is_refused(matrix_store: Any, content: str) -> None:
+    """Neither engine saves a todo with no text (#1517)."""
+    todos = build_graph_backend(matrix_store).todos()
+
+    with pytest.raises(ValueError, match="non-empty"):
+        todos.create_todo(content=content, namespace="ns1", due_date="2028-01-01")
+
+    assert _one(matrix_store, "MATCH (t:Todo) RETURN count(t) AS n")["n"] == 0
+    assert _one(matrix_store, "MATCH (r:Entity) RETURN count(r) AS n")["n"] == 0
+
+
+@pytest.mark.online
+def test_todo_text_is_saved_without_surrounding_spaces(matrix_store: Any) -> None:
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="  trim me \n", namespace="ns1")
+
+    row = _one(matrix_store, "MATCH (t:Todo {uuid:$u}) RETURN t.content AS c", {"u": created["uuid"]})
+    assert created["content"] == row["c"] == "trim me"
+
+
+@pytest.mark.online
+@pytest.mark.parametrize(
+    ("todo_ns", "episode_ns", "episode_group", "linked"),
+    [
+        ("alpha", "alpha", "alpha", True),
+        ("alpha", "beta", "beta", False),
+        ("alpha", None, "beta", False),
+        ("alpha", "default", "", False),
+        ("default", "default", "", True),
+        ("default", None, "", True),
+        ("default", "beta", "beta", False),
+    ],
+)
+def test_todo_links_only_a_source_in_its_own_namespace(
+    matrix_store: Any,
+    todo_ns: str,
+    episode_ns: str | None,
+    episode_group: str,
+    linked: bool,
+) -> None:
+    """A todo is never tied to another namespace's memory, and the result says so (#1518, #1519)."""
+    matrix_store.execute(
+        "CREATE (:Episodic {uuid:'ep', name:'source', namespace:$ns, group_id:$group})",
+        {"ns": episode_ns, "group": episode_group},
+    )
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="follow up", namespace=todo_ns, episode_uuid="ep")
+
+    row = _one(
+        matrix_store,
+        "MATCH (t:Todo {uuid:$u}) OPTIONAL MATCH (t)-[r:CREATED_FROM]->(:Episodic) RETURN count(r) AS n",
+        {"u": created["uuid"]},
+    )
+    assert row["n"] == (1 if linked else 0)
+    assert created["episode_linked"] is linked
+
+
+@pytest.mark.online
+def test_todo_with_an_unknown_source_is_saved_unlinked(matrix_store: Any) -> None:
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="follow up", namespace="alpha", episode_uuid="missing")
+
+    assert created["episode_linked"] is False
+    assert todos.get_todo(created["uuid"], namespace="alpha")
+
+
+@pytest.mark.online
+def test_todo_search_skips_the_same_common_words(matrix_store: Any) -> None:
+    """One word list decides what a keyword search matches on either engine (#1518)."""
+    todos = build_graph_backend(matrix_store).todos()
+    for content in ("above the fold", "needs a rebase", "because of drift", "first login page"):
+        todos.create_todo(content=content, namespace="alpha")
+
+    def found(query: str) -> set[str]:
+        return {row["content"] for row in todos.search_by_query(query, limit=10, namespace="alpha")}
+
+    assert found("above everything") == set()
+    assert found("needs attention") == set()
+    assert found("because reasons") == {"because of drift"}
+    assert found("first impression") == {"first login page"}
+
+
+@pytest.mark.online
+def test_blank_todo_search_returns_every_open_todo_in_scope(matrix_store: Any) -> None:
+    """Pins what an empty query does today, which the engines already share (#1518)."""
+    todos = build_graph_backend(matrix_store).todos()
+    for content, silo in (("one", "alpha"), ("two", "default"), ("three", "beta")):
+        todos.create_todo(content=content, namespace=silo)
+    done = todos.create_todo(content="four", namespace="alpha")
+    assert todos.close_todo(done["uuid"]) is True
+
+    rows = todos.search_by_query("", limit=10, namespace="alpha")
+
+    assert {row["content"] for row in rows} == {"one", "two"}
+
+
+@pytest.mark.online
 @pytest.mark.asyncio
 async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise the registered tool through a real client, including its rendered counts (#1227)."""

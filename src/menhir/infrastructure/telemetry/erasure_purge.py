@@ -47,7 +47,6 @@ from dataclasses import dataclass
 from menhir.domain.erasure import ERASED_MARKER
 from menhir.infrastructure.telemetry.erasure_inventory import (
     CONTENT_COLUMNS,
-    CONTEXT_HOLDER_COLUMNS,
     ContentColumn,
     ErasureShape,
     unreachable_row_sql,
@@ -72,8 +71,6 @@ class ErasureSubjects:
     session_ids: frozenset[str] = frozenset()
     #: FLAGGED_UUID: live shared items. Their node-keyed content is purged; rows are never deleted.
     flagged_uuids: frozenset[str] = frozenset()
-    #: CONTEXT_HOLDER_UUID: only ``CONTEXT_HOLDER_COLUMNS`` are purged, keyed by episode_uuid.
-    context_holder_uuids: frozenset[str] = frozenset()
     #: When set, subjects are NOT read from the sets above: every clause is a subquery over
     #: ``erasure_subjects WHERE op_id = ?``, so the size of the subject set never meets SQLite's
     #: bound-variable limit (a 40k-member namespace erase).
@@ -216,16 +213,12 @@ def _bucket_for(key_column: str) -> str:
     return "node"
 
 
-def _subject_set_for(
-    key_column: str, subjects: ErasureSubjects, *, holders: bool = False
-) -> frozenset[str]:
+def _subject_set_for(key_column: str, subjects: ErasureSubjects) -> frozenset[str]:
     """In-memory subject set addressing ``key_column`` (ignored when ``subjects.op_id`` is set)."""
     bucket = _bucket_for(key_column)
     if bucket == "namespace":
         return subjects.namespaces
     if bucket == "episode":
-        if holders:
-            return subjects.episode_uuids | subjects.context_holder_uuids
         return subjects.episode_uuids
     if bucket == "session":
         return subjects.session_ids
@@ -236,7 +229,6 @@ def _in_values(
     key_column: str,
     subjects: ErasureSubjects,
     present: "frozenset[str] | None",
-    holders: bool,
 ) -> tuple[str, list[str]] | None:
     """The right-hand side of ``key IN (...)`` and its params, or None when no subject exists.
 
@@ -249,8 +241,6 @@ def _in_values(
     if subjects.op_id is not None:
         bucket = _bucket_for(key_column)
         types = list(_OP_BUCKET_TYPES[bucket])
-        if holders and bucket == "episode":
-            types.append("CONTEXT_HOLDER_UUID")
         if present is not None:
             types = [t for t in types if t in present]
         if not types:
@@ -261,7 +251,7 @@ def _in_values(
             f"WHERE op_id = ? AND subject_type IN ({literal})",
             [subjects.op_id],
         )
-    values = _subject_set_for(key_column, subjects, holders=holders)
+    values = _subject_set_for(key_column, subjects)
     if not values:
         return None
     return "SELECT value FROM json_each(?)", [json.dumps(list(values))]
@@ -311,7 +301,6 @@ def _resolved_predicates(
     key_columns: tuple[str, ...],
     subjects: ErasureSubjects,
     present: "frozenset[str] | None",
-    holders: bool,
     bound: tuple[str, list[int]] | None,
 ) -> list[tuple[str, str, list, str | None]]:
     """``(key_column, rhs_sql, params, bound_sql)`` for every key column that resolves a subject.
@@ -320,7 +309,7 @@ def _resolved_predicates(
     """
     resolved: list[tuple[str, str, list, str | None]] = []
     for key_column in key_columns:
-        got = _in_values(key_column, subjects, present, holders)
+        got = _in_values(key_column, subjects, present)
         if got is None:
             continue
         sql, vals = got
@@ -341,7 +330,7 @@ def _indexed_extra_clause(
     key_parts: list[str] = []
     key_params: list = []
     for key_column in entry.extra_key_columns:
-        got = _in_values(key_column, subjects, present, False)
+        got = _in_values(key_column, subjects, present)
         if got is None:
             continue
         part = f"{key_column} IN ({got[0]})"
@@ -379,9 +368,6 @@ def _where_clause_for(
     session-keyed predicates stay unbounded -- they are ORed alongside. A namespace-keyed
     table with no bound rule raises ``ValueError`` when ``bounds`` is given (fail closed).
     """
-    holders = (
-        entry is not None and (entry.table, entry.column) in CONTEXT_HOLDER_COLUMNS
-    )
     if shape is ErasureShape.INDEXED_SUBJECT:
         if entry is None or not (
             entry.via_table and entry.via_key and entry.via_subject and entry.row_key
@@ -400,7 +386,7 @@ def _where_clause_for(
             return None
         return f"({' OR '.join(clauses)})", [*(via[1] if via else []), *(extra[1] if extra else [])]
     bound = _bound_for_entry(conn, entry, bounds)
-    resolved = _resolved_predicates(key_columns, subjects, present, holders, bound)
+    resolved = _resolved_predicates(key_columns, subjects, present, bound)
     if not resolved:
         return None
     if shape in {ErasureShape.TWO_PARTY_UUID, ErasureShape.ANY_SUBJECT}:
@@ -430,7 +416,7 @@ def _indexed_via_clause(
     via_parts: list[str] = []
     via_params: list = []
     for bucket_key in entry.via_bucket:
-        resolved_bucket = _in_values(bucket_key, subjects, present, False)
+        resolved_bucket = _in_values(bucket_key, subjects, present)
         if resolved_bucket is None:
             continue
         via_parts.append(f"{entry.via_subject} IN ({resolved_bucket[0]})")

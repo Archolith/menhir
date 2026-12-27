@@ -48,7 +48,8 @@ async def test_failure_write_runs_off_loop_and_preserves_claim() -> None:
 
     ctx = SimpleNamespace(
         started=perf_counter(), episode_uuid="ep", worker_id="worker",
-        claimed={"processing_started_at": "start"}, graph_adapter=SimpleNamespace(mark_episode_failed=mark),
+        claimed={"processing_started_at": "start"}, claim_fence=None,
+        failure_text_epoch=None, graph_adapter=SimpleNamespace(mark_episode_failed=mark),
     )
     await handle_enrichment_failure(ctx, RuntimeError("failed"))
     assert len(calls) == 1 and calls[0][1:] == ("ep", "worker", "start")
@@ -68,6 +69,7 @@ async def test_shutdown_during_the_failure_write_still_reports_the_failure(monke
         monkeypatch.setattr(enrichment_steps_failure, name, lambda name=name, **kwargs: events.append(name))
     ctx = SimpleNamespace(
         started=perf_counter(), episode_uuid="ep", worker_id="worker", claimed={}, processing_attempts=1,
+        claim_fence=None, failure_text_epoch=None,
         get_queue_depth=lambda: 0, graph_adapter=SimpleNamespace(mark_episode_failed=mark),
     )
     task = asyncio.create_task(handle_enrichment_failure(ctx, RuntimeError("failed")))

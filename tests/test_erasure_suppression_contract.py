@@ -32,7 +32,7 @@ def test_only_explicit_closure_remains_denied_after_purge(tmp_path: Path):
         conn.commit()
     rows = [
         ("NODE_UUID", "n"), ("EPISODE_UUID", "e"), ("DERIVED_UUID", "d"),
-        ("FLAGGED_UUID", "f"), ("CONTEXT_HOLDER_UUID", "h"),
+        ("FLAGGED_UUID", "f"),
         ("SESSION_ID", "s"), ("NAMESPACE", "ns"),
     ]
     assert store.record_subjects("erase", rows) == len(rows)

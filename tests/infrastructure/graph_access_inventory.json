@@ -486,6 +486,9 @@
     "driver": 5,
     "query": 8
   },
+  "src/menhir/infrastructure/episode_failure_text.py": {
+    "query": 3
+  },
   "src/menhir/infrastructure/episode_lifecycle_processing.py": {
     "driver": 3,
     "query": 4
@@ -520,7 +523,7 @@
     "transaction": 1
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 25,
+    "query": 26,
     "transaction": 5
   },
   "src/menhir/infrastructure/erasure_fence_attempts.py": {
@@ -923,6 +926,9 @@
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
     "query": 12
+  },
+  "src/menhir/infrastructure/telemetry/failure_text.py": {
+    "query": 1
   },
   "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
     "query": 4

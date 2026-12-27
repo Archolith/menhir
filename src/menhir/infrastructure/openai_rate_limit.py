@@ -60,6 +60,10 @@ DEFAULT_BACKOFF_MAX_EXTENSION = 3.0
 _NOT_RETRYABLE_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
 _NOT_RETRYABLE_CODE_PREFIXES = ("credit_balance_",)
 _NOT_RETRYABLE_MESSAGE_MARKERS = ("exceeded your current quota",)
+#: What ``billing_marker_in_text`` looks for in lowercased text.
+BILLING_TEXT_MARKERS = (
+    *sorted(_NOT_RETRYABLE_CODES), *_NOT_RETRYABLE_CODE_PREFIXES, *_NOT_RETRYABLE_MESSAGE_MARKERS,
+)
 
 
 def _is_billing_value(value: object) -> bool:
@@ -76,11 +80,7 @@ def billing_marker_in_text(text: str) -> bool:
     words in the message.
     """
     lowered = text.lower()
-    return (
-        any(code in lowered for code in _NOT_RETRYABLE_CODES)
-        or any(prefix in lowered for prefix in _NOT_RETRYABLE_CODE_PREFIXES)
-        or any(marker in lowered for marker in _NOT_RETRYABLE_MESSAGE_MARKERS)
-    )
+    return any(marker in lowered for marker in BILLING_TEXT_MARKERS)
 
 
 def is_billing_state(exc: BaseException) -> bool:

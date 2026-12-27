@@ -26,6 +26,7 @@ from menhir.infrastructure.telemetry.erasure_inventory import (
     PRE_CF29_SENTINEL as _PRE_CF29_SENTINEL,
     unreachable_row_sql,
 )
+from menhir.infrastructure.telemetry.failure_text import ensure_schema as ensure_failure_text_schema
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 
 logger = logging.getLogger(__name__)
@@ -381,6 +382,8 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
             continue
         for column in columns:
             add_column_if_missing(conn, table, column, "TEXT", existing)
+
+    ensure_failure_text_schema(conn)
 
     # CF-29 (owner ruling 2026-08-21): stamp pre-existing rows with an explicit sentinel rather
     # than leaving them NULL, so a consumer never has to branch on NULL for these columns.

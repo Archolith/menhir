@@ -32,7 +32,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Scan memory | What the last scan read from each file of a project on the server's own machine, so that a rescan reads only changed files: names, paths, signatures, imports, call targets, first-line docstrings, endpoint paths and a hash of the content | One SQLite file per project folder in `<state dir>/scan-memory` | Rewritten by each scan; a deleted file's rows go with the next one. Kept when the project folder is gone | Delete the files while no scan runs. The next scan reads everything again. |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
 | Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; the one-time unmatched history clear blanks unmatched rows (below); old `mcp_events` rows with no key are cleared once at the first start (below) |
-| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks); the legacy `recall_receipts` table (old recall ratings, no longer written) | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; the one-time unmatched history clear blanks unmatched `failure_events` rows (below). No erase removes existing `recall_receipts` rows, which hold no memory text; they go when they age out. An export of the whole store includes them, a namespace export does not |
+| Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks); the legacy `recall_receipts` table (old recall ratings, no longer written) | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; erasing a memory also clears the failure text of its whole namespace (below); the one-time unmatched history clear blanks unmatched `failure_events` rows (below). No erase removes existing `recall_receipts` rows, which hold no memory text; they go when they age out. An export of the whole store includes them, a namespace export does not |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid; the one-time unmatched history clear blanks unmatched rows (below) |
 | Merge and graph-operation journals | `merge_audit` (full content of absorbed nodes); `graph_operations` (full snapshots of merged and TTL-deleted nodes) | Sidecar SQLite | Never pruned | `merge_audit` is marked erased by erasure; erasure also purges the `graph_operations` snapshots that name an erased item; the one-time unmatched history clear blanks unmatched closed delete snapshots and errors (see below) |
@@ -316,7 +316,24 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   [one-time clear](#one-time-clear-of-unmatched-history) blanks the text of such rows about items
   that are gone and not recorded anywhere. A snapshot of another delete or merge
   that is still unfinished during the erase is not cleared by it; a later erase of the same
-  namespace clears it. Erasing a single memory is unchanged.
+  namespace clears it.
+- **A single-memory erase also clears failure text in its namespace.** When Menhir fails to process
+  a message, the failure record keeps the error, a preview of the model's reply and a traceback.
+  The model may have been shown earlier messages, so that text can quote a memory erased later.
+  Erasing a memory therefore clears the text of every `failure_events` row in its namespace, and a
+  message that was being processed during the erase stores its failure without text (#895). Each row
+  keeps its time, message id, stage, classification and error type, so older failures in that
+  namespace are harder to troubleshoot. Model-call and lifecycle events store only an error code or
+  type. Rows written before this change have no namespace, and older events repeated the text: their
+  text is cleared too, unless the message is known to live in another namespace. If the memory had
+  already left the graph, this happens only when `departed_subjects` names its namespace.
+  The failed message's own last error in the graph (`processing_error`) is reduced in the same way:
+  only the fixed words that decide whether the message is retried are kept, so its retry does not
+  change. The queue health report groups failures by their error text, so after an erase it can
+  name "error text cleared" as the top cause and its counts can change. Two limits. Erases that
+  finished before this version are not repeated: failure text they left stays until the next
+  memory erase in that namespace. An older Menhir version running beside this one still stores
+  failures with their full text and without a namespace, and only the next erase clears them.
 - **Which namespace a removed item belonged to.** When a memory, episode, candidate or todo
   leaves the graph other than by an explicit erase, menhir keeps that item's id, its namespace
   name, a kind label and a timestamp in the SQLite sidecar (`departed_subjects`). Only ids and

@@ -253,6 +253,45 @@ __all__ = [
 # Scanner
 # ---------------------------------------------------------------------------
 
+#: Lowers the file cap of every scan in this process, for tests that must make the cap bind.
+STRUCTURE_MAX_FILES_ENV = "MENHIR_STRUCTURE_MAX_FILES"
+
+
+_warned_values: set[str] = set()
+
+
+def _env_file_cap() -> int | None:
+    """The file cap `STRUCTURE_MAX_FILES_ENV` asks for, or None when it is absent, empty or not usable.
+
+    A value that is not a whole number above 0, written in the digits 0 to 9, is not usable. It gets
+    one warning per value, naming it.
+    """
+    raw = os.getenv(STRUCTURE_MAX_FILES_ENV)
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    lowered = int(text) if text.isascii() and text.isdigit() else 0
+    if lowered <= 0:
+        if raw not in _warned_values:
+            _warned_values.add(raw)
+            logger.warning(
+                "%s=%r is not a whole number above 0; keeping the file cap",
+                STRUCTURE_MAX_FILES_ENV, raw,
+            )
+        return None
+    return lowered
+
+
+def _file_cap(max_files: int | None) -> int:
+    """The file cap of one scan: `_MAX_KEY_FILES`, lowered by *max_files* and `STRUCTURE_MAX_FILES_ENV`.
+
+    The variable can only lower the cap. When it is absent, empty or not usable the cap stays.
+    """
+    cap = _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES)
+    lowered = _env_file_cap()
+    return cap if lowered is None else min(cap, lowered)
+
+
 #: Told the size of each file that can have functions, the chosen folders, the filled ones and how many
 #: files use each file, it returns the folders to fill, those included.
 Fill = Callable[[Mapping[str, int], list[str], list[str], Mapping[str, int]], list[str]]
@@ -290,10 +329,11 @@ class ProjectScanner:
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
-        *max_symbols* and *max_files* lower the caps. *memory* holds what earlier scans read, so that a file
-        that did not change is not read again. The result is the same without it. With *function_folders*
-        only files in those folders keep their functions, however many there are. Files in *filled_folders*
-        keep theirs too, and *fill* says which folders to add to these in this scan.
+        *max_symbols* and *max_files* lower the caps, and so does `STRUCTURE_MAX_FILES_ENV`. *memory*
+        holds what earlier scans read, so that a file that did not change is not read again. The result
+        is the same without it. With *function_folders* only files in those folders keep their
+        functions, however many there are. Files in *filled_folders* keep theirs too, and *fill* says
+        which folders to add to these in this scan.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
@@ -303,7 +343,7 @@ class ProjectScanner:
                 return self._scan(
                     root, name,
                     _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
-                    _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES),
+                    _file_cap(max_files),
                     known, clean_function_folders(function_folders), clean_function_folders(filled_folders), fill,
                 )
         finally:
@@ -442,6 +482,10 @@ class ProjectScanner:
         # path+mtime hash is identical and ingest skips as "unchanged", leaving every existing
         # graph permanently truncated under the old rules.
         fingerprint_lines.append(f"__scanner_schema__:{SCANNER_SCHEMA_VERSION}")
+        # The variable's cap keeps different files, so a change to it must re-scan an unchanged tree.
+        # Only the variable counts: a client's upload limit must leave its fingerprint as a local scan's.
+        if _env_file_cap() is not None:
+            fingerprint_lines.append(f"__env_max_files__:{max_files}")
         if function_folders:
             fingerprint_lines.append(f"__function_folders__:{','.join(function_folders)}")
         memory.begin(root, all_rel_paths)
