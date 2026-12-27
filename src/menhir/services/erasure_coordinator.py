@@ -15,7 +15,7 @@ import logging
 import re
 import sqlite3
 import uuid as uuidlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
 from typing import Any, Callable, Iterable, Iterator, Mapping
@@ -1302,12 +1302,43 @@ class ErasureCoordinator:
     def named_memory_is_unscoped(
         self, op_id: str, *, named: EraseName | None = None
     ) -> bool:
-        """True when a damaged memory row finished by name has no single derived namespace."""
+        """True when finishing this memory row by name is not limited to one namespace.
+
+        A damaged row with no single derived namespace, or a scoped one whose memory moved out.
+        """
         row = self.journal.get(op_id) or {"op_id": op_id}
         subjects = self._effective_subjects(row, op_id, named)
-        return self._named_caller_namespace(
-            op_id, subject_values(subjects, "NODE_UUID")
-        ) is None
+        node_uuids = subject_values(subjects, "NODE_UUID")
+        try:
+            scope = read_request(row, subject_values(subjects, "NAMESPACE")).caller_namespace
+        except DamagedEraseRequestError:
+            scope = self._named_caller_namespace(op_id, node_uuids)
+            if scope is None:
+                return True
+        return scope is not None and self._moved_out(node_uuids, {normalize_namespace(scope)})
+
+    def _moved_out(self, node_uuids: set[str], keys: set[str]) -> bool:
+        """True when a target still in the graph now lives outside the namespaces ``keys``."""
+        return bool(set(self._target_namespace_keys(sorted(node_uuids))) - keys)
+
+    def _follow_moved_memory(
+        self,
+        row: Mapping[str, Any],
+        op_id: str,
+        stored: StoredRequest,
+        named: EraseName | None,
+        node_uuids: set[str],
+    ) -> StoredRequest:
+        """Lift the stored scope when the operator named a memory that left it (#1324).
+
+        Without the name every replay is refused for good, with the old namespace still blocked.
+        """
+        if named is None or stored.group is not None or stored.caller_namespace is None:
+            return stored
+        scope = {normalize_namespace(stored.caller_namespace)}
+        if not self._matches_name(row, op_id, named) or not self._moved_out(node_uuids, scope):
+            return stored
+        return replace(stored, caller_namespace=None)
 
     def _effective_subjects(
         self, row: "Mapping[str, Any]", op_id: str, named: EraseName | None
@@ -1542,6 +1573,7 @@ class ErasureCoordinator:
             markers=markers,
             owner_token=owner_token,
         )
+        stored = self._follow_moved_memory(row, op_id, stored, named, node_uuids)
 
         # CF-271/F5: the replay mutates the graph and sidecar exactly as the first attempt does, so it
         # holds the same ownership heartbeat and revocation predicate the dispatcher's claim began.
@@ -1773,8 +1805,11 @@ class ErasureCoordinator:
                 # publish its new floor even if the first attempt already released it.
                 return fence.seal_namespace(op, scope or group, **claim)
             # Even when all markers are already inventoried, they prove the
-            # memory seal committed. Avoid re-expanding a completed closure.
-            if markers or not node_uuids:
+            # memory seal committed. Avoid re-expanding a completed closure, unless a target has
+            # since moved to a namespace that seal did not close (#1324).
+            sealed_keys = self._sealed_namespace_keys(op)
+            moved = bool(sealed_keys) and self._moved_out(node_uuids, sealed_keys)
+            if (markers and not moved) or not node_uuids:
                 if attempt_fence is None:
                     return None
                 # No keys: nothing was sealed now. The epoch bounds the purge and the release.

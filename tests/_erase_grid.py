@@ -471,15 +471,15 @@ _CONFLICT = (
 _MERGE_AUDIT_NEEDLE = (
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
+        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2265-2311)."
     ),
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
+        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2265-2311)."
     ),
     gone(
         "The scrub runs after the per-target loop even for an absent target "
-        "(erasure_coordinator.py:2230-2276; memory_queries_namespace_erase.py:369-438)."
+        "(erasure_coordinator.py:2265-2311; memory_queries_namespace_erase.py:369-438)."
     ),
     gone(
         "Namespace erase deletes the survivor Entity by n.group_id = $group_id "

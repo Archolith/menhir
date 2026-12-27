@@ -341,6 +341,10 @@ _MISSING_SUBJECTS_NAME_NEEDED = {
 _NAMED_MEMORY_UNSCOPED_WARNING = (
     "the matching name resolves to no single namespace, so this finish is not limited to one namespace"
 )
+_OUTSIDE_NAMESPACE_HINT = (
+    "; a memory of this erase may now be in a namespace the erase was not allowed to touch. To erase "
+    "it there, run this command again with --memory UUID, the memory the erase was for"
+)
 _BLANK_NAME_REFUSAL = "--memory and --namespace must not be blank"
 
 
@@ -417,7 +421,7 @@ def _erase_name_check(
         if apply:
             return None, _refuse(needed, **context)
         return needed, None
-    if damaged and named is not None and named.memory and not apply:
+    if named is not None and named.memory and not apply:
         if _named_memory_is_unscoped(handler, op_id, named):
             return _NAMED_MEMORY_UNSCOPED_WARNING, None
     return None, None
@@ -797,6 +801,8 @@ def _restore_needs_review(
             return _refuse(message, quarantined=False, **context)
         raise exc
     if isinstance(exc, Exception):
+        if isinstance(exc, PermissionError):
+            message += _OUTSIDE_NAMESPACE_HINT
         return _refuse(message, quarantined=True, **context)
     raise exc
 

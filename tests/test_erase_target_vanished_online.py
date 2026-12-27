@@ -11,7 +11,9 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.erasure_attempt_guard import ErasureTargetMovedError
+from menhir.infrastructure.erasure_fence import ErasureFenceRepository
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
+from menhir.services import saga_operator
 from menhir.services.erasure_coordinator import ERASED
 from tests.test_erase_absent_leftovers_online import (  # noqa: F401 - rig is a fixture
     _props,
@@ -106,7 +108,61 @@ def test_a_scoped_retry_never_follows_the_target_out_of_its_namespace(rig, monke
     with pytest.raises(PermissionError):
         rig.replay()
     assert _props(rig, target) is not None
-    assert rig.row()["state"] != "COMMITTED"
+    assert rig.row()["state"] == "PREPARED"
+    assert _held_fences(rig) == [rig.ns]
+
+
+def test_an_operator_finishes_a_scoped_erase_by_naming_the_moved_memory(rig, monkeypatch) -> None:  # noqa: F811
+    target = rig.episode("moves", ns=rig.ns)
+    bystander = rig.episode("bystander", ns=rig.other)
+    with monkeypatch.context() as patched:
+        _before_delete(patched, target, lambda uuid: _move(rig, uuid))
+        with pytest.raises(ErasureTargetMovedError):
+            rig.coord.erase_memory(target, caller_namespace=rig.ns)
+    row = rig.row()
+    op_id = row["op_id"]
+    rig.journal.mark_needs_review(op_id, owner_token=row["owner_token"], observed_error="x")
+
+    def finish(**options: Any) -> dict[str, Any]:
+        return saga_operator.complete_erasure(
+            rig.journal, {"EXPLICIT_ERASURE": rig.coord}, op_id, by="alice", **options
+        )
+
+    refused = finish(apply=True)
+    assert refused["refused"] and "--memory UUID" in refused["reason"]
+    assert finish(apply=True, memory=bystander)["refused"]
+    assert _props(rig, target) is not None
+    assert rig.row()["state"] == "NEEDS_REVIEW"
+    assert _held_fences(rig) == [rig.ns]
+
+    assert "not limited to one namespace" in finish(memory=target)["warning"]
+    assert _props(rig, target) is not None
+
+    done = finish(apply=True, memory=target)
+    assert done["ok"] and done["complete"], done
+    assert _props(rig, target) is None
+    assert _props(rig, bystander) is not None
+    assert rig.row()["state"] == "COMMITTED"
+    assert _held_fences(rig) == []
+
+
+def test_a_retry_closes_the_namespace_the_target_moved_to(rig, monkeypatch) -> None:  # noqa: F811
+    target = rig.episode("moves", ns=rig.ns)
+    with monkeypatch.context() as patched:
+        _before_delete(patched, target, lambda uuid: _move(rig, uuid))
+        with pytest.raises(ErasureTargetMovedError):
+            rig.coord.erase_memory(target)
+    fence = ErasureFenceRepository(rig.repo)
+    assert fence.sealed_namespace_keys(rig.row()["op_id"]) == {rig.ns}
+
+    held: list[list[str]] = []
+    with monkeypatch.context() as patched:
+        _before_delete(patched, target, lambda _uuid: held.append(_held_fences(rig)))
+        assert rig.replay() == "REPLAYED"
+
+    assert held == [sorted([rig.ns, rig.other])]
+    assert _props(rig, target) is None
+    assert _held_fences(rig) == []
 
 
 def test_one_vanished_target_does_not_stop_the_others(rig, monkeypatch) -> None:  # noqa: F811

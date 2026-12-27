@@ -4,6 +4,10 @@
   it left behind. Before, it reported success and left them.
 - If a memory changes namespace while it is being erased, the erase now stops with an error and stays
   unfinished, so it is retried. Before, it reported success and the memory was still there. An erase
-  limited to one namespace never follows a memory out of it: that erase needs an operator.
+  limited to one namespace never follows a memory out of it on its own. Writes in the old namespace
+  stay blocked until an operator finishes it with `menhir saga complete-erasure OP_ID --by NAME
+  --memory UUID --apply`, which erases the memory where it is now.
+- Retrying an erase whose memory changed namespace now also blocks writes in the new namespace while
+  it deletes there.
 - `scripts/migrate_namespace_default.py` now gives a node without a namespace the one its group names.
   Before, it filed every such node under `default`.
