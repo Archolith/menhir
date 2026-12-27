@@ -40,6 +40,10 @@ from menhir.infrastructure.namespace_erase_members import (
     reset_namespaces_cypher,
     split_member_rows,
 )
+from menhir.infrastructure.owed_counts_carry import (
+    drop_erased_owed_subjects_calls,
+    reset_watermarks_cypher,
+)
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
     scalar_view_kind_predicate,
@@ -854,7 +858,8 @@ class NamespaceEraseMixin(MemoryQueryBase):
                   WHERE u IS NOT NULL] AS memory_uuids
             CALL {{
                 WITH f, dependent_namespaces
-                WITH [f.namespace_key] + dependent_namespaces AS namespaces
+                WITH f.namespace_key AS own_namespace,
+                     [f.namespace_key] + dependent_namespaces AS namespaces
                 UNWIND namespaces AS ns
                 OPTIONAL MATCH (w)
                 WHERE (w:ConsolidationWatermark OR w:ScalarConsolidationWatermark
@@ -862,10 +867,10 @@ class NamespaceEraseMixin(MemoryQueryBase):
                   AND (coalesce(w.group_id, w.namespace, '') = ns
                        OR (ns = 'default'
                            AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
-                WITH collect(DISTINCT w) AS watermarks
-                FOREACH (w IN watermarks | DETACH DELETE w)
+                {reset_watermarks_cypher(own="own_namespace")}
                 RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
             }}
+            {drop_erased_owed_subjects_calls("memory_uuids", imports="memory_uuids")}
             CALL {{
                 WITH marker_ids
                 WITH CASE WHEN size(marker_ids) = 0 THEN ['']
