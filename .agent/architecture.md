@@ -107,8 +107,9 @@ Concept id: `runtime.stack`
   block supported/default enablement, not internal integration. The T5 materializer has no runtime
   constructor in this checkout; qualify the active legacy scalar path before expanding that cutover.
   The internal `FalkorLiteRepository` now owns one file/server and supplies Graphiti's client on
-  the same socket/graph through `build_memory_services(graph_repository=...)`. This is not exposed
-  by CLI/environment configuration. The TEMPORAL owner has native create/read/complete variants;
+  the same socket/graph through `build_memory_services(graph_repository=...)`. It is opt-in:
+  `menhir setup --backend falkor` or `MENHIR_GRAPH_BACKEND=falkor` selects it, and Neo4j remains
+  the default. The TEMPORAL owner has native create/read/complete variants;
   core phase-one schema/readiness now uses native operational index/constraint metadata and shared
   data-default backfills. Failed validation or incomplete backfills refuse writer startup; redundant
   bootstrap is skipped when those requirements remain complete. A controlled-model queued ingestion,
@@ -130,7 +131,7 @@ Concept id: `runtime.stack`
   generation checks. Cross-engine recovery and full operation parity still need verification.
   Arbitrary callback transactions fail before invocation.
 - `archolith-graphiti-core==0.32.1.post5` (Archolith soft fork of `getzep/graphiti`,
-  baseline `v0.31.2`; it still imports as `graphiti_core`). Menhir policy uses its explicit
+  synced to upstream `v0.32.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
   hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post5` at
   `a46a2edd7fa54622ca22d9453338d23b7ef7ce1a`; the locked PyPI wheel SHA-256 is
   `7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e`.
@@ -237,6 +238,26 @@ Direction:
   mode (`ls-files` tracked plus untracked-not-ignored, when the root is in a work tree that does
   not ignore it) or walk mode (root's `.gitignore`), then symlink, secret-name, unrepresentable
   name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
+  `infrastructure/project_scanner_calls.py` resolves Python call links: one read of each file for its
+  definitions, imports and types, one for its calls. It links only a target it is sure of.
+  Local ingest and the watcher pass a `ScanMemory` (`infrastructure/scan_memory.py`): what earlier scans
+  read from each file, by content hash, in one SQLite file per project folder under
+  `<state dir>/scan-memory`. It is a cache only: a scan gives the same result without it, and it empties
+  itself when any scanner source or parser version changes. `scan_memory_links.py` and
+  `scan_memory_python.py` decide whose call links to work out again after an edit: outside Python the
+  files that looked up a name whose answer changed, in Python the files that reach a changed file through
+  imports. A new pass that reads files must go through `ScanMemory.recall`, or it reads every file at
+  every scan. A new lookup across files in a call resolver must be noted there, or links go stale;
+  `tests/test_scan_memory.py` compares both kinds of scan after random edits. `force=True` empties
+  the memory first. Remote clients and the beacon scan without one.
+  `services/structure_fill.py` adds the functions that a scan of a large project left out. Each run of the
+  scheduler job `fill_large_projects` rescans one project with some more folders, and saves it like any
+  other scan. The folders are stored with the save, so a restart needs nothing else. A run ends when a newer
+  scan of the project begins (`ScanMemory(stop=...)` asks on every read), and before memory runs out
+  (`infrastructure/free_memory.py`). A scan caller must pass on `get_scan_folders`, or its save removes
+  what was filled in. `say_what_is_not_filled` adds a `fill` part to the `symbols`, `context` and
+  `blast_radius` answers of such a project, and queues what was asked for. A new query that reads
+  symbols or their calls must go through it, or an unfilled folder reads as one without functions.
   `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
   parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON
@@ -291,6 +312,7 @@ src/menhir/
 |   |- typed_assertion_repository.py  Composition facade over assertion writes, reconciliation, and repair
 |   |- typed_event_repository.py  Durable TypedEventAssertion append/audit log (Event History Phase 2); head/source-key
 |                                idempotency, strict-rank supersession, binding safety, lane read-back
+|   |- timeline_read_guards.py  Shared Neo4j/Falkor recorded-timeline read fences and verified receipt joins
 |   |- view_query_repository.py  event-lane timeline View methods: record/fetch/list/retire + exact EVENT_HISTORY_ENTRY draw
 |- services/          IngestService, RecallService, ScoringService, LifecycleService, MaintenanceScheduler
 |   |- scalar_consolidation.py  Typed-scalar backfill, cursor, retirement, and repair runner
@@ -932,7 +954,9 @@ Operational sidecar storage:
 - token telemetry is the durable usage source. Monetary cost remains a derived report concern so
   historical token evidence is not rewritten when provider price schedules change.
 - debug/lifecycle traces now persist to a dedicated `lifecycle_events` stream in the same SQLite sidecar so MCP boot, runtime init, queue transitions, and pre/post Graphiti call boundaries can be inspected without relying on transient stderr logs
-- Recall Lab experiments persist to `recall_lab_runs` in the same sidecar, including exact arm settings, privacy-filtered displayed results, and blinded-judge verdicts
+- Recall Lab still displays live results and verdicts, but it does not write a new `recall_lab_runs`
+  row without independent scope proof for every contribution. Extraction Lab does not save runs
+  either. The first start of 0.4 deletes the history older versions saved (#895).
 - startup reconciliation now recovers orphaned/stale `ENRICHING` rows before normal queue resume, but rows that have already exhausted retry budget are failed instead of being recycled into dead `PENDING`
 - graceful MCP runtime shutdown now releases any `ENRICHING` rows owned by the current worker, again failing exhausted rows instead of requeueing work that no worker can claim
 - `failure_events` now distinguish malformed Graphiti output (`graphiti_invalid_output`, manual review) from oversized preflight rejection (`graphiti_preflight_rejected`, terminal), so retry sweeps stop wasting budget on those cases
@@ -948,3 +972,9 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 - Defer post-v1 automation and full traversal-query language until base behavior is stable.
 - MCP server is live with deferred enrichment, SQLite telemetry, maintenance scheduler, circuit breakers, LLM budget caps, context builder, and embedding cache.
 - Current focus is follow-on hardening and operator ergonomics: replay tooling, richer runbooks, metrics/SLO visibility, capacity controls, and larger-scale validation.
+
+### Scoped preferences (#1747)
+
+`add_preference` queues a normal memory. Scanner proposals enter through `add_candidate` and
+require review. Recall looks up scope for the final ranked hits and source episodes in one batch.
+A preference from another project is context only. Noticing telemetry remains separate.

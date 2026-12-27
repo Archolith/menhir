@@ -52,7 +52,7 @@ def test_falkor_phase2_todo_artifacts_anchoring_and_watermarks(tmp_path):
             body="Details",
             status="candidate",
             source="agent",
-            evidence=[{"kind": "file_read", "ref": "src/falkor.py", "note": "verified"}],
+            evidence=[{"kind": "log", "ref": "src/falkor.py", "note": "verified"}],
         )
         assert a1["status"] == "candidate"
         assert arts.promote_artifact("art-1") is True
@@ -63,7 +63,7 @@ def test_falkor_phase2_todo_artifacts_anchoring_and_watermarks(tmp_path):
             body="Updated",
             status="candidate",
             source="user",
-            evidence=[{"kind": "file_read", "ref": "src/falkor.py", "note": "confirmed"}],
+            evidence=[{"kind": "log", "ref": "src/falkor.py", "note": "confirmed"}],
         )
         assert arts.promote_artifact("art-2") is True
         assert arts.supersede_artifact("art-1", "art-2") is True

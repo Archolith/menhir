@@ -30,6 +30,7 @@ import json
 from typing import Any, Callable
 
 from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
+from menhir.infrastructure.claim_reread_block import claim_reread_blocked_gate
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_fence import marker_absent_for_param_cypher
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
@@ -72,13 +73,15 @@ def _record_cypher(*, native: bool = False) -> str:
             "WITH count(_em) AS _em_cnt\n"
             "WHERE _em_cnt = 0\n"
         )
+        reread_prefix = claim_reread_blocked_gate(carry="_em_cnt")
     else:
         marker_prefix = (
             "WITH 1 AS _gate\n"
             f"WHERE {marker_absent_for_param_cypher('episode_uuid')}\n"
         )
+        reread_prefix = claim_reread_blocked_gate(carry="_gate")
     return f"""
-{marker_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
+{marker_prefix}{reread_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
   ON CREATE SET h.created_at = {now}, h.namespace = $namespace,
                 h.subject_uuid = $subject_uuid, h.claim_key = $claim_key,
                 h.identity_version = $identity_version

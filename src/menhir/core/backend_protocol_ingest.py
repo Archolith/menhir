@@ -29,6 +29,10 @@ class IngestBackend(Protocol):
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        applies_to: str | None = None,
+        project: str | None = None,
+        situation: str | None = None,
+        explicit: bool = False,
     ) -> dict[str, Any]:
         """Queue an episode for enrichment. Returns QueueResult-shaped dict.
 
@@ -167,9 +171,10 @@ class IngestBackend(Protocol):
         ...
 
     async def reset_namespace(self, namespace: str, *, force: bool = False) -> dict[str, Any]:
-        """Equivalent of POST /api/phase3/reset: delete_namespace, then purge its turn evidence.
+        """Delete a namespace as a reset, then purge its turn evidence.
 
-        `force` is passed to delete_namespace (its max_nodes gate). Returns {namespace, nodes_deleted, turn_evidence_deleted}.
+        The delete has delete_namespace's refusals, and `force` lifts its max_nodes gate, but it is
+        journaled as a reset, not an erase. Returns {namespace, nodes_deleted, turn_evidence_deleted}.
         """
         ...
 

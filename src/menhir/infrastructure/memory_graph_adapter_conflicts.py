@@ -25,15 +25,19 @@ class ConflictGovernanceMixin:
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        return self._consolidation.list_conflict_groups(
-            status=status,
-            limit=limit,
-            namespace=namespace,
-            created_before=created_before,
-            oldest_first=oldest_first,
-            include_all_members=include_all_members,
-        )
+        kwargs: dict[str, Any] = {
+            "status": status,
+            "limit": limit,
+            "namespace": namespace,
+            "created_before": created_before,
+            "oldest_first": oldest_first,
+            "include_all_members": include_all_members,
+        }
+        if group_id is not None:
+            kwargs["group_id"] = group_id
+        return self._consolidation.list_conflict_groups(**kwargs)
 
     def list_conflict_pairs(
         self,

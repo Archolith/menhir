@@ -17,6 +17,8 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/recall"): "recall_memories",
     ("POST", "/api/recall/history"): "recall_history",
     ("POST", "/api/recall/timeline"): "recall_timeline",
+    ("POST", "/api/entities/profile"): "get_entity_profile",
+    ("POST", "/api/entities/list"): "list_entities",
     ("GET", "/api/scalar-authority/{view_uuid}/contributors"): "get_scalar_view_items",
     ("GET", "/api/scalar-views/{view_uuid}/items"): "get_scalar_view_items",
     ("GET", "/api/bootstrap/flagged"): "read_flagged_memories",
@@ -67,6 +69,16 @@ def refuse_restricted_client(surface: str) -> None:
         raise HTTPException(
             status_code=403,
             detail=f"the {surface} maps to no tool and is refused for clients with a tool allowlist",
+        )
+
+
+def refuse_pinned_client(surface: str) -> None:
+    """Refuse a namespace-pinned client from a surface that reads across namespaces."""
+    # Not part of _is_restricted: /api routes serve a pinned client by forcing its namespace.
+    if contracts.get_pinned_namespace():
+        raise HTTPException(
+            status_code=403,
+            detail=f"the {surface} spans every namespace and this client is pinned to one",
         )
 
 

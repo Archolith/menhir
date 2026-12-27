@@ -140,7 +140,9 @@ def test_persisted_failure_text_for_uuid_not_reserved() -> None:
     assert classify_enrichment_failure(text) == "manual_review"
 
 
-KNOWN_UNKNOWN_FENCE_REASONS = frozenset({"twin_missing", "twin_erasure_marker"})
+KNOWN_UNKNOWN_FENCE_REASONS = frozenset(
+    {"twin_missing", "twin_erasure_marker", "source_rederive_pending"}
+)
 
 
 def test_every_fence_reason_literal_in_src_is_classified_or_known_unknown() -> None:
@@ -275,7 +277,7 @@ def _install_steps(monkeypatch: pytest.MonkeyPatch, extraction: Any) -> None:
     async def _run_preflight_rejection(ctx: Any) -> bool:
         return False
 
-    monkeypatch.setattr(iw, "EnrichmentContext", lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(iw, "EnrichmentContext", lambda **kw: SimpleNamespace(failure_text_epoch=None, **kw))
     monkeypatch.setattr(iw, "embed_episode_content", _embed)
     monkeypatch.setattr(iw, "finalize_from_link", _finalize_from_link)
     monkeypatch.setattr(iw, "run_preflight_rejection", _run_preflight_rejection)

@@ -104,3 +104,34 @@ corpus differences, or unresolved operational dependencies.
 
 This ADR does not approve the current default-off features, freeze a particular benchmark forever,
 or require a feature flag for every internal refactor.
+
+## Amendment 2026-12-18: benched experiments leave `main`
+
+**Context.** After the #168 freeze the owner reviewed every default-off flag. Keeping measured
+losers on `main` behind flags cost maintenance and made the activation story unclear, but the
+owner did not want liked code deleted. Owner rule 2026-10-27: retiring a flag must cause no
+regression, and each group is gated by an offline equivalence check.
+
+**Decision.**
+
+1. **A flag ends in one of two ways.** A feature that won its evidence becomes always on and
+   loses its switch. An experiment that lost, tied or was deferred is removed from `main`.
+2. **Removed code is archived, not deleted.** Each removal batch is cut to a pushed
+   `archive/<name>-<date>` branch before the first removal commit, one commit per feature, with
+   restore steps (revert the commit, or check files out from the archive branch). The batches so
+   far are listed in `.agent/default-off-features.md` and
+   `.agent/archive/removed-features-2026-10-27.md`.
+3. **Every retired setting is listed in `feature_flags.RETIRED`** with its date and reason.
+   Menhir ignores a stale value (and logs one startup warning naming retired settings explicitly
+   set to false); the bench launch guard refuses a retired key.
+4. **Default behaviour must not change.** Each removal is checked against the pre-removal tree:
+   resolved settings, retrieval tuning, component defaults and wired service attributes match,
+   apart from the removed keys.
+
+**Consequences.** Bringing an experiment back is a revert plus re-adding its setting and
+dropping its `RETIRED` keys, and it re-enters this ADR's evidence gate as a new activation.
+`RETIRED` doubles as the record of what was tried.
+
+**Evidence.** `src/menhir/config/feature_flags.py` (`RETIRED`,
+`warn_retired_settings_set_false`), `.agent/default-off-features.md` (Removed sections),
+`.agent/archive/removed-features-2026-10-27.md`, remote `archive/*` branches.

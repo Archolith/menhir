@@ -41,11 +41,11 @@ async def test_failed_fence_release_leaves_the_op_and_the_orphan_job_releases_it
     try:
         q = rig.seed_q()
 
-        def _boom(_neo4j: Any, _op_id: str) -> list[str]:
+        def _boom(_neo4j: Any, _op_id: str, _attempt_id: str) -> Any:
             raise RuntimeError("release failed on purpose")
 
         with monkeypatch.context() as patch:
-            patch.setattr("menhir.infrastructure.erasure_fence.release_memory", _boom)
+            patch.setattr("menhir.infrastructure.erasure_fence.release_attempt", _boom)
             out = rig.coord.erase_memory(q)
 
         op_id = out["op_id"]

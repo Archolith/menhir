@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,11 @@ from menhir.infrastructure.schema import (
     _node_defaults_queries,
 )
 
+logger = logging.getLogger(__name__)
+
+#: How long startup waits for an index or constraint build that reports no progress.
+_SCHEMA_STALL_S = 10
+
 # Native indexes are per label, with property-specific kinds rather than Neo4j names.
 # Keep coverage checked against the existing phase-one contract so additions fail closed.
 INDEXES = {
@@ -26,6 +32,7 @@ INDEXES = {
     "episodic_type_idx": ("Episodic", ("type",), "RANGE"),
     "episodic_scope_idx": ("Episodic", ("scope",), "RANGE"),
     "episodic_processing_state_idx": ("Episodic", ("processing_state",), "RANGE"),
+    "episodic_resolved_episode_uuid_idx": ("Episodic", ("resolved_episode_uuid",), "RANGE"),
     "entity_bootstrap_scope_idx": ("Entity", ("bootstrap_scope",), "RANGE"),
     "episodic_bootstrap_scope_idx": ("Episodic", ("bootstrap_scope",), "RANGE"),
     "episode_uuid": ("Episodic", ("uuid",), "RANGE"),
@@ -47,6 +54,9 @@ INDEXES = {
     "metric_view_current_idx": ("Metric", ("view_current",), "RANGE"),
     "metric_source_idx": ("Metric", ("source",), "RANGE"),
     "metric_receipt_op_idx": ("Metric", ("metric_last_receipt_op_id",), "RANGE"),
+    "erased_retry_key_record_key_idx": ("ErasedRetryKey", ("record_key",), "RANGE"),
+    "erased_retry_key_op_id_idx": ("ErasedRetryKey", ("op_id",), "RANGE"),
+    "turn_evidence_turn_id_idx": ("TurnEvidence", ("turn_id",), "RANGE"),
 }
 UNIQUE_NODES = tuple(
     dict.fromkeys(
@@ -70,7 +80,19 @@ def _requirements(require_graphiti: bool) -> list[tuple[str, tuple[str, ...], st
     return [spec for name, spec in INDEXES.items() if require_graphiti or name not in GRAPHITI_OWNED_INDEXES]
 
 
+def _startup_scalar_indexes() -> list[tuple[str, tuple[str, ...], str]]:
+    """Range indexes scalar activation needs on a label that startup already indexes.
+
+    Activation runs while saves are in flight. A new index property on a label that a running save
+    creates and matches can make the save lose its links, or crash the embedded server (#1633), so
+    these are built before any writer starts. Uniqueness stays with ``activate_scalar_state``.
+    """
+    startup_labels = {label for label, _, _ in INDEXES.values()} | {label for label, _ in UNIQUE_NODES}
+    return [(label, props, "RANGE") for label, props, _ in SCALAR_RULES.values() if label in startup_labels]
+
+
 def _indexes_ready(rows: list[dict[str, Any]], required: list[tuple[str, tuple[str, ...], str]]) -> bool:
+    # Range indexes are created without names, so label, property and kind identify one.
     return all(
         any(
             row.get("entitytype") == "NODE"
@@ -124,10 +146,39 @@ def phase_one_schema_ready(
 
 
 def _schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool) -> bool:
-    required = _requirements(require_graphiti)
-    return _indexes_ready(repo.execute("CALL db.indexes()", timeout_s=3), required) and _constraints_ready(
+    required = _requirements(require_graphiti) + _startup_scalar_indexes()
+    rows = repo.execute("CALL db.indexes()", timeout_s=3)
+    if any("UNDER CONSTRUCTION" in str(row.get("status") or "") for row in rows):
+        return False
+    return _indexes_ready(rows, required) and _constraints_ready(
         repo.execute("CALL db.constraints()", timeout_s=3)
     )
+
+
+def _wait_for_schema(repo: FalkorLiteRepository, *, require_graphiti: bool) -> None:
+    """Wait as long as the native builds advance; fail on a refused constraint or a stalled build.
+
+    One new property makes FalkorDB rebuild every index of its label, full text included, so the wait
+    grows with the store and has no fixed limit; the reported count moves all through it. Writers must not start earlier: a publish that
+    overlaps an index build can crash the embedded server. Relationship and full-text index builds
+    are waited for too, not only the required node indexes.
+    """
+    progress: list[tuple[Any, Any, Any]] | None = None
+    deadline = time.monotonic() + _SCHEMA_STALL_S
+    while not _schema_ready(repo, require_graphiti=require_graphiti):
+        constraints = repo.execute("CALL db.constraints()", timeout_s=3)
+        if any(row.get("status") == "FAILED" for row in constraints):
+            raise RuntimeError("Falkor constraint validation failed; existing data requires repair")
+        # An index under construction reports its count ("[Indexing] 64778/80000: UNDER CONSTRUCTION").
+        rows = repo.execute("CALL db.indexes()", timeout_s=3) + constraints
+        current = [(row.get("label"), row.get("entitytype"), row.get("status")) for row in rows]
+        if current != progress:
+            if progress is None:
+                logger.info("Waiting for FalkorDB to build its indexes; a large store can take minutes")
+            progress, deadline = current, time.monotonic() + _SCHEMA_STALL_S
+        elif time.monotonic() >= deadline:
+            raise RuntimeError("Falkor schema did not become operational before the startup deadline")
+        time.sleep(0.02)
 
 
 def bootstrap_phase_one(
@@ -136,7 +187,7 @@ def bootstrap_phase_one(
     """Install native requirements; wait for enforcement before changing data defaults."""
     executed = 0
     try:
-        required = _requirements(False)
+        required = _requirements(False) + _startup_scalar_indexes()
         indexes = repo.execute("CALL db.indexes()", timeout_s=3)
         graph = repo._get_db().select_graph(repo.database)
         ranges: dict[str, set[str]] = {}
@@ -196,20 +247,15 @@ def bootstrap_phase_one(
                     "Graphiti-owned Falkor indexes are absent; run build_indices_and_constraints() "
                     "before bootstrap_phase_one(require_graphiti=True)"
                 )
-        deadline = time.monotonic() + 10
-        while not _schema_ready(repo, require_graphiti=require_graphiti):
-            if any(row.get("status") == "FAILED" for row in repo.execute("CALL db.constraints()", timeout_s=3)):
-                raise RuntimeError("Falkor constraint validation failed; existing data requires repair")
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Falkor schema did not become operational before the startup deadline")
-            time.sleep(0.02)
+        _wait_for_schema(repo, require_graphiti=require_graphiti)
         if schema_only:
             return PhaseOneSchemaResult(True, executed, [])
         params = {"schema_now": encode_instant(datetime.now(UTC))}
         for query in _node_defaults_queries(now_expression="$schema_now") + _edge_defaults_queries(
             now_expression="$schema_now"
         ):
-            repo.execute(query, params, timeout_s=30)
+            # No limit: a stopped backfill is undone, so a large graph would fail every startup.
+            repo.execute(query, params)
             executed += 1
     except Exception as exc:  # noqa: BLE001 - bootstrap reports failure to the existing startup gate
         return PhaseOneSchemaResult(False, executed, [str(exc)])

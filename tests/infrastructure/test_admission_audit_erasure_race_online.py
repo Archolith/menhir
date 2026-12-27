@@ -76,9 +76,12 @@ def _plant_turn(repo, ns: str, turn_id: str) -> None:
         params={"t": turn_id, "ns": ns})
 
 
-def _audits(repo, subject: str, ns: str) -> list[dict]:
+def _audits(repo, subject: str | None, ns: str) -> list[dict]:
+    """The namespace's audits, or only those naming ``subject``: a retired audit has no
+    ``view_subject`` left, so ``None`` reads the whole namespace."""
     return [dict(r) for r in repo.execute(
-        "MATCH (n:Entity {view_kind: 'admission_audit', view_subject: $s, group_id: $ns}) "
+        "MATCH (n:Entity {view_kind: 'admission_audit', group_id: $ns}) "
+        "WHERE $s IS NULL OR n.view_subject = $s "
         "RETURN n.uuid AS uuid, n.turn_evidence_uuid AS turn, n.reason AS reason, "
         "coalesce(n.view_current, true) AS current, coalesce(n.retired, false) AS retired",
         params={"s": subject, "ns": ns})]
@@ -196,7 +199,8 @@ def test_an_erasure_waits_for_an_in_flight_audit_and_strips_its_id(
     assert "error" not in erased, erased.get("error")
     # The audit stored T while T was live; the erasure that followed removed it.
     assert audit["result"]["turn_evidence_uuid_recorded"] is True
-    rows = _audits(test_neo4j_repo, subject, ns_audit)
+    # The erase removed the audit's view_subject, so read its namespace by group alone.
+    rows = _audits(test_neo4j_repo, None, ns_audit)
     assert len(rows) == 1
     assert rows[0]["turn"] is None and rows[0]["retired"] is True
     assert _named(test_neo4j_repo, turn) == 0

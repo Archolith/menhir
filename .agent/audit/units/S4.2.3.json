@@ -18,7 +18,8 @@
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
     "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
     "src/menhir/mcp/formatters_queue.py",
-    "src/menhir/mcp/formatters_core.py"
+    "src/menhir/mcp/formatters_core.py",
+    "src/menhir/mcp/formatters.py"
   ],
   "entry_points": [
     "src/menhir/mcp/tools/conflict/list_conflicts.py#ListConflictsTool",

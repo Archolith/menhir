@@ -50,7 +50,7 @@ def default_telemetry_db_path() -> Path:
     return telemetry_db_path()
 
 
-_SQLITE_BUSY_TIMEOUT_S = float(os.getenv("MENHIR_TELEMETRY_BUSY_TIMEOUT_S", "5"))
+_SQLITE_BUSY_TIMEOUT_S = float(os.getenv("MENHIR_TELEMETRY_BUSY_TIMEOUT_S", "5").strip() or "5")
 
 
 class _ClosingConnection(sqlite3.Connection):
@@ -217,7 +217,6 @@ _SAFE_TELEMETRY_STRING_KEYS = frozenset(
         "project",
         "query_type",
         "reader_id",
-        "recall_id",
         "relation",
         "remove_uuid",
         "repository",

@@ -30,8 +30,8 @@ Primary threats considered:
 **Data removal limit (#423).** Since 0.3.9, erasing a memory deletes the entities and fact edges
 only it supports and blanks shared ones for re-derivation. Data with no recorded provenance is
 left and the reply says `erased_incomplete`. Namespace deletion removes a
-non-default namespace's memories and derived graph data, but refuses `default` and does not remove
-TODOs, WorkArtifacts or the shared structure graph (see [your data](your-data.md)). See
+non-default namespace's memories, derived graph data, TODOs and WorkArtifacts, but refuses
+`default` and does not remove the shared structure graph (see [your data](your-data.md)). See
 [erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge).
 
 Not in scope here: OS/network hardening of the VPS, TLS termination (delegated to the
@@ -61,9 +61,10 @@ loopback posture, not by in-app controls** (operator checklist:
   memory content in the clear. No code change for MVP; local posture is safe.
 - **Graph explorer (Finding B).** The explorer is off by default. `MENHIR_EXPLORER_ENABLED=true`
   mounts it into the main app at `/explorer` on the API port (default `127.0.0.1:8100`), sharing the runtime Neo4j pool. `BearerAuthMiddleware` now
-  gates `/explorer` and `/explorer/candidates/*` exactly like `/api/*`: on a loopback bind in
-  `AuthMode.NONE` it is open (unauthenticated localhost inspection, as before); on a non-loopback
-  bind it requires the same bearer/OAuth/client-token credential as the API. Only `/explorer/static/*`
+  gates `/explorer` and `/explorer/candidates/*`: a direct loopback request is open in every auth
+  mode and the server does not read client identity on it; a remote request needs the same
+  bearer/OAuth/client-token credential as the API. Unlike `/api/*`, the Explorer refuses a client
+  that has a tool allowlist or a namespace pin, because its reads span every namespace. Only `/explorer/static/*`
   (assets) is exempt. The standalone `menhir-explorer` process and port `8787` were removed. Keep the
   server on loopback for open access; a non-loopback bind is already auth-protected.
 - **Credentials in memory text (#577).** `MENHIR_SECRET_POLICY` is `redact` (default), `refuse` or

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,14 +54,7 @@ class _StubRecallLabStore:
         request_payload: dict[str, Any],
         result_payload: dict[str, Any],
     ) -> int:
-        run_id = len(self.runs) + 1
-        self.runs.append({
-            "id": run_id,
-            "recorded_at": "2026-07-14T12:00:00+00:00",
-            "request": request_payload,
-            "result": result_payload,
-        })
-        return run_id
+        raise AssertionError("The run route must not call the history writer without verified lineage")
 
     def fetch_recall_lab_runs(self, *, limit: int = 100) -> list[dict[str, Any]]:
         rows = []
@@ -288,6 +284,8 @@ def test_recall_lab_page_renders_default_arms() -> None:
     assert "Production" in response.text
     assert "Pure read" in response.text
     assert "Blinded LLM judge" in response.text
+    assert "Previously saved experiments" in response.text
+    assert "id='refresh-history'" in response.text
     assert "one per line" in response.text
     assert "production base + frontier" in response.text
     assert "production base + facet ranking only" in response.text
@@ -472,30 +470,64 @@ def test_recall_lab_keeps_results_when_llm_judge_output_is_invalid() -> None:
 
 
 @pytest.mark.unit
-def test_recall_lab_saves_and_reads_run_history() -> None:
+@pytest.mark.parametrize("namespace, effective", [(None, None), ("", None), ("default", "default"), ("FixtureTeam", "FixtureTeam")])
+def test_recall_lab_returns_live_results_without_saving_and_keeps_history(
+    namespace: str | None, effective: str | None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.explorer import explorer_app_router
+
     recall = _StubRecallService()
-    store = _StubRecallLabStore()
+    previous = {
+        "id": 1,
+        "recorded_at": "2026-07-14T12:00:00+00:00",
+        "request": {"query": "previous fixture query"},
+        "result": {
+            "query": "previous fixture query",
+            "preset": "knowledge",
+            "namespace": "FixtureTeam",
+            "arms": [{"id": "previous", "label": "Previous", "ok": True, "results": [{"uuid": "previous-hit"}]}],
+        },
+    }
+    store = _StubRecallLabStore(runs=[previous])
     app = _create_test_app(
         settings=MemorySettings(),
         repo=_StubExplorerRepo(),
         recall_service=recall,
         recall_lab_store=store,
     )
+    def unexpected_store_lookup(_request: Any) -> None:
+        pytest.fail("Unsaved run resolved the history store")
+
     with TestClient(app) as client:
-        run = client.post("/explorer/api/recall-lab/run", json=_body())
+        before = client.get("/explorer/api/recall-lab/history")
+        with monkeypatch.context() as m:
+            m.setattr(explorer_app_router, "_recall_lab_store", unexpected_store_lookup)
+            run = client.post("/explorer/api/recall-lab/run", json={**_body(), "namespace": namespace})
         history = client.get("/explorer/api/recall-lab/history")
         detail = client.get("/explorer/api/recall-lab/history/1")
+        assert client.get("/explorer/api/recall-lab/history/2").status_code == 404
 
     assert run.status_code == 200
-    assert run.json()["saved"] is True
-    assert run.json()["saved_run_id"] == 1
-    assert history.json()["runs"][0]["query"] == "find the launch decision"
-    assert detail.json()["result"]["arms"][0]["results"]
+    payload = run.json()
+    assert payload["saved"] is False
+    assert payload["saved_run_id"] is None
+    assert payload["save_reason"] == "unverified_scope"
+    assert payload["query"] == "find the launch decision"
+    assert payload["namespace"] == effective
+    assert "judgment" not in payload
+    assert payload["arms"][0]["results"][0]["uuid"] == "memory-baseline"
+    assert all(call["namespace"] == effective and call["update_access"] is False for call in recall.calls)
+    assert history.status_code == before.status_code == 200
+    assert history.json() == before.json()
+    assert history.json()["runs"][0]["query"] == "previous fixture query"
+    assert detail.status_code == 200
+    assert detail.json()["result"]["arms"][0]["results"][0]["uuid"] == "previous-hit"
 
 
 @pytest.mark.unit
 def test_recall_lab_sqlite_history_round_trip(tmp_path) -> None:
-    store = McpTelemetryStore(db_path=tmp_path / "telemetry.db")
+    path = tmp_path / "telemetry.db"
+    store = McpTelemetryStore(db_path=path)
     request = {"query": "saved query", "preset": "knowledge", "judge": True}
     result = {
         "query": "saved query",
@@ -510,11 +542,24 @@ def test_recall_lab_sqlite_history_round_trip(tmp_path) -> None:
         },
     }
 
-    run_id = store.record_recall_lab_run(request_payload=request, result_payload=result)
+    # A historical row predates the save gate. Seed it on this fixture only.
+    assert store.fetch_recall_lab_runs() == []
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            "INSERT INTO recall_lab_runs "
+            "(recorded_at, query, preset, namespace, judge_enabled, winner_id, tied_ids_json, "
+            "arms_json, request_json, result_json) "
+            "VALUES ('fixture-time', 'saved query', 'knowledge', 'default', 1, 'production', '[]', '[]', ?, ?)",
+            (json.dumps(request), json.dumps(result)),
+        )
+        conn.commit()
+        before = conn.execute("SELECT * FROM recall_lab_runs").fetchall()
 
-    assert run_id == 1
-    assert store.fetch_recall_lab_runs()[0]["winner_id"] == "production"
-    saved = store.fetch_recall_lab_run(run_id)
+    assert store.record_recall_lab_run(request_payload=request, result_payload=result) is None
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT * FROM recall_lab_runs").fetchall() == before
+    assert [row["winner_id"] for row in store.fetch_recall_lab_runs()] == ["production"]
+    saved = store.fetch_recall_lab_run(1)
     assert saved is not None
     assert saved["request"] == request
     assert saved["result"] == result
@@ -531,7 +576,9 @@ def test_recall_lab_redacts_json_memory_content() -> None:
     with TestClient(app) as client:
         response = client.post("/explorer/api/recall-lab/run", json=_body())
 
-    memory = response.json()["arms"][0]["results"][0]
+    payload = response.json()
+    assert payload["save_reason"] == "unverified_scope"
+    memory = payload["arms"][0]["results"][0]
     assert memory["uuid"] == "memory-baseline"
     assert memory["name"] == "[hidden]"
     assert memory["content"] == "[hidden]"

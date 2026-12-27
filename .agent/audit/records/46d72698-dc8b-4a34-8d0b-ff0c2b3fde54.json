@@ -1,0 +1,394 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "4eb8716646a1ffe33f22736e9f88f53f70597c10",
+        "path": "src/menhir/infrastructure/falkor_schema.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "f5dc7b4a6e9c105c8ebf1fe08f5595d3e525d0e4",
+        "path": "src/menhir/infrastructure/metric_receipts.py"
+      },
+      {
+        "blob": "24c4d720abb216bd04e9dab5619874ca0c4bd420",
+        "path": "src/menhir/infrastructure/quantstate_repository.py"
+      },
+      {
+        "blob": "96355cd7446ad03de869591949f8baa69846bb7f",
+        "path": "src/menhir/infrastructure/schema.py"
+      },
+      {
+        "blob": "a47fdb4f316907735e1d69454a9aa9f2c1b40c10",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "56658047b169846bb40fb4d4e664252f0c8f0b38",
+        "path": "src/menhir/infrastructure/telemetry/recall_store_folds.py"
+      },
+      {
+        "blob": "fe6fc5cbcad5d4622f9d5a6b14bd8218ee6e8255",
+        "path": "src/menhir/infrastructure/view_embedder.py"
+      },
+      {
+        "blob": "f3a077c30d76595e53fef3493520afc67dbcaecb",
+        "path": "src/menhir/infrastructure/view_query_repository.py"
+      },
+      {
+        "blob": "848469ef8571ee113ce30716c1628ceab4f19899",
+        "path": "src/menhir/infrastructure/view_repository.py"
+      },
+      {
+        "blob": "1ab29c45ec6accce92dd42f2d8d43824f6b29aba",
+        "path": "src/menhir/services/failure_counter_bridge.py"
+      },
+      {
+        "blob": "65652d4f6a9c483123662178292d0742de6ceacb",
+        "path": "src/menhir/services/instability_counter_bridge.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "829c28108d4a4d573c3bfd9758b01ccd43804efa",
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py"
+      },
+      {
+        "blob": "c602da0f5a03250c5b99bfdd81bb8c71c4cf2802",
+        "path": "src/menhir/services/maintenance_scheduler_runloop.py"
+      },
+      {
+        "blob": "c2f5faf5cedd1908d06deec13ced372c1e7fae77",
+        "path": "src/menhir/services/metric_write_coordinator.py"
+      },
+      {
+        "blob": "dd893287a84c5a4c1a9aee325e21aaf69a415b85",
+        "path": "src/menhir/services/metric_write_coordinator_common.py"
+      },
+      {
+        "blob": "9afa7664e0c60a58396d716251dc3bdd1ec1f909",
+        "path": "src/menhir/services/metric_write_coordinator_reconcile.py"
+      },
+      {
+        "blob": "03b7e48aaa20c0bd98f20fff8ad31faae7079128",
+        "path": "src/menhir/services/metric_write_coordinator_saga.py"
+      },
+      {
+        "blob": "982dfb5d63f763031cbe969946307c92f9f6566a",
+        "path": "src/menhir/services/saga_preflight.py"
+      },
+      {
+        "blob": "877eba2de0cf77019ca8c69822f19c7a0b0344b4",
+        "path": "src/menhir/services/saga_reconcile_dispatcher_routing.py"
+      },
+      {
+        "blob": "24621d33cd8696c8d11d9d428b0cb55b4aa631f3",
+        "path": "src/menhir/services/scheduler_tasks.py"
+      },
+      {
+        "blob": "41d5898c4c420d79f23e8ef7421dd776175b07a9",
+        "path": "src/menhir/services/scheduler_tasks_counters.py"
+      },
+      {
+        "blob": "4e20b6c0ca704f8fdfe24c6dfea79bca46e03161",
+        "path": "tests/test_cf244_metric_chain_cas.py"
+      },
+      {
+        "blob": "d05d072b21f2c1dffceb74f561afbb913eec0754",
+        "path": "tests/test_experience_counters_task.py"
+      },
+      {
+        "blob": "83bbae96a27ae8554481a03f90eb58f58ed0c409",
+        "path": "tests/test_metric_coordinator_live.py"
+      },
+      {
+        "blob": "b5fab2bfa06425ee9665e28dce3cc5da6ddf162c",
+        "path": "tests/test_metric_saga_sidecar.py"
+      },
+      {
+        "blob": "c619aea7fa6820705ff7440c14b7c135d72baa51",
+        "path": "tests/test_metric_write_coordinator.py"
+      },
+      {
+        "blob": "212e8982e8414cd47e3985c5c54fd38c852b42f6",
+        "path": "tests/test_saga_heartbeat_wiring.py"
+      },
+      {
+        "blob": "65fb9f0ef682b0ee4148ed127bd361b5845dc5d5",
+        "path": "tests/test_saga_reconcile_dry_run.py"
+      },
+      {
+        "blob": "5b39c4f9acbbdca3f40e591a3c0e310ba3cce323",
+        "path": "tests/test_saga_recovery_matrix_live.py"
+      },
+      {
+        "blob": "c02f84a041e28421172a527da6f16adc79b07194",
+        "path": "tests/test_saga_review_fixes.py"
+      },
+      {
+        "blob": "1fb19db211619fb723ebe88f406b9e59dd71c39e",
+        "path": "tests/test_saga_writer_counterexamples.py"
+      },
+      {
+        "blob": "9eedca0ee90ef445edcc2303d1d3718764658343",
+        "path": "tests/test_telemetry_stats.py"
+      },
+      {
+        "blob": "be8d6b68aa5e42968fa3576b029acbbbb24cda93",
+        "path": "tests/test_view_class_metric.py"
+      },
+      {
+        "blob": "f74bf91e8ac0aab0c9f0c757bb66039beae56e1c",
+        "path": "tests/test_view_counter_embedding.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/telemetry/recall_store.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_counters.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_cf244_metric_chain_cas.py tests/test_experience_counters_task.py tests/test_metric_coordinator_live.py tests/test_metric_saga_sidecar.py tests/test_metric_write_coordinator.py tests/test_saga_heartbeat_wiring.py tests/test_saga_reconcile_dry_run.py tests/test_saga_recovery_matrix_live.py tests/test_saga_review_fixes.py tests/test_saga_writer_counterexamples.py tests/test_telemetry_stats.py tests/test_view_class_metric.py tests/test_view_counter_embedding.py [169 passed, 21 skipped, 1 warning in 9.36s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "e54308d9449344a19b4fa30473548d44523495661a850c7dfe8b120bd20b4f75"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F01",
+      "status": "open",
+      "summary": "MetricReceiptStore.append maps every sqlite3.IntegrityError to \"already exists; receipts are append-only\" (metric_receipts.py:145-148) (src/menhir/infrastructure/metric_receipts.py:145-148) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F02",
+      "status": "open",
+      "summary": "MetricReceiptStore alone does not create graph_operations (its committed_only JOIN, metric_receipts.py:199-206) (src/menhir/infrastructure/metric_receipts.py:53-93,199-206) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F03",
+      "status": "open",
+      "summary": "state_fingerprint(None) docstring says it fingerprints as ABSENT (common.py:71-86) (src/menhir/services/metric_write_coordinator_common.py:71-86) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F04",
+      "status": "open",
+      "summary": "after-state check is `if expected_after and actual != expected_after` (reconcile.py:270) (src/menhir/services/metric_write_coordinator_reconcile.py:267-279) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F05",
+      "status": "open",
+      "summary": "live _reconcile_sweep result counts only replayed/drifted/failed; STALE/SKIPPED and scanned are not reported (reconcile.py:430-448) (src/menhir/services/metric_write_coordinator_reconcile.py:430-448) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F06",
+      "status": "open",
+      "summary": "fold_failures_by_operation is dead in src (grep: only the definition and a docstring mention in recall_store_folds.py:124), unfenced and not erasure-f (src/menhir/infrastructure/telemetry/recall_store_folds.py:45-70) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F07",
+      "status": "open",
+      "summary": "record_telemetry_fold/absolute trust delta_count/count against row ids; no cutoff monotonic check (src/menhir/services/metric_write_coordinator_saga.py:72-123, 125-176) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F08",
+      "status": "open",
+      "summary": "float(before.get(\"value\", nan)) (saga.py:224) raises on a present-but-None value (src/menhir/services/metric_write_coordinator_saga.py:220-226) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F09",
+      "status": "open",
+      "summary": "namespace=\"  \" accepted verbatim (src/menhir/services/metric_write_coordinator_saga.py:57, 94-95, 153-154, 182-183, 210) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F10",
+      "status": "open",
+      "summary": "record_telemetry_fold dead in production; fetch_metric unused as a no-op probe (src/menhir/services/metric_write_coordinator_saga.py:72-123, 178-183) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F11",
+      "status": "open",
+      "summary": "saga calls other stores' private `_ensure_ready()` (saga.py:269-270) (src/menhir/services/metric_write_coordinator_saga.py:269-270) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F12",
+      "status": "open",
+      "summary": "counter/view_key sanitisation only strip/lower/space->underscore (failure_counter_bridge.py:50-52, instability_counter_bridge.py:65-67), so `a b` and  (src/menhir/services/failure_counter_bridge.py:50-52); duplicate of #870"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F13",
+      "status": "open",
+      "summary": "bridges fold from after_id=0 every sweep with group_concat(id) over the whole group (recall_store_folds.py:139-163, 199-225) (src/menhir/infrastructure/telemetry/recall_store_folds.py:139-163,199-225); duplicate of #870"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54/F14",
+      "status": "open",
+      "summary": "every absolute sweep writes a journal row and a receipt with the full row-id list even when unchanged (src/menhir/services/metric_write_coordinator_saga.py:148-149, 161-176, 312, 317); duplicate of #870"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "46d72698-dc8b-4a34-8d0b-ff0c2b3fde54",
+  "reviewed_at": "2026-12-16T06:37:54Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.3.5 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.3.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F07, F08, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "committed_only chain head and BEGIN IMMEDIATE CAS are saga-lane; reconcile classification is single-fetch and idempotent; lane claims dropped on verification: S2.3.5-L2/L1, S2.3.5-L2/L5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Journal+receipt commit before `_apply` at lines 271-325; replay handled in reconcile lane; lane claims dropped on verification: S2.3.5-L1/L4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F09, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "scheduler_tasks_counters constructs coordinator with journal/receipts defaulting to same sidecar DB and passes namespace through. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F13, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07, F08, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06, F10, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F03, F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F07, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F06, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "latest_value is returned only as advisory result metadata by instability bridge, never written as the counter value; counter is count only. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

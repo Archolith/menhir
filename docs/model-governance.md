@@ -37,6 +37,8 @@ listed environment variables.
 | Graphiti embedding provider | `graphiti_embed_provider` | `GRAPHITI_EMBED_PROVIDER` / `MEMORY_GRAPHITI_EMBED_PROVIDER` | inherits extraction provider |
 | Graphiti reranker provider | `graphiti_reranker_provider` | `GRAPHITI_RERANKER_PROVIDER` | inherits extraction provider |
 | Recall cross-encoder (local ONNX, default on) | `recall_rerank_model_dir` | `MENHIR_RECALL_RERANK_MODEL_DIR` | empty: the server downloads `cross-encoder/ms-marco-MiniLM-L6-v2` @233902d2 into the Hugging Face cache (`MENHIR_RECALL_RERANK_AUTO_DOWNLOAD`, default true; cache location `MENHIR_RECALL_RERANK_CACHE_DIR`, else `HF_HOME`); only a model whose sha256 is in `PINNED_MODELS` (`services/cross_encoder_rerank.py`) loads |
+| Anchored-time resolver model | `anchored_time_resolver_model` | `MENHIR_ANCHORED_TIME_MODEL` | empty; inherits the ingest chat model |
+| Anchored-time attach check model | `anchored_time_attach_model` | `MENHIR_ANCHORED_TIME_ATTACH_MODEL` | empty; inherits the resolver model |
 | Personal-memory consolidation model | `personal_memory_consolidation_chat_model` | `MENHIR_PERSONAL_MEMORY_CHAT_MODEL` | empty; inherits global chat model |
 
 Provider-specific base URLs and credentials are configured separately. See
@@ -53,7 +55,7 @@ its generation. AI and graph client versions in that artifact are:
 | `archolith-graphiti-core` | 0.32.1.post5 |
 | `joserfc` | 1.7.7 |
 | `neo4j` | 6.2.0 |
-| `pydantic` | 2.13.4 |
+| `pydantic` | 2.14.3 |
 
 Those are SBOM observations, not substitutes for source dependency pins or a live release
 manifest. Review `pyproject.toml`, regenerate the SBOM from the release build environment,

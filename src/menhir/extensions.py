@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from inspect import isasyncgenfunction, iscoroutinefunction
 from threading import Lock
 from types import MappingProxyType
+from typing import Any
 
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.projection import ProjectionDefinition, ProjectionRegistry
 from menhir.domain.projection_lifecycle import ProjectionWorkToken
 from menhir.infrastructure.neo4j import Neo4jRepository, Neo4jTransaction
-from menhir.infrastructure.view_repository import ViewKind, ViewRepository, build_view_repository
-from menhir.services.projection_reconciliation import ProjectionWorkerRegistration, RetainedWorkPolicy
+from menhir.infrastructure.publish_fence import CopyFenced, NewText
+from menhir.infrastructure.view_repository import (
+    ViewKind,
+    ViewRepository,
+    build_view_repository,
+)
+from menhir.services.projection_reconciliation import (
+    ProjectionWorkerRegistration,
+    RetainedWorkPolicy,
+)
 from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
 
 #: Version of the extension contract this Menhir implements: the fields of
@@ -47,6 +57,83 @@ class ProjectionExtension:
     extension_api: int = field(kw_only=True)
     semantic_hash: str = field(kw_only=True)
     on_retained_work: RetainedWorkPolicy | None = field(default=None, kw_only=True)
+
+
+class ExtensionViewRepository(ViewRepository):
+    """The View repository a materializer gets for one work token.
+
+    It reads the erase fence of the token's namespace when it is built, before the materializer
+    reads its rows, so ``record`` and the built-in ``record_*`` methods obey an erase (ADR 0028)
+    without the extension passing an epoch.
+    """
+
+    def __init__(
+        self, graph: Neo4jRepository | Neo4jTransaction, *, kinds: Mapping[str, ViewKind], namespace: str | None,
+    ) -> None:
+        super().__init__(graph, kinds=kinds)
+        self._token_namespace = normalize_namespace(namespace)
+        gate = self.read_gate_fence(namespace)
+        self._token_epoch, self.erase_open = gate.epoch, bool(gate.erasing_ops)
+
+    def _epoch(self, namespace: str | None, read_epoch: int | NewText | None) -> int | NewText:
+        if read_epoch is not None:
+            return read_epoch
+        if normalize_namespace(namespace) != self._token_namespace:
+            raise ValueError(
+                "an extension may record a View only in its work token's namespace; "
+                "pass read_epoch to write in another one"
+            )
+        return self._token_epoch
+
+    # read_epoch is optional in these overrides: the token supplies it.
+    def record(  # type: ignore[override]
+        self, kind_name: str, *, subject: str, namespace: str | None = None,
+        read_epoch: int | NewText | None = None, **payload: object,
+    ) -> dict[str, Any]:
+        return super().record(
+            kind_name, subject=subject, namespace=namespace,
+            read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_timeline(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_timeline(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_counter(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_counter(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_scalar_state(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_scalar_state(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_scalar_history(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_scalar_history(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
+
+    def record_metric(  # type: ignore[override]
+        self, *, namespace: str | None = None, read_epoch: int | NewText | None = None,
+        **payload: object,
+    ) -> dict[str, Any]:
+        return super().record_metric(
+            namespace=namespace, read_epoch=self._epoch(namespace, read_epoch), **payload,
+        )
 
 
 class RuntimeExtensions:
@@ -106,7 +193,13 @@ class RuntimeExtensions:
     def projection_workers(self) -> tuple[ProjectionWorkerRegistration, ...]:
         def bind(extension: ProjectionExtension) -> ProjectionWorkerRegistration:
             def materialize(tx: Neo4jTransaction, token: ProjectionWorkToken) -> str:
-                return extension.materialize(self.view_repository(tx), token)
+                resolve_graph_extensions(self, bind=True)
+                views = ExtensionViewRepository(
+                    tx, kinds=self.view_kinds, namespace=token.target.namespace)
+                # A removal copies no text, so only a target that is still present waits.
+                if token.target_present and views.erase_open:
+                    raise CopyFenced("erasing_ops")
+                return extension.materialize(views, token)
 
             return ProjectionWorkerRegistration(
                 extension.definition, materialize,

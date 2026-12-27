@@ -9,15 +9,23 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.namespace import (
+    edge_create_scope_params,
     tenant_scope_cypher,
     tenant_scope_params,
 )
 from menhir.domain.recall import adjacency_edge_pattern
+from menhir.infrastructure.consolidation_queries_conflict_status import (
+    _active_conflict_member_cypher,
+)
 from menhir.infrastructure.consolidation_queries_core import (
     MAX_BRIDGE_NEIGHBOURS,
     _bridge_neighbour_filter_cypher,
     automatic_lifecycle_protection_cypher,
     bridge_cypher,
+)
+from menhir.infrastructure.erasure_fence_cypher import (
+    episode_erasure_lookup_cypher,
+    row_erasure_gate_cypher,
 )
 
 
@@ -33,6 +41,7 @@ class ConflictBridgesMixin:
         created_before: datetime | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return grouped conflicts keyed by conflict_group_id.
 
@@ -45,10 +54,15 @@ class ConflictBridgesMixin:
         ``namespace`` filters members to one silo. It is opt-in per the namespace
         contract: ``None``/empty does not filter, preserving today's behavior exactly.
 
+        While a namespace erase is active, members in that silo are not listed with text: a
+        listing without ``group_id`` leaves them out before aggregation, and a ``group_id``
+        lookup keeps them with ``name`` and ``content`` null. Erasure-marked members stay
+        excluded as before.
+
         ``created_before`` (a cutoff datetime) and ``oldest_first`` (bool) are opt-in for
-        the stale-auto-resolver (CF-120) only. When both are left at their defaults the
-        emitted Cypher and params are byte-for-byte identical to the pre-CF-120 form, so
-        the MCP/explorer callers keep their newest-first listing.
+        the stale-auto-resolver (CF-120) only. When both are left at their defaults they
+        add no clause and no param, so the MCP/explorer callers keep their newest-first
+        listing.
 
         The predicate is applied per MEMBER, not per group. Conflict groups are
         namespace-homogeneous by construction -- the only writer of
@@ -69,6 +83,11 @@ class ConflictBridgesMixin:
             **tenant_scope_params(ns or None),
         }
 
+        group_clause = ""
+        if group_id is not None:
+            params["group_id"] = group_id
+            group_clause = "\n              AND n.conflict_group_id = $group_id"
+
         # Filtered POST-aggregation. A group's age is min(conflict_created_at) over its members,
         # so a member-level predicate would change what min() sees and could age a group by a
         # member the filter excluded. The trade is that the conflict_created_at index cannot
@@ -82,14 +101,44 @@ class ConflictBridgesMixin:
         # parameterize a sort direction, so this stays interpolation and stays a closed set.
         order = "ASC" if oldest_first else "DESC"
 
+        # Active namespace erases withhold text. Without a group_id the fenced members are
+        # dropped before aggregation; a group_id lookup keeps them with text blanked.
+        if group_id is None:
+            group_selection_gate = row_erasure_gate_cypher("n", "n")
+            member_gate = row_erasure_gate_cypher("m", "m, group_id, created_at")
+            member_name = "m.name"
+            member_content = "coalesce(m.summary, m.content, '')"
+            listing_gate = row_erasure_gate_cypher("n", "n")
+            listing_name = "n.name"
+            listing_content = "coalesce(n.summary, n.content, '')"
+        else:
+            group_selection_gate = ""
+            member_gate = (
+                f"{episode_erasure_lookup_cypher('m')}"
+                "WITH DISTINCT m, group_id, created_at, (_episode_fence IS NULL) AS text_ok\n"
+            )
+            member_name = "CASE WHEN text_ok THEN m.name ELSE null END"
+            member_content = (
+                "CASE WHEN text_ok THEN coalesce(m.summary, m.content, '') ELSE null END"
+            )
+            listing_gate = (
+                f"{episode_erasure_lookup_cypher('n')}"
+                "WITH DISTINCT n, (_episode_fence IS NULL) AS text_ok\n"
+            )
+            listing_name = "CASE WHEN text_ok THEN n.name ELSE null END"
+            listing_content = (
+                "CASE WHEN text_ok THEN coalesce(n.summary, n.content, '') ELSE null END"
+            )
+
         if include_all_members:
             return self.neo4j.execute(
                 f"""
                 MATCH (n:Entity)
-                WHERE n.conflict_group_id IS NOT NULL
+                WHERE n.conflict_group_id IS NOT NULL{group_clause}
                   AND ($status IS NULL OR n.conflict_status = $status)
                   AND {tenant_scope_cypher("n")}
-                  AND {automatic_lifecycle_protection_cypher("n")}
+                  AND {_active_conflict_member_cypher("n")}
+                {group_selection_gate}
                 WITH n.conflict_group_id AS group_id,
                      min(n.conflict_created_at) AS created_at{cutoff_clause}
                 WITH group_id, created_at
@@ -98,11 +147,12 @@ class ConflictBridgesMixin:
                 MATCH (m:Entity)
                 WHERE m.conflict_group_id = group_id
                   AND {tenant_scope_cypher("m")}
-                  AND {automatic_lifecycle_protection_cypher("m")}
+                  AND {_active_conflict_member_cypher("m")}
+                {member_gate}
                 WITH group_id, created_at, collect({{
                        uuid: m.uuid,
-                       name: m.name,
-                       content: coalesce(m.summary, m.content, ''),
+                       name: {member_name},
+                       content: {member_content},
                        status: m.conflict_status,
                        scope: m.scope,
                        node_created_at: m.created_at
@@ -116,16 +166,17 @@ class ConflictBridgesMixin:
         return self.neo4j.execute(
             f"""
             MATCH (n:Entity)
-            WHERE n.conflict_group_id IS NOT NULL
+            WHERE n.conflict_group_id IS NOT NULL{group_clause}
               AND ($status IS NULL OR n.conflict_status = $status)
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
+            {listing_gate}
             WITH n.conflict_group_id AS group_id,
                  min(n.conflict_created_at) AS created_at,
                  collect({{
                    uuid: n.uuid,
-                   name: n.name,
-                   content: coalesce(n.summary, n.content, ''),
+                   name: {listing_name},
+                   content: {listing_content},
                    status: n.conflict_status,
                    scope: n.scope,
                    node_created_at: n.created_at
@@ -196,10 +247,12 @@ class ConflictBridgesMixin:
         if not node_uuids:
             return {"edges_bridged": 0, "bridge_skipped_hubs": []}
 
+        scope_params = edge_create_scope_params(namespace)
         bridge = bridge_cypher(
             excluded="$node_uuids",
             neighbor_filters=(tenant_scope_cypher("neighbor"),),
             pair_filters=(tenant_scope_cypher("a"), tenant_scope_cypher("b")),
+            has_write_scope=bool(scope_params["edge_write_namespaces"]),
         )
         query = f"""
             UNWIND $node_uuids AS node_uuid
@@ -211,7 +264,7 @@ class ConflictBridgesMixin:
             RETURN sum(coalesce(edges_bridged, 0)) AS total_edges_bridged,
                    collect(CASE WHEN bridge_skipped THEN node_uuid END) AS skipped_hubs
             """
-        bridge_params = {"node_uuids": node_uuids, **tenant_scope_params(namespace)}
+        bridge_params = {"node_uuids": node_uuids, **tenant_scope_params(namespace), **scope_params}
         if tx is not None:
             rows = tx.execute(query, bridge_params)
         else:

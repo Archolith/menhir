@@ -16,6 +16,7 @@ from menhir.services.windowed_fold import (
     count_in_window,
     resolve_window,
 )
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 class _FakeTimelineAdapter:
@@ -64,6 +65,7 @@ def test_event_fold_embedding_failure_warns_and_preserves_write(
         subject="plants_acquired",
         events=_acquisitions(),
         namespace="test-event-fold",
+        read_epoch=NEW_TEXT,
         embed=None if embedding_mode == "disabled" else embed,
     )
     with caplog.at_level(logging.WARNING, logger="menhir.services.event_fold"):
@@ -95,7 +97,7 @@ def test_event_fold_embedding_failure_warns_and_preserves_write(
 def test_fold_events_to_timeline_writes_dated_entries_keyed_on_item():
     adapter = _FakeTimelineAdapter()
     res = fold_events_to_timeline(graph_adapter=adapter, subject="plants_acquired",
-                                  events=_acquisitions(), namespace="lme-3a704032")
+                                  events=_acquisitions(), namespace="lme-3a704032", read_epoch=NEW_TEXT)
     assert res["entries"] == 3 and len(adapter.calls) == 1
     entries = adapter.calls[0]["entries"]
     assert [e["what"] for e in entries] == ["peace lily", "succulent", "snake plant"]  # item in `what`
@@ -107,7 +109,7 @@ def test_fold_events_to_timeline_dedups_replayed_mention():
     adapter = _FakeTimelineAdapter()
     dup = _acquisitions() + [Event(when="2023-05-07", kind="acquire", identity="peace lily",
                                    episode_uuid="e9")]  # same item, same day, mentioned again
-    res = fold_events_to_timeline(graph_adapter=adapter, subject="plants_acquired", events=dup)
+    res = fold_events_to_timeline(graph_adapter=adapter, subject="plants_acquired", events=dup, read_epoch=NEW_TEXT)
     assert res["entries"] == 3                                   # (when, item) dedup — not 4
 
 

@@ -37,8 +37,12 @@ OPERATOR_ONLY = sorted(PROFILES[OPERATE] | PROFILES[ADMIN])
 
 
 def test_default_is_core_and_curate_without_candidate_staging_or_review() -> None:
-    assert DEFAULT == (PROFILES[CORE] | PROFILES[CURATE]) - {"add_candidate", "review_candidate"}
-    assert DEFAULT_DENY == ("add_candidate", "review_candidate")
+    assert DEFAULT == (PROFILES[CORE] | PROFILES[CURATE]) - {
+        "add_candidate", "review_candidate", "review_merge", "review_split",
+    }
+    assert DEFAULT_DENY == (
+        "add_candidate", "review_candidate", "review_merge", "review_split",
+    )
     assert "list_candidates" in DEFAULT
 
 
@@ -63,7 +67,7 @@ def test_lean_profile_is_compact_coding_subset_of_core() -> None:
     assert len(lean) == 10
     assert lean < PROFILES[CORE]
     assert lean.isdisjoint(PROFILES[CURATE] | PROFILES[OPERATE] | PROFILES[ADMIN])
-    for excluded in ("rate_recall", "get_enrichment_status", "delete_memory", "pause_scheduler"):
+    for excluded in ("get_enrichment_status", "delete_memory", "pause_scheduler"):
         assert excluded not in lean
 
 
@@ -252,7 +256,7 @@ def test_stdio_search_and_call_cannot_reach_a_removed_tool() -> None:
     finally:
         reset_request_tool_allowlist(token)
     assert listed == {"recall_memories", "search_tools", "call_tool"}
-    for tool in [*OPERATOR_ONLY, "add_candidate", "review_candidate"]:
+    for tool in [*OPERATOR_ONLY, "add_candidate", "review_candidate", "review_merge", "review_split"]:
         assert f'"{tool}"' not in text and f"\\\"{tool}\\\"" not in text, tool
     refusal = " ".join(getattr(c, "text", "") for c in refused.content)
     assert "Unknown tool: 'pause_scheduler'" in refusal

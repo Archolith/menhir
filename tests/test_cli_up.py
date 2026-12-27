@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -14,6 +18,7 @@ from menhir.cli.up import (
     UpError,
     compose_neo4j_up,
     neo4j_is_loopback,
+    next_step_hint,
     render_report,
     tier_report,
     wait_for_neo4j,
@@ -197,7 +202,7 @@ def test_up_check_reports_and_exits_without_serving(
     assert "would run: docker compose up -d neo4j (skipped by --check)" in result.output
     assert "[MISS] neo4j: reachable" in result.output
     assert "startup mode: unavailable" in result.output
-    assert "NEO4J_PASSWORD=password" in (repo / ".env").read_text(encoding="utf-8")
+    assert not (repo / ".env").exists()
 
 
 def test_up_starts_compose_waits_and_hands_off_to_serve(
@@ -236,8 +241,30 @@ def test_up_refuses_compose_when_the_shell_pins_a_remote_neo4j(
 
     assert result.exit_code == 1
     assert "only applies to a loopback NEO4J_URI" in result.output
+    assert not (repo / ".env").exists()
+
+
+def test_up_refuses_compose_when_the_shell_pins_a_remote_neo4j_without_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_env
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.setenv("NEO4J_URI", "bolt://db.internal:7687")
+    composed: list[Path] = []
+    served: list[object] = []
+    monkeypatch.setattr(up_module, "compose_neo4j_up", lambda checkout: composed.append(checkout) or "started")
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: served.append(kw))
+
+    result = CliRunner().invoke(app, ["up", "--repo", str(repo), "--compose-neo4j"])
+
+    assert result.exit_code == 1
+    assert "only applies to a loopback NEO4J_URI" in result.output
     # .env itself was still normalised for the next run
     assert "NEO4J_URI=bolt://localhost:7687" in (repo / ".env").read_text(encoding="utf-8")
+    assert composed == []
+    assert served == []
 
 
 def test_up_loads_the_checkout_env_not_the_cwd_env(
@@ -374,3 +401,615 @@ def test_embeddings_row_says_when_the_model_was_not_listed() -> None:
         if line.capability.startswith("llm: embeddings")
     )
     assert "not listed" not in plain.capability
+
+
+# --- #1558: `menhir up --check` writes nothing ---
+
+
+@pytest.fixture
+def _isolate_check_env(
+    monkeypatch: pytest.MonkeyPatch,
+    restore_process_env,
+    isolated_env,
+) -> None:
+    for name in (
+        "LLM_CHAT_PROVIDER",
+        "GRAPHITI_LLM_PROVIDER",
+        "MENHIR_GRAPH_BACKEND",
+        "MENHIR_FALKOR_PATH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_up_check_keeps_an_existing_env_byte_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    env_path = repo / ".env"
+    env_path.write_text(
+        "NEO4J_URI=bolt://localhost:7687\nNEO4J_USER=neo4j\nNEO4J_PASSWORD=secret\n"
+        "LLM_CHAT_PROVIDER=local\nGRAPHITI_LLM_PROVIDER=local\n",
+        encoding="utf-8",
+    )
+    before = env_path.read_bytes()
+    served: list[object] = []
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: served.append(kw))
+
+    result = CliRunner().invoke(
+        app, ["up", "--check", "--repo", str(repo), "--provider", "openai", "--compose-neo4j"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert env_path.read_bytes() == before
+    assert "[env] would change:" in result.output
+    assert served == []
+
+
+def test_up_check_hands_the_planned_provider_to_preflight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    seen: list[MemorySettings] = []
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr(
+        "menhir.core.collect_runtime_capabilities", lambda settings: seen.append(settings) or _caps()
+    )
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--provider", "openai"])
+
+    assert result.exit_code == 0, result.output
+    assert seen and seen[0].chat_provider == "openai"
+
+
+def test_bare_menhir_in_a_checkout_creates_no_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(app, [])
+
+    assert result.exit_code == 0, result.output
+    assert not (repo / ".env").exists()
+
+
+def test_up_check_leaves_a_missing_falkor_store_uncreated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    from menhir.infrastructure.graph_backend import resolve_falkor_db_path
+
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "stores" / "x.rdb").resolve()
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={store.as_posix()}\n",
+        encoding="utf-8",
+    )
+    seen: list[MemorySettings] = []
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr(
+        "menhir.core.collect_runtime_capabilities", lambda settings: seen.append(settings) or _caps()
+    )
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert store.is_absolute()
+    assert not store.exists()
+    assert not store.parent.exists()
+    assert "(would be created)" in result.output
+    assert seen and resolve_falkor_db_path(seen[0]) != store
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_up_check_probes_a_copy_of_an_existing_falkor_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env, busy: bool
+) -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.graph_backend import resolve_falkor_db_path
+
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "x.rdb").resolve()
+    store.write_bytes(b"stored graph")
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={store.as_posix()}\n",
+        encoding="utf-8",
+    )
+    probed: list[tuple[Path, bytes]] = []
+
+    def _probe(settings: MemorySettings):
+        path = resolve_falkor_db_path(settings)
+        probed.append((path, path.read_bytes()))
+        if not busy:
+            path.write_bytes(b"saved again on close")
+        return _caps()
+
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", _probe)
+    owner = FalkorLiteRepository(store)
+    if busy:
+        owner._acquire_file_lock()
+    try:
+        result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+    finally:
+        owner._release_file_lock()
+
+    assert result.exit_code == 0, result.output
+    assert store.read_bytes() == b"stored graph"
+    assert owner.lock_path.exists() is busy
+    [(path, content)] = probed
+    assert content == b"stored graph"
+    # A store in use is probed in place: the real probe stops at the lock and reports it.
+    assert (path == store) is busy
+
+
+def _store_env(repo: Path, store: Path) -> None:
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={store.as_posix()}\n",
+        encoding="utf-8",
+    )
+
+
+def _stub_all_ready_probe(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Record the store path each preflight probe was given, and answer all-ready."""
+    from menhir.infrastructure.graph_backend import resolve_falkor_db_path
+
+    probed: list[Path] = []
+
+    def _probe(settings: MemorySettings) -> RuntimeCapabilities:
+        probed.append(resolve_falkor_db_path(settings))
+        return _caps()
+
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", _probe)
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+    return probed
+
+
+def _falkor_row(output: str) -> str:
+    return next(line for line in output.splitlines() if "falkor: embedded store ready" in line)
+
+
+def _tree(directory: Path) -> dict[str, tuple[bytes, int]]:
+    """Every file under *directory* with its bytes and mtime: nothing created or modified."""
+    return {
+        path.relative_to(directory).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_up_check_reports_a_store_whose_parent_is_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    not_a_directory = (tmp_path / "taken.rdb").resolve()
+    not_a_directory.write_bytes(b"a regular file, not a directory")
+    store = (not_a_directory / "x.rdb").resolve()
+    _store_env(repo, store)
+    probed = _stub_all_ready_probe(monkeypatch)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert probed and all(path != store for path in probed)
+    assert not store.exists()
+    row = _falkor_row(result.output)
+    assert row.startswith("[MISS]")
+    assert str(store) in row
+    assert "not a directory" in row
+    assert "[ok  ] llm: graphiti extraction" in result.output
+    assert "startup mode: unavailable" in result.output
+    assert "(would be created)" not in result.output
+
+
+@pytest.mark.parametrize("denied", ["store", "parent"], ids=["existing-store", "parent-directory"])
+def test_up_check_reports_a_not_writable_falkor_store_location(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env, denied: str
+) -> None:
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "x.rdb").resolve()
+    store.write_bytes(b"stored graph")
+    _store_env(repo, store)
+    probed = _stub_all_ready_probe(monkeypatch)
+    before = _tree(tmp_path)
+
+    real_access = os.access
+    denied_path = store if denied == "store" else store.parent
+
+    def _access(path, mode, *args, **kwargs):
+        if Path(path).resolve() == denied_path:
+            return False
+        return real_access(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "access", _access)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert probed and all(path != store for path in probed)
+    assert store.read_bytes() == b"stored graph"
+    assert _tree(tmp_path) == before
+    row = _falkor_row(result.output)
+    assert row.startswith("[MISS]")
+    assert str(store) in row
+    assert str(denied_path) in row
+    assert ("not readable and writable" if denied == "store" else "not writable") in row
+    assert "[ok  ] llm: graphiti extraction" in result.output
+    assert "startup mode: unavailable" in result.output
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(28, "No space left on device"), PermissionError(13, "Permission denied")],
+    ids=["disk-full", "unreadable-lock"],
+)
+def test_up_check_reports_a_failed_copy_of_the_falkor_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env, error: OSError
+) -> None:
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "x.rdb").resolve()
+    store.write_bytes(b"stored graph")
+    _store_env(repo, store)
+    probed = _stub_all_ready_probe(monkeypatch)
+    destinations: list[Path] = []
+
+    def _copyfile(src, dst, *args, **kwargs):
+        destinations.append(Path(dst))
+        Path(dst).write_bytes(b"half")  # a partial copy is left behind
+        raise error
+
+    monkeypatch.setattr(shutil, "copyfile", _copyfile)
+    before = _tree(tmp_path)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert probed and all(path != store for path in probed)
+    assert len(destinations) == 1
+    assert probed[0].name != destinations[0].name, "a partial copy must not be the probed path"
+    assert probed[0].parent != store.parent
+    assert store.read_bytes() == b"stored graph"
+    assert _tree(tmp_path) == before
+    row = _falkor_row(result.output)
+    assert row.startswith("[MISS]")
+    assert str(store) in row
+    assert error.strerror in row
+    assert "copying" in row and "temporary directory" in row
+    assert "[ok  ] llm: graphiti extraction" in result.output
+    assert "startup mode: unavailable" in result.output
+
+
+def test_up_check_hint_carries_the_options_it_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(
+        app, ["up", "--check", "--repo", str(repo), "--provider", "openai", "--compose-neo4j"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "menhir up --provider openai --compose-neo4j" in result.output
+    assert next_step_hint(False) == (
+        "Next: run 'menhir up' to start the server (add --compose-neo4j for the bundled Neo4j)."
+    )
+    hint = next_step_hint(False, command="menhir up --provider openai --compose-neo4j")
+    assert hint == "Next: run 'menhir up --provider openai --compose-neo4j' to start the server."
+
+
+def test_up_check_says_it_would_write_a_missing_compose_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    compose_file = repo / "docker-compose.yml"
+    _stub_all_ready_probe(monkeypatch)
+
+    missing = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--compose-neo4j"])
+
+    assert missing.exit_code == 0, missing.output
+    assert f"[neo4j] would write: {compose_file}" in missing.output
+    assert "[neo4j] would run: docker compose up -d neo4j (skipped by --check)" in missing.output
+    assert not compose_file.exists()
+
+    compose_file.write_text("services: {neo4j: {}}\n", encoding="utf-8")
+    present = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--compose-neo4j"])
+
+    assert present.exit_code == 0, present.output
+    assert "[neo4j] would write:" not in present.output
+    assert compose_file.read_text(encoding="utf-8") == "services: {neo4j: {}}\n"
+
+
+def test_up_check_says_it_would_create_a_missing_state_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    state = tmp_path / "state"
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.chdir(tmp_path)
+    _stub_all_ready_probe(monkeypatch)
+
+    result = CliRunner().invoke(app, ["up", "--check"])
+
+    assert result.exit_code == 0, result.output
+    assert f"[state] would create directory: {state}" in result.output
+    assert not state.exists()
+
+
+def test_up_check_does_not_announce_an_existing_state_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(state))
+    monkeypatch.chdir(tmp_path)
+    _stub_all_ready_probe(monkeypatch)
+
+    result = CliRunner().invoke(app, ["up", "--check"])
+
+    assert result.exit_code == 0, result.output
+    assert "[state] would create directory:" not in result.output
+
+
+def test_up_check_next_command_names_every_option_it_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    base = tmp_path / "my checkout"
+    base.mkdir()
+    repo = _checkout(base)
+    _stub_all_ready_probe(monkeypatch)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "up",
+            "--check",
+            "--repo",
+            str(repo),
+            "--provider",
+            "openai",
+            "--compose-neo4j",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "8123",
+            "--allow-degraded",
+            "--wait-timeout",
+            "30",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    expected = (
+        f"Next: run 'menhir up --provider openai --compose-neo4j --repo \"{repo}\""
+        " --host 127.0.0.1 --port 8123 --allow-degraded --wait-timeout 30' to start the server."
+    )
+    assert expected in result.output
+
+
+def test_up_check_next_command_omits_options_left_at_their_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.chdir(repo)
+    _stub_all_ready_probe(monkeypatch)
+
+    result = CliRunner().invoke(app, ["up", "--check"])
+
+    assert result.exit_code == 0, result.output
+    next_line = next(line for line in result.output.splitlines() if line.startswith("Next:"))
+    assert next_line == (
+        "Next: run 'menhir up' to start the server (add --compose-neo4j for the bundled Neo4j)."
+    )
+
+
+def test_up_check_on_a_fresh_checkout_logs_no_missing_env_file_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    _isolate_check_env,
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+    caplog.set_level(logging.WARNING, logger="menhir.env_file")
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert not (repo / ".env").exists()
+    assert "ENV_FILE target" not in caplog.text
+
+
+@pytest.mark.parametrize("layout", ["copy", "missing-parent"])
+def test_up_check_probe_logs_and_failures_name_the_real_store(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    _isolate_check_env,
+    layout: str,
+) -> None:
+    from menhir.infrastructure.graph_backend import resolve_falkor_db_path
+
+    repo = _checkout(tmp_path)
+    if layout == "copy":
+        store = (tmp_path / "x.rdb").resolve()
+        store.write_bytes(b"stored graph")
+    else:
+        taken = (tmp_path / "taken.rdb").resolve()
+        taken.write_bytes(b"not a directory")
+        store = (taken / "x.rdb").resolve()
+    _store_env(repo, store)
+    probed: list[Path] = []
+
+    def _probe(settings: MemorySettings) -> RuntimeCapabilities:
+        path = resolve_falkor_db_path(settings)
+        probed.append(path)
+        error = OSError(2, "No such file or directory", str(path))
+        logging.getLogger("menhir.core.runtime_preflight").error(
+            "Embedded FalkorDBLite probe failed at %s: %s", path, error
+        )
+        return _caps(
+            neo4j_ready=False,
+            neo4j_status="unreachable",
+            failures=(
+                f"Embedded FalkorDBLite store check failed ({error}).",
+                f"Embedded FalkorDBLite store check failed at {path}.",
+            ),
+        )
+
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", _probe)
+    captured: list[tuple[RuntimeCapabilities, str | None]] = []
+    collect = up_module._collect_capabilities
+
+    def _capture(settings: MemorySettings, *, check: bool, backend: str):
+        result = collect(settings, check=check, backend=backend)
+        captured.append(result)
+        return result
+
+    monkeypatch.setattr(up_module, "_collect_capabilities", _capture)
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+    caplog.set_level(logging.ERROR, logger="menhir.core.runtime_preflight")
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert probed and all(path != store for path in probed)
+    [scratch] = probed
+    [(capabilities, problem)] = captured
+    assert (problem is None) is (layout == "copy")
+    scratch_forms = {
+        str(scratch),
+        str(scratch.resolve()),
+        str(scratch).replace("\\", "\\\\"),
+        str(scratch.resolve()).replace("\\", "\\\\"),
+    }
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "menhir.core.runtime_preflight"
+    ]
+    assert messages and any(str(store) in message for message in messages), messages
+    assert all(form not in message for message in messages for form in scratch_forms)
+    failures = "\n".join(capabilities.failures)
+    assert str(store) in failures
+    assert all(form not in failures for form in scratch_forms)
+
+
+def test_up_check_recopies_a_store_when_an_owner_starts_during_the_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "x.rdb").resolve()
+    store.write_bytes(b"stored graph")
+    _store_env(repo, store)
+    probed = _stub_all_ready_probe(monkeypatch)
+    lock_path = FalkorLiteRepository(store).lock_path
+    copies: list[Path] = []
+    snapshots: list[Path] = []
+    real_copyfile = shutil.copyfile
+    real_snapshot = FalkorLiteRepository.frozen_snapshot_copy
+
+    def _copyfile(src, dst, *args, **kwargs):
+        written = real_copyfile(src, dst, *args, **kwargs)
+        copies.append(Path(dst))
+        if len(copies) == 1:
+            lock_path.touch()
+        return written
+
+    def _snapshot(self, destination):
+        snapshots.append(Path(destination))
+        return real_snapshot(self, destination)
+
+    monkeypatch.setattr(shutil, "copyfile", _copyfile)
+    monkeypatch.setattr(FalkorLiteRepository, "frozen_snapshot_copy", _snapshot)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert len(snapshots) == 1
+    assert len(copies) == 2
+    assert snapshots[0].resolve() == probed[0]
+    assert [path.resolve() for path in copies] == [probed[0], probed[0]]
+    assert probed[0] != store
+    assert probed[0].name == store.name
+    assert probed[0].parent != store.parent
+    assert store.read_bytes() == b"stored graph"
+
+
+def test_up_check_probes_the_real_store_when_a_new_owner_holds_the_recopy_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    repo = _checkout(tmp_path)
+    store = (tmp_path / "x.rdb").resolve()
+    store.write_bytes(b"stored graph")
+    _store_env(repo, store)
+    probed = _stub_all_ready_probe(monkeypatch)
+    copies: list[Path] = []
+    real_copyfile = shutil.copyfile
+    in_stub = False
+    holders = contextlib.ExitStack()
+
+    def _copyfile(src, dst, *args, **kwargs):
+        nonlocal in_stub
+        if in_stub:
+            return real_copyfile(src, dst, *args, **kwargs)
+        copies.append(Path(dst))
+        written = real_copyfile(src, dst, *args, **kwargs)
+        if len(copies) == 1:
+            in_stub = True
+            try:
+                holders.enter_context(
+                    FalkorLiteRepository(store).frozen_snapshot_copy(tmp_path / "owner.rdb")
+                )
+            finally:
+                in_stub = False
+        return written
+
+    monkeypatch.setattr(shutil, "copyfile", _copyfile)
+    try:
+        result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo)])
+    finally:
+        holders.close()
+
+    assert result.exit_code == 0, result.output
+    assert len(copies) == 1
+    assert probed == [store]
+    assert store.read_bytes() == b"stored graph"

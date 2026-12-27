@@ -23,7 +23,9 @@ def remote_key(url: str) -> str:
         return ""
     scp = re.match(r"^[\w.-]+@([^:/]+):(.+)$", text)
     if scp:
-        text = f"ssh://{scp.group(1)}/{scp.group(2)}"
+        # `git@host:/org/repo` is an scp path with a leading slash; `ssh://host//org/repo` would
+        # key as `host//org/repo` and never match the same repository spelled without it.
+        text = f"ssh://{scp.group(1)}/{scp.group(2).lstrip('/')}"
     parts = urlsplit(text)
     path = parts.path.rstrip("/")
     if path.endswith(".git"):

@@ -171,3 +171,106 @@ async def test_allowlist_applies_regardless_of_tier(monkeypatch):
         monkeypatch, "", frozenset({"recall_memories"})
     )
     assert names == ["recall_memories"]
+
+
+@pytest.mark.asyncio
+async def test_stateless_http_has_no_rate_recall_and_logs_recall_queries(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from httpx import ASGITransport, AsyncClient
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    from menhir.mcp.contracts import BaseJsonTool, ToolScope
+
+    class _RecallProbeTool(BaseJsonTool):
+        name = "recall_probe"
+        scope = ToolScope.NAMESPACED
+        required_tier = "readonly"
+        title = "Recall Probe"
+        description = "Return a small recall payload."
+        oauth_scopes = ("menhir:read",)
+        read_only_hint = True
+        destructive_hint = False
+        open_world_hint = False
+
+        async def endpoint(self, query: str) -> str:
+            return self.render_recall_json(
+                {"query": query, "items": [{"uuid": "probe-1"}]},
+                log_context={"namespace": "probe-ns", "limit": 1},
+            )
+
+    monkeypatch.delenv(mcp_remote.TOOL_SEARCH_ENV, raising=False)
+    monkeypatch.setenv("MENHIR_TELEMETRY_RECORD_RECALL_QUERIES", "true")
+    monkeypatch.setattr(mcp_remote, "get_request_tier", lambda: "operator")
+    monkeypatch.setattr(mcp_remote, "get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_request_tier", lambda: "operator")
+    monkeypatch.setattr("menhir.mcp.contracts_tool.get_client_tool_allowlist", lambda: frozenset())
+    monkeypatch.setattr("menhir.mcp.contracts_tool.require_trusted_client_identity", lambda: None)
+    monkeypatch.setattr(
+        "menhir.mcp.service_access.get_request_session",
+        lambda: SimpleNamespace(session_id="derived-session", client_id="shared-app"),
+    )
+    store = MagicMock()
+    monkeypatch.setattr("menhir.mcp.telemetry.telemetry_store", store)
+    mounted, server = mcp_remote.create_mcp_streamable_http_app()
+    _RecallProbeTool().register(server)
+
+    # The combined server mounts this handler directly, not the factory's outer app.
+    app = Starlette(routes=[Route("/mcp-http", endpoint=mounted.routes[0].app)])
+    async with server.session_manager.run(), AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        async def rpc(method: str, params: dict | None = None) -> dict:
+            response = await client.post(
+                "/mcp-http",
+                headers={"Accept": "application/json, text/event-stream"},
+                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+            )
+            response.raise_for_status()
+            if response.headers["content-type"].startswith("application/json"):
+                return response.json()
+            return json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
+
+        catalog = await rpc("tools/list")
+        assert "rate_recall" not in {tool["name"] for tool in catalog["result"]["tools"]}
+
+        refusal = await rpc(
+            "tools/call", {"name": "rate_recall", "arguments": {"score": "useful"}}
+        )
+        assert refusal["result"]["isError"] is True
+        assert "Unknown tool" in json.dumps(refusal)
+        assert "unavailable on stateless HTTP" not in json.dumps(refusal)
+
+        plain = await rpc(
+            "tools/call", {"name": "recall_probe", "arguments": {"query": "probe query"}}
+        )
+        assert "probe query" in json.dumps(plain) and "recall_id" not in json.dumps(plain)
+        assert store.record_recall_query.call_count == 1
+        direct_kwargs = store.record_recall_query.call_args.kwargs
+        assert (direct_kwargs["operation"], direct_kwargs["query"]) == (
+            "recall_probe",
+            "probe query",
+        )
+
+        monkeypatch.setenv(mcp_remote.TOOL_SEARCH_ENV, "1")
+        wrapped = await rpc("tools/call", {
+            "name": mcp_remote.CALL_TOOL_NAME,
+            "arguments": {"name": "recall_probe", "arguments": {"query": "probe query"}},
+        })
+        assert "probe query" in json.dumps(wrapped) and "recall_id" not in json.dumps(wrapped)
+        assert store.record_recall_query.call_count == 2
+        wrapped_kwargs = store.record_recall_query.call_args.kwargs
+        assert (wrapped_kwargs["operation"], wrapped_kwargs["query"]) == (
+            "recall_probe",
+            "probe query",
+        )
+
+        refused_wrapper = await rpc("tools/call", {
+            "name": mcp_remote.CALL_TOOL_NAME,
+            "arguments": {"name": "rate_recall", "arguments": {"score": "useful"}},
+        })
+        assert refused_wrapper["result"]["isError"] is True
+        assert "Unknown tool" in json.dumps(refused_wrapper)

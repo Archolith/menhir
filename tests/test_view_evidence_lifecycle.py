@@ -14,6 +14,7 @@ from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 class _CaptureNeo4j:
@@ -55,10 +56,12 @@ def test_fact_create_is_refused_before_persistence_when_evidence_is_missing() ->
             namespace="project",
             counter="widgets",
             value=2,
-            episode_uuids=["missing-evidence"],
+            episode_uuids=["missing-evidence"], read_epoch=NEW_TEXT,
         )
 
-    assert len(neo4j.calls) == 1
+    # The resolver, then the read-only fence check that names an erase as the reason.
+    assert len(neo4j.calls) == 2
+    assert "SET " not in neo4j.calls[1][0] and "MERGE " not in neo4j.calls[1][0]
     resolver_query = neo4j.calls[0][0]
     assert "UNWIND $eps AS eid" in resolver_query
     assert "OPTIONAL MATCH (te:TurnEvidence {turn_id: eid})" in resolver_query

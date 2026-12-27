@@ -234,6 +234,14 @@ async def test_recall_default_still_touches_nodes(
     assert stub_memory_graph_adapter.touch_count > 0
 
 
+def _counter_view_meta(*, current: bool) -> dict[str, str | bool]:
+    return {
+        "is_view": True, "is_quantstate": True, "view_kind": "counter", "view_class": "FACT",
+        "view_audience": "RECALL", "view_current": current, "retired": False,
+        "view_provenance_live": True,
+    }
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_trace_records_view_reachability(
@@ -241,7 +249,7 @@ async def test_trace_records_view_reachability(
 ) -> None:
     _setup(
         stub_graphiti_client, stub_memory_graph_adapter,
-        view_meta={"view_kind": "counter", "view_current": True},
+        view_meta=_counter_view_meta(current=True),
     )
     svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
 
@@ -276,7 +284,7 @@ async def test_trace_view_reachability_ignores_superseded_views(
     """A stale View version surfaced via include_superseded must not count as reached."""
     _setup(
         stub_graphiti_client, stub_memory_graph_adapter,
-        view_meta={"view_kind": "counter", "view_current": False},
+        view_meta=_counter_view_meta(current=False),
     )
     svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
 

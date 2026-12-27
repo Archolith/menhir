@@ -37,7 +37,7 @@ single-operator trust model and are not a general multi-tenant isolation claim.
 
 ## SBOM
 
-The checked-in SBOM is CycloneDX 1.6 JSON with `reproducible=true` and 97 components,
+The checked-in SBOM is CycloneDX 1.6 JSON with `reproducible=true` and 114 components,
 plus `archolith-menhir` 0.3.22 as the root component. It was generated on Windows, so the
 Linux-only `jeepney` and `secretstorage` from the lock are not inventoried. Representative
 versions in that generated environment are:
@@ -51,7 +51,7 @@ versions in that generated environment are:
 | `joserfc` | 1.7.7 |
 | `neo4j` | 6.2.0 |
 | `openai` | 2.45.0 |
-| `pydantic` | 2.13.4 |
+| `pydantic` | 2.14.3 |
 
 The SBOM inventories the environment used to generate it. Source dependencies in
 `pyproject.toml` may move to a different reviewed commit before the next SBOM refresh;
@@ -59,9 +59,12 @@ release authority must bind the source pins, wheel, and generated SBOM together.
 Environment introspection also does not provide distribution-artifact hashes. A
 hash-bearing inventory requires hash-pinned build inputs.
 
-Regenerate from a clean environment:
+Regenerate from a clean environment that holds the locked runtime dependencies but not Menhir
+itself, which would write the local checkout path into the file. Run it in a POSIX shell (Git Bash on
+Windows), after regenerating `THIRD-PARTY-LICENSES.txt`, because the SBOM embeds that file:
 
 ```bash
+UV_PROJECT_ENVIRONMENT=<clean-venv> uv sync --frozen --no-dev --no-install-project
 uvx --from cyclonedx-bom cyclonedx-py environment <clean-venv>/Scripts/python.exe \
     --pyproject pyproject.toml --mc-type application --of JSON --sv 1.6 \
     --gather-license-texts --output-reproducible -o sbom.json

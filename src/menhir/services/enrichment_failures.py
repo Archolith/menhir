@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from menhir.domain.self_identity import SelfSubjectEndpointCollisionError
+from menhir.infrastructure.episode_lifecycle_core import CONTEXT_WINDOW_MARKERS
 from menhir.infrastructure.episode_repository import is_context_window_error_text
-from menhir.infrastructure.fence_reasons import PERMANENT_FENCE_REASONS
+from menhir.infrastructure.fence_reasons import (
+    PERMANENT_FENCE_REASONS,
+    TRANSIENT_FENCE_REASONS,
+)
 from menhir.infrastructure.openai_rate_limit import (
+    BILLING_TEXT_MARKERS,
     QUOTA_REASON_CODE,
     TRANSIENT_PAYMENT_REASON_CODE,
     billing_marker_in_text,
@@ -215,6 +220,68 @@ def persisted_failure_text(error: BaseException) -> str:
     ):
         return f"{TRANSIENT_PAYMENT_REASON_CODE}: {text}"
     return text
+
+
+#: Every fixed word a persisted failure text is graded by. A marker list that a grader matches
+#: against ``processing_error`` must be here, or clearing an error would change its retry.
+_GRADING_MARKERS = tuple(
+    dict.fromkeys(
+        (
+            SelfSubjectEndpointCollisionError.reason_code,
+            DEADLINE_REASON_CODE,
+            QUOTA_REASON_CODE,
+            TRANSIENT_PAYMENT_REASON_CODE,
+            *BILLING_TEXT_MARKERS,
+            *_BUDGET_REFUSAL_MARKERS,
+            *_SESSION_WINDOW_REFUSAL_MARKERS,
+            *CONTEXT_WINDOW_MARKERS,
+            *_UNKNOWN_REMOTE_TIMEOUT_MARKERS,
+            *_MANUAL_REVIEW_MARKERS,
+            *_TERMINAL_ERROR_MARKERS,
+            *_RETRYABLE_ERROR_MARKERS,
+        )
+    )
+)
+#: Whole error texts Menhir writes itself. They hold no message text, so they are kept.
+_FIXED_ERROR_TEXTS = frozenset(
+    {
+        "deleted_by_user",
+        "zero_extraction_reset",
+        "pending_attempts_exhausted",
+        "pending_transient_exhausted",
+        *(
+            f"{reset}{suffix}"
+            for reset in (
+                "lease_missing_reset",
+                "lease_expired_reset",
+                "orphaned_enriching_reset",
+                "manual_lease_release",
+                "worker_shutdown_release",
+            )
+            for suffix in ("", "_attempts_exhausted")
+        ),
+    }
+)
+CLEARED_ERROR_LABEL = "error text cleared"
+
+
+def content_free_failure_text(text: str) -> str:
+    """*text* reduced to the fixed words it is graded by, so it can quote no message (#895).
+
+    Every grader of persisted text matches fixed words, so the reduced text gets the same grade
+    and the same retry as the full one.
+    """
+    normalized = _normalize_error_text(text)
+    if not normalized or normalized in _FIXED_ERROR_TEXTS:
+        return text
+    label = CLEARED_ERROR_LABEL
+    if normalized.startswith(_FENCE_PREFIXES):
+        prefix = normalized[: normalized.index(":") + 1]
+        reason = _fence_reason_from_text(normalized)
+        if reason in PERMANENT_FENCE_REASONS or reason in TRANSIENT_FENCE_REASONS:
+            return f"{prefix} {reason}"
+        label = f"{prefix} {label}"
+    return "; ".join((label, *(marker for marker in _GRADING_MARKERS if marker in normalized)))
 
 
 def classify_enrichment_failure(error: object | None, *, error_type: object | None = None) -> str:

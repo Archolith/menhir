@@ -10,21 +10,36 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Protocol
 from menhir.domain.exact_json import dumps_exact
+from menhir.domain.namespace import DEFAULT_NAMESPACE
 from menhir.domain.scalar_history import MALFORMED_VALID_AT
 from menhir.domain.scalar_state_fold import FoldResult
+from menhir.infrastructure.publish_fence import GateFence
 
 logger = logging.getLogger("menhir.services.scalar_state_service")
 
 
 class _AssertionSource(Protocol):
     def materializable_assertions_for_entity(
-        self, subject_uuid: str, *, namespace: str | None = None
+        self, subject_uuid: str, *, namespace: str | None = None, read_guarded: bool = False,
     ) -> list[dict[str, Any]]: ...
 
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def rebind_assertions(
         self, *, absorbed_uuid: str, survivor_uuid: str, merge_op_id: str,
-        namespace: str | None = None,
+        namespace: str | None = None, operation_kind: str = "ENTITY_MERGE",
     ) -> dict[str, Any]: ...
+
+    def rebind_split_assertions(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def split_claim_state(
+        self, *, original_uuid: str, new_uuid: str, split_op_id: str,
+        source_keys: list[str], namespace: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
 
     def restore_rebound_assertions(
         self, *, merge_op_id: str, namespace: str | None = None
@@ -63,9 +78,18 @@ class _AssertionSource(Protocol):
         self, *, unmerge_op_id: str, merge_op_id: str
     ) -> list[str]: ...
 
+    def namespaces_for_split(
+        self, *, split_op_id: str, original_uuid: str, source_keys: list[str]
+    ) -> list[str]: ...
+
+    def namespaces_for_split_undo(
+        self, *, undo_op_id: str, split_op_id: str, new_uuid: str
+    ) -> list[str]: ...
+
     def pending_projection_repairs(
         self, *, operation_id: str | None = None, namespaces: list[str] | None = None,
-        limit: int = 200,
+        limit: int = 200, erase_op_id: str | None = None,
+        operation_kinds: list[str] | None = None, skip_erasing: bool = False,
     ) -> list[dict[str, Any]]: ...
 
     def mark_projection_repair_complete(self, repair_key: str) -> bool: ...
@@ -76,6 +100,8 @@ class _AssertionSource(Protocol):
 
 
 class _ViewSink(Protocol):
+    def read_gate_fence(self, namespace: str | None) -> GateFence: ...
+
     def record_scalar_state(self, **kwargs: Any) -> dict[str, Any]: ...
 
     def list_scalar_state_views(
@@ -105,6 +131,14 @@ def _slot_of_view(v: dict[str, Any]) -> tuple[str, str, str, str]:
         str(v.get("value_kind", "")).strip().lower(),
         str(v.get("unit", "") or "").strip().lower(),
     )
+
+
+def _blank_spellings(written: list[dict[str, Any]]) -> set[str]:
+    """The keys that the default-silo Views in ``written`` had when a missing namespace was stored
+    as an empty key segment. Such a View is an older copy of one just written."""
+    prefix = f"{DEFAULT_NAMESPACE}::"
+    keys = (str(w.get("view_key") or "") for w in written)
+    return {f"::{key[len(prefix):]}" for key in keys if key.startswith(prefix)}
 
 
 def _retirement_reason(vslot: tuple[str, str, str, str], result: FoldResult) -> str:

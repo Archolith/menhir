@@ -131,7 +131,7 @@ def test_cf216_a_named_namespace_scopes_the_flagged_read() -> None:
     assert "group_ids" not in params
     # Both twins are flagged now, so the Graphiti twin is suppressed only when its
     # same-tenant queue twin would itself be returned by this read (Falkor-safe form).
-    twin_clause = _flagged_twin_exclusion_cypher(render_native=False)
+    twin_clause = _flagged_twin_exclusion_cypher()
     assert twin_clause in query
     assert "_q.resolved_episode_uuid = n.uuid" in query
     assert "coalesce(_q.user_flagged, false) = true" in query

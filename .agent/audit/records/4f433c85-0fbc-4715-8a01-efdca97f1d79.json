@@ -1,0 +1,423 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.3.3 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "04e625d99be8b8101c2eb916cc93555a7c50e4fd",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "09d75d665d97aa1326b3d6529a5468ca63e35f0b",
+        "path": "src/menhir/api/routes_mutations.py"
+      },
+      {
+        "blob": "d35a59e11bf924dbdb26760e0e253d7c3d65497e",
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py"
+      },
+      {
+        "blob": "87805861f874665c484d8e4c3a1f2b9f0ca27518",
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py"
+      },
+      {
+        "blob": "740a04a6b23f3a1f6530525de376b2fc77b66444",
+        "path": "src/menhir/domain/erase_target.py"
+      },
+      {
+        "blob": "02140f7566e7a1088f8d8814e90c6d49d4fdcdd8",
+        "path": "src/menhir/domain/erasure.py"
+      },
+      {
+        "blob": "db3e2b62f7d85aca400cc8f9771436cb2c651ae0",
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py"
+      },
+      {
+        "blob": "67561b64af24bc76fd45fd7475f7f69f2d8d8bf4",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "33d90df0711791c95825f419e984032734cb5a3a",
+        "path": "src/menhir/infrastructure/erasure_subjects.py"
+      },
+      {
+        "blob": "ac0da1d3912d4522a862eb0eced726fc1092f7bd",
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py"
+      },
+      {
+        "blob": "7f249e5faddf916cb4a4a0991b6b3619e429a081",
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py"
+      },
+      {
+        "blob": "7b1134a67fbe0b20ca8f7fbad45b707954e5f9c2",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py"
+      },
+      {
+        "blob": "5eb4cc28cd35ae000d847009a7240d6f86a13c85",
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py"
+      },
+      {
+        "blob": "6f4be4fb326b8b9d136a8e73dbb22cf0b884d1ba",
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py"
+      },
+      {
+        "blob": "371f4109316d8cf81400c4dfbb4d1443851fec80",
+        "path": "src/menhir/infrastructure/namespace_rebuild_erase.py"
+      },
+      {
+        "blob": "dba565b421d93242bd6f7bc235d443813e5212b5",
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py"
+      },
+      {
+        "blob": "a47fdb4f316907735e1d69454a9aa9f2c1b40c10",
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py"
+      },
+      {
+        "blob": "ce4b86f9de3479666de1ced54834b23a57627a50",
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py"
+      },
+      {
+        "blob": "616fb78a8fc4f312d8393662065465d936bdec18",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py"
+      },
+      {
+        "blob": "97460bd49231f47838cf1468b60e08de95f2a358",
+        "path": "src/menhir/mcp/tools/ingest/delete_memories.py"
+      },
+      {
+        "blob": "e59fd63dacfba4a23da1e4e42bc35e4dc8184cda",
+        "path": "src/menhir/mcp/tools/ingest/delete_memory.py"
+      },
+      {
+        "blob": "a72cd17871784583e1161eb4a4f16bb94c471396",
+        "path": "src/menhir/mcp/tools/ops/delete_namespace.py"
+      },
+      {
+        "blob": "06e5942d84fd58e3e5ca8015d39d6b3479dda420",
+        "path": "src/menhir/services/delete_coordinator.py"
+      },
+      {
+        "blob": "e423b63a7de5b120c646f6f30d93276e9467de4a",
+        "path": "src/menhir/services/erasure_backfill.py"
+      },
+      {
+        "blob": "205fa058477a6b0d121359589d6e5dc7eb87b7da",
+        "path": "src/menhir/services/erasure_compensation.py"
+      },
+      {
+        "blob": "fdb60f435ec98044c8b2a84849ae02ad7b59bbd6",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "5643b399d9f80bf52bd8eebe86f4a438bb157760",
+        "path": "src/menhir/services/graphiti_reextract.py"
+      },
+      {
+        "blob": "b2fbeabec373fbf59bb4b92317f740ef6b16182b",
+        "path": "src/menhir/services/maintenance_scheduler.py"
+      },
+      {
+        "blob": "982dfb5d63f763031cbe969946307c92f9f6566a",
+        "path": "src/menhir/services/saga_preflight.py"
+      },
+      {
+        "blob": "94451f651f2ced37d4c50d706a09bdb91aace0e4",
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py"
+      },
+      {
+        "blob": "d7e9e931b0bf8f9157176bcc5490b2060976fbde",
+        "path": "tests/e2e/test_e2e_21_erasure.py"
+      },
+      {
+        "blob": "d23f159d4cd9ce046ff012bf1f5d96fac52d6448",
+        "path": "tests/services/test_content_operation_redaction.py"
+      },
+      {
+        "blob": "b8c432db6b3743e026a32ea0d2f42010ad61d25c",
+        "path": "tests/test_cf165_turn_evidence_direct.py"
+      },
+      {
+        "blob": "dab889a8f39790a091e75e528eb6fbbe1a6d02e2",
+        "path": "tests/test_erase_target_validation.py"
+      },
+      {
+        "blob": "4e104bb52fef3c8902c90a8a4d12e223278da883",
+        "path": "tests/test_erasure_backfill.py"
+      },
+      {
+        "blob": "bdc2e9f9aecf77c6ed87cf5ed0549711ff199feb",
+        "path": "tests/test_erasure_coordinator.py"
+      },
+      {
+        "blob": "aa45d8a29a164ad7d2d9f92b987f437a723d2b4f",
+        "path": "tests/test_erasure_coordinator_live.py"
+      },
+      {
+        "blob": "7daa0a1c76fb0ef66fa2b5e399158737e09539e8",
+        "path": "tests/test_erasure_inflight_race.py"
+      },
+      {
+        "blob": "4e5098107a24f8ffe0525d44c33ce4aff977dc38",
+        "path": "tests/test_erasure_inflight_tombstone.py"
+      },
+      {
+        "blob": "07c92ca07fba0cf0a0dd6c9f36e911edbc47137c",
+        "path": "tests/test_erasure_r0_namespace_online.py"
+      },
+      {
+        "blob": "45fc7ac22b1775ce02448b06f47ec7468c4c08da",
+        "path": "tests/test_erasure_r0_offline.py"
+      },
+      {
+        "blob": "c5a7cd1f73a8ba831965424c4e4feb10bc0991b9",
+        "path": "tests/test_erasure_r0_online.py"
+      },
+      {
+        "blob": "e2ac73edcca2bf152fa39c5b0821f5be069db327",
+        "path": "tests/test_namespace_erase_subordinates.py"
+      },
+      {
+        "blob": "4960858ca2a239dc90aca5ff87aa03bc4161415a",
+        "path": "tests/test_namespace_rebuild_erase_live.py"
+      },
+      {
+        "blob": "7803aabc10af7a85f3f180d513fcb8fd1b55e8cb",
+        "path": "tests/test_namespace_rebuild_erase_refusal.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/domain/legacy_snapshot.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+      "src/menhir/infrastructure/telemetry/erasure_purge.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/graphiti_reextract.py",
+      "src/menhir/services/merge_recoverability.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/services/test_content_operation_redaction.py tests/test_cf165_turn_evidence_direct.py tests/test_erase_target_validation.py tests/test_erasure_backfill.py tests/test_erasure_coordinator.py tests/test_erasure_inflight_race.py tests/test_erasure_inflight_tombstone.py tests/test_erasure_r0_offline.py tests/test_namespace_erase_subordinates.py tests/test_namespace_rebuild_erase_refusal.py (97 passed, 26 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/e2e/test_e2e_21_erasure.py, tests/test_erasure_coordinator_live.py, tests/test_erasure_r0_namespace_online.py, tests/test_erasure_r0_online.py, tests/test_namespace_rebuild_erase_live.py (E2E/online/live tests)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "ef58f8d9b79433795ae5b90829e51f50a38738a9ff5f54df24d942646b604419"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X01",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F01",
+      "status": "open",
+      "summary": "ErasureCoordinator calls self.subjects.mark_purged(op_id) BEFORE checking 'if leftover:', immediately lifting read-suppression on FLAGGED_UUID subjects when residual content quarantines the op and causing later replay to see 0 unpurged subjects and commit without purging residue (erasure_coordinator.py:483-487,521-532)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F02",
+      "status": "open",
+      "summary": "erasure_compensation._erase_and_clear discards coordinator.erase_memory() return value and unconditionally clears erasure_compensation_pending / marks 'compensated' even on PREPARE_FAILED, RESIDUAL_CONTENT, or ERASED_INCOMPLETE (erasure_compensation.py:17-20,41-95)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F03",
+      "status": "open",
+      "summary": "ErasureCoordinator.replay_prepared_row passes seal=None on crash-before-seal (skipping seal_memory, closure discovery, and fencing) and on namespace replay loops _delete_memory_targets over up to 40k individual UUIDs after delete_namespace (erasure_coordinator.py:659-715,792-810)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F04",
+      "status": "open",
+      "summary": "DERIVED_UUID and FLAGGED_UUID subjects are recorded AFTER graph delete and AFTER fence.release(op_id) (crash window loses merge_absorbed_uuids and opens suppression gap); partial seal_memory failure on FalkorDB skips finally release (erasure_coordinator.py:394-462)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F05",
+      "status": "open",
+      "summary": "erasure_fence._TARGET_KEYS_CYPHER omits TypedAssertion (so seal_memory returns empty SealResult with no fence/marker/namespace check), and erase_target_namespace_keys omits TypedEventAssertion; missing normalize_namespace() in memory_queries_erasure.py:92, erasure_fence.py:420, and namespace_rebuild_erase.py:323."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F06",
+      "status": "open",
+      "summary": "Uncaught PermissionError in delete_namespace REST/MCP/phase3_reset returns HTTP 500 instead of 403/McpToolRefusal; phase3_reset double-purges TurnEvidence (always reporting 0) and hides PREPARE_FAILED as HTTP 200 (delete_namespace.py:66-71, routes_mutations.py:48-52, routes_handlers.py:266-275, backend_runtime_data_ops_delete.py:51-56,113-167)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F07",
+      "status": "open",
+      "summary": "Leaked SQLite connections ('with connect_telemetry_db(...) as conn:' does not close connections in Python sqlite3) can retain WAL snapshots and starve PRAGMA wal_checkpoint(TRUNCATE), falsely downgrading erasures to ERASED_INCOMPLETE (erasure_coordinator.py:285-545, erasure_subjects.py:70-325)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F08",
+      "status": "open",
+      "summary": "Shared TypedEventAssertionHead deleted on Falkor/native namespace erase when another namespace's TypedEventAssertion has NULL namespace (NULL <> $namespace is falsy) (memory_queries_namespace_erase.py:30-32); memory_queries_namespace_erase.py:256 and count_namespace use exact {namespace: $ns} instead of tenant_scope_cypher."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F09",
+      "status": "open",
+      "summary": "Idempotent re-erase reports GRAPH_ALREADY_ABSENT instead of NOTHING_TO_ERASE (purge_content UPDATE lacks IS NOT NULL guard); describe_erase omits 4 incomplete_reasons (unfenced_inflight, fence_release_failed, merge_audits_unscrubbed, late_twin_erase_failed); journal records 'complete' before downgrading to ERASED_INCOMPLETE."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F10",
+      "status": "open",
+      "summary": "namespace_rebuild_erase.py misses legacy unplanned twins (publish_seq IS NULL), skips twin namespace check, and double-counts entities_kept & unknown; delete_memories.py dry-run misses foreign TurnEvidence/TypedAssertion and has no time budget; erasure_backfill misses empty-string '' lineage; TurnEvidencePurgeMixin.evidence_stats compares timestamps lexicographically (X03)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4f433c85-0fbc-4715-8a01-efdca97f1d79/F11",
+      "status": "open",
+      "summary": "Zero unit tests for DeleteMemoriesTool, DeleteNamespaceTool, ErasureCoordinator with fence repository / RESIDUAL_CONTENT replay, erasure_compensation error paths, or purge_namespace_falkor."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4f433c85-0fbc-4715-8a01-efdca97f1d79",
+  "reviewed_at": "2026-12-14T19:55:00Z",
+  "reviewed_commit": "72bf9a3f0c6f7ee40836b5ece42715b20914da1f",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a code-reviewer (Gemini 4 Neon) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.3.3 at 71908833. Online/live Neo4j tests and tests/e2e/test_e2e_21_erasure.py (E2E never runs locally) not run.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.3.3",
+  "unknowns": [
+    "Live Neo4j/Falkor timing for WAL checkpoint contention and 40k-member namespace replay."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Dead purge reassignment in erasure_coordinator.py:447-449; unused imports.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "mark_purged before residual check; compensation ignores erase outcome; replay skips seal; rebuild_erase legacy twins; dry-run gaps; backfill '' lineage.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I3/I4/I5 gaps across seal_memory(TypedAssertion), post-delete subject recording, residual suppression lift, and rebuild_erase.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Fence released before DERIVED_UUID/FLAGGED_UUID recorded; leaked SQLite connections starving WAL checkpoint; non-atomic Falkor purge_namespace.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "mark_purged breaks residual replay; compensation clears pending on failed erase; replay skips seal and loops 40k targets.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "NULL namespace deletes shared TypedEventAssertionHead; backfill '' lineage mismatch.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Residual FLAGGED_UUID suppression lifted early; unredacted '' lineage rows.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "PermissionError -> 500; PREPARE_FAILED -> 200; repeat erase claims GRAPH_ALREADY_ABSENT; describe_erase omits 4 incomplete_reasons.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "phase3_reset double-purges TurnEvidence; missing PermissionError mapping on REST/MCP.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "Namespace replay runs up to 40k per-UUID transactions; leaked SQLite connections; redundant 3rd lookup & unbounded dry-run in delete_memories.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero unit tests for DeleteMemoriesTool, DeleteNamespaceTool, coordinator+fence/residual replay, compensation errors, purge_namespace_falkor.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Dead assignment, redundant local import json, unused imports.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "4 stale docstrings across turn_evidence_repository_purge, routes_mutations, erasure_backfill, erasure_purge, saga_preflight.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Namespace erase omits EVENT_HISTORY_ENTRY view retirement; surviving_event_source miscomputes reconstructible.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "describe_erase drops 4 incomplete_reasons; journal observed says 'complete' on ERASED_INCOMPLETE; phase3_reset reports turn_evidence_deleted=0.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "mark_purged before residual check; compensation clears on failed erase; replay skips seal; fence released before derived/flagged recorded; seal_memory omits TypedAssertion.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Missing normalize_namespace; uncaught PermissionError; {namespace: $ns} vs tenant_scope_cypher; rebuild_erase twin namespace unchecked.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lexicographic timestamp comparison in TurnEvidencePurgeMixin.evidence_stats (turn_evidence_repository_purge.py:289-291).",
+      "verdict": "fail"
+    }
+  ]
+}

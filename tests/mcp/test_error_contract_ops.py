@@ -24,7 +24,6 @@ from menhir.mcp.tools.ops.list_clients import ListClientsTool
 from menhir.mcp.tools.ops.list_enrichment_queue import ListEnrichmentQueueTool
 from menhir.mcp.tools.ops.list_namespace_memories import ListNamespaceMemoriesTool
 from menhir.mcp.tools.ops.mint_client import MintClientTool
-from menhir.mcp.tools.ops.rate_recall import RateRecallTool
 from menhir.mcp.tools.ops.relocate_artifact_source import RelocateArtifactSourceTool
 from menhir.mcp.tools.ops.reopen_todo import ReopenTodoTool
 from menhir.mcp.tools.ops.resolve_todo import ResolveTodoTool
@@ -41,7 +40,7 @@ NS = "tenant-a"
 
 async def _scoped_only_unscoped_hits(uuid, namespace=None, **_kw):
     """Lookup that finds the object only without a namespace: it lives in another silo."""
-    return None if namespace else {"uuid": uuid}
+    return None if namespace else {"uuid": uuid, "namespace": "tenant-b"}
 
 
 def _backend(**attrs):
@@ -128,7 +127,7 @@ async def test_link_memory_to_todo_unsupported_relation() -> None:
 async def test_link_memory_to_todo_outside_namespace(which: str) -> None:
     backend = _foreign_backend()
     if which == "memory":
-        backend.get_todo = AsyncMock(return_value={"uuid": "t"})
+        backend.get_todo = AsyncMock(return_value={"uuid": "t", "namespace": NS})
     out = await _run(
         LinkMemoryToTodoTool(), backend,
         memory_uuid="m", todo_uuid="t", relation="mentions", namespace=NS,
@@ -218,7 +217,8 @@ async def test_link_artifacts_failures() -> None:
     backend = _backend(
         get_artifact=AsyncMock(
             side_effect=lambda uuid, namespace=None: (
-                {"uuid": uuid} if (uuid == "s" or not namespace) else None
+                {"uuid": uuid, "namespace": NS if uuid == "s" else "tenant-b"}
+                if (uuid == "s" or not namespace) else None
             )
         )
     )
@@ -252,7 +252,8 @@ async def test_supersede_artifact_failures() -> None:
     backend = _backend(
         get_artifact=AsyncMock(
             side_effect=lambda uuid, namespace=None: (
-                {"uuid": uuid} if (uuid == "n" or not namespace) else None
+                {"uuid": uuid, "namespace": NS if uuid == "n" else "tenant-b"}
+                if (uuid == "n" or not namespace) else None
             )
         )
     )
@@ -260,6 +261,7 @@ async def test_supersede_artifact_failures() -> None:
         SupersedeArtifactTool(), backend, new_uuid="n", old_uuid="o", namespace=NS
     )
     error_of(out, code="outside_namespace")
+    assert "artifact o" in text_of(out)
     backend = _backend(supersede_artifact=AsyncMock(return_value={"applied": False}))
     out = await _run(SupersedeArtifactTool(), backend, new_uuid="n", old_uuid="o")
     error_of(out, code="refused")
@@ -378,7 +380,7 @@ async def test_list_enrichment_queue_invalid_state() -> None:
     backend.list_episode_processing.assert_not_awaited()
 
 
-# --- provenance / rate_recall --------------------------------------------------------------
+# --- provenance ----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -390,30 +392,6 @@ async def test_get_provenance_outside_namespace_and_not_found() -> None:
     out = await _run(GetProvenanceTool(), backend, node_uuid="n1")
     error_of(out, code="not_found", tool="get_provenance")
     assert "No node found with uuid=n1." in text_of(out)
-
-
-@pytest.mark.asyncio
-async def test_rate_recall_invalid_score() -> None:
-    out = await _run(RateRecallTool(), _backend(), score="great")
-    error_of(out, code="invalid_argument", tool="rate_recall")
-    assert "Invalid score 'great'" in text_of(out)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("recall_id", "fragment"),
-    [
-        ("r-1", "no recall found for recall_id 'r-1'"),
-        (None, "no unrated recall found for this session"),
-    ],
-)
-async def test_rate_recall_no_recall_found(monkeypatch, recall_id, fragment) -> None:
-    from menhir.mcp.telemetry import telemetry_store
-
-    monkeypatch.setattr(telemetry_store, "record_recall_feedback", lambda **_kw: None)
-    out = await _run(RateRecallTool(), _backend(), score="useful", recall_id=recall_id)
-    error_of(out, code="not_found", tool="rate_recall")
-    assert fragment in text_of(out)
 
 
 # --- namespace operations ------------------------------------------------------------------

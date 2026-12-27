@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import os
@@ -37,6 +38,17 @@ SCANNER_REPOSITORIES = {
     "grype": frozenset({"anchore/grype", "docker.io/anchore/grype"}),
 }
 SEVERITIES = ("Unknown", "Negligible", "Low", "Medium", "High", "Critical")
+# Temporary exceptions to the "no Critical findings" policy (#1586), keyed by the exact
+# (CVE, package type, package, version). Each is valid through its expiry date (UTC). Adding or
+# extending one is a security policy decision for the repository owner.
+_NO_MODULE_LOAD = (
+    "The vulnerable Perl module Module::Load is not in the Python base image, and Debian has no fix."
+)
+ACCEPTED_CRITICAL_FINDINGS: dict[tuple[str, str, str, str], tuple[date, str]] = {
+    ("CVE-2026-151128", "deb", "perl-base", "5.40.1-6+deb13u1"): (date(2027, 1, 20), _NO_MODULE_LOAD),
+    ("CVE-2026-151129", "deb", "perl-base", "5.40.1-6+deb13u1"): (date(2027, 1, 20), _NO_MODULE_LOAD),
+}
+MAX_NAMED_FINDINGS = 10
 MAX_EVIDENCE_BYTES = 256 * 1024 * 1024
 CANONICAL_SOURCE_REPOSITORY = "Archolith/menhir"
 MAX_FAILURE_DETAIL_CHARS = 1000
@@ -326,6 +338,27 @@ def validate_sbom(
     }
 
 
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _finding_identity(match: dict[str, Any]) -> tuple[str, str, str, str]:
+    """The (CVE, package type, package, version) of a Grype match, "unknown" where absent."""
+    artifact = match.get("artifact")
+    if not isinstance(artifact, dict):
+        artifact = {}
+    values = (
+        match["vulnerability"].get("id"),
+        artifact.get("type"),
+        artifact.get("name"),
+        artifact.get("version"),
+    )
+    cve, kind, name, version = (
+        value if isinstance(value, str) and value else "unknown" for value in values
+    )
+    return cve, kind, name, version
+
+
 def validate_vulnerability_scan(
     raw: bytes, expected_image_id: str, candidate_config_digest: str | None = None,
 ) -> dict[str, Any]:
@@ -339,6 +372,9 @@ def validate_vulnerability_scan(
     if not isinstance(database, dict) or not database:
         raise BuildImageError("Grype report has no vulnerability database identity")
     counts = {severity: 0 for severity in SEVERITIES}
+    today = _utc_today()
+    accepted: set[tuple[str, str, str, str]] = set()
+    rejected: list[str] = []
     for field in ("matches", "ignoredMatches"):
         matches = document.get(field, [] if field == "ignoredMatches" else None)
         if not isinstance(matches, list):
@@ -351,9 +387,22 @@ def validate_vulnerability_scan(
                     f"Grype report {field} entry {number} has an invalid severity"
                 )
             counts[severity] += 1
-    if counts["Critical"]:
+            if severity != "Critical":
+                continue
+            finding = _finding_identity(match)
+            exception = ACCEPTED_CRITICAL_FINDINGS.get(finding)
+            if exception is not None and today <= exception[0]:
+                accepted.add(finding)
+                continue
+            cve, _kind, name, package_version = finding
+            expired = f", exception expired {exception[0]}" if exception is not None else ""
+            rejected.append(f"{cve} in {name} {package_version}{expired}")
+    if rejected:
+        named = "; ".join(rejected[:MAX_NAMED_FINDINGS])
+        more = len(rejected) - MAX_NAMED_FINDINGS
         raise BuildImageError(
-            f"vulnerability policy rejected {counts['Critical']} critical finding(s)"
+            f"vulnerability policy rejected {len(rejected)} critical finding(s): {named}"
+            + (f"; and {more} more" if more > 0 else "")
         )
     return {
         "format": "grype-json",
@@ -362,6 +411,17 @@ def validate_vulnerability_scan(
         "database_sha256": canonical_sha256(database),
         "severity_counts": counts,
         "policy": {"maximum_allowed_severity": "High", "passed": True},
+        "accepted_critical_findings": [
+            {
+                "id": cve,
+                "package_type": kind,
+                "package": name,
+                "version": package_version,
+                "expires": ACCEPTED_CRITICAL_FINDINGS[cve, kind, name, package_version][0].isoformat(),
+                "reason": ACCEPTED_CRITICAL_FINDINGS[cve, kind, name, package_version][1],
+            }
+            for cve, kind, name, package_version in sorted(accepted)
+        ],
     }
 
 

@@ -54,3 +54,18 @@ def test_detector_failure_raises(monkeypatch):
     monkeypatch.setattr(payload_scrub, "redact", boom)
     with pytest.raises(PayloadScrubFailed):
         scrub_payload({"a": "text"})
+
+
+def test_redacted_dict_key_collision_fails_closed():
+    placeholder = "[REDACTED:GitHub Token]"
+    with pytest.raises(PayloadScrubFailed):
+        scrub_payload({GITHUB: "first", placeholder: "second"})
+
+    second_gh = "ghp_" + "z9Y8x7W6v5U4t3S2r1Q0p9O8n7M6l5K4j3I2"
+    with pytest.raises(PayloadScrubFailed):
+        scrub_payload({GITHUB: "first", second_gh: "second"})
+
+
+def test_non_colliding_credential_dict_key_redacted_without_loss():
+    out = scrub_payload({GITHUB: "first", "plain": "second"})
+    assert out == {"[REDACTED:GitHub Token]": "first", "plain": "second"}

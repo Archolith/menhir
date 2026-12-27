@@ -30,6 +30,7 @@ from menhir.infrastructure.graphiti_receipt_fields import (
     reusable_outcome,
 )
 from menhir.infrastructure.graphiti_replay_serving import active_replay_context
+from menhir.infrastructure.publish_fence import FenceLost
 from menhir.services.enrichment_steps_context import (
     logger,
     EnrichmentContext,
@@ -157,8 +158,8 @@ async def _mark_ready(
 
     Capture on (#469 D0 b): stage the observation first (off the loop), then write READY and the
     twin receipt in one fenced transaction. A fenced READY raises ``FenceLost``; ``not_owner``
-    returns False so the caller runs its existing skip path. A staged row whose READY did not
-    commit is deleted, best effort.
+    returns False so the caller runs its existing skip path. A staged row whose READY was refused
+    is deleted, best effort; see ``_commit_ready``.
     """
     reason_kwargs = {"policy_empty_reason": policy_empty_reason} if policy_empty_reason is not None else {}
     replay = active_replay_context()
@@ -235,10 +236,9 @@ async def _mark_ready(
     if replay is not None:
         source = replay.reference or {}
         fields["migrated_from"] = f"{source.get('store_id')}:{source.get('observation_sha256')}"
-    committed = False
-    try:
-        result = await asyncio.to_thread(
-            ctx.graph_adapter.mark_episode_ready_with_receipt,
+
+    def write_ready() -> str:
+        return ctx.graph_adapter.mark_episode_ready_with_receipt(
             ctx.episode_uuid,
             worker_id=ctx.worker_id,
             claim_started_at=ctx.claimed.get("processing_started_at"),
@@ -258,21 +258,45 @@ async def _mark_ready(
                 capture_on=True,
             ),
         )
-        committed = result == "ready"
-    finally:
-        if digest is not None and not committed:
-            try:
-                await asyncio.to_thread(observation_store.delete, digest)
-            except Exception:  # noqa: BLE001 - the sweep reclaims it
-                logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
-    if committed and digest is not None:
+
+    return await asyncio.to_thread(
+        _commit_ready, write_ready, namespace, digest, [*node_uuids, *edge_uuids]
+    )
+
+
+def _commit_ready(
+    write_ready: Callable[[], str], namespace: str, digest: str | None, written: list[str]
+) -> bool:
+    """Write READY, then settle the staged observation by the write's own outcome.
+
+    Runs whole on one worker thread. Cancelling the awaiting task (shutdown) does not stop that
+    thread, so only here is the outcome known: deciding in the task deleted observations whose READY
+    had committed. The row is deleted only on a refusal (``not_owner`` or ``FenceLost``). Any other
+    error leaves the outcome unknown, so the row stays; its staged subjects keep it erasable.
+    """
+    try:
+        committed = write_ready() == "ready"
+    except FenceLost:
+        _discard_staged(digest)
+        raise
+    if not committed:
+        _discard_staged(digest)
+        return False
+    if digest is not None:
         try:
-            await asyncio.to_thread(
-                observation_store.add_subjects, namespace, digest, [*node_uuids, *edge_uuids]
-            )
+            observation_store.add_subjects(namespace, digest, written)
         except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
             logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
-    return committed
+    return True
+
+
+def _discard_staged(digest: str | None) -> None:
+    if digest is None:
+        return
+    try:
+        observation_store.delete(digest)
+    except Exception:  # noqa: BLE001 - an unnamed row; erasure still reaches it
+        logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
 
 
 def _replay_finalize_checks(replay: Any, reason: str | None, capture: Any) -> None:

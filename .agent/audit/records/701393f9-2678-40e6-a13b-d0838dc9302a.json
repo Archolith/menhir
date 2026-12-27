@@ -1,0 +1,267 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "956b8041bf000b1c3c9544fe6359e9cccc9f3f8c",
+        "path": "src/menhir/cli/bolt_uri.py"
+      },
+      {
+        "blob": "d5c3ce3271b90a920a0a7a38cc06b0825561a95a",
+        "path": "src/menhir/cli/ingest_apply.py"
+      },
+      {
+        "blob": "ca6b92867954bc5bd3bef63d949b1f802ced3b8d",
+        "path": "src/menhir/cli/ingest_plan.py"
+      },
+      {
+        "blob": "8fb9db696af5642931241bc152fe8ab859482173",
+        "path": "src/menhir/cli/ingest_reextract.py"
+      },
+      {
+        "blob": "f70deecf4426c87282e57c0878d168893ad39be1",
+        "path": "src/menhir/cli/ingest_replay.py"
+      },
+      {
+        "blob": "1a02f4f0cf24b846fb69d7d82461f7f4e5625126",
+        "path": "src/menhir/cli/replay_endpoint.py"
+      },
+      {
+        "blob": "d4e9cb97095eb201efc3e9fe9718d61c8a6d48a1",
+        "path": "src/menhir/domain/ingest_manifest.py"
+      },
+      {
+        "blob": "18abef52d5a4375931932482eb4c3f8c11faa43c",
+        "path": "src/menhir/infrastructure/ingest_apply_runs.py"
+      },
+      {
+        "blob": "5643b399d9f80bf52bd8eebe86f4a438bb157760",
+        "path": "src/menhir/services/graphiti_reextract.py"
+      },
+      {
+        "blob": "dddb705b92c5c7ee659fb75ad501b26a9f1304ba",
+        "path": "src/menhir/services/graphiti_replay.py"
+      },
+      {
+        "blob": "4f1d24abb05cece167d3a828672a723fda779fb0",
+        "path": "src/menhir/services/ingest_apply.py"
+      },
+      {
+        "blob": "84b9f36beb84bd8ff988c97611b5e154a6651827",
+        "path": "src/menhir/services/ingest_apply_projections.py"
+      },
+      {
+        "blob": "a7eca894f42ce25b8e09f729887784e2dcf3b17b",
+        "path": "src/menhir/services/ingest_stage_contracts.py"
+      },
+      {
+        "blob": "2c3a95c87c21bf0e8125675677584b1512b8bbfd",
+        "path": "tests/test_cli_ingest.py"
+      },
+      {
+        "blob": "5e7395b6b2b4b956e49fd8ce2401bf7ae4bf7f45",
+        "path": "tests/test_ingest_apply_cli.py"
+      },
+      {
+        "blob": "a23265e3472e91221247f14bf8a436e957f95fb8",
+        "path": "tests/test_ingest_plan.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_ingest_plan.py tests/test_ingest_apply_cli.py tests/test_cli_ingest.py [61 passed, 1 skipped, 1 warning in 4.24s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "185c41802f29c2c17255b672a8faa5f3cc8d6a4f984803be6cb1c0ef139f0fd0"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F01",
+      "status": "open",
+      "summary": "ingest_apply.py:94-124 future --as-of accepted for projections (src/menhir/cli/ingest_apply.py:94-95, 113-124, 251; src/menhir/services/ingest_apply_projections.py:50-58 (watched)) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F02",
+      "status": "open",
+      "summary": "ingest_apply.py:325-338 store_id None skips store fence (src/menhir/cli/ingest_apply.py:325-338; src/menhir/cli/ingest_plan.py:130-131; src/menhir/cli/ingest_replay.py:315-317) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F03",
+      "status": "open",
+      "summary": "ingest_replay.py:406-410 dry run creates journal DB (src/menhir/cli/ingest_replay.py:406-410; src/menhir/infrastructure/ingest_apply_runs.py:52-95 (watched)) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F04",
+      "status": "open",
+      "summary": "ingest_replay.py:180-194 hard_erasures corrupt/missing sidecar (src/menhir/cli/ingest_replay.py:180-194, 330, 544-555) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F05",
+      "status": "open",
+      "summary": "ingest_replay.py:547-552 Bolt ValueError re-raised, ingest_apply config before try (src/menhir/cli/ingest_replay.py:547-552; src/menhir/cli/ingest_apply.py:158-170, 221-223) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F06",
+      "status": "open",
+      "summary": "ingest_reextract.py:93-96 blank/unknown namespace gives vacuous APPLIED (src/menhir/cli/ingest_reextract.py:37-39,93-96,334-357) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F07",
+      "status": "open",
+      "summary": "bolt_uri.py:20-21 empty `?`/`#` accepted (src/menhir/cli/bolt_uri.py:20-21) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "701393f9-2678-40e6-a13b-d0838dc9302a/F08",
+      "status": "open",
+      "summary": "ingest_reextract.py:372-373 dry run creates run store (src/menhir/cli/ingest_reextract.py:372-373,393-399) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "701393f9-2678-40e6-a13b-d0838dc9302a",
+  "reviewed_at": "2026-12-16T14:22:15Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.4 at c49df407. Lanes (S6.3.4-L1, S6.3.4-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.4-L1] Commands are exercised through the registered `app` in the listed CLI tests (ingest-plan, ingest-export, ingest-apply). [S6.3.4-L2] `ingest-replay-init` and `ingest-reextract` registered in `src/menhir/cli/__init__.py:74,76`; `require_direct_bolt_uri` consumed by replay/apply/reextract No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.4-L1] Finding #4: Bolt target emptiness is not rechecked before apply writes. [S6.3.4-L2] Journal lease claimed with fresh owner token before work (`ingest_reextract.py:292-298`); watched `begin` refuses a live foreign lease",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.4-L1] Finding #7: non-ValidationError manifest errors echo `str(error)`. [S6.3.4-L2] Per-namespace plan/erase/replay only; printed plan/result carry ids, scopes, counts and reasons, no episode text",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.3.4-L1] Settings, journal/run DBs and endpoints are wired to the services that consume them; see finding #5 for the dry-run side effect. [S6.3.4-L2] CLI options flow into `_run`/`_apply` (bolt, scope, run_name, caps, journal_db at `:93-96`) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.4-L1] Finding #1: negative apply budgets are only refused inside the service after graph/embedder setup. [S6.3.4-L2] `--max-spend` finite/non-negative (`:76-77`) threaded into `MigrationRun.open` (`:305-309`); dry run prints estimate (`:189-196`)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.4-L1] Finding #10: listed `test_cli_ingest.py` covers only wiki ingest; no tests for findings #1, #2, #5, #6. [S6.3.4-L2] No CLI-level tests for reextract validation or bolt_uri edges (finding 4)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.4-L1] Finding #11: cross-module private imports couple the three CLI files. [S6.3.4-L2] Bolt validator imported via `ingest_plan` re-export; sidecar policy duplicated instead of `same_path` (findings 2, 5)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.3.4-L1] Approval SHAs bind scope, entries, build and target (ingest_replay.py:389-405); apply binds the dry-run manifest SHA in the watched service. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.3.4-L1] Erasure exclusion of replayed episodes is decided in watched backend/service code (`replay_published_sources`), not in these CLI files; only gap-counting is visible here. [S6.3.4-L2] CLI does not feed memory text to a model; erasure-fence honoring is in watched `graphiti_reextract` service",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.3.4-L1] Namespace scope is validated against the snapshot before any work (ingest_apply.py:80-84, ingest_replay.py:236-238) and export reads only declared namespaces (ingest_plan.py:121-129). [S6.3.4-L2] Every plan/erase/replay/restore step is keyed by the CLI namespace scope (`:144-158,232-249,262-268`) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
+}

@@ -16,7 +16,16 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.infrastructure.episode_lifecycle import _EpisodeGraphTime
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    departures_for_rows,
+    record_departures,
+)
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.erasure_fence_cypher import (
+    episode_erasure_lookup_cypher,
+    row_erasure_gate_cypher,
+)
 from menhir.domain.secret_scrub import ensure_scrubbed, non_refusing_policy
 from menhir.domain.verbatim_skip_status import skip_projection_lookup_cypher, skip_projection_map_cypher
 from menhir.infrastructure.cypher import (
@@ -40,6 +49,10 @@ _EXHAUSTED_EPISODE_FETCH_LIMIT = 200
 #: Minimum age before an orphan episode is eligible for cleanup. Inlined into the query text
 #: rather than passed as a parameter so the parameter set stays exactly ``{session_id}``.
 _ORPHAN_EPISODE_MIN_AGE_DAYS = 7
+
+#: Text-bearing entries of ``EPISODE_PROCESSING_FIELDS``: withheld from recovery reads while an
+#: active namespace erase holds the fence.
+_PROCESSING_TEXT_FIELDS = ("n.name AS name", "n.processing_error AS processing_error")
 
 
 class EpisodeMaintenanceRepository(_EpisodeGraphTime):
@@ -226,6 +239,8 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             .where_if(bool(states), "n.processing_state IN $states")
             .where(EPISODE_NOT_ERASED, EPISODE_NOT_MARKED)
             .where_if(scoped, tenant_scope_cypher("n"))
+            # Erased rows (marker or active namespace fence) must not consume a page slot.
+            .raw(row_erasure_gate_cypher("n", "n"))
             .raw(skip_projection_lookup_cypher("n", "p"))
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
@@ -252,6 +267,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 500))
+        fields = tuple(f for f in EPISODE_PROCESSING_FIELDS if f not in _PROCESSING_TEXT_FIELDS)
         query = (
             Cypher()
             .match("(n:Episodic)")
@@ -262,8 +278,15 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
                 EPISODE_NOT_ERASED,
                 EPISODE_NOT_MARKED,
             )
+            .raw(episode_erasure_lookup_cypher("n"))
+            # Recovery keeps a fenced row (it must still be reset), but withholds its text.
+            # DISTINCT collapses the fence lookup to one row per episode; `n.*` stays valid below.
+            .raw("WITH DISTINCT n, (_episode_fence IS NOT NULL) AS _erase_fenced")
             .return_fields(
-                EPISODE_PROCESSING_FIELDS,
+                fields,
+                "CASE WHEN _erase_fenced THEN null ELSE n.name END AS name",
+                "CASE WHEN _erase_fenced THEN null "
+                "ELSE n.processing_error END AS processing_error",
                 "n.source AS source",
                 "n.session_id AS session_id",
             )
@@ -392,14 +415,43 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             query = query_builder.return_raw("count(n) AS eligible").build()
             rows = self._execute(query, params=params)
             return int(rows[0].get("eligible", 0)) if rows else 0
+        # Read the eligible rows with the SAME shared predicate and record each departing node
+        # (with its fence key, reserved twins and resolved episode) BEFORE deleting anything
+        # (#895). No durable record, no delete: recording failure deletes nothing.
+        # ``Cypher`` mutates in place, so the read and the delete each get their own builder.
+        read_builder, params = self._orphan_episode_query(session_id, min_age_days)
+        read_query = (
+            read_builder
+            .return_raw(
+                f"n.uuid AS uuid, {fence_key_cypher('n')} AS fence_key, "
+                "n.reserved_twin_uuids AS reserved_twin_uuids, "
+                "n.resolved_episode_uuid AS resolved_episode_uuid"
+            )
+            .build()
+        )
+        candidates = self._execute(read_query, params=params)
+        departures = departures_for_rows(candidates or [])
+        if not departures:
+            return 0
+        try:
+            record_departures(departures)
+        except Exception:  # noqa: BLE001 -- without a durable record nothing is deleted
+            logging.getLogger(__name__).warning(
+                "cleanup_orphan_episodes recorded no departures; deleting nothing", exc_info=True
+            )
+            return 0
+        recorded = [d.subject_uuid for d in departures if d.kind == KIND_NODE]
+        # Delete only nodes that STILL match the full predicate and whose uuid was recorded.
+        delete_builder, _params = self._orphan_episode_query(session_id, min_age_days)
         query = (
-            query_builder
+            delete_builder
+            .where("n.uuid IN $recorded_uuids")
             .with_clause("n, n.uuid AS deleted_uuid")
             .detach_delete("n")
             .return_raw("collect(deleted_uuid) AS deleted_uuids, count(*) AS deleted")
             .build()
         )
-        rows = self._execute(query, params=params)
+        rows = self._execute(query, params={**params, "recorded_uuids": recorded})
         if not rows:
             return 0
         deleted = int(rows[0].get("deleted", 0))
@@ -422,7 +474,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         user_id: str,
         source: str,
         *,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> str | None:
         """Create a degraded raw-capture Entity for a failed episode with memorable content.
 
@@ -439,9 +491,7 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
             source: Source for stamping.
 
             read_epoch: the namespace fence epoch read together with ``content`` (G-copy,
-                CF-327). ``None`` reads it here, after the content: the episode's erase marker
-                and the tombstone check still refuse a copy of an erased episode, but a
-                namespace erase that completed in between is then not detected by the epoch.
+                CF-327).
 
         Returns:
             UUID of the created raw-capture Entity, or None if creation failed or the erasure
@@ -452,7 +502,6 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         from menhir.infrastructure.publish_fence import (
             CopyFenced,
             execute_copy_fenced,
-            read_copy_epoch,
         )
 
         name = ensure_scrubbed(name, policy=non_refusing_policy())
@@ -514,10 +563,9 @@ class EpisodeMaintenanceRepository(_EpisodeGraphTime):
         log = logging.getLogger(__name__)
         fence_key = str(namespace or "").strip() or "default"
         try:
-            epoch = read_copy_epoch(self.neo4j, fence_key) if read_epoch is None else read_epoch
             exec_params = self._native_params(params)
             rows = execute_copy_fenced(
-                self.neo4j, fence_key, epoch, [episode_uuid],
+                self.neo4j, fence_key, read_epoch, [episode_uuid],
                 lambda tx: tx.execute(query, exec_params),
             )
             if rows:

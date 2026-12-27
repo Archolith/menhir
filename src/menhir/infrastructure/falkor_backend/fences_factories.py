@@ -30,7 +30,7 @@ class FencesFactoriesMixin:
     """Publish/erasure fences and repository factory accessors."""
 
     def close(self) -> None:
-        self._store.close()
+        self._store.close(force=True)
 
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         return self.projection_lifecycle()
@@ -78,12 +78,14 @@ class FencesFactoriesMixin:
             if row.get("uuid") and not (row.get("is_view") or row.get("is_quantstate") or row.get("view_kind"))
         ]
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         from menhir.infrastructure.structural_anchoring import (
             find_cross_linked_semantic_entities,
         )
 
-        return find_cross_linked_semantic_entities(self._store, structural_uuids)
+        return find_cross_linked_semantic_entities(self._store, structural_uuids, namespace=namespace)
 
     def ensure_evidence_lifecycle_schema(self) -> dict[str, Any]:
         from menhir.infrastructure.evidence_lifecycle_schema import ensure_evidence_lifecycle_schema
@@ -108,7 +110,29 @@ class FencesFactoriesMixin:
     def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
-        return CorrelationRepository(self._store)
+        return CorrelationRepository(self._store, _backend=self)
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
+    ) -> bool:
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            create_related_to_edge_falkor,
+        )
+
+        return create_related_to_edge_falkor(
+            self._store,
+            source_uuid,
+            target_uuid,
+            similarity=similarity,
+            source=source,
+            write_namespace=write_namespace,
+        )
 
     def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter

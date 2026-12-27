@@ -13,6 +13,7 @@ from menhir.infrastructure.view_repository import (
     ViewRepository,
     _scalar_norm,
 )
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 # --- registration + register semantics ---------------------------------------------
@@ -262,7 +263,7 @@ def test_record_scalar_state_places_uuid_in_key_and_extra():
     res = repo.record(
         "scalar_state", subject="my coin collection", subject_uuid="ent-coins-1",
         namespace="ns", attribute="owned", scope="pre-1920", value_kind="count",
-        unit="", value=38, display="38 coins",
+        unit="", value=38, display="38 coins", read_epoch=NEW_TEXT,
     )
     extra = repo.neo4j.create_extra()
     assert extra["view_subject_uuid"] == "ent-coins-1"       # UUID stamped on the node
@@ -274,7 +275,7 @@ def test_record_scalar_state_places_uuid_in_key_and_extra():
 @pytest.mark.unit
 def test_record_legacy_counter_has_no_subject_uuid_and_text_key():
     repo = ViewRepository(_FakeNeo4j())
-    repo.record("counter", subject="The User", namespace="ns", counter="playlists", value=20)
+    repo.record("counter", subject="The User", namespace="ns", counter="playlists", value=20, read_epoch=NEW_TEXT)
     extra = repo.neo4j.create_extra()
     assert "view_subject_uuid" not in extra                  # legacy write: no UUID prop at all
     assert extra["view_key"] == "ns::the user::playlists"    # text-anchored key unchanged
@@ -286,7 +287,7 @@ def test_record_scalar_state_wrapper_anchors_on_uuid_and_keeps_display():
     repo = ViewRepository(_FakeNeo4j())
     res = repo.record_scalar_state(
         subject="my coins", subject_uuid="ent-coins", attribute="owned", scope="pre-1920",
-        value_kind="count", unit="", value=38, display="38 coins", namespace="ns")
+        value_kind="count", unit="", value=38, display="38 coins", namespace="ns", read_epoch=NEW_TEXT)
     extra = repo.neo4j.create_extra()
     assert extra["view_subject_uuid"] == "ent-coins"         # identity anchored on the entity UUID
     assert extra["view_subject"] == "my coins"               # display preserved
@@ -309,7 +310,7 @@ def test_record_scalar_state_persists_canonical_duration_with_elapsed_display():
         value=1550,
         display=None,
         valid_at="2023-05-27T10:20:00Z",
-        namespace="ns",
+        namespace="ns", read_epoch=NEW_TEXT,
     )
 
     extra = repo.neo4j.create_extra()
@@ -376,7 +377,7 @@ def test_same_signature_fold_fully_refreshes_projection():
     repo.record_scalar_state(
         subject="coin collection", subject_uuid="ent-coins", attribute="owned", scope="pre-1920",
         value_kind="count", unit="", value=38, display="38 coins", valid_at=valid_at, namespace="ns",
-        audit={"scalar_effective_tier": "agent", "scalar_contributors": ["anc", "d1"]})
+        audit={"scalar_effective_tier": "agent", "scalar_contributors": ["anc", "d1"]}, read_epoch=NEW_TEXT)
     refresh = fake.refresh_dict()
     assert refresh["scalar_effective_tier"] == "agent"          # authority snapshot refreshed
     assert refresh["scalar_contributors"] == ["anc", "d1"]
@@ -399,7 +400,7 @@ def test_same_signature_replaces_provenance_not_union():
         subject="my coins", subject_uuid="ent-coins", attribute="owned", scope="",
         value_kind="count", unit="", value=38, valid_at=valid_at, namespace="ns",
         episode_uuids=["ep-new"],
-        audit={"scalar_effective_tier": "user", "scalar_contributors": ["a-new"]})
+        audit={"scalar_effective_tier": "user", "scalar_contributors": ["a-new"]}, read_epoch=NEW_TEXT)
     q, p = fake.replace_call()
     assert p["eps"] == ["ep-new"]                                    # exact replacement set
     assert "n.supporting_event_count = size($eps)" in q             # count = exact length
@@ -455,7 +456,7 @@ def test_authoritative_rebuild_bypasses_lww_on_backward_correction():
     res = repo.record_scalar_state(
         subject="my coins", subject_uuid="ent-coins", attribute="owned", scope="",
         value_kind="count", unit="", value=37, valid_at="2026-07-01T00:00:00+00:00",
-        audit={"scalar_effective_tier": "user", "scalar_contributors": ["a37"]})
+        audit={"scalar_effective_tier": "user", "scalar_contributors": ["a37"]}, read_epoch=NEW_TEXT)
     assert repo.neo4j.created() is True          # new version installed, not stale-skipped
     assert not res.get("stale_skipped")
     assert repo.neo4j.create_extra()["ss_value"] == "37"
@@ -468,7 +469,7 @@ def test_incremental_write_still_honors_lww():
     current = {"uuid": "old", "sig": "40", "valid_at": "2026-08-01T00:00:00+00:00"}
     repo = ViewRepository(_LwwFakeNeo4j(current))
     res = repo.record("counter", subject="s", counter="coins", value=37,
-                      valid_at="2026-07-01T00:00:00+00:00")
+                      valid_at="2026-07-01T00:00:00+00:00", read_epoch=NEW_TEXT)
     assert res.get("stale_skipped") is True
     assert repo.neo4j.created() is False
 
@@ -484,7 +485,7 @@ def test_same_value_new_anchor_reversions_with_fresh_surface():
         subject="coin collection", subject_uuid="ent-coins", attribute="owned", scope="",
         value_kind="count", unit="", value=38, display="38 coins",
         valid_at="2026-08-01T00:00:00+00:00",
-        audit={"scalar_effective_tier": "user", "scalar_contributors": ["aAug"]})
+        audit={"scalar_effective_tier": "user", "scalar_contributors": ["aAug"]}, read_epoch=NEW_TEXT)
     assert repo.neo4j.created() is True                       # re-versioned, not a stale refresh
     assert repo.neo4j.create_extra()["view_subject"] == "coin collection"
     assert "2026-08-01" in str(repo.neo4j.create_param("valid_at"))
@@ -559,7 +560,7 @@ def _record_history(repo: _CaptureScalarHistoryRecord, **overrides):
         "last_valid_at": "2026-08-02T00:00:00Z",
     }
     kwargs.update(overrides)
-    return repo.record_scalar_history(**kwargs)
+    return repo.record_scalar_history(**kwargs, read_epoch=NEW_TEXT)
 
 
 @pytest.mark.unit

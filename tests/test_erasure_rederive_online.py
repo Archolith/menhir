@@ -34,6 +34,7 @@ def _ids(tag: str) -> dict[str, str]:
         "queue": f"{tag}-queue",
         "twin": f"{tag}-graphiti",
         "live": f"{tag}-live",
+        "live_queue": f"{tag}-live-queue",
         "entity": f"{tag}-entity",
         "entity2": f"{tag}-entity2",
         "entity3": f"{tag}-entity3",
@@ -42,9 +43,14 @@ def _ids(tag: str) -> dict[str, str]:
     }
 
 
-def _seed(repo: Any, tag: str, edge_episodes: list[str] | None = None) -> dict[str, str]:
-    """Q + twin T + live episode L; E mentioned by T and L; fact E->E2 over [T, L];
-    unflagged control fact E->E3 over [L]."""
+def _seed(
+    repo: Any, tag: str, edge_episodes: list[str] | None = None, *, with_live_receipt: bool = False,
+) -> dict[str, str]:
+    """Erased receipt/twin and surviving episode sharing one mentioned Entity.
+
+    The shared fact has both episodes as sources; the live control has only the
+    surviving source. A timeline control also needs its own surviving receipt.
+    """
     ids = _ids(tag)
     episodes = [ids["twin"], ids["live"]] if edge_episodes is None else edge_episodes
     repo.execute(
@@ -83,6 +89,13 @@ def _seed(repo: Any, tag: str, edge_episodes: list[str] | None = None) -> dict[s
             "episodes": episodes,
         },
     )
+    if with_live_receipt:
+        repo.execute(
+            "CREATE (:Episodic {uuid:$live_queue, namespace:$ns, resolved_episode_uuid:$live, "
+            "processing_state:'READY', content:$live_text, test_tag:$tag})",
+            params={"live_queue": ids["live_queue"], "ns": ids["ns"], "live": ids["live"],
+                    "live_text": LIVE_TEXT, "tag": tag},
+        )
     return ids
 
 
@@ -201,7 +214,7 @@ def test_erased_source_flagged_items_are_hidden_on_every_recall_read(
     repo = test_neo4j_repo
     tag = f"test-rrd-hide-{uuidlib.uuid4()}"
     try:
-        ids, adapter = _erase(repo, tmp_path, tag)
+        ids, adapter = _erase(repo, tmp_path, tag, with_live_receipt=True)
         # Precondition from the erasure itself (computed by the cascade, not seeded).
         assert _edge(repo, ids["edge"])["pending"] is True
         assert _entity(repo, ids["entity"])["pending"] is True
@@ -221,7 +234,10 @@ def test_erased_source_flagged_items_are_hidden_on_every_recall_read(
         assert all(SECRET not in str(r.get("fact_text")) for r in shadow)
         assert CONTROL_FACT in [r.get("fact_text") for r in shadow]
 
-        timeline = adapter.timeline_facts(episode_uuids=[ids["live"]], namespace=ids["ns"])
+        page = adapter.timeline_page(namespace=ids["ns"], limit=10)
+        page_ids = [str(row["uuid"]) for row in page]
+        assert ids["live"] in page_ids
+        timeline = adapter.timeline_facts(episode_uuids=page_ids, namespace=ids["ns"])
         live_facts = [f.get("fact") for f in timeline.get(ids["live"], [])]
         assert all(SECRET not in str(f) for f in live_facts)
         assert CONTROL_FACT in live_facts

@@ -1,0 +1,205 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3c69de18734bb1089b17fdc36ebf59f61aaf6297",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "98821ae05f12202f7f1a2d663bb70cd8e17e4245",
+        "path": "src/menhir/infrastructure/openai_calls.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "53bffdd3b2e086a4606ab9317b53cba745c1eb64",
+        "path": "src/menhir/infrastructure/providers.py"
+      },
+      {
+        "blob": "3e7812e8934627df37fdee5fc4e997ff89c94d35",
+        "path": "src/menhir/infrastructure/sync_llm.py"
+      },
+      {
+        "blob": "3ffa293c010b440984553f24bc7f4bc8c62856cb",
+        "path": "tests/infrastructure/test_breaker_gaps_639_642.py"
+      },
+      {
+        "blob": "d4507a6f03b57211bc41b9b1fa055324567a058c",
+        "path": "tests/infrastructure/test_cf190_sync_llm_fail_fast.py"
+      },
+      {
+        "blob": "1413060d4ddd1847440b7cec121148e71ea7c893",
+        "path": "tests/test_api_routes.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/cli/retire_cmd.py",
+      "src/menhir/core/runtime_scheduler.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_cf190_sync_llm_fail_fast.py tests/infrastructure/test_breaker_gaps_639_642.py tests/test_api_routes.py [110 passed, 2 skipped, 2 warnings in 8.33s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "b28888198e4d7f5c507fb35a511e659750572973108f8ab2322845c01c1dedc9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "3aaa77ff-685c-474c-88f9-d0c8d97bf11c/F01",
+      "status": "open",
+      "summary": "message=None crashes after success telemetry (:162-167) (src/menhir/infrastructure/sync_llm.py:162-167) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "3aaa77ff-685c-474c-88f9-d0c8d97bf11c/F02",
+      "status": "open",
+      "summary": "local config with no endpoint returns a callable, not None (:41-42,90-95) (src/menhir/infrastructure/sync_llm.py:41-42, 60-69, 90-95) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "3aaa77ff-685c-474c-88f9-d0c8d97bf11c",
+  "reviewed_at": "2026-12-16T14:53:42Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.8 at c49df407. Lanes (S7.2.8; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.8",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 2 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Wired from routes_handlers, runtime_scheduler and retire_cmd; None handled by all three callers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1-I6 all hold literally at the cited lines; probe-slot concern is concurrency, finding #1 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #1, #10: sync calls never take the breaker probe slot; refusal check is a racy snapshot read",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Failed client construction is not cached and is retried under the lock on the next call (lines 81-109) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #3: a raising usage callback can orphan a \"started\" event and mask the provider error before breaker reporting",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No prompt text or secrets logged in sync_llm.py; the only egress guard (I1) holds No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "OpenAI-compatible only by design; ANTHROPIC kind yields empty key/model and therefore None (providers.py:96-102) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #4: retire_cmd constructs the seam with no breaker, unlike the other two callers",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #5: 429 backoff inside create_chat_completion multiplies the per-request timeout budget",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #8: no coverage for probe bypass, message=None, callback-raises masking, or sync refusal after billing hard-open",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Fail-fast policy is shared via DEFAULT_REQUEST_TIMEOUT_S; no duplicated policy found in this file No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Seam performs no memory reads or writes; no subject/time/value evidence in this unit",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Findings #7, #9: empty choices return \"\" silently as success; import failure logged without the exception",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Seam is transport-only and reads no memory; erasure fencing belongs to callers",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Seam takes plain (system, user) strings and touches no namespace-scoped data",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "Seam uses no timestamps or current-value assertions",
+      "verdict": "not_run"
+    }
+  ]
+}

@@ -160,7 +160,7 @@
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Extraction request failed.');
       renderResults(body);
-      status.textContent = body.saved ? `Complete. Saved as run ${body.saved_run_id}.` : 'Complete.';
+      status.textContent = 'Complete. This run is not saved.';
     } catch (error) {
       status.textContent = error.message;
       results.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;

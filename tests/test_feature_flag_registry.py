@@ -20,7 +20,7 @@ from tests._feature_flag_contract import (
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).parents[1]
-MODE_SUFFIXES = ("_mode", "_scope", "_policy", "_scale")
+MODE_SUFFIXES = ("_mode", "_scope", "_policy", "_scale", "_strategy")
 
 
 @pytest.fixture(scope="module")

@@ -16,9 +16,21 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.bootstrap_scope import normalize_bootstrap_scope_for_flag
-from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.domain.namespace import (
+    optional_recall_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import (
+    NEW_TEXT,
+    CopyFenced,
+    execute_copy_fenced,
+)
 
 
 @graph_operations("temporal")
@@ -73,8 +85,13 @@ class TemporalRepository:
             Dict with uuid, content, target_date, status, created_at.
         """
         import logging
+
+        from menhir.domain.namespace import (
+            namespace_to_group_id,
+            normalize_namespace,
+            stamped_namespace,
+        )
         from menhir.domain.secret_scrub import ensure_scrubbed
-        from menhir.domain.namespace import namespace_to_group_id, stamped_namespace
 
         content = ensure_scrubbed(content)
         name = ensure_scrubbed(name)
@@ -133,8 +150,7 @@ class TemporalRepository:
         group_id = namespace_to_group_id(namespace)
         node_namespace = stamped_namespace(namespace)
 
-        self.neo4j.execute(
-            f"""
+        query = f"""
             // CF-158 criterion 1: MERGE on the uuid, not CREATE. `:Entity.uuid` carries no
             // uniqueness constraint and cannot be given one (graphiti owns a plain index on that
             // property and recreates it every startup), so a re-executed CREATE leaves TWO nodes
@@ -161,20 +177,35 @@ class TemporalRepository:
                 n.freshness    = 'ACTIVE',
                 n.edge_count   = 0,
                 n.sharpness    = 1.0
-            """,
-            {
-                "uuid": node_uuid,
-                "name": node_name,
-                "content": content,
-                "group_id": group_id,
-                "namespace": node_namespace,
-                "target_date": target_date,
-                "source": effective_source,
-                "user_flagged": user_flagged,
-                "bootstrap_scope": bootstrap_scope,
-                "now": now,
-            },
-        )
+            """
+        write_params = {
+            "uuid": node_uuid,
+            "name": node_name,
+            "content": content,
+            "group_id": group_id,
+            "namespace": node_namespace,
+            "target_date": target_date,
+            "source": effective_source,
+            "user_flagged": user_flagged,
+            "bootstrap_scope": bootstrap_scope,
+            "now": now,
+        }
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            return list(tx.execute(query, params=write_params))
+
+        # ADR 0028: a first write of new text, refused while its namespace has an erase open or
+        # when the turn evidence it cites is marked. The anchor is the caller-given uuid.
+        anchors = [turn_evidence_uuid] if turn_evidence_uuid else []
+        with refusing_erased_writes():
+            execute_copy_fenced(
+                self.neo4j,
+                normalize_namespace(node_namespace),
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=anchors,
+            )
 
         # Audit trail (best-effort): record admission verdict. Never block on audit write.
         if verdict is not None and audit_recorder is not None:
@@ -187,6 +218,11 @@ class TemporalRepository:
                     granted=verdict.granted,
                     turn_evidence_uuid=verdict.turn_evidence_uuid,
                     reason=verdict.reason,
+                )
+            except CopyFenced as fenced:
+                logger_temp.info(
+                    "Admission audit refused for TEMPORAL (namespace=%s): %s",
+                    namespace, fenced.reason,
                 )
             except Exception:
                 # WARNING, not DEBUG: a dropped verdict is a gap in the audit trail (#604).
@@ -229,10 +265,10 @@ class TemporalRepository:
     ) -> list[dict[str, Any]]:
         """Return open TEMPORAL nodes whose target_date is within ±window_days of today.
 
-        ``namespace`` is opt-in, matching the sibling ``TodoRepository.list_todos``: omitting it
-        lists every silo. Reminders written before they were stamped carry no namespace property,
-        so a missing one reads as ``default`` rather than being stranded -- the same coalesce
-        idiom the memory queries use.
+        ``namespace`` is opt-in: omitting it lists every silo, as in ``TodoRepository.list_todos``.
+        The shared namespace predicate decides membership: a reminder with no
+        namespace property belongs to its ``group_id``, and one with neither reads as ``default``
+        rather than being stranded. A blank scope means the default silo here, not every silo.
         """
         safe_window = max(1, min(window_days, 365))
         # CF-44: unbounded before. Every returned row becomes a line in the hook block, so the
@@ -242,16 +278,17 @@ class TemporalRepository:
         # everything that lists reminders.
         safe_limit = None if limit is None else max(1, min(int(limit), 500))
         bound = "" if safe_limit is None else "\n            LIMIT $limit"
+        read_scope = optional_recall_namespace(namespace)
         scope = (
-            ""
-            if namespace is None
-            else "              AND coalesce(n.namespace, 'default') = $namespace\n"
+            "" if read_scope is None else f"              AND {tenant_scope_cypher('n')}\n"
         )
         date_predicate = (
             "date(n.target_date) >= date() - duration({days: $window}) "
             "AND date(n.target_date) <= date() + duration({days: $window})"
         )
-        params = {"window": safe_window, "namespace": namespace, "limit": safe_limit}
+        params: dict[str, Any] = {
+            "window": safe_window, "limit": safe_limit, **tenant_scope_params(read_scope),
+        }
         if dialect_for(self.neo4j).native:
             today = datetime.now(timezone.utc).date()
             params.update(

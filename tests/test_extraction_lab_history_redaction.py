@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import logging
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,8 +13,10 @@ from fastapi.testclient import TestClient
 
 from menhir.config import MemorySettings
 from menhir.explorer import create_app
-from menhir.explorer import recall_lab
+from menhir.explorer import explorer_app_router, recall_lab
+from menhir.explorer.extraction_lab_models import ExtractionLabRequest, ExtractionLabRunPayload
 from menhir.explorer.recall_lab import RecallLabRequest, run_recall_lab
+from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.privacy import MASK
 from tests.test_recall_lab import _body, _StubExplorerRepo
 
@@ -152,6 +156,36 @@ def test_reveal_cookie_on_loopback_and_privacy_off_return_unchanged() -> None:
 def test_missing_run_is_404() -> None:
     with _client(privacy_redact=True) as client:
         assert client.get("/explorer/api/extraction-lab/history/99").status_code == 404
+
+
+@pytest.mark.unit
+def test_a_new_run_is_shown_but_not_saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = tmp_path / "telemetry.db"
+    store = McpTelemetryStore(db_path=db)
+    store._ensure_ready()
+
+    async def fake_run(body: ExtractionLabRequest, **_kwargs: object) -> ExtractionLabRunPayload:
+        return ExtractionLabRunPayload(current_message=body.current_message, arms=[])
+
+    monkeypatch.setattr(explorer_app_router, "run_extraction_lab", fake_run)
+    app = create_app(settings=MemorySettings(), repo=_StubExplorerRepo(), extraction_lab_store=store)
+    with TestClient(app) as client:
+        response = client.post(
+            "/explorer/api/extraction-lab/run",
+            json={
+                "current_message": SECRETS[0],
+                "source_namespace": "tenant-a",
+                "arms": [{"id": "a", "label": "Baseline"}],
+            },
+        )
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["current_message"] == SECRETS[0]
+        assert payload["saved"] is False
+        assert payload["saved_run_id"] is None
+        assert client.get("/explorer/api/extraction-lab/history").json() == {"runs": []}
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT count(*) FROM extraction_lab_runs").fetchone() == (0,)
 
 
 @pytest.mark.unit

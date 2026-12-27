@@ -1,0 +1,412 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "241949c3a76c4dce15a1b51c68dd5de9cabda271",
+        "path": "src/menhir/api/auth_code_store.py"
+      },
+      {
+        "blob": "16834913d52bf082a178aecea60fb12add114ba1",
+        "path": "src/menhir/api/client_policy.py"
+      },
+      {
+        "blob": "8822ea7a2accf89dc65572b32721ed9849ef0ed4",
+        "path": "src/menhir/api/oauth_as_metadata.py"
+      },
+      {
+        "blob": "148751e80696d238c759a08ed58e7fa277686aa6",
+        "path": "src/menhir/api/oauth_as_register.py"
+      },
+      {
+        "blob": "bd999f5d61532419a5f170a5b1fa10f715913156",
+        "path": "src/menhir/api/oauth_authorize.py"
+      },
+      {
+        "blob": "decfbb67e676ed772c4278d9eb0d1f076e9d1f53",
+        "path": "src/menhir/api/oauth_authorize_clients.py"
+      },
+      {
+        "blob": "34a2392f6a9dd8c182cecbbd244d3443935d3d3d",
+        "path": "src/menhir/api/oauth_authorize_http.py"
+      },
+      {
+        "blob": "9e0d5a5290b357d2cd66c49369174940e945a241",
+        "path": "src/menhir/api/oauth_authorize_issuance.py"
+      },
+      {
+        "blob": "c7416d3f6b5b300150925cc6c1237730b9e37de6",
+        "path": "src/menhir/api/oauth_authorize_pages.py"
+      },
+      {
+        "blob": "b9b4c3b352f134e82576c487893f71fcccab720d",
+        "path": "src/menhir/api/oauth_authorize_session.py"
+      },
+      {
+        "blob": "e2f7a66f8263bee2250e084ab85ba5ca14f171b1",
+        "path": "src/menhir/api/oauth_authorize_settings.py"
+      },
+      {
+        "blob": "58cee507ca51d7ebe146b049247b7e05a7ec03c9",
+        "path": "src/menhir/api/oauth_authorize_tokens.py"
+      },
+      {
+        "blob": "85469f6cc0be65f2ae50098744f6b26c6324365f",
+        "path": "src/menhir/api/oauth_client_store.py"
+      },
+      {
+        "blob": "890b5323397c302f94daeecfd1d373faf1c0adc9",
+        "path": "src/menhir/api/oauth_keys.py"
+      },
+      {
+        "blob": "59e1503e9f18f3d0cdaf94f866668919122f2097",
+        "path": "src/menhir/api/oauth_metadata.py"
+      },
+      {
+        "blob": "79fcc0a8860668d79510e1da39be783e601c06e7",
+        "path": "src/menhir/api/oauth_rate_limit.py"
+      },
+      {
+        "blob": "f7ae75da375d9cce10a03d385f1c017af0b164df",
+        "path": "src/menhir/api/oauth_refresh_store.py"
+      },
+      {
+        "blob": "02f13371e14b5efdb5051a485f35aa92232efa2c",
+        "path": "src/menhir/api/oauth_token.py"
+      },
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "0eb992e272d561d6c17336fe99d4c9effe018305",
+        "path": "src/menhir/config/oauth.py"
+      },
+      {
+        "blob": "8900cf7be264d4746550b2aa29576fa27bb97f63",
+        "path": "src/menhir/config/settings_model_validation.py"
+      },
+      {
+        "blob": "fb44b95de91fccd6a00a0faf9e30a013aa8cb597",
+        "path": "src/menhir/infrastructure/paths.py"
+      },
+      {
+        "blob": "ac584e7a22a8e4215894e4145c705c87c8a7ed27",
+        "path": "tests/test_oauth_as_consent_secret.py"
+      },
+      {
+        "blob": "7339ac404c822ea39eddabbee3d1d9131ab2f570",
+        "path": "tests/test_oauth_as_e2e.py"
+      },
+      {
+        "blob": "2e5e0a00dec224d84dd3ae88a5ebaa83a1cb42a3",
+        "path": "tests/test_oauth_as_metadata.py"
+      },
+      {
+        "blob": "1e96916eda0a3bf10eaf8fea4a44c3cf25a00a56",
+        "path": "tests/test_oauth_as_register.py"
+      },
+      {
+        "blob": "7942a966f6dd3fb8355b91006c661c7b7c2efd07",
+        "path": "tests/test_oauth_as_self_wiring.py"
+      },
+      {
+        "blob": "8354604a026520c8b22bce1683cf84602c3e3707",
+        "path": "tests/test_oauth_authorize.py"
+      },
+      {
+        "blob": "b914172b6eae898ce62a5e1faf77b65882b5f4e2",
+        "path": "tests/test_oauth_cimd.py"
+      },
+      {
+        "blob": "0595db733934b58720d5c94c4175bd0566afd420",
+        "path": "tests/test_oauth_consent_session.py"
+      },
+      {
+        "blob": "06b50c8c3459fe064a40e853c615a022cd78d042",
+        "path": "tests/test_oauth_metadata.py"
+      },
+      {
+        "blob": "5740d2e65f1014d08c9e2dbe173d7567913a7fa4",
+        "path": "tests/test_oauth_rate_limit.py"
+      },
+      {
+        "blob": "49756772a00a94e524112fb507bb8d28e6b26050",
+        "path": "tests/test_oauth_token.py"
+      },
+      {
+        "blob": "936e9ee3f60ada3d4a99f7efebff22d6174f05e8",
+        "path": "tests/test_oauth_token_refusal_logging.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/server_support.py",
+      "src/menhir/operator_diagnostics.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_oauth_authorize.py tests/test_oauth_consent_session.py tests/test_oauth_as_consent_secret.py tests/test_oauth_as_register.py tests/test_oauth_token.py tests/test_oauth_token_refusal_logging.py tests/test_oauth_as_metadata.py tests/test_oauth_metadata.py tests/test_oauth_cimd.py tests/test_oauth_rate_limit.py tests/test_oauth_as_e2e.py tests/test_oauth_as_self_wiring.py [190 passed, 2 warnings in 11.59s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "62c85a8556ca26c33075912358200cc3b78db82e821af51087d3008f2d89e95d"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A10",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F01",
+      "status": "open",
+      "summary": "CIMD client documents are upserted durably on an unauthenticated authorize GET before validation, with no row cap, and carry an unbounded redirect_uris list (src/menhir/api/oauth_authorize_clients.py:102-130 | src/menhir/api/oauth_authorize_clients.py:148-182; src/menhir/api/oauth_authorize.py:236-268) [P2]; related #935"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F02",
+      "status": "open",
+      "summary": "CIMD doc for policy client advertises offline_access/full grants regardless of registration.protocol_scopes (oauth_as_metadata.py:77-91) (src/menhir/api/oauth_as_metadata.py:77-91) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F03",
+      "status": "open",
+      "summary": "DCR with only unknown scopes registers client with empty scopes, 201 (oauth_as_register.py:201-208) (src/menhir/api/oauth_as_register.py:201-208, 275-285) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F04",
+      "status": "open",
+      "summary": "duplicate redirect_uris accepted at DCR/CIMD (register.py:170-177, clients.py:102-108) (src/menhir/api/oauth_as_register.py:170-177; src/menhir/api/oauth_authorize_clients.py:102-108) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F05",
+      "status": "open",
+      "summary": "DCR cap count-then-insert race (register.py:254-285) (src/menhir/api/oauth_as_register.py:254-285) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F06",
+      "status": "open",
+      "summary": "metadata config reads refresh/TTL via raw getattr (oauth_as_metadata.py:37-44) (src/menhir/api/oauth_as_metadata.py:37-44 vs src/menhir/api/oauth_as_register.py:67-77) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F07",
+      "status": "open",
+      "summary": "authorize GET raises ValueError (500) for redirect_uri whose netloc contains ';' or whitespace (oauth_authorize.py:308-312, oauth_authorize_http.py:39-44) (src/menhir/api/oauth_authorize.py:308-312; src/menhir/api/oauth_authorize_http.py:39-44) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F08",
+      "status": "open",
+      "summary": "near-cap warning logged on every registration above 80% (register.py:263-271) (src/menhir/api/oauth_as_register.py:263-271) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F09",
+      "status": "open",
+      "summary": "tests enshrine L1 and miss L2-L4 (tests/test_oauth_as_metadata.py:205-233; tests/test_oauth_as_register.py; tests/test_oauth_cimd.py) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F10",
+      "status": "open",
+      "summary": "private _as_enabled cross-imported (oauth_as_metadata.py:150-157) (src/menhir/api/oauth_as_metadata.py:150-157; src/menhir/api/oauth_as_register.py:18; src/menhir/api/oauth_authorize.py:44) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F11",
+      "status": "open",
+      "summary": "register.py docstring says CIMD is a follow-on (lines 1-7) (src/menhir/api/oauth_as_register.py:1-7) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F12",
+      "status": "open",
+      "summary": "future-dated CIMD fetched_at treated fresh (oauth_authorize_clients.py:161-169) (src/menhir/api/oauth_authorize_clients.py:161-169) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F13",
+      "status": "open",
+      "summary": "JWKS served (and key created) when app.state.settings absent (oauth_metadata.py:17-27) (src/menhir/api/oauth_metadata.py:17-27) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F14",
+      "status": "open",
+      "summary": "JWKS uses app.state.oauth_signing_key but issuance uses global get_signing_key() (oauth_token.py:220) (src/menhir/api/oauth_token.py:220; src/menhir/api/oauth_metadata.py:24-27) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F15",
+      "status": "open",
+      "summary": "ValueError in _token_response -> HTTPException(500, detail=str(exc)), non-OAuth shape and internal text (oauth_token.py:323-327) (src/menhir/api/oauth_token.py:323-327) [P3]; related #954"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F16",
+      "status": "open",
+      "summary": "non-ValueError exceptions skip refusal log (oauth_token.py:194-327) (src/menhir/api/oauth_token.py:194-214, 217-327) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F17",
+      "status": "open",
+      "summary": "dead helpers _access_ttl_s/_signing_kid (oauth_token.py:60-62,336-345) (src/menhir/api/oauth_token.py:60-62, 183-184, 336-345) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F18",
+      "status": "open",
+      "summary": "limiter FIFO eviction resets a key's count (oauth_rate_limit.py:44-67) (src/menhir/api/oauth_rate_limit.py:44-67) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F19",
+      "status": "open",
+      "summary": "build_register_limiter ignores env for explicit settings (oauth_rate_limit.py:132-145) (src/menhir/api/oauth_rate_limit.py:132-145) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "7851f94c-93b6-4c08-87f6-ef43d3be6677/F20",
+      "status": "open",
+      "summary": "PermissionError text returned in error_description (oauth_token.py:321-322) (src/menhir/api/oauth_token.py:321-322) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "7851f94c-93b6-4c08-87f6-ef43d3be6677",
+  "reviewed_at": "2026-12-16T14:19:18Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.2.3 at c49df407. Lanes (S6.2.3-L1, S6.2.3-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.2.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.2.3-L1] Routers mounted in server_support.py:357-374 (candidate-readonly stubbed), handlers 404 when AS disabled; observable consumers exist. [S6.2.3-L2] Token, JWKS, protected-resource, limiter and consent-token helpers are wired entry points/helpers with observable consumers in authorize/register/server_support. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F07, F13, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.2.3-L1] Finding 8: code issued before redirect construction can be lost on 500 with jti consumed. [S6.2.3-L2] Refresh retry-grace durable path and consent nonce register/consume are present; no interruption defect proven in lane files beyond #1 key creation on GET.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F15, F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F06, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F06, F14, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F01, F08, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F06, F10, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F11, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.2.3-L1] No memory-quality/evidence claims in lane files. [S6.2.3-L2] No memory-quality evidence is produced or consumed in lane files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F08, F15, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.2.3-L1] No memory-text reads feeding model/rewrite/export in lane files. [S6.2.3-L2] No memory-text reads feeding a model/rewrite/export/recall in lane files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.2.3-L1] No namespace-scoped reads/writes in lane files; client identity fenced by exact client_id/policy lookup. [S6.2.3-L2] No namespace-scoped reads/writes in lane files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F12.",
+      "verdict": "fail"
+    }
+  ]
+}

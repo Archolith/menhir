@@ -1,5 +1,7 @@
 """Contracts for the internal native Falkor repository and shared runtime seam."""
 
+import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from shutil import copyfile
@@ -137,6 +139,83 @@ def test_failed_persistence_keeps_owner_available_for_recovery(tmp_path):
     assert not repo._closed and calls == []
 
 
+def _closing_db(calls, *, save_fails=False, disconnect_fails=False):
+    """A fake db that records save, client disconnect and close in call order."""
+
+    def save():
+        calls.append("save")
+        if save_fails:
+            raise OSError("disk full")
+
+    def client_kill_filter(*args, **kwargs):
+        calls.append("disconnect")
+        if disconnect_fails:
+            raise RuntimeError("kill failed")
+
+    return SimpleNamespace(
+        client=SimpleNamespace(save=save, client_kill_filter=client_kill_filter),
+        close=lambda: calls.append("close"),
+    )
+
+
+def test_close_disconnects_other_clients_between_save_and_close(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls)
+    repo.close()
+    assert calls == ["save", "disconnect", "close"]
+
+
+def test_forced_close_disconnects_other_clients_between_save_and_close(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls)
+    repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+
+
+def test_forced_close_with_a_failed_save_still_disconnects_and_closes(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+
+
+def test_plain_close_with_a_failed_save_disconnects_nothing(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close()
+    assert calls == ["save"]
+    assert not repo._closed
+
+
+def test_a_failed_disconnect_still_closes_the_db_and_releases_the_lock(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._acquire_file_lock()
+    repo._db = _closing_db(calls, disconnect_fails=True)
+    repo.close()
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+    second = FalkorLiteRepository(tmp_path / "graph.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_forced_close_raises_the_save_error_when_the_disconnect_also_fails(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True, disconnect_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+
 def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, monkeypatch):
     from menhir.config import MemorySettings
     from menhir.core import bootstrap
@@ -150,6 +229,119 @@ def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, m
     monkeypatch.setattr(bootstrap.GraphitiClient, "from_settings_with_capabilities", fail)
     with pytest.raises(RuntimeError, match="matching Graphiti provider failed"):
         bootstrap.build_memory_services(MemorySettings(), graph_repository=repo)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(
+    tmp_path, monkeypatch, error, close_fails
+):
+    calls = []
+
+    def refuse(*args):
+        calls.append(args)
+        raise error("config refused")
+
+    def close():
+        calls.append("close")
+        if close_fails:
+            raise OSError("close failed")
+
+    fake = SimpleNamespace(client=SimpleNamespace(execute_command=refuse), close=close)
+    monkeypatch.setitem(
+        sys.modules, "redislite.falkordb_client", SimpleNamespace(FalkorDB=lambda *a, **k: fake)
+    )
+    monkeypatch.setitem(sys.modules, "redislite", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "redis.backoff", SimpleNamespace(NoBackoff=lambda: None))
+    monkeypatch.setitem(sys.modules, "redis.retry", SimpleNamespace(Retry=lambda *a: None))
+    monkeypatch.setitem(sys.modules, "redis", SimpleNamespace())
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    with pytest.raises(error, match="config refused"):
+        repo.execute("RETURN 1")
+    assert calls == [("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", 2**31 - 1), "close"]
+    assert repo._db is None and repo._lock_fd is None
+
+
+@pytest.mark.online
+def test_a_write_past_its_time_limit_is_stopped_and_undone(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    write = "UNWIND range(1, 1000000) AS i CREATE (:Slow {i: i})"
+    count = "MATCH (n:Slow) RETURN count(n) AS n"
+    path = tmp_path / "memory.rdb"
+    for opened in ("first", "again"):  # the setting is not stored, so every open must set it
+        repo = FalkorLiteRepository(path, database="menhir_test")
+        try:
+            with pytest.raises(Exception, match="(?i)timed out"):
+                repo.execute(write, timeout_s=0.02)
+            assert repo.execute(count) == [{"n": 0}], opened
+            config = repo._get_db().client.execute_command
+            # Either setting would also stop a statement that passes no limit, such as an erase.
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_DEFAULT")[1] == 0
+            assert config("GRAPH.CONFIG", "GET", "TIMEOUT_MAX")[1] == 2**31 - 1
+        finally:
+            repo.close()
+
+
+@pytest.mark.online
+def test_a_merge_stopped_at_its_time_limit_frees_its_pair(tmp_path: Path, monkeypatch) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.services.merge_coordinator import MergeCoordinator
+
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    execute = repo.execute
+
+    def slow_mutation(query, params=None, *, timeout_s=None, **kwargs):
+        if timeout_s is not None:  # only the merge itself passes a limit
+            query = f"UNWIND range(1, 5000000) AS i WITH count(i) AS i {query}"
+            timeout_s = 0.02
+        return execute(query, params, timeout_s=timeout_s, **kwargs)
+
+    try:
+        for uuid in ("survivor", "absorbed"):
+            execute(
+                "CREATE (:Entity {uuid: $uuid, name: $uuid, namespace: 'n', group_id: 'n', "
+                "freshness: 'ACTIVE', scope: 'PERSISTENT', source: 'codex', "
+                "created_at: '2026-01-01T00:00:00Z'})",
+                {"uuid": uuid},
+            )
+        journal = GraphOperationsJournal(db_path=tmp_path / "saga.db")
+        merger = MergeCoordinator(graph_adapter=CorrelationRepository(repo), journal=journal)
+        pair = {"survivor_uuid": "survivor", "absorbed_uuid": "absorbed", "similarity": 0.97}
+        with monkeypatch.context() as patch:
+            patch.setattr(repo, "execute", slow_mutation)
+            with pytest.raises(Exception, match="(?i)timed out"):
+                merger.merge(**pair)
+        assert execute("MATCH (e:Entity) RETURN count(e) AS n") == [{"n": 2}]
+        with sqlite3.connect(journal.db_path) as conn:
+            assert conn.execute("SELECT state FROM graph_operations").fetchall() == [("FAILED",)]
+            assert conn.execute("SELECT count(*) FROM graph_operation_locks").fetchone() == (0,)
+        assert merger.merge(**pair)["merged"] == 1
+    finally:
+        repo.close()
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_neither_falkor_connection_gives_up_on_a_long_statement(tmp_path: Path) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    try:
+        repo.execute("RETURN 1 AS one")
+        driver = repo.graphiti_driver()
+        if driver._init_task is not None:
+            await driver._init_task
+        pools = (
+            repo._get_db().client.connection_pool,
+            driver.client.connection.connection_pool,
+        )
+        # The key must be present: when it is missing, redis-py applies its own 5 second default.
+        assert [pool.connection_kwargs["socket_timeout"] for pool in pools] == [None, None]
+    finally:
+        if repo._driver is not None:
+            await repo._driver.close()
+        repo.close()
 
 
 @pytest.mark.online
@@ -328,16 +520,17 @@ def test_snapshot_identity_retries_persistence_after_failure(tmp_path: Path) -> 
 
 
 def test_project_parameter_binding_preserves_literals_and_comments():
-    from menhir.infrastructure.falkor import _bind_project_parameters
+    # The project publication binds its parameters through the command plan's binder (#1175).
+    from menhir.infrastructure.falkor_atomic import _bind_parameters
 
     query = "RETURN $value, '$value datetime()', `$value` // $missing\n/* $missing */"
-    assert _bind_project_parameters(
-        query, {"value": "untrusted '$value'"}, "step0"
+    assert _bind_parameters(
+        query, {"value": "untrusted '$value'"}, "mx_p0"
     ) == (
-        "RETURN $step0.value, '$value datetime()', `$value` // $missing\n/* $missing */"
+        "RETURN $mx_p0.value, '$value datetime()', `$value` // $missing\n/* $missing */"
     )
-    with pytest.raises(ValueError, match="missing structure parameter"):
-        _bind_project_parameters("RETURN $missing", {}, "step0")
+    with pytest.raises(ValueError, match="missing atomic write parameter"):
+        _bind_parameters("RETURN $missing", {}, "mx_p0")
 
 
 @pytest.mark.parametrize(
@@ -516,6 +709,58 @@ def test_exclusive_file_lock_refuses_second_owner_and_releases_on_close(tmp_path
     second.close()
 
 
+def _failing_save_repo(path: Path) -> tuple[FalkorLiteRepository, list[str]]:
+    calls: list[str] = []
+
+    def fail_save():
+        raise OSError("disk full")
+
+    repo = FalkorLiteRepository(path)
+    repo._acquire_file_lock()
+    repo._db = SimpleNamespace(
+        client=SimpleNamespace(save=fail_save), close=lambda: calls.append("close")
+    )
+    return repo, calls
+
+
+def test_release_graph_store_propagates_failed_save_and_releases_lock(tmp_path):
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    repo, calls = _failing_save_repo(tmp_path / "release.rdb")
+    with pytest.raises(OSError, match="disk full"):
+        release_graph_store(repo)
+    assert repo._closed and calls == ["close"]
+    second = FalkorLiteRepository(tmp_path / "release.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_falkor_backend_close_propagates_failed_save_and_releases_lock(tmp_path):
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+
+    repo, calls = _failing_save_repo(tmp_path / "backend_close.rdb")
+    backend = FalkorBackend(repo)
+    with pytest.raises(OSError, match="disk full"):
+        backend.close()
+    assert repo._closed and calls == ["close"]
+    second = FalkorLiteRepository(tmp_path / "backend_close.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_release_graph_store_calls_close_on_object_without_exit():
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    calls: list[str] = []
+
+    class _CloseOnly:
+        def close(self) -> None:
+            calls.append("close")
+
+    release_graph_store(_CloseOnly())
+    assert calls == ["close"]
+
+
 @pytest.mark.asyncio
 async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_path, monkeypatch):
     from menhir.infrastructure import falkor as falkor_mod
@@ -565,20 +810,34 @@ async def test_shared_falkor_session_returns_data_and_fences_publish_writes(tmp_
             reserved_twin_uuid="twin-1",
         )
     )
+    sent = len(graph.calls)
 
     async def vetoed(_tx, **kwargs):
         raise PublishFenced("epoch_moved")
 
     with pytest.raises(PublishFenced):
         await session.execute_write(vetoed, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [], "veto happens before writes and must not trigger cleanup"
 
-    async def mid_publish_crash(_tx, **kwargs):
+    async def mid_publish_crash(tx, **kwargs):
+        await tx.run("CREATE (:Episodic {uuid: $u})", u="twin-1")
         raise RuntimeError("injected mid-publish failure")
 
     with pytest.raises(RuntimeError, match="injected mid-publish failure"):
         await session.execute_write(mid_publish_crash, publish_fence=fence, fence_episode_uuid="twin-1")
-    assert cleanups == [("q-1", "twin-1")]
+
+    # #1483: a fenced publish is composed and sent as one command, so a raise before the send
+    # writes nothing and needs no twin cleanup.
+    assert len(graph.calls) == sent
+    assert cleanups == []
+
+    async def unfenced_hooks(tx, **kwargs):
+        await tx.run("CREATE (:Episodic {uuid: $u})", u="twin-1")
+
+    from menhir.infrastructure.falkor_publish import FalkorPublishNotComposed
+
+    with pytest.raises(FalkorPublishNotComposed):
+        await session.execute_write(unfenced_hooks, publish_fence=fence, fence_episode_uuid="twin-1")
+    assert len(graph.calls) == sent
 
 
 def test_sweep_unlinked_reserved_twins_skips_linked_and_cleans_unlinked(tmp_path, monkeypatch):

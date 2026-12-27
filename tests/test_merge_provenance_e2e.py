@@ -102,6 +102,7 @@ def test_merge_repoints_absorbed_episode_provenance_to_survivor(live_repo, merge
         survivor_uuid=merge_fixture["survivor"],
         absorbed_uuid=merge_fixture["absorbed"],
         similarity=1.0,
+        read_epoch=repo.read_merge_copy_epoch(merge_fixture["survivor"]) or 0,
     )
     assert result["merged"] == 1
     assert result["deleted"] == 1
@@ -134,6 +135,7 @@ def test_merge_audit_records_absorbed_episode_provenance(live_repo, merge_fixtur
         survivor_uuid=merge_fixture["survivor"],
         absorbed_uuid=merge_fixture["absorbed"],
         similarity=1.0,
+        read_epoch=repo.read_merge_copy_epoch(merge_fixture["survivor"]) or 0,
     )
 
     rows = live_repo.execute(
@@ -180,8 +182,8 @@ def test_chained_merge_preserves_earlier_lineage(live_repo, chain_fixture) -> No
     repo = CorrelationRepository(live_repo)
     a, b, c = chain_fixture["a"], chain_fixture["b"], chain_fixture["c"]
 
-    repo.merge_entity(survivor_uuid=a, absorbed_uuid=b, similarity=1.0)
-    repo.merge_entity(survivor_uuid=c, absorbed_uuid=a, similarity=1.0)
+    repo.merge_entity(survivor_uuid=a, absorbed_uuid=b, similarity=1.0, read_epoch=repo.read_merge_copy_epoch(a) or 0)
+    repo.merge_entity(survivor_uuid=c, absorbed_uuid=a, similarity=1.0, read_epoch=repo.read_merge_copy_epoch(c) or 0)
 
     rows = live_repo.execute(
         "MATCH (n:Entity {uuid: $u}) RETURN n.merged_from AS mf, n.merge_audit AS audit",
@@ -214,7 +216,7 @@ def test_merge_audit_survives_deletion_of_the_survivor(live_repo, merge_fixture)
     repo = CorrelationRepository(live_repo)
     survivor, absorbed = merge_fixture["survivor"], merge_fixture["absorbed"]
 
-    repo.merge_entity(survivor_uuid=survivor, absorbed_uuid=absorbed, similarity=1.0)
+    repo.merge_entity(survivor_uuid=survivor, absorbed_uuid=absorbed, similarity=1.0, read_epoch=repo.read_merge_copy_epoch(survivor) or 0)
 
     # Now destroy the survivor, exactly as decay/orphan-cleanup would.
     live_repo.execute("MATCH (n:Entity {uuid: $u}) DETACH DELETE n", params={"u": survivor})
@@ -243,6 +245,7 @@ def test_merge_still_bridges_entity_neighbors(live_repo, merge_fixture) -> None:
         survivor_uuid=merge_fixture["survivor"],
         absorbed_uuid=merge_fixture["absorbed"],
         similarity=1.0,
+        read_epoch=repo.read_merge_copy_epoch(merge_fixture["survivor"]) or 0,
     )
     assert result["edges_bridged"] == 1
 

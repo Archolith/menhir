@@ -1,0 +1,273 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "90dc082137b0486bc17d0bdbb20faaf6cbbe10d0",
+        "path": "src/menhir/domain/artifact_role.py"
+      },
+      {
+        "blob": "3ed8c7d0ad38ed11ea3abfdef04e08bffcb12912",
+        "path": "src/menhir/domain/intent_affinity.py"
+      },
+      {
+        "blob": "cad3bc9690acd1ecd99b05e4bd79d77cfc087e10",
+        "path": "src/menhir/domain/query_intent.py"
+      },
+      {
+        "blob": "2a17fe4c36cd73a20beb6beee2347628d7ad8426",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "b8c322fc8fcc4f4963d3c4847f89cac4df56e236",
+        "path": "src/menhir/domain/temporal_lens.py"
+      },
+      {
+        "blob": "bf3a8ee58b73eddb8da6ba5094afb69f7d361333",
+        "path": "src/menhir/domain/warden.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "1083c1bbc3bc9611d05c614b446a9883d464d5f6",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "f57dad797c8679f9fd475ad475fc51d770c48584",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "66e14859870456c63d0e346b209344ae5dcd63de",
+        "path": "tests/test_artifact_role.py"
+      },
+      {
+        "blob": "ba171593c0eb8fd4b293e1a6af60aca65d85c6d9",
+        "path": "tests/test_intent_oracle.py"
+      },
+      {
+        "blob": "aa3666ae170e72feebbca1645a78a8ad3d18761d",
+        "path": "tests/test_query_intent.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/assertion_pipeline.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_support_frontier.py",
+      "src/menhir/services/retrieval_oracles.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_artifact_role.py tests/test_intent_oracle.py tests/test_query_intent.py [33 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "7892540bb83b8897f9dcde1a0dfa3381057276f82e294a640daa287dbc0109d3"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F01",
+      "status": "open",
+      "summary": "_compile_cue strips trailing spaces and appends _INFLECTION (s|es|ed|ing|ly), turning 'when i ' into a matcher for 'when is' (reproduced offline: classify_intent('when is the release') -> RECALL_PERSONAL_HISTORY HIGH), falsely flipping recall to TemporalLens.HISTORICAL (query_intent.py:76-81,113-123)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F02",
+      "status": "open",
+      "summary": "_anchor_roles requires '/plans/' or '/tests/' with leading slash, missing normalized repo-relative paths (reproduced offline: derive_content_role({'anchors':('plans/foo.md','tests/test_a.py')}) == {REFERENCE}; duplicate of #1291); 'bench' substring false-matches 'workbench' (artifact_role.py:64-76)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F03",
+      "status": "open",
+      "summary": "derive_work_artifact_projection lets an unknown artifact_type row (e.g. 'rfc' with no status) populate active and suppress superseded/historical status and known types, returning {} (artifact_role.py:121-159)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F04",
+      "status": "open",
+      "summary": "derive_content_role omits .strip() on artifact_type, checks evidence_kinds case-sensitively, and splits bare strings in artifact_types/anchors/evidence_kinds into individual characters (artifact_role.py:86-101)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F05",
+      "status": "open",
+      "summary": "TemporalLens.ANY (VERIFY_CURRENTNESS) is mapped to QueryIntent.CURRENT by AssertionPipeline._INTENT, causing OracleAdmissionWarden to REFUSE superseded memories and violating intent_affinity.py:84-88 drift-check contract."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F06",
+      "status": "open",
+      "summary": "_attach_frontier_metadata drops work_proj['artifact_type'] when entity already has L4 artifact_type instead of merging into artifact_types, and overwrites existing artifact_types unconditionally (recall_support_frontier.py:319-326)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F07",
+      "status": "open",
+      "summary": "IntentOpinion dataclass in intent_affinity.py:105-114 is dead/unused; primary_intent and affinity are test-only; TaskIntent/IntentConfidence/Affinity/ContentRole use (str, Enum) instead of StrEnum."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F08",
+      "status": "open",
+      "summary": "Uncoordinated dual intent classifiers (query_intent vs temporal_intent) diverge on 'what did we believe'/'have we already tried'; _query_wants_history ignores enable_intent_lens; query_intent.py:14-15 falsely states IntentOracle is out of default_oracles()."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "488752ea-d32b-48e8-9950-cf29c0930215/F09",
+      "status": "open",
+      "summary": "test_query_intent.py has 0 test cases for RECALL_PERSONAL_HISTORY; test_artifact_role.py has 0 tests for derive_work_artifact_projection or WorkArtifact types; test_intent_oracle.py omits IGNORE/PENALIZE and RECALL_PERSONAL_HISTORY lens conflicts."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "488752ea-d32b-48e8-9950-cf29c0930215",
+  "reviewed_at": "2026-12-15T16:53:13Z",
+  "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
+  "reviewer": "Antigravity (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.3.4 at c8474cec. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.3.4",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    }
+  ]
+}

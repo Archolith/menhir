@@ -62,19 +62,18 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("mcp/tools/ingest/unflag_memory.py", "unflag_memory"):
         "CF-64 two-lookup ownership guard on node_uuid runs first",
     ("mcp/tools/ops/close_todo.py", "close_todo"):
-        "foreign_object_refusal ownership guard on the todo uuid runs first",
+        "foreign_object_write_refusal ownership guard on the todo uuid runs first",
     ("mcp/tools/ops/link_artifacts.py", "link_artifacts"):
-        "foreign_object_refusal ownership guard on BOTH uuids runs first",
+        "foreign_object_write_refusal on the source and foreign_object_refusal on the target "
+        "run first",
     ("mcp/tools/ops/relocate_artifact_source.py", "relocate_artifact_source"):
-        "foreign_object_refusal ownership guard on artifact_uuid runs first",
+        "foreign_object_write_refusal ownership guard on artifact_uuid runs first",
     ("mcp/tools/ops/supersede_artifact.py", "supersede_artifact"):
-        "foreign_object_refusal ownership guard on BOTH uuids runs first",
+        "foreign_object_write_refusal ownership guard on BOTH uuids runs first",
     ("mcp/tools/ops/delete_namespace.py", "delete_namespace"):
         "the namespace IS the target; the backend refuses a pinned caller naming another silo",
     ("api/routes_mutations.py", "delete_namespace"):
         "same: target, not filter -- guarded in backend_runtime_data_ops.delete_namespace",
-    ("api/routes_handlers.py", "delete_namespace"):
-        "same: phase3_reset target, guarded in the backend",
 }
 
 
@@ -160,10 +159,15 @@ def test_every_allowlisted_tool_actually_guards_before_the_call() -> None:
     #: the older ingest tools still carry it inline as a scoped fetch, a fallback fetch, and a
     #: "Refused: ... outside namespace" message. This test originally looked for the helper name
     #: alone and failed on `delete_memory`, which has the guard and not the import.
-    GUARD_MARKERS = ("foreign_object_refusal", "exists but is outside namespace")
+    #: #941 added the write form, `foreign_object_write_refusal`, which checks exact ownership.
+    GUARD_MARKERS = (
+        "foreign_object_refusal", "foreign_object_write_refusal",
+        "exists but is outside namespace",
+    )
 
     for (rel, _callee), reason in ALLOWED.items():
-        if "foreign_object_refusal" not in reason:
+        # Either guard name; "foreign_object_write_refusal" does not contain the other.
+        if not any(m in reason for m in ("foreign_object_refusal", "foreign_object_write_refusal")):
             continue
         source = (SRC / rel).read_text(encoding="utf-8")
         assert any(m in source for m in GUARD_MARKERS), (

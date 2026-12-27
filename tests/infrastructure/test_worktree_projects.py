@@ -111,6 +111,7 @@ def harness(monkeypatch, tmp_path):
     instance.built = SimpleNamespace(
         graph_adapter=SimpleNamespace(
             begin_structure_scan=lambda claim: 1,
+            get_scan_folders=lambda project_id: {},
             remote_structure_project_names=lambda: set(),
             get_scan_fingerprint=lambda name, **kw: None,
             get_project_root_path=lambda name: roots.get(name),
@@ -260,9 +261,11 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
         backend=build_graph_backend(_Neo4j()),
         neo4j=_Neo4j(),
         list_structure_projects=lambda: projects,
+        describe_active_writers=lambda project_id: [],
         remote_structure_project_names=lambda: set(),
         get_scan_fingerprint=lambda name, **kw: "old",
         begin_structure_scan=lambda claim: 1,
+        get_scan_folders=lambda project_id: {},
         refresh_indexed_binding=lambda *a, **k: False,
         write_project_structure=lambda scan, s, u, **kw: writes.append(scan.name) or {},
     )
@@ -270,7 +273,7 @@ def test_the_watcher_reports_a_removed_worktree_path_missing_and_deletes_nothing
     with patch(
         "menhir.services.scheduler_tasks_telemetry._PROJECT_INDEX_PATH", tmp_path / "idx.json"
     ), patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner:
-        scanner.return_value.scan.side_effect = lambda root, name: SimpleNamespace(
+        scanner.return_value.scan.side_effect = lambda root, name, **_: SimpleNamespace(
             name=name, scan_fingerprint="new"
         )
         result = asyncio.run(refresh_structure_graphs(adapter))

@@ -119,6 +119,19 @@ def test_provenance_label_none_and_unrecognised() -> None:
 
 
 @pytest.mark.unit
+def test_string_and_non_iterable_sources_and_blank_turn_ids() -> None:
+    """S4.1.6 F02/F04/F05: bare string sources are not char-split, non-iterables don't crash, blanks dropped."""
+    assert derive_recall_provenance({"sources": "user"}).said_by == "user"
+    assert derive_recall_provenance({"sources": "user"}).sources == ("user",)
+    assert derive_recall_provenance({"sources": 42}).said_by == "unknown"
+    assert derive_recall_provenance({"sources": ["json", "text", "fact_triple"]}).said_by == "unknown"
+    got = derive_recall_provenance({"turn_evidence_ids": ["", "   ", " t1 ", None, "t1"]})
+    assert got.turn_evidence_ids == ("t1",)
+    assert derive_recall_provenance({"turn_evidence_ids": "t2"}).turn_evidence_ids == ("t2",)
+    assert derive_recall_provenance({"turn_evidence_ids": 123}).turn_evidence_ids == ()
+
+
+@pytest.mark.unit
 def test_human_set_is_the_gate_set_not_a_copy(monkeypatch) -> None:
     # Identity: the derivation module must use the very object the intake gate owns.
     assert recall_provenance.GATE_APPROVED_HUMAN_SOURCES is self_identity.GATE_APPROVED_HUMAN_SOURCES

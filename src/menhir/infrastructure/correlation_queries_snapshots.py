@@ -5,12 +5,15 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from math import isfinite
 from typing import Any
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
+from menhir.infrastructure.publish_fence import copy_refusal, execute_copy_fenced
 from menhir.infrastructure.correlation_queries_core import (
-    _DYNAMIC_RESTORE_REL_BLOCKS, _native_restore_rel_groups,
+    _DYNAMIC_RESTORE_REL_BLOCKS, _native_restore_rel_groups, undo_copy_sources,
 )
 
 class CorrelationSnapshotMixin:
@@ -35,6 +38,19 @@ class CorrelationSnapshotMixin:
             raise ms.SnapshotSchemaError(f"cannot snapshot merge: node(s) not found: {missing}")
         return ms.build_snapshot(survivor=survivor, absorbed=absorbed, similarity=similarity)
 
+    def undo_copy_refusal(
+        self, survivor_uuid: str, *, read_epoch: int, anchor_uuids: Iterable[str]
+    ) -> str | None:
+        """Why the merge undo write would be refused now, or None. Reads only."""
+        return copy_refusal(
+            self._neo4j,
+            None,
+            read_epoch,
+            undo_copy_sources(survivor_uuid),
+            key_from_uuid=survivor_uuid,
+            anchor_uuids=anchor_uuids,
+        )
+
     def restore_merge_snapshot(
         self,
         *,
@@ -47,9 +63,12 @@ class CorrelationSnapshotMixin:
         survivor_properties: dict[str, Any],
         rebound_episodes: list[str],
         operation_id: str,
+        read_epoch: int,
+        anchor_uuids: Iterable[str],
         rebound_retention_sources: list[str] | None = None,
         fact_out: list[dict[str, Any]] | None = None,
         fact_in: list[dict[str, Any]] | None = None,
+        mention_surface_drops: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Invert a merge in ONE atomic Cypher transaction (plan Phase 5).
 
@@ -61,6 +80,10 @@ class CorrelationSnapshotMixin:
         this stay fully parameterized -- no string interpolation of graph identifiers, so a label or
         type from a snapshot cannot inject Cypher.
 
+        The statement is admitted as a copy of text (ADR 0028): ``read_epoch`` is the survivor's
+        erase epoch read before the snapshot, and ``anchor_uuids`` every item the snapshot
+        mentions. A refused write raises ``CopyFenced`` and changes nothing.
+
         What it does:
           * recreate the absorbed node with its EXACT labels and typed properties;
           * recreate every incident relationship instance (both directions, with properties);
@@ -70,6 +93,9 @@ class CorrelationSnapshotMixin:
           * clear ``ttl_expires`` on the restored node (the snapshot value may be expired);
           * delete only the bridges this merge created (``bridged_from = absorbed``);
           * delete only the MENTIONS this merge rebound onto the survivor;
+          * subtract each ``mention_surface_drops`` entry's surfaces from the survivor's CURRENT
+            MENTIONS edge for that episode (null when none remain), never overwriting from the
+            snapshot;
           * remove this absorption from the survivor's lineage SUBTRACTIVELY, so absorptions made by
             OTHER merges after this one survive;
           * move each fact edge the merge moved (``fact_out``/``fact_in``, matched by edge uuid on
@@ -84,7 +110,19 @@ class CorrelationSnapshotMixin:
         labels, params = dialect.labels("absorbed_labels", list(absorbed_labels))
         params.update(dialect.now_params("restored_at"))
         restored_at = dialect.now("restored_at")
+        restore_name_embedding = ""
         if dialect.native:
+            # Falkor's Python driver decodes Vectorf32 as a list and the snapshot
+            # preserves that list. Bind it separately so the map SET can't restore it
+            # as a list and break cosine search. Keep other snapshot properties intact.
+            name_embedding = absorbed_properties.get("name_embedding")
+            if isinstance(name_embedding, list) and name_embedding and all(
+                type(value) in (int, float) and isfinite(value) for value in name_embedding
+            ):
+                absorbed_properties = dict(absorbed_properties)
+                del absorbed_properties["name_embedding"]
+                params["absorbed_name_embedding"] = name_embedding
+                restore_name_embedding = "a.name_embedding = vecf32($absorbed_name_embedding),\n                "
             # FalkorDB 4.22 has no dynamic relationship types (#1215): one restore block per type,
             # each type a validated literal so a snapshot value can never inject Cypher.
             groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
@@ -107,7 +145,7 @@ class CorrelationSnapshotMixin:
             MATCH (s:Entity {uuid: $survivor})
             CREATE (a__LABELS__)
             SET a = $absorbed_properties,
-                a.restored_from_merge = $survivor,
+                __RESTORE_NAME_EMBEDDING__a.restored_from_merge = $survivor,
                 a.restored_by_op = $operation_id,
                 a.restored_at = __RESTORED_AT__,
                 // The snapshot TTL may already be past, and a restored node must not be sweepable.
@@ -174,6 +212,19 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 DELETE m
                 RETURN count(m) AS mentions_removed
             }
+            // Subtractive: remove only the surfaces this merge added to a shared episode's edge.
+            // Null (never []) when nothing remains. Known limit: a surface that this merge added and
+            // that a later write or a second, still active merge also contributed is removed too,
+            // because the edge records each surface once and not who contributed it.
+            CALL {
+                WITH s
+                UNWIND $mention_surface_drops AS d
+                MATCH (ep:Episodic {uuid: d.episode_uuid})-[m:MENTIONS]->(s)
+                WHERE m.surfaces IS NOT NULL
+                WITH m, [x IN m.surfaces WHERE NOT x IN d.surfaces] AS kept
+                SET m.surfaces = CASE WHEN size(kept) = 0 THEN NULL ELSE kept END
+                RETURN count(m) AS mention_surfaces_dropped
+            }
             CALL {
                 WITH s
                 MATCH (source:Episodic)-[r:RETENTION_SOURCE]->(s)
@@ -201,27 +252,38 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             .replace("__RETENTION_SOURCE_TENANT__", same_tenant_cypher("source", "s"))
             .replace("__LABELS__", labels)
             .replace("__RESTORED_AT__", restored_at)
+            .replace("__RESTORE_NAME_EMBEDDING__", restore_name_embedding)
             .replace("__REL_BLOCKS__", rel_blocks)
         )
-        rows = self._neo4j.execute(
-            query,
-            params={
-                **params,
-                "survivor": survivor_uuid,
-                "absorbed": absorbed_uuid,
-                # Mirrors merge_entity's json.dumps(default separators ": ") for the top-level field.
-                "absorbed_audit_marker": f'"absorbed_uuid": "{absorbed_uuid}"',
-                "absorbed_labels": absorbed_labels,
-                "absorbed_properties": absorbed_properties,
-                "out_rels": out_rels,
-                "in_rels": in_rels,
-                "survivor_properties": survivor_properties,
-                "rebound_episodes": rebound_episodes,
-                "rebound_retention_sources": rebound_retention_sources or [],
-                "fact_out": fact_out or [],
-                "fact_in": fact_in or [],
-                "operation_id": operation_id,
-            },
+        statement_params = {
+            **params,
+            "survivor": survivor_uuid,
+            "absorbed": absorbed_uuid,
+            # Mirrors merge_entity's json.dumps(default separators ": ") for the top-level field.
+            "absorbed_audit_marker": f'"absorbed_uuid": "{absorbed_uuid}"',
+            "absorbed_labels": absorbed_labels,
+            "absorbed_properties": absorbed_properties,
+            "out_rels": out_rels,
+            "in_rels": in_rels,
+            "survivor_properties": survivor_properties,
+            "rebound_episodes": rebound_episodes,
+            "rebound_retention_sources": rebound_retention_sources or [],
+            "fact_out": fact_out or [],
+            "fact_in": fact_in or [],
+            "mention_surface_drops": mention_surface_drops or [],
+            "operation_id": operation_id,
+        }
+
+        rows = execute_copy_fenced(
+            self._neo4j,
+            None,
+            read_epoch,
+            undo_copy_sources(survivor_uuid),
+            lambda tx: tx.execute(
+                query, params=statement_params, timeout_s=SAGA_MUTATION_TIMEOUT_S
+            ),
+            key_from_uuid=survivor_uuid,
+            anchor_uuids=anchor_uuids,
             timeout_s=SAGA_MUTATION_TIMEOUT_S,  # bounded for ownership ageing (CF-211)
         )
         if not rows:

@@ -88,11 +88,21 @@ Every producer POSTs the same conceptual payload:
 }
 ```
 
-The **server derives** `prompt_hash` and `recorded_at`; clients never become hash authorities (the
-client-side `prompt_hash` in the envelope is provenance/correlation only and mirrors the server's
-derivation). `source_client` / `hook_version` / `prompt_hash` are queryable node properties; the rest of
-`metadata` is stored verbatim. All provenance is optional and **non-fatal**: missing git or metadata
-never blocks capture, and the old (pre-provenance) payload shape is still accepted.
+The server computes `recorded_at` and hashes the full scrubbed prompt. A client hash is
+only for correlation. Missing git details and other optional provenance do not block capture.
+
+### Capture limits
+
+The server accepts up to 48,000 characters per prompt and stores the first 8,000 scrubbed
+characters. The full scrubbed prompt still determines length, hash and text-based identity.
+Labels allow 512 characters each, including each of up to 64 triage reasons. Paths allow
+4,096 characters. The same path limit applies to `source_id` when it equals `transcript_path`.
+
+Serialized metadata must fit in 16 KiB of UTF-8 both before and after processing. The server
+applies the configured secret policy to nested string values and free-text provenance.
+It rejects identifiers and metadata keys that would change during redaction. REST requests
+over the input limits return 422. A failed capture leaves no previous turn eligible for
+attribution by the updated hooks.
 
 New top-level fields: `cwd` is the working directory from the hook input; `transcript_path` is the
 host's transcript file path; `prompt_id` is the stable per-prompt id (Claude Code v2.1.196+), unique
@@ -138,6 +148,22 @@ python scripts/hooks/menhir_codex_turn_evidence.py --health
 Producers never block the host agent. Menhir unreachable, a non-2xx response, a timeout, missing git, or
 malformed input all result in a local log entry (error + prompt length, **never** the prompt text) and a
 clean exit. Disabling capture (`MENHIR_TURN_EVIDENCE_ENABLED=0`) is a silent no-op.
+
+## After an erase
+
+The server can refuse a capture because of a privacy erase. The body carries a `code` and a
+`reason`:
+
+| Status | `code` | What a producer does |
+|--------|--------|----------------------|
+| 410 | `erased` | Stop. The content was erased; do not retry it. |
+| 503 (`Retry-After: 5`) | `erase_in_progress` | An erase is running. Nothing was stored; the same capture may be sent again later. |
+
+The hooks shipped with Menhir do not retry: a prompt captured while an erase is running is logged as
+a failure and not stored.
+
+A producer that sends neither `prompt_id` nor `turn_key` gets a key made from the text. After an
+erase, the same text repeated in the same session, source and directory is therefore refused.
 
 ## How to disable
 

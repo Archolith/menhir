@@ -663,3 +663,25 @@ async def test_combined_logit_tie_keeps_scored_order_when_ids_sort_against_it(
     )
     assert _ids(ro) == ["entity-9", "entity-2", "entity-5"]
     assert _ids(oc) == _ids(ro)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strategy", ["reranker_only", "oracle_combined"])
+async def test_rerank_trace_exempts_only_the_scored_head(
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch, strategy,
+):
+    """#1285: both candidates are below the floor, but only one gets a rerank logit."""
+    pool = [("a", "Alpha", 0.05, {}), ("b", "Beta", 0.04, {})]
+    scorer = _install(monkeypatch, {"Alpha": 2.0, "Beta": 1.0})
+    tuning = RetrievalTuningConfig(ranking_strategy=strategy, rerank_top_n=1)
+    res = await _recall(stub_graphiti_client, stub_memory_graph_adapter, tuning, pool, trace=True)
+    assert len(scorer.calls) == len(scorer.calls[0]) == 1
+    head = next(uid for uid, name, *_ in pool if scorer.calls[0][0].startswith(name))
+    tail = "b" if head == "a" else "a"
+    assert _ids(res) == [head]
+    rows = {row.uuid: row for row in res.trace.candidates}
+    assert len(rows) == len(res.trace.candidates) == 2
+    assert rows[head].survived_floor and rows[head].rank == 0
+    assert rows[head].score_parts is not None
+    assert not rows[tail].survived_floor
+    assert rows[tail].rank is rows[tail].score_parts is rows[tail].final_score is None

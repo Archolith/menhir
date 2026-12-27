@@ -5,8 +5,11 @@ Part of ScalarStateService; composed by menhir.services.scalar_state_service.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
+from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.domain.typed_assertion import AssertionRebindFenced
 from menhir.services.scalar_state_service_core import logger
 
 class ScalarReconcileMixin:
@@ -77,6 +80,24 @@ class ScalarReconcileMixin:
                     absorbed_uuid=str(cur.get("absorbed_uuid")),
                     survivor_uuid=str(cur.get("survivor_uuid")),
                     merge_op_id=op_id, namespace=namespace)
+            except AssertionRebindFenced:
+                # A namespace this op would touch is closed or was not locked: NOTHING moved, so do
+                # not traverse its downstream. One line, no traceback: this is expected while an
+                # erase runs. A later pass retries the op if it still has a live row to move, or a
+                # binding-pending one and no old receipt. Superseded rows alone are never retried.
+                errored.append(op_id)
+                logger.warning(
+                    "reconciliation fenced on merge op_id=%s (ns=%s); a namespace is closed or not "
+                    "locked, leaving for retry", op_id, namespace)
+                continue
+            except CopyFenced as fenced:
+                # An erase is running or ran during the rebuild: no receipt, so a later pass
+                # replays the op. Its downstream waits with it.
+                errored.append(op_id)
+                logger.warning(
+                    "reconciliation refused on merge op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, namespace, fenced.reason)
+                continue
             except Exception:  # noqa: BLE001 - isolate one op; do not traverse its (unmoved) downstream
                 errored.append(op_id)
                 logger.exception(
@@ -88,9 +109,174 @@ class ScalarReconcileMixin:
                 if (namespace, str(down.get("op_id") or "")) not in visited:
                     queue.append((down, True))
 
+    def _reconcile_split_op(
+        self, op: dict[str, Any], *, allowed: set[str] | None,
+    ) -> str:
+        """Re-check one committed split across the namespaces it affects. Returns 'complete' when
+        this call reconciled every receiptless namespace, 'incomplete' when a namespace is missing
+        its target, partial, stranded or raised, else 'skipped' (already receipted everywhere)."""
+        op_id = str(op.get("op_id") or "")
+        original = str(op.get("original_uuid") or "")
+        new = str(op.get("new_uuid") or "")
+        source_keys = [str(key) for key in (op.get("source_keys") or []) if str(key)]
+        nss = self._assertions.namespaces_for_split(
+            split_op_id=op_id, original_uuid=original, source_keys=source_keys)
+        if allowed is not None:
+            nss = [ns for ns in nss if ns in allowed]
+        outcome = "skipped"
+        for ns in nss:
+            if self._assertions.reconcile_complete(
+                    op_id, operation_kind="ENTITY_SPLIT", namespace=ns):
+                continue
+            try:
+                result = self.handle_split(
+                    original_uuid=original, new_uuid=new, split_op_id=op_id,
+                    source_keys=source_keys, namespace=ns)
+            except AssertionRebindFenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation fenced on split op_id=%s (ns=%s); a namespace is closed or "
+                    "not locked, leaving for retry", op_id, ns)
+                continue
+            except CopyFenced as fenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation refused on split op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, ns, fenced.reason)
+                continue
+            except Exception:  # noqa: BLE001 - isolate one op; do not mask it as repaired
+                outcome = "incomplete"
+                logger.exception(
+                    "reconciliation errored on split op_id=%s (ns=%s); leaving for retry",
+                    op_id, ns)
+                continue
+            if str(result.get("status") or "") == "complete":
+                if outcome != "incomplete":
+                    outcome = "complete"
+            else:
+                outcome = "incomplete"
+        return outcome
+
+    def _reconcile_split_undo_op(
+        self, op: dict[str, Any], *, allowed: set[str] | None,
+    ) -> str:
+        """Re-check one committed split undo across the namespaces it affects. Returns 'complete'
+        when this call completed it everywhere receiptless, 'incomplete' when a namespace raised or
+        stayed partial, else 'skipped'."""
+        op_id = str(op.get("op_id") or "")
+        split_op_id = str(op.get("split_op_id") or "")
+        original = str(op.get("original_uuid") or "")
+        new = str(op.get("new_uuid") or "")
+        nss = self._assertions.namespaces_for_split_undo(
+            undo_op_id=op_id, split_op_id=split_op_id, new_uuid=new)
+        if allowed is not None:
+            nss = [ns for ns in nss if ns in allowed]
+        outcome = "skipped"
+        for ns in nss:
+            if self._assertions.reconcile_complete(
+                    op_id, operation_kind="ENTITY_SPLIT_UNDO", namespace=ns):
+                continue
+            try:
+                result = self.handle_split_undo(
+                    original_uuid=original, new_uuid=new, split_op_id=split_op_id,
+                    undo_op_id=op_id, namespace=ns)
+            except AssertionRebindFenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation fenced on split undo op_id=%s (ns=%s); a namespace is closed "
+                    "or not locked, leaving for retry", op_id, ns)
+                continue
+            except CopyFenced as fenced:
+                outcome = "incomplete"
+                logger.warning(
+                    "reconciliation refused on split undo op_id=%s (ns=%s): %s; leaving for retry",
+                    op_id, ns, fenced.reason)
+                continue
+            except Exception:  # noqa: BLE001 - isolate one op; do not mask it as repaired
+                outcome = "incomplete"
+                logger.exception(
+                    "reconciliation errored on split undo op_id=%s (ns=%s); leaving for retry",
+                    op_id, ns)
+                continue
+            if not result.get("history_errored"):
+                if outcome != "incomplete":
+                    outcome = "complete"
+            else:
+                outcome = "incomplete"
+        return outcome
+
+    @staticmethod
+    def _repair_split_ops(
+        ops: list[dict[str, Any]], reconcile: Callable[..., str], label: str,
+        allowed: set[str] | None,
+    ) -> tuple[list[str], list[str]]:
+        """Run ``reconcile`` on each op; return the (complete, incomplete) op ids."""
+        done: dict[str, list[str]] = {"complete": [], "incomplete": []}
+        for op in ops or []:
+            op_id = str(op.get("op_id") or "")
+            if not op_id:
+                continue
+            try:
+                outcome = reconcile(op, allowed=allowed)
+            except Exception:  # noqa: BLE001 - a failed lookup must not stop the merge pass
+                outcome = "incomplete"
+                logger.exception(
+                    "reconciliation lookup errored on %s op_id=%s; leaving for retry", label, op_id)
+            if outcome in done:
+                done[outcome].append(op_id)
+        return done["complete"], done["incomplete"]
+
+    def repair_split_reconciliations(
+        self, *, committed_splits: list[dict[str, Any]],
+        committed_split_undos: list[dict[str, Any]],
+        allowed_namespaces: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Repair pass for committed splits and split undos lacking a receipt of their OWN kind in
+        a discovered namespace (splits FIRST, then undos). Inputs are the journal reads: splits
+        ``[{op_id, original_uuid, new_uuid, source_keys}]``, undos ``[{op_id, split_op_id,
+        original_uuid, new_uuid}]``. Each op is checked per namespace and skipped on its own
+        complete receipt; an op whose target is missing, is partial, stranded or errored is
+        returned incomplete. PER-OP ISOLATION like the merge pass: a fenced op logs one warning
+        line, any other failure is logged, and unrelated ops proceed. Idempotent."""
+        split_complete, split_incomplete = self._repair_split_ops(
+            committed_splits, self._reconcile_split_op, "split", allowed_namespaces)
+        undo_complete, undo_incomplete = self._repair_split_ops(
+            committed_split_undos, self._reconcile_split_undo_op, "split undo", allowed_namespaces)
+        return {
+            "split_op_ids": split_complete,
+            "split_undo_op_ids": undo_complete,
+            "incomplete_split_op_ids": split_incomplete,
+            "incomplete_split_undo_op_ids": undo_incomplete,
+        }
+
+    def _replay_unmerge(
+        self, op: dict[str, Any], *, namespace: str | None,
+        repaired: list[str], errored: list[str],
+    ) -> None:
+        """Re-run one unmerge's reconciliation; a failure or refusal writes no receipt."""
+        op_id = str(op.get("op_id") or "")
+        try:
+            self.handle_unmerge(
+                survivor_uuid=str(op.get("survivor_uuid")),
+                absorbed_uuid=str(op.get("absorbed_uuid")),
+                merge_op_id=str(op.get("merge_op_id")), unmerge_op_id=op_id, namespace=namespace)
+            repaired.append(op_id)
+        except CopyFenced as fenced:
+            errored.append(op_id)
+            logger.warning(
+                "reconciliation refused on unmerge op_id=%s (ns=%s): %s; leaving for retry",
+                op_id, namespace, fenced.reason)
+        except Exception:  # noqa: BLE001 - isolate one unmerge; others + orphan pass proceed
+            errored.append(op_id)
+            logger.exception(
+                "reconciliation errored on unmerge op_id=%s (ns=%s); leaving for retry",
+                op_id, namespace)
+
     def repair_incomplete_reconciliations(
         self, *, committed_merges: list[dict[str, Any]] | None = None,
         committed_unmerges: list[dict[str, Any]] | None = None,
+        committed_splits: list[dict[str, Any]] | None = None,
+        committed_split_undos: list[dict[str, Any]] | None = None,
         allowed_namespaces: set[str] | None = None,
     ) -> dict[str, Any]:
         """Repair pass (blocker 3/4 + C.4.4 transitive): re-run scalar reconciliation for every
@@ -102,7 +288,16 @@ class ScalarReconcileMixin:
         replays every downstream merge in its lineage. PER-OP ISOLATION: one failing op is recorded in
         `errored_*` (no receipt) while unrelated roots proceed. Inputs come from the operations journal:
         committed_merges [{op_id, absorbed_uuid, survivor_uuid}] (FULL lineage), committed_unmerges
-        [{op_id, merge_op_id, absorbed_uuid, survivor_uuid}]. Idempotent."""
+        [{op_id, merge_op_id, absorbed_uuid, survivor_uuid}], committed_splits [{op_id, original_uuid,
+        new_uuid, source_keys}], committed_split_undos [{op_id, split_op_id, original_uuid, new_uuid}].
+        Idempotent."""
+        # ORDER MATTERS: splits and their undos run BEFORE merges/unmerges. A later merge of O would
+        # otherwise carry off the claims that belong to N, and an unmerge must see the claims an undo
+        # already returned to O.
+        splits = self.repair_split_reconciliations(
+            committed_splits=list(committed_splits or []),
+            committed_split_undos=list(committed_split_undos or []),
+            allowed_namespaces=allowed_namespaces)
         merges = [op for op in (committed_merges or []) if str(op.get("op_id") or "")]
         downstream = self._downstream_index(merges)
         visited: set[tuple[str | None, str]] = set()
@@ -141,24 +336,20 @@ class ScalarReconcileMixin:
                 if self._assertions.reconcile_complete(
                         op_id, operation_kind="ENTITY_UNMERGE", namespace=ns):
                     continue
-                try:
-                    self.handle_unmerge(
-                        survivor_uuid=str(op.get("survivor_uuid")),
-                        absorbed_uuid=str(op.get("absorbed_uuid")),
-                        merge_op_id=str(op.get("merge_op_id")), unmerge_op_id=op_id, namespace=ns)
-                    repaired_unmerges.append(op_id)
-                except Exception:  # noqa: BLE001 - isolate one unmerge; others + orphan pass proceed
-                    errored_unmerges.append(op_id)
-                    logger.exception(
-                        "reconciliation errored on unmerge op_id=%s (ns=%s); leaving for retry",
-                        op_id, ns)
+                self._replay_unmerge(
+                    op, namespace=ns, repaired=repaired_unmerges, errored=errored_unmerges)
         # downstream ops replayed only because an upstream op was repaired (excl. those that are roots).
         downstream_only = sorted(set(downstream_replayed) - set(repaired_merges))
-        return {"repaired": len(repaired_merges) + len(repaired_unmerges),
+        return {"repaired": (len(repaired_merges) + len(repaired_unmerges)
+                             + len(splits["split_op_ids"]) + len(splits["split_undo_op_ids"])),
                 "merge_op_ids": repaired_merges, "unmerge_op_ids": repaired_unmerges,
                 "errored_merge_op_ids": sorted(set(errored_merges)),
                 "errored_unmerge_op_ids": sorted(set(errored_unmerges)),
-                "downstream_replayed_op_ids": downstream_only}
+                "downstream_replayed_op_ids": downstream_only,
+                "split_op_ids": splits["split_op_ids"],
+                "split_undo_op_ids": splits["split_undo_op_ids"],
+                "incomplete_split_op_ids": splits["incomplete_split_op_ids"],
+                "incomplete_split_undo_op_ids": splits["incomplete_split_undo_op_ids"]}
 
     @staticmethod
     def _terminal_survivor(op: dict[str, Any], op_by_absorbed: dict[str, dict[str, Any]]) -> str:

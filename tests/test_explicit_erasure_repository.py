@@ -25,9 +25,24 @@ class _Neo4j:
         return self.responses.pop(0) if self.responses else []
 
 
+class _TurnWriteNeo4j(_Neo4j):
+    """The turn write runs under the admission: its queries answer empty, the write answers."""
+
+    def execute(
+        self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
+    ) -> list[dict[str, Any]]:
+        if "MERGE (t:TurnEvidence" in query:
+            return super().execute(query, params)
+        self.calls.append((query, params or {}))
+        return []
+
+    def execute_write(self, work: Any) -> Any:
+        return work(self)
+
+
 @pytest.mark.unit
 def test_turn_evidence_producer_locks_fence_before_merge_and_stamps_generation() -> None:
-    neo4j = _Neo4j([[{
+    neo4j = _TurnWriteNeo4j([[{
         "turn_id": "turn-1",
         "created": True,
         "recorded_at": "2026-08-28T00:00:00Z",
@@ -37,7 +52,8 @@ def test_turn_evidence_producer_locks_fence_before_merge_and_stamps_generation()
         text="I own three lenses", namespace="project", prompt_id="prompt-1"
     )
 
-    query, params = neo4j.calls[0]
+    query, params = neo4j.calls[-1]
+    assert any("erasing_ops" in earlier for earlier, _ in neo4j.calls[:-1])
     assert query.index("MERGE (f:EvidenceNamespaceFence") < query.index(
         "MERGE (t:TurnEvidence"
     )
@@ -46,7 +62,7 @@ def test_turn_evidence_producer_locks_fence_before_merge_and_stamps_generation()
     on_match = query[query.index("ON MATCH SET"):query.index("RETURN")]
     assert "t.evidence_generation = f.generation" not in on_match
     assert "t.evidence_generation = f.generation" in query  # ON CREATE only
-    assert "coalesce(size(f.erasing_ops), 0) = 0" in query
+    assert "coalesce(size(f.erasing_ops), 0) = 0" not in query
     assert params["namespace_key"] == "project"
     assert result["turn_id"] == "turn-1"
 
@@ -131,8 +147,11 @@ def test_view_repairs_use_approved_status_and_deterministic_source_families() ->
     assert "rr.reconstructible = size(coalesce" not in mutation
     assert "rr.view_subtype = repair.view.view_subtype" in mutation
     assert "rr.subject_uuid = repair.view.view_subject_uuid" in mutation
-    assert "rr.predicate = repair.view.view_predicate" in mutation
-    assert "rr.domain = coalesce(repair.view.view_domain, '')" in mutation
+    assert "rr.view_key = CASE WHEN" in mutation
+    assert "rr.predicate = CASE WHEN" in mutation
+    assert "THEN repair.view.view_predicate ELSE null END" in mutation
+    assert "rr.domain = CASE WHEN" in mutation
+    assert "THEN coalesce(repair.view.view_domain, '') ELSE null END" in mutation
     assert "rr.fence_generation = head(fences).generation" in mutation
 
 
@@ -155,7 +174,8 @@ def test_direct_turn_purge_fences_generation_and_removes_all_related_state() -> 
     assert "stale_repair:ViewProjectionRepair" in query
     assert "ELSE 'terminal_not_rebuildable'" in query
     assert "rr.subject_uuid = repair.view.view_subject_uuid" in query
-    assert "rr.domain = coalesce(repair.view.view_domain, '')" in query
+    assert "rr.domain = CASE WHEN" in query
+    assert "THEN coalesce(repair.view.view_domain, '') ELSE null END" in query
     assert "rr.fence_generation = f.generation" in query
     assert params["namespace_key"] == "project"
 

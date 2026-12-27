@@ -12,12 +12,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from menhir.domain.merge_eligibility import MergeEligibility
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
-from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for, literal_identifier
+from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect, dialect_for, literal_identifier
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
@@ -30,6 +31,7 @@ from menhir.infrastructure.correlation_queries_core import (
 from menhir.infrastructure.correlation_queries_edges import CorrelationEdgeMixin
 from menhir.infrastructure.correlation_queries_eligibility import CorrelationEligibilityMixin
 from menhir.infrastructure.correlation_queries_snapshots import CorrelationSnapshotMixin
+from menhir.infrastructure.correlation_queries_split import CorrelationSplitMixin
 from menhir.infrastructure.correlation_queries_merge_state import CorrelationMergeStateMixin
 from menhir.infrastructure.correlation_queries_merge import CorrelationMergeMixin
 from menhir.infrastructure.correlation_queries_vetoes import CorrelationVetoMixin
@@ -66,14 +68,16 @@ class CorrelationRepository(
     CorrelationEdgeMixin,
     CorrelationEligibilityMixin,
     CorrelationSnapshotMixin,
+    CorrelationSplitMixin,
     CorrelationMergeStateMixin,
     CorrelationMergeMixin,
     CorrelationVetoMixin,
 ):
     """Neo4j operations for semantic correlation between entities."""
 
-    def __init__(self, neo4j: Any) -> None:
+    def __init__(self, neo4j: Any, *, _backend: GraphBackend | None = None) -> None:
         self._neo4j = neo4j
+        self._backend = _backend
 
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
@@ -96,12 +100,13 @@ class CorrelationRepository(
         r")$"
     )
 
-    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
+    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + (
+        f"({NEO4J.regex_matches('n.name', 'ineligible_path_regex')})"
+    )
 
     @property
     def _ineligible_role_predicate(self) -> str:
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            return self._INELIGIBLE_ROLE_BASE + (
-                "(size(string.matchRegEx(n.name, $ineligible_path_regex)) > 0)"
-            )
-        return self._INELIGIBLE_ROLE_PREDICATE
+        dialect = dialect_for(self._neo4j)
+        return self._INELIGIBLE_ROLE_BASE + (
+            f"({dialect.regex_matches('n.name', 'ineligible_path_regex')})"
+        )

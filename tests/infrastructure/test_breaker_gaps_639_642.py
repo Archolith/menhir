@@ -491,6 +491,6 @@ async def test_source_memory_lane_logs_a_refusal_at_info_without_traceback(caplo
     section, warning, _ms = await _build_source_memories(
         service, "q", "ns", RetrievalTuningConfig(), source_memory_limit=3, include_session=True,
     )
-    assert section is None and warning == "Source-memory lane unavailable"
+    assert section is None and warning == "Source-memory lane unavailable (embedding unavailable)"
     lane = [r for r in caplog.records if "Source-memory lane" in r.getMessage()]
     assert lane and all(r.levelno == logging.INFO and r.exc_info is None for r in lane)

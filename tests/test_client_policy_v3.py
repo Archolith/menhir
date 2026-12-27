@@ -19,6 +19,15 @@ V3 = FIXTURES / "client-policy.v3.synthetic.json"
 V2 = FIXTURES / "client-policy.synthetic.json"
 TIERS = production_tool_tiers()
 CATALOG = frozenset(TIERS)
+#: The v3 fixture pins ``profile_catalog`` below the build catalog, so tools first shipped after
+#: that pin (e.g. ``get_entity_profile`` at catalog 6) are withheld from every client. "Gets
+#: everything" comparisons exclude them.
+V3_PINNED_CATALOG = json.loads(V3.read_text(encoding="utf-8"))["profile_catalog"]
+CATALOG_AT_V3_PIN = frozenset(
+    name for name, (_profile, catalog) in tool_profiles.TOOL_PROFILE.items()
+    if catalog <= V3_PINNED_CATALOG
+)
+WITHHELD_FROM_V3 = CATALOG - CATALOG_AT_V3_PIN
 CHATGPT = "https://chatgpt.com/oauth/client.json"
 CODEX = "https://menhir.example.com/oauth/client-metadata/agent-smith.json?client=codex"
 GEMINI = "https://menhir.example.com/oauth/client-metadata/agent-smith.json?client=gemini"
@@ -82,8 +91,10 @@ def test_agent_chatgpt_with_core_and_curate_gets_no_operator_tools() -> None:
 def test_operator_product_gets_everything_but_admin() -> None:
     authority = load_client_policy(str(V3), _payload()["canonical_digest"], tool_catalog=CATALOG)
 
-    assert authority.clients[CODEX].allowed_tools == CATALOG - PROFILES[ADMIN]
-    assert authority.clients[CODEX].denied_tools == PROFILES[ADMIN]
+    # The fixture is pinned below the build catalog, so catalog-6 tools stay withheld.
+    assert authority.clients[CODEX].allowed_tools == CATALOG_AT_V3_PIN - PROFILES[ADMIN]
+    assert authority.clients[CODEX].denied_tools == CATALOG - (CATALOG_AT_V3_PIN - PROFILES[ADMIN])
+    assert WITHHELD_FROM_V3 <= authority.clients[CODEX].denied_tools
 
 
 def test_readonly_client_built_from_allow_only() -> None:
@@ -135,8 +146,8 @@ def test_non_product_operator_client_may_hold_admin(tmp_path: Path) -> None:
 
     authority = _load(tmp_path, payload)
 
-    assert authority.clients[GEMINI].allowed_tools == CATALOG
-    assert authority.clients[GEMINI].denied_tools == frozenset()
+    assert authority.clients[GEMINI].allowed_tools == CATALOG_AT_V3_PIN
+    assert authority.clients[GEMINI].denied_tools == WITHHELD_FROM_V3
 
 
 def test_product_role_tier_mismatch_is_refused(tmp_path: Path) -> None:

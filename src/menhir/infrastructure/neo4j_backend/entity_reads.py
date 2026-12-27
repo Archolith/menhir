@@ -7,11 +7,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.domain.namespace import (
-    tenant_scope_cypher,
-    tenant_scope_params,
-)
-
 
 class EntityReadMixin:
     """Entity/memory fetches, project listings, and symbol queries."""
@@ -20,17 +15,9 @@ class EntityReadMixin:
         self, node_uuid: str, *, namespace: str | None = None
     ) -> dict[str, Any] | None:
         """Find one entity or episode, optionally scoped to a namespace."""
-        from menhir.infrastructure.cypher import Cypher, MEMORY_RETURN_FIELDS
+        from menhir.infrastructure.withheld_memory import fetch_memory_row
 
-        where = ["(n:Entity OR n:Episodic)", "n.uuid = $node_uuid"]
-        params: dict[str, Any] = {"node_uuid": node_uuid}
-        where.append(tenant_scope_cypher("n"))
-        params.update(tenant_scope_params(namespace.strip() or None if namespace is not None else None))
-        query = (
-            Cypher().match("(n)").where(*where).return_fields(MEMORY_RETURN_FIELDS).limit("1").build()
-        )
-        rows = self._store.execute(query, params=params)
-        return rows[0] if rows else None
+        return fetch_memory_row(self._store, node_uuid, namespace)
 
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Find real entities linked to an episode or its admission turn, including its twin."""
@@ -107,7 +94,14 @@ class EntityReadMixin:
                    coalesce(properties(n)['root_path'], '') AS root_path,
                    properties(n)['files_eligible'] AS files_eligible,
                    properties(n)['files_indexed'] AS files_indexed,
-                   coalesce(properties(n)['partial_index'], false) AS partial_index
+                   coalesce(properties(n)['partial_index'], false) AS partial_index,
+                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports,
+                   coalesce(pi.bound_host, '') AS bound_host,
+                   coalesce(properties(n)['indexed_commit'], '') AS indexed_commit,
+                   coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty,
+                   properties(n)['folders_total'] AS folders_total,
+                   properties(n)['folders_pending'] AS folders_pending,
+                   properties(n)['scanner_schema'] AS scanner_schema
             ORDER BY name
             """,
         )
@@ -120,6 +114,13 @@ class EntityReadMixin:
                 "files_eligible": r.get("files_eligible"),
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
+                "files_unfollowed_imports": r.get("files_unfollowed_imports"),
+                "bound_host": str(r.get("bound_host") or ""),
+                "indexed_commit": str(r.get("indexed_commit") or ""),
+                "indexed_dirty": bool(r.get("indexed_dirty")),
+                "folders_total": int(r.get("folders_total") or 0),
+                "folders_pending": int(r.get("folders_pending") or 0),
+                "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
                 "last_write": (
                     {
                         "by": r.get("lw_by"),

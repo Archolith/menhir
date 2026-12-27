@@ -34,6 +34,18 @@ class IngestResult:
     warning: str | None = None
 
 
+@dataclass(frozen=True)
+class CopySource:
+    """Where an episode's text was copied from, when it is not fresh caller text.
+
+    The episode is written only while no erase has touched ``source_uuids`` or the namespace since
+    ``erasure_epoch`` was read.
+    """
+
+    erasure_epoch: int
+    source_uuids: tuple[str, ...]
+
+
 #: Message of `IdempotencyKeyConflict`; over HTTP the backend returns it as a plain 400 ValueError,
 #: so MCP tools recognize the conflict by this text in both modes.
 IDEMPOTENCY_CONFLICT_MESSAGE = "idempotency_key was already used with a different request"
@@ -94,6 +106,7 @@ def episode_request_digest(
     turn_evidence_uuid: str | None,
     user_statement: str | None,
     store_only: bool = False,
+    preference_json: str | None = None,
 ) -> str:
     """sha256 hex of the caller-supplied submit fields (canonical JSON).
 
@@ -115,6 +128,8 @@ def episode_request_digest(
     if store_only:
         # Only when set, so digests already stored for normal submits keep matching their replays.
         payload["store_only"] = True
+    if preference_json is not None:
+        payload["preference"] = preference_json
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "id": "S3.6.4",
+  "title": "Replaced-value matching and change labels",
+  "responsibility": "Tell a reader that a recalled value is out of date: match a recalled statement to the scalar View that replaced it, label changed values (\"was X until a date\") on recall and profile results, and move the current value ahead of the old one. Annotates and orders results; S3.6.1 owns suppression and this unit never removes a line.",
+  "parent": "S3.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/value_change.py",
+    "src/menhir/infrastructure/replaced_value_cypher.py",
+    "src/menhir/infrastructure/typed_assertion_change_reads.py",
+    "src/menhir/services/replaced_value_match.py",
+    "src/menhir/services/value_change_labels.py"
+  ],
+  "watches": [
+    "src/menhir/domain/identity_match.py",
+    "src/menhir/domain/query_privacy.py",
+    "src/menhir/domain/retirement_marker.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/scalar_read_guards.py",
+    "src/menhir/infrastructure/view_models_scalar.py",
+    "src/menhir/services/recall_pipeline_run.py",
+    "src/menhir/services/recall_policies.py",
+    "src/menhir/services/typed_scalar_rules_binding.py",
+    "src/menhir/services/typed_scalar_rules_grounding.py",
+    "src/menhir/services/typed_scalar_rules_proposal.py",
+    "src/menhir/services/typed_scalar_rules_source.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/replaced_value_match.py#mark_replaced_value_rows",
+    "src/menhir/services/replaced_value_match.py#states_changed_value",
+    "src/menhir/services/value_change_labels.py#label_recall",
+    "src/menhir/services/value_change_labels.py#attach_value_changes",
+    "src/menhir/domain/value_change.py#as_value_change",
+    "src/menhir/infrastructure/typed_assertion_change_reads.py#TypedAssertionChangeReadMixin.changed_values",
+    "src/menhir/infrastructure/replaced_value_cypher.py#replaced_value_match_cypher"
+  ],
+  "tests": [
+    "tests/infrastructure/test_change_labels_live.py",
+    "tests/infrastructure/test_suppression_turn_source_live.py",
+    "tests/test_context_change_labels.py",
+    "tests/test_replaced_value_match.py",
+    "tests/test_scalar_view_suppression_provenance_live.py",
+    "tests/test_value_change_labels.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A replacement is named only when exactly one readable current View and one latest setter answer for the value and no other current View disagrees. (src/menhir/infrastructure/replaced_value_cypher.py:49-112)"
+    },
+    {
+      "id": "I2",
+      "text": "A line that also states the new value gets no change label, and a text over 2,000 characters is never marked. (src/menhir/services/replaced_value_match.py:80; src/menhir/services/replaced_value_match.py:232-240; src/menhir/services/replaced_value_match.py:496-515)"
+    },
+    {
+      "id": "I3",
+      "text": "A label needs a later and different value, and a counted value replaces nothing; at most 3 changes are labelled on one line. (src/menhir/services/value_change_labels.py:137-145; src/menhir/services/value_change_labels.py:231-241; src/menhir/domain/value_change.py:16)"
+    },
+    {
+      "id": "I4",
+      "text": "Labelling only reorders and annotates: putting current lines first drops no line. (src/menhir/services/value_change_labels.py:244-254)"
+    },
+    {
+      "id": "I5",
+      "text": "A labelling failure returns the recall unlabelled with a note, a question about a past date is left as it is, and cached memory text is forgotten in a finally path. (src/menhir/services/value_change_labels.py:328-370; src/menhir/services/replaced_value_match.py:447-450)"
+    },
+    {
+      "id": "I6",
+      "text": "A memory mentioned by more than 25 episodes, such as the user's own entity, is never traced to a source message, which also bounds the read. (src/menhir/infrastructure/typed_assertion_change_reads.py:42; src/menhir/infrastructure/typed_assertion_change_reads.py:161-185)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S3.5.12",
+    "S3.6.1"
+  ],
+  "exclusions": []
+}

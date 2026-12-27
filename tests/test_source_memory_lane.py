@@ -222,7 +222,7 @@ async def test_flag_on_section_present_oldest_first_and_capped(
     # Oldest first by reference_time, then uuid.
     assert [sm.uuid for sm in section] == ["ep-old", "ep-new"]
     assert section[0].content == "old memory"
-    assert section[1].content.endswith("…") and len(section[1].content) == 601
+    assert section[1].content.endswith("…") and len(section[1].content) == 600
     # Ranked results identical with the lane off (same query, lane adds nothing).
     baseline = await _svc(stub_graphiti_client, stub_memory_graph_adapter).recall(
         "query", tuning=_tuning()

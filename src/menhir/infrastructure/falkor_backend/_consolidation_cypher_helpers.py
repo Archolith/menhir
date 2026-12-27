@@ -20,6 +20,10 @@ def _reTAINING_view_optional(var: str, rv: str = "_rv") -> str:
     )
 
 
+def _erasure_marker_optional(var: str, em: str = "_em") -> str:
+    return f"OPTIONAL MATCH ({em}:ErasureMarker) WHERE {em}.subject_uuid = {var}.uuid"
+
+
 def _harmful_allowed_scalar(var: str) -> str:
     return (
         f"{non_derived_view_cypher(var)} "

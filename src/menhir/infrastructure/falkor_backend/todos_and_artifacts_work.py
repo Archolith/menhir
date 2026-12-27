@@ -31,6 +31,12 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
         super().__init__(repo)
         self._repo = repo
 
+    def _is_constraint_error(self, exc: BaseException) -> bool:
+        if type(exc).__name__ != "ResponseError":
+            return False
+        msg = str(exc).lower()
+        return "unique" in msg or "constraint" in msg or "already exists" in msg
+
     def _artifact_constraint_names_online(self) -> set[str]:
         """Canonical names whose UNIQUE tuple Falkor reports OPERATIONAL right now."""
         rows = self._repo.execute("CALL db.constraints()", {})

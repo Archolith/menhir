@@ -167,6 +167,10 @@ async def test_on_send_runs_only_when_a_call_is_sent() -> None:
     from menhir.infrastructure.openai_calls import acreate_chat_completion
 
     sent: list[int] = []
+
+    async def on_send() -> None:
+        sent.append(1)
+
     request = {"model": MODEL, "messages": [{"role": "user", "content": "hi"}]}
     digest = sent_request_digest(request, BASE)
     ctx = _migrate()
@@ -176,7 +180,7 @@ async def test_on_send_runs_only_when_a_call_is_sent() -> None:
         for _ in range(2):  # ordinal 0 is served; ordinal 1 is a miss and is paid
             await acreate_chat_completion(
                 completions.create, request, base_url=BASE, label="t", shape=False,
-                on_send=lambda: sent.append(1),
+                on_send=on_send,
             )
     assert completions.calls == 1 and sent == [1]
 

@@ -904,3 +904,123 @@ def test_upsert_refuses_ambiguous_malformed_multiline_replacement(tmp_path: Path
     with pytest.raises(ValueError, match="repair its malformed multiline"):
         upsert_env_keys(env_file, {"MESSAGE": "fixed"})
     assert env_file.read_text(encoding="utf-8") == initial
+
+
+@pytest.mark.unit
+def test_apply_setup_existing_malformed_falkor_path_failure_leaves_env_bytes_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _make_checkout(tmp_path / "menhir")
+    env_file = repo / ".env"
+    original = (
+        b"MENHIR_GRAPH_BACKEND=neo4j\n"
+        b'MENHIR_FALKOR_PATH="first\n'
+        b'second" trailing\n'
+        b"KEEP=untouched\n"
+    )
+    env_file.write_bytes(original)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+
+    with pytest.raises(ValueError, match="repair its malformed multiline"):
+        apply_setup(
+            repo, configure_git_hooks=False, backend="falkor", falkor_path="test.rdb",
+        )
+    assert env_file.read_bytes() == original
+
+
+@pytest.mark.unit
+def test_upsert_refuses_append_that_would_drop_parsed_bindings(tmp_path: Path) -> None:
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = b'BAD="unclosed\nKEEP=ok\n'
+    env_file.write_bytes(original)
+    with pytest.raises(ValueError, match="Cannot safely update NEW"):
+        plan_env_text(original.decode(), {"NEW": "two words"})
+    with pytest.raises(ValueError, match="Cannot safely update NEW"):
+        upsert_env_keys(env_file, {"NEW": "two words"})
+    assert env_file.read_bytes() == original
+
+
+@pytest.mark.unit
+def test_upsert_keeps_interpolated_duplicates_when_effective_value_already_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: `A=first`, `B=${A}`, `A=last` already reads as desired, so nothing is rewritten."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = "ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=last\n"
+    env_file.write_text(original, encoding="utf-8")
+
+    assert plan_env_text(original, {"ITEST_A": "last"}) == (original, [])
+    assert upsert_env_keys(env_file, {"ITEST_A": "last"}) == []
+    assert env_file.read_text(encoding="utf-8") == original
+
+    for key in ("ITEST_A", "ITEST_B"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_A"] == "last"
+    assert os.environ["ITEST_B"] == "first"
+
+
+@pytest.mark.unit
+def test_upsert_updates_last_duplicate_and_keeps_first_for_intervening_interpolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: writing a new final value must not rewire `B=${A}` to that new value."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=last\n", encoding="utf-8")
+
+    assert upsert_env_keys(env_file, {"ITEST_A": "updated"}) == ["set ITEST_A"]
+    assert env_file.read_text(encoding="utf-8") == (
+        "ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=updated\n"
+    )
+
+    for key in ("ITEST_A", "ITEST_B"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_A"] == "updated"
+    assert os.environ["ITEST_B"] == "first"
+
+
+@pytest.mark.unit
+def test_upsert_distinguishes_bare_key_from_empty_value_and_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: a bare `KEY` reads as None, not `""`, so a desired empty value writes `KEY=`."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("ITEST_BARE\n", encoding="utf-8")
+    monkeypatch.setenv("ITEST_BARE", "")
+    monkeypatch.delenv("ITEST_BARE")
+
+    assert upsert_env_keys(env_file, {"ITEST_BARE": ""}) == ["set ITEST_BARE"]
+    assert env_file.read_text(encoding="utf-8") == "ITEST_BARE=\n"
+    assert plan_env_text("ITEST_BARE=\n", {"ITEST_BARE": ""}) == ("ITEST_BARE=\n", [])
+    assert upsert_env_keys(env_file, {"ITEST_BARE": ""}) == []
+    assert env_file.read_text(encoding="utf-8") == "ITEST_BARE=\n"
+
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_BARE"] == ""

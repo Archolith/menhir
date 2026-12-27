@@ -1,0 +1,348 @@
+{
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "711e0a12d980bdc79e65793a85f4c105987c9425",
+        "path": "src/menhir/cli/bootstrap.py"
+      },
+      {
+        "blob": "b96ef7a1d0cfab018491bc2883b580af3fac4dd8",
+        "path": "src/menhir/config/authority_gates.py"
+      },
+      {
+        "blob": "a86236c355de73442a5d5d397143a6d0d3b01631",
+        "path": "src/menhir/config/feature_flags.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "7d7594844f4ae47afdd75c2ddc1429e62fa991e8",
+        "path": "src/menhir/core/bootstrap.py"
+      },
+      {
+        "blob": "b37dfd61c881425c13d9aae79f6c900c9ab5c549",
+        "path": "src/menhir/domain/facet_derivation.py"
+      },
+      {
+        "blob": "f9bb6fc252ff7ba6a095e283586072acfeb482f7",
+        "path": "src/menhir/domain/scalar_state_fold.py"
+      },
+      {
+        "blob": "51d316a6212b9ba873c64c011aaede26d3e49fd0",
+        "path": "src/menhir/domain/scalar_view_authority.py"
+      },
+      {
+        "blob": "adaf5d4edb2253412cbc4cfcaaf98f8b8eed56bd",
+        "path": "src/menhir/domain/scalar_view_suppression.py"
+      },
+      {
+        "blob": "dd4586af7ce5a7163821dd956498d8d6ee8dd972",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "2a17fe4c36cd73a20beb6beee2347628d7ad8426",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "61b79fe69d9003eaa16eb60431a8c70892c02cd2",
+        "path": "src/menhir/domain/temporal_lexicon.py"
+      },
+      {
+        "blob": "f573ddec8c63e5b7d794c0de371e2a6d0dd2260f",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "67561b64af24bc76fd45fd7475f7f69f2d8d8bf4",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "a70e52495da1ef8b72e834c8907cd9b9f9e6483d",
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+      },
+      {
+        "blob": "2208582a5bbc7c49055f49a5fd1f41ad5d09ca78",
+        "path": "src/menhir/infrastructure/typed_assertion_models.py"
+      },
+      {
+        "blob": "c322d43899a9f0d1256ecde84bfcc4a3d65d64b5",
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "2377bc8e8fbd5728cafa03ce0ccea98b2421f824",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "1eb4e1bf45b7fb4414daab9a79f37925fe00dc62",
+        "path": "tests/domain/test_cf58_shared_temporal_lexicon.py"
+      },
+      {
+        "blob": "8ea5280599846c9342554bbdc6243b18f59204cc",
+        "path": "tests/domain/test_temporal_intent.py"
+      },
+      {
+        "blob": "c4a008407e72a986087df654cd13b746ca40d329",
+        "path": "tests/infrastructure/test_falkor_operation_matrix_parity.py"
+      },
+      {
+        "blob": "c9f13cb5c5a2928940dc8c82b2113b9fd2e9613a",
+        "path": "tests/test_authority_requires_lane.py"
+      },
+      {
+        "blob": "78677ba57f76d566541da5197eadc6e9b75bec62",
+        "path": "tests/test_counting_recall_authority_only.py"
+      },
+      {
+        "blob": "b12f2ab19f8c62c61fb39a23fd417894a8f201e7",
+        "path": "tests/test_history_intent_current_advisory.py"
+      },
+      {
+        "blob": "7b8d1a826183e5e619c9e2eb1ac72985026b2ee8",
+        "path": "tests/test_scalar_view_authority.py"
+      },
+      {
+        "blob": "ae756eb9793740cb6ea78a6f0cd26f08d3eb7956",
+        "path": "tests/test_scalar_view_authority_phase_d.py"
+      },
+      {
+        "blob": "8c0b996d7c4252b22b0c0781a217b9d127e8f74a",
+        "path": "tests/test_scalar_view_suppression.py"
+      },
+      {
+        "blob": "e54e0777d5b7479d5c02c5b005e424c72181794a",
+        "path": "tests/test_scalar_view_suppression_provenance_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/facet_derivation.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/domain/test_cf58_shared_temporal_lexicon.py tests/domain/test_temporal_intent.py tests/infrastructure/test_falkor_operation_matrix_parity.py tests/test_authority_requires_lane.py tests/test_counting_recall_authority_only.py tests/test_history_intent_current_advisory.py tests/test_scalar_view_authority.py tests/test_scalar_view_authority_phase_d.py tests/test_scalar_view_suppression.py [93 passed, 12 skipped]",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q tests/test_scalar_view_suppression_provenance_live.py [online live graph test; requires Neo4j/Falkor service]",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "2b45f6daee205aa1766bcdd29f094339323b4c3611923108b3d1a66b0ae18387"
+  },
+  "exclusions": [
+    {
+      "audit": "A01",
+      "reason": "Deferred beyond the pilot assignment; reachability of the authority gate through the recall_pipeline watch belongs to a later assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Pure function with no shared state in the owned module; concurrency belongs to the recall_pipeline watch."
+    },
+    {
+      "audit": "A05",
+      "reason": "The owned module is pure and side-effect-free; recovery belongs to callers and materialisation outside this unit."
+    },
+    {
+      "audit": "A06",
+      "reason": "Record integrity of Views and assertions is upstream of the owned decision and belongs to a later assignment."
+    },
+    {
+      "audit": "A07",
+      "reason": "Subject and scope discrimination is checked as memory quality (A14) in the pilot; disclosure boundaries are revisited later."
+    },
+    {
+      "audit": "A08",
+      "reason": "Adapter and backend agreement is upstream materialisation, not the owned decision."
+    },
+    {
+      "audit": "A09",
+      "reason": "Setting-to-runtime wiring of the authority gate is a watch surface for a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for authority decisions inside recall exists."
+    },
+    {
+      "audit": "A12",
+      "reason": "Coupled recall surfaces stay watches until ownership is established in P5."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented authority promises are checked through invariants (A03) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Operator visibility of advisory versus authoritative outcomes is revisited beyond the pilot."
+    }
+  ],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F01",
+      "status": "open",
+      "summary": "Gate 2 (subject match) is tautological in plan_view_suppression: it copies row['subject_uuid'] into AuthorityQuery, ViewCandidate, and OverlappingFact without comparing query_subjects, enabling cross-subject suppression (violates I2, I7; duplicate of #1253) (scalar_view_suppression.py:96-128, recall_support_frontier.py:348-394)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F02",
+      "status": "open",
+      "summary": "Missing effective-time bound (valid_at <= now / NOT activation_pending) in suppressible_provenance and decide_view_authority allows future-dated assertions to suppress currently valid facts (violates I5, X03; duplicate of #1251) (typed_assertion_write_repository.py:431-442, scalar_view_authority.py:175-184)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F03",
+      "status": "open",
+      "summary": "Comparison, future, and uncued past queries containing a current cue ('now'/'today') classify as CURRENT_STATE and suppress older facts (violates I1, I6; duplicate of #1252) (temporal_intent.py:29-54,99-120, scalar_view_suppression.py:35-48)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F04",
+      "status": "open",
+      "summary": "suppressible_provenance joins c.episode_uuid = epi.uuid directly instead of via (:Episodic)-[:ADMITTED_ON]->(:TurnEvidence {turn_id: c.episode_uuid}), returning 0 rows on production TurnEvidence-grounded assertions (typed_assertion_write_repository.py:413-417 vs 175-177, typed_assertion_models.py:178-185)."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F05",
+      "status": "open",
+      "summary": "suppressible_provenance omits NOT coalesce(superseded, false), ignores deltas (adjusts_value) and expiries, and breaks equal-time ties arbitrarily via ORDER BY valid_at DESC LIMIT 1, diverging from folded View state and weakest-contributor tier (typed_assertion_write_repository.py:415-448, scalar_state_fold.py:276-370)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F06",
+      "status": "open",
+      "summary": "Multi-entity episode collateral suppression: suppressible_provenance matches every :Entity mentioned by epi with no check that n represents the superseded slot, so unrelated entities from the same episode are suppressed (violates I2, I9) (typed_assertion_write_repository.py:413-417,443-448)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F07",
+      "status": "open",
+      "summary": "suppressible_provenance lacks namespace predicates on epi:Episodic and n:Entity and uses raw equality (= $ns) instead of tenant_scope_cypher on c, a, and v.group_id, breaking default-silo NULL/'' rows (violates I7, X02) (typed_assertion_write_repository.py:413-438)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F08",
+      "status": "open",
+      "summary": "suppressible_provenance and _plan_view_authority_suppression lack ErasureMarker, EvidenceNamespaceFence.erasing_ops, and soft-delete checks, allowing erased Views/assertions to suppress surviving recall candidates (typed_assertion_write_repository.py:411-451, recall_support_frontier.py:348-410)."
+    },
+    {
+      "audit": "A14",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F09",
+      "status": "open",
+      "summary": "Gate 4 checks GROUNDED_TIERS (including probabilistic 'agent') instead of FOUNDATION_TIERS / user FOUNDS, allowing unverified agent-tier assertions to suppress facts even though they are forbidden from leading (scalar_view_authority.py:51-66,167-169)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F10",
+      "status": "open",
+      "summary": "_norm(text) collapses falsy values (0, 0.0, False, None, '') to '' and compares float vs int as strings (reproduced offline: view=0 vs fact=False -> ADVISORY same-value; view=5.0 vs fact=5 -> SUPPRESS); decide_view_authority/plan_view_suppression raise AttributeError/TypeError on malformed inputs despite 'Pure; never raises' contract (reproduced offline: intent=None -> AttributeError) (scalar_view_authority.py:138-152,176-177)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F11",
+      "status": "open",
+      "summary": "temporal_intent._compile_cue inflection regex causes false-positive CURRENT_STATE on 'currents' (reproduced offline: 'How do ocean currents work?' -> CURRENT_STATE); _AS_OF_RE overrides belief-time cues ('What did we believe on 2026-01-07?' -> AS_OF_WORLD) and accepts impossible dates ('2026-02-30') (temporal_intent.py:55-72,99-118)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F12",
+      "status": "open",
+      "summary": "Synchronous graph I/O on async recall event loop in _plan_view_authority_suppression -> backend.suppressible_provenance (duplicate of #1261); unread _EPOCH constant in scalar_view_authority.py:130 and stale module-level _HISTORY_CUES/_CURRENT_CUES tuples in temporal_intent.py:51-53 (recall_pipeline_run.py:1347, recall_support_frontier.py:348-382)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "b448d1c0-d832-4a84-ac24-97e2d9cfec08/F13",
+      "status": "open",
+      "summary": "Test blind spots: test_falkor_operation_matrix_parity only tests suppressible_provenance on empty match; no tests for TurnEvidence join, multi-entity collateral suppression, I5 future-dated, I6 comparison/future+current, I7 cross-subject, erasure fence, or falsy/float _norm."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b448d1c0-d832-4a84-ac24-97e2d9cfec08",
+  "reviewed_at": "2026-12-15T22:04:07Z",
+  "reviewed_commit": "107dbb4f0ce554d3701e1c0827f40793eac33651",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.6.1 at 107dbb4f. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.6.1",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "notes": "See F04, F10, F11, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F05, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    }
+  ]
+}

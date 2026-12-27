@@ -175,11 +175,13 @@ def test_participant_fence_blocks_merge_sharing_a_node(journal):
     journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("A", "B"),
         target_uuid="B", target_key=_pair_key("A", "B"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     with pytest.raises(GraphOperationError, match="already fenced"):
         journal.prepare(
             operation_kind="ENTITY_MERGE", request_json=_merge_req("B", "C"),
             target_uuid="C", target_key=_pair_key("B", "C"),
+            erasure_watermark=journal.read_erasure_watermark(),
         )
 
 
@@ -188,12 +190,14 @@ def test_participant_fence_released_after_commit(journal):
     op = journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("A", "B"),
         target_uuid="B", target_key=_pair_key("A", "B"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_committed(op, owner_token=TOKEN)
     # B is free again once the A+B merge COMMITTED.
     op2 = journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("B", "C"),
         target_uuid="C", target_key=_pair_key("B", "C"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     assert journal.get(op2)["state"] == "PREPARED"
 
@@ -204,6 +208,7 @@ def test_delete_fenced_while_merge_unresolved(journal):
     journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("A", "B"),
         target_uuid="B", target_key=_pair_key("A", "B"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     with pytest.raises(GraphOperationError, match="already fenced"):
         journal.prepare(
@@ -218,6 +223,7 @@ def test_needs_review_keeps_participant_fence(journal):
     op = journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("A", "B"),
         target_uuid="B", target_key=_pair_key("A", "B"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_needs_review(op, owner_token=TOKEN, observed_error="drift")
     with pytest.raises(GraphOperationError, match="already fenced"):
@@ -233,6 +239,7 @@ def test_failed_releases_participant_fence(journal):
     op = journal.prepare(
         operation_kind="ENTITY_MERGE", request_json=_merge_req("A", "B"),
         target_uuid="B", target_key=_pair_key("A", "B"),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_failed(op, owner_token=TOKEN, reason="repository abstained")
     # FAILED is a terminal, non-quarantine state: the participant is released.

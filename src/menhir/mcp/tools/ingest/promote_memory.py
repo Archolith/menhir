@@ -46,7 +46,8 @@ class PromoteMemoryTool(BaseTextTool):
 
         Args:
             node_uuid: The UUID of the memory node to promote. Must currently be
-                PERSISTENT scope. Get this from recall_memories results.
+                PERSISTENT or PROMOTED scope (idempotent if already PROMOTED).
+                Get this from recall_memories results.
             namespace: Restrict the operation to a single silo. A pinned client has this
                 forced -- and the parameter existing is what makes that possible, since the pin
                 is injected only into endpoints whose signature declares it.
@@ -54,6 +55,9 @@ class PromoteMemoryTool(BaseTextTool):
         Returns:
             Confirmation or failure message.
         """
+        uuid = node_uuid.strip() if isinstance(node_uuid, str) else ""
+        if not uuid:
+            raise McpToolRefusal("node_uuid must not be empty.", code="invalid_argument")
         backend = self.get_backend()
         # Ownership guard (ET-002). A UUID is an IDENTIFIER, not proof of tenancy: a pinned
         # caller that learns a foreign uuid through any global read path could otherwise pin
@@ -66,16 +70,16 @@ class PromoteMemoryTool(BaseTextTool):
         # to another silo is refused.
         ns = namespace.strip() or None
         if ns is not None and await backend.fetch_memory_by_uuid(
-            node_uuid, namespace=ns
+            uuid, namespace=ns
         ) is None:
-            if await backend.fetch_memory_by_uuid(node_uuid) is not None:
+            if await backend.fetch_memory_by_uuid(uuid) is not None:
                 raise McpToolRefusal(
-                    f"Refused: memory {node_uuid} exists but is outside namespace {ns}.",
+                    f"Refused: memory {uuid} exists but is outside namespace {ns}.",
                     code="outside_namespace",
                 )
-        promoted = await backend.promote_memory(node_uuid)
+        promoted = await backend.promote_memory(uuid)
         if promoted:
-            return f"Promoted memory {node_uuid} to PROMOTED (verified ground truth)."
+            return f"Promoted memory {uuid} to PROMOTED (verified ground truth)."
         raise McpToolRefusal(
-            f"No PERSISTENT memory found with uuid={node_uuid}.", code="not_found"
+            f"No PERSISTENT memory found with uuid={uuid}.", code="not_found"
         )

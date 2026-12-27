@@ -1,0 +1,433 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.3 invariants I1-I4"
+    ],
+    "files": [
+      {
+        "blob": "d218c6a59fecd5bb9e6b13b9728309e1bd5b1f29",
+        "path": "src/menhir/api/routes.py"
+      },
+      {
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2",
+        "path": "src/menhir/api/routes_core.py"
+      },
+      {
+        "blob": "ae6f2d33d0dc00ef1ce52eb7723f9ebcb0626e50",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "0cdb6a7feba56eaeb8a2fb4dd0c54be9681e130a",
+        "path": "src/menhir/api/scrub_route.py"
+      },
+      {
+        "blob": "dc0e100101d477f1b6cfa70fb0eed894d640911a",
+        "path": "src/menhir/cli/_backend_context.py"
+      },
+      {
+        "blob": "ddddb87074503c2914d3b4e4fe7550334bf74b03",
+        "path": "src/menhir/cli/hook.py"
+      },
+      {
+        "blob": "740777222252fa22e72706baf6a3e0a115eeb9b8",
+        "path": "src/menhir/cli/secrets_cmd.py"
+      },
+      {
+        "blob": "7bb51829d22346590fe350ab99d2a00bab130a57",
+        "path": "src/menhir/core/backend_scrub.py"
+      },
+      {
+        "blob": "13139f8da74d85ce3f4fbd47bc3097eddf426f2f",
+        "path": "src/menhir/domain/payload_scrub.py"
+      },
+      {
+        "blob": "6864a29440096676eae874bdf8c5f2bc45cf6947",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "5ee1c42cc2284d229141560bfe8985ca59b2716a",
+        "path": "src/menhir/domain/secret_scrub.py"
+      },
+      {
+        "blob": "7fc366f87c9ba0925a616166f9f341600ff9e13a",
+        "path": "src/menhir/explorer/explorer_app_core.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "82c1cdcc40fb8b2a33532df733262051c626dd78",
+        "path": "src/menhir/infrastructure/base/artifact_create.py"
+      },
+      {
+        "blob": "ed3ee022300594bfb16235f086b5b4e85886b53d",
+        "path": "src/menhir/infrastructure/base/graph_writes.py"
+      },
+      {
+        "blob": "a5ce3b2d1b5bd3bf9d0846419bc27678e32a17cd",
+        "path": "src/menhir/infrastructure/base/work_artifact_base_write.py"
+      },
+      {
+        "blob": "966684e94171ac76487e0995a7f6dd5264e56dce",
+        "path": "src/menhir/infrastructure/candidate_repository.py"
+      },
+      {
+        "blob": "b60bace4ba69f1478aa8d22a3b77ced25f440eec",
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py"
+      },
+      {
+        "blob": "6be950e55cfb6e3d48f7aeb2502c8199ff6bded1",
+        "path": "src/menhir/infrastructure/episode_maintenance.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "fce752019d5905eee3141f836e30a48ed937f5c3",
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py"
+      },
+      {
+        "blob": "0174379712b0295211fadfd215501942483c36ee",
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py"
+      },
+      {
+        "blob": "fb7551cca9864ea09ce1140a0728c1adb8248e80",
+        "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py"
+      },
+      {
+        "blob": "d26da87afd324de2bf98d674ad5809c8c8c33e4f",
+        "path": "src/menhir/infrastructure/structure_queries_core.py"
+      },
+      {
+        "blob": "4868a6be231e3b1baf8214ebaff2827e27003a71",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "2a7a6d2230d431f2bcdb418a2afa4862b6ff7b58",
+        "path": "src/menhir/infrastructure/temporal_repository.py"
+      },
+      {
+        "blob": "e14434c79d5813b6a435703c0379faa84de97a57",
+        "path": "src/menhir/infrastructure/todo_repository_create.py"
+      },
+      {
+        "blob": "8cefcb67fbf7a0d406e92e080be49fe1c2181e12",
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py"
+      },
+      {
+        "blob": "b93b50bab53d6a7f2d546b0bd6d5afe1afbf9750",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "6fba9d83587391fd6e46060d70a78e6d36f0625f",
+        "path": "src/menhir/services/candidate_service.py"
+      },
+      {
+        "blob": "dd372e6cc6866407894df0e676ad86a43557111f",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "52aeb5bdcc4e3d62b63273bce310c6478015ebbe",
+        "path": "src/menhir/services/secret_scan.py"
+      },
+      {
+        "blob": "f8f572d130dc281685f25d8116c5a4edfb69cca7",
+        "path": "src/menhir/services/timeline_service.py"
+      },
+      {
+        "blob": "02b6393892a2dd908d67b667db3eb43f9b37fa2e",
+        "path": "tests/test_api_response_scrub.py"
+      },
+      {
+        "blob": "42e0337508f17c8e8b745b82d4de370569a34646",
+        "path": "tests/test_backend_scrub.py"
+      },
+      {
+        "blob": "e05411b007df318e15e6446843a07c3cd148270c",
+        "path": "tests/test_explorer_secret_scrub.py"
+      },
+      {
+        "blob": "8e88865504e77ebea29dae51b0e333639a6fe688",
+        "path": "tests/test_hook_secret_scrub.py"
+      },
+      {
+        "blob": "c40706969d0d4a96a5a44daf23d8ac37119ab36f",
+        "path": "tests/test_payload_scrub.py"
+      },
+      {
+        "blob": "07e32ab6ac20d96765a8933038ca7684a43f5dd3",
+        "path": "tests/test_recall_secret_guard.py"
+      },
+      {
+        "blob": "a44640ceaea4fe44b4f275f51f39578a9a2da7b1",
+        "path": "tests/test_secret_scan.py"
+      },
+      {
+        "blob": "8af512c5c8decefc0b13b20a7bcd93268d0c54b1",
+        "path": "tests/test_secret_scrub_writers.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_core.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/_backend_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/explorer/explorer_app_core.py",
+      "src/menhir/infrastructure/base/artifact_create.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/structure_queries_core.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/ingest_apply.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_api_response_scrub.py tests/test_backend_scrub.py tests/test_explorer_secret_scrub.py tests/test_hook_secret_scrub.py tests/test_payload_scrub.py tests/test_recall_secret_guard.py tests/test_secret_scan.py tests/test_secret_scrub_writers.py (71 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repros: policy='off'->'refuse' bypass=True; PEM body leaked=True; ScrubbingAPIRoute plain Response media_type=application/json (disproved)",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "167b79ae431c69b3360058b45e39819dda6cb52c661c42cab0315d230837c0c6"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F01",
+      "status": "open",
+      "summary": "SECRET_SCAN_QUERY (neo4j_backend/operator_reads.py:54-64) and Falkor secret_scan_page (falkor_backend/reads_provenance.py:350-366) filter 'AND n.uuid > $after', skipping EVERY :TurnEvidence node because TurnEvidence stores turn_id, never uuid."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F02",
+      "status": "open",
+      "summary": "secret_scan_page on both Neo4j and FalkorDB lacks erasure/tombstone predicates (erased_at, deleted_by_user, ErasureMarker), scanning erased/marked nodes."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F03",
+      "status": "open",
+      "summary": "scan_namespace silently maps blank namespace '' to 'default', direct secret_scan_page(None, ...) disables tenant scoping, and secret_scan_page omits TypedAssertion/Evidence/WorkArtifact/RELATES_TO."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F04",
+      "status": "open",
+      "summary": "detect_secrets scans line-by-line (secret_scrub.py:74), so multi-line PEM private keys only redact the header line and leak key body lines verbatim (reproduced offline)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F05",
+      "status": "open",
+      "summary": "prepare_memory_text returns ScrubbedText unchanged even when minted under policy='off' and re-checked under policy='redact'/'refuse' (secret_scrub.py:141-142; reproduced offline)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F06",
+      "status": "open",
+      "summary": "Multiple watched write-path fields bypass ensure_scrubbed/prepare_memory_text: create_pending_episode name, artifact anchors/evidence/artifact_id, Todo.code_ref (Neo4j & Falkor), TurnEvidence.metadata, _scrub_signature (unquoted secrets & ignores refuse), StructureQueries descriptions/docstrings, WorkArtifact, Explorer SQLite lab runs."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F07",
+      "status": "open",
+      "summary": "scrub_recall_result omits authority_layer, review_reason, stale_anchor_info, provenance, note, query, search_error, and trace — AND its fail-closed except Exception handler leaves them exposed (recall_secret_guard.py:21-62)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F08",
+      "status": "open",
+      "summary": "Read-path scrubbing bypassed on run_recall_history (recall_pipeline_history.py:155-213), run_recall_timeline (timeline_service.py:492-501), remote BackendClient (service_access.py:497-500), ScrubbingBackend sync methods (backend_scrub.py:33-34), and Explorer _ScrubbingTemplates kwargs-only TemplateResponse('tpl', context=...) (explorer_app_core.py:46-58)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F09",
+      "status": "open",
+      "summary": "Async REST/backend/recall/explorer handlers run synchronous multi-plugin detect-secrets scans per string leaf on the event loop, entering global transient_settings(_CONFIG) concurrently with to_thread writers (secret_scrub.py:73-75, scrub_route.py:51-58, backend_scrub.py:36-37)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F10",
+      "status": "open",
+      "summary": "redact() uses global string .replace(hit.value, ...) in a loop (secret_scrub.py:174-182), risking placeholder corruption on short keyword hits; payload_scrub._walk ignores dict keys and object attributes."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F11",
+      "status": "open",
+      "summary": "cli/hook.py:129-141 emits raw str(exc)[:240] on unhandled exceptions without redaction; secrets_cmd.py lacks FalkorStoreBusy/driver error handling."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "14d30f23-3142-4679-bf03-e2099e36c3ae/F12",
+      "status": "open",
+      "summary": "Unit tests only use single-line secrets and clean fixtures; none catch TurnEvidence scan skip, PEM leak, policy='off'->'refuse' bypass, authority_layer omission, or kwargs TemplateResponse bypass."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "14d30f23-3142-4679-bf03-e2099e36c3ae",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.1.3 at 71908833. Disproved ScrubbingAPIRoute plain Response media_type drop by execution.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.3",
+  "unknowns": [
+    "Live detect-secrets thread-safety behavior under heavy concurrent load."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "secret_scan_page skips all :TurnEvidence nodes (n.uuid vs turn_id); redact() global .replace hazard.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1/I2/I4 partially violated: policy='off' ScrubbedText bypasses 'refuse'; write-path and recall-result field bypasses.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Sync detect-secrets on event loop + global transient_settings(_CONFIG) race with to_thread writers.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Multi-line PEM body leak; scrub_recall_result omissions (including fail-closed branch); write-path bypasses; hook.py raw str(exc).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "ScrubbingBackend ignores sync methods; ScrubbingAPIRoute skips streaming/non-router routes and diverges from error_payload on 500 (note: plain Response media_type preservation was disproved by execution).",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "run_recall_history, run_recall_timeline, remote BackendClient, and kwargs TemplateResponse not wired to scrubbers.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "O(strings * lines * 22_plugins) synchronous CPU traversal on event loop without payload size cap.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "All 8 test files miss TurnEvidence uuid bug, PEM leak, policy transition, authority_layer, and read/write bypasses.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "_scrub_signature docstring overclaims quote-only safety and ignores policy='refuse'.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "secret_scan_page lacks erasure/tombstone fence on both Neo4j and FalkorDB.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "Blank namespace silently maps to 'default'; direct secret_scan_page(None) unscoped; missing node/edge types.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

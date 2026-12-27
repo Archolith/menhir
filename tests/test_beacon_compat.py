@@ -8,9 +8,11 @@ import subprocess
 import sys
 import venv
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from menhir.services import beacon_compat
 from menhir.services.beacon_compat import (
     BeaconCompatError,
     beacon_python_is_usable,
@@ -59,11 +61,11 @@ def _installed_beacon_python(tmp_path: Path) -> str:
     )
     package = site_packages / "beacon"
     package.mkdir()
-    (package / "__init__.py").write_text('__version__ = "0.3.0"\n', encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "__main__.py").write_text(
         "import os, sys\n"
         "if '--help' in sys.argv:\n"
-        "    print('trusted help')\n"
+        "    print('trusted help --menhir-evidence')\n"
         "elif sys.argv[1] == 'build':\n"
         "    if '--note' in sys.argv and sys.argv[sys.argv.index('--note') + 1] == 'fail':\n"
         "        sys.stderr.write('secret=' + os.environ.get('NEO4J_PASSWORD', '<absent>'))\n"
@@ -134,9 +136,9 @@ def test_beacon_failure_does_not_reveal_parent_secret(
 def test_isolated_beacon_child_keeps_utf8_output(monkeypatch: pytest.MonkeyPatch) -> None:
     from menhir.services.beacon_compat import _run
 
-    monkeypatch.setenv("PYTHONUTF8", "1")
+    # -I ignores PYTHONUTF8; -X utf8 in _run keeps the captured output decodable.
     output = _run(sys.executable, ["-c", "print(chr(233))"], cwd=None, timeout=10)
-    assert output.strip() == "é"
+    assert output.strip() == chr(233).encode("utf-8")
 
 
 def test_beacon_child_does_not_inherit_parent_secrets(
@@ -177,18 +179,219 @@ def test_child_environment_is_an_allowlist() -> None:
         "HOME": "/home/u",
         "LANG": "C.UTF-8",
         "LC_ALL": "C",
+        "LC_API_KEY": _SECRET,
         "PYTHONUTF8": "1",
         "PYTHONHOME": "/menhir",
         "NEO4J_PASSWORD": _SECRET,
         "ANTHROPIC_API_KEY": _SECRET,
         "AWS_SECRET_ACCESS_KEY": _SECRET,
     }
-    assert child_environment(parent) == {
+    env = child_environment(parent)
+    assert env == {
         "PATH": "/bin",
         "Path": "C:/Windows",
         "SystemRoot": "C:/Windows",
         "HOME": "/home/u",
         "LANG": "C.UTF-8",
         "LC_ALL": "C",
-        "PYTHONUTF8": "1",
     }
+    assert "LC_API_KEY" not in env
+    assert env.get("LC_ALL") == "C"
+
+
+def _fake_completed(returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"") -> SimpleNamespace:
+    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def test_run_wraps_file_not_found_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        raise FileNotFoundError("no such file")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    assert "beacon python interpreter not found: python" in str(exc_info.value)
+    assert isinstance(exc_info.value.__cause__, FileNotFoundError)
+
+
+def test_run_wraps_timeout_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(cmd="python", timeout=10)
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    assert "timed out" in str(exc_info.value)
+
+
+def test_run_wraps_permission_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    assert "Permission denied" in str(exc_info.value)
+
+
+def test_run_nonzero_exit_with_empty_stderr_uses_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=b"build failed: oops", stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    assert "build failed: oops" in str(exc_info.value)
+
+
+def test_run_rejects_oversized_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    stdout = b"x" * (beacon_compat._MAX_OUTPUT_BYTES + 1)
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=0, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    assert "1 MiB" in str(exc_info.value)
+
+
+def test_build_manifest_rejects_invalid_utf8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=0, stdout=b"\xff\xfe", stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        build_manifest_via_beacon(
+            "python",
+            repo_root=tmp_path,
+            evidence_path=tmp_path / "evidence.json",
+            note="note",
+        )
+    assert "not valid UTF-8" in str(exc_info.value)
+
+
+def test_build_manifest_normalises_crlf_to_lf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=0, stdout=b"line1\r\nline2\r\n", stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    output = build_manifest_via_beacon(
+        "python",
+        repo_root=tmp_path,
+        evidence_path=tmp_path / "evidence.json",
+        note="note",
+    )
+    assert output == b"line1\nline2\n"
+
+
+def test_run_redacts_url_userinfo(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(
+            returncode=1,
+            stdout=b"",
+            stderr=b"failed to fetch https://user:pass@example.com/repo\n",
+        )
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "https://***@example.com/repo" in text
+    assert "user:pass" not in text
+
+
+def test_run_redacts_userinfo_after_long_unbroken_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A long run of scheme characters must not make the userinfo scan quadratic, and the
+    # URL that follows it is still redacted.
+    stderr = b"a" * 20000 + b" https://user:pass@example.com/repo\n"
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=b"", stderr=stderr)
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "https://***@example.com/repo" in text
+    assert "user:pass" not in text
+
+
+def test_run_withholds_oversized_stderr_before_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = b"https://user:pass@example.com/repo"
+    stderr = b"x" * (beacon_compat._MAX_DIAGNOSTIC_BYTES + 1) + secret
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=b"", stderr=stderr)
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "diagnostic withheld" in text
+    assert "user:pass" not in text
+    assert "pass@" not in text
+    assert "example.com" not in text
+
+
+def test_run_withholds_oversized_stdout_fallback_before_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = b"https://user:pass@example.com/repo"
+    stdout = b"x" * (beacon_compat._MAX_DIAGNOSTIC_BYTES + 1) + secret
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        return _fake_completed(returncode=1, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_compat._run("python", ["-c", "pass"], cwd=None, timeout=10)
+    text = str(exc_info.value)
+    assert "diagnostic withheld" in text
+    assert "user:pass" not in text
+    assert "pass@" not in text
+    assert "example.com" not in text
+
+
+def test_validate_passes_double_dash_before_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        calls.append(argv)
+        return _fake_completed()
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    manifest_path = tmp_path / "manifest.yaml"
+    validate_manifest_file("python", manifest_path)
+    assert calls
+    assert calls[0][-2:] == ["--", str(manifest_path)]
+
+
+def test_beacon_python_is_usable_refuses_help_without_menhir_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        if "build" in argv and "--help" in argv:
+            return _fake_completed(stdout=b"usage: beacon build\n", stderr=b"")
+        return _fake_completed()
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    with pytest.raises(BeaconCompatError) as exc_info:
+        beacon_python_is_usable("python")
+    assert "--menhir-evidence" in str(exc_info.value)
+    assert "--memory-evidence" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("flag", ["--menhir-evidence", "--memory-evidence"])
+def test_beacon_python_is_usable_accepts_either_evidence_flag(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    def fake_run(argv: list[str], **kwargs: object) -> SimpleNamespace:
+        if "build" in argv and "--help" in argv:
+            return _fake_completed(stdout=f"usage: beacon build {flag} PATH\n".encode(), stderr=b"")
+        return _fake_completed()
+
+    monkeypatch.setattr(beacon_compat.subprocess, "run", fake_run)
+    beacon_python_is_usable("python")

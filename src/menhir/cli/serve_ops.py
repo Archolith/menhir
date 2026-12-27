@@ -159,7 +159,10 @@ def serve(
         from menhir.infrastructure.embedding_dimensions import (
             evaluate_embedding_compatibility,
         )
-        from menhir.infrastructure.graph_backend import open_graph_store
+        from menhir.infrastructure.graph_backend import (
+            open_graph_store,
+            release_graph_store,
+        )
 
         _repo = open_graph_store(settings)
         try:
@@ -167,7 +170,12 @@ def serve(
             # moments later against the same graph -- does not pay for it a second time.
             _compat = evaluate_embedding_compatibility(_repo, settings, use_cache=True)
         finally:
-            _repo.close()
+            try:
+                release_graph_store(_repo)
+            except Exception:
+                logger.warning(
+                    "failed to close graph store after embedding preflight", exc_info=True
+                )
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 — best-effort; never false-block on infra errors

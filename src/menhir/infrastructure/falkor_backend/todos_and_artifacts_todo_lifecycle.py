@@ -11,6 +11,7 @@ from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
     _TODO_LIFECYCLE_RELATIONS, _SEARCH_SCAN_CAP, _query_words, _SUPERSESSION_EDGE,
 )
+from menhir.infrastructure.todo_context_search import search_context_todos
 
 class FalkorTodoLifecycleMixin:
     """Todo lifecycle transitions, supersession, and search."""
@@ -183,6 +184,13 @@ class FalkorTodoLifecycleMixin:
             "superseded_by": _visible(rows[0].get("superseded_by")),
             "supersedes": _visible(rows[0].get("supersedes")),
         }
+
+    def search_context_todos(
+        self, query: str, *, limit: int = 3, namespace: str
+    ) -> list[dict[str, Any]]:
+        return search_context_todos(
+            self._repo.execute, query, _query_words(query), limit=limit, namespace=namespace
+        )
 
     def search_by_query(
         self,

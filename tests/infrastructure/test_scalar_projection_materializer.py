@@ -19,6 +19,7 @@ from menhir.services.scalar_projection_hash import (
     scalar_projection_absent_hash,
     scalar_projection_present_hash,
 )
+from tests._erasure_fence_fakes import OpenGate
 
 
 def _row(
@@ -73,7 +74,7 @@ class _Tx:
         raise AssertionError(f"unexpected direct transaction query: {query}")
 
 
-class _Views:
+class _Views(OpenGate):
     def __init__(self, tx: _Tx) -> None:
         self.tx = tx
 

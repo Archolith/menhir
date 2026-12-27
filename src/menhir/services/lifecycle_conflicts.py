@@ -16,6 +16,7 @@ from menhir.domain.namespace import namespace_to_group_ids
 from menhir.domain.temporal import parse_iso8601
 from menhir.domain.utils import days_ago
 from menhir.config import MemorySettings
+from menhir.infrastructure.fence_reasons import SEVERAL_NAMESPACES
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.llm import LLMAdapter
 
@@ -97,6 +98,22 @@ class LifecycleConflictMixin:
             "done": len(candidates) < page_size,
         }
 
+    async def _has_unlisted_members(self, group_id: str, namespace: str | None) -> bool:
+        """Whether a group listed with fewer than two members really has more.
+
+        The listing leaves out members whose namespace is being erased; a lookup by group id
+        keeps them, without text. Such a group is not spurious and waits for a later run.
+        """
+        groups = await asyncio.to_thread(
+            self.graph_adapter.list_conflict_groups,
+            status=None,
+            limit=1,
+            group_id=group_id,
+            namespace=namespace,
+            include_all_members=True,
+        )
+        return any(len(group.get("members") or []) >= 2 for group in groups)
+
     async def confirm_pending_conflicts(
         self, *, limit: int = 20, verbose: bool = False, status: str = "pending_llm_review",
         namespace: str | None = None,
@@ -172,22 +189,49 @@ class LifecycleConflictMixin:
             members = [m for m in (group.get("members") or []) if str(m.get("uuid") or "")]
 
             if len(members) < 2:
+                if await self._has_unlisted_members(group_id, namespace):
+                    continue
                 # Spurious single-member group — clear without LLM call
-                await asyncio.to_thread(
-                    self.graph_adapter.resolve_conflict_group,
-                    group_id, action="keep_both", resolution_status="false_positive",
-                    namespace=namespace,
+                try:
+                    outcome = await asyncio.to_thread(
+                        self.graph_adapter.resolve_conflict_group,
+                        group_id, action="keep_both", resolution_status="false_positive",
+                        namespace=namespace,
+                    )
+                except ValueError as exc:
+                    # Members the listing hides (retired, marked erased) can be in another
+                    # namespace. Only the listed one is taken out: left in, the group would come
+                    # back first on every run and hold a review slot.
+                    if getattr(exc, "reason", None) != SEVERAL_NAMESPACES or not members:
+                        raise
+                    outcome = await asyncio.to_thread(
+                        self.graph_adapter.remove_conflict_member,
+                        group_id, str(members[0]["uuid"]),
+                        from_status=str(members[0].get("status") or status),
+                        resolution_status="false_positive",
+                        namespace=namespace, reviewed_uuids=[],
+                    )
+                    if not outcome.get("removed"):
+                        logger.warning("Conflict group=%s not cleared: %s", group_id, exc)
+                        errors += 1
+                        continue
+                    outcome = True
+                did_clear = (
+                    int(outcome.get("resolved") or 0) > 0
+                    if isinstance(outcome, dict)
+                    else bool(outcome)
                 )
-                cleared += 1
-                logger.info("Cleared single-member spurious conflict group=%s", group_id)
-                if verbose:
-                    details.append({
-                        "group_id": group_id,
-                        "result": "cleared",
-                        "reason": "single_member",
-                        "node_a": members[0].get("name") if members else None,
-                        "node_b": None,
-                    })
+                if did_clear:
+                    cleared += 1
+                    logger.info("Cleared single-member spurious conflict group=%s", group_id)
+                    if verbose:
+                        details.append({
+                            "group_id": group_id,
+                            "result": "cleared",
+                            "reason": "single_member",
+                            "node_a": members[0].get("name") if members else None,
+                            "node_b": None,
+                        })
                 continue
 
             group_confirmed = group_cleared = group_error = False
@@ -407,4 +451,4 @@ class LifecycleConflictMixin:
                 action=action, reviewed_by=reviewed_by,
             )
         except Exception:
-            logger.debug("Failed to record conflict suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)
+            logger.warning("Failed to record conflict suppression for %s <-> %s", uuid_a, uuid_b, exc_info=True)

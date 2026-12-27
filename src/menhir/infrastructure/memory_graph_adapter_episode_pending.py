@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.episode_failure_text import FailureTextGuard
 from menhir.infrastructure.episode_lifecycle import TRANSIENT_RETRY_CAP
 
 
@@ -169,9 +170,15 @@ class PendingEpisodeMixin:
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
         coverage: Any = None,
+        text_guard: FailureTextGuard | None = None,
     ) -> bool:
-        """``coverage``: the #469 Graphiti coverage receipt written with the state change."""
+        """``coverage``: the #469 Graphiti coverage receipt written with the state change.
+
+        ``text_guard`` (#895): required when *error* can quote a message.
+        """
         extra: dict[str, Any] = {"coverage": coverage} if coverage is not None else {}
+        if text_guard is not None:
+            extra["text_guard"] = text_guard
         return self._episodes.mark_episode_failed(
             episode_uuid,
             error,
@@ -215,7 +222,7 @@ class PendingEpisodeMixin:
         user_id: str,
         source: str,
         *,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> str | None:
         """Create a raw-capture entity for a failed episode with memorable content.
 
@@ -272,3 +279,6 @@ class PendingEpisodeMixin:
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
         return self._episodes.fetch_episode_processing(episode_uuid)
+
+    def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
+        return self._episodes.fetch_episode_processing_batch(episode_uuids)

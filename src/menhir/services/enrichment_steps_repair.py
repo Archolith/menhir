@@ -29,6 +29,14 @@ _POST_PUBLISH_CALL_TIMEOUT_S = 60.0
 # Edge fact repair — best-effort LLM rewrite of synthetic facts
 # ---------------------------------------------------------------------------
 
+async def _write_edge_facts(ctx: EnrichmentContext, updates: list[dict[str, str]]) -> None:
+    """Write ``updates`` under the worker's claim. Raises ``FenceLost``; callers must not catch it."""
+    fence = (
+        {} if ctx.claim_fence is None else {"claim": ctx.claim_fence, "gate": ctx.gate_fence}
+    )
+    await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates, **fence)
+
+
 async def _repair_synthetic_edge_facts(
     ctx: EnrichmentContext,
     extracted_edges: list[Any],
@@ -58,7 +66,7 @@ async def _repair_synthetic_edge_facts(
             if uuid and fact:
                 updates.append({"uuid": uuid, "fact": fact, "fact_source": "original"})
         if updates:
-            await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+            await _write_edge_facts(ctx, updates)
         return
 
     repaired: list[str | None]
@@ -125,7 +133,7 @@ async def _repair_synthetic_edge_facts(
             })
 
     if updates:
-        await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+        await _write_edge_facts(ctx, updates)
 
     # #878: count what was written, so a rejected model answer counts as a fallback.
     repaired_count = sum(1 for u in updates if u["fact_source"] == "llm_repaired")

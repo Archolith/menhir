@@ -24,6 +24,7 @@ from menhir.infrastructure.view_repository import (
     _checked_template,
     _normalize_episode_uuids,
 )
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 # ------------------------------------------------------------------------------- unit: normal form
@@ -102,7 +103,7 @@ def test_fact_stores_durable_episode_uuids_and_exact_count(test_neo4j_repo):
     _make_episodes(test_neo4j_repo, ns, eps)
 
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           episode_uuids=eps + [eps[0]])  # duplicate must collapse
+                           episode_uuids=eps + [eps[0]], read_epoch=NEW_TEXT)  # duplicate must collapse
 
     got = _fact(test_neo4j_repo, f"{ns}::user::movies")
     assert got["eps"] == sorted(eps)          # stored sorted + deduplicated
@@ -126,7 +127,7 @@ def test_fact_accepts_turn_evidence_turn_id_as_live_provenance(test_neo4j_repo):
 
     adapter.record_counter(
         subject="user", counter="widgets", value=2.0, namespace=ns,
-        episode_uuids=[turn_id],
+        episode_uuids=[turn_id], read_epoch=NEW_TEXT,
     )
 
     rows = test_neo4j_repo.execute(
@@ -147,11 +148,11 @@ def test_unchanged_value_rewrite_unions_provenance_and_keeps_the_version(test_ne
     _make_episodes(test_neo4j_repo, ns, first + second)
 
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=first)
+                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=first, read_epoch=NEW_TEXT)
     before = _fact(test_neo4j_repo, f"{ns}::user::movies")
 
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=second)
+                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=second, read_epoch=NEW_TEXT)
     after = _fact(test_neo4j_repo, f"{ns}::user::movies")
 
     assert after["uuid"] == before["uuid"]                 # no new version
@@ -165,7 +166,7 @@ def test_unchanged_value_rewrite_unions_provenance_and_keeps_the_version(test_ne
 
     # Idempotent: replaying the same evidence changes nothing.
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=second)
+                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=second, read_epoch=NEW_TEXT)
     again = _fact(test_neo4j_repo, f"{ns}::user::movies")
     assert again["eps"] == after["eps"] and again["count"] == 2 and again["mentions"] == 2
 
@@ -180,7 +181,7 @@ def test_refresh_refusal_names_broken_old_mentions_parity_without_mutating(test_
 
     adapter.record_counter(
         subject="user", counter="movies", value=20.0, namespace=ns,
-        episode_uuids=[first],
+        episode_uuids=[first], read_epoch=NEW_TEXT,
     )
     key = f"{ns}::user::movies"
     before = _fact(test_neo4j_repo, key)
@@ -192,7 +193,7 @@ def test_refresh_refusal_names_broken_old_mentions_parity_without_mutating(test_
     with pytest.raises(ValueError, match="old_mentions_parity=False"):
         adapter.record_counter(
             subject="user", counter="movies", value=20.0, namespace=ns,
-            episode_uuids=[second],
+            episode_uuids=[second], read_epoch=NEW_TEXT,
         )
 
     after = _fact(test_neo4j_repo, key)
@@ -213,7 +214,7 @@ def test_missing_episode_refuses_current_fact_until_evidence_exists(test_neo4j_r
     with pytest.raises(ValueError, match="declared contributors could not be resolved"):
         adapter.record_counter(
             subject="user", counter="bike_spend", value=500.0, namespace=ns,
-            episode_uuids=[present, reaped],
+            episode_uuids=[present, reaped], read_epoch=NEW_TEXT,
         )
     assert _fact(test_neo4j_repo, f"{ns}::user::bike_spend") == {}
 
@@ -221,7 +222,7 @@ def test_missing_episode_refuses_current_fact_until_evidence_exists(test_neo4j_r
     _make_episodes(test_neo4j_repo, ns, [reaped])
     res = adapter.record_counter(
         subject="user", counter="bike_spend", value=500.0, namespace=ns,
-        episode_uuids=[present, reaped],
+        episode_uuids=[present, reaped], read_epoch=NEW_TEXT,
     )
     got = _fact(test_neo4j_repo, f"{ns}::user::bike_spend")
     assert res["episodes_missing"] == 0
@@ -245,11 +246,11 @@ def test_concurrent_refreshes_do_not_lose_episode_uuids(test_neo4j_repo):
 
     # Seed the fact, then refresh it concurrently, each writer contributing ONE distinct episode.
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[])
+                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[], read_epoch=NEW_TEXT)
 
     def _refresh(ep: str) -> None:
         adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                               valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[ep])
+                               valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[ep], read_epoch=NEW_TEXT)
 
     with ThreadPoolExecutor(max_workers=len(eps)) as pool:
         list(pool.map(_refresh, eps))
@@ -270,9 +271,9 @@ def test_superseding_value_gets_version_local_evidence(test_neo4j_repo):
     _make_episodes(test_neo4j_repo, ns, [old_ep, new_ep])
 
     adapter.record_counter(subject="user", counter="movies", value=25.0, namespace=ns,
-                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[old_ep])
+                           valid_at="2026-07-01T00:00:00+00:00", episode_uuids=[old_ep], read_epoch=NEW_TEXT)
     adapter.record_counter(subject="user", counter="movies", value=20.0, namespace=ns,
-                           valid_at="2026-07-02T00:00:00+00:00", episode_uuids=[new_ep])
+                           valid_at="2026-07-02T00:00:00+00:00", episode_uuids=[new_ep], read_epoch=NEW_TEXT)
 
     current = _fact(test_neo4j_repo, f"{ns}::user::movies")
     assert current["value"] == 20.0

@@ -1,0 +1,293 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d4e721a368bd49c28a1b9004418c95194cefc34a",
+        "path": "src/menhir/api/auth.py"
+      },
+      {
+        "blob": "8943aa932042dccefbbea836bdba408ba2ec3460",
+        "path": "src/menhir/api/errors.py"
+      },
+      {
+        "blob": "3663210b9b858b7ab931fabc92b6321bc37c33c3",
+        "path": "src/menhir/api/mcp_remote.py"
+      },
+      {
+        "blob": "12954cbc8cae099bd86c33ebac0f33332cdc14b3",
+        "path": "src/menhir/api/production_routes.py"
+      },
+      {
+        "blob": "57ef2db00435c89673f2d31070db7017cf2b0ab6",
+        "path": "src/menhir/api/request_context.py"
+      },
+      {
+        "blob": "d218c6a59fecd5bb9e6b13b9728309e1bd5b1f29",
+        "path": "src/menhir/api/routes.py"
+      },
+      {
+        "blob": "faa5697c6a7566152933317a4825d89218989cbc",
+        "path": "src/menhir/api/server.py"
+      },
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "f9e2027ffea45e34a2f336636a4e6380e7a49a65",
+        "path": "src/menhir/core/request_context.py"
+      },
+      {
+        "blob": "414541bf69c41fcccfe2f2ac2e39bc6945ff66cd",
+        "path": "src/menhir/core/runtime_init.py"
+      },
+      {
+        "blob": "1413060d4ddd1847440b7cec121148e71ea7c893",
+        "path": "tests/test_api_routes.py"
+      },
+      {
+        "blob": "63dd393e8d3635f4cffa72f62300de9d7e137232",
+        "path": "tests/test_client_policy_v3.py"
+      },
+      {
+        "blob": "7942a966f6dd3fb8355b91006c661c7b7c2efd07",
+        "path": "tests/test_oauth_as_self_wiring.py"
+      },
+      {
+        "blob": "d426513d20b52a3e33dab01f0269a05111fcfece",
+        "path": "tests/test_production_runtime_surface.py"
+      },
+      {
+        "blob": "92b978482d5be8a62bd4b8038206f543b2a29a6c",
+        "path": "tests/test_readyz_build_access.py"
+      },
+      {
+        "blob": "5fd78c096437868dc7f6418eed0f00d8cbdd425f",
+        "path": "tests/test_readyz_provider_state.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/auth.py",
+      "src/menhir/api/auth_oauth.py",
+      "src/menhir/cli/serve_ops.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_api_routes.py tests/test_client_policy_v3.py tests/test_oauth_as_self_wiring.py tests/test_production_runtime_surface.py tests/test_readyz_build_access.py tests/test_readyz_provider_state.py [303 passed, 2 warnings in 39.35s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "07639b8c3428105d447522596f44313e3cc2bd9dc02aeff2a40d70ed33df71fa"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F01",
+      "status": "open",
+      "summary": "HTTPException headers merged into JSON body, not response headers (errors.py:27-28; server_support.py:207,216-223) (src/menhir/api/errors.py:43-61; src/menhir/api/server_support.py:207,216-223) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F02",
+      "status": "open",
+      "summary": "PermissionError detail returned verbatim, docstring says it never discloses the owning namespace (server_support.py:247-278) (src/menhir/api/server_support.py:247-278,280-308) [P2]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F03",
+      "status": "open",
+      "summary": "422 echoes pydantic errors incl. input (server_support.py:225-245) (src/menhir/api/server_support.py:225-245) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F04",
+      "status": "open",
+      "summary": "post-start setup failure skips stop_runtime (server_support.py:159-192) (src/menhir/api/server_support.py:159-192) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F05",
+      "status": "open",
+      "summary": "mutation_fence_active not cleared at shutdown (:185-192) (src/menhir/api/server_support.py:185-192; src/menhir/api/production_routes.py:171-173,226-229) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F06",
+      "status": "open",
+      "summary": "unbounded client x-request-id (src/menhir/api/request_context.py:36-43,57-66) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F07",
+      "status": "open",
+      "summary": "global limiter overwrite (server_support.py:69-72) (src/menhir/api/server_support.py:69-72) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F08",
+      "status": "open",
+      "summary": "server.main dead duplicate (server.py:109-124) (src/menhir/api/server.py:109-124) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F09",
+      "status": "open",
+      "summary": "CORS inside auth middleware (src/menhir/api/server.py:88-104; src/menhir/api/server_support.py:332-341,411-430) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F10",
+      "status": "open",
+      "summary": "non-ASCII bearer -> compare_digest TypeError (production_routes.py:219-222) (src/menhir/api/production_routes.py:219-222) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F11",
+      "status": "open",
+      "summary": "rebuilt adapter not stored on ctx (src/menhir/api/server_support.py:164-184) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "d0b8d4a0-4037-41ce-9184-8cb263dd107c/F12",
+      "status": "open",
+      "summary": "readyz no timeout / warning noise (src/menhir/api/production_routes.py:97-111,114-148,156) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "d0b8d4a0-4037-41ce-9184-8cb263dd107c",
+  "reviewed_at": "2026-12-16T14:15:53Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.1.6 at c49df407. Lanes (S6.1.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.1.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "owned files perform no record writes; store construction is delegated to configure_* helpers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02, F03, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. no tests for findings #1, #4, #6 in the listed test files",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. duplicated uvicorn launch in server.main vs serve_ops (#8); global limiter mutation (#7)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. PermissionError docstring claims no namespace disclosure but code returns str(exc) unsanitised (#2)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "no memory-quality subject in this lane's files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. provider-block failures log a warning on every authenticated readyz (#12)",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "owned files contain no memory reads feeding a model, rewrite, export or recall",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "owned files do no namespace-scoped reads/writes; disclosure aspect covered by #2 under A07",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "owned files make no effective-time assertions",
+      "verdict": "not_run"
+    }
+  ]
+}

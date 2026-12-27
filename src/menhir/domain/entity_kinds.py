@@ -8,11 +8,11 @@ from pydantic import BaseModel
 
 
 class Person(BaseModel):
-    """A specific human being, named or described by their relation to someone (for example 'my brother'). Use the person's name exactly as it appears in the text, including generated identifiers; never replace it with a generic word such as 'user'."""
+    """A specific human being, named or described by their relation to someone (for example 'my brother'). Not a group or category of people, such as 'birth mothers' or 'appraisers'. Use the person's name exactly as it appears in the text, including generated identifiers; never replace it with a generic word such as 'user'."""
 
 
 class Organization(BaseModel):
-    """A company, team, club, school, government body or other group of people acting together."""
+    """A specific company, team, club, school or government body, named or identified by its tie to someone (for example 'my company' or 'her adoption agency'). Not a generic category of businesses or people, such as 'insurance companies' or 'antique dealers'."""
 
 
 class Place(BaseModel):

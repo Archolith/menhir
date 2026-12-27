@@ -1,0 +1,389 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "fce0d50f1e358d41bbe6c0db0cf905e2dfe55c50",
+        "path": "src/menhir/infrastructure/erasure_fence.py"
+      },
+      {
+        "blob": "3b3d1c498cd4a8f8ae17add3e6112e8778e12802",
+        "path": "src/menhir/infrastructure/falkor.py"
+      },
+      {
+        "blob": "33170da6fd67cf77f66fa767055466714db21f85",
+        "path": "src/menhir/infrastructure/falkor_atomic.py"
+      },
+      {
+        "blob": "f4a48a628d4afcf25c61bf34670d918a83daa481",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py"
+      },
+      {
+        "blob": "ace8b650c620d6b56be494717115ed5b29c12d6c",
+        "path": "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py"
+      },
+      {
+        "blob": "47576243450872c7e619f12e4325e0c15fafd906",
+        "path": "src/menhir/infrastructure/graph_backend.py"
+      },
+      {
+        "blob": "6d7a01b8ca24f3189e55283abcb1ea6215a6f139",
+        "path": "src/menhir/infrastructure/graph_telemetry.py"
+      },
+      {
+        "blob": "ef19420eca5b51956f229ff8359f8b7a51d52527",
+        "path": "src/menhir/infrastructure/graph_write_plan.py"
+      },
+      {
+        "blob": "0b11d3225c2cb21ee3444a23aaf3ddeafa2f9dfe",
+        "path": "src/menhir/infrastructure/neo4j.py"
+      },
+      {
+        "blob": "25f9e368edfab53849bda1220a7ca30e671d53d0",
+        "path": "src/menhir/infrastructure/structure_write_fence.py"
+      },
+      {
+        "blob": "de049ea27b6512e4f06c0d2e08412cd70c8ea052",
+        "path": "tests/infrastructure/test_cf109_neo4j_password_repr.py"
+      },
+      {
+        "blob": "027ae31bf5320ac0adb2eb9856e4e4357d74568a",
+        "path": "tests/infrastructure/test_cf162_neo4j_guards.py"
+      },
+      {
+        "blob": "9dac2f49e408f8c2bb53d166c6aeda7af1391144",
+        "path": "tests/infrastructure/test_falkor.py"
+      },
+      {
+        "blob": "38d38cd03f4d8e9e3b90ca520bb98a48fd3d7dcd",
+        "path": "tests/infrastructure/test_falkor_atomic_projection_queue.py"
+      },
+      {
+        "blob": "0574e6e023936e6353d655e4998af4e5852b5fb8",
+        "path": "tests/infrastructure/test_graph_write_plan.py"
+      },
+      {
+        "blob": "dd056c3e1c700b5cfc219f496c67c8992c69cb75",
+        "path": "tests/test_neo4j_mutation_budget.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/extensions.py",
+      "src/menhir/infrastructure/consolidation_queries.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_session.py",
+      "src/menhir/infrastructure/correlation_queries.py",
+      "src/menhir/infrastructure/correlation_queries_edges.py",
+      "src/menhir/infrastructure/correlation_queries_eligibility.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/embedding_dimensions.py",
+      "src/menhir/infrastructure/episode_lifecycle_claim.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_processing.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_lifecycle_twins.py",
+      "src/menhir/infrastructure/episode_repository.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/evidence_lifecycle_schema.py",
+      "src/menhir/infrastructure/evidence_publication_intents.py",
+      "src/menhir/infrastructure/falkor_backend/__init__.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolution.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/clock.py",
+      "src/menhir/infrastructure/falkor_backend/core.py",
+      "src/menhir/infrastructure/falkor_backend/projection_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/projection_lifecycle_freshness.py",
+      "src/menhir/infrastructure/falkor_backend/projection_lifecycle_pending.py",
+      "src/menhir/infrastructure/falkor_backend/projection_lifecycle_tx.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_core.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+      "src/menhir/infrastructure/falkor_schema.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/namespace_rebuild_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/__init__.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/operation_owner.py",
+      "src/menhir/infrastructure/projection_lifecycle_repository_reads.py",
+      "src/menhir/infrastructure/projection_lifecycle_repository_writes.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/structural_anchoring.py",
+      "src/menhir/infrastructure/structure_queries.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/typed_assertion_reconciliation.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/infrastructure/vector_indexes.py",
+      "src/menhir/infrastructure/view_projection_repair.py",
+      "src/menhir/infrastructure/view_write_repository.py",
+      "src/menhir/infrastructure/view_write_repository_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_neo4j_mutation_budget.py tests/infrastructure/test_cf162_neo4j_guards.py tests/infrastructure/test_cf109_neo4j_password_repr.py tests/infrastructure/test_falkor.py tests/infrastructure/test_falkor_atomic_projection_queue.py tests/infrastructure/test_graph_write_plan.py [103 passed, 4 skipped, 1 warning in 2.12s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "2d57e2f96e9575122b366bb726dc6e24e5d2fd9a8a1c74ea6a94c91a8a420e5c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F01",
+      "status": "open",
+      "summary": "Neo4jTransaction.execute performs no revocation check; execute_write checks only before BEGIN (neo4j.py:171-193,480-486) (src/menhir/infrastructure/neo4j.py:171-193, 480-486) [P2]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F02",
+      "status": "open",
+      "summary": "neo4j.py:411 explicit should_continue shadows ambient _revocation (falkor checks both) (src/menhir/infrastructure/neo4j.py:411) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F03",
+      "status": "open",
+      "summary": "_execute does not validate timeout_s (neo4j.py:401-404) (src/menhir/infrastructure/neo4j.py:401-404) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F04",
+      "status": "open",
+      "summary": "falkor.py:256-263 sync cleanup_unlinked_twin runs on the event loop in async execute_write error path (src/menhir/infrastructure/falkor.py:256-263, 324-327) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F05",
+      "status": "open",
+      "summary": "falkor.py:556 select_graph before revocation check (src/menhir/infrastructure/falkor.py:556-559) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F06",
+      "status": "open",
+      "summary": "neo4j close() unlocked vs _get_driver (neo4j.py:252-256) (src/menhir/infrastructure/neo4j.py:252-256, 228-230) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F07",
+      "status": "open",
+      "summary": "probe uses private driver attrs and `if timeout` treats 0.0 as None (neo4j.py:286-291) (src/menhir/infrastructure/neo4j.py:286-291) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F08",
+      "status": "open",
+      "summary": "NamespaceFenceLocks._locks never evicted; hold_async has no deadline (falkor.py:102-133) (src/menhir/infrastructure/falkor.py:102, 112-114, 133) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F09",
+      "status": "open",
+      "summary": "falkor.py:406-408 mkdir/os.open OSError not wrapped as FalkorStoreBusy (src/menhir/infrastructure/falkor.py:406-408, 417-419) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F10",
+      "status": "open",
+      "summary": "missing tests for timeout validation / ambient+explicit / mid-tx revocation (tests/test_neo4j_mutation_budget.py, tests/infrastructure/test_cf162_neo4j_guards.py, tests/infrastructure/test_falkor.py) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F11",
+      "status": "open",
+      "summary": "falkor_atomic.py:259-261 _sort_key sorts numbers lexicographically vs server ORDER BY (src/menhir/infrastructure/falkor_atomic.py:259-261, 201, 305-315) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F12",
+      "status": "open",
+      "summary": "add_step/compose_atomic_write do not re-validate (falkor_atomic.py:214-233, 343-349) (src/menhir/infrastructure/falkor_atomic.py:214-233, 300-311, 336-349) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F13",
+      "status": "open",
+      "summary": "docstring (lines 19-21) says skipped write is detected by final postcondition, but only steps with required!=None participate (348-349) (src/menhir/infrastructure/falkor_atomic.py:19-21, 348-355) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F14",
+      "status": "open",
+      "summary": "no live test pins the zero-step rollback idiom size(range(0,0,0)) (falkor_atomic.py:351-355; test_falkor_atomic_projection_queue.py:101-106) (src/menhir/infrastructure/falkor_atomic.py:351-355) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F15",
+      "status": "open",
+      "summary": "snapshot materializes reader result before bounding (185-190) (src/menhir/infrastructure/falkor_atomic.py:185-190) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F16",
+      "status": "open",
+      "summary": "_DeferredRows has no __eq__, repr does not raise (102-119) (src/menhir/infrastructure/falkor_atomic.py:102-119) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F17",
+      "status": "open",
+      "summary": "rollback carries no detail (57-58, 295-355) (src/menhir/infrastructure/falkor_atomic.py:57-58, 295-329, 351-355) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4a586810-566a-4432-ba3c-df7a298fc863/F18",
+      "status": "open",
+      "summary": "_WRITE_CLAUSE and _READ_ONLY_FORBIDDEN identical regexes (37, 41-43) (src/menhir/infrastructure/falkor_atomic.py:37, 41-43) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4a586810-566a-4432-ba3c-df7a298fc863",
+  "reviewed_at": "2026-12-16T14:46:28Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.1.1 at c49df407. Lanes (S7.1.1-L1, S7.1.1-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.1.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 4 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S7.1.1-L1] Entry points are wired and exercised by the listed tests; no dead entry point found in owned files. [S7.1.1-L2] Reachable via `FalkorLiteRepository.execute_atomic_writes`, `FalkorTxAdapter`, freshness and pending callers composing `FalkorWritePlan`/`compose_atomic_write`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F05, F09, F11, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.1.1-L1] List-form shared-session `run()` applies statements sequentially with no atomicity (#5). [S7.1.1-L2] Finding 4: if the zero step is not a native error, writes commit while caller reports rollback.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "[S7.1.1-L1] Password is `repr=False` (neo4j.py:219, tested in test_cf109); telemetry carries only a fingerprint (graph_telemetry.py:28-30, 79-87). [S7.1.1-L2] No logging or disclosure in this file; parameters/snapshot rows are only placed in the returned params dict for dispatch. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S7.1.1-L1] `disable_auto_commit_retries=True` and notification config reach the constructed driver (neo4j.py:244-249). [S7.1.1-L2] Wiring confirmed in `falkor.py:600-609`: plan built with live reader, composed, dispatched once, optionally under fence locks. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S7.1.1-L1] Driver layer makes no memory-quality claims. [S7.1.1-L2] No subject/time/confidence evaluation in this composer file.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S7.1.1-L1] Driver layer does not copy memory text into model/export paths. [S7.1.1-L2] No text-to-model/export path in this file; erasure honoured only indirectly via snapshot re-check (295-329).",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S7.1.1-L1] Shared-session `run()` writes bypass the namespace fence lock (#5).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S7.1.1-L1] No current-time semantics in owned driver code beyond instant encoding. [S7.1.1-L2] No current-time values interpreted in this file; `now` is an opaque caller parameter.",
+      "verdict": "not_run"
+    }
+  ]
+}

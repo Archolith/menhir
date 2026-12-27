@@ -13,6 +13,9 @@ Core bot-facing docs for `menhir`.
 
 Do not preload the large reference docs.
 
+For any substantive Menhir change, start with the
+[section SME consultation workflow](workflows/sme-consult.md), then use the task router below.
+
 Start with one file:
 
 - install, post-install setup, Git/client hooks -> `../docs/post-install.md`
@@ -25,6 +28,7 @@ Start with one file:
 - **about to write a script?** -> `scripts-index.md` — READ THIS FIRST. Every durable instrument in
   BOTH menhir and `archolith-bench`, indexed by the question it answers. Two sessions in a row
   re-derived results an existing instrument already produced.
+- TurnEvidence discovery, cursor scope and counting lease boundaries -> `workflows/consolidation_discovery_checks.md`
 - measuring whether the scalar/View path worked (4-stage coverage matrix, live authority A/Bs)
   -> `workflows/scalar_state_measurement.md` — the instruments live in `archolith-bench`
 - **creating or moving a plan/review/handoff/reference?** -> `workflows/artifact_authoring.md`
@@ -49,6 +53,8 @@ Start with one file:
 - live TODO on the shipped system (bugs, ops, deferred features) -> `post-v1-todo.md`
 - known edge cases and testing gaps, by severity -> `edge-case-testing.md`
 - shipped-but-default-off features (what's built but not live) -> `default-off-features.md`
+- turning off a default, and what its stored data does -> `../docs/default-features.md`
+- what was run before the 0.3.0 release, and what was not -> `../docs/release-evidence.md`
 - conflict-resolution history and suppression-recording semantics -> `conflict-resolution-history-proposal.md`
 - exploring new View shapes (design exploration, not settled) -> `memory-view-kinds-frontier-transfer.md`
 - local-MVP release history -> `archive/plans/menhir-local-stdio-mvp-release-2026-09-16.md` (closed tracker #123)

@@ -18,10 +18,13 @@ scheduler does no network I/O.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any, Callable
+from urllib.parse import urlparse, urlunparse
 
 from menhir.config import MemorySettings, redact_uri_credentials
+from menhir.config.settings_helpers import UNPARSEABLE_URI
 from menhir.infrastructure.circuit_breaker import CircuitBreaker
 from menhir.infrastructure.observability import (
     complete_llm_usage_call,
@@ -112,6 +115,30 @@ def make_view_embedder(
     return embed
 
 
+def _unparseable_stamp_digest(base_url: str) -> str | None:
+    """First 8 hex digits of the SHA-256 of ``base_url`` with its parsed userinfo removed.
+
+    The digest keeps two DIFFERENT endpoints that both fail `redact_uri_credentials` from
+    collapsing onto one ``[unparseable-uri]`` stamp, without the stamp carrying any part of the
+    address: only the hash of the cleaned URL survives. Returns None when the address cannot be
+    parsed, so the caller falls back to the bare ``UNPARSEABLE_URI`` rather than hashing
+    something it could not vet.
+
+    A ``/``, ``?`` or ``#`` in a password moves the ``@`` out of the parsed netloc. Then only the
+    text after the last ``@`` is hashed, so the persisted digest does not cover password text.
+    """
+    try:
+        parsed = urlparse(base_url)
+        if "@" in parsed.netloc:
+            cleaned = urlunparse(parsed._replace(netloc=parsed.netloc.rpartition("@")[2]))
+        else:
+            cleaned = base_url.rpartition("@")[2]
+        normalized = cleaned.rstrip("/").encode("utf-8")
+    except ValueError:
+        return None
+    return hashlib.sha256(normalized).hexdigest()[:8]
+
+
 def _normalize_embed_stamp_base(base_url: str) -> str:
     """Normalize a base URL for stamping: strip whitespace, any userinfo, and a trailing slash.
 
@@ -120,8 +147,21 @@ def _normalize_embed_stamp_base(base_url: str) -> str:
     never hold a credential. This delegates to the same `redact_uri_credentials` used by the
     CF-35 disclosure boundaries rather than repeating the parse here: one implementation, so an
     IPv6 literal or a malformed port cannot be handled two different ways.
+
+    When that reducer fails closed (``UNPARSEABLE_URI``), the result is
+    ``<UNPARSEABLE_URI>-<8 hex digits of sha256>`` over the address with its parsed userinfo
+    removed and the same strip / trailing-slash normalization applied, so two different endpoints
+    still stamp differently and no part of the raw address reaches the stamp. An address that
+    does not parse at all degrades to the bare ``UNPARSEABLE_URI``.
     """
-    return redact_uri_credentials(base_url.strip()).rstrip("/")
+    stripped = base_url.strip()
+    redacted = redact_uri_credentials(stripped)
+    if redacted != UNPARSEABLE_URI:
+        return redacted.rstrip("/")
+    digest = _unparseable_stamp_digest(stripped)
+    if digest is None:
+        return UNPARSEABLE_URI
+    return f"{UNPARSEABLE_URI}-{digest}"
 
 
 def view_embedder_version(settings: MemorySettings) -> str | None:

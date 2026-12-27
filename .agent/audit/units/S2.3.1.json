@@ -31,7 +31,8 @@
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/scheduler_tasks_counters.py",
-    "src/menhir/services/scoring_service.py"
+    "src/menhir/services/scoring_service.py",
+    "src/menhir/services/seam_types.py"
   ],
   "entry_points": [
     "src/menhir/services/verifier_sync.py#seed_default_verifiers",

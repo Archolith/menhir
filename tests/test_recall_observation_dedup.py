@@ -160,4 +160,17 @@ def test_dedup_flag_registered_default_on_and_needs_authority(monkeypatch):
     settings = MemorySettings.from_env()
     assert settings.personal_memory_observation_dedup_enabled is False
     assert settings.retrieval_tuning().enable_observation_dedup is False
-    assert RetrievalTuningConfig().enable_observation_dedup is False
+    assert RetrievalTuningConfig().enable_observation_dedup is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_duplicate_winning_assertion_id_kept_once(stub_graphiti_client, stub_memory_graph_adapter):
+    hits = [
+        _hit("winner", "same", 0.9, valid_at="2024-06-01T00:00:00Z[UTC]"),
+        _hit("winner", "same", 0.9, valid_at="2024-06-01T00:00:00Z[UTC]"),
+        _hit("older", "same", 0.9, valid_at="2024-01-01T00:00:00Z"),
+    ]
+    assert "winner" in await _recall(stub_graphiti_client, stub_memory_graph_adapter, hits, dedup=True)
+    from menhir.services.recall_pipeline import _observation_dedup_skip_ids
+    assert _observation_dedup_skip_ids(hits) == {"older"}

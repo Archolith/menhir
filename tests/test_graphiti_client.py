@@ -10,6 +10,7 @@ from types import ModuleType
 
 import pytest
 from pydantic import BaseModel, Field
+from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.nodes import EntityNode
 from graphiti_core.utils.maintenance.node_operations import _extract_entity_attributes
 
@@ -197,6 +198,14 @@ class _DummyChatCompletions:
 class _DummyOpenAIChat:
     def __init__(self, *, response: _DummyChatResponse) -> None:
         self.completions = _DummyChatCompletions(response=response)
+
+
+class _AdmittingSearchDriver:
+    def __init__(self, names: dict[str, str]) -> None:
+        self.names = names
+
+    async def execute_query(self, query, *, uuids, **kwargs):
+        return [{"uuid": uuid, "name": self.names[uuid]} for uuid in uuids], None, None
 
 
 def _stub_search_config(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -801,6 +810,148 @@ async def test_build_indices_and_constraints_runs_once_unless_forced() -> None:
     assert client.indices_calls == 2
 
 
+class _DummyIndexDriver:
+    """Driver stand-in carrying the provider the index setup branches on."""
+
+    def __init__(self, *, provider: object, init_task: object | None = None) -> None:
+        self.provider = provider
+        self._init_task = init_task
+        self.index_queries = 0
+
+    async def execute_query(self, query: str, *args: object, **kwargs: object) -> list[object]:
+        self.index_queries += 1
+        return []
+
+
+class _DummyIndexGraphiti:
+    """Graphiti stand-in whose index setup can be slow, fail, or be cancelled."""
+
+    def __init__(
+        self,
+        *,
+        provider: object,
+        delay: float = 0.0,
+        error: Exception | None = None,
+        init_task: object | None = None,
+        events: list[str] | None = None,
+    ) -> None:
+        self.driver = _DummyIndexDriver(provider=provider, init_task=init_task)
+        self.delay = delay
+        self.error = error
+        self.events = [] if events is None else events
+        self.indices_calls = 0
+        self.cancelled = 0
+        self.started = asyncio.Event()
+
+    async def build_indices_and_constraints(self) -> None:
+        self.indices_calls += 1
+        self.events.append("explicit-start")
+        self.started.set()
+        try:
+            await asyncio.sleep(self.delay)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        if self.error is not None:
+            raise self.error
+        self.events.append("explicit-end")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_waits_for_slow_falkor_setup() -> None:
+    client = _DummyIndexGraphiti(provider=GraphProvider.FALKORDB, delay=0.05)
+    wrapper = GraphitiClient(client=client)
+
+    await wrapper.build_indices_and_constraints(timeout=0.01)
+
+    assert client.indices_calls == 1
+    assert client.cancelled == 0
+    assert client.events == ["explicit-start", "explicit-end"]
+    assert wrapper._indices_ready is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_falkor_error_leaves_indices_not_ready() -> None:
+    client = _DummyIndexGraphiti(
+        provider=GraphProvider.FALKORDB, error=RuntimeError("index setup failed")
+    )
+    wrapper = GraphitiClient(client=client)
+
+    with pytest.raises(RuntimeError, match="index setup failed"):
+        await wrapper.build_indices_and_constraints(timeout=0.01)
+
+    assert wrapper._indices_ready is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_failed_forced_rerun_is_not_ready() -> None:
+    client = _DummyIndexGraphiti(provider=GraphProvider.FALKORDB)
+    wrapper = GraphitiClient(client=client)
+    await wrapper.build_indices_and_constraints(timeout=0.01)
+    client.error = RuntimeError("index setup failed")
+
+    with pytest.raises(RuntimeError, match="index setup failed"):
+        await wrapper.build_indices_and_constraints(force=True, timeout=0.01)
+
+    assert wrapper._indices_ready is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_awaits_falkor_init_task_before_explicit_call() -> None:
+    events: list[str] = []
+
+    async def driver_init() -> None:
+        events.append("init-start")
+        await asyncio.sleep(0.05)
+        events.append("init-end")
+        raise RuntimeError("driver init failed")
+
+    init_task = asyncio.create_task(driver_init())
+    client = _DummyIndexGraphiti(
+        provider=GraphProvider.FALKORDB, init_task=init_task, events=events
+    )
+    wrapper = GraphitiClient(client=client)
+
+    await wrapper.build_indices_and_constraints(timeout=0.01)
+
+    assert events == ["init-start", "init-end", "explicit-start", "explicit-end"]
+    assert client.indices_calls == 1
+    assert wrapper._indices_ready is True
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_cancellation_cancels_falkor_explicit_call() -> None:
+    client = _DummyIndexGraphiti(provider=GraphProvider.FALKORDB, delay=5.0)
+    wrapper = GraphitiClient(client=client)
+    task = asyncio.create_task(wrapper.build_indices_and_constraints(timeout=0.01))
+    await asyncio.wait_for(client.started.wait(), timeout=1.0)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert client.cancelled == 1
+    assert wrapper._indices_ready is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_build_indices_and_constraints_neo4j_gives_up_at_timeout() -> None:
+    client = _DummyIndexGraphiti(provider=GraphProvider.NEO4J, delay=5.0)
+    wrapper = GraphitiClient(client=client)
+
+    await wrapper.build_indices_and_constraints(timeout=0.01)
+
+    assert client.indices_calls == 1
+    assert client.cancelled == 1
+    assert wrapper._indices_ready is True
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_add_episode_uses_episode_uuid_for_telemetry_only_not_graphiti_payload(
@@ -907,7 +1058,9 @@ async def test_search_scored_retries_with_bm25_when_vector_dimensions_mismatch(
             )
 
     _stub_search_config(monkeypatch)
-    wrapper = GraphitiClient(client=_SearchClient())
+    client = _SearchClient()
+    client.driver = _AdmittingSearchDriver({"n3": "node-3"})
+    wrapper = GraphitiClient(client=client)
 
     scored = await wrapper.search_scored("hello", num_results=5)
 
@@ -964,7 +1117,9 @@ async def test_search_scored_skips_one_malformed_returned_node(
             )
 
     _stub_search_config(monkeypatch)
-    wrapper = GraphitiClient(client=_SearchClient())
+    client = _SearchClient()
+    client.driver = _AdmittingSearchDriver({"valid-1": "valid result"})
+    wrapper = GraphitiClient(client=client)
 
     with caplog.at_level(logging.ERROR):
         scored = await wrapper.search_scored("hello", num_results=5)
@@ -992,7 +1147,8 @@ async def test_search_ranked_by_method_keeps_healthy_lane_when_other_fails(
 
     monkeypatch.setattr(search_utils, "node_fulltext_search", _bm25_failure)
     monkeypatch.setattr(search_utils, "node_similarity_search", _cosine_success)
-    wrapper = GraphitiClient(client=type("Client", (), {"driver": object()})())
+    driver = _AdmittingSearchDriver({"cosine-1": "surviving semantic result"})
+    wrapper = GraphitiClient(client=type("Client", (), {"driver": driver})())
     monkeypatch.setattr(wrapper, "embed_query", _embedding)
 
     with caplog.at_level(logging.ERROR):

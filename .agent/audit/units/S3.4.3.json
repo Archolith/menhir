@@ -23,7 +23,7 @@
   ],
   "entry_points": [
     "src/menhir/services/assertion_pipeline.py#AssertionPipeline.run",
-    "src/menhir/services/assertion_pipeline.py#_candidate_scope"
+    "src/menhir/domain/scope.py#MemoryScope.from_candidate_metadata"
   ],
   "tests": [
     "tests/test_assertion_pipeline.py",
@@ -49,7 +49,7 @@
     },
     {
       "id": "I5",
-      "text": "_candidate_scope builds a MemoryScope from candidate.metadata keys repo, project, branch and namespace, converting each present value to str and any key that is absent, None or '' to None. The query scope is MemoryScope(repo, project, branch, namespace) copied from the QueryContext. Both are always non-None objects, so ScopeWarden's 'scope unknown' branch is not reached through this pipeline; unset dimensions are handled inside scope_conflict. Scope is read from metadata only: the frontier supplies namespace and a derived project, and never repo or branch."
+      "text": "MemoryScope.from_candidate_metadata (src/menhir/domain/scope.py:35-42) takes repo, project and branch from candidate.metadata only when each is a nonempty string, otherwise None, and derives namespace with effective_memory_namespace(namespace, group_id). The query scope is MemoryScope(repo, project, branch, namespace) copied from the QueryContext. Both are always non-None objects, so ScopeWarden's 'scope unknown' branch is not reached through this pipeline; unset dimensions are handled inside scope_conflict. Scope is read from metadata only: the frontier supplies namespace and a derived project, and never repo or branch."
     },
     {
       "id": "I6",

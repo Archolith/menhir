@@ -11,9 +11,11 @@ import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.scalar_state_fold import BASIS_COUNTED, fold_assertions
 from menhir.infrastructure.schema import get_scalar_state_activation_queries
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
@@ -263,6 +265,9 @@ class _FenceGraph:
 
     def mark_counting_flag_state(self, namespace, **kw):
         self._log("mark", namespace, **kw)
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load", namespace, **kw)
@@ -610,6 +615,35 @@ def test_counting_off_with_a_sweep_target_reports_sweep_keys(monkeypatch):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("counting", [False, True])
+def test_a_failed_sweep_rebuild_reaches_the_pass_result(monkeypatch, caplog, counting):
+    # Fails if the sweep's failure is only logged: the API would then answer ok. With counting on,
+    # the lane gets the same set, so a later rebuild there can clear the subject.
+    from menhir.services.lane_outcomes import failed_lanes
+
+    handed: list[set] = []
+
+    def _counting(graph, *, rebuilds_failed, **kw):
+        handed.append(set(rebuilds_failed))
+        rebuilds_failed.clear()
+        return {"counting_rebuilds_failed": len(rebuilds_failed)}
+
+    _patch_phases(monkeypatch, [])
+    monkeypatch.setattr(_sched_consolidate, "run_counting_consolidation", _counting)
+    graph = _SchedGraph(sweep_targets=("a",))
+    monkeypatch.setattr(graph, "scalar_state_service", lambda **kw: SimpleNamespace(
+        rebuild_scalar_state=lambda *a, **k: {"complete": False}))
+    out = _consolidate(graph, enable_counting=counting)
+    assert "flag sweep failed" not in caplog.text    # the subject failed, not the whole namespace
+    if counting:
+        assert handed == [{("a", "s1")}] and out["counting_rebuilds_failed"] == 0
+    else:
+        assert out["counting_rebuilds_failed"] == 1
+        assert failed_lanes(out, ["a"]) == [
+            {"lane": "counting", "namespaces": ["a"], "failed": 0, "rebuilds_failed": 1}]
+
+
+@pytest.mark.unit
 def test_phase_order_is_scalar_then_counting(monkeypatch):
     # Fails if counting runs before scalars (it would then spend the shared budget first, or read
     # turns the scalar cursor has not passed).
@@ -640,7 +674,9 @@ def _counted_view_meta(uuid="counted-view-1"):
         "content": "gym visits: 5 (counted)", "summary": None,
         "last_accessed": datetime.now(timezone.utc), "edge_count": 1,
         "freshness": "ACTIVE", "user_flagged": False,
-        "view_kind": "scalar_state", "view_current": True, "scalar_basis": "counted",
+        "is_view": True, "view_kind": "scalar_state", "view_class": "FACT",
+        "view_audience": "RECALL", "view_current": True, "retired": False,
+        "view_provenance_live": True, "scalar_basis": "counted",
     }
 
 
@@ -671,7 +707,8 @@ async def test_counted_scalar_state_view_is_recalled_only_when_counting_enabled(
     _seed_pool(stub_graphiti_client, stub_memory_graph_adapter)
     svc = RecallService(
         graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(), counting_enabled=counting_enabled)
+        scoring_service=ScoringService(), scalar_view_authority_enabled=True,
+        counting_enabled=counting_enabled)
     res = await svc.recall("how many times did I go to the gym")
     uuids = [r.uuid for r in res.results]
     assert ("counted-view-1" in uuids) is expected

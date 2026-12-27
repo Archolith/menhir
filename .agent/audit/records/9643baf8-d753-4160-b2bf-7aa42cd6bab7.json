@@ -1,0 +1,296 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "dbe79d7c51ec04ba989e735a557f68aabb87c229",
+        "path": "src/menhir/domain/oracle_combiner.py"
+      },
+      {
+        "blob": "adaf5d4edb2253412cbc4cfcaaf98f8b8eed56bd",
+        "path": "src/menhir/domain/scalar_view_suppression.py"
+      },
+      {
+        "blob": "dd4586af7ce5a7163821dd956498d8d6ee8dd972",
+        "path": "src/menhir/domain/temporal.py"
+      },
+      {
+        "blob": "2a17fe4c36cd73a20beb6beee2347628d7ad8426",
+        "path": "src/menhir/domain/temporal_intent.py"
+      },
+      {
+        "blob": "bd4bfaa1feee0e9206205346182a9f6a4c3dce80",
+        "path": "src/menhir/infrastructure/facet_graph_reader.py"
+      },
+      {
+        "blob": "220dd1b25b1f95ccb12a842302cb245853743323",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "1083c1bbc3bc9611d05c614b446a9883d464d5f6",
+        "path": "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+      },
+      {
+        "blob": "bb6b52d0ede62e3b5cc1a879471bf1b4977c9e61",
+        "path": "src/menhir/services/assertion_pipeline.py"
+      },
+      {
+        "blob": "2a12ef997b2a53467eba368665281923e49a6eb9",
+        "path": "src/menhir/services/oracle_executor.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "f57dad797c8679f9fd475ad475fc51d770c48584",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "385af21f730b9ace1c092bb4c85fe5a0e1486ad1",
+        "path": "src/menhir/services/rerank_oracle.py"
+      },
+      {
+        "blob": "1069af634669bc5e3e661ad938fc48fe70a8d328",
+        "path": "src/menhir/services/retrieval_oracles.py"
+      },
+      {
+        "blob": "8a906ed61b978aa0e55d3ef5493d2dd2d249062b",
+        "path": "tests/test_oracle_wiring_p1_p2.py"
+      },
+      {
+        "blob": "91c834e6a78dbfb8dca565de646ab5f7f2630f8f",
+        "path": "tests/test_recall_service.py"
+      },
+      {
+        "blob": "eb58c56acd3970416c614671e6bd0d8701826b58",
+        "path": "tests/test_warden_execution_status.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/test_oracle_wiring_p1_p2.py tests/test_recall_service.py tests/test_warden_execution_status.py [149 passed, 2 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "96df08eb7e79e6cc9b8a8d0caf79d57dbbdabef6740b270ed479edceca96a987"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F01",
+      "status": "open",
+      "summary": "_apply_frontier passes as_of_time=None for all non-'as of' queries, causing TemporalOracle/temporal_role to admit future-dated (valid_at>now) and world-expired (invalid_at<=now) candidates as CURRENT (recall_support_frontier.py:134-142)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F02",
+      "status": "open",
+      "summary": "_plan_view_authority_suppression runs synchronous backend.suppressible_provenance() and SQLite audit writes directly on the async event loop (recall_support_frontier.py:348-384, recall_pipeline_run.py:1347; duplicate of #1261)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F03",
+      "status": "open",
+      "summary": "_attach_frontier_metadata flags false-alarm 'provenance_missing_rows' on every healthy scalar-lane recall because eligible_uuids includes non-:Entity OBSERVATION/scalar-asof/scalar-expiry IDs never returned by fetch_candidate_provenance (recall_support_frontier.py:269-271,345-346)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F04",
+      "status": "open",
+      "summary": "_apply_frontier except Exception calls unguarded sync record_mcp_event before setting warden_status.state='failed' (breaking fail-safe I4 on telemetry failure) and leaves unassessed=0 instead of len(scored) (recall_support_frontier.py:225-238)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F05",
+      "status": "open",
+      "summary": "_attach_frontier_metadata per-row except handler calls row.get('uuid') unconditionally (crashing run_recall on non-dict rows), adds uuid to seen before mutating meta, and splits bare-string provenance fields into characters (recall_support_frontier.py:278-343)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F06",
+      "status": "open",
+      "summary": "fetch_candidate_provenance lacks namespace and erasure/retirement fences on joined :Evidence, :Episodic (episode_sources), :WorkArtifact replacement (SUPERSEDES), and :RELATES_TO neighbor endpoints (recall_support_frontier.py:240-271, pending_reads.py:53-138, reads_provenance.py:125-210)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F07",
+      "status": "open",
+      "summary": "_run_facet_pass runs pre-admission on raw search_results without erasure/namespace fences, and only guards backend is None (failing with GraphOperationNotImplemented on FalkorBackend instead of degrading) (recall_support_frontier.py:23-81)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F08",
+      "status": "open",
+      "summary": "_apply_frontier leaves QueryContext.intent='current' on AS_OF_WORLD/AS_KNOWN_AT queries not matched by query_intent, causing OracleAdmissionWarden to REFUSE historical/as-of facts (recall_support_frontier.py:134-155)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F09",
+      "status": "open",
+      "summary": "_plan_view_authority_suppression has tautological Gate 2 (no query_subjects passed, allowing cross-subject suppression) and calls _audit.begin() mid-recall clobbering the recall's correlation ID (recall_support_frontier.py:348-410, scalar_view_suppression.py:117-121)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F10",
+      "status": "open",
+      "summary": "oracle_rank_weight is unvalidated in RetrievalTuningConfig (NaN/inf corrupts _blend_oracle_order); warden_status.state reports 'applied' even when outcome.oracle_failures>0; intent_lens-only still executes full AssertionPipeline (recall_support_frontier.py:107-108,188-223)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F11",
+      "status": "open",
+      "summary": "Raw unscrubbed user query[:60]/query[:120] is written to WARNING/INFO logs, telemetry SQLite, and recall_audit (recall_support_frontier.py:165-169,226-235,373-409)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9643baf8-d753-4160-b2bf-7aa42cd6bab7/F12",
+      "status": "open",
+      "summary": "Zero tests in unit test files for oracle_combined/rerank_results/explain, _attach_frontier_metadata work_artifacts/fact_temporal/non-dict rows, FRONTIER_TRACE, oracle_failures>0, or _plan_view_authority_suppression."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9643baf8-d753-4160-b2bf-7aa42cd6bab7",
+  "reviewed_at": "2026-12-15T16:53:13Z",
+  "reviewed_commit": "c8474cec33bd9ae215d51046f5d90553b58aa37f",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.3.6 at c8474cec. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.3.6",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F05, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F09, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    }
+  ]
+}

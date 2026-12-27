@@ -13,78 +13,47 @@ import json
 import sqlite3
 import time
 import uuid as uuidlib
+from collections.abc import Sequence
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.departed_subjects import (
+    Departure,
+    ensure_schema as ensure_departed_subjects_schema,
+    record_departures,
+)
+from menhir.infrastructure.departed_subjects_backfill import backfill_departures_once
+from menhir.infrastructure.graph_operations_erasure_watermark import (
+    ERASURE_CHECKED_KINDS,
+    ErasureWatermark,
+    read_erasure_watermark,
+    refuse_erased_subjects,
+    snapshot_subject_uuids as _snapshot_subject_uuids,
+)
+from menhir.infrastructure.graph_operations_graph_step import lenient_text
 from menhir.infrastructure.graph_operations_model import (
     OPERATION_KINDS,
     RECONCILIATION_LEASE_NAME,
     GraphOperationError,
     SagaWritesPausedError,
+    UnresolvedOperationError,
     _PARTICIPANT_KINDS,
     _participants_from_request_json,
+    encodes_utf8,
 )
+from menhir.infrastructure.graph_operations_namespace_block import refuse_memory_prepare
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 from menhir.clock import utc_now_iso as _utc_now_iso
 
 
-def _add_node_uuids(node: object, out: set[str]) -> None:
-    """Collect a snapshot node's uuid and every relationship peer_uuid."""
-    if not isinstance(node, dict):
-        return
-    node_uuid = node.get("uuid")
-    if isinstance(node_uuid, str) and node_uuid:
-        out.add(node_uuid)
-    rels = node.get("relationships")
-    if isinstance(rels, list):
-        for rel in rels:
-            if isinstance(rel, dict):
-                peer = rel.get("peer_uuid")
-                if isinstance(peer, str) and peer:
-                    out.add(peer)
+#: Fixed refusal for undecodable request JSON: names the column, carries no stored text.
+_UNDECODABLE_REQUEST = "column 'request_json' of graph_operations is not valid UTF-8"
 
 
-def _snapshot_subject_uuids(request: dict, snapshot_json: str | None) -> set[str]:
-    """Every uuid a journal row's request and snapshot mention. Never raises."""
-    out: set[str] = set()
-    if isinstance(request, dict):
-        for key in ("survivor_uuid", "absorbed_uuid"):
-            value = request.get(key)
-            if isinstance(value, str) and value:
-                out.add(value)
-        targets = request.get("targets")
-        if isinstance(targets, list):
-            out.update(t for t in targets if isinstance(t, str) and t)
-    if not snapshot_json:
-        return out
-    try:
-        snap = json.loads(snapshot_json)
-    except (TypeError, ValueError):
-        return out
-    if not isinstance(snap, dict):
-        return out
-    # Delete / TTL shape: {"nodes": {uuid: node}, "newly_unreferenced_evidence": ...}.
-    nodes = snap.get("nodes")
-    if isinstance(nodes, dict):
-        for key, node in nodes.items():
-            if isinstance(key, str) and key:
-                out.add(key)
-            _add_node_uuids(node, out)
-    evidence = snap.get("newly_unreferenced_evidence")
-    if isinstance(evidence, list):
-        for item in evidence:
-            if isinstance(item, str) and item:
-                out.add(item)
-            elif isinstance(item, dict):
-                item_uuid = item.get("uuid")
-                if isinstance(item_uuid, str) and item_uuid:
-                    out.add(item_uuid)
-    # Merge / unmerge shape: {"body": {"survivor": node, "absorbed": node}}.
-    body = snap.get("body")
-    if isinstance(body, dict):
-        _add_node_uuids(body.get("survivor"), out)
-        _add_node_uuids(body.get("absorbed"), out)
-    return out
+def _require_text_column(value: object, column: str) -> None:
+    """Refuse bytes a lenient TEXT read left undecodable, naming only the column."""
+    if isinstance(value, bytes):
+        raise GraphOperationError(f"column '{column}' of graph_operations is not valid UTF-8")
 
 
 class _GraphOperationsPrepareMixin:
@@ -123,7 +92,12 @@ class _GraphOperationsPrepareMixin:
                         owner_death_attested_by TEXT,
                         owner_death_attested_at TEXT,
                         owner_death_attested_for_token TEXT,
-                        resolved_by_token     TEXT
+                        resolved_by_token     TEXT,
+                        erasure_graph_step    TEXT,
+                        erasure_result        TEXT,
+                        erasure_attempt_ended_token TEXT,
+                        erasure_retry_count   INTEGER,
+                        erasure_next_retry_at TEXT
                     )
                     """
                 )
@@ -149,6 +123,18 @@ class _GraphOperationsPrepareMixin:
                     # tokenless move keeps it. owner_token is cleared on leaving PREPARED, so
                     # without this a stale commit reads as idempotent.
                     "resolved_by_token",
+                    # PR #1591 review: a durable "this op's graph delete finished" record so a
+                    # replay never deletes the same namespace partition twice. Nullable; a row
+                    # written before this column existed reads as "not recorded" (JSON NULL).
+                    "erasure_graph_step",
+                    # The final erase result, bound to the committing claim token.
+                    "erasure_result",
+                    # ADR 0028 decision 6: the token is the owner that reported its attempt
+                    # ended. NULL means the CURRENT owner has not said so; it is also NULL after
+                    # a retry claim, a takeover or a reopen, when earlier attempts may already
+                    # be counted in erasure_retry_count.
+                    "erasure_attempt_ended_token",
+                    "erasure_next_retry_at",
                 ):
                     # Column names are literals from the tuple above, never caller input.
                     add_column_if_missing(
@@ -159,6 +145,9 @@ class _GraphOperationsPrepareMixin:
                 # committed it, which readers treat as "did graph work" (fail closed).
                 add_column_if_missing(
                     conn, "graph_operations", "commit_graph_work", "INTEGER", operation_columns
+                )
+                add_column_if_missing(
+                    conn, "graph_operations", "erasure_retry_count", "INTEGER", operation_columns
                 )
                 # #404: every token that ever held a claim on an op (PREPARE and each takeover),
                 # written in the same transaction as the claim. Binds an escalation to a writer
@@ -241,33 +230,71 @@ class _GraphOperationsPrepareMixin:
                     "CREATE TABLE IF NOT EXISTS graph_operation_subjects_backfill "
                     "(done_at TEXT NOT NULL)"
                 )
+                # A second marker: rows indexed before fact uuids and episodes were
+                # collected are indexed once more.
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS graph_operation_subjects_backfill_wide "
+                    "(done_at TEXT NOT NULL)"
+                )
+                # departed_subjects (#895): the namespace a departing node belonged to. Created
+                # here, outside `prepare`'s transaction, so recording a departure inside that
+                # transaction never meets a missing table.
+                ensure_departed_subjects_schema(conn)
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS departed_subjects_backfill "
+                    "(done_at TEXT NOT NULL)"
+                )
                 self._backfill_participant_locks(conn)
-                self._backfill_operation_subjects(conn)
+                self._backfill_operation_subjects(conn, "graph_operation_subjects_backfill")
+                self._backfill_operation_subjects(
+                    conn, "graph_operation_subjects_backfill_wide"
+                )
+                # The schema commits first: the backfill below commits page by page, so its
+                # scan never holds the write lock against another process.
                 conn.commit()
+                backfill_departures_once(conn)
             self._initialized = True
 
-    def _backfill_operation_subjects(self, conn: sqlite3.Connection) -> None:
-        """One-time index of subjects for rows written before graph_operation_subjects existed."""
-        if conn.execute("SELECT 1 FROM graph_operation_subjects_backfill LIMIT 1").fetchone():
+    def _backfill_operation_subjects(self, conn: sqlite3.Connection, marker: str) -> None:
+        """One-time index of the subjects of existing rows, recorded in table ``marker``."""
+        # ``marker`` is a literal from _ensure_ready, never caller input.
+        if conn.execute(f"SELECT 1 FROM {marker} LIMIT 1").fetchone():
             return
         last_op_id = ""
         while True:
-            rows = conn.execute(
-                "SELECT op_id, target_uuid, request_json, before_snapshot_json "
-                "FROM graph_operations WHERE op_id > ? ORDER BY op_id LIMIT 500",
-                (last_op_id,),
-            ).fetchall()
+            # Read leniently: undecodable TEXT comes back as bytes instead of raising with the
+            # stored bytes in the driver's message. A damaged erase request is skipped; another
+            # kind is refused naming only the column.
+            with lenient_text(conn):
+                rows = conn.execute(
+                    "SELECT op_id, operation_kind, target_uuid, request_json, "
+                    "before_snapshot_json "
+                    "FROM graph_operations WHERE op_id > ? ORDER BY op_id LIMIT 500",
+                    (last_op_id,),
+                ).fetchall()
             if not rows:
                 break
-            for op_id, target_uuid, request_json, snapshot_json in rows:
+            for op_id, operation_kind, target_uuid, request_json, snapshot_json in rows:
+                _require_text_column(op_id, "op_id")
+                _require_text_column(operation_kind, "operation_kind")
+                _require_text_column(target_uuid, "target_uuid")
+                _require_text_column(snapshot_json, "before_snapshot_json")
+                if isinstance(request_json, bytes):
+                    if operation_kind == "EXPLICIT_ERASURE":
+                        continue
+                    raise GraphOperationError(_UNDECODABLE_REQUEST)
                 try:
                     request = json.loads(request_json) if request_json else {}
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, RecursionError):
                     request = {}
                 if not isinstance(request, dict):
                     request = {}
-                subjects = _snapshot_subject_uuids(request, snapshot_json)
-                if target_uuid:
+                # A subject uuid a TEXT column cannot store (a lone surrogate) is skipped, not
+                # raised: one damaged row must not block the journal from opening.
+                subjects = {
+                    s for s in _snapshot_subject_uuids(request, snapshot_json) if encodes_utf8(s)
+                }
+                if target_uuid and encodes_utf8(target_uuid):
                     subjects.add(str(target_uuid))
                 conn.executemany(
                     "INSERT OR IGNORE INTO graph_operation_subjects (op_id, subject_uuid) "
@@ -276,7 +303,7 @@ class _GraphOperationsPrepareMixin:
                 )
             last_op_id = rows[-1][0]
         conn.execute(
-            "INSERT INTO graph_operation_subjects_backfill (done_at) VALUES (?)",
+            f"INSERT INTO {marker} (done_at) VALUES (?)",
             (_utc_now_iso(),),
         )
 
@@ -291,19 +318,36 @@ class _GraphOperationsPrepareMixin:
         now = _utc_now_iso()
         placeholders = ", ".join("?" for _ in _PARTICIPANT_KINDS)
         kinds = tuple(sorted(_PARTICIPANT_KINDS))
-        rows = conn.execute(
-            f"SELECT op_id, operation_kind, request_json FROM graph_operations "
-            f"WHERE state IN ('PREPARED', 'NEEDS_REVIEW') "
-            f"AND operation_kind IN ({placeholders})",
-            kinds,
-        ).fetchall()
+        with lenient_text(conn):
+            rows = conn.execute(
+                f"SELECT op_id, operation_kind, request_json FROM graph_operations "
+                f"WHERE state IN ('PREPARED', 'NEEDS_REVIEW') "
+                f"AND operation_kind IN ({placeholders})",
+                kinds,
+            ).fetchall()
         for op_id, operation_kind, request_json in rows:
+            _require_text_column(op_id, "op_id")
+            _require_text_column(operation_kind, "operation_kind")
+            if isinstance(request_json, bytes):
+                if operation_kind == "EXPLICIT_ERASURE":
+                    # Its locks were written at PREPARE; reopening re-takes a missing one.
+                    continue
+                raise GraphOperationError(_UNDECODABLE_REQUEST)
             for entity_uuid in _participants_from_request_json(operation_kind, request_json):
                 conn.execute(
                     "INSERT OR IGNORE INTO graph_operation_locks "
                     "(entity_uuid, op_id, operation_kind, created_at) VALUES (?, ?, ?, ?)",
                     (entity_uuid, op_id, operation_kind, now),
                 )
+
+    def read_erasure_watermark(self) -> ErasureWatermark:
+        """Read before loading the text a merge or undo will journal; pass it to ``prepare``."""
+        self._ensure_ready()
+        conn = connect_telemetry_db(self.db_path)
+        try:
+            return read_erasure_watermark(conn)
+        finally:
+            conn.close()
 
     # ------------------------------------------------------------------ PREPARED
     def prepare(
@@ -320,15 +364,27 @@ class _GraphOperationsPrepareMixin:
         op_id: str | None = None,
         conn: sqlite3.Connection | None = None,
         owner_token: str | None = None,
+        erasure_watermark: ErasureWatermark | None = None,
+        departures: Sequence[Departure] = (),
     ) -> str:
         """Insert a PREPARED operation and return its op_id.
 
         ``expected_after_sha256`` is the postcondition fingerprint frozen at PREPARE
         (plan E1); it is immutable afterwards -- ``mark_committed`` never rewrites it.
 
+        ``departures`` are the uuids and namespaces of the items this operation is about to
+        remove from the graph (#895). They are recorded in the SAME transaction as the journal
+        row, before commit, so a delete may never commit unless the durable ``uuid ->
+        namespace`` record of what it destroys did too. Recording an item that then survives
+        is harmless.
+
         Pass ``conn`` to enlist this insert in a caller-owned SQLite transaction so the
         operation row and its Metric receipt commit atomically (plan E2). When ``conn`` is
         given, this method does NOT commit -- the caller commits (or rolls back) both.
+
+        The merge, merge undo and split kinds (``ERASURE_CHECKED_KINDS``) require
+        ``erasure_watermark`` and raise ``ErasedSubjectPrepareError`` when an erase covers
+        anything the request or snapshot mentions.
 
         Raises GraphOperationError if operation_kind is unknown, if a competing PREPARED
         routine write already fences this target_key, or if the batch/target pair is already
@@ -336,12 +392,24 @@ class _GraphOperationsPrepareMixin:
         """
         if operation_kind not in OPERATION_KINDS:
             raise GraphOperationError(f"unknown operation_kind {operation_kind!r}")
+        erasure_checked = operation_kind in ERASURE_CHECKED_KINDS
+        if erasure_checked and erasure_watermark is None:
+            raise ValueError(f"{operation_kind} requires an erasure_watermark")
         self._ensure_ready()
         op_id = op_id or uuidlib.uuid4().hex
         now = _utc_now_iso()
         # Per-participant fence (invariant 14): one lock row per participant, inserted in the SAME
         # transaction as the journal row so the fence and the intent commit atomically.
         participants = _participants_from_request_json(operation_kind, request_json)
+        try:
+            request_obj = json.loads(request_json)
+        except (TypeError, ValueError):
+            request_obj = {}
+        subjects = _snapshot_subject_uuids(
+            request_obj if isinstance(request_obj, dict) else {}, before_snapshot_json
+        )
+        if target_uuid:
+            subjects.add(str(target_uuid))
         # Live-owner claim (CF-20b): stamped in the SAME insert as the intent, so a PREPARED row
         # is never briefly ownerless. A row that appears with no claim is therefore a legacy row,
         # which is what lets OWNER_UNKNOWN mean something specific. Overridable so a test can
@@ -369,6 +437,9 @@ class _GraphOperationsPrepareMixin:
             if not connection.in_transaction:
                 connection.execute("BEGIN IMMEDIATE")
             self._assert_saga_writes_allowed(connection)
+            refuse_memory_prepare(connection, operation_kind, target_key, request_json)
+            if erasure_checked:
+                refuse_erased_subjects(connection, subjects, erasure_watermark)
             connection.execute(
                 """
                 INSERT INTO graph_operations (
@@ -397,27 +468,31 @@ class _GraphOperationsPrepareMixin:
                 "(op_id, claim_token, claim_kind, claimed_at) VALUES (?, ?, 'prepare', ?)",
                 (op_id, claim_token, now),
             )
-            try:
-                request_obj = json.loads(request_json)
-            except (TypeError, ValueError):
-                request_obj = {}
-            subjects = _snapshot_subject_uuids(
-                request_obj if isinstance(request_obj, dict) else {}, before_snapshot_json
-            )
-            if target_uuid:
-                subjects.add(str(target_uuid))
             connection.executemany(
                 "INSERT OR IGNORE INTO graph_operation_subjects (op_id, subject_uuid) "
                 "VALUES (?, ?)",
                 [(op_id, s) for s in sorted(subjects)],
             )
+            if departures:
+                # Same transaction as the journal row: a delete must never commit without a
+                # durable record of which namespace each departing uuid belonged to (#895).
+                record_departures(departures, conn=connection)
             if owns:
                 connection.commit()
         except sqlite3.IntegrityError as exc:
-            raise self._classify_conflict(
+            conflict = self._classify_conflict(
                 connection, operation_kind, target_key, target_uuid, batch_id,
                 op_id, participants, exc,
-            ) from exc
+            )
+            if owns:
+                connection.rollback()
+            raise conflict from exc
+        except BaseException:
+            # Any other failure rolls back the WHOLE prepare -- journal row, locks, claims and
+            # departures -- on a connection this call owns.
+            if owns:
+                connection.rollback()
+            raise
         finally:
             if owns:
                 connection.close()
@@ -501,16 +576,18 @@ class _GraphOperationsPrepareMixin:
             # journal row is already present in the (uncommitted) transaction, so an unqualified
             # target_key lookup would match itself and misreport a pair-key conflict.
             blocking = conn.execute(
-                "SELECT state FROM graph_operations "
+                "SELECT state, op_id FROM graph_operations "
                 "WHERE operation_kind = ? AND target_key = ? AND op_id != ? "
                 "AND state IN ('PREPARED', 'NEEDS_REVIEW') LIMIT 1",
                 (operation_kind, target_key, op_id),
             ).fetchone() if target_key is not None else None
             if blocking:
-                return GraphOperationError(
+                return UnresolvedOperationError(
+                    str(blocking[1]),
+                    str(blocking[0]),
                     f"an unresolved ({blocking[0]}) {operation_kind} already fences target_key "
                     f"{target_key!r}; reconcile it (or clear the review) before writing a "
-                    "competing version"
+                    "competing version",
                 )
             for entity_uuid in participants:
                 lock = conn.execute(

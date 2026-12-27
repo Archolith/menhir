@@ -50,17 +50,19 @@ gate for any future non-local deployment.
 
 When enabled, the graph explorer is mounted into the main app at `/explorer` on the API port (default
 `127.0.0.1:8100`) and shares the runtime Neo4j pool. `BearerAuthMiddleware` gates `/explorer` and
-`/explorer/candidates/*` exactly like `/api/*` (only `/explorer/static/*` is exempt). It is off by
+`/explorer/candidates/*` with the API's credentials (only `/explorer/static/*` is exempt), except
+that direct loopback requests are open. The Explorer also refuses a client that has a tool
+allowlist or a namespace pin, because its reads span every namespace. It is off by
 default; set `MENHIR_EXPLORER_ENABLED=true` to mount it. The standalone `menhir-explorer`
 process and port `8787` were removed.
 
 | Situation | Required |
 |---|---|
 | Local single-user (MVP) | Keep the API bound to `127.0.0.1`. On a loopback bind (`AuthMode.NONE`) the explorer is open, unauthenticated localhost inspection — as before. |
-| Any non-loopback need | A non-loopback bind already requires the API's bearer/OAuth/client-token credential on `/explorer` too, so the graph is not exposed unauthenticated. A reverse proxy / SSH tunnel remains good defense-in-depth; leave the explorer off unless it is needed on that host. |
+| Any non-loopback need | Remote requests already require the API's bearer/OAuth/client-token credential on `/explorer` too, so the graph is not exposed unauthenticated. An SSH tunnel to the port counts as direct loopback: whoever can open it gets the Explorer without a credential, and client pins do not apply. A local reverse proxy must send `X-Forwarded-For`, or its requests may count as direct loopback too. Leave the explorer off unless it is needed on that host. |
 
-MVP status: **explorer inherits the API's auth posture.** Loopback = open inspection; non-loopback =
-credential-gated. No separate explorer port or process to secure.
+MVP status: **explorer uses the API's credentials.** Direct loopback = open inspection; remote =
+credential-gated, and refused for a pinned or allowlisted client. No separate explorer port or process to secure.
 
 ## 4. Telemetry retention / inspection
 

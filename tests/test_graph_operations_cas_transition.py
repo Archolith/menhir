@@ -20,6 +20,7 @@ def _prepare(journal, *, owner="owner-A"):
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "abs", "survivor_uuid": "sur"}),
         owner_token=owner,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 
@@ -109,6 +110,7 @@ def test_normal_paths_still_transition(tmp_path):
     failed = journal.prepare(
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "x", "survivor_uuid": "y"}),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_failed(failed, owner_token=token, reason="abstained")
     assert _row(journal, failed)[0] == "FAILED"
@@ -117,6 +119,7 @@ def test_normal_paths_still_transition(tmp_path):
     review = journal.prepare(
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "p", "survivor_uuid": "q"}),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_needs_review(review, owner_token=token, observed_error="drift")
     assert _row(journal, review)[0] == "NEEDS_REVIEW"

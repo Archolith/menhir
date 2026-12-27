@@ -213,6 +213,24 @@ class PendingActionStore:
             conn.commit()
         return len(rows)
 
+    def complete_if_source(self, node_uuid: str, action: str, source_uuid: str) -> bool:
+        """Remove a pending action ONLY if its stored ``source_uuid`` matches.
+
+        A ``merge_proposal`` row is keyed per absorbed node, so it may by now name a different
+        survivor than the pair being kept separate. This conditional delete removes it in one
+        statement -- no read-then-delete, so nothing can slip between the check and the delete.
+        Returns True if a row was deleted.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            cursor = conn.execute(
+                "DELETE FROM pending_actions "
+                "WHERE node_uuid = ? AND action = ? AND source_uuid = ?",
+                (node_uuid, action, source_uuid),
+            )
+            conn.commit()
+            return cursor.rowcount > 0
+
     def complete(self, node_uuid: str, action: str | None = None) -> bool:
         """Remove a pending action after successful processing.
 
@@ -271,6 +289,61 @@ class PendingActionStore:
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(query, params).fetchall()
+            return [dict(row) for row in rows]
+
+    def fetch_pending_page(
+        self,
+        action: str,
+        *,
+        after: tuple[str, str] | None = None,
+        limit: int = 500,
+        max_attempts: int = 10,
+    ) -> list[dict[str, Any]]:
+        """One keyset page of pending rows for ``action``, ordered stably by (created_at, node_uuid).
+
+        ``after`` is the ``(created_at, node_uuid)`` of the previous page's last row (the keyset
+        cursor); ``None`` starts at the beginning. The cursor is compared as a row value so equal
+        ``created_at`` values never skip or repeat rows. ``max_attempts`` mirrors ``fetch_pending``
+        (rows at or beyond it are hidden). Read-only.
+        """
+        self._ensure_ready()
+        query = """
+            SELECT node_uuid, action, context, source_uuid, attempts,
+                   failed_at, failure_reason, created_at
+            FROM pending_actions
+            WHERE action = ? AND attempts < ?
+        """
+        params: list[Any] = [action, max_attempts]
+        if after is not None:
+            query += " AND (created_at > ? OR (created_at = ? AND node_uuid > ?))"
+            params.extend([after[0], after[0], after[1]])
+        query += " ORDER BY created_at ASC, node_uuid ASC LIMIT ?"
+        params.append(max(1, int(limit)))
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(query, tuple(params)).fetchall()
+            return [dict(row) for row in rows]
+
+    def fetch_pair_actions(
+        self, node_uuid: str, action: str, source_uuid: str
+    ) -> list[dict[str, Any]]:
+        """Rows for exactly ``(node_uuid, action, source_uuid)`` -- an exact lookup, never a scan.
+
+        Unlike ``fetch_pending`` this is not bounded and not ordered: it answers a single pair
+        question directly, so a row beyond any scan cap is still found. ``max_attempts`` is NOT
+        applied here -- a proposal that has accumulated attempts is still a live proposal for the
+        pair being decided.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT node_uuid, action, context, source_uuid, attempts, "
+                "failed_at, failure_reason, created_at "
+                "FROM pending_actions "
+                "WHERE node_uuid = ? AND action = ? AND source_uuid = ?",
+                (node_uuid, action, source_uuid),
+            ).fetchall()
             return [dict(row) for row in rows]
 
     def count(self, action: str | None = None) -> int:

@@ -1,0 +1,252 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "c4178d1a6f4b964a9d86c00d771b1caca8ed3bf7",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "a167e8c403d41d0820e3fff5e445fba4f9e63fe6",
+        "path": "src/menhir/infrastructure/process_liveness.py"
+      },
+      {
+        "blob": "a3468c37f8b0a82d92449cb39c96b3a51266c8d9",
+        "path": "src/menhir/infrastructure/telemetry/helpers.py"
+      },
+      {
+        "blob": "42989ddb60f2067311c67dd15dfb283434050a2d",
+        "path": "src/menhir/mcp/tools/ops/force_release_lease.py"
+      },
+      {
+        "blob": "5d3839134cae095b0b8feb58b0620ea3412abd90",
+        "path": "src/menhir/mcp/tools/ops/force_scheduler_takeover.py"
+      },
+      {
+        "blob": "5f0bb487d8c7be8daf31941fe2d437ee106e259d",
+        "path": "src/menhir/services/ingest_queue.py"
+      },
+      {
+        "blob": "9095aaab021ab6fb6fb929413b2921db73c056c1",
+        "path": "src/menhir/services/maintenance_scheduler_lease.py"
+      },
+      {
+        "blob": "301d26cfc0e8230b99870f9451869d48da451636",
+        "path": "src/menhir/services/maintenance_scheduler_startup.py"
+      },
+      {
+        "blob": "e6f851150bcdb6de61386e13494ba1a8da40f3dd",
+        "path": "src/menhir/services/saga_reconcile_gate.py"
+      },
+      {
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df",
+        "path": "src/menhir/services/scheduler_lease.py"
+      },
+      {
+        "blob": "39340e1bf1e44c737a660e98f09e2f2844ca6fd7",
+        "path": "tests/test_enrichment_lease_gate.py"
+      },
+      {
+        "blob": "d9d1641c65e94ed9103e5c3c5bd82e1f30468cf8",
+        "path": "tests/test_reconciliation_gate.py"
+      },
+      {
+        "blob": "0e05b3ebcb94c27357659a0516bddf59bf50ad6d",
+        "path": "tests/test_scheduler_lease_standby.py"
+      },
+      {
+        "blob": "ba0820f61e2cfdaac420dd167aa650d7290452fb",
+        "path": "tests/test_scheduler_lease_wiring.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_lease.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/maintenance_scheduler_startup.py",
+      "src/menhir/services/saga_reconcile_gate.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_scheduler_lease_wiring.py tests/test_scheduler_lease_standby.py tests/test_enrichment_lease_gate.py tests/test_reconciliation_gate.py [42 passed, 1 warning in 6.60s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "3d400f0d92893df6035e5ae4e0c66e647ac79f85a5edb8f888b3550cc00d50e9"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F01",
+      "status": "open",
+      "summary": "non-numeric lease_expires_at crashes try_acquire/force_acquire; renew resurrects (scheduler_lease.py:146,253,284,218) ((see lane output)) [P3]; see also S6.4.8 F08 (same defect (non-numeric lease_expires_at crashes lease fetch/acquire instead of a typed refusal))"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F02",
+      "status": "open",
+      "summary": "`now` sampled before BEGIN IMMEDIATE (:120-125,206-209,267-273) ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F03",
+      "status": "open",
+      "summary": "invalid owner_pid treated as dead (process_liveness.py:44-47, scheduler_lease.py:170) ((see lane output)) [P3]; see also S6.4.6 F02 (same defect (pid_alive treats invalid or non-positive pids as dead, contradicting the ALIVE-on-uncertainty rule))"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F04",
+      "status": "open",
+      "summary": "enrichment_allowed builds a fresh store per call, re-running DDL (:57,81-103) ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F05",
+      "status": "open",
+      "summary": "no store-level tests for corrupt expiry/invalid pid/lock-wait renew ((see lane output)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a/F06",
+      "status": "open",
+      "summary": "provable() raising returns True when strict=False (:64-70) ((see lane output)) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "369bf930-990e-4bdb-99e6-b6fb7c1ca39a",
+  "reviewed_at": "2026-12-16T14:26:53Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.3 at c49df407. Lanes (S6.4.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired: MaintenanceScheduler try_acquire/force_acquire (maintenance_scheduler.py:352,372), ReconciliationGate (saga_reconcile_gate.py:72), enrichment_allowed via IngestService._enrichment_allowed (ingest_queue.py:182), force takeover via operator-tier MCP tool No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Standby retry, release-on-stop, and lapsed-renew refusal present; corrupt-row recovery caveat in finding #1 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Store persists only owner_id/pid/hostname/timestamps; logs at 173-176 and 66-69 contain no memory text or secrets No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "All stores share connect_telemetry_db WAL/busy-timeout seam (helpers.py:66-107); no backend-dependent lease behavior No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "require_scheduler_lease wired runtime->bootstrap->IngestService and pinned by test_scheduler_lease_wiring.py No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Dead-owner policy deliberately shared via operation_owner/process_liveness; no duplicated policy found in this file No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Docstrings at 50-55, 197-204, 264 match code except provable-exception caveat in finding #6 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lease rows are ownership claims, not memory evidence; no subject/time/scope assertions made here",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "Dead-owner reclaim warning (173-176), gate error warning with exc_info (66-69); silent False returns are logged by callers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Store reads/writes no memory text; nothing feeds a model, rewrite, export, or recall No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "Lease is a deployment-global singleton keyed by lease_name by design; no per-namespace rows exist to fence No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Wall-clock expiry unbounded above: far-future lease_expires_at treated as live indefinitely, finding #7",
+      "verdict": "pass"
+    }
+  ]
+}

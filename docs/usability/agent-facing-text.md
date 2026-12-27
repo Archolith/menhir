@@ -45,7 +45,7 @@ requires this. Change them in the same PR.
   is the precedent: the old one-line instructions had agents skip recall in half the runs; the
   rewrite had every run recall.
 - **Should:** wording-only fixes (a wrong name, a typo) can skip the evaluation. Say so in the PR.
-- **Must:** say in the PR and CHANGELOG that connected clients see the change only after they
+- **Must:** say in the PR and its `changelog.d/` fragment that connected clients see the change only after they
   reconnect. Clients read instructions and the tool list at connect; Claude Code's `/clear` does
   not reconnect ([#429]).
 

@@ -35,23 +35,24 @@ def test_observation_entries_are_indexed_subject_with_both_buckets() -> None:
 def test_buckets_select_node_and_episode_uuids() -> None:
     entry = _entry("graphiti_observations", "payload")
     sql, params = _clause(entry, ErasureSubjects(node_uuids=frozenset({"n"})))
-    assert params == ["n"]
+    assert params == ['["n"]']
     sql, params = _clause(entry, ErasureSubjects(episode_uuids=frozenset({"e"})))
-    assert params == ["e"]
+    assert params == ['["e"]']
     sql, params = _clause(
         entry, ErasureSubjects(node_uuids=frozenset({"x"}), episode_uuids=frozenset({"x"}))
     )
-    assert " OR " in sql and params == ["x", "x"]
+    assert " OR " in sql and params == ['["x"]', '["x"]']
 
 
 def test_namespace_erase_matches_by_column_or_via() -> None:
     entry = _entry("graphiti_observations", "payload")
     sql, params = _clause(entry, ErasureSubjects(namespaces=frozenset({"ns"})))
-    assert "namespace IN" in sql and params == ["ns"]
+    assert "namespace IN" in sql and params == ['["ns"]']
     sql, params = _clause(
         entry, ErasureSubjects(node_uuids=frozenset({"n"}), namespaces=frozenset({"ns"}))
     )
-    assert "graphiti_replay_subjects" in sql and "namespace IN" in sql and params == ["n", "ns"]
+    assert "graphiti_replay_subjects" in sql and "namespace IN" in sql
+    assert params == ['["n"]', '["ns"]']
     assert _clause(entry, ErasureSubjects()) is None
 
 
@@ -59,9 +60,10 @@ def test_graph_operations_sql_is_unchanged() -> None:
     entry = _entry("graph_operations", "before_snapshot_json")
     sql, params = _clause(entry, ErasureSubjects(node_uuids=frozenset({"n"})))
     assert sql == (
-        "op_id IN (SELECT op_id FROM graph_operation_subjects WHERE subject_uuid IN (?))"
+        "op_id IN (SELECT op_id FROM graph_operation_subjects "
+        "WHERE subject_uuid IN (SELECT value FROM json_each(?)))"
     )
-    assert params == ["n"]
+    assert params == ['["n"]']
     # An episode-only erase never reaches the journal index.
     assert _clause(entry, ErasureSubjects(episode_uuids=frozenset({"e"}))) is None
 

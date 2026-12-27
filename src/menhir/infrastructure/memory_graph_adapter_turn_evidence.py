@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+
 
 class TurnEvidenceMixin:
     """Turn-evidence capture and load delegates."""
@@ -74,6 +76,8 @@ class TurnEvidenceMixin:
     def promote_namespace_scope(self, namespace: str) -> dict[str, Any]:
         return self._build_report.promote_namespace_scope(namespace)
 
-    def purge_turn_evidence(self, namespace: str) -> int:
+    def purge_turn_evidence(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
         """Delete `:TurnEvidence` for a namespace (not covered by group_id-keyed delete_namespace)."""
-        return self._turn_evidence.purge_namespace(namespace)
+        if attempt is None:
+            return self._turn_evidence.purge_namespace(namespace)
+        return self._turn_evidence.purge_namespace(namespace, attempt=attempt)

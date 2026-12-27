@@ -15,6 +15,7 @@ import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -98,7 +99,7 @@ def test_todo_stale_preview_write_and_reminder_parity(matrix_store: Any) -> None
             {"u": uuid},
         )["s"]
 
-    # MCP-shaped dry run with a custom threshold: preview only, no mutation.
+    # Repository dry run with a custom threshold: preview only, no mutation.
     preview = todos.close_stale_todos(older_than_days=5, dry_run=True, namespace="ns1")
     assert preview["dry_run"] is True
     assert preview["closed_count"] == 0
@@ -130,6 +131,268 @@ def test_todo_stale_preview_write_and_reminder_parity(matrix_store: Any) -> None
     assert todos.close_todo(fresh["uuid"]) is True
     assert reminder_status(fresh["uuid"]) == "completed"
     assert todos.close_todo(fresh["uuid"]) is False
+
+
+@pytest.mark.online
+def test_stale_todo_write_rechecks_silo_for_shared_uuid(matrix_store: Any) -> None:
+    """An imported UUID can occur in two silos. Neither TODO has a reminder."""
+    todos = build_graph_backend(matrix_store).todos()
+    created = _instant(matrix_store, datetime.now(UTC) - timedelta(days=8))
+    for silo in ("east", "west"):
+        matrix_store.execute(
+            "CREATE (:Todo {uuid:'shared-id', status:'open', content:'old', "
+            "namespace:$ns, created_at:$created})",
+            {"ns": silo, "created": created},
+        )
+
+    result = todos.close_stale_todos(older_than_days=5, dry_run=False, namespace="east")
+    assert result["preview"] == ["shared-id"]
+    assert result["closed_count"] == 1
+    assert matrix_store.execute(
+        "MATCH (t:Todo {uuid:'shared-id'}) RETURN t.namespace AS silo, t.status AS status ORDER BY silo"
+    ) == [{"silo": "east", "status": "closed"}, {"silo": "west", "status": "open"}]
+
+
+def _todo_client(store: Any, tool: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from archolith_mcp_framework import create_gateway_server
+    from fastmcp import Client
+
+    from menhir.core.backend_runtime import RuntimeProvider
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=MemoryGraphAdapter(store)), process_session=None)
+    monkeypatch.setattr(tool, "get_backend", lambda: runtime)
+    server = create_gateway_server("todo-parity", always_visible=[tool.name])
+    tool.register(server)
+    return Client(server)
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_shared_todo_inbound_scope(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A shared target does not make its source memories public (#1379, #1294)."""
+    from menhir.mcp.tools.ops.get_todo import GetTodoTool
+
+    todos = build_graph_backend(matrix_store).todos()
+    uuid = todos.create_todo(content="shared task", namespace="default")["uuid"]
+    for key, ns, group in (
+        ("a", "alpha", "alpha"), ("b", "beta", "beta"), ("shared", "default", ""),
+        ("legacy", None, ""), ("foreign", None, "beta"), ("unknown", None, None),
+    ):
+        matrix_store.execute(
+            "CREATE (:Entity {uuid:$id, name:$name, scope:'PERSISTENT', namespace:$ns, group_id:$group})",
+            {"id": key, "name": f"source-{key}", "ns": ns, "group": group},
+        )
+        assert todos.link_memory_to_todo(key, uuid, "mentions")["linked"]
+    for relation in ("blocks", "informs", "related"):
+        assert todos.link_memory_to_todo("a", uuid, relation)["reason"] == "unsupported_relation"
+
+    def sources(namespace: str | None) -> dict[str, str]:
+        row = todos.get_todo(uuid, namespace=namespace)
+        assert row
+        return {link["memory_uuid"]: link["memory_name"] for link in row["inbound_links"]}
+
+    shared = {"shared": "source-shared", "legacy": "source-legacy"}
+    assert sources("default") == shared
+    assert sources("alpha") == {**shared, "a": "source-a"}
+    assert sources("beta") == {**shared, "b": "source-b", "foreign": "source-foreign"}
+    assert set(sources(None)) == {"a", "b", "shared", "legacy", "foreign", "unknown"}
+    assert todos.todo_inbound_links(uuid, namespaces=[]) == []
+
+    async with _todo_client(matrix_store, GetTodoTool(), monkeypatch) as client:
+        result = await client.call_tool("get_todo", {"uuid": uuid, "namespace": "alpha"})
+        assert not result.is_error
+        text = result.content[0].text
+        assert "mentions_todo: source-a" in text and "source-shared" in text
+        assert all(name not in text for name in ("source-b", "source-foreign", "source-unknown"))
+
+    # A second TODO can share the UUID. Its links must not join into the visible one.
+    matrix_store.execute(
+        "CREATE (:Entity {uuid:'other', name:'other', namespace:'alpha'})"
+        "-[:ADDRESSES_TODO]->(:Todo {uuid:$uuid, namespace:'beta'})", {"uuid": uuid},
+    )
+    assert sources("alpha") == {**shared, "a": "source-a"}
+    if isinstance(matrix_store, FalkorLiteRepository):
+        matrix_store.execute(
+            "MATCH (t:Todo {uuid:$uuid, namespace:'default'}) "
+            "CREATE (:Entity {uuid:'old', name:'prior', namespace:'beta'})-[:BLOCKS_TODO]->(t)",
+            {"uuid": uuid},
+        )
+        assert "old" not in sources("alpha")
+        links = todos.todo_inbound_links(uuid, namespaces=["beta", "default"])
+        assert any(link["memory_uuid"] == "old" and link["memory_name"] == "prior" for link in links)
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("content", ["", "   ", "\t\n"])
+def test_blank_todo_is_refused(matrix_store: Any, content: str) -> None:
+    """Neither engine saves a todo with no text (#1517)."""
+    todos = build_graph_backend(matrix_store).todos()
+
+    with pytest.raises(ValueError, match="non-empty"):
+        todos.create_todo(content=content, namespace="ns1", due_date="2028-01-01")
+
+    assert _one(matrix_store, "MATCH (t:Todo) RETURN count(t) AS n")["n"] == 0
+    assert _one(matrix_store, "MATCH (r:Entity) RETURN count(r) AS n")["n"] == 0
+
+
+@pytest.mark.online
+def test_todo_text_is_saved_without_surrounding_spaces(matrix_store: Any) -> None:
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="  trim me \n", namespace="ns1")
+
+    row = _one(matrix_store, "MATCH (t:Todo {uuid:$u}) RETURN t.content AS c", {"u": created["uuid"]})
+    assert created["content"] == row["c"] == "trim me"
+
+
+@pytest.mark.online
+@pytest.mark.parametrize(
+    ("todo_ns", "episode_ns", "episode_group", "linked"),
+    [
+        ("alpha", "alpha", "alpha", True),
+        ("alpha", "beta", "beta", False),
+        ("alpha", None, "beta", False),
+        ("alpha", "default", "", False),
+        ("default", "default", "", True),
+        ("default", None, "", True),
+        ("default", "beta", "beta", False),
+    ],
+)
+def test_todo_links_only_a_source_in_its_own_namespace(
+    matrix_store: Any,
+    todo_ns: str,
+    episode_ns: str | None,
+    episode_group: str,
+    linked: bool,
+) -> None:
+    """A todo is never tied to another namespace's memory, and the result says so (#1518, #1519)."""
+    matrix_store.execute(
+        "CREATE (:Episodic {uuid:'ep', name:'source', namespace:$ns, group_id:$group})",
+        {"ns": episode_ns, "group": episode_group},
+    )
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="follow up", namespace=todo_ns, episode_uuid="ep")
+
+    row = _one(
+        matrix_store,
+        "MATCH (t:Todo {uuid:$u}) OPTIONAL MATCH (t)-[r:CREATED_FROM]->(:Episodic) RETURN count(r) AS n",
+        {"u": created["uuid"]},
+    )
+    assert row["n"] == (1 if linked else 0)
+    assert created["episode_linked"] is linked
+
+
+@pytest.mark.online
+def test_todo_with_an_unknown_source_is_saved_unlinked(matrix_store: Any) -> None:
+    todos = build_graph_backend(matrix_store).todos()
+
+    created = todos.create_todo(content="follow up", namespace="alpha", episode_uuid="missing")
+
+    assert created["episode_linked"] is False
+    assert todos.get_todo(created["uuid"], namespace="alpha")
+
+
+@pytest.mark.online
+def test_todo_search_skips_the_same_common_words(matrix_store: Any) -> None:
+    """One word list decides what a keyword search matches on either engine (#1518)."""
+    todos = build_graph_backend(matrix_store).todos()
+    for content in ("above the fold", "needs a rebase", "because of drift", "first login page"):
+        todos.create_todo(content=content, namespace="alpha")
+
+    def found(query: str) -> set[str]:
+        return {row["content"] for row in todos.search_by_query(query, limit=10, namespace="alpha")}
+
+    assert found("above everything") == set()
+    assert found("needs attention") == set()
+    assert found("because reasons") == {"because of drift"}
+    assert found("first impression") == {"first login page"}
+
+
+@pytest.mark.online
+def test_blank_todo_search_returns_every_open_todo_in_scope(matrix_store: Any) -> None:
+    """Pins what an empty query does today, which the engines already share (#1518)."""
+    todos = build_graph_backend(matrix_store).todos()
+    for content, silo in (("one", "alpha"), ("two", "default"), ("three", "beta")):
+        todos.create_todo(content=content, namespace=silo)
+    done = todos.create_todo(content="four", namespace="alpha")
+    assert todos.close_todo(done["uuid"]) is True
+
+    rows = todos.search_by_query("", limit=10, namespace="alpha")
+
+    assert {row["content"] for row in rows} == {"one", "two"}
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_stale_todo_mcp_counts_and_reminders(matrix_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the registered tool through a real client, including its rendered counts (#1227)."""
+    from menhir.mcp.tools.ops.close_stale_todos import CloseStaleTodosTool
+
+    store = matrix_store
+    todos = build_graph_backend(store).todos()
+    tool = CloseStaleTodosTool()
+
+    def seed(name: str, silo: str, days: int) -> str:
+        uuid = todos.create_todo(content=name, namespace=silo, due_date="2028-01-01")["uuid"]
+        store.execute(
+            "MATCH (t:Todo {uuid:$u}) SET t.created_at = $ts",
+            {"u": uuid, "ts": _instant(store, datetime.now(UTC) - timedelta(days=days))},
+        )
+        return uuid
+
+    stale = seed("stale", "east", 8)
+    fresh = seed("fresh", "east", 2)
+    foreign = seed("foreign", "west", 8)
+    # A reminder join can return multiple rows for one closed TODO.
+    store.execute(
+        "MATCH (t:Todo {uuid:$u}) CREATE (t)-[:HAS_REMINDER]->(:Entity "
+        "{uuid:'extra-reminder', type:'TEMPORAL', status:'open', namespace:'east', group_id:'east'})",
+        {"u": stale},
+    )
+
+    def snapshot() -> list[dict[str, Any]]:
+        return [dict(row) for row in store.execute(
+            "MATCH (t:Todo)-[:HAS_REMINDER]->(r:Entity) WHERE t.uuid IN $ids "
+            "RETURN t.uuid AS todo, t.status AS status, t.closed_at AS closed_at, "
+            "r.uuid AS reminder, r.status AS state, r.last_accessed AS accessed "
+            "ORDER BY todo, reminder",
+            {"ids": [stale, fresh, foreign]},
+        )]
+
+    before = snapshot()
+    assert sorted(r["todo"] for r in before) == sorted([stale, stale, fresh, foreign])
+    assert all(r["status"] == r["state"] == "open" for r in before)
+
+    async with _todo_client(store, tool, monkeypatch) as client:
+        async def call(namespace: str, dry_run: bool) -> list[str]:
+            response = await client.call_tool(
+                tool.name, {"older_than_days": 5, "dry_run": dry_run, "namespace": namespace},
+            )
+            assert not response.is_error
+            return response.content[0].text.splitlines()
+
+        assert await call("missing", True) == ["[DRY RUN] Stale todos older than 5 days:", "  Would close: 0"]
+        assert await call("missing", False) == ["Closed 0 stale todos (older than 5 days)"]
+        assert snapshot() == before
+        assert await call("east", True) == [
+            "[DRY RUN] Stale todos older than 5 days:", "  Would close: 1", "  UUIDs:", f"    - {stale}",
+        ]
+        assert snapshot() == before
+        assert await call("east", False) == [
+            "Closed 1 stale todos (older than 5 days)", "  UUIDs:", f"    - {stale}",
+        ]
+        after = snapshot()
+        assert [(r["todo"], r["reminder"]) for r in after] == [(r["todo"], r["reminder"]) for r in before]
+        for old, new in zip(before, after, strict=True):
+            if old["todo"] == stale:
+                assert new["status"] == "closed" and new["closed_at"]
+                assert new["state"] == "completed" and new["accessed"]
+            else:
+                assert new == old
+        assert await call("east", False) == ["Closed 0 stale todos (older than 5 days)"]
+        assert snapshot() == after
 
 
 # ---------------------------------------------------------------------------

@@ -11,10 +11,12 @@ from contextlib import suppress
 from functools import partial
 from time import perf_counter
 from menhir.infrastructure.graph_backend import runtime_graph_backend
-from menhir.infrastructure.telemetry import record_lifecycle_event
+from menhir.infrastructure.telemetry import default_telemetry_db_path, record_lifecycle_event
 from menhir.infrastructure.view_embedder import make_view_embedder, view_embedder_version
 from menhir.services import MaintenanceScheduler
 from menhir.services.embedding_identity import embedder_model_name
+from menhir.services.unmatched_history_clear import run_unmatched_history_clear_async
+from menhir.services.erasure_self_release import run_self_release_pass_async
 from .runtime_support import _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_saga import _record_projection_report
@@ -67,12 +69,19 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
     if verifier_sync_enabled and backend is not None:
         from menhir.services.verifier_sync import VerifierContext, seed_default_verifiers
 
-        verifier_repo = backend.verifiers()
-        verifier_context = VerifierContext(settings=settings)
         try:
-            seed_default_verifiers(verifier_repo)
+            verifier_repo = backend.verifiers()
+            verifier_context = VerifierContext(settings=settings)
         except Exception:
-            logger.exception("Verifier seeding failed; sync job will run against existing verifiers")
+            logger.exception("Verifier repository unavailable; verifier sync job disabled")
+            verifier_sync_enabled = False
+            verifier_repo = None
+            verifier_context = None
+        else:
+            try:
+                await asyncio.to_thread(seed_default_verifiers, verifier_repo)
+            except Exception:
+                logger.exception("Verifier seeding failed; sync job will run against existing verifiers")
 
     # Toggle the (behavior-neutral) audit trails from settings. Global switches, so they are set once
     # here rather than threaded through the scheduler / recall service.
@@ -122,6 +131,7 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         ingest_service=built.ingest_service,
         graph_adapter=built.graph_adapter,
         lifecycle_service=getattr(built, "lifecycle_service", None),
+        candidate_service=getattr(built, "candidate_service", None),
         projection_workers=projection_workers,
         projection_retained=projection_retained,
         revision_retention_days=getattr(settings, "revision_retention_days", 14),
@@ -136,6 +146,7 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         ),
         structure_watcher_interval_s=getattr(settings, "structure_watcher_interval_s", 1800.0),
         structure_watcher_enabled=getattr(settings, "structure_watcher_enabled", True),
+        structure_fill_enabled=getattr(settings, "structure_fill_enabled", True),
         experience_counter_enabled=getattr(settings, "experience_counter_enabled", True),
         experience_embed=(
             make_view_embedder(
@@ -172,34 +183,43 @@ async def _start_scheduler(built: object) -> MaintenanceScheduler:
         scalar_evaluation_receipts_enabled=bool(getattr(
             settings, "personal_memory_scalar_evaluation_receipts_enabled", False)),
     )
+    startup_tasks: list[asyncio.Task[object]] = []
     try:
         await scheduler.start()
+        snapshot = scheduler.status_snapshot()
+        if not snapshot.get("maintenance_running", snapshot.get("running")):
+            lease = snapshot.get("lease") or {}
+            logger.warning(
+                "Maintenance scheduler not started in this process; blocked_reason=%s "
+                "active_owner_pid=%s standby=%s",
+                lease.get("blocked_reason"),
+                (lease.get("active_owner") or {}).get("owner_pid"),
+                lease.get("standby"),
+            )
+        elif getattr(settings, "structure_watcher_enabled", True):
+            startup_tasks.append(
+                asyncio.create_task(
+                    _run_initial_structure_scan(scheduler),
+                    name="menhir-initial-structure-scan",
+                )
+            )
+        if getattr(settings, "artifact_reconcile_mode", "audit") != "off":
+            startup_tasks.append(
+                asyncio.create_task(
+                    _run_startup_artifact_reconcile(built, settings),
+                    name="menhir-startup-artifact-reconcile",
+                )
+            )
+        _state.scheduler = scheduler
+        setattr(built, "scheduler", scheduler)
     except BaseException:
+        for task in startup_tasks:
+            task.cancel()
+        if _state.scheduler is scheduler:
+            _state.scheduler = None
         with suppress(Exception):
             await scheduler.stop()
         raise
-    snapshot = scheduler.status_snapshot()
-    if not snapshot.get("maintenance_running", snapshot.get("running")):
-        lease = snapshot.get("lease") or {}
-        logger.warning(
-            "Maintenance scheduler not started in this process; blocked_reason=%s "
-            "active_owner_pid=%s standby=%s",
-            lease.get("blocked_reason"),
-            (lease.get("active_owner") or {}).get("owner_pid"),
-            lease.get("standby"),
-        )
-    elif getattr(settings, "structure_watcher_enabled", True):
-        asyncio.create_task(
-            _run_initial_structure_scan(scheduler),
-            name="menhir-initial-structure-scan",
-        )
-    if getattr(settings, "artifact_reconcile_mode", "audit") != "off":
-        asyncio.create_task(
-            _run_startup_artifact_reconcile(built, settings),
-            name="menhir-startup-artifact-reconcile",
-        )
-    _state.scheduler = scheduler
-    setattr(built, "scheduler", scheduler)
     return scheduler
 
 
@@ -260,3 +280,45 @@ async def _run_orphan_recovery_in_background(built: object, session_id: str) -> 
         current = asyncio.current_task()
         if _state.orphan_recovery_task is current:
             _state.orphan_recovery_task = None
+
+
+async def _run_unmatched_history_clear_in_background(built: object) -> None:
+    started_at = perf_counter()
+    try:
+        status = await run_unmatched_history_clear_async(
+            built.graph_adapter, default_telemetry_db_path()
+        )
+        logger.info(
+            "[post-init done] unmatched_history_clear=%s elapsed_ms=%d",
+            status,
+            int((perf_counter() - started_at) * 1000),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.warning("unmatched history clear failed in background — skipping", exc_info=True)
+    finally:
+        current = asyncio.current_task()
+        if _state.unmatched_history_clear_task is current:
+            _state.unmatched_history_clear_task = None
+
+
+async def _run_self_release_in_background(built: object) -> None:
+    started_at = perf_counter()
+    try:
+        released = await run_self_release_pass_async(
+            built.graph_adapter, default_telemetry_db_path()
+        )
+        logger.info(
+            "[post-init done] self_release=%d elapsed_ms=%d",
+            released,
+            int((perf_counter() - started_at) * 1000),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.warning("self release pass failed in background — skipping", exc_info=True)
+    finally:
+        current = asyncio.current_task()
+        if _state.self_release_task is current:
+            _state.self_release_task = None

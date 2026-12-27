@@ -11,6 +11,10 @@ writes it on a queue node -- so `valid_at IS NULL` is the discriminator.
 from __future__ import annotations
 
 
+# Separate recall eligibility from status rows (including tombstones) retained for workers.
+EPISODE_RECALL_VISIBLE_FIELD = "_episode_recall_visible"
+
+
 def menhir_queue_episode_cypher(variable: str = "n") -> str:
     """Cypher predicate true only for Menhir's own queue `:Episodic` node (never Graphiti's)."""
     if not variable or not variable.isidentifier():

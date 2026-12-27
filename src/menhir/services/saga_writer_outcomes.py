@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from menhir.infrastructure.graph_backend import is_server_rolled_back_error
+from menhir.infrastructure.graph_operations_erasure_result import ErasureResult
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,14 @@ def server_rolled_back(exc: BaseException) -> bool:
 
     True only for errors the SERVER reported for the statement: ``ClientError`` (which includes
     ``ConstraintError``, e.g. a plain DELETE of a node that gained a relationship) and
-    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back). False for
-    every ``DriverError`` (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed),
-    ``DatabaseError`` (an internal server failure, not asserted to be a clean rollback), and every
-    non-Neo4j exception (which may have been raised after the statement committed).
+    ``TransientError`` (retried by ``Neo4jRepository.execute``, each attempt rolled back),
+    FalkorDB's own "Query timed out" reply, and FalkorDB's listed statement errors: a redis
+    ``ResponseError`` (exact type) whose whole text is on the allowlist in
+    :func:`menhir.infrastructure.falkor_atomic.is_statement_rejected`; an unlisted server error
+    proves nothing. False for every ``DriverError``
+    (``ServiceUnavailable``, ``SessionExpired``: the commit may have landed), ``DatabaseError`` (an
+    internal server failure, not asserted to be a clean rollback), and every other exception
+    (which may have been raised after the statement committed).
     """
     return is_server_rolled_back_error(exc)
 
@@ -48,12 +53,17 @@ def close_after_failed_mutation(
     owner_token: str,
     exc: BaseException,
     prove_before: Callable[[], bool],
+    refused: str | None = None,
 ) -> bool:
     """Record the failed attempt, then close the row FAILED if -- and only if -- it is provable.
 
     Returns whether the row was closed. Never swallows ``exc``: the caller re-raises it either way.
     ``prove_before`` re-reads the graph and returns True only when it is at the op's before-state;
     if it raises, nothing is proven and the row stays PREPARED for a reconciler.
+    The rollback proof covers one statement, and ``prove_before`` compares only part of the graph, so
+    on FalkorDB the mutation must be a single write command.
+    ``refused`` is the caller's word that ``exc`` means the statement matched nothing and wrote
+    nothing (an erase fence refusal); it replaces the rollback proof and starts the stored reason.
     """
     error = f"{type(exc).__name__}: {exc}"
     try:
@@ -62,27 +72,28 @@ def close_after_failed_mutation(
     except Exception:  # the caller re-raises the mutation's error; this must not replace it
         logger.warning("op %s: could not record the failed attempt", op_id, exc_info=True)
         return False
-    if not server_rolled_back(exc):
+    if refused is None and not server_rolled_back(exc):
         return False
+    cause = refused or "rolled back by the server"
     try:
         proven = bool(prove_before())
     except Exception:  # an unreadable graph proves nothing
         logger.warning(
-            "op %s: server rolled back, but the before-state re-read failed; leaving PREPARED",
-            op_id, exc_info=True,
+            "op %s: %s, but the before-state re-read failed; leaving PREPARED",
+            op_id, cause, exc_info=True,
         )
         return False
     if not proven:
         logger.warning(
-            "op %s: server rolled back, but the graph is not at the before-state; leaving PREPARED",
-            op_id,
+            "op %s: %s, but the graph is not at the before-state; leaving PREPARED",
+            op_id, cause,
         )
         return False
     try:
         journal.mark_failed(
             op_id,
             owner_token=owner_token,
-            reason=f"rolled back by the server; graph re-read at the before-state: {error}",
+            reason=f"{cause}; graph re-read at the before-state: {error}",
         )
     except StaleTransitionError as stale:
         logger.warning("op %s: claim lost before FAILED could be written: %s", op_id, stale)
@@ -90,7 +101,7 @@ def close_after_failed_mutation(
     except Exception:  # same: never replace the mutation's own error
         logger.warning("op %s: could not write FAILED; leaving PREPARED", op_id, exc_info=True)
         return False
-    logger.info("op %s closed FAILED after a server rollback (#427): %s", op_id, error)
+    logger.info("op %s closed FAILED (#427): %s: %s", op_id, cause, error)
     return True
 
 
@@ -166,14 +177,24 @@ def commit_or_settle(
     owner_token: str,
     after_graph_work: bool,
     observed: str,
+    erasure_result: ErasureResult | None = None,
 ) -> str:
     """``mark_committed``, settling a refusal through :func:`settle_refused_commit`.
 
     Returns ``COMMITTED_BY_THIS_WRITER`` or ``COMPLETED_BY_OTHER_OWNER``; re-raises the
     ``StaleTransitionError`` when the refusal is not a single verified application.
+    ``erasure_result`` is passed on only when given, so older test doubles keep today's call.
     """
+    extra_kwargs: dict[str, object] = {}
+    if erasure_result is not None:
+        extra_kwargs["erasure_result"] = erasure_result
     try:
-        journal.mark_committed(op_id, owner_token=owner_token, after_graph_work=after_graph_work)
+        journal.mark_committed(
+            op_id,
+            owner_token=owner_token,
+            after_graph_work=after_graph_work,
+            **extra_kwargs,
+        )
     except StaleTransitionError:
         if settle_refused_commit(
             journal, op_id, owner_token=owner_token,

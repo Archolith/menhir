@@ -25,16 +25,10 @@ could not see it -- it greps this function's SOURCE for the string "0.1" rather 
 query. Owner ruling 2026-08-22: fix it inside CF-75, accepting that live reinforcement now moves at
 the documented rate.
 
-**The query stays UNTYPED, and that was also ruled.** Naming relationship types would let the
-existing per-type `uuid` indexes turn the scan into an index seek -- 42,100 -> 351 dbHits at N=50,
-another ~120x. It is not taken, because `edge_index` is populated by `fetch_adjacency_pairs`, which
-is itself untyped: naming a list here and not there would make the producer say "any relationship
-establishes adjacency" while the consumer says "only these reinforce", and every edge outside the
-list would silently stop being reinforced with no error to notice it by. Ruled: define that
-allowlist on semantics or not at all. A census found **35+ relationship types** in this graph --
-including view machinery (`CURRENT`, `ANCHORED_TO`, `SUPERSEDED_ANCHOR`) where traversal
-reinforcement is meaningless, and provenance edges (`SUPERSEDES`) where it is arguably harmful --
-so the allowlist could not be defined honestly here. Filed as CF-247.
+**The query was UNTYPED when CF-75 landed.** The later CF-247 ruling defined a shared
+allowlist for both the adjacency producer and reinforcement consumer. The batched query still
+must make one round trip for the edges joining two returned results; neither the type ruling nor
+the batched access-update failures change that contract.
 """
 
 from __future__ import annotations
@@ -76,11 +70,11 @@ class _CountingAdapter:
         self.singular_edge_calls.append(edge_uuid)
         return True
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         self.batched_edge_calls.append(list(edge_uuids))
         return len(edge_uuids)
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         self.touched = list(node_uuids)
         return len(node_uuids)
 
@@ -112,7 +106,7 @@ async def test_edge_reinforcement_is_one_round_trip_for_every_traversed_edge() -
     }
     results = [_Result(u) for u in ("a", "b", "c", "d")]
 
-    await _support(adapter)._post_recall_updates(results, {}, edge_index)
+    await _support(adapter)._post_recall_updates(results, {}, edge_index, namespace=None)
 
     assert adapter.singular_edge_calls == [], "still calling the per-edge query"
     assert len(adapter.batched_edge_calls) == 1, adapter.batched_edge_calls
@@ -132,7 +126,7 @@ async def test_only_edges_between_two_returned_results_are_reinforced() -> None:
     }
 
     await _support(adapter)._post_recall_updates(
-        [_Result("a"), _Result("b")], {}, edge_index
+        [_Result("a"), _Result("b")], {}, edge_index, namespace=None
     )
 
     assert adapter.batched_edge_calls == [["kept"]]
@@ -145,7 +139,7 @@ async def test_no_traversed_edges_issues_no_query_at_all() -> None:
     results is the common case, not an edge case."""
     adapter = _CountingAdapter()
 
-    await _support(adapter)._post_recall_updates([_Result("a")], {}, {})
+    await _support(adapter)._post_recall_updates([_Result("a")], {}, {}, namespace=None)
 
     assert adapter.batched_edge_calls == []
 
@@ -160,7 +154,7 @@ async def test_a_duplicated_edge_is_reinforced_once() -> None:
     edge_index = {("a", "b"): ["shared"], ("b", "a"): ["shared"]}
 
     await _support(adapter)._post_recall_updates(
-        [_Result("a"), _Result("b")], {}, edge_index
+        [_Result("a"), _Result("b")], {}, edge_index, namespace=None
     )
 
     assert adapter.batched_edge_calls == [["shared"]]
@@ -196,6 +190,7 @@ class _ShuffledAdapter(_CountingAdapter):
             "uuid": uuid,
             "processing_state": "READY",
             "resolved_episode_uuid": uuid,
+            "_episode_recall_visible": True,
             "linked_entity_uuids": [],
         }
 

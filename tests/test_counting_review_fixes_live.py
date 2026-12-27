@@ -15,6 +15,7 @@ import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.fixture
@@ -185,11 +186,11 @@ def test_unchanged_value_refresh_clears_a_stale_counted_basis(env):
         assert len(rows) == 1
         return rows[0]["b"], rows[0]["uuid"]
 
-    views.record_scalar_state(**slot, audit={"scalar_contributors": ["o1"], "scalar_basis": "counted"})
+    views.record_scalar_state(**slot, audit={"scalar_contributors": ["o1"], "scalar_basis": "counted"}, read_epoch=NEW_TEXT)
     b1, uuid1 = basis()
     assert b1 == "counted"
 
-    views.record_scalar_state(**slot, audit={"scalar_contributors": ["a1"], "scalar_basis": None})
+    views.record_scalar_state(**slot, audit={"scalar_contributors": ["a1"], "scalar_basis": None}, read_epoch=NEW_TEXT)
     b2, uuid2 = basis()
     assert uuid2 == uuid1          # same value -> refreshed in place, not a new version
     assert b2 is None

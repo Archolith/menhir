@@ -11,14 +11,10 @@ import tomllib
 from pathlib import Path
 from menhir.cli.hook import _entry_has_menhir_hook
 from menhir.cli.cli_setup_core import SetupError
-
-def is_checkout(path: Path) -> bool:
-    """True when *path* is a Menhir source checkout rather than a state directory."""
-
-    return (path / "pyproject.toml").is_file() and (path / ".env.example").is_file()
+from menhir.env_file import is_checkout as is_checkout
 
 
-def find_home(start: Path, *, explicit: bool = False) -> Path:
+def find_home(start: Path, *, explicit: bool = False, create: bool = True) -> Path:
     """Return the directory Menhir should configure itself in.
 
     A source checkout when one is found -- that is where `.env`, the compose file and the
@@ -29,7 +25,7 @@ def find_home(start: Path, *, explicit: bool = False) -> Path:
 
     ``explicit`` is set when the user named a path with ``--repo``: that is a statement about
     where the checkout is, so a wrong path should say so rather than silently configuring
-    somewhere else.
+    somewhere else. Pass ``create=False`` to leave a missing state directory uncreated.
     """
 
     try:
@@ -40,7 +36,8 @@ def find_home(start: Path, *, explicit: bool = False) -> Path:
         from menhir.infrastructure.paths import state_dir
 
         home = state_dir()
-        home.mkdir(parents=True, exist_ok=True)
+        if create:
+            home.mkdir(parents=True, exist_ok=True)
         return home
 
 

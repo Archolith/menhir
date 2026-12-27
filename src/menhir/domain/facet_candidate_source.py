@@ -44,6 +44,8 @@ class FacetInputs:
     anchored_files: tuple[str, ...] = ()
     anchored_symbols: tuple[str, ...] = ()
     superseded: bool = False
+    invalid_at: str | None = None
+    expired_at: str | None = None
 
     def to_memory(self, uuid: str) -> FacetedMemory:
         return FacetedMemory(
@@ -53,6 +55,7 @@ class FacetInputs:
                 repo=self.repo, belief_bucket=self.belief_bucket, valid_time=self.valid_time,
                 learned_time=self.learned_time, source_id=self.source_id,
                 anchored_files=self.anchored_files, anchored_symbols=self.anchored_symbols,
+                use_text_valid_time=False,
             ),
             superseded=self.superseded,
         )
