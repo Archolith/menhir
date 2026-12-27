@@ -257,10 +257,9 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
         where.append(verified_memory_scope_cypher("n"))
-        cosine = (
-            "1 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))"
-            if native
-            else "vector.similarity.cosine(n.content_embedding, $query_vector)"
+        dialect = FALKOR if native else NEO4J
+        cosine = dialect.cosine_similarity(
+            dialect.vector("n.content_embedding"), "$query_vector"
         )
         evidence_lookup, retired_label = self._episode_embedding_join_filters(
             where=where, params=params, namespace=namespace, subject_uuid=subject_uuid,
@@ -312,6 +311,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
     def _cosine_similarity_py(
         candidate: object, query_vector: Sequence[float]
     ) -> float | None:
+        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale."""
         if not isinstance(candidate, (list, tuple)) or len(candidate) != len(query_vector):
             return None
         dot = 0.0
@@ -325,7 +325,7 @@ class EpisodeEmbeddingSearchMixin(MemoryQueryBase):
             norm_b += fb * fb
         if norm_a <= 0.0 or norm_b <= 0.0:
             return None
-        return dot / ((norm_a ** 0.5) * (norm_b ** 0.5))
+        return (1.0 + dot / ((norm_a ** 0.5) * (norm_b ** 0.5))) / 2.0
 
     def _search_episode_embeddings_mixed_dim_native(
         self,

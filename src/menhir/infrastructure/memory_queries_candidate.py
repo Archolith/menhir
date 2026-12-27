@@ -22,6 +22,7 @@ from menhir.infrastructure.erasure_fence_cypher import (
 )
 from menhir.infrastructure.scalar_read_guards import scalar_assertion_visible
 from menhir.infrastructure.vector_indexes import TYPED_ASSERTION_NAME_EMBEDDING
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.cypher import (
     Cypher,
     ENTITY_METADATA_FIELDS,
@@ -68,10 +69,8 @@ class CandidateHydrationMixin(MemoryQueryBase):
         native: bool = False,
     ) -> list[dict[str, object]]:
         safe_limit = max(1, min(limit, 500))
-        cosine = (
-            "1 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))"
-            if native
-            else "vector.similarity.cosine(a.name_embedding, $query_vector)"
+        cosine = (FALKOR if native else NEO4J).cosine_similarity(
+            "a.name_embedding", "$query_vector"
         )
         # Never publish pending work. valid_at is not bounded here: a future-dated fact is kept
         # and labelled downstream; only an unparseable valid_at is dropped (Python post-filter).

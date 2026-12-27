@@ -25,6 +25,7 @@ dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
 anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
 stored vector           ``x`` (a list of floats)        ``vecf32(x)``
+cosine similarity       ``vector.similarity.cosine(x, y)``  ``(2 - vec.cosineDistance(x, vecf32(y))) / 2``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -215,6 +216,18 @@ class CypherDialect:
         the list. ``vecf32(NULL)`` is an error, so guard a nullable value with ``CASE``.
         """
         return f"vecf32({expr})" if self.native else expr
+
+    def cosine_similarity(self, stored: str, query: str) -> str:
+        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale.
+
+        Neo4j reports that scale directly. FalkorDB's ``vec.cosineDistance`` is ``1 - cos``, so
+        convert it; ``stored`` must already be a vector expression on that engine, so wrap a
+        plain-list property with ``vector()`` first.
+        """
+        if self.native:
+            right = self.vector(query)
+            return f"(2 - vec.cosineDistance({stored}, {right})) / 2"
+        return f"vector.similarity.cosine({stored}, {query})"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.
