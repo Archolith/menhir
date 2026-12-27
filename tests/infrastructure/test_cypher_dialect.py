@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for, literal_identifier
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 
 
 def test_dialect_for_picks_falkor_only_for_a_falkor_repository(tmp_path: Path) -> None:
@@ -104,6 +105,22 @@ def test_falkor_now_is_encode_instant_spelling() -> None:
 def test_to_string_or_null() -> None:
     assert NEO4J.to_string_or_null("n.v") == "toStringOrNull(n.v)"
     assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
+
+
+def test_vector() -> None:
+    assert NEO4J.vector("row.emb") == "row.emb"
+    assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
+
+
+def test_instant_value_encodes_only_on_falkor() -> None:
+    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert NEO4J.instant_value(aware) is aware
+    assert FALKOR.instant_value(aware) == encode_instant(aware)
+    assert FALKOR.instant_value("2026-01-02T03:04:05Z") == encode_instant(aware)
+    assert FALKOR.instant_value(None) is None
+    assert NEO4J.instant_value(None) is None
+    with pytest.raises(TypeError):
+        FALKOR.instant_value(5)
 
 
 def test_regex_matches() -> None:
