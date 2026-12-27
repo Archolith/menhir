@@ -699,6 +699,16 @@ class FalkorLiteRepository:
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
         return {"entities": publication.entities, "edges": publication.edges(outcome)}
 
+    def _disconnect_other_clients(self) -> None:
+        """Drop every other connection so redislite really stops the server on close.
+
+        The file lock means every other connection is this process's own.
+        """
+        try:
+            self._db.client.client_kill_filter(_type="normal", skipme=True)
+        except Exception:
+            logger.warning("could not disconnect other Falkor clients before close", exc_info=True)
+
     def close(self, *, force: bool = False) -> None:
         with self._lock:
             if self._closed:
@@ -709,6 +719,7 @@ class FalkorLiteRepository:
                         self._db.client.save()
                     finally:
                         try:
+                            self._disconnect_other_clients()
                             self._db.close()
                         finally:
                             self._release_file_lock()
@@ -716,6 +727,7 @@ class FalkorLiteRepository:
                     return
                 self._db.client.save()
                 try:
+                    self._disconnect_other_clients()
                     self._db.close()
                 finally:
                     self._release_file_lock()

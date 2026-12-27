@@ -6,3 +6,7 @@
 - On Neo4j, a todo no longer links to an episode in another namespace.
 - On Neo4j, blank todo text is refused, as on FalkorDB; `add_todo` refuses it before calling the backend.
 - Commands that will not retry (serve preflight, beacon, artifacts, turn capture, explorer and hooks) release the FalkorDB lock and server even when the final save fails; server startup, hooks and turn capture also release it when setup fails after the store was opened. The save error is still raised or logged.
+- On Neo4j, spaces around todo text are now trimmed.
+- Normal server shutdown releases the FalkorDB lock and server too, even when the final save fails.
+- The saga and erasure-backfill commands release the graph store when they finish.
+- Closing the graph store now really stops the FalkorDB server, which used to keep running when other connections were open.

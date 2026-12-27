@@ -108,6 +108,46 @@ def test_serve_embedding_preflight_releases_store_when_save_fails(
     _assert_released(repo, calls, repo_path)
 
 
+def test_serve_embedding_preflight_blocks_when_store_release_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo_path = tmp_path / "preflight_blocking.rdb"
+    repo, calls = _failing_save_repo(repo_path)
+    settings = SimpleNamespace()
+    started: list[bool] = []
+
+    monkeypatch.setattr("menhir.env_file.load_menhir_env", lambda: None)
+    monkeypatch.setattr(MemorySettings, "from_env", staticmethod(lambda: settings))
+    monkeypatch.setattr(serve_ops_module, "configure_logging", lambda: None)
+    monkeypatch.setattr(serve_ops_module, "build_logging_config", lambda: {"version": 1})
+    monkeypatch.setattr("menhir.config.settings.assert_bind_safe", lambda *_a, **_kw: None)
+    monkeypatch.setattr("menhir.api.server.create_app", lambda **_kw: object())
+    monkeypatch.setattr(
+        "menhir.infrastructure.embedding_dimensions.evaluate_embedding_compatibility",
+        lambda *_a, **_kw: SimpleNamespace(
+            blocking=True, missing_vectors=0, banner=lambda: "dimension mismatch"
+        ),
+    )
+    monkeypatch.setattr(
+        "menhir.infrastructure.graph_backend.open_graph_store",
+        lambda _settings: repo,
+    )
+    monkeypatch.setattr(
+        "uvicorn.run", lambda *_a, **_kw: started.append(True)
+    )
+
+    with (
+        caplog.at_level(logging.WARNING, logger="menhir.cli"),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        serve_ops_module.serve(host="127.0.0.1", port=_free_port())
+
+    assert exit_info.value.code == serve_ops_module.EXIT_EMBEDDING_MISMATCH
+    assert started == [], "the failed release must not skip the blocking guard"
+    assert _warned(caplog, "failed to close graph store after embedding preflight")
+    _assert_released(repo, calls, repo_path)
+
+
 def test_beacon_reader_releases_store_when_save_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -252,7 +292,7 @@ def test_turn_capture_close_releases_store_when_save_fails(
     with caplog.at_level(logging.DEBUG, logger="menhir.cli.turn_capture"):
         close()
 
-    assert _debugged(caplog, "menhir capture: graph store close failed")
+    assert _warned(caplog, "menhir capture: graph store close failed")
     _assert_released(repo, calls, repo_path)
 
 
@@ -270,7 +310,7 @@ def test_turn_capture_close_tolerates_a_store_without_close(
     with caplog.at_level(logging.DEBUG, logger="menhir.cli.turn_capture"):
         close()
 
-    assert not _debugged(caplog, "menhir capture: graph store close failed")
+    assert not _warned(caplog, "menhir capture: graph store close failed")
     _assert_released(repo, calls, repo_path)
 
 
@@ -307,6 +347,25 @@ def test_hook_services_close_releases_falkor_store_when_save_fails(tmp_path: Pat
     services.close()
 
     _assert_released(repo, calls, repo_path)
+
+
+def test_hook_services_close_warns_when_backend_close_raises(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail_close() -> None:
+        raise OSError("close failed")
+
+    services = hook_bootstrap.HookServices(
+        settings=MemorySettings(backend_url=""),
+        neo4j=None,
+        graph_adapter=SimpleNamespace(backend=SimpleNamespace(close=fail_close)),
+        context_builder=None,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="menhir.cli.bootstrap"):
+        services.close()
+
+    assert _warned(caplog, "menhir hook: graph store close failed")
 
 
 def test_bootstrap_releases_store_when_service_build_fails(

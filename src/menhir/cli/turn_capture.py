@@ -252,7 +252,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
             if callable(getattr(store, "close", None)):
                 release_graph_store(store)
         except Exception:
-            logger.debug("menhir capture: graph store close failed", exc_info=True)
+            logger.warning("menhir capture: graph store close failed", exc_info=True)
 
     return record, close
 

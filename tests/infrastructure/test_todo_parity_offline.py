@@ -17,7 +17,7 @@ import pytest
 from menhir.domain.namespace import normalize_namespace, tenant_scope_params
 from tests._erasure_fence_fakes import admit_copies
 from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
-
+from menhir.infrastructure.todo_repository import TodoRepository
 pytestmark = pytest.mark.unit
 
 
@@ -321,6 +321,19 @@ def test_create_todo_rerun_finding_no_episode_returns_none() -> None:
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
+    )
+
+    assert result["episode_uuid"] is None
+    assert store.execute_write_calls == 1
+    assert len([query for query, _ in store.calls if "CREATED_FROM" in query]) == 2
+
+
+def test_neo4j_create_todo_rerun_finding_no_episode_returns_none() -> None:
+    store = _RerunStore([[{"episode_uuid": "episode-1"}], []], runs=2)
+    repo = TodoRepository(store)
+
+    result = repo.create_todo(
+        content="link me", episode_uuid="episode-1", namespace="team"
     )
 
     assert result["episode_uuid"] is None

@@ -6,6 +6,7 @@ opened. Whether a supplied name matches the row is the operator's decision.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -20,7 +21,7 @@ pytestmark = [pytest.mark.unit]
 @pytest.fixture
 def complete_erasure_call(monkeypatch) -> Mock:
     call = Mock(return_value={"ok": True, "op_id": "op-1"})
-    monkeypatch.setattr(saga_ops, "_wiring", lambda: (Mock(), {}, Mock()))
+    monkeypatch.setattr(saga_ops, "_wiring", lambda: nullcontext((Mock(), {}, Mock())))
     monkeypatch.setattr(saga_operator, "complete_erasure", call)
     return call
 
