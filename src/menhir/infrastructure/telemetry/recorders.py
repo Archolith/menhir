@@ -197,6 +197,8 @@ def record_failure_event(
     error_type: str | None = None,
     traceback_text: str | None = None,
     details: Any = None,
+    namespace: str | None = None,
+    gate_epoch: int | None = None,
     store: McpTelemetryStore = telemetry_store,
 ) -> bool:
     """Persist a structured failure record for enrichment and scheduler diagnostics.
@@ -204,6 +206,8 @@ def record_failure_event(
     Episode failures retain their addressable diagnostics. A non-episode failure has no memory
     subject to erase, so it gets an explicit operational sentinel and a minimized payload rather
     than a NULL key plus arbitrary exception prose.
+
+    ``namespace`` and ``gate_epoch`` say which erases the text predates (``failure_text``).
     """
 
     try:
@@ -242,6 +246,8 @@ def record_failure_event(
             error_type=error_type,
             error=error if scoped else "[redacted]",
             details_json=details_json,
+            namespace=namespace,
+            gate_epoch=gate_epoch,
         )
     except Exception as exc:  # pragma: no cover - telemetry must never break the caller
         _log_telemetry_persist_failure(f"record_failure_event:{operation}", exc)

@@ -56,6 +56,7 @@ TODO_INBOUND_LINKS_CYPHER = f"""
 _TODO_SUPERSESSION_EDGE = "SUPERSEDED_BY"
 
 
+# Both graph engines use this list, so a search looks for the same words on either.
 _STOPWORDS = frozenset({
     "about", "above", "after", "again", "against", "before", "being",
     "between", "could", "doing", "during", "having", "needs", "other",
@@ -67,6 +68,6 @@ _STOPWORDS = frozenset({
 def _query_words(text: str) -> list[str]:
     """Extract meaningful words (>= 5 chars, not stopwords) for keyword search."""
     return [
-        w for w in re.findall(r"\b[a-zA-Z]{5,}\b", text.lower())
+        w for w in re.findall(r"\b[a-zA-Z]{5,}\b", (text or "").lower())
         if w not in _STOPWORDS
     ]

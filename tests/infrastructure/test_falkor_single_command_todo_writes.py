@@ -101,8 +101,8 @@ _NEO4J_REMINDER_STATEMENT = """
 _NEO4J_CREATED_FROM_STATEMENT = f"""
                     MATCH (todo:Todo {{uuid: $todo_uuid}}), (ep:Episodic {{uuid: $episode_uuid}})
                     WHERE {tenant_scope_cypher("ep")}
-                    MERGE (todo)-[:CREATED_FROM]->(ep)
-                    RETURN ep.uuid AS episode_uuid
+                    CREATE (todo)-[:CREATED_FROM]->(ep)
+                    RETURN ep.uuid AS uuid
                     """
 
 _NEO4J_LOCATION_STATEMENT = f"""
@@ -256,7 +256,7 @@ def test_all_parts_send_one_statement_and_read_the_result_from_it(
     for marker in ("MERGE (n:Todo", "HAS_REMINDER", "CREATED_FROM", "TodoLocation"):
         assert marker in query
 
-    assert result["episode_uuid"] == EPISODE
+    assert result["episode_linked"] is True
     assert len(result["locations"]) == 1
     assert result["locations"][0]["path"] == RETURNED_PATH
     assert result["locations"][0]["project"] == RETURNED_PROJECT
@@ -294,7 +294,7 @@ def test_full_create_does_not_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
     result, recorder = _falkor_create(monkeypatch)
 
     assert len(_writing_calls(recorder)) == 1
-    assert result["episode_uuid"] == EPISODE
+    assert result["episode_linked"] is True
 
 
 def test_parse_zero_locations_plus_episode_uses_the_plain_return(
@@ -315,7 +315,7 @@ def test_parse_zero_locations_plus_episode_uses_the_plain_return(
     assert query.rstrip().endswith(
         "RETURN t.uuid AS uuid, linked_episode_uuid AS episode_uuid"
     )
-    assert result["episode_uuid"] == EPISODE
+    assert result["episode_linked"] is True
     assert result["locations"] == []
     assert result["linked_files"] == []
 
@@ -327,14 +327,14 @@ def test_parse_zero_locations_plus_episode_uses_the_plain_return(
         pytest.param([], id="no-rows"),
     ],
 )
-def test_unresolved_episode_is_none(
+def test_unresolved_episode_is_reported_unlinked(
     monkeypatch: pytest.MonkeyPatch, write_rows: list[dict[str, Any]]
 ) -> None:
     result, _ = _falkor_create(
         monkeypatch, write_rows=write_rows, due_date=None, code_ref=None
     )
 
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
 
 
 def test_neo4j_writer_keeps_its_four_statements_in_order(

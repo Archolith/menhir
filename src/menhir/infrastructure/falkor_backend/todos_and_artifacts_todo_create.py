@@ -168,7 +168,7 @@ class FalkorTodoCreateMixin:
 
         def work(
             tx: FenceExecutor,
-        ) -> tuple[str | None, list[dict[str, Any]], list[dict[str, Any]]]:
+        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
             clauses = [
                 """
                 MERGE (n:Todo {uuid: $uuid})
@@ -257,16 +257,15 @@ class FalkorTodoCreateMixin:
                 clauses.append("RETURN t.uuid AS uuid, linked_episode_uuid AS episode_uuid")
             results = tx.execute("\n".join(clauses), params=_merge_params(*param_parts))
             # A missing or foreign-namespace episode still creates the todo, unlinked.
-            found = results[0].get("episode_uuid") if results else None
-            linked_episode_uuid = found if isinstance(found, str) else None
+            episode_linked = bool(results and results[0].get("episode_uuid"))
             locations, linked_files = self._apply_location_results(location_rows, results)
-            return linked_episode_uuid, locations, linked_files
+            return locations, linked_files, episode_linked
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
         anchors = [episode_uuid] if episode_uuid else []
         with refusing_erased_writes():
-            linked_episode_uuid, locations, linked_files = execute_copy_fenced(
+            locations, linked_files, episode_linked = execute_copy_fenced(
                 self._repo,
                 ns,
                 NEW_TEXT,
@@ -286,7 +285,8 @@ class FalkorTodoCreateMixin:
             "due_date": due_date,
             "namespace": ns,
             "reminder_uuid": reminder_uuid,
-            "episode_uuid": linked_episode_uuid,
+            "episode_uuid": episode_uuid,
+            "episode_linked": episode_linked,
             "structure_project": structure_project,
             "linked_file_path": linked_files[0]["path"] if linked_files else None,
             "linked_files": linked_files,

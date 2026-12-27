@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from menhir.domain.session import new_session
+from menhir.domain.turn_evidence_payload import TurnEvidencePayload
 from .backend_shared import _to_jsonable
 
 
@@ -96,24 +97,14 @@ class QueueMixin:
     ) -> dict[str, Any]:
         # Same adapter call as POST /api/turn-evidence; the repository validates text and role.
         # Over /api/internal/backend the dispatch forces a pinned client's namespace first.
-        result = await self._off_loop(
-            self.built.graph_adapter.record_turn_evidence,
-            text=(text or "").strip(),
-            role=role,
-            declarant=declarant,
-            session_id=session_id,
-            occurred_at=occurred_at,
-            namespace=namespace,
-            source_kind=source_kind,
-            source_id=source_id,
-            source_client=source_client,
-            hook_version=hook_version,
-            cwd=cwd,
-            transcript_path=transcript_path,
-            triage_reason=triage_reason,
-            triage_version=triage_version,
-            metadata=metadata,
-            turn_key=turn_key,
-            prompt_id=prompt_id,
+        payload = TurnEvidencePayload(
+            text=text, role=role, declarant=declarant, session_id=session_id,
+            occurred_at=occurred_at, namespace=namespace, source_kind=source_kind,
+            source_id=source_id, source_client=source_client, hook_version=hook_version,
+            cwd=cwd, transcript_path=transcript_path, triage_reason=triage_reason,
+            triage_version=triage_version, metadata=metadata, turn_key=turn_key, prompt_id=prompt_id,
         )
+        kwargs = dict(payload)
+        kwargs["text"] = payload.text.strip()
+        result = await self._off_loop(self.built.graph_adapter.record_turn_evidence, **kwargs)
         return _to_jsonable(result)

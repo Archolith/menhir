@@ -549,6 +549,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("failure_events", "classification"),
         ("failure_events", "worker_id"),
         ("failure_events", "error_type"),
+        ("failure_events", "namespace"),
         # episode_task_events
         ("episode_task_events", "recorded_at"),
         ("episode_task_events", "episode_uuid"),
@@ -752,6 +753,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_subjects", "observation_sha256"),
         ("graphiti_replay_subjects", "role"),
         ("erasure_namespace_floor", "namespace"),
+        ("failure_text_floor", "namespace"),
         # graphiti_replay_outcomes: structural replay results (ids, outcome label, reason code).
         ("graphiti_replay_outcomes", "run_id"),
         ("graphiti_replay_outcomes", "namespace"),
@@ -775,20 +777,10 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
 )
 
 #: Subject types the denylist (and the closure row-delete) treats as erased closure items.
-#: FLAGGED_UUID and CONTEXT_HOLDER_UUID are live shared items: they are column-purged but never
-#: denylisted and never row-deleted.
+#: FLAGGED_UUID is a live shared item: it is column-purged but never denylisted and never
+#: row-deleted.
 CLOSURE_SUBJECT_TYPES: tuple[str, ...] = (
     "NODE_UUID", "EPISODE_UUID", "DERIVED_UUID", "DEPARTED_UUID",
-)
-
-#: Columns a CONTEXT_HOLDER_UUID purge may blank (plan 3.5): prompt/provider text that can embed
-#: closure text. Keyed by the holder's episode_uuid; no other column of that row is touched.
-CONTEXT_HOLDER_COLUMNS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("failure_events", "error"),
-        ("llm_usage_events", "provider_usage_json"),
-        ("llm_usage_events", "error"),
-    }
 )
 
 _NS_REASON = (

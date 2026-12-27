@@ -17,7 +17,7 @@ def test_explicit_closure_survives_purge_but_flagged_and_namespace_do_not(tmp_pa
         conn.execute("INSERT INTO graph_operations VALUES ('op', 'EXPLICIT_ERASURE')")
     store.record_subjects("op", [
         ("EPISODE_UUID", " e "), ("DERIVED_UUID", "d"), ("FLAGGED_UUID", "f"),
-        ("NAMESPACE", "default"), ("CONTEXT_HOLDER_UUID", "c"),
+        ("NAMESPACE", "default"),
     ])
     assert store.has_live_erasure(subject_type="NAMESPACE", subject_value="default")
     assert subjects.suppressed_node_uuids(store.db_path, "edfc") == {"e", "d", "f"}

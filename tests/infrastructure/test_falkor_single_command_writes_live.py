@@ -521,7 +521,7 @@ def test_todo_with_nothing_optional_creates_only_the_todo(
     assert result["due_date"] is None
     assert result["namespace"] == DEFAULT_NAMESPACE
     assert result["reminder_uuid"] is None
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     assert result["structure_project"] is None
     assert result["linked_file_path"] is None
     assert result["linked_files"] == []
@@ -574,7 +574,7 @@ def test_todo_with_all_parts_writes_one_complete_todo(
     assert result["due_date"] == DUE_DATE
     assert result["namespace"] == namespace
     assert result["reminder_uuid"]
-    assert result["episode_uuid"] == EPISODE
+    assert result["episode_linked"] is True
     assert result["structure_project"] == PROJECT
     assert result["linked_file_path"] == FILE_PATH
     assert result["linked_files"] == [
@@ -632,7 +632,7 @@ def test_todo_with_a_missing_episode_is_saved_without_created_from(
         "nodes": {"Entity": 2, "Todo": 1, "TodoLocation": 1},
         "edges": {"HAS_REMINDER": 1, "HAS_LOCATION": 1, "REFERENCES_FILE": 1},
     }
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     assert result["reminder_uuid"]
     assert result["due_date"] == DUE_DATE
     assert len(result["locations"]) == 1
@@ -671,7 +671,7 @@ def test_todo_code_ref_writes_resolved_ambiguous_and_unresolved_locations(
         "nodes": {"Entity": 3, "Todo": 1, "TodoLocation": 3},
         "edges": {"HAS_LOCATION": 3, "REFERENCES_FILE": 1},
     }
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     assert result["reminder_uuid"] is None
     assert result["linked_file_path"] == FILE_PATH
     assert result["linked_files"] == [{"ordinal": 0, "path": FILE_PATH, "project": PROJECT}]
@@ -734,7 +734,7 @@ def test_todo_with_episode_and_a_code_ref_that_parses_to_no_locations(
         "edges": {"CREATED_FROM": 1},
     }
     assert result["code_ref"] == ZERO_CODE_REF
-    assert result["episode_uuid"] == EPISODE
+    assert result["episode_linked"] is True
     assert result["reminder_uuid"] is None
     assert result["locations"] == []
     assert result["linked_files"] == []

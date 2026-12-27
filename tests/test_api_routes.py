@@ -1478,3 +1478,21 @@ async def test_oversized_recall_stops_before_pipeline(monkeypatch) -> None:
     with pytest.raises(ValueError, match="8000"):
         await service.recall("q" * 8001)
     pipeline.assert_not_awaited()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("text", "x" * 48001), ("session_id", "s" * 513), ("source_id", "a" * 513),
+    ("cwd", "/" * 4097), ("transcript_path", "/" * 4097), ("triage_reason", ["r"] * 65),
+    ("triage_reason", ["x" * 513]), ("metadata", {"k": "€" * 5458 + "xx"}),
+])
+def test_turn_limits_precede_dispatch(client, fake_runtime_ctx, field, value):
+    response = client.post("/api/turn-evidence", json={"text": "turn", field: value})
+    assert response.status_code == 422
+    fake_runtime_ctx.built.graph_adapter.record_turn_evidence.assert_not_called()
+
+
+def test_turn_capture_accepts_full_input_budget(client, fake_runtime_ctx):
+    body = {"text": "x" * 48000, "metadata": {"k": "€" * 5458 + "x"},
+            "source_id": "/" * 4096, "transcript_path": "/" * 4096}
+    assert client.post("/api/turn-evidence", json=body).status_code == 200
+    assert fake_runtime_ctx.built.graph_adapter.record_turn_evidence.call_args.kwargs["text"] == body["text"]

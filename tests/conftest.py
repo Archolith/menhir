@@ -1008,6 +1008,7 @@ class StubMemoryGraphAdapter:
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
         coverage: object | None = None,
+        text_guard: object | None = None,
     ) -> bool:
         row = self.pending_episode_rows.get(episode_uuid)
         if row is None:
