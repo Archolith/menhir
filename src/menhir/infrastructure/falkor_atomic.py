@@ -608,16 +608,19 @@ class FalkorCommandPlan:
             step_checks = self._step_checks(stage, step)
             (retryable_checks if step.retryable else checks).extend(step_checks)
         parts.append(f"    RETURN collect([{', '.join(results)}]) AS mx_all }}")
+        # One collected row when the steps ran; none (zeros) only when the command was vetoed.
         parts.append(
-            "WITH mx_veto, CASE WHEN size(mx_all) = 1 THEN mx_all[0] "
+            "WITH mx_veto, size(mx_all) AS mx_ran, CASE WHEN size(mx_all) = 1 THEN mx_all[0] "
             f"ELSE [{', '.join('0' for _ in results)}] END AS mx_all"
         )
         parts.append(
-            "WITH mx_veto, "
+            "WITH mx_veto, mx_ran, "
             + ", ".join(f"mx_all[{position}] AS {result}" for position, result in enumerate(results))
         )
         columns.extend(f"{result} AS {result}" for result in results)
-        guard = " AND ".join(checks) if checks else "true"
+        # An unvetoed command whose steps did not yield exactly one row fails closed.
+        checks.insert(0, "mx_ran = 1")
+        guard = " AND ".join(checks)
         # A zero range step is a native execution error, which rolls back every write. A vetoed
         # command wrote nothing, so its zero counts are not a failure.
         columns.append(
@@ -655,9 +658,10 @@ class FalkorCommandPlan:
         outer = [f"sum({rows}) AS {stage}"] + [
             f"sum(mx_i{index}_{out}) AS mx_o{index}_{out}" for out, _ in step.outputs
         ]
-        # The inner CALL isolates the step: a write that matches nothing, or is gated off by a
-        # veto, still yields one aggregate row (a sum over no rows is 0) instead of ending the
-        # pipeline before the postconditions are checked.
+        # The inner CALL isolates the step: a write that matches nothing still yields one
+        # aggregate row (a sum over no rows is 0) instead of ending the pipeline before the
+        # postconditions are checked. The veto gate is the subquery compose() wraps every step
+        # in; the WHERE on mx_veto here is a second, redundant guard, not the gate.
         return (
             f"CALL {{ WITH mx_veto\n"
             f"    CALL {{ WITH mx_veto WITH mx_veto WHERE mx_veto IS NULL {body}\n"

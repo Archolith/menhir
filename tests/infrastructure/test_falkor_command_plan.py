@@ -63,7 +63,7 @@ def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
     assert "$mx_p0.u" in query and "$mx_p1.q" in query and "$u" not in query
     assert "WITH coalesce(mx_c0, mx_c1) AS mx_veto" in query
     assert query.count("WHERE mx_veto IS NULL") == 2
-    assert "mx_veto IS NOT NULL OR (mx_s1 >= 1)" in query
+    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s1 >= 1)" in query
     assert "sum(mx_i1_seen) AS mx_o1_seen" in query
     # A guard that yields other than one row fails closed instead of letting writes through.
     assert "ELSE 'guard_cardinality'" in query
@@ -156,14 +156,15 @@ def test_a_retryable_check_uses_an_mx_ok2_substring_column_after_mx_ok() -> None
     )
     assert query.index("AS mx_ok") < query.index("AS mx_ok2")
     # The range column keeps only the ordinary check, so its error wins when both fail.
-    assert "mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
 
 
-def test_a_plan_of_only_retryable_checks_keeps_the_range_guard_true() -> None:
+def test_a_plan_of_only_retryable_checks_keeps_only_the_steps_ran_check_in_the_range_guard() -> None:
     plan = FalkorCommandPlan()
     plan.write("CREATE (:A)", label="a", at_least=1, failure="retry_later", retryable=True)
     query, _ = plan.compose()
-    assert "CASE WHEN mx_veto IS NOT NULL OR (true) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    # Only the steps-ran check is left in the range guard.
+    assert "CASE WHEN mx_veto IS NOT NULL OR (mx_ran = 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
     assert "CASE WHEN mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 0 ELSE -1 END,0)) AS mx_ok2" in query
 
 
