@@ -7,9 +7,14 @@ Before upgrading from 0.3.22:
 - Stop every server on the older version, then back up the graph database and the state directory (default `~/.menhir`). Older versions ignore the new erase records and can open fences that are still held.
 - Do not try to finish an unfinished namespace erase or reset on 0.3.22. Its replay (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) deletes everything now in the namespace, including memories stored since. Upgrade first; 0.4.0 sets such an erase aside for review instead.
 - Replace blank settings with `false`. `X=` now means "not set", so a feature you turned off that way comes back on, including some that call a paid model.
-- If a client policy file lists tools one by one (version 1 or 2), add `erase_status`, `get_entity_profile`, `host_repository`, `list_entities`, `list_hosted_repositories`, `review_merge`, `review_split` and `unhost_repository`, and remove `rate_recall`, which is gone, or the server refuses to start. `scripts/update_client_policy.py` rewrites the policy and prints the new `MENHIR_CLIENT_POLICY_DIGEST`; a policy pinned to an older profile catalog gets `erase_status` only once it is re-pinned (see "Recall rating is removed" and "read one erase back with erase_status" below).
-- Update remote scan clients with the server: it refuses a scan from an older scanner.
-- Old recall-history rows that never recorded a namespace lose their query text on upgrade. History rows about items that are gone from the graph and never recorded a namespace lose their text at the first start a day or more after the upgrade, and saved Recall Lab and Extraction Lab runs are deleted at the first start. None of this can be undone.
+- If a client policy file lists tools one by one (version 1 or 2), add `add_preference`, `erase_status`, `get_entity_profile`, `host_repository`, `list_entities`, `list_hosted_repositories`, `review_merge`, `review_split` and `unhost_repository`, and remove `rate_recall`, which is gone, or the server refuses to start. A version 3 policy also stops the server if `rate_recall` is in its `allow` or `deny` list, and gets `add_preference` and `erase_status` only once it is re-pinned to profile catalog 10. In both cases remove `rate_recall` by hand first, then run `python scripts/update_client_policy.py <policy> --out <new policy>` (add `--profile-catalog 10` for a version 3 policy) from a 0.4.0 source checkout with `PYTHONPATH=src` set: run against an older installed Menhir, it computes the old catalog and can add `rate_recall` back. Without `--out` it is a dry run. Deploy the new policy and set `MENHIR_CLIENT_POLICY_DIGEST` to the digest it prints. Keep the old policy and digest, which a rollback needs.
+- Update remote scan clients with the server: it refuses a scan from an older scanner (this release's scanner version is 24).
+- Some old text is cleared for good after the upgrade, so export anything you still need from it first:
+  - recall-history rows that never recorded a namespace lose their query text;
+  - details already saved in the consolidation and recall audit logs are cleared at the first start (#942);
+  - the old `payload_preview` and `error` text of MCP call-log rows that no erase can reach is cleared at the first start, including rows accepted earlier with a waiver (#894);
+  - saved Recall Lab and Extraction Lab runs are deleted at the first start, and names on old View repair receipts are blanked at every normal start (#895);
+  - history rows about items that are gone from the graph and never recorded a namespace lose their text at the first start a day or more after the upgrade (#895).
 
 After upgrading:
 
@@ -18,12 +23,14 @@ After upgrading:
 - `menhir erasure-blank-views` previews the Views that older erases retired but left with their text; `--apply` blanks them permanently. It cannot find an older version that is not linked to an erased View.
 - Each local project is rescanned once. On Neo4j, saving the first index of a large project into a new database could stall for minutes; it now takes seconds (#1700).
 - Counting reads each install's stored turns once more, which uses model calls in proportion to history; counts can change while it runs.
-- An existing FalkorDBLite store builds a search index at its first normal start; until then a candidate-readonly start refuses it (#1633).
+- An existing FalkorDBLite store builds a search index at its first normal start; until then a candidate-readonly start refuses it. A store written before this release can hold an entity stored twice under one uuid, which this release does not repair; `MATCH (n:Entity) WITH n.uuid AS uuid, count(n) AS copies WHERE copies > 1 RETURN uuid, copies` finds them (#1633).
+- A local scan keeps up to 100,000 files and 100,000 functions; a remote client still sends at most 5,000 files and 20,000 functions. For a large project the server fills in the remaining functions in the background (`MENHIR_STRUCTURE_FILL_ENABLED=false` turns that off), and each project folder gets a `scan-memory` SQLite file in the state directory, about 190 MB for a project the size of Linux (#1487).
+- `scripts/accept_erasure_residue.py` now needs `--column table.column` for each column it accepts; `resolve_conflict` refuses a group that spans namespaces unless the call names one; `POST /api/recall` answers 422 for a query over 8,000 characters.
 - 0.4.0 installs a Neo4j Python driver older than 6.4, and downgrades a newer one. Drivers 6.4.0 and 6.4.1, which a fresh install of 0.3.22 can pick up, can hang a request forever when several writes run at once (#1704).
 
 What an erase still leaves behind is listed in `docs/your-data.md`.
 
-- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. No dependency changes in this commit.
+- `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. The version bump changes no dependency; the Neo4j driver limit is in the step above.
 
 ## 2026-12-27 - README quick start covers the embedded backend
 
