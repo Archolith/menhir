@@ -91,8 +91,8 @@ user's own. There are two kinds:
     Facts on your one identity do. So do values about anyone or anything else, unless Menhir already knows it by
     that exact name. Setup's hook does not make the link. The separate
     [capture and memory-admission scripts](../scripts/hooks/README.md) do, when the message and the memory are
-    in the same namespace. The capture script uses the project folder's name unless you set
-    `MENHIR_TURN_NAMESPACE`.
+    in the same namespace. Both use the default one unless you configure another. When Menhir
+    refuses a link, the admission script records it in its failure log.
   - **Menhir trusts the client.** Any program that can write to Menhir can send a message marked as yours. With
     no key set, the default on a local install, that is any program on this computer.
 - **Words an agent passes on** as `user_statement` when it saves a memory. Values from these are shown as

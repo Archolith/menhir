@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from menhir_turn_evidence_common import (  # noqa: E402  (after sys.path shim, by design)
     log_failure,
     read_stashed_turn_id,
+    request_headers,
     resolve_url,
 )
 
@@ -99,20 +100,30 @@ def build_admission(hook_input: dict) -> dict | None:
     return {"episode_uuid": episode_uuid, "turn_evidence_uuid": turn_id}
 
 
+class EpisodeNotLinked(Exception):
+    """Menhir answered, but did not link the memory to the turn."""
+
+
+def _refused_link(raw: bytes) -> bool:
+    """True only when the server says `linked: false`. An unreadable reply is not a refusal."""
+    try:
+        reply = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(reply, dict) and reply.get("linked") is False
+
+
 def post_admission(payload: dict, *, url: str | None = None, timeout: float = 3.0) -> bool:
+    """Report one memory/turn pair. False, with a line in the failure log, when no link was made."""
     url = url or admission_url()
     body = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        urllib.request.urlopen(req, timeout=timeout).read()
+        req = urllib.request.Request(url, data=body, headers=request_headers(), method="POST")
+        if _refused_link(urllib.request.urlopen(req, timeout=timeout).read()):
+            raise EpisodeNotLinked
         return True
-    except Exception as exc:  # menhir down, 4xx/5xx, timeout -- never block the host agent
-        log_failure({"source_client": "memory_admission",
-                     "session_id": payload.get("episode_uuid"), "text": ""}, exc)
+    except Exception as exc:  # not linked, menhir down, 4xx/5xx, timeout -- never block the host agent
+        log_failure({"source_client": "memory_admission", "text": ""}, exc)
         return False
 
 

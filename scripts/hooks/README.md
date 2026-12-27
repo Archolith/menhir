@@ -86,7 +86,8 @@ python menhir_codex_turn_evidence.py --health
 |-----|---------|
 | `MENHIR_TURNS_URL` | Endpoint. Default `http://127.0.0.1:8100/api/turn-evidence`. |
 | `MENHIR_AGENT_KEY` | Bearer token (agent tier). Unset => unauthenticated POST attempt. |
-| `MENHIR_TURN_NAMESPACE` | Namespace override; else inferred from the cwd/project basename. |
+| `MENHIR_TURN_NAMESPACE` | Namespace to store captured messages in. Unset => the server's default, where `add_memory` also writes. If your agent saves memories to a named namespace, set the same name here, or messages and memories are never linked. |
+| `MENHIR_CLIENT_NAME` | Client name sent to the server. Set it when the server pins or restricts clients (`MENHIR_CLIENT_NAMESPACES`, `MENHIR_CLIENT_TOOLS`), to the same name as the agent's MCP client. A pin then overrides `MENHIR_TURN_NAMESPACE`. It must be in the hook's own environment; an MCP server's `env` block does not reach hooks. |
 | `MENHIR_TURN_HOOK_LOG` | Failure-log path; else `<home>/.claude/menhir-turn-hook.log`. |
 | `MENHIR_TURN_EVIDENCE_ENABLED` | Set falsey (`0`/`false`/`no`/`off`) to disable capture (fail-open no-op). Unset => enabled. |
 | `MENHIR_TURN_EVIDENCE_DRY_RUN` | Set truthy to force dry-run everywhere (never POST). |

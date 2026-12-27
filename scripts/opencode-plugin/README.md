@@ -49,7 +49,8 @@ OpenCode auto-loads `*.js` plugins from `~/.config/opencode/plugin/` (global) or
    ```
    MENHIR_TURNS_URL       default http://127.0.0.1:8100/api/turn-evidence
    MENHIR_AGENT_KEY       bearer token (agent tier)
-   MENHIR_TURN_NAMESPACE  namespace override; else inferred from the project directory basename
+   MENHIR_TURN_NAMESPACE  namespace to store in; else the server's default, as add_memory
+   MENHIR_CLIENT_NAME     client name to send; needed when the server pins or restricts clients
    MENHIR_TURN_HOOK_LOG   failure-log path; else <home>/.claude/menhir-turn-hook.log
    ```
 
