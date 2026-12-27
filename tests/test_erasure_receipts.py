@@ -14,8 +14,9 @@ pytestmark = pytest.mark.unit
 
 
 def _preflight_then_empty(keys):
-    """A store side effect: the first statement reports *keys*, every later one no rows."""
-    remaining = [[{"namespace_keys": keys}]]
+    """A store side effect: the first statement reports *keys*, a cascade on them matches once,
+    and every later statement returns no rows."""
+    remaining = [[{"namespace_keys": keys}], *([[{"memory_touched": 1}]] if keys else [])]
 
     def answer(*args, **kwargs):
         return remaining.pop(0) if remaining else []

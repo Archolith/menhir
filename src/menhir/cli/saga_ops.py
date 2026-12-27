@@ -122,8 +122,9 @@ def complete_erasure_cmd(
         str | None,
         typer.Option(
             "--memory",
-            help="The memory (UUID) the erase was for. Needed only when the row's stored request "
-            "is damaged; a name that does not match the row changes nothing.",
+            help="The memory (UUID) the erase was for. Needed when the row's stored request is "
+            "damaged, or when the memory has moved out of the namespace the erase was limited to: "
+            "it is then erased where it is now. A name that does not match changes nothing.",
         ),
     ] = None,
     namespace: Annotated[
