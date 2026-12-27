@@ -49,6 +49,12 @@ class FakeAdapter:
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
         return list(self.members)
 
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id: str, *, namespace: str | None = None):
+        return []
+
     def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
         return NamespaceMembers(frozenset(self.members), frozenset(), 0)
 
@@ -813,7 +819,9 @@ def test_waiver_silences_the_accepted_batch(tmp_path):
 
     with sqlite3.connect(db) as conn:
         assert count_unaddressable_content(conn)["mcp_events.payload_preview"] == 2
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
         assert count_unaddressable_content(conn) == {}
 
@@ -833,7 +841,9 @@ def test_waiver_does_not_cover_rows_stranded_afterwards(tmp_path):
     _coordinator(tmp_path, FakeAdapter())
     _seed_mcp_event(db, node_uuid=None, preview="legacy row")
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
         assert count_unaddressable_content(conn) == {}
 
@@ -851,7 +861,9 @@ def test_erasure_reports_erased_again_once_residue_is_accepted(tmp_path):
     _seed_revision(db, "n-1")
     _seed_mcp_event(db, node_uuid=None)
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
 
     assert coord.erase_memory("n-1")["reason"] == ERASED
@@ -866,7 +878,9 @@ def test_a_new_stranding_reopens_the_incomplete_verdict(tmp_path):
     coord = _coordinator(tmp_path, FakeAdapter(present=True))
     _seed_mcp_event(db, node_uuid=None, preview="legacy row")
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
 
     _seed_mcp_event(db, node_uuid=None, preview="new stranding")

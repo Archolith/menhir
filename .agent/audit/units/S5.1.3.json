@@ -25,7 +25,9 @@
     "src/menhir/services/scheduler_tasks.py",
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/infrastructure/project_scanner.py",
-    "src/menhir/services/beacon_evidence.py"
+    "src/menhir/services/beacon_evidence.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/services/reingest_after_erase.py"
   ],
   "entry_points": [
     "src/menhir/services/project_ingest.py#execute_project_ingest",

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S4.2.1",
   "title": "Conflict scan, LLM confirmation and stale auto-resolve",
-  "responsibility": "Scan PERSISTENT entities for similarity conflicts, confirm pending_llm_review pairs with the LLM one member at a time (confirmed members move to unresolved by compare-and-set, fully rejected members leave as false_positive with suppression rows), auto-resolve stale unresolved groups older than the cutoff, and expose the scan_for_conflicts, run_llm_conflict_review and requeue_conflicts_for_llm_review operator tools.",
+  "responsibility": "Scan PERSISTENT entities for similarity conflicts, confirm pending_llm_review pairs with the LLM one member at a time (confirmed members move to unresolved by compare-and-set, fully rejected members leave as false_positive with suppression rows), auto-resolve stale unresolved groups older than the cutoff, and expose the scan_for_conflicts, run_llm_conflict_review and requeue_conflicts_for_llm_review operator tools. Also owns the similarity service (correlation_service.py and its checks, signals and types modules) that finds near-duplicate entities and routes each pair to conflict review, a link or a merge, and the contradiction batch in lifecycle_consolidation.py. The merge itself is S4.4.1.",
   "parent": "S4.2",
   "risk": "high",
   "owns": [
@@ -24,13 +24,16 @@
     "src/menhir/infrastructure/consolidation_queries_conflict_bridges.py",
     "src/menhir/infrastructure/telemetry/store.py",
     "src/menhir/infrastructure/graphiti_candidate_capture.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/correlation_queries.py",
+    "src/menhir/services/merge_coordinator.py"
   ],
   "entry_points": [
     "src/menhir/services/lifecycle_conflicts.py#LifecycleConflictMixin",
     "src/menhir/mcp/tools/conflict/scan_conflicts.py#ScanConflictsTool",
     "src/menhir/mcp/tools/conflict/run_llm_review.py#RunLLMReviewTool",
-    "src/menhir/mcp/tools/conflict/requeue_for_review.py#RequeueForReviewTool"
+    "src/menhir/mcp/tools/conflict/requeue_for_review.py#RequeueForReviewTool",
+    "src/menhir/services/correlation_service.py#CorrelationService"
   ],
   "tests": [
     "tests/test_conflict_tools.py",

@@ -205,6 +205,28 @@ async def test_native_combined_extraction(monkeypatch: pytest.MonkeyPatch) -> No
     )
 
 
+def _published_graph(store: Any, ns: str, twin: str) -> dict[str, Any]:
+    """What is stored for a publish, so a failed check shows which part is missing (#1633)."""
+    return {
+        "links": store.execute(
+            "MATCH (ep:Episodic {uuid:$twin})-[m:MENTIONS]->(n) "
+            "RETURN n.uuid AS uuid, n.name AS name, labels(n) AS labels, m.group_id AS group_id",
+            params={"twin": twin},
+        ),
+        "entities": store.execute(
+            "MATCH (n:Entity) WHERE n.group_id = $ns "
+            "RETURN n.uuid AS uuid, n.name AS name, labels(n) AS labels",
+            params={"ns": ns},
+        ),
+        "facts": store.execute(
+            "MATCH (a)-[r:RELATES_TO]->(b) WHERE r.group_id = $ns "
+            "RETURN a.uuid AS src, b.uuid AS dst, r.uuid AS uuid, r.name AS relation, "
+            "r.episodes AS evidence",
+            params={"ns": ns},
+        ),
+    }
+
+
 async def _check_ready(ctx: Any, ns: str, queued: str, twin: str) -> None:
     adapter = ctx.built.graph_adapter
     status = adapter.fetch_episode_processing(queued)
@@ -220,7 +242,7 @@ async def _check_ready(ctx: Any, ns: str, queued: str, twin: str) -> None:
         "r.fact AS fact, r.episodes AS evidence",
         params={"twin": twin},
     )
-    assert len(rows) == 1, rows
+    assert len(rows) == 1, (rows, _published_graph(ctx.built.neo4j, ns, twin))
     row = rows[0]
     assert all(
         row[k] == ns for k in ("ep_group", "src_group", "dst_group", "rel_group")
@@ -441,10 +463,11 @@ def test_publication_statement_guards_name_ownership_before_any_project_write() 
 
     assert writes, "the publication statement writes nothing"
     assert guard < min(writes)
-    # Nothing updates state before the guard except the guard's own identity probe.
+    # Nothing updates state before the guard: on the command plan the identity probe is the
+    # first write step, which a refused publication never reaches (#1175).
     before_guard = statement[:guard]
-    assert before_guard.count("SET ") == 1
-    assert "SET p.last_publication_probe" in before_guard
+    assert "SET " not in before_guard
+    assert guard < statement.index("SET p.last_publication_probe")
 
 
 def _race_publish(

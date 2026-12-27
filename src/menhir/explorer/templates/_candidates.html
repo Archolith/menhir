@@ -43,9 +43,10 @@
       {% endif %}
     </div>
     {% endif %}
+    {% set handle = row.uuid ~ '@' ~ row.candidate_revision if row.candidate_revision else row.uuid %}
     <div class="candidate-actions">
-      <button class="btn-approve" data-uuid="{{ row.uuid }}" data-action="approve">Approve</button>
-      <button class="btn-reject" data-uuid="{{ row.uuid }}" data-action="reject">Reject</button>
+      <button class="btn-approve" data-uuid="{{ handle }}" data-action="approve">Approve</button>
+      <button class="btn-reject" data-uuid="{{ handle }}" data-action="reject">Reject</button>
     </div>
   </div>
   {% endfor %}

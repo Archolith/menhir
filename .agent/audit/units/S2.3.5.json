@@ -33,6 +33,7 @@
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/services/maintenance_scheduler_jobs.py",
     "src/menhir/services/maintenance_scheduler_runloop.py",
+    "src/menhir/services/saga_erasure_epoch.py",
     "src/menhir/services/saga_preflight.py",
     "src/menhir/services/saga_reconcile_dispatcher_routing.py",
     "src/menhir/services/scheduler_tasks.py",

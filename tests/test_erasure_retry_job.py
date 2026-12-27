@@ -21,6 +21,7 @@ from menhir.services.erasure_retry import (
     run_erasure_retries,
 )
 from menhir.services.maintenance_scheduler import MaintenanceScheduler
+from menhir.services.saga_reconcile_outcomes import REPLAYED, SKIPPED
 from menhir.services.saga_writer_heartbeat import SagaOwnershipLost
 from menhir.services.scheduler_lease import SchedulerLeaseStore
 from menhir.services.scheduler_protocols import JOB_FAILED_KEY
@@ -99,6 +100,28 @@ def test_an_ended_row_waits_for_its_retry_time_and_is_then_finished(tmp_path):
     assert rig.stored(op_id)["erasure_retry_count"] == 1
     assert rig.graph.events == ["delete", "turns"]
     assert rig.fences.entry() == ([], [])
+
+
+@pytest.mark.parametrize("outcome", [REPLAYED, SKIPPED])
+def test_an_erase_that_finished_incomplete_is_listed_apart(tmp_path, monkeypatch, outcome):
+    """#882: such an erase left something behind, so ``finished`` must not name it."""
+    rig = _Rig(tmp_path)
+    memory, namespace = rig.failing("memory"), rig.failing("namespace")
+    rig.due()
+    replay = ErasureCoordinator.replay_prepared_row
+
+    def left_something(self, row, **kwargs):
+        _, diagnostics = replay(self, row, **kwargs)
+        assert not diagnostics.get("incomplete_reasons")
+        if row["op_id"] == memory:
+            diagnostics = {**diagnostics, "incomplete_reasons": ["twin_missing"]}
+        return outcome, diagnostics
+
+    monkeypatch.setattr(ErasureCoordinator, "replay_prepared_row", left_something)
+
+    out = rig.job()
+
+    assert (out["finished"], out["finished_incomplete"]) == ([namespace], [memory])
 
 
 @pytest.mark.parametrize("lease", [FUTURE, PAST], ids=["fresh", "expired"])
@@ -183,7 +206,8 @@ def test_a_failing_row_is_counted_and_marked_and_the_next_row_still_runs(tmp_pat
 
     out = rig.job()
 
-    assert (out["failed"], out["finished"]) == (1, [memory])
+    # The failed row's own last_error has no memory id, so the memory erase counts it as unreachable.
+    assert (out["failed"], out["finished_incomplete"]) == (1, [memory])
     assert rig.marked(namespace)
     row = rig.stored(namespace)
     assert row["erasure_retry_count"] == 2 and row["erasure_next_retry_at"] > row["updated_at"]

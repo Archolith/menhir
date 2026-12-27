@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "id": "S4.4.4",
+  "title": "Merge proposals, split suggestions and operator review",
+  "responsibility": "Show an operator which people may be one person and which person may be two, and take the answer: list merge proposals from pending actions and mention surfaces, find conflicting family, partner and work roles that suggest a split, keep the pair and suggestion decisions, and expose review_merge and review_split. The tools start merges, splits and undos that S4.4.1, S4.4.2 and S4.4.3 carry out.",
+  "parent": "S4.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/relation_conflicts.py",
+    "src/menhir/infrastructure/merge_pair_decisions.py",
+    "src/menhir/infrastructure/split_suggestion_decisions.py",
+    "src/menhir/mcp/tools/ingest/review_merge.py",
+    "src/menhir/mcp/tools/ingest/review_split.py",
+    "src/menhir/services/merge_proposal_service.py",
+    "src/menhir/services/split_suggestion_service.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_protocol.py",
+    "src/menhir/domain/entity_profile.py",
+    "src/menhir/domain/identity_match.py",
+    "src/menhir/domain/merge_identity.py",
+    "src/menhir/domain/profile_relations.py",
+    "src/menhir/domain/relation_kinds.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/services/auto_mutation_policy.py",
+    "src/menhir/services/entity_profile_service.py",
+    "src/menhir/services/merge_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/merge_proposal_service.py#list_merge_proposals",
+    "src/menhir/services/merge_proposal_service.py#decide_merge_proposal",
+    "src/menhir/services/split_suggestion_service.py#list_split_suggestions",
+    "src/menhir/services/split_suggestion_service.py#decide_split_suggestion",
+    "src/menhir/domain/relation_conflicts.py#find_relation_conflicts",
+    "src/menhir/infrastructure/merge_pair_decisions.py#MergePairDecisionStore",
+    "src/menhir/infrastructure/split_suggestion_decisions.py#SplitSuggestionDecisionStore",
+    "src/menhir/mcp/tools/ingest/review_merge.py#ReviewMergeTool",
+    "src/menhir/mcp/tools/ingest/review_split.py#ReviewSplitTool"
+  ],
+  "tests": [
+    "tests/test_departed_subjects.py",
+    "tests/test_merge_pair_decision_gates.py",
+    "tests/test_merge_pair_decisions.py",
+    "tests/test_merge_proposal_decisions.py",
+    "tests/test_merge_proposal_listing.py",
+    "tests/test_relation_conflicts.py",
+    "tests/test_review_merge_tool.py",
+    "tests/test_review_split_tool.py",
+    "tests/test_sidecar_inventory_coverage.py",
+    "tests/test_split_coordinator.py",
+    "tests/test_split_coordinator_live.py",
+    "tests/test_split_suggestion_decisions.py",
+    "tests/test_split_suggestion_decisions_service.py",
+    "tests/test_split_suggestion_listing.py",
+    "tests/test_split_unmerge_guard_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only pairs whose two entities are visible person entities in one namespace are listed or decided, for a caller with no namespace too. (src/menhir/services/merge_proposal_service.py:299-328; src/menhir/services/merge_proposal_service.py:512-513; src/menhir/services/merge_proposal_service.py:540-548)"
+    },
+    {
+      "id": "I2",
+      "text": "Approve answers a proposal that exists now, for that exact pair; it is not a general merge command. The same holds for marking a split suggestion as one person. (src/menhir/services/merge_proposal_service.py:518-537; src/menhir/services/split_suggestion_service.py:447-463)"
+    },
+    {
+      "id": "I3",
+      "text": "A pair an operator kept apart, or one the journal shows was unmerged, is not proposed again, and a failed read of those decisions is raised rather than read as no decisions. (src/menhir/services/merge_proposal_service.py:379-408; src/menhir/services/split_suggestion_service.py:269-284)"
+    },
+    {
+      "id": "I4",
+      "text": "An exact total is reported only when no scan was cut short; otherwise it is null and the result says it was truncated or sampled. (src/menhir/services/merge_proposal_service.py:370-376; src/menhir/services/split_suggestion_service.py:385-389)"
+    },
+    {
+      "id": "I5",
+      "text": "A profile that cannot be read leaves that side empty and never fails the list. (src/menhir/services/merge_proposal_service.py:425-440)"
+    },
+    {
+      "id": "I6",
+      "text": "Two kin roles named only by the same episodes are not a conflict, and a family role conflicts with a work role only when their episodes do not overlap. (src/menhir/domain/relation_conflicts.py:83-94; src/menhir/domain/relation_conflicts.py:107-109)"
+    },
+    {
+      "id": "I7",
+      "text": "Both tools are operator tier and namespaced, and review_split refuses arguments that belong to another decision before it reaches the backend. (src/menhir/mcp/tools/ingest/review_merge.py:117-157; src/menhir/mcp/tools/ingest/review_split.py:133-197; src/menhir/mcp/tools/ingest/review_split.py:583-623)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.2.8",
+    "S4.4.1",
+    "S4.4.2",
+    "S4.4.3"
+  ],
+  "exclusions": []
+}

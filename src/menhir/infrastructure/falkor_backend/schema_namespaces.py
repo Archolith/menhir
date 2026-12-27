@@ -7,6 +7,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.live_node_rows import (
+    LIVE_NODE_UUID_CHUNK_SIZE as _LIVE_NODE_UUID_CHUNK_SIZE,
+    collected_uuids as _collected_uuids,
+    reserved_episode_uuids as _reserved_episode_uuids,
+    strict_collected_uuids as _strict_collected_uuids,
+    strict_oldest_value as _strict_oldest_value,
+)
+
+
 class SchemaNamespaceMixin:
     """Schema readiness/bootstrap and namespace counting/capture."""
 
@@ -83,6 +92,66 @@ class SchemaNamespaceMixin:
             if r.get("label")
         }
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _collected_uuids(self._store.execute(
+                "MATCH (n) WHERE n.uuid IN $uuids "
+                "RETURN collect(DISTINCT n.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` some relationship of any type carries as ``r.uuid``.
+
+        One untyped directed match; this is a full relationship scan per chunk.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH ()-[r]->() WHERE r.uuid IN $uuids "
+                "RETURN collect(DISTINCT r.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` any Episodic node names as reserved or resolved.
+
+        No namespace or group filter: a reserved twin or resolved episode may be anywhere.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH (n:Episodic) "
+                "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+                " + [n.resolved_episode_uuid]) AS reserved "
+                "WITH reserved WHERE reserved IN $uuids "
+                "RETURN collect(DISTINCT reserved) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def oldest_item_created_at(self) -> str | None:
+        """Oldest ``created_at`` over Entity and Episodic nodes, as a string."""
+        return _strict_oldest_value(self._store.execute(
+            "MATCH (n) WHERE (n:Entity OR n:Episodic) AND n.created_at IS NOT NULL "
+            "RETURN min(toString(n.created_at)) AS oldest",
+        ))
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
@@ -96,6 +165,36 @@ class SchemaNamespaceMixin:
             params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        from menhir.domain.namespace import normalize_namespace
+
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
+        rows = self._store.execute(
+            self._namespace_doomed_prefix()
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n:Episodic "
+            "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+            " + [n.resolved_episode_uuid]) AS reserved "
+            "WITH reserved WHERE reserved IS NOT NULL "
+            "RETURN DISTINCT reserved AS uuid",
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
+        )
+        return _reserved_episode_uuids(rows)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        rows = self._store.execute(
+            "MATCH (f:EvidenceNamespaceFence) WHERE coalesce(f.erasure_epoch, 0) >= 1 "
+            "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
+        )
+        return [
+            (str(row["key"]), int(row["epoch"]))
+            for row in (rows or [])
+            if row.get("key") is not None
+        ]
 
     def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
         """Every node the namespace delete and the turn purge would remove (ADR 0028 decision 6)."""

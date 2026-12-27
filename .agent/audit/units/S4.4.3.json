@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "S4.4.3",
+  "title": "Entity split and split undo",
+  "responsibility": "Split one entity that mixes two people or things into two, and undo it: choose the episodes that move, plan which facts and typed assertions follow them, prepare and replay the split and its undo as journaled sagas, run each as one fenced graph statement, and keep the pair from being merged again automatically. S2.3.5 repairs the scalar state a split moves.",
+  "parent": "S4.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/entity_split.py",
+    "src/menhir/infrastructure/correlation_queries_split.py",
+    "src/menhir/services/entity_split_service.py",
+    "src/menhir/services/split_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/domain/erasure.py",
+    "src/menhir/domain/merge_eligibility.py",
+    "src/menhir/domain/merge_snapshot.py",
+    "src/menhir/domain/retirement_marker.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/live_visibility_cypher.py",
+    "src/menhir/infrastructure/merge_pair_decisions.py",
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/saga_timeout.py",
+    "src/menhir/mcp/tools/ingest/review_split.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/name_embedding.py",
+    "src/menhir/services/saga_reconcile_outcomes.py",
+    "src/menhir/services/saga_writer_heartbeat.py",
+    "src/menhir/services/saga_writer_outcomes.py",
+    "src/menhir/services/split_unmerge_guard.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/entity_split_service.py#request_split",
+    "src/menhir/services/entity_split_service.py#request_undo",
+    "src/menhir/services/split_coordinator.py#SplitCoordinator.split_node",
+    "src/menhir/services/split_coordinator.py#SplitCoordinator.undo_split",
+    "src/menhir/services/split_coordinator.py#SplitCoordinator.replay_prepared_row",
+    "src/menhir/domain/entity_split.py#plan_split",
+    "src/menhir/domain/entity_split.py#check_undo_allowed",
+    "src/menhir/infrastructure/correlation_queries_split.py#CorrelationSplitMixin.split_entity",
+    "src/menhir/infrastructure/correlation_queries_split.py#CorrelationSplitMixin.undo_split_entity"
+  ],
+  "tests": [
+    "tests/infrastructure/test_entity_split_backend_parity.py",
+    "tests/infrastructure/test_entity_split_reads.py",
+    "tests/test_departed_subjects.py",
+    "tests/test_departed_subjects_backfill.py",
+    "tests/test_entity_split.py",
+    "tests/test_entity_split_service.py",
+    "tests/test_review_split_tool.py",
+    "tests/test_split_coordinator.py",
+    "tests/test_split_coordinator_live.py",
+    "tests/test_split_unmerge_guard_live.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Only an exact execute=True writes; anything else returns a preview, and a name that cannot be embedded refuses before the coordinator writes. (src/menhir/services/entity_split_service.py:42-81; src/menhir/services/split_coordinator.py:387-393)"
+    },
+    {
+      "id": "I2",
+      "text": "A split must move at least one live, visible episode and leave at least one behind; an episode that does not mention the entity is refused. (src/menhir/domain/entity_split.py:177-204)"
+    },
+    {
+      "id": "I3",
+      "text": "A fact or typed assertion moves only when every episode it cites moves; one that cites both sides or has no source stays and is reported in the plan. (src/menhir/domain/entity_split.py:224-242; src/menhir/domain/entity_split.py:266-279; src/menhir/domain/entity_split.py:298-316)"
+    },
+    {
+      "id": "I4",
+      "text": "The keep-separate decision is stored before PREPARE, and a failure to store it refuses the split; the undo clears it only after the undo has committed. (src/menhir/services/split_coordinator.py:517-553; src/menhir/services/split_coordinator.py:1146-1150; src/menhir/services/split_coordinator.py:1220-1232)"
+    },
+    {
+      "id": "I5",
+      "text": "The split statement locks the entity, re-checks eligibility and requires the live mentions and moved facts to equal the plan, with another live mention left on the original, or it writes nothing. (src/menhir/infrastructure/correlation_queries_split.py:251-296; src/menhir/infrastructure/correlation_queries_split.py:389-400)"
+    },
+    {
+      "id": "I6",
+      "text": "An undo refuses when the new entity has gained anything the split did not put there: the statement counts every relationship it can account for and compares the total. (src/menhir/infrastructure/correlation_queries_split.py:447-485; src/menhir/domain/entity_split.py:821-877)"
+    },
+    {
+      "id": "I7",
+      "text": "Replay never repairs drift: a row whose graph matches neither the before nor the after fingerprint goes to review without a mutation, and an unfinished merge undo of the same facts blocks the write. (src/menhir/services/split_coordinator.py:586-605; src/menhir/services/split_coordinator.py:660-685; src/menhir/services/split_coordinator.py:1075-1101)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S2.3.5",
+    "S4.4.1",
+    "S4.4.2",
+    "S4.4.4",
+    "S6.4.7"
+  ],
+  "exclusions": []
+}

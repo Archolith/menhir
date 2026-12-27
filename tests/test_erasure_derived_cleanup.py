@@ -420,40 +420,40 @@ def test_counterexample_merge_holding_the_entity_fails_prepare_and_deletes_nothi
 
 
 @pytest.mark.online
-def test_counterexample_entity_not_in_prepare_allowlist_is_flagged_not_deleted(
+def test_entity_not_in_prepare_allowlist_is_locked_and_deleted(
     test_neo4j_repo, tmp_path
 ) -> None:
-    """Allowlist counterexample: an entity that became single-source after the preview was not
-    fenced. Breaks if the cascade deletes any single-source entity regardless of the fenced
-    allowlist (deletable_entity_uuids)."""
+    """An entity the PREPARE preview missed (only found at the delete) is now locked and deleted:
+    the delete re-runs erasure_derived_preview and claims the late entity before the cascade."""
     repo = test_neo4j_repo
     tag = f"test-dcl-allowlist-{uuidlib.uuid4()}"
     try:
         ids = _seed_base(repo, tag)
         adapter, coord, _journal, _db = _coordinator(repo, tmp_path)
         real_preview = adapter.erasure_derived_preview
+        calls = {"n": 0}
 
-        def stale_preview(erased_uuids, *, twin_found=None):
+        def stale_first_preview(erased_uuids, *, twin_found=None):
             out = dict(real_preview(erased_uuids, twin_found=twin_found))
-            # Sanity: with a fresh preview the entity WOULD have been fenced for deletion.
-            assert out["entities_delete"] == [ids["entity"]]
-            out["entities_delete"] = []
+            calls["n"] += 1
+            if calls["n"] == 1:
+                # Sanity: with a fresh preview the entity WOULD have been fenced at PREPARE.
+                assert out["entities_delete"] == [ids["entity"]]
+                out["entities_delete"] = []
             return out
 
-        adapter.erasure_derived_preview = stale_preview  # type: ignore[method-assign]
+        adapter.erasure_derived_preview = stale_first_preview  # type: ignore[method-assign]
         try:
             outcome = coord.erase_memory(ids["queue"])
         finally:
             del adapter.erasure_derived_preview  # restore the class method
 
-        assert outcome["derived"]["entities_deleted"] == 0
-        assert outcome["derived"]["entities_flagged"] == 1
-        ent = _entity(repo, ids["entity"])
-        assert ent is not None, "an unfenced entity must never be deleted"
-        assert ent["pending"] is True
-        assert [r["kind"] for r in _repairs(repo, tag) if r["item"] == ids["entity"]] == [
-            "entity"
-        ]
+        assert calls["n"] == 2, "the delete must re-run the preview to find the late entity"
+        assert outcome["derived"]["entities_deleted"] == 1
+        assert outcome["derived"]["entities_flagged"] == 0
+        assert _entity(repo, ids["entity"]) is None
+        assert [r for r in _repairs(repo, tag) if r["item"] == ids["entity"]] == []
+        assert _edge(repo, ids["edge"]) is None
     finally:
         _cleanup(repo, tag)
 

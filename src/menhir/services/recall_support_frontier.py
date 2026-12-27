@@ -492,8 +492,7 @@ class RecallFrontierMixin:
         # Per-row gate verdict: an advisory here on a surfaced row is where a real gap would show.
         for d in plan.decisions:
             _audit.audit("gate", d.outcome, namespace=namespace,
-                         details={"candidate_uuid": d.candidate_uuid, "attribute": d.slot_attribute,
-                                  "gate": d.gate, "reason": d.reason})
+                         details={"candidate_uuid": d.candidate_uuid, "gate": d.gate})
         _audit.audit("result", "suppressed" if plan.any_suppressed else "no_suppression",
                      namespace=namespace,
                      details={"suppressed": sorted(plan.suppressed_uuids), "rows": len(rows)})

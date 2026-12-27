@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.3.6",
   "title": "Explorer app, router, taxonomy, and backend explorer read repositories",
-  "responsibility": "The developer Explorer surface: src/menhir/explorer/__init__.py and app.py expose the create_app factory (no module-level FastAPI instance), integration.py mounts the router, explorer_app_core.py provides scrubbed JSON/templates and the bounded query-filtered packet request, explorer_app_helpers.py delegates reads to the backend explorer repository and enforces tier/privacy guards, explorer_app_router.py registers all /explorer routes with a router-level readonly floor and agent-tier escalations, feature_taxonomy.py classifies telemetry operations into dashboard parents, and the Neo4j/FalkorDB explorer repositories implement the read-only graph queries behind those routes. Risk is high because the router is an auth boundary for graph reads and candidate writes, privacy redaction is applied to browser payloads, and the two backend repositories must stay behaviorally parallel.",
+  "responsibility": "The developer Explorer surface: src/menhir/explorer/__init__.py and app.py expose the create_app factory (no module-level FastAPI instance), integration.py mounts the router, explorer_app_core.py provides scrubbed JSON/templates and the bounded query-filtered packet request, explorer_app_helpers.py delegates reads to the backend explorer repository and enforces tier/privacy guards, explorer_app_router.py registers all /explorer routes with a router-level readonly floor and agent-tier escalations, feature_taxonomy.py classifies telemetry operations into dashboard parents, and the Neo4j/FalkorDB explorer repositories implement the read-only graph queries behind those routes. Risk is high because the router is an auth boundary for graph reads and candidate writes, privacy redaction is applied to browser payloads, and the two backend repositories must stay behaviorally parallel. It also owns the node-detail and graph reads both backends share, which withhold text while an erase covers a node (src/menhir/infrastructure/explorer_reads.py).",
   "parent": "S6.3",
   "risk": "high",
   "owns": [
@@ -15,7 +15,8 @@
     "src/menhir/explorer/feature_taxonomy.py",
     "src/menhir/infrastructure/neo4j_backend/explorer.py",
     "src/menhir/infrastructure/falkor_backend/explorer.py",
-    "src/menhir/privacy.py"
+    "src/menhir/privacy.py",
+    "src/menhir/infrastructure/explorer_reads.py"
   ],
   "watches": [
     "src/menhir/explorer/recall_lab.py",
@@ -33,7 +34,8 @@
     "src/menhir/__init__.py",
     "src/menhir/services/lifecycle_consolidation.py",
     "src/menhir/extensions.py",
-    "src/menhir/services/lifecycle_service.py"
+    "src/menhir/services/lifecycle_service.py",
+    "src/menhir/mcp/withheld.py"
   ],
   "entry_points": [
     "src/menhir/explorer/app.py#create_app",
@@ -50,7 +52,8 @@
     "src/menhir/infrastructure/neo4j_backend/explorer.py#Neo4jExplorerRepository.recent_episodes",
     "src/menhir/infrastructure/neo4j_backend/explorer.py#Neo4jExplorerRepository.node_detail",
     "src/menhir/infrastructure/falkor_backend/explorer.py#FalkorExplorerRepository.recent_episodes",
-    "src/menhir/infrastructure/falkor_backend/explorer.py#FalkorExplorerRepository.graph_elements"
+    "src/menhir/infrastructure/falkor_backend/explorer.py#FalkorExplorerRepository.graph_elements",
+    "src/menhir/infrastructure/explorer_reads.py#fetch_node_detail"
   ],
   "tests": [
     "tests/test_explorer_app.py",

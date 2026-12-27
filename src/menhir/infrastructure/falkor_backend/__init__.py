@@ -82,3 +82,8 @@ class FalkorBackend(
         from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
 
         sweep_unlinked_reserved_twins(self._store)
+
+    def clear_old_repair_receipts(self) -> int:
+        from menhir.infrastructure.view_erase_cleanup import clear_old_receipts
+
+        return clear_old_receipts(self._store)

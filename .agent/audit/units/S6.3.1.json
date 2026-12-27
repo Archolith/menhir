@@ -22,7 +22,8 @@
     "src/menhir/config/__init__.py",
     "src/menhir/core/__init__.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
-    "src/menhir/privacy.py"
+    "src/menhir/privacy.py",
+    "src/menhir/services/view_erase_cleanup.py"
   ],
   "entry_points": [
     "src/menhir/cli/__init__.py#_root",

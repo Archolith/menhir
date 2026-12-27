@@ -62,6 +62,10 @@ class _CountNeo4j:
     calls: list[dict[str, object]] = field(default_factory=list)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
+        # reject_candidate reads the node's fence key before its guarded delete; the node is
+        # found here, so answer that read without recording it, so calls[0] stays the mutation.
+        if "AS fence_key" in query:
+            return [{"fence_key": "default"}]
         self.calls.append({"query": query, "params": params or {}})
         return [{self.count_key: self.count}]
 

@@ -86,7 +86,7 @@ Public REST:
   - `POST /api/phase3/run` (agent tier) — run one personal-memory View consolidation pass over an explicit namespace (real LLM, all bias guards on); black-box surface for the `archolith-bench menhir-phase3` benchmark. When event history is enabled (default off), also runs event consolidation over an independent `:EventConsolidationWatermark` cursor and reports bounded Phase-3 event metrics (`event_namespaces_processed`, `event_namespaces_failed`, `event_assertions_recorded`, `event_assertions_created`, `event_views_rebuilt`, `event_llm_calls`). The response also reports effective `counter_enabled`, lane-specific `scalar_llm_calls`, and `event_dirty_after` (null when events are off; otherwise a one-row read beyond the event watermark). A processed namespace count alone does not prove that all event pages completed.
   - `GET /api/phase3/status` (readonly) — scalar-dirty flag (scalar turns left past the cursor at the configured perceiver version; false when the scalar lane is off) + `:TurnEvidence` count
   - `GET /api/views` (readonly) — current counter Views (each with value `history`/`superseded`) and `subject='perception'` abstention receipts, split
-  - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace
+  - `POST /api/phase3/reset` (agent tier) — tear down a throwaway namespace: graphiti partition (Views + watermark) PLUS namespace-keyed `:TurnEvidence`; refuses the default/shared namespace. The reply carries `op_id` when the reset has its own erase id
   - public memory endpoints. `POST /api/memory` takes an optional `role` (`user`, `assistant`, `tool`, `agent`, `system`, matched exactly; anything else is a 422, or a 400 through the internal backend bridge) naming the speaker of `episode`. Menhir never infers the speaker from the text, so a `user:` prefix grants nothing; a grounded episode takes its role from its turn evidence (#271). A namespace that cannot be a graphiti group id (a dot, surrounding spaces) or a non-blank `occurred_at` that is not ISO-8601 is a 400, whatever the role or `store_only`. The MCP `add_memory` and `add_memory_and_track` tools take the same `role` (an invalid value is refused with a `Cannot store memory` message before any write).
 - Internal backend transport:
   - `/api/internal/backend/*`
@@ -162,7 +162,7 @@ Behaviors that surprise callers:
   connectors that cannot set headers); it is stripped from the scope after validation.
 - Invalid/missing token on a protected path returns `401 {"code": "unauthorized"}`.
 - **`tools/list` is scoped to the caller's tier** (`TierFilteredFastMCP` in
-  `src/menhir/api/mcp_remote.py`): `readonly` sees 15 tools, `agent` 26, `operator` all 44.
+  `src/menhir/api/mcp_remote.py`): `readonly` sees 29 tools, `agent` 49, `operator` all 78.
   Invocation was already gated in `contracts.py`; filtering the advertised catalog too is
   defense in depth, and it stops small models from spending prompt budget on — and
   mis-selecting from — tools they cannot invoke. An **empty** tier (local stdio trust,
@@ -187,7 +187,7 @@ In production, each OAuth `client_id` must appear in the digest-bound client pol
 
 | Profile | What it covers |
 |---------|----------------|
-| `core` | recall, context, structure, provenance, `add_memory`, everyday todos |
+| `core` | recall, context, structure, provenance, `add_memory`, `add_preference`, everyday todos |
 | `curate` | flagging, promotion, deletion, candidates, conflicts, artifacts, todo lifecycle, ingest |
 | `operate` | stats, entropy, enrichment and scheduler control |
 | `admin` | `list_clients`, `mint_client`, `revoke_client`, `delete_namespace` |
@@ -232,6 +232,20 @@ export MENHIR_OPERATOR_KEY="" MENHIR_AGENT_KEY="" MENHIR_READONLY_KEY="" MENHIR_
 ## Tools
 
 Group ids: `mcp.group.ingest`, `mcp.group.processing`, `mcp.group.conflicts`, `mcp.group.recall`, `mcp.group.operator`, `mcp.group.context`, `mcp.group.stats`, `mcp.group.todos`, `mcp.group.structure`
+
+### `add_preference`
+Concept id: `mcp.tool.add_preference`
+
+Save a lasting instruction as an ordinary preference. Requires write access, core catalog 10.
+Supply `text` and `applies_to` (general, project, situation or unknown). Include the indexed
+`project` where observed and a `situation` only for a conditional rule. Set `explicit=true`
+only when `user_statement` quotes a scope the user actually specified. Use this for corrections too.
+An unmatched project is unknown. A repeat in two distinct indexed projects can generalize
+identical wording within one `namespace`. This never creates a startup pin.
+
+When calling `recall_memories`, pass `file_context_project` even without a file to check applicability.
+Read `preference_scope` on both ranked and source hits. If `applies_here` is false, treat the
+preference as context only. Check any situation against the current task.
 
 ### `add_memory`
 Concept id: `mcp.tool.add_memory`
@@ -342,6 +356,9 @@ Concept id: `mcp.tool.add_candidate`
 
 Stage a low-trust memory/friction candidate for human review — not recalled until
 approved with `review_candidate` (or the Explorer's candidate approval flow).
+- For a suggested preference, use the scope fields from `add_preference` and send
+  `source_projects` as a list of {project, sessions, inferred} records. Unknown projects are null.
+  Session counts describe evidence. They never count as extra projects.
 - **`content`** (str): The candidate content to stage for review.
 - **`source`** (str): Source label for where this candidate originated.
 - **`cluster_id`** (str): Cluster identifier for grouping related candidates.
@@ -801,8 +818,9 @@ Delete a specific memory node and all its relationships.
 - **`node_uuid`** (str): The UUID of the memory node to delete.
 - Also deletes facts/entities derived only from it. Shared ones are stripped of the erased episode
   and flagged `rederive_pending`; their text is blanked at erase time and hidden from recall until
-  the `derived_rederive` job rebuilds it from the remaining sources. Reasons include `prepare_failed` (did not run) and `erased_incomplete` (items without
-  provenance, or a missing twin).
+  the `derived_rederive` job rebuilds it from the remaining sources. Reasons include `prepare_failed` (did not run) and `erased_incomplete` (items without provenance, a missing twin, an entity held by another unfinished operation, or saved search queries that could not be checked).
+- The reply ends with `Erase id: <id>.` when the erase has its own id. REST `DELETE /api/memory/{uuid}`
+  returns it as `op_id`.
 
 ### `delete_memories`
 Concept id: `mcp.tool.delete_memories`
@@ -816,7 +834,8 @@ path and messages. This is how the `default` namespace is cleared, since `delete
   have this forced.
 - **`dry_run`** (bool, optional): Defaults to **true**, which reports what each id resolves to
   without erasing. Pass false to erase.
-- Returns `results` (one per distinct id: `id`, `reason`, `message`) and `totals` by reason. Ids
+- Returns `results` (one per distinct id: `id`, `reason`, `message`, plus `op_id` when the erase
+  has its own id) and `totals` by reason. Ids
   run sequentially, and a failure on one id does not stop the rest. Once the 90 s budget is spent,
   the remaining ids are reported as `not_run`.
 
@@ -844,7 +863,9 @@ spaces around it.
 Includes the namespace's TODOs and WorkArtifacts and their unshared subordinates; not the
 structure graph. Results carry `by_label`, `complete` and `incomplete_reasons` (reason codes).
 `complete` is the field to check: an empty `incomplete_reasons` does not prove the erase was
-complete. Dry runs also list `not_covered`.
+complete. Dry runs also list `not_covered`. A real erase also returns its `op_id`. If content is
+left behind, the call fails with a message naming the erase an operator must finish (REST 500
+`erasure_unfinished`; the MCP error code is `internal`).
 - **`namespace`** (str): The namespace silo to delete.
 - **`max_nodes`** (int, optional): Safety gate — refuses deletion if the namespace has
   more nodes than this (default: 200).
@@ -853,6 +874,24 @@ complete. Dry runs also list `not_covered`.
   without deleting anything (default: false).
 - This is a blast-radius guard, not a backup — deletion is still irreversible once it
   proceeds. Take a real backup first for anything you can't afford to lose.
+
+### `erase_status`
+Concept id: `mcp.tool.erase_status`
+Required tier: `operator`
+
+Read back one erase's recorded progress and outcome, using the `op_id` its reply gave. Read-only:
+reports what the journal records and changes nothing. Backend operation `erase_status`; there is
+no named REST route (only the internal backend bridge) and no CLI command.
+- **`op_id`** (str): The erase id its reply gave. Required; blank is refused.
+- **`namespace`** (str, optional): Restrict visibility to this namespace. Empty means any
+  namespace (not the default silo); a pinned client has this forced.
+- Reply: `found` and `erase`, with `op_id`, `target`, `status` (`finished`,
+  `closed_unfinished`, `unfinished`, `needs_operator`, `not_started` or `unknown`), `result`, `result_recorded`, `started_at`,
+  `finished_at`, `next_retry_at` and `next_step`.
+- `closed_unfinished` means an operator closed the erase with `menhir saga clear-review` before
+  its purge was confirmed, so some text may remain.
+- Refusals: `invalid_argument` for a blank `op_id`; `not_found` when no erase with that id is
+  visible to the caller.
 
 ### `close_memory`
 Concept id: `mcp.tool.close_memory`
@@ -1181,28 +1220,12 @@ Query the structural code graph for project layout, files, imports, tests, and e
 - **`project`** (str, optional): Project name — required for all query types except `projects`.
 - **`path`** (str, optional): File path filter for `files`, `imports`, `tests`, `blast_radius`, `affected_tests`, `symbols`, and `context` queries. For `blast_radius` and `affected_tests`, accepts comma-separated paths.
 - Faster and more context-efficient than globbing/grepping for structural questions.
-- `blast_radius`: traces direct importers, transitive importers, affected tests, and cross-project refs for changed files. Lists the 20 nearest transitive importers and counts the rest.
-- `affected_tests`: returns the minimal test set for changed files with a ready-to-run pytest command. Says when the index is partial, so the list may be short.
+- `blast_radius`: traces direct importers, transitive importers, and affected tests for changed files. Lists the 20 nearest transitive importers and counts the rest. "Cross-project impact" lists the projects that depend on this one; the projects this one depends on are listed separately, as not impacted. Says when some imports could not be followed, so files may be missing. For Python it also names the changed functions whose callers are not certain, and those whose name nothing uses.
+- `affected_tests`: returns the minimal test set for changed files with ready-to-run commands, one per stack (pytest, vitest, cargo and so on), each run from its stack root. A stack with a changed file but no selected test gets its full suite. Files with no known test runner are listed. Says when the index is partial or some imports could not be followed, so the list may be short.
 - `symbols`: list all classes/functions/methods in a file (exact path), directory prefix (trailing `/`), or whole project.
 - `context`: combined view — file summary + symbols + import graph for one file. Replaces 3 separate queries.
 - `files` output includes `[hot:N]` tag when a file has been modified N times since last full scan.
 - Use `ingest_project` to scan a project directory into the graph; a background watcher auto-refreshes every 30 minutes.
-
-### `rate_recall`
-Concept id: `mcp.tool.rate_recall`
-Required tier: `agent`
-
-Report how useful a prior recall/context result was — an operational quality signal for
-the usage dashboard. Self-reported (`agent_inference` grade); never affects memory heat,
-promotion, or ranking, so rate honestly. Call shortly after acting on a
-`recall_memories`/`recall_context_memories`/`read_flagged_memories`/`build_context` result.
-- **`score`** (str): One of `useful` (you cited/reused specific content), `partial`
-  (confirmed/narrowed direction but needed other sources), `noise` (irrelevant/stale/wrong),
-  or `unused` (not consulted).
-- **`recall_id`** (str, optional): The `recall_id` token from the recall response. If
-  omitted, rates the most recent unrated recall in this session.
-- **`reason`** (str, optional): Short note on why.
-- Returns confirmation of the rated recall, or an error if no matching recall exists.
 
 ### `get_memory_stats`
 Concept id: `mcp.tool.get_memory_stats`

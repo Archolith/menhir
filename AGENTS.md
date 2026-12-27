@@ -41,12 +41,15 @@ These instructions apply to the entire repository.
 - Run the smallest credible tests for the changed behavior on the maintainer machine. Use
   `query_structure(query_type="affected_tests")` as one selection input, then confirm it from callers,
   contracts, and existing tests because an empty or stale structural mapping is not evidence that no test
-  is needed. Add direct contract/regression tests for every changed deployment boundary and run matching
+  is needed. `python scripts/select_tests.py --base origin/main` prints what CI will run for your change; it
+  follows imports only, so it is a second input with the same limit. Add direct contract/regression tests for every changed deployment boundary and run matching
   lint/static checks on changed paths.
 <!-- beacon:guardrail id=ci-before-publication severity=high -->
 - Do not run the complete repository suite locally as a routine implementation or deployment step. Push the
-  reviewed commit and let required CI run the complete suite on that exact SHA. Production publication or
-  promotion must remain blocked until all required CI checks for that SHA are green.
+  reviewed commit: CI runs only the affected tests on a pull request push (`scripts/select_tests.py`), and the
+  merge queue runs the complete suite, Windows and Python 3.13 included, on the exact SHA that becomes `main`.
+  A green pull request run is not evidence for the complete suite; its summary names the test files it left out.
+  Production publication or promotion must remain blocked until a complete run for that SHA is green.
 <!-- /beacon -->
 - If CI fails, reproduce the failing test plus its affected neighbors locally, fix them, and push the new SHA;
   do not repeatedly rerun the complete suite on the maintainer machine. A broad local run is exceptional and

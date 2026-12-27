@@ -443,16 +443,17 @@ def test_snapshot_identity_retries_persistence_after_failure(tmp_path: Path) -> 
 
 
 def test_project_parameter_binding_preserves_literals_and_comments():
-    from menhir.infrastructure.falkor import _bind_project_parameters
+    # The project publication binds its parameters through the command plan's binder (#1175).
+    from menhir.infrastructure.falkor_atomic import _bind_parameters
 
     query = "RETURN $value, '$value datetime()', `$value` // $missing\n/* $missing */"
-    assert _bind_project_parameters(
-        query, {"value": "untrusted '$value'"}, "step0"
+    assert _bind_parameters(
+        query, {"value": "untrusted '$value'"}, "mx_p0"
     ) == (
-        "RETURN $step0.value, '$value datetime()', `$value` // $missing\n/* $missing */"
+        "RETURN $mx_p0.value, '$value datetime()', `$value` // $missing\n/* $missing */"
     )
-    with pytest.raises(ValueError, match="missing structure parameter"):
-        _bind_project_parameters("RETURN $missing", {}, "step0")
+    with pytest.raises(ValueError, match="missing atomic write parameter"):
+        _bind_parameters("RETURN $missing", {}, "mx_p0")
 
 
 @pytest.mark.parametrize(

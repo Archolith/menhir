@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 from menhir.cli import app
 from menhir.config import MemorySettings
 from menhir.infrastructure import graph_backend, logging_config
+from menhir.infrastructure.view_erase_cleanup import clear_old_receipts
 from menhir.services.view_erase_cleanup import run_view_erase_cleanup
 
 pytestmark = pytest.mark.unit
@@ -297,3 +298,14 @@ def test_applied_output_never_contains_planted_sentinel(
 
     assert result.exit_code == 0
     assert SENTINEL not in result.output
+
+
+def test_clear_old_receipts_pages_through_receipts_and_leaves_views() -> None:
+    store = FakeStore(heads=["h1"], targets={"h1": "counter"}, receipts=["r1", "r2", "r3"])
+
+    assert clear_old_receipts(store, page_size=2) == 3
+    assert store.receipts == []
+    assert store.targets == {"h1": "counter"}
+    assert clear_old_receipts(store, page_size=2) == 0
+    with pytest.raises(ValueError):
+        clear_old_receipts(store, page_size=0)

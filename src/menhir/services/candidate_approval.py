@@ -33,6 +33,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from menhir.domain.candidate_write import build_candidate_write, evidence_text_for
+from menhir.domain.erasure import only_saved_queries_unchecked
 from menhir.domain.ingest import CopySource, episode_ingest_key
 from menhir.domain.mention_subject import match_mention_subject
 from menhir.domain.namespace import normalize_namespace
@@ -849,9 +850,11 @@ async def reject_structured_candidate(
         result = await asyncio.to_thread(
             erasure_coordinator.erase_memory, episode, caller_namespace=data_ns
         )
-        reason = (result or {}).get("reason")
+        outcome = result or {}
+        reason = outcome.get("reason")
+        finished = reason in DELETION_SUCCEEDED_REASONS or only_saved_queries_unchecked(outcome)
         # Nothing left to erase is what an earlier, interrupted reject leaves behind.
-        if reason not in DELETION_SUCCEEDED_REASONS and reason != NOTHING_TO_ERASE:
+        if not finished and reason != NOTHING_TO_ERASE:
             code = f"reject_erase_failed:{reason}"
             aborted = await asyncio.to_thread(
                 adapter.abort_candidate_reject,

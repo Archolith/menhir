@@ -38,9 +38,10 @@ Semantics:
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from menhir.domain.erasure import ERASED_MARKER
@@ -49,6 +50,7 @@ from menhir.infrastructure.telemetry.erasure_inventory import (
     CONTEXT_HOLDER_COLUMNS,
     ContentColumn,
     ErasureShape,
+    unreachable_row_sql,
 )
 
 logger = logging.getLogger(__name__)
@@ -168,8 +170,8 @@ def namespace_bounds_missing_tables(
 
 # SUBJECT_TYPE values (``erasure_subjects.subject_type``) feeding each purge bucket.
 _OP_BUCKET_TYPES: dict[str, tuple[str, ...]] = {
-    "node": ("NODE_UUID", "DERIVED_UUID", "EPISODE_UUID", "FLAGGED_UUID"),
-    "episode": ("NODE_UUID", "DERIVED_UUID", "EPISODE_UUID"),
+    "node": ("NODE_UUID", "DERIVED_UUID", "DEPARTED_UUID", "EPISODE_UUID", "FLAGGED_UUID"),
+    "episode": ("NODE_UUID", "DERIVED_UUID", "DEPARTED_UUID", "EPISODE_UUID"),
     "namespace": ("NAMESPACE",),
     "session": ("SESSION_ID",),
 }
@@ -239,8 +241,10 @@ def _in_values(
     """The right-hand side of ``key IN (...)`` and its params, or None when no subject exists.
 
     Op mode returns a subquery over ``erasure_subjects`` (one bound op id); in-memory mode
-    returns one placeholder per value. ``present`` is the set of subject types the op holds
-    (None means unknown: assume every bucket is populated).
+    binds the subject set as ONE JSON array expanded by ``json_each``, so the statement's
+    bound-variable count stays at one however many subjects there are (SQLite caps them).
+    ``present`` is the set of subject types the op holds (None means unknown: assume every
+    bucket is populated).
     """
     if subjects.op_id is not None:
         bucket = _bucket_for(key_column)
@@ -260,7 +264,7 @@ def _in_values(
     values = _subject_set_for(key_column, subjects, holders=holders)
     if not values:
         return None
-    return ",".join("?" for _ in values), list(values)
+    return "SELECT value FROM json_each(?)", [json.dumps(list(values))]
 
 
 def _present_types(conn: sqlite3.Connection, subjects: ErasureSubjects) -> "frozenset[str] | None":
@@ -588,20 +592,90 @@ def waived_ceilings(conn: sqlite3.Connection) -> dict[str, int]:
     }
 
 
-def record_residue_waiver(conn: sqlite3.Connection, *, note: str) -> dict[str, dict]:
-    """Freeze today's unaddressable rows as accepted residue. One-time operator action.
+def _unreachable_where(
+    conn: sqlite3.Connection, entry: ContentColumn, ceiling: int | None = None
+) -> str | None:
+    """Predicate for the rows of ``entry`` that hold content no subject key can reach.
+
+    Binds one value, ``ERASED_MARKER``. None when the entry can strand nothing here. The census
+    and the waiver both read it, so a waiver covers exactly the rows the census reports.
+    """
+    if not _table_exists(conn, entry.table):
+        return None
+    # Registry-provided identifiers; the one VALUE is bound.
+    populated = f"{entry.column} IS NOT NULL AND {entry.column} != '' AND {entry.column} != ?"
+    if ceiling is not None:
+        pk = _integer_pk(conn, entry.table)
+        if pk is not None:
+            # Bounded exclusion: only the rows that existed when the waiver was recorded.
+            # Anything written since has a higher id and is still counted.
+            populated = f"{populated} AND {pk} > {int(ceiling)}"
+    if entry.shape is ErasureShape.UNADDRESSABLE:
+        return populated
+    if entry.shape is ErasureShape.INDEXED_SUBJECT:
+        if not (entry.via_table and entry.via_key and entry.row_key):
+            return None
+        if not _table_exists(conn, entry.via_table):
+            return None
+        # Populated content with no subject row at all can never be matched by an erasure.
+        where = (
+            f"{populated} AND NOT EXISTS (SELECT 1 FROM {entry.via_table} "
+            f"WHERE {entry.via_table}.{entry.via_key} = {entry.table}.{entry.row_key})"
+        )
+        for col in entry.extra_key_columns:
+            # A namespace key still lets a namespace erase reach the row.
+            where += f" AND ({col} IS NULL OR {col} = '')"
+        return where
+    # Stranded only when EVERY key column is empty. One populated key still lets some
+    # subject set address the row, so it is reachable in principle and not counted here.
+    key_empty = unreachable_row_sql(entry)
+    return f"{populated} AND {key_empty}" if key_empty else None
+
+
+def waivable_columns(
+    conn: sqlite3.Connection, columns: Collection[str]
+) -> dict[str, ContentColumn]:
+    """Registry entries for the ``"table.column"`` names, or ``ValueError`` for a bad name."""
+    entries = {f"{e.table}.{e.column}": e for e in CONTENT_COLUMNS}
+    named = sorted(set(columns))
+    unknown = [key for key in named if key not in entries]
+    if unknown:
+        raise ValueError(f"not a content column of the sidecar: {', '.join(unknown)}")
+    unbounded = [
+        key
+        for key in named
+        if _table_exists(conn, entries[key].table) and _integer_pk(conn, entries[key].table) is None
+    ]
+    if unbounded:
+        raise ValueError(
+            f"cannot be waived, the table has no integer primary key: {', '.join(unbounded)}"
+        )
+    return {key: entries[key] for key in named}
+
+
+def record_residue_waiver(
+    conn: sqlite3.Connection, *, note: str, columns: Collection[str]
+) -> dict[str, dict]:
+    """Freeze today's unaddressable rows in ``columns`` as accepted residue. Operator action.
+
+    ``columns`` names each accepted column as ``"table.column"``. Nothing else is waived, so
+    accepting one known batch cannot also hide content stranded somewhere nobody looked.
+    Raises ``ValueError``, before writing any waiver, for a name that is not in the registry
+    or whose table has no integer primary key to bound the waiver with. A named column with no
+    unaddressable rows records nothing. Waivers already recorded are left as they are.
 
     **Why a ceiling and not a rule.** The obvious implementation of "stop reporting the legacy
     batch" is a predicate like "ignore rows whose key is NULL". That would also swallow every
     row stranded from now on, which is precisely the CF-165 defect re-introduced with a
-    config-shaped lid on it. This instead records the CURRENT maximum id per column, and only
-    rows at or below it are excluded. ``mcp_events.id`` is ``INTEGER PRIMARY KEY AUTOINCREMENT``,
-    so SQLite never reuses an id even after deletes: a row written after this waiver is
-    guaranteed a strictly higher id and is therefore guaranteed to still be reported.
+    config-shaped lid on it. This instead records the highest id among the rows being accepted,
+    and only rows at or below it are excluded. ``mcp_events.id`` is ``INTEGER PRIMARY KEY
+    AUTOINCREMENT``, so SQLite never reuses an id even after deletes: a row written after this
+    waiver is guaranteed a strictly higher id and is therefore guaranteed to still be reported.
 
     Accepting residue does not erase it. The rows keep their content; what changes is that the
     erasure outcome stops counting a known, decided-upon backlog as an open question.
     """
+    entries = waivable_columns(conn, columns)
     conn.execute(
         f"""
         CREATE TABLE IF NOT EXISTS {_WAIVER_TABLE} (
@@ -618,22 +692,22 @@ def record_residue_waiver(conn: sqlite3.Connection, *, note: str) -> dict[str, d
     from datetime import datetime, timezone
 
     now = datetime.now(timezone.utc).isoformat()
-    # Census with any existing waivers ignored, so re-running widens the ceiling to cover
-    # anything that has stranded since -- an explicit operator act, never an automatic one.
-    outstanding = count_unaddressable_content(conn, apply_waivers=False)
     recorded: dict[str, dict] = {}
-    for key, count in outstanding.items():
-        table, column = key.split(".", 1)
-        pk = _integer_pk(conn, table)
-        if pk is None:
-            # Cannot bound it, so refuse rather than waive the whole column forever.
-            logger.warning(
-                "erasure residue waiver: %s has no integer primary key; leaving it reported",
-                key,
-            )
+    for key, entry in entries.items():
+        # Any existing waiver is ignored, so re-running widens the ceiling to cover anything
+        # that has stranded since -- an explicit operator act, never an automatic one.
+        where = _unreachable_where(conn, entry)
+        if where is None:
             continue
-        row = conn.execute(f"SELECT MAX({pk}) FROM {table}").fetchone()
-        max_id = int(row[0]) if row and row[0] is not None else 0
+        # One statement: a row stranded between a count and a separate MAX would be waived
+        # without ever being counted.
+        count, max_id = conn.execute(
+            f"SELECT COUNT(*), MAX({_integer_pk(conn, entry.table)}) "
+            f"FROM {entry.table} WHERE {where}",
+            [ERASED_MARKER],
+        ).fetchone()
+        if not count:
+            continue
         conn.execute(
             f"INSERT INTO {_WAIVER_TABLE} "
             "(table_name, column_name, max_id, row_count, accepted_at, note) "
@@ -641,9 +715,9 @@ def record_residue_waiver(conn: sqlite3.Connection, *, note: str) -> dict[str, d
             "ON CONFLICT(table_name, column_name) DO UPDATE SET "
             "max_id=excluded.max_id, row_count=excluded.row_count, "
             "accepted_at=excluded.accepted_at, note=excluded.note",
-            (table, column, max_id, count, now, note),
+            (entry.table, entry.column, int(max_id), int(count), now, note),
         )
-        recorded[key] = {"max_id": max_id, "row_count": count, "accepted_at": now}
+        recorded[key] = {"max_id": int(max_id), "row_count": int(count), "accepted_at": now}
     return recorded
 
 
@@ -676,49 +750,16 @@ def count_unaddressable_content(
     out: dict[str, int] = {}
     waivers = waived_ceilings(conn) if apply_waivers else {}
     for entry in CONTENT_COLUMNS:
-        if not _table_exists(conn, entry.table):
+        key = f"{entry.table}.{entry.column}"
+        where = _unreachable_where(conn, entry, waivers.get(key))
+        if where is None:
             continue
-        # Registry-provided identifiers; the one VALUE is bound.
-        populated = (
-            f"{entry.column} IS NOT NULL AND {entry.column} != '' AND {entry.column} != ?"
-        )
-        ceiling = waivers.get(f"{entry.table}.{entry.column}")
-        if ceiling is not None:
-            pk = _integer_pk(conn, entry.table)
-            if pk is not None:
-                # Bounded exclusion: only the rows that existed when the waiver was recorded.
-                # Anything written since has a higher id and is still counted.
-                populated = f"{populated} AND {pk} > {int(ceiling)}"
-        if entry.shape is ErasureShape.UNADDRESSABLE:
-            where = populated
-        elif entry.shape is ErasureShape.INDEXED_SUBJECT:
-            if not (entry.via_table and entry.via_key and entry.row_key):
-                continue
-            if not _table_exists(conn, entry.via_table):
-                continue
-            # Populated content with no subject row at all can never be matched by an erasure.
-            where = (
-                f"{populated} AND NOT EXISTS (SELECT 1 FROM {entry.via_table} "
-                f"WHERE {entry.via_table}.{entry.via_key} = {entry.table}.{entry.row_key})"
-            )
-            for col in entry.extra_key_columns:
-                # A namespace key still lets a namespace erase reach the row.
-                where += f" AND ({col} IS NULL OR {col} = '')"
-        else:
-            # Stranded only when EVERY key column is empty. One populated key still lets some
-            # subject set address the row, so it is reachable in principle and not counted here.
-            key_empty = " AND ".join(
-                f"({col} IS NULL OR {col} = '')" for col in entry.key_columns
-            )
-            if not key_empty:
-                continue
-            where = f"{populated} AND {key_empty}"
         row = conn.execute(
             f"SELECT COUNT(*) FROM {entry.table} WHERE {where}", [ERASED_MARKER]
         ).fetchone()
         count = int(row[0]) if row else 0
         if count:
-            out[f"{entry.table}.{entry.column}"] = count
+            out[key] = count
     return out
 
 
@@ -803,4 +844,18 @@ def purge_content(
         rows_affected=rows_affected,
         skipped_unaddressable=tuple(skipped),
         skipped_no_subjects=tuple(no_subjects),
+    )
+
+
+def saved_queries_left(conn: sqlite3.Connection, op_id: str) -> bool:
+    """Whether the opt-in query log still holds query text this operation cannot address.
+
+    Only a namespace erase reaches it (the log is namespace-keyed); a memory erase carries no
+    NAMESPACE subject and leaves its rows behind. A missing table holds nothing, so it is False.
+    """
+    present = _present_types(conn, ErasureSubjects(op_id=op_id))
+    return (
+        "NAMESPACE" not in (present or frozenset())
+        and _table_exists(conn, "recall_query_log")
+        and _has_content(conn, "recall_query_log", "query")
     )

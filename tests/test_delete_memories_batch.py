@@ -20,8 +20,13 @@ from tests.mcp.error_contract import error_of, text_of
 from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
 from menhir.mcp.tools.ingest import delete_memories as batch_module
 from menhir.mcp.tools.ingest.delete_memories import MAX_IDS, DeleteMemoriesTool
-from menhir.mcp.tools.ingest.delete_memory import DeleteMemoryTool, describe_erase
+from menhir.mcp.tools.ingest.delete_memory import (
+    OUTSIDE_NAMESPACE,
+    DeleteMemoryTool,
+    describe_erase,
+)
 from menhir.mcp.tools.ops.list_namespace_memories import ListNamespaceMemoriesTool
+from menhir.services.erasure_resend import unfinished_reply
 
 pytestmark = [pytest.mark.unit]
 
@@ -246,3 +251,99 @@ def test_listing_tool_rejects_an_unknown_kind() -> None:
     result = asyncio.run(ListNamespaceMemoriesTool().execute(kind="entity"))
     error_of(result, code="invalid_argument")
     assert "unknown kind" in text_of(result)
+
+
+def _single_reply(monkeypatch, outcome: dict[str, Any]) -> str:
+    target = _ids(1)[0]
+    backend = _Backend(outcomes={target: outcome})
+    monkeypatch.setattr(DeleteMemoryTool, "get_backend", lambda self: backend)
+    return text_of(asyncio.run(DeleteMemoryTool().execute(node_uuid=target)))
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        {"reason": "erased", "op_id": "op-1"},
+        {"reason": "nothing_to_erase", "op_id": "op-1"},
+        {"reason": "erased_incomplete", "op_id": "op-1"},
+        {"reason": "residual_content_after_purge", "op_id": "op-1"},
+    ],
+    ids=["erased", "nothing_to_erase", "erased_incomplete", "residual_content_after_purge"],
+)
+def test_delete_memory_reply_names_its_own_erase_id_once(monkeypatch, outcome) -> None:
+    text = _single_reply(monkeypatch, outcome)
+    assert text.count("Erase id: op-1.") == 1
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        {"reason": "erased_incomplete", "incomplete_reasons": ["foreign_target"]},
+        {"reason": "invalid_target"},
+        {"reason": OUTSIDE_NAMESPACE, "namespace": "other"},
+        {"reason": "erased"},
+        {"reason": "nothing_to_erase", "op_id": ""},
+    ],
+    ids=["foreign_target", "invalid_target", "outside_namespace", "no_op_id", "empty_op_id"],
+)
+def test_delete_memory_reply_omits_erase_id_without_its_own(monkeypatch, outcome) -> None:
+    text = _single_reply(monkeypatch, outcome)
+    assert "Erase id:" not in text
+
+
+def test_delete_memory_rejects_invalid_uuid_without_an_erase_id(monkeypatch) -> None:
+    backend = _Backend()
+    monkeypatch.setattr(DeleteMemoryTool, "get_backend", lambda self: backend)
+    text = text_of(asyncio.run(DeleteMemoryTool().execute(node_uuid="e")))
+    assert "Erase id:" not in text
+    assert backend.erased == []
+
+
+@pytest.mark.parametrize(
+    "reason", ["namespace_erase_unfinished", "erase_in_progress", "erase_needs_operator"]
+)
+def test_delete_memory_reply_never_names_the_blocking_erases_id(monkeypatch, reason) -> None:
+    text = _single_reply(monkeypatch, unfinished_reply(reason, "op-other"))
+    assert "Erase id:" not in text
+
+
+def test_batch_entries_carry_own_op_id_and_message_does_not_repeat_it(monkeypatch) -> None:
+    with_id, no_id, blocking = _ids(3)
+    backend = _Backend(
+        outcomes={
+            with_id: {"reason": "erased", "op_id": "op-1"},
+            no_id: {"reason": "erased"},
+            blocking: unfinished_reply("erase_in_progress", "op-other"),
+        }
+    )
+    rows = {
+        r["id"]: r
+        for r in _call(monkeypatch, backend, node_uuids=[with_id, no_id, blocking],
+                       dry_run=False)["results"]
+    }
+    assert rows[with_id]["op_id"] == "op-1"
+    assert "Erase id:" not in rows[with_id]["message"]
+    assert "op-1" not in rows[with_id]["message"]
+    assert "op_id" not in rows[no_id]
+    assert "op_id" not in rows[blocking]
+    assert "Erase id:" not in rows[no_id]["message"]
+    assert "Erase id:" not in rows[blocking]["message"]
+
+
+def test_batch_id_in_another_namespace_carries_no_erase_id(monkeypatch) -> None:
+    mine, theirs = _ids(2)
+    backend = _Backend(
+        owners={mine: "default", theirs: "other"},
+        outcomes={mine: {"reason": "erased", "op_id": "op-1"}},
+    )
+    rows = {
+        r["id"]: r
+        for r in _call(monkeypatch, backend, node_uuids=[mine, theirs], namespace="default",
+                       dry_run=False)["results"]
+    }
+    refused = rows[theirs]
+    assert refused["reason"] == "outside_namespace"
+    assert "op_id" not in refused
+    assert "Erase id:" not in refused["message"]
+    assert rows[mine]["op_id"] == "op-1"
+    assert "Erase id:" not in rows[mine]["message"]

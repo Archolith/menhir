@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S4.1.1",
   "title": "Candidate staging store and review transitions",
-  "responsibility": "Stage low-trust CANDIDATE :Entity nodes written by raw Cypher (add_candidate), list them for review (list_candidates) and move them through the review transitions: approve (embed the name, promote to PERSISTENT, run the contradiction check) or reject (delete). The repository owns the staging merge key, the input normalisation shared with the Falkor writer, and the scope-guarded promote and reject statements; CandidateService sequences approval; the three MCP tools gate tier, namespace and refusal wording.",
+  "responsibility": "Stage low-trust CANDIDATE :Entity nodes written by raw Cypher (add_candidate), list them for review (list_candidates) and move them through the review transitions: approve (embed the name, promote to PERSISTENT, run the contradiction check) or reject (delete). The repository owns the staging merge key, the input normalisation shared with the Falkor writer, and the scope-guarded promote and reject statements; CandidateService sequences approval; the three MCP tools gate tier, namespace and refusal wording. Also owns the best-effort name embedding shared with entity splits. Approval of structured candidates is S4.1.8.",
   "parent": "S4.1",
   "risk": "high",
   "owns": [
@@ -10,7 +10,8 @@
     "src/menhir/services/candidate_service.py",
     "src/menhir/mcp/tools/ingest/add_candidate.py",
     "src/menhir/mcp/tools/ingest/list_candidates.py",
-    "src/menhir/mcp/tools/ingest/review_candidate.py"
+    "src/menhir/mcp/tools/ingest/review_candidate.py",
+    "src/menhir/services/name_embedding.py"
   ],
   "watches": [
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
@@ -21,7 +22,15 @@
     "src/menhir/mcp/tools/ops/review_inbox.py",
     "src/menhir/core/tenancy.py",
     "src/menhir/domain/namespace.py",
-    "src/menhir/services/lifecycle_service.py"
+    "src/menhir/services/lifecycle_service.py",
+    "src/menhir/domain/candidate_write.py",
+    "src/menhir/domain/erased_keys.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/domain/structured_candidate.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/services/candidate_approval.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/candidate_repository.py#CandidateRepository",
@@ -29,7 +38,8 @@
     "src/menhir/services/candidate_service.py#CandidateService",
     "src/menhir/mcp/tools/ingest/add_candidate.py#AddCandidateTool",
     "src/menhir/mcp/tools/ingest/list_candidates.py#ListCandidatesTool",
-    "src/menhir/mcp/tools/ingest/review_candidate.py#ReviewCandidateTool"
+    "src/menhir/mcp/tools/ingest/review_candidate.py#ReviewCandidateTool",
+    "src/menhir/services/name_embedding.py#embed_entity_name"
   ],
   "tests": [
     "tests/test_candidate_repository.py",
@@ -37,7 +47,8 @@
     "tests/test_candidate_review_431.py",
     "tests/test_issue_926_candidate_merge_key.py",
     "tests/test_candidate_namespace_scope.py",
-    "tests/test_add_candidate_tool.py"
+    "tests/test_add_candidate_tool.py",
+    "tests/test_entity_split_service.py"
   ],
   "invariants": [
     {

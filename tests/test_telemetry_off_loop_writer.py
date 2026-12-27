@@ -216,18 +216,6 @@ def test_strict_drain_raises_while_writes_are_stuck() -> None:
 
 
 
-def test_queued_receipt_failure_warning_does_not_include_private_details(caplog) -> None:
-    writer = TelemetryWriter()
-
-    def fail():
-        raise RuntimeError("synthetic-sensitive-database-details")
-
-    assert writer.submit("recall_receipt", fail)
-    assert writer.drain(5)
-    assert "Could not register queued recall receipt (RuntimeError)" in caplog.text
-    assert "synthetic-sensitive" not in caplog.text
-
-
 def test_drain_from_writer_thread_does_not_deadlock() -> None:
     writer = TelemetryWriter()
     seen: list[bool] = []
@@ -238,6 +226,12 @@ def test_drain_from_writer_thread_does_not_deadlock() -> None:
 
 class _GraphAdapter:
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
+        return []
+
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id: str, *, namespace: str | None = None):
         return []
 
     def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:

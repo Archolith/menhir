@@ -37,7 +37,11 @@
     "src/menhir/mcp/ownership.py",
     "src/menhir/infrastructure/falkor_backend/clock.py",
     "src/menhir/mcp/telemetry/tracker.py",
-    "src/menhir/infrastructure/graph_telemetry.py"
+    "src/menhir/infrastructure/graph_telemetry.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/todo_repository.py#TodoRepository",

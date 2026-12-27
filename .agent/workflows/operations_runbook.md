@@ -109,6 +109,8 @@ stays `PREPARED`, and its `last_error` and the server log name the failure by ex
 The exception is a first attempt that the write fence refused for tenancy before it closed: its
 row is `FAILED`, with no `last_error`, and the same request can be sent again. The subjects it
 recorded stay suppressed.
+An operator can read an erase's recorded progress and outcome at any time with `erase_status`
+(operator tier), giving it the `op_id`; it changes nothing.
 A failure while the graph is deleted leaves writes blocked. A failure in the sidecar purge happens
 after the fence has opened, and a fence that was never sealed blocks nothing.
 
@@ -124,7 +126,9 @@ to `NEEDS_REVIEW`, logs one warning, and an operator finishes it with `complete-
 Writes stay blocked until then if the fence still lists the op. The job retries only an attempt that
 said it ended, or whose owner is proven gone: after a crash with an owner that cannot be proven dead,
 attest its claim token and the job picks the row up. It does nothing while recovery holds the write
-gate. A namespace erase can also be sent again (below), and live replay at start
+gate. Its last result lists the erases it completed under `finished`, and those that ended with
+a recorded reason for being incomplete under `finished_incomplete`; `erase_status` names the reasons.
+A namespace erase can also be sent again (below), and live replay at start
 (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) still replays abandoned erasures. A memory erase has no
 re-send.
 
@@ -203,6 +207,12 @@ an earlier `--include-newer` run added to the erase: they were stored after the 
 The command also refuses when namespace membership cannot be read, and `--include-newer` does not
 override that refusal.
 
+If a memory changed namespace during an erase that was limited to its old namespace, every retry is
+refused (`PermissionError`), the row ends in `NEEDS_REVIEW` and the old namespace's writes stay
+blocked. Finish it with `--memory UUID`, the memory the erase was for: naming it lets the erase follow
+its own parts (the memory, its twin and its source messages) and delete each in the namespace it is in
+now. Everything else stays limited to the old namespace. A dry run with the name lists what moved where.
+
 If the row's stored request cannot be read, replay deletes nothing and leaves it `NEEDS_REVIEW`.
 Finish it by naming what it must remove: `--memory UUID` for a memory erase, `--namespace NAME` for a
 namespace erase. The name is checked against the row's own columns and recorded subjects; a name that
@@ -252,7 +262,8 @@ being deleted.
 `clear-review` accepts only `COMMITTED` for an erasure: `FAILED` and `REVERSED` are refused, and
 `COMMITTED` is refused unless the row has a valid graph-step record. The refusal points to
 `complete-erasure`. `clear-review --to COMMITTED` does **not** finish the purge and opens the fence
-(within a few minutes, while the server is running). Its reply carries a `warning` that some text
+(within a few minutes, while the server is running); `erase_status` then reports
+`closed_unfinished`. The command's reply carries a `warning` that some text
 may remain. A later erase may not reach the leftover text, so use it only when the operator accepts
 that text. `complete-erasure` refuses `PREPARED` rows, which the retry job or live replay finishes. It
 also refuses a row whose own columns cannot restore its missing subjects, a given name that does
@@ -284,8 +295,11 @@ The command covers the Views retired with reason `contributing_evidence_erased` 
 `contributing_namespace_erased`, every older version reachable from them by `SUPERSEDES` links
 that is not current, and View repair receipts that still hold subject names (`view_key`,
 `predicate`, `domain` and their `claimed_` copies; not on `scalar_state` or `scalar_history`) or
-error text (except on claimed ones). It prints counts per `view_kind`, the older-version count and
-the receipt count, never a subject, name, key or text. Run the preview first and check the counts.
+error text (not on claimed ones, nor on a terminal one that holds no name: its error is a fixed
+text). The server clears the same receipts at every normal start, not in
+candidate-readonly mode or on a schema-only start; if that fails it logs a warning and
+starts anyway. The command prints counts per `view_kind`, the older-version count and the receipt
+count, never a subject, name, key or text. Run the preview first and check the counts.
 `--apply` is permanent and cannot be undone. An older version not linked to an erased View cannot be
 found; that includes a version already replaced before the erase by a View that is still current.
 

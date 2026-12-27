@@ -13,6 +13,8 @@ from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.value_change import ValueChange
 
 MAX_EXPLICIT_RECALL_RESULTS = 50
+# Bound work before retrieval. Embedding truncation alone would leave other search lanes unbounded.
+MAX_RECALL_QUERY_CHARS = 8_000
 
 
 class InvalidQueryPresetError(ValueError):
@@ -230,6 +232,7 @@ class ScoredMemory:
     provenance: dict[str, object] | None = None
     # Values this memory's text states that have changed since, closest to the question first (#1672).
     changed_values: tuple[ValueChange, ...] = ()
+    preference_scope: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -316,6 +319,7 @@ class SourceMemory:
     retired: bool = False
     # Values the message states that have changed since (#1672).
     changed_values: tuple[ValueChange, ...] = ()
+    preference_scope: dict[str, Any] | None = None
 
 
 MAX_SOURCE_MEMORY_SOURCES = 20

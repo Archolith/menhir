@@ -83,6 +83,7 @@ def _revision_values(db, node_uuid: str) -> list[tuple]:
 def _attempt_surface(fence: Mock) -> None:
     """The attempt calls a replay makes on a real fence; release still lands on ``release``."""
     fence.lists_op.return_value = False
+    fence.take_attempt_for_memory_replay.return_value = 1
     fence.read_purge_receipt_nodes.return_value = []
 
     def release_attempt(op_id, _attempt_id):

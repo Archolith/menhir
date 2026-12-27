@@ -85,6 +85,8 @@ def _compact_memory_item(row: dict[str, object], *, tag: str) -> dict[str, objec
         "tag": tag,
         "summary": excerpt(row.get("summary") or row.get("content")),
     }
+    if row.get("preference_scope"):
+        item["preference_scope"] = row["preference_scope"]
     if row.get("similarity") is not None:
         item["similarity"] = row.get("similarity")
     item.update(changed_value_labels(row.get("changed_values")))
@@ -269,6 +271,8 @@ def _compact_scored_item(
         ),
         "relevance_basis": "rank_score_threshold_not_similarity",
     }
+    if preference := getattr(scored, "preference_scope", None):
+        item["preference_scope"] = preference
     # Frontier warden gate: a FLAG label (historical/conflict/uncertain) is decision-relevant,
     # so it is kept even in compact mode. Absent on the old path (None) -> omitted.
     warden_label = getattr(scored, "warden_label", None)

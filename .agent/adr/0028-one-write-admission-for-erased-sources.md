@@ -241,7 +241,7 @@ The invariant does not cover:
     false.
 11. **Gaps seen by the first attempt are stored before the step that would lose them.**
     `twin_missing`, `unknown_provenance` and `unfenced_inflight` are stored first, so a later attempt
-    still reports them.
+    still reports them. A late-found entity held by another operation (`entity_held_by_other_operation`, #883) is stored as a `HELD_ENTITY` subject in the transaction that locks the others, so a replay still reports it.
 12. **An attempt that removed or hid derived data answers `erased`**, never `nothing_to_erase`.
 
 Three related fixes complete the behavior but are not part of the admission:
@@ -251,10 +251,13 @@ Three related fixes complete the behavior but are not part of the admission:
   which retires those Views and leaves their text in place.
 - Remaining reads, including fetch by id, use the existing shared read predicates (#884).
 - An erase that knows it skipped copies it cannot address reports `erased_incomplete` (#895).
-  Today it lists them in `not_covered`, which does not change the erase's `reason`. Saved lab runs
+  For the opt-in query log a memory erase does so with the reason `saved_queries_unchecked`. The
+  erase is still finished: that reason alone never blocks writes or causes a retry. Saved lab runs
   are the exception (amended 2026-12-24): the labs are meant to move out of Menhir (#72) and no
   longer save runs, so a memory erase leaves old saved runs to the diagnostic retention window and
-  is not incomplete because of them. `not_covered` still lists them. Runs saved without a namespace
+  is not incomplete because of them. `not_covered` still lists them. Amended 2026-12-25 (#895): the
+  first start of 0.4 deletes the old saved runs, so this applies only to a run saved by an older
+  version after that, or when that deletion failed. Runs saved without a namespace
   are the other case: no erase can reach them, so they make the erase report `erased_incomplete`.
   An erase also removes the leftover records: the check notes on the memory or in the namespace,
   an artifact's evidence note and reference when the artifact's memory is erased (evidence another
@@ -359,6 +362,26 @@ would break the version chain and its links to evidence that remains.
   confirm a guess at erased text.
 - Blanking a View also removes text that came from other memories until the View is rebuilt.
 - Items erased before this ships stay unprotected against retries, because their keys are gone.
+
+## Stored erase result (added 2026-12-25)
+
+A finished erase saves its final result in `graph_operations.erasure_result`: a base reason, fixed
+reason codes, whether a replay finished it, and the claim token. It holds no memory uuid, namespace,
+name or exception text. It is written in the same update that sets `COMMITTED`, and read
+(`read_erasure_result`) only when the row is `COMMITTED` by the claim that wrote it. Anything else
+reads as not recorded. A result marked resumed may lack codes that a replay cannot derive again.
+
+Known limits:
+
+- A late twin is found after the commit, and the failure code is added to the row before the
+  follow-up runs and again after it. The saved result can look clean if the process stops before the
+  first addition, or if that addition fails and the second one fails or never happens (the follow-up
+  raises or the process stops).
+- A late twin that the sweep finishes later leaves the old `late_twin_erase_failed` code in place.
+- A graph error while checking for a late twin saves `late_twin_erase_failed` even if there was none.
+- A replay that repeats the purge saves what the repeat run found, not what the first run found.
+- The reasons a re-sent namespace erase carries over are lost if it stops before its commit. The
+  earlier erase's own record keeps them.
 
 ## Rollout
 

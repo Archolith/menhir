@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from menhir.infrastructure.git_binding import read_git_binding as _read_git_binding
 from menhir.infrastructure.path_containment import (
@@ -30,6 +33,7 @@ from menhir.infrastructure.project_scanner_core import (
     DirEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     TestEdge,
     EndpointEntry,
     CrossProjectRef,
@@ -58,6 +62,8 @@ from menhir.infrastructure.project_scanner_core import (
     _STACK_SIGNALS,
     _KNOWN_PORTS,
 )
+from menhir.infrastructure.scan_memory import ScanMemory
+from menhir.infrastructure.scan_memory_python import RememberedPythonLinks
 from menhir.infrastructure.project_scanner_selection import (
     ScanSelectionRefused,
     SelectionRules,
@@ -93,6 +99,7 @@ from menhir.infrastructure.project_scanner_dependencies import (
     _stamp_stacks,
     _gradle_command,
 )
+from menhir.infrastructure.project_scanner_calls import _MAX_CALLS_PER_SYMBOL, _PyCallResolver
 from menhir.infrastructure.project_scanner_imports import (
     _PyImport,
     _FROM_RE,
@@ -120,14 +127,11 @@ from menhir.infrastructure.project_scanner_symbols import (
     _cap_files,
     _is_data_file,
     _SYMBOL_PER_FILE_CAP,
-    _MAX_CALLS_PER_SYMBOL,
     _sym_path,
-    _build_import_name_map,
-    _walk_no_inner_defs,
-    _extract_call_edges,
     _extract_module_docstring,
     _extract_symbols,
     _extract_within_budget,
+    clean_function_folders,
     _make_symbol,
     _ElideTextLiterals,
     _signature_args,
@@ -137,6 +141,10 @@ from menhir.infrastructure.project_scanner_symbols import (
 
 # Compatibility re-exports: existing callers and tests import these names
 # (including privates) from menhir.infrastructure.project_scanner.
+if TYPE_CHECKING:
+    from menhir.infrastructure.polyglot_treesitter import FileImports, JsModules, PolyglotImports
+
+
 __all__ = [
     'CallEdge',
     'CrossProjectRef',
@@ -144,6 +152,7 @@ __all__ = [
     'EndpointEntry',
     'FileEntry',
     'ImportEdge',
+    'NameUse',
     'NestedRepo',
     'ProjectScanResult',
     'ProjectScanner',
@@ -188,7 +197,6 @@ __all__ = [
     '_WEAK_PACKAGE_SIGNALS',
     '_WINDOWS_RESERVED',
     '_analyze_python_imports',
-    '_build_import_name_map',
     '_build_signature',
     '_cap_files',
     '_is_data_file',
@@ -199,7 +207,7 @@ __all__ = [
     '_detect_stack',
     '_detect_stack_roots',
     '_detect_test_edges',
-    '_extract_call_edges',
+    '_PyCallResolver',
     '_extract_module_docstring',
     '_extract_symbols',
     '_extract_within_budget',
@@ -236,7 +244,6 @@ __all__ = [
     '_stack_root_for',
     '_stamp_stacks',
     '_sym_path',
-    '_walk_no_inner_defs',
     'is_eligible_file',
     'logger',
 ]
@@ -246,26 +253,67 @@ __all__ = [
 # Scanner
 # ---------------------------------------------------------------------------
 
+#: Told the size of each file that can have functions, the chosen folders, the filled ones and how many
+#: files use each file, it returns the folders to fill, those included.
+Fill = Callable[[Mapping[str, int], list[str], list[str], Mapping[str, int]], list[str]]
+
+
+def _users_of_files(imports: list[ImportEdge], bindings: Mapping[str, FileImports]) -> dict[str, int]:
+    """About how many files use each file: those that import it.
+
+    No file includes a C source file. It counts for the files that include a header with one of its functions.
+    """
+    users = Counter(edge.target_path for edge in imports)
+    declared: dict[str, int] = {}  # function name -> files that include a header which declares it
+    for path, bound in bindings.items():
+        for name in bound.c_prototypes:
+            declared[name] = max(declared.get(name, 0), users[path])
+    for path, bound in bindings.items():
+        seen_by = [declared.get(name, 0) for name, static in bound.c_functions.items() if not static]
+        users[path] = max(users[path], *seen_by, 0)
+    return users
+
+
+def _has_symbols(path: str) -> bool:
+    from menhir.infrastructure.polyglot_treesitter import lang_for_path
+
+    return path.endswith(".py") or lang_for_path(path) is not None
+
+
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
     def scan(
-        self, root: str | Path, name: str | None = None, *, max_symbols: int | None = None
+        self, root: str | Path, name: str | None = None, *,
+        max_symbols: int | None = None, max_files: int | None = None, memory: ScanMemory | None = None,
+        function_folders: Sequence[str] = (), filled_folders: Sequence[str] = (), fill: Fill | None = None,
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
-        *max_symbols* lowers the symbol cap.
+        *max_symbols* and *max_files* lower the caps. *memory* holds what earlier scans read, so that a file
+        that did not change is not read again. The result is the same without it. With *function_folders*
+        only files in those folders keep their functions, however many there are. Files in *filled_folders*
+        keep theirs too, and *fill* says which folders to add to these in this scan.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
         selection = _SELECTED_FILES.set({})
         try:
-            return self._scan(root, name, max_symbols)
+            with memory or ScanMemory() as known:
+                return self._scan(
+                    root, name,
+                    _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
+                    _MAX_KEY_FILES if max_files is None else min(max_files, _MAX_KEY_FILES),
+                    known, clean_function_folders(function_folders), clean_function_folders(filled_folders), fill,
+                )
         finally:
             _SELECTED_FILES.reset(selection)
             _SCAN_ROOT.reset(token)
 
-    def _scan(self, root: Path, name: str | None, max_symbols: int | None) -> ProjectScanResult:
+    def _scan(
+        self, root: Path, name: str | None, max_symbols: int, max_files: int, memory: ScanMemory,
+        function_folders: list[str], filled_folders: list[str], fill: Fill | None,
+    ) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
 
@@ -394,7 +442,9 @@ class ProjectScanner:
         # path+mtime hash is identical and ingest skips as "unchanged", leaving every existing
         # graph permanently truncated under the old rules.
         fingerprint_lines.append(f"__scanner_schema__:{SCANNER_SCHEMA_VERSION}")
-        scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
+        if function_folders:
+            fingerprint_lines.append(f"__function_folders__:{','.join(function_folders)}")
+        memory.begin(root, all_rel_paths)
 
         # Classify files into roles
         for rp in all_rel_paths:
@@ -402,7 +452,7 @@ class ProjectScanner:
             desc = _infer_description(rp, role)
             # For plain Python source files, populate description from module docstring
             if role == "file" and rp.endswith(".py"):
-                doc = _extract_module_docstring(str(root / rp))
+                doc = memory.recall("docstring", rp, lambda rp=rp: _extract_module_docstring(str(root / rp)))
                 if doc:
                     desc = doc
             file_entries.append(FileEntry(
@@ -416,7 +466,8 @@ class ProjectScanner:
         files_discovered = len(file_entries)
         file_entries = [f for f in file_entries if is_eligible_file(f.rel_path, f.role)]
         files_eligible = len(file_entries)
-        file_entries = _cap_files(file_entries, _MAX_KEY_FILES, project=project_name)
+        eligible_paths = {f.rel_path for f in file_entries}
+        file_entries = _cap_files(file_entries, max_files, project=project_name)
         files_indexed = len(file_entries)
 
         # Build directory entries
@@ -441,58 +492,83 @@ class ProjectScanner:
             directories=directories,
             files=file_entries,
             dependencies=dependencies,
-            scan_fingerprint=scan_fingerprint,
             files_discovered=files_discovered,
             files_eligible=files_eligible,
             files_indexed=files_indexed,
             nested_repos=sorted(nested_repos, key=lambda r: r.rel_path),
             omitted_files=rules.omitted_files(len(all_rel_paths)),
+            capped_files=sorted(eligible_paths - {f.rel_path for f in file_entries}),
         )
 
         # Parse imports, test edges, endpoints, cross-project refs
-        result.imports, import_name_map = _analyze_python_imports(
-            root, file_entries, stack_roots, result.import_sources_unread
+        python_calls = _PyCallResolver(_PyModuleIndex(file_entries, stack_roots))
+        result.imports = _analyze_python_imports(
+            root, file_entries, stack_roots, result.import_sources_unread, python_calls, memory
         )
         from menhir.infrastructure.polyglot_treesitter import (
-            build_symbol_index,
-            extract_polyglot_call_edges,
-            extract_polyglot_imports,
+            JsModules,
             extract_polyglot_symbols,
             lang_for_path,
+            read_polyglot_imports,
         )
 
-        poly_imports, poly_import_names = extract_polyglot_imports(
-            root, file_entries, _read_text_for_scan
-        )
-        if poly_imports:
+        def read(path: Path) -> str:
+            try:
+                return _read_text_for_scan(path)
+            except OSError:
+                result.import_sources_unread.append(path.relative_to(root).as_posix())
+                raise
+
+        js_modules = JsModules(root, (f.rel_path for f in file_entries), _read_text_for_scan)
+        # Maps each non-Python file to its FileImports: scoped name bindings (#1523).
+        poly = read_polyglot_imports(root, file_entries, read, js_modules, memory)
+        result.files_unfollowed_imports = len(js_modules.unfollowed)
+        if poly.edges:
             seen_imp = {(e.source_path, e.target_path) for e in result.imports}
-            for e in poly_imports:
+            for e in poly.edges:
                 if (e.source_path, e.target_path) not in seen_imp:
                     seen_imp.add((e.source_path, e.target_path))
                     result.imports.append(e)
-        for src_path, nmap in poly_import_names.items():
-            import_name_map.setdefault(src_path, {}).update(nmap)
-
         result.test_edges = _detect_test_edges(file_entries, result.imports)
-        result.endpoints = _detect_endpoints(root, file_entries, stack)
-        result.cross_project_refs = _detect_cross_project_refs(root, file_entries, project_name)
+        result.endpoints = _detect_endpoints(root, file_entries, stack, memory)
+        result.cross_project_refs = _detect_cross_project_refs(
+            root, file_entries, project_name, result.import_sources_unread, memory
+        )
+
+        if fill is not None:
+            sizes = _SELECTED_FILES.get() or {}
+            filled_folders = clean_function_folders(fill(
+                {f.rel_path: sizes.get(root / f.rel_path, 0) for f in result.files if _has_symbols(f.rel_path)},
+                function_folders, filled_folders, _users_of_files(result.imports, poly.file_imports),
+            ))
+        if filled_folders:
+            fingerprint_lines.append(f"__filled_folders__:{','.join(filled_folders)}")
+        result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
 
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
+        def read_symbols(path: str) -> tuple[list[SymbolEntry], bool]:
+            if path.endswith(".py"):
+                return _extract_symbols(str(root / path), path)
+            return extract_polyglot_symbols(_read_text_for_scan(root / path), path, lang_for_path(path) or "")
+
         def extract(fe: FileEntry) -> tuple[list[SymbolEntry], bool]:
-            if fe.rel_path.endswith(".py"):
-                return _extract_symbols(str(root / fe.rel_path), fe.rel_path)
             try:
-                poly_text = _read_text_for_scan(root / fe.rel_path)
+                return memory.recall("symbols", fe.rel_path, lambda: read_symbols(fe.rel_path))
             except OSError:
+                result.import_sources_unread.append(fe.rel_path)
                 return [], False
-            return extract_polyglot_symbols(poly_text, fe.rel_path, lang_for_path(fe.rel_path) or "")
 
         result.symbols, without_symbols = _extract_within_budget(
-            [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
-            extract, _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
+            [f for f in result.files if _has_symbols(f.rel_path)],
+            extract, max_symbols, function_folders, filled_folders,
         )
+        result.function_folders = function_folders
+        result.filled_folders = filled_folders
+        result.folders_without_functions = sorted({
+            path.partition("/")[0] if "/" in path else "." for path in without_symbols
+        })
         result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
-        if without_symbols:
+        if without_symbols and not function_folders:
             logger.warning(
                 "Symbol cap reached for project=%s: %d files keep imports and test links but "
                 "not their functions", project_name, len(without_symbols),
@@ -500,49 +576,18 @@ class ProjectScanner:
 
         # Build function-level call graph from extracted symbols
         if result.symbols:
-            tl_lookup: dict[tuple[str, str], str] = {}
-            method_lookup: dict[tuple[str, str, str], str] = {}
-            for sym in result.symbols:
-                path = _sym_path(sym)
-                if sym.kind == "function":
-                    tl_lookup[(sym.file_path, sym.name)] = path
-                elif sym.kind == "method":
-                    method_lookup[(sym.file_path, sym.parent, sym.name)] = path
-            poly_index = build_symbol_index(tl_lookup, method_lookup)
-            imports_by_src: dict[str, set[str]] = {}
-            for imp_edge in result.imports:
-                imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
-            for fe in result.files:
-                if fe.rel_path in without_symbols:
-                    continue  # its callers have no node to hang an edge on
-                file_import_names = import_name_map.get(fe.rel_path, {})
-                if fe.rel_path.endswith(".py"):
-                    result.call_edges.extend(
-                        _extract_call_edges(
-                            str(root / fe.rel_path), fe.rel_path,
-                            tl_lookup, method_lookup, file_import_names,
-                        )
-                    )
-                else:
-                    poly_lang = lang_for_path(fe.rel_path)
-                    if poly_lang is None:
-                        continue
-                    try:
-                        poly_text = _read_text_for_scan(root / fe.rel_path)
-                    except OSError:
-                        continue
-                    result.call_edges.extend(
-                        extract_polyglot_call_edges(
-                            poly_text,
-                            fe.rel_path,
-                            poly_lang,
-                            file_import_names,
-                            tl_lookup,
-                            method_lookup,
-                            imported_files=imports_by_src.get(fe.rel_path),
-                            symbol_index=poly_index,
-                        )
-                    )
+            _link_calls(root, result, without_symbols, python_calls, js_modules, poly, memory)
+
+        result.name_uses = python_calls.name_uses.rows(
+            [s for s in result.symbols if s.file_path.endswith(".py")], result.call_edges,
+            {f.rel_path for f in result.files if f.role == "test"},
+        )
+        result.import_sources_unread = sorted(set(result.import_sources_unread))
+        if result.import_sources_unread:
+            # Callers skip a scan whose fingerprint is stored already. Without this, the scan that can
+            # read these files again would look unchanged, and their symbols would stay missing.
+            fingerprint_lines += [f"__unread__:{rp}" for rp in result.import_sources_unread]
+            result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
 
         # A file disappearing after traversal is not evidence that it was deleted from the
         # project. Refuse this publication rather than prune from a torn filesystem view.
@@ -560,4 +605,72 @@ class ProjectScanner:
             result.indexed_commit = commit
             result.indexed_repository = repository
             result.indexed_dirty = dirty or binding_before != binding_after
+        memory.finish()
         return result
+
+
+def _call_targets(
+    symbols: list[SymbolEntry],
+) -> tuple[dict[tuple[str, str, str], str], dict[tuple[str, str], str], dict[tuple[str, str, str], str]]:
+    """Graph paths by name: Python symbols, then other languages' functions and their methods."""
+    python: dict[tuple[str, str, str], str] = {}
+    functions: dict[tuple[str, str], str] = {}
+    methods: dict[tuple[str, str, str], str] = {}
+    for sym in symbols:
+        path = _sym_path(sym)
+        if sym.file_path.endswith(".py"):
+            python[(sym.file_path, sym.parent, sym.name)] = path
+        elif sym.kind == "function":
+            functions[(sym.file_path, sym.name)] = path
+        elif sym.kind == "method":
+            methods[(sym.file_path, sym.parent, sym.name)] = path
+    return python, functions, methods
+
+
+def _link_calls(
+    root: Path,
+    result: ProjectScanResult,
+    without_symbols: set[str],
+    python_calls: _PyCallResolver,
+    js_modules: JsModules,
+    poly: PolyglotImports,
+    memory: ScanMemory,
+) -> None:
+    """Add the function-level call links of every file whose functions are kept."""
+    from menhir.infrastructure.polyglot_treesitter import (
+        build_symbol_index,
+        extract_polyglot_call_edges,
+        lang_for_path,
+    )
+    from menhir.infrastructure.scan_memory_links import RememberedLinks
+
+    python_symbols, tl_lookup, method_lookup = _call_targets(result.symbols)
+    python_links = RememberedPythonLinks(memory, python_calls, python_symbols, without_symbols)
+    links = RememberedLinks(
+        memory,
+        build_symbol_index(tl_lookup, method_lookup, poly.file_imports, result.symbols, without_symbols),
+        js_modules, result.symbols, poly.rebound,
+    )
+    imports_by_src: dict[str, set[str]] = {}
+    for imp_edge in result.imports:
+        imports_by_src.setdefault(imp_edge.source_path, set()).add(imp_edge.target_path)
+
+    def link(path: str, lang: str) -> list[CallEdge]:
+        return extract_polyglot_call_edges(
+            _read_text_for_scan(root / path), path, lang, poly.file_imports.get(path), tl_lookup, method_lookup,
+            js_modules, imported_files=imports_by_src.get(path), symbol_index=links.index,
+        )
+
+    for fe in result.files:
+        path = fe.rel_path
+        if path in without_symbols:
+            continue  # its callers have no node to hang an edge on
+        try:
+            if path.endswith(".py"):
+                result.call_edges.extend(python_links.of(root, path))
+            elif lang := lang_for_path(path):
+                result.call_edges.extend(
+                    links.of(path, imports_by_src.get(path), lambda path=path, lang=lang: link(path, lang))
+                )
+        except OSError:
+            result.import_sources_unread.append(path)

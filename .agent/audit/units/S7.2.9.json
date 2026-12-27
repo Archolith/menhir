@@ -14,7 +14,8 @@
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/infrastructure/openai_calls.py",
     "src/menhir/infrastructure/graphiti_request_log.py",
-    "src/menhir/infrastructure/graphiti_client_construction.py"
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/finish_in_thread.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/llm.py#LLMAdapter",

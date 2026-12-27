@@ -11,6 +11,12 @@ from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, graphiti_search_scope_params, namespace_spellings, normalize_namespace,
 )
 from menhir.infrastructure.todo_repository_core import TODO_INBOUND_LINKS_CYPHER
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    departures_for_todo_rows,
+    record_departures,
+)
+from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
@@ -246,6 +252,24 @@ class FalkorTodoReadMixin:
 
 
     def delete_todo(self, uuid: str) -> bool:
+        """Hard-delete a Todo with its TEMPORAL reminders and locations.
+
+        Each departing node is recorded under ITS OWN fence key before the delete; a missing
+        Todo deletes nothing and a recording failure propagates.
+        """
+        read_rows = self._repo.execute(
+            f"""
+            MATCH (n:Todo {{uuid: $uuid}})
+            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
+            RETURN n.uuid AS todo_uuid, {fence_key_cypher("n")} AS todo_namespace,
+                   r.uuid AS reminder_uuid, {fence_key_cypher("r")} AS reminder_namespace
+            """,
+            {"uuid": uuid},
+        )
+        departures = departures_for_todo_rows(read_rows or [])
+        if not any(d.kind == KIND_NODE for d in departures):
+            return False
+        record_departures(departures)
         rows = self._repo.execute(
             """
             MATCH (n:Todo {uuid: $uuid})

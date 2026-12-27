@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S3.5.3",
   "title": "recall_history tool",
-  "responsibility": "Expose the MCP recall_history tool: clamp the requested limit, call the history pipeline for the query, and shape the oldest-first dated memory list into the JSON payload (time, content, uuid, source, retired flag, optional note and namespace note) with a recall receipt. The ordering, content truncation and retired-row inclusion are enforced by the watched history pipeline.",
+  "responsibility": "Expose the MCP recall_history tool: clamp the requested limit, call the history pipeline for the query, and shape the oldest-first dated memory list into the JSON payload (time, content, uuid, source, retired flag, optional note and namespace note). The ordering, content truncation and retired-row inclusion are enforced by the watched history pipeline.",
   "parent": "S3.5",
   "risk": "medium",
   "owns": [
@@ -33,7 +33,7 @@
     },
     {
       "id": "I3",
-      "text": "Payload shape (recall_history.py:85-98): count, and per memory time, content, uuid and source, with retired: true present only when the row is retired. note is present only when the pipeline set one, namespace_note only when the namespace is empty (:103-107). The payload goes through render_recall_json, which mints a recall receipt."
+      "text": "Payload shape (recall_history.py:85-98): count, and per memory time, content, uuid and source, with retired: true present only when the row is retired. note is present only when the pipeline set one, namespace_note only when the namespace is empty (:103-107). The payload goes through render_recall_json, which passes it to the opt-in recall query log."
     },
     {
       "id": "I4",

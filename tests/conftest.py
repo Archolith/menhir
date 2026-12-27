@@ -31,6 +31,8 @@ os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(_LOCAL_PYTEST_TEMP))
 # never reach the network for it. A test of the fetch passes its own downloader.
 os.environ.setdefault("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", "false")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# What a scan remembers of a project goes to the state directory; never to the developer's own.
+os.environ.setdefault("MENHIR_STATE_DIR", str(_LOCAL_PYTEST_TEMP / "state"))
 
 
 def _install_unsynced_sqlite_connect():
@@ -152,6 +154,19 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Run tests marked with 'online' that hit live services.",
     )
+
+
+def pytest_ignore_collect(collection_path: Path) -> bool | None:
+    from tests._selection_plugin import is_left_out
+
+    return True if is_left_out(collection_path) else None
+
+
+@pytest.hookimpl(trylast=True)  # after pytest set the exit status
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    from tests._selection_plugin import allow_empty_selection
+
+    allow_empty_selection(session)
 
 
 @pytest.hookimpl(trylast=True)  # after the -m deselection, so shard weights count selected tests

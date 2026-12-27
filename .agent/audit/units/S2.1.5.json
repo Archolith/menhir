@@ -9,6 +9,7 @@
     "src/menhir/services/typed_scalar_rules_binding.py"
   ],
   "watches": [
+    "src/menhir/domain/relation_said.py",
     "src/menhir/domain/self_identity.py",
     "src/menhir/services/typed_scalar_persistence.py"
   ],

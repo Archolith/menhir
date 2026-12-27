@@ -2,20 +2,23 @@
   "schema": 1,
   "id": "S1.2.5",
   "title": "Edge invalidation guard",
-  "responsibility": "Veto an edge invalidation that would end a stored human edge, and record the conflicts it keeps.",
+  "responsibility": "Veto an edge invalidation that would end a stored human edge, and record the conflicts it keeps. Also records on an ended edge which fact ended it and why, which profiles (S3.5.12) read back.",
   "parent": "S1.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/fact_ended_by.py",
     "src/menhir/infrastructure/graphiti_edge_invalidation.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/falkor_publish.py",
     "src/menhir/infrastructure/graphiti_client_add_episode.py",
     "src/menhir/infrastructure/graphiti_client_construction.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/graphiti_edge_invalidation.py#MenhirEdgeInvalidationHook.decide_edge_invalidation",
     "src/menhir/infrastructure/graphiti_edge_invalidation.py#invalidation_hook_kwargs",
-    "src/menhir/infrastructure/graphiti_edge_invalidation.py#record_kept_conflicts"
+    "src/menhir/infrastructure/graphiti_edge_invalidation.py#record_kept_conflicts",
+    "src/menhir/infrastructure/fact_ended_by.py#plan_ended_by"
   ],
   "tests": [
     "tests/test_edge_invalidation_guard.py",
@@ -25,7 +28,10 @@
     "tests/test_edge_invalidation_statement_order_records.py",
     "tests/test_edge_invalidation_statement_order_records_online.py",
     "tests/test_edge_source_preserved_live.py",
-    "tests/infrastructure/test_falkor_tier1.py"
+    "tests/infrastructure/test_falkor_tier1.py",
+    "tests/infrastructure/test_fact_ended_by_backend_parity.py",
+    "tests/infrastructure/test_falkor_one_command_publish_live.py",
+    "tests/test_fact_ended_by.py"
   ],
   "invariants": [
     {

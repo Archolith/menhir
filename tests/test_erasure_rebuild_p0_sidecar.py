@@ -69,6 +69,12 @@ class FakeAdapter:
     def capture_namespace_uuids(self, group_id, namespace=None):
         return list(self.members)
 
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id, namespace=None):
+        return []
+
     def delete_namespace(self, group_id, namespace=None):
         return 1
 

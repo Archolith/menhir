@@ -38,6 +38,7 @@ PARENTS: dict[str, list[str]] = {
     ],
     "write": [
         "add_memory",
+        "add_preference",
         "add_memory_and_track",
         "ingest_document",
         "ingest_project",
@@ -93,7 +94,6 @@ PARENTS: dict[str, list[str]] = {
     "stats": [
         "get_memory_stats",
         "get_client_context",
-        "rate_recall",
         "review_inbox",
         "list_candidates",
         "view_entropy",
@@ -106,6 +106,7 @@ PARENTS: dict[str, list[str]] = {
         "restore_memory",
         "delete_memory",
         "delete_memories",
+        "erase_status",
         "list_namespace_memories",
         "delete_namespace",
         "close_memory",

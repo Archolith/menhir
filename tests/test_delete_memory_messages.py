@@ -158,6 +158,8 @@ def test_incomplete_noop_without_details_ends_the_sentence(monkeypatch):
         {"derived": {"edges_flagged": 1}},
         {"derived": {"conflicts_deleted": 1}},
         {"derived": {"merge_audits_tombstoned": 1}},
+        {"derived": {"leftover_views_scrubbed": 1}},
+        {"derived": {"leftover_notes_deleted": 1}},
     ],
 )
 def test_incomplete_erase_that_changed_something_says_erased(monkeypatch, changed):

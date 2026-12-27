@@ -8,11 +8,11 @@ from __future__ import annotations
 from typing import Any
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 from menhir.domain.recall import (
-    MAX_EXPLICIT_RECALL_RESULTS, VerifierEvidence, normalize_source_memory_sources,
+    MAX_EXPLICIT_RECALL_RESULTS, MAX_RECALL_QUERY_CHARS, VerifierEvidence, normalize_source_memory_sources,
 )
 
 class RecallRequest(BaseModel):
-    query: str
+    query: str = Field(max_length=MAX_RECALL_QUERY_CHARS)
     preset: str = "knowledge"
     limit: int = Field(default=10, ge=1, le=MAX_EXPLICIT_RECALL_RESULTS)
     namespace: str | None = None
@@ -110,6 +110,7 @@ class RecallMemory(BaseModel):
     provenance: dict[str, object] | None = None
     # Values this memory's text states that have changed since; omitted when there are none.
     changed_values: list[ValueChangeResponse] | None = None
+    preference_scope: dict[str, Any] | None = None
 
 
 class ScalarAuthorityContributorResponse(BaseModel):
@@ -179,6 +180,7 @@ class SourceMemoryResponse(BaseModel):
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
     changed_values: list[ValueChangeResponse] | None = None
+    preference_scope: dict[str, Any] | None = None
 
 
 class CompactProfileRelationResponse(BaseModel):

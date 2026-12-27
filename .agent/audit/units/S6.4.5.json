@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S6.4.5",
   "title": "Saga journal store",
-  "responsibility": "The durable SQLite saga journal for cross-database graph mutations: PREPARE rows under BEGIN IMMEDIATE with the reconciliation-lease gate, per-participant fencing, compare-and-set state transitions, ownership claims and death attestation, attempt recording, escalation of refused commits, and read-only keyset cursors over the journal.",
+  "responsibility": "The durable SQLite saga journal for cross-database graph mutations: PREPARE rows under BEGIN IMMEDIATE with the reconciliation-lease gate, per-participant fencing, compare-and-set state transitions, ownership claims and death attestation, attempt recording, escalation of refused commits, and read-only keyset cursors over the journal. Also owns the participant re-fencing helpers the journal mixins share. The erase-specific rules the journal applies belong to S1.3.6 and S1.3.7.",
   "parent": "S6.4",
   "risk": "high",
   "owns": [
@@ -12,10 +12,16 @@
     "src/menhir/infrastructure/graph_operations_transitions.py",
     "src/menhir/infrastructure/graph_operations_ownership.py",
     "src/menhir/infrastructure/graph_operations_reads.py",
-    "src/menhir/clock.py"
+    "src/menhir/clock.py",
+    "src/menhir/infrastructure/graph_operations_participants.py"
   ],
   "watches": [
     "src/menhir/infrastructure/__init__.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/departed_subjects_backfill.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/infrastructure/graph_operations_graph_step.py",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py",
     "src/menhir/infrastructure/operation_owner.py",
     "src/menhir/infrastructure/telemetry/__init__.py",
     "src/menhir/infrastructure/telemetry/recorders.py",

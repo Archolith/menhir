@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
-from menhir.infrastructure.project_scanner import SymbolEntry
+from menhir.infrastructure.project_scanner_core import SymbolEntry
 
 if TYPE_CHECKING:
     from tree_sitter import Node
@@ -16,7 +17,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger("menhir.infrastructure.polyglot_treesitter")
 
 
-_MAX_SYMBOLS_PER_FILE = 60
+#: The same as for a Python file (`_SYMBOL_PER_FILE_CAP`).
+_MAX_SYMBOLS_PER_FILE = 200
 
 
 EXT_TO_LANG: dict[str, str] = {
@@ -93,6 +95,57 @@ def lang_for_path(rel_path: str) -> str | None:
         return None
     ext = os.path.splitext(rel_path)[1].lower()
     return EXT_TO_LANG.get(ext)
+
+
+_IMPORT_GAP_LANG_NAMES = {
+    "java": "Java",
+    "kotlin": "Kotlin",
+    "go": "Go",
+    "c": "C",
+    "cpp": "C++",
+    "rust": "Rust",
+}
+
+
+def _file_kind(rel_path: str) -> str:
+    """How to name *rel_path*'s kind of file in a gap clause, e.g. '.cs files'."""
+    low = rel_path.lower()
+    for suffix in _MINIFIED_SUFFIXES:
+        if low.endswith(suffix):
+            return f"{suffix} files"
+    ext = os.path.splitext(rel_path)[1].lower()
+    return f"{ext} files" if ext else "files with no extension"
+
+
+def import_link_gap(rel_path: str) -> str:
+    """Why *rel_path* has no import links, as a clause, or "" when Menhir reads them."""
+    if rel_path in ("", "."):
+        return ""
+    if rel_path.lower().endswith(_MINIFIED_SUFFIXES):
+        return f"Menhir does not read import links for {_file_kind(rel_path)}"
+    ext = os.path.splitext(rel_path)[1].lower()
+    if ext == ".py":
+        return ""
+    lang = EXT_TO_LANG.get(ext)
+    if lang in _TS_JS_LANGS:
+        return ""
+    if lang in _IMPORT_GAP_LANG_NAMES:
+        return (
+            f"{_IMPORT_GAP_LANG_NAMES[lang]} files can use each other without an import, "
+            "and Menhir can miss those links"
+        )
+    return f"Menhir does not read import links for {_file_kind(rel_path)}"
+
+
+def symbol_read_gap(rel_path: str) -> str:
+    """Why Menhir reads no symbols from *rel_path*, as a clause, or "" when it does."""
+    if rel_path in ("", "."):
+        return ""
+    if os.path.splitext(rel_path)[1].lower() == ".py":
+        return ""
+    if lang_for_path(rel_path) is not None:
+        return ""
+    return f"Menhir does not read symbols from {_file_kind(rel_path)}"
 
 
 def _get_parser(lang: str) -> Any | None:
@@ -177,6 +230,17 @@ def _signature(node: Node, data: bytes) -> str:
         return _first_line(node, data)
     raw = data[node.start_byte : body.start_byte].decode("utf-8", errors="replace")
     return " ".join(raw.split())[:160]
+
+
+def _walk_nodes(root: Node, enter: Callable[[Node], Iterable[Node]]) -> None:
+    """Visit *root* and the nodes *enter* returns for it, depth first and in order.
+
+    Generated tables and long macro bodies nest thousands of levels deep, past Python's recursion
+    limit, so nothing that walks a whole file may recurse.
+    """
+    stack = [root]
+    while stack:
+        stack.extend(reversed(list(enter(stack.pop()))))
 
 
 def _child_text_by_field(node: Any, field: str, data: bytes) -> str:

@@ -64,6 +64,26 @@ class MemoryQueryMixin:
         """
         return self._backend.fetch_node_namespaces(uuids)
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` still exist in the graph, across every label."""
+        return self._backend.live_node_uuids(uuids)
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` some relationship of any type carries as ``r.uuid``."""
+        return self._backend.live_relationship_uuids(uuids)
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        """Return which of ``uuids`` any Episodic node names as reserved or resolved."""
+        return self._backend.reserved_episode_uuids_among(uuids)
+
+    def oldest_item_created_at(self) -> str | None:
+        """Return the oldest ``created_at`` over Entity and Episodic nodes, as a string."""
+        return self._backend.oldest_item_created_at()
+
+    def snapshot_store_identity(self) -> tuple[str, str | None] | None:
+        """Return the underlying store's snapshot identity, or None when unavailable."""
+        return self._backend.snapshot_store_identity()
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
@@ -75,6 +95,16 @@ class MemoryQueryMixin:
         would delete graph nodes whose sidecar content it never recorded a subject for.
         """
         return self._backend.capture_namespace_uuids(group_id, namespace=namespace)
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        """Return the twin and resolved-episode uuids the namespace erase selects."""
+        return self._backend.namespace_reserved_episode_uuids(group_id, namespace=namespace)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """Return (namespace_key, erasure_epoch) of every fence that has erased."""
+        return self._backend.namespace_erasure_epochs()
 
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None
@@ -196,6 +226,14 @@ class MemoryQueryMixin:
                     "erase; pending retry", node_uuid, len(repair["refused"]),
                 )
         return result
+
+    def read_reread_blocked_sources(
+        self, receipt_op: str, *, scope_namespace: str | None = None
+    ) -> list[str]:
+        """Read the source messages an erase marked never to read claims from again."""
+        return self._memory_queries.read_reread_blocked_sources(
+            receipt_op, scope_namespace=scope_namespace
+        )
 
     def repair_erased_projections(self, *, op_id: str | None = None) -> dict[str, int]:
         """Rebuild the scalar Views an erase left pending receipts for, after its fence opened.

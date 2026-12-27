@@ -137,8 +137,7 @@ def test_a_failed_post_stashes_nothing(hook, monkeypatch):
                         lambda: {"prompt": "I have 25 postcards", "session_id": "session-a"})
     hook.run_cli([], source_kind="k", source_client="c", hook_version="v",
                  triage_version="t", git_fn=lambda *a, **k: None)
-    # unchanged -- the previous turn is still there, but nothing NEW was claimed
-    assert hook.read_stashed_turn_id("session-a") == "turn-previous"
+    assert hook.read_stashed_turn_id("session-a") is None
 
 
 def test_a_503_refused_write_is_not_recorded_and_stashes_nothing(hook, monkeypatch, tmp_path):
@@ -179,3 +178,76 @@ def test_the_stash_directory_is_configurable(hook, tmp_path):
 def test_the_default_directory_is_used_when_unset(hook, monkeypatch):
     monkeypatch.delenv("MENHIR_TURN_STASH_DIR", raising=False)
     assert os.path.join(".claude", "menhir-turns") in hook.stash_path("session-a")
+
+
+@pytest.mark.parametrize("producer", [
+    "menhir_turn_evidence", "menhir_codex_turn_evidence", "menhir_opencode_turn_evidence",
+])
+@pytest.mark.parametrize("case", ["skipped", "disabled", "422", "timeout", "no_id", "late"])
+def test_only_current_prompt_can_supply_admission(hook, monkeypatch, tmp_path, producer, case):
+    import sys
+    import urllib.error
+    from io import BytesIO
+
+    monkeypatch.syspath_prepend(str(_COMMON.parent))
+    monkeypatch.setitem(sys.modules, "menhir_turn_evidence_common", hook)
+    monkeypatch.setattr(sys, "argv", [producer])
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(tmp_path / "hook.log"))
+    monkeypatch.setenv("MENHIR_TURN_EVIDENCE_ENABLED", "0" if case == "disabled" else "1")
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(name, _COMMON.with_name(name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    capture = load(producer)
+    admission = load("menhir_memory_admission")
+    monkeypatch.setattr(capture, "_git", lambda *a, **kw: None)
+    hook.stash_turn_id("a", "previous")
+    hook.stash_turn_id("b", "independent")
+    prompt = "continue" if case == "skipped" else "I have 25 postcards"
+    monkeypatch.setattr(hook, "load_stdin_json", lambda: {"session_id": "a", "prompt": prompt})
+    event = {"session_id": "a", "tool_name": "add_memory", "tool_response": "episode_id: abcdef123"}
+
+    def respond(request, **kwargs):
+        assert admission.build_admission(event) is None
+        if case == "422":
+            raise urllib.error.HTTPError(request.full_url, 422, "invalid", {}, None)
+        if case == "timeout":
+            raise TimeoutError
+        if case == "no_id":
+            return BytesIO(b'{}')
+        if case == "late":
+            # Another prompt finishes while this request is outstanding.
+            monkeypatch.setattr(hook.urllib.request, "urlopen", lambda *a, **kw: BytesIO(b'{"turn_id":"new"}'))
+            assert capture.main() == 0
+            return BytesIO(b'{"turn_id":"late"}')
+        pytest.fail("skipped prompts must not post")
+
+    monkeypatch.setattr(hook.urllib.request, "urlopen", respond)
+    assert capture.main() == 0
+    assert hook.read_stashed_turn_id("b") == "independent"
+    for _ in range(2):
+        result = admission.build_admission(event)
+        if case == "late":
+            assert result["turn_evidence_uuid"] == "new"
+        else:
+            assert result is None
+
+
+def test_colliding_filename_prefixes_are_independent(hook):
+    first = "a" * 100 + "/one"
+    second = "a" * 100 + "/two"
+    assert hook.stash_turn_id(first, "one")
+    assert hook.stash_turn_id(second, "two")
+    assert hook.read_stashed_turn_id(first) == "one"
+    assert hook.read_stashed_turn_id(second) == "two"
+
+
+def test_failed_capture_does_not_log_rejected_provenance(hook, monkeypatch, tmp_path):
+    path = tmp_path / "capture.log"
+    monkeypatch.setenv("MENHIR_TURN_HOOK_LOG", str(path))
+    hook.log_failure({"session_id": "private", "namespace": "private", "triage_reason": ["private"]},
+                     ValueError("private"))
+    assert "private" not in path.read_text()

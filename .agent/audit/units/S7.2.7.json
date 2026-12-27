@@ -10,7 +10,8 @@
   ],
   "watches": [
     "src/menhir/infrastructure/observability.py",
-    "src/menhir/infrastructure/graphiti_replay_serving.py"
+    "src/menhir/infrastructure/graphiti_replay_serving.py",
+    "src/menhir/infrastructure/own_thread.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/dns_cache.py#CachingResolverBackend",

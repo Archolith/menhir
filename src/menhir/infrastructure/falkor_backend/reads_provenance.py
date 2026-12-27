@@ -49,7 +49,14 @@ class ReadsProvenanceMixin:
                    coalesce(properties(n)['root_path'], '') AS root_path,
                    properties(n)['files_eligible'] AS files_eligible,
                    properties(n)['files_indexed'] AS files_indexed,
-                   coalesce(properties(n)['partial_index'], false) AS partial_index
+                   coalesce(properties(n)['partial_index'], false) AS partial_index,
+                   properties(n)['files_unfollowed_imports'] AS files_unfollowed_imports,
+                   coalesce(pi.bound_host, '') AS bound_host,
+                   coalesce(properties(n)['indexed_commit'], '') AS indexed_commit,
+                   coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty,
+                   properties(n)['folders_total'] AS folders_total,
+                   properties(n)['folders_pending'] AS folders_pending,
+                   properties(n)['scanner_schema'] AS scanner_schema
             ORDER BY name
             """,
         )
@@ -62,6 +69,13 @@ class ReadsProvenanceMixin:
                 "files_eligible": r.get("files_eligible"),
                 "files_indexed": r.get("files_indexed"),
                 "partial_index": bool(r.get("partial_index")),
+                "files_unfollowed_imports": r.get("files_unfollowed_imports"),
+                "bound_host": str(r.get("bound_host") or ""),
+                "indexed_commit": str(r.get("indexed_commit") or ""),
+                "indexed_dirty": bool(r.get("indexed_dirty")),
+                "folders_total": int(r.get("folders_total") or 0),
+                "folders_pending": int(r.get("folders_pending") or 0),
+                "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
                 "last_write": (
                     {
                         "by": r.get("lw_by"),

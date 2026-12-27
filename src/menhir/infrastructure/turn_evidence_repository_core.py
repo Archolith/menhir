@@ -11,6 +11,7 @@ from typing import Any
 from menhir.domain.namespace import (
     TURN_EVIDENCE_NULL_NAMESPACE_KEY, stamped_namespace, tenant_scope_cypher, tenant_scope_params, turn_evidence_cursor_keys,
 )
+from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
 
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 
@@ -95,6 +96,7 @@ _DIRTY_TEMPLATE = """
     WHERE t.role = 'user' AND t.declarant = 'user'
           AND t.text IS NOT NULL AND t.text <> ''
           AND coalesce(t.origin, '') <> 'candidate_approval'
+          AND """ + claim_reread_allowed_cypher("t") + """
     WITH t, __SILO__ AS ns, __CKEY__ AS ck
     __GATE__
     OPTIONAL MATCH (w:__WM__ {group_id: ck})
@@ -118,6 +120,7 @@ _BATCH_TEMPLATE = """
     WHERE __IN_KEYS__
           AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
           AND coalesce(t.origin, '') <> 'candidate_approval'
+          AND """ + claim_reread_allowed_cypher("t") + """
     WITH t, __CKEY__ AS ck
     __GATE__
     OPTIONAL MATCH (w:__WM__ {group_id: ck})
@@ -163,8 +166,8 @@ def _normalize_occurred_at(value: str | None) -> str | None:
     raw = str(value).strip()
     try:
         parsed = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"occurred_at must be ISO-8601, got {value!r}") from exc
+    except (TypeError, ValueError):
+        raise ValueError("occurred_at must be ISO-8601") from None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.isoformat()

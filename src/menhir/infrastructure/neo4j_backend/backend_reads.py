@@ -8,6 +8,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 from menhir.infrastructure.graph_repository_contracts import TypedAssertionRepositoryContract
+from menhir.infrastructure.live_node_rows import (
+    LIVE_NODE_UUID_CHUNK_SIZE as _LIVE_NODE_UUID_CHUNK_SIZE,
+    collected_uuids as _collected_uuids,
+    reserved_episode_uuids as _reserved_episode_uuids,
+    strict_collected_uuids as _strict_collected_uuids,
+    strict_oldest_value as _strict_oldest_value,
+)
 
 if TYPE_CHECKING:
     from menhir.infrastructure.correlation_queries import CorrelationRepository
@@ -29,6 +36,134 @@ class BackendReadsMixin:
 
         return GraphStructureReads(self._store)
 
+    # --- Source embedding backfill and re-embed listings (#1158) ------------------------------------
+
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.episode_lifecycle_core import (
+            SOURCE_EMBEDDING_FAILURE_COOLDOWN,
+            source_embedding_population_cypher,
+        )
+
+        where = [
+            *source_embedding_population_cypher(),
+            "(n.content_embedding IS NULL OR ($model IS NOT NULL"
+            " AND coalesce(n.content_embedding_model, '') <> $model))",
+            "($after_uuid IS NULL OR n.uuid > $after_uuid)",
+            "($ready_only = false OR n.processing_state = 'READY')",
+            "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
+            "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
+            " OR n.source_embedding_last_failed_at < datetime() - duration($failure_cooldown))",
+        ]
+        params: dict[str, Any] = {
+            "limit": limit,
+            "after_uuid": after_uuid,
+            "model": model,
+            "ready_only": bool(ready_only),
+            "settled_only": bool(settled_only),
+            "max_failures": max_failures,
+            "failure_cooldown": SOURCE_EMBEDDING_FAILURE_COOLDOWN,
+            **tenant_scope_params(namespace),
+        }
+        where.append(tenant_scope_cypher("n"))
+        rows = self._store.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(where)}
+            RETURN n.uuid AS uuid, n.content AS content
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params=params,
+        )
+        return list(rows)
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
+        from menhir.infrastructure.episode_lifecycle_core import (
+            VECTOR_RECEIPT_CURRENT_CYPHER,
+            source_embedding_population_cypher,
+        )
+        from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+
+        rows = self._store.execute(
+            f"""
+            MATCH (n)
+            WHERE {" AND ".join(source_embedding_population_cypher())}
+              AND {fence_key_cypher("n")} IN $namespaces
+              AND n.processing_state IN ['READY', 'FAILED']
+              AND ($uuids IS NULL OR n.uuid IN $uuids)
+              AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+              AND NOT (coalesce(size(n.content_embedding), 0) > 0
+                       AND coalesce(n.content_embedding_model, '') = $model
+                       AND {VECTOR_RECEIPT_CURRENT_CYPHER})
+            RETURN n.uuid AS uuid, n.content AS content, {fence_key_cypher("n")} AS namespace,
+                   toString(n.content_embedding_at) AS content_embedding_at
+            ORDER BY n.uuid
+            LIMIT $limit
+            """,
+            params={
+                "namespaces": list(namespaces),
+                "model": model,
+                "uuids": list(uuids) if uuids is not None else None,
+                "after_uuid": after_uuid,
+                "limit": limit,
+                "embedding_version": SOURCE_EMBEDDING_INPUT_VERSION,
+            },
+            timeout_s=60.0,
+        )
+        return list(rows)
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+        from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
+
+        rows = self._store.execute(
+            f"""
+            UNWIND $namespaces AS namespace
+            OPTIONAL MATCH (f:EvidenceNamespaceFence {{namespace_key: namespace}})
+            WITH namespace, coalesce(size(f.erasing_ops), 0) AS erasing
+            CALL (namespace) {{
+                MATCH (n:Episodic)
+                WHERE {menhir_queue_episode_cypher()}
+                  AND n.processing_state IN ['PENDING', 'ENRICHING']
+                  AND {fence_key_cypher("n")} = namespace
+                RETURN count(n) AS in_flight
+            }}
+            RETURN namespace, erasing, in_flight
+            """,
+            params={"namespaces": list(namespaces)},
+            timeout_s=60.0,
+        )
+        return {
+            str(row["namespace"]): {
+                "erasing": int(row["erasing"]),
+                "in_flight": int(row["in_flight"]),
+            }
+            for row in rows
+        }
+
     def memory_queries(self, *, vector_catalog: Any = None) -> MemoryQueryRepository:
         from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
@@ -42,7 +177,67 @@ class BackendReadsMixin:
     def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
-        return CorrelationRepository(self._store)
+        return CorrelationRepository(self._store, _backend=self)
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
+    ) -> bool:
+        from menhir.domain.namespace import (
+            edge_create_namespace_cypher,
+            edge_create_scope_params,
+        )
+        from menhir.domain.retention import same_tenant_cypher
+
+        low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
+        rows = self._store.execute(
+            """
+            MATCH (a:Entity {uuid: $low_uuid})
+            MATCH (b:Entity {uuid: $high_uuid})
+            WHERE __SAME_TENANT__
+            SET a._correlation_lock = true, b._correlation_lock = true
+            REMOVE a._correlation_lock, b._correlation_lock
+            WITH a, b, [(a)-[e:RELATES_TO]-(b) WHERE e.type = 'correlation' | e] AS existing
+            FOREACH (e IN existing |
+                SET e.similarity = CASE
+                        WHEN $similarity > e.similarity THEN $similarity
+                        ELSE e.similarity
+                    END,
+                    e.weight = CASE
+                        WHEN $similarity > e.weight THEN $similarity
+                        ELSE e.weight
+                    END,
+                    e.last_traversed = datetime()
+            )
+            WITH a, b, existing
+            WHERE size(existing) = 0
+            MERGE (a)-[r:RELATES_TO {type: 'correlation'}]->(b)
+            ON CREATE SET
+                r.similarity = $similarity,
+                r.source = $source,
+                r.scope = 'PERSISTENT',
+                r.weight = $similarity,
+                r.created_at = datetime(),
+                r.last_traversed = datetime(),
+                r.namespace = __EDGE_WRITE_SCOPE__
+            RETURN r.type AS edge_type
+            """.replace(
+                "__SAME_TENANT__", same_tenant_cypher("a", "b"),
+            ).replace("__EDGE_WRITE_SCOPE__", edge_create_namespace_cypher("a", "b")),
+            params={
+                "low_uuid": low_uuid,
+                "high_uuid": high_uuid,
+                "similarity": similarity,
+                "source": source,
+                **edge_create_scope_params(write_namespace),
+            },
+        )
+        return bool(rows)
 
     def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter
@@ -326,6 +521,66 @@ class BackendReadsMixin:
             if r.get("uuid") and r.get("namespace")
         }
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _collected_uuids(self._store.execute(
+                "MATCH (n) WHERE n.uuid IN $uuids "
+                "RETURN collect(DISTINCT n.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` some relationship of any type carries as ``r.uuid``.
+
+        One untyped directed match; this is a full relationship scan per chunk.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH ()-[r]->() WHERE r.uuid IN $uuids "
+                "RETURN collect(DISTINCT r.uuid) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        """Which of ``uuids`` any Episodic node names as reserved or resolved.
+
+        No namespace or group filter: a reserved twin or resolved episode may be anywhere.
+        """
+        wanted = list(dict.fromkeys(
+            text for raw in uuids if raw and (text := str(raw).strip())
+        ))
+        found: set[str] = set()
+        for start in range(0, len(wanted), _LIVE_NODE_UUID_CHUNK_SIZE):
+            chunk = wanted[start : start + _LIVE_NODE_UUID_CHUNK_SIZE]
+            found |= _strict_collected_uuids(self._store.execute(
+                "MATCH (n:Episodic) "
+                "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+                " + [n.resolved_episode_uuid]) AS reserved "
+                "WITH reserved WHERE reserved IN $uuids "
+                "RETURN collect(DISTINCT reserved) AS uuids",
+                params={"uuids": chunk},
+            ))
+        return found
+
+    def oldest_item_created_at(self) -> str | None:
+        """Oldest ``created_at`` over Entity and Episodic nodes, as a string."""
+        return _strict_oldest_value(self._store.execute(
+            "MATCH (n) WHERE (n:Entity OR n:Episodic) AND n.created_at IS NOT NULL "
+            "RETURN toString(min(n.created_at)) AS oldest",
+        ))
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
@@ -345,6 +600,42 @@ class BackendReadsMixin:
             params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
         )
         return [str(r.get("uuid")) for r in (rows or []) if r.get("uuid")]
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        from menhir.domain.namespace import normalize_namespace
+        from menhir.infrastructure.memory_queries import (
+            NAMESPACE_ERASE_PREDICATE,
+            NAMESPACE_SUBORDINATES_CALL,
+        )
+
+        namespace_key = normalize_namespace(namespace) if namespace is not None else None
+        rows = self._store.execute(
+            "MATCH (n) WHERE " + NAMESPACE_ERASE_PREDICATE
+            + " WITH collect(DISTINCT n) AS direct "
+            + NAMESPACE_SUBORDINATES_CALL
+            + " UNWIND direct + subs AS n "
+            "WITH n WHERE n:Episodic "
+            "UNWIND (coalesce(n.reserved_twin_uuids, [])"
+            " + [n.resolved_episode_uuid]) AS reserved "
+            "WITH reserved WHERE reserved IS NOT NULL "
+            "RETURN DISTINCT reserved AS uuid",
+            params={"group_id": group_id, "namespace": namespace, "namespace_key": namespace_key},
+        )
+        return _reserved_episode_uuids(rows)
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        rows = self._store.execute(
+            "MATCH (f:EvidenceNamespaceFence) WHERE coalesce(f.erasure_epoch, 0) >= 1 "
+            "RETURN f.namespace_key AS key, f.erasure_epoch AS epoch",
+        )
+        return [
+            (str(row["key"]), int(row["epoch"]))
+            for row in (rows or [])
+            if row.get("key") is not None
+        ]
 
     def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
         """Every node the namespace delete and the turn purge would remove (ADR 0028 decision 6)."""
@@ -384,3 +675,75 @@ class BackendReadsMixin:
         )
 
         return find_cross_linked_semantic_entities(self._store, structural_uuids, namespace=namespace)
+
+    # --- Erased queue nodes and their Graphiti twins (#1158) ------------------------------------
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE n.erasure_compensation_pending = true
+              AND EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic {uuid: $episode_uuid})
+            WHERE NOT EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
+            REMOVE n.erasure_compensation_pending
+            RETURN count(n) AS c
+            """,
+            params={"episode_uuid": episode_uuid},
+        )
+        return bool(rows) and int(rows[0].get("c") or 0) > 0
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        return self._store.execute(
+            f"""
+            MATCH (e:Episodic)
+            WHERE e.uuid <> $episode_uuid
+              AND {tenant_scope_cypher("e")}
+              AND e.name = $name
+              AND e.created_at >= $since
+              // Graphiti twins only: Menhir queue nodes always carry processing_state.
+              AND e.processing_state IS NULL
+              AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
+            RETURN e.uuid AS uuid
+            """,
+            params={
+                "episode_uuid": episode_uuid,
+                "name": name,
+                "since": since,
+                **tenant_scope_params(tenant),
+            },
+        )
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Episodic)
+            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
+              AND n.resolved_episode_uuid IS NULL
+              AND n.erasure_compensation_checked IS NULL
+              // A worker may still be inside add_episode; wait out any enrichment lease.
+              AND coalesce(n.erased_at, datetime('1970-01-01T00:00:00Z'))
+                  < datetime() - duration('PT1H')
+            RETURN n.uuid AS uuid
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
+        )
+        return [str(row["uuid"]) for row in rows if row.get("uuid")]

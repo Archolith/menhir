@@ -21,6 +21,7 @@ from menhir.infrastructure.namespace_erase_members import (
     reset_namespaces_cypher,
     split_member_rows,
 )
+from menhir.infrastructure.owed_counts_carry import reset_watermarks_cypher
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
     scalar_view_kind_predicate,
@@ -277,16 +278,16 @@ class TurnEvidencePurgeMixin:
             WITH f, doomed, scalar_assertions, event_assertions, scalar_heads, event_heads,
                  stale_repairs, dependent_views, current_views, namespaces, view_repairs
             CALL {
-                WITH namespaces
+                WITH f, namespaces
+                WITH f.namespace_key AS own_namespace, namespaces
                 UNWIND namespaces AS ns
                 OPTIONAL MATCH (w)
                 WHERE (w:ConsolidationWatermark OR w:ScalarConsolidationWatermark
                        OR w:EventConsolidationWatermark OR w:CountingConsolidationWatermark)
                   AND (coalesce(w.group_id, w.namespace, '') = ns
                        OR (ns = 'default'
-                           AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
-                WITH collect(DISTINCT w) AS watermarks
-                FOREACH (w IN watermarks | DETACH DELETE w)
+                           AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null', '::nul::null']))
+                __RESET_WATERMARKS__
                 RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
             }
             FOREACH (a IN scalar_assertions | DETACH DELETE a)
@@ -318,6 +319,7 @@ class TurnEvidencePurgeMixin:
             purge_query.replace("__SELECTION__", selection)
             .replace("__SCALAR_KIND__", scalar_view_kind_predicate("repair.view.view_kind"))
             .replace("__BLANK_VIEW__", blank_view_text("blanked"))
+            .replace("__RESET_WATERMARKS__", reset_watermarks_cypher(own="own_namespace"))
         )
         purge_params = {
             "namespace_key": namespace_key,

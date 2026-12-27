@@ -3,7 +3,11 @@
 Releases are tagged from `main` with `scripts/release.py`, never with a bare `git tag`.
 The script and `publish-pypi.yml` are the two halves of one gate: the script refuses to
 create the tag unless every check is green on the exact commit, and the workflow refuses
-to publish unless `tests.yml` is green on the exact commit the tag resolves to.
+to publish unless `tests.yml` is green on the exact commit the tag resolves to. Both use
+`scripts/release_test_gate.py`: every run on the commit must be green, and one of them must have
+run the whole suite. Partial pull request runs, nightly runs and manual `e2e_only` runs do not
+count. If no complete run exists, for example after a docs-only push straight to `main`, start one:
+`gh workflow run tests.yml --repo Archolith/menhir --ref main`.
 
 ## Why two halves
 

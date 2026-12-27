@@ -19,6 +19,7 @@ from collections.abc import Callable
 from typing import Any
 
 from menhir.infrastructure.graph_backend import is_server_rolled_back_error
+from menhir.infrastructure.graph_operations_erasure_result import ErasureResult
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
 
 logger = logging.getLogger(__name__)
@@ -176,14 +177,24 @@ def commit_or_settle(
     owner_token: str,
     after_graph_work: bool,
     observed: str,
+    erasure_result: ErasureResult | None = None,
 ) -> str:
     """``mark_committed``, settling a refusal through :func:`settle_refused_commit`.
 
     Returns ``COMMITTED_BY_THIS_WRITER`` or ``COMPLETED_BY_OTHER_OWNER``; re-raises the
     ``StaleTransitionError`` when the refusal is not a single verified application.
+    ``erasure_result`` is passed on only when given, so older test doubles keep today's call.
     """
+    extra_kwargs: dict[str, object] = {}
+    if erasure_result is not None:
+        extra_kwargs["erasure_result"] = erasure_result
     try:
-        journal.mark_committed(op_id, owner_token=owner_token, after_graph_work=after_graph_work)
+        journal.mark_committed(
+            op_id,
+            owner_token=owner_token,
+            after_graph_work=after_graph_work,
+            **extra_kwargs,
+        )
     except StaleTransitionError:
         if settle_refused_commit(
             journal, op_id, owner_token=owner_token,

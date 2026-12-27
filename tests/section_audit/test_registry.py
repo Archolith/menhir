@@ -23,7 +23,7 @@ from scripts.section_audit.registry import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_PARENTS = [
     "S1.1", "S1.2", "S1.3", "S2.1", "S2.2", "S2.3", "S3.1", "S3.2", "S3.3",
-    "S3.4", "S3.5", "S3.6", "S4.1", "S4.2", "S4.3", "S5.1", "S5.2", "S5.3",
+    "S3.4", "S3.5", "S3.6", "S4.1", "S4.2", "S4.3", "S4.4", "S5.1", "S5.2", "S5.3",
     "S6.1", "S6.2", "S6.3", "S6.4", "S7.1", "S7.2", "S7.3", "S7.4", "S8.1",
     "S8.2", "S8.3",
 ]

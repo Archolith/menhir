@@ -12,10 +12,7 @@ from datetime import (
 from typing import Any
 
 from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
-from menhir.infrastructure.falkor import (
-    FalkorLiteRepository,
-    encode_instant,
-)
+from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -173,7 +170,7 @@ class EpisodeReadyMixin:
         )
         fields = dict(receipt_fields)
 
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
 
         def write(ex: Any) -> str:
             twin_rows = ex.execute(

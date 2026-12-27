@@ -9,8 +9,7 @@
     "src/menhir/infrastructure/audit_trail.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
-    "src/menhir/infrastructure/telemetry/recall_store_sessions.py",
-    "src/menhir/services/merge_recoverability.py"
+    "src/menhir/infrastructure/telemetry/recall_store_sessions.py"
   ],
   "watches": [
     "src/menhir/infrastructure/telemetry/store.py",
@@ -20,7 +19,9 @@
     "src/menhir/services/legacy_unmerge_coordinator.py",
     "src/menhir/cli/hook.py",
     "src/menhir/mcp/service_access.py",
-    "src/menhir/domain/legacy_snapshot.py"
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/services/merge_recoverability.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/lifecycle_store.py#TelemetryLifecycleStoreMixin",
@@ -34,8 +35,7 @@
     "tests/test_telemetry_stats.py",
     "tests/test_telemetry_retention_same_date.py",
     "tests/test_issue_961_touch_session_blank_ids.py",
-    "tests/test_telemetry_logger_binding.py",
-    "tests/test_cf232_legacy_unmerge_ownership.py"
+    "tests/test_telemetry_logger_binding.py"
   ],
   "invariants": [
     {

@@ -158,3 +158,14 @@ def test_repository_refusal_maps_to_400(pinned) -> None:
     with pytest.raises(HTTPException) as err:
         _invoke(wrap_backend(_provider(adapter)), {"text": ""}, tiers=[])
     assert err.value.status_code == 400
+
+
+@pytest.mark.parametrize("bad", [
+    {"text": " " * 48000 + "x"}, {"metadata": {"k": "€" * 5459}},
+    {"source_id": "x" * 513}, {"triage_reason": ["x"] * 65},
+])
+def test_internal_capture_checks_limits_before_adapter(bad):
+    adapter = _Adapter()
+    with pytest.raises(ValueError):
+        asyncio.run(_provider(adapter).record_turn_evidence(**{"text": "example", **bad}))
+    assert not adapter.calls

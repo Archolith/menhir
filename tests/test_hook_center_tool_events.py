@@ -196,6 +196,30 @@ def test_stale_anchored_memories_detects_anchor_older_than_change():
 
 
 @pytest.mark.unit
+def test_stale_detection_accepts_a_retired_file_row():
+    """#910: a deleted file keeps its row (role 'removed_file') while a memory links to it, so a
+    memory anchored before the deletion is still stale. The role test rides the existing WHERE."""
+    fake = FakeNeo4j()
+    ToolEventRepository(fake).stale_anchored_memories(project="menhir")
+    query = fake.executed[-1][0]
+    assert "f.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document', 'directory', 'removed_file']" in query
+    assert "f:Entity {structure_role" not in query
+
+
+@pytest.mark.unit
+def test_dirty_reads_stay_role_file_only():
+    """The dirty side reports work a real file needs: a retired row is never part of it."""
+    fake = FakeNeo4j()
+    repo = ToolEventRepository(fake)
+    repo.list_dirty_files(project="menhir")
+    repo.clear_file_dirty(path="src/foo.py", project="menhir")
+    assert len(fake.executed) == 2
+    for query, _params in fake.executed:
+        assert "structure_role: 'file'" in query
+        assert "removed_file" not in query
+
+
+@pytest.mark.unit
 def test_list_dirty_files_and_clear():
     fake = FakeNeo4j(routes=[("RETURN f.structure_project AS project, f.structure_path AS path",
                               [{"project": "menhir", "path": "src/foo.py",

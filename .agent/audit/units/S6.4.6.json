@@ -2,12 +2,13 @@
   "schema": 1,
   "id": "S6.4.6",
   "title": "Saga ownership, liveness and writer protocol",
-  "responsibility": "Per-operation saga ownership and liveness: classify_ownership precedence and death evidence, lease_seconds_for TTL derivation, pid_alive conservative uncertainty, WriterHeartbeat loss rules and dispatch headroom, owned_mutation claim-before-mutate order, and close_after_failed_mutation/settle_refused_commit row settlement. Owns src/menhir/infrastructure/operation_owner.py, src/menhir/infrastructure/process_liveness.py, src/menhir/services/saga_writer_heartbeat.py and src/menhir/services/saga_writer_outcomes.py.",
+  "responsibility": "Per-operation saga ownership and liveness: classify_ownership precedence and death evidence, lease_seconds_for TTL derivation, pid_alive conservative uncertainty, WriterHeartbeat loss rules and dispatch headroom, owned_mutation claim-before-mutate order, and close_after_failed_mutation/settle_refused_commit row settlement. Owns src/menhir/infrastructure/operation_owner.py, src/menhir/infrastructure/process_liveness.py, src/menhir/infrastructure/saga_revocation.py (the ambient signal that stops a statement after the claim is lost), src/menhir/services/saga_writer_heartbeat.py and src/menhir/services/saga_writer_outcomes.py.",
   "parent": "S6.4",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/operation_owner.py",
     "src/menhir/infrastructure/process_liveness.py",
+    "src/menhir/infrastructure/saga_revocation.py",
     "src/menhir/services/saga_writer_heartbeat.py",
     "src/menhir/services/saga_writer_outcomes.py"
   ],
@@ -28,7 +29,9 @@
     "src/menhir/infrastructure/operation_owner.py#classify_ownership",
     "src/menhir/infrastructure/operation_owner.py#lease_seconds_for",
     "src/menhir/services/saga_writer_heartbeat.py#owned_mutation",
-    "src/menhir/services/saga_writer_outcomes.py#settle_refused_commit"
+    "src/menhir/services/saga_writer_outcomes.py#settle_refused_commit",
+    "src/menhir/infrastructure/saga_revocation.py#SagaOwnershipRevoked",
+    "src/menhir/infrastructure/saga_revocation.py#raise_if_revoked"
   ],
   "tests": [
     "tests/test_operation_ownership.py",
@@ -36,7 +39,8 @@
     "tests/test_saga_lease_timing.py",
     "tests/test_saga_writer_outcomes.py",
     "tests/test_pid_namespace_assertion.py",
-    "tests/test_neo4j_mutation_budget.py"
+    "tests/test_neo4j_mutation_budget.py",
+    "tests/test_scalar_history_service.py"
   ],
   "invariants": [
     {
@@ -70,6 +74,10 @@
     {
       "id": "I8",
       "text": "src/menhir/infrastructure/operation_owner.py: new_claim_token (179-187) appends a 32-hex per-claim suffix, same_process (199-204) strips it before comparing process tokens, and process_owner_token (163-176) is stable per process and unique across processes."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/saga_revocation.py: SagaOwnershipRevoked (9-15) is deliberately a RuntimeError, not a driver error, so a driver retry never swallows it, and raise_if_revoked (35-39) raises it when the given predicate, or else the ambient one, says stop."
     }
   ],
   "audits": [

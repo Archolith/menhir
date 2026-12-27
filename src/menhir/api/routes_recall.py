@@ -31,7 +31,6 @@ def _log_api_recall_query(body: Any, result: dict[str, Any], resolved_namespace:
         rows = [m for m in (result.get("results") or []) if isinstance(m, dict)]
         telemetry_store.record_recall_query(
             query=body.query,
-            token=None,
             operation="api_recall",
             client_id=session.client_id if session else "",
             session_id=session.session_id if session else "",
@@ -126,6 +125,7 @@ async def recall(request: Request, body: RecallRequest) -> RecallResponse:
                 is_superseded_view=bool(m.get("is_superseded_view")),
                 is_scalar_authority=bool(m.get("is_scalar_authority")),
                 temporal_facts=m.get("temporal_facts") or [],
+                preference_scope=m.get("preference_scope"),
                 changed_values=m.get("changed_values") or None,
                 provenance=(
                     m.get("provenance")

@@ -20,7 +20,10 @@
     "src/menhir/infrastructure/graphiti_client_add_episode.py",
     "src/menhir/infrastructure/graphiti_client_search.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
-    "src/menhir/infrastructure/observability.py"
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/domain/identity_match.py",
+    "src/menhir/infrastructure/fact_ended_by.py",
+    "src/menhir/infrastructure/identity_match_state.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/graphiti_client.py#GraphitiClient",

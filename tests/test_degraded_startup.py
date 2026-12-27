@@ -749,6 +749,26 @@ async def test_an_offline_replay_skips_the_edge_count_recount():
 
 
 @pytest.mark.asyncio
+async def test_failing_receipt_clearing_does_not_abort_startup(caplog) -> None:
+    """#895: old leftovers must not keep the server down, and the log must not quote the error."""
+    from unittest.mock import Mock
+
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    artifacts = _artifacts_with_edge_sync(value=42)
+    backend = Mock()
+    backend.clear_old_repair_receipts.side_effect = RuntimeError("private words")
+    artifacts.graph_adapter.backend = backend
+
+    result = await prepare_memory_runtime(artifacts)
+
+    backend.clear_old_repair_receipts.assert_called_once_with()
+    assert result["edge_count_sync"] == 42
+    assert "Clearing old View repair receipts failed, continuing: RuntimeError" in caplog.text
+    assert "private words" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_replay_schema_only_omits_backend_maintenance_and_recount() -> None:
     from unittest.mock import Mock
 

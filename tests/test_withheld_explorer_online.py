@@ -1304,6 +1304,7 @@ def _set_created_at(case: SimpleNamespace, node_uuid: str, iso: str) -> None:
 def _expected_candidate(case: SimpleNamespace, seed: _Seed) -> dict[str, Any]:
     return {
         "uuid": seed.uuid,
+        "candidate_revision": None,
         "name": _SEED_NAME,
         "content": _SEED_CONTENT,
         "source": _SEED_SOURCE,

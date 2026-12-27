@@ -1340,12 +1340,6 @@ def test_in_feature_taxonomy() -> None:
     assert "recall_timeline" in PARENTS["retrieve"]
 
 
-def test_in_ratable_operations() -> None:
-    from menhir.mcp.feedback import RATABLE_OPERATIONS
-
-    assert "recall_timeline" in RATABLE_OPERATIONS
-
-
 def test_in_backend_methods() -> None:
     from menhir.api.routes_support import _BACKEND_METHODS
 

@@ -315,6 +315,9 @@ def _graph_keep(data: dict[str, Any]) -> list[str]:
     return sorted(set(_UUID_RE.findall(json.dumps(data))) | set(KEEP))
 
 
+# It reloads the whole graph after every query, which takes 20 to 45 seconds on a database other tests
+# have warmed up and passed the default 60 on a fresh one, as in a pull request run of few tests.
+@pytest.mark.timeout(120)
 def test_recall_frozen_on_fixed_graph(test_neo4j_repo, provider, monkeypatch):
     from menhir.core.bootstrap import prepare_memory_runtime
 

@@ -32,6 +32,7 @@ from menhir.infrastructure.project_scanner_core import (
     EndpointEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     NestedRepo,
     ProjectScanResult,
     SymbolEntry,
@@ -69,7 +70,7 @@ CAP_HASH = 256  # scan fingerprint
 _PARSERS = ("tree-sitter", "tree-sitter-language-pack")
 # Release, pre-release, post-release and local version suffixes (for example 3.13.0rc1, 0.8.1.post1).
 _VERSION = r"[0-9]+(?:\.[0-9]+){1,3}[0-9A-Za-z.+-]{0,32}"
-_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files"}
+_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files", "unfollowed_imports"}
 _FLAT = {"dependencies": CAP_NAME, "truncated": CAP_PATH, "unread": CAP_PATH}
 # Column kinds: a string cap, "b" bool, "i" bounded non-negative int, "f" finite float.
 _ROWS: dict[str, tuple[Any, ...]] = {
@@ -80,6 +81,7 @@ _ROWS: dict[str, tuple[Any, ...]] = {
     "imports": (CAP_PATH, CAP_PATH),
     "tests": (CAP_PATH, CAP_PATH),
     "calls": (CAP_SYMBOL_PATH, CAP_SYMBOL_PATH),
+    "names": (CAP_NAME, "i", "i"),
     "references": (CAP_NAME, CAP_LABEL, CAP_TEXT),
     "nested": (CAP_PATH, CAP_NAME),
 }
@@ -245,6 +247,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
         "imports": sorted([i.source_path, i.target_path] for i in scan.imports),
         "tests": sorted([t.test_path, t.source_path] for t in scan.test_edges),
         "calls": sorted([c.caller_path, c.callee_path] for c in scan.call_edges),
+        "names": sorted([n.name, n.uses, n.unmatched] for n in scan.name_uses or []),
         "references": sorted(
             [ref.target_project, ref.mechanism, r(ref.evidence)] for ref in scan.cross_project_refs
         ),
@@ -256,6 +259,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
             "eligible": scan.files_eligible,
             "indexed": scan.files_indexed,
             "omitted_files": scan.omitted_files,
+            "unfollowed_imports": scan.files_unfollowed_imports,
         },
     }
 
@@ -358,6 +362,7 @@ def _validate(data: dict[str, Any]) -> None:
     _require(isinstance(counts, dict) and counts.keys() == _COVERAGE)
     _require(all(type(v) is int and 0 <= v < MAX_INT for v in counts.values()))
     _require(counts["discovered"] >= counts["eligible"] >= counts["indexed"] == len(files))
+    _require(counts["unfollowed_imports"] <= len(files))
 
 
 def encode_observation(scan: ProjectScanResult) -> bytes:
@@ -431,6 +436,7 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             ],
             truncated_symbol_files=list(body["truncated"]),
             call_edges=[CallEdge(*row) for row in body["calls"]],
+            name_uses=[NameUse(*row) for row in body["names"]],
             import_sources_unread=list(body["unread"]),
             files_discovered=coverage["discovered"],
             files_eligible=coverage["eligible"],
@@ -440,6 +446,10 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             indexed_repository=body["repository"],
             indexed_dirty=body["dirty"],
             omitted_files=coverage["omitted_files"],
+            files_unfollowed_imports=coverage["unfollowed_imports"],
+            function_folders=[],  # an upload holds what its size allows
+            filled_folders=[],
+            folders_without_functions=None if body["truncated"] else [],
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None

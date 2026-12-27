@@ -62,6 +62,14 @@ class ObservationIncomplete(Exception):
     """The log kept no body for an attempt or no vector for an input: nothing could be served."""
 
 
+class ObservationTooOld(ObservationIncomplete):
+    """Only a released subject's epoch refused the row, so the episode goes on without it.
+
+    The READY write still checks its own epoch. ``StageRefused`` here would park every new memory
+    that reads the subject while the fence epoch is behind, as after a graph reset.
+    """
+
+
 @dataclass(frozen=True)
 class ObservationVector:
     input_sha256: str
@@ -175,6 +183,23 @@ def _connect(db_path: Path | str | None) -> sqlite3.Connection:
 # --------------------------------------------------------------------------- stage / read
 
 
+def _only_release_epoch_refused(
+    conn: sqlite3.Connection, namespace: str, digest: str, gate_epoch: int
+) -> bool:
+    """Whether the release-epoch trigger, and neither the denylist nor the floor, refused."""
+    denied, floored, too_old = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM graphiti_replay_subjects s "
+        "JOIN erased_subject_denylist d ON d.subject_value = s.subject_uuid "
+        "WHERE s.observation_sha256 = ?1), "
+        "EXISTS (SELECT 1 FROM erasure_namespace_floor WHERE namespace = ?2 AND epoch > ?3), "
+        "EXISTS (SELECT 1 FROM graphiti_replay_subjects s "
+        "JOIN erased_subject_release r ON r.subject_value = s.subject_uuid "
+        "WHERE s.observation_sha256 = ?1 AND s.namespace = ?2 AND r.epoch > ?3)",
+        (digest, namespace, gate_epoch),
+    ).fetchone()
+    return bool(too_old) and not denied and not floored
+
+
 def stage(
     observation: GraphitiObservation,
     subjects: Sequence[ObservationSubject],
@@ -186,6 +211,8 @@ def stage(
     db_path: Path | str | None = None,
 ) -> str:
     """Write one observation and return its digest, or raise ``StageRefused``.
+
+    Raises ``ObservationTooOld`` instead when only a released subject's epoch refused the row.
 
     ``observation.namespace`` must be the claim's fence namespace key (``"default"`` for the
     empty namespace): the erasure floor and the namespace purge are keyed by it.
@@ -227,6 +254,10 @@ def stage(
         row = conn.execute(
             "SELECT payload FROM graphiti_observations WHERE observation_sha256 = ?", (digest,)
         ).fetchone()
+        if row is None and _only_release_epoch_refused(
+            conn, namespace, digest, int(gate_epoch)
+        ):
+            raise ObservationTooOld("a released subject has a later erase epoch")
         if row is None or row[0] is None:
             raise StageRefused("payload_missing")
         for v in vectors:
@@ -551,6 +582,7 @@ __all__ = [
     "DEFAULT_CLAIM_LEASE_S",
     "MAX_DECOMPRESSED_BYTES",
     "ObservationIncomplete",
+    "ObservationTooOld",
     "ObservationSubject",
     "ObservationVector",
     "STAGE_REFUSED",

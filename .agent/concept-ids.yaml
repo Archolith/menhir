@@ -161,6 +161,9 @@ mcp:
   mcp.group.operator:
     owner: endpoints.md
     meaning: Operator and direct mutation tool group
+  mcp.tool.add_preference:
+    owner: endpoints.md
+    meaning: Save a standing preference with explicit or inferred scope
   mcp.tool.add_memory:
     owner: endpoints.md
     meaning: Queue one memory for enrichment
@@ -230,6 +233,9 @@ mcp:
   mcp.tool.delete_namespace:
     owner: endpoints.md
     meaning: Tear down a throwaway/eval namespace silo, gated by node count
+  mcp.tool.erase_status:
+    owner: endpoints.md
+    meaning: Read one erase's recorded progress and outcome by its op_id
   mcp.tool.ingest_project:
     owner: endpoints.md
     meaning: Scan a project directory and ingest its deterministic structure
@@ -374,9 +380,6 @@ mcp:
   mcp.tool.query_structure:
     owner: endpoints.md
     meaning: Query the structural code graph
-  mcp.tool.rate_recall:
-    owner: endpoints.md
-    meaning: Self-reported usefulness feedback for a prior recall
   mcp.tool.get_memory_stats:
     owner: endpoints.md
     meaning: Operational health summary for the memory system

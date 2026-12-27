@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "S7.3.1",
   "title": "Telemetry store core, connection seam, off-loop writer, lineage schema",
-  "responsibility": "The SQLite telemetry sidecar's core: the McpTelemetryStore class composed from the sibling mixins and its process-wide singleton, the connect_telemetry_db connection seam (busy timeout, WAL, secure_delete, synchronous=NORMAL on the writer thread) and the telemetry value redaction helpers, the single-thread off-loop FIFO writer with its bounded queue and drain, the idempotent schema migrations with the CF-165 lineage guards and pre-cf29 sentinels, the module-level record_* recorder wrappers (best-effort, bounded failure counting), the package facade with its enable_* switches, and the recall-store mixin composition. Owns store.py, helpers.py, async_writer.py, schema_migrations.py, recorders.py, recall_store.py and the package __init__.py under src/menhir/infrastructure/telemetry/.",
+  "responsibility": "The SQLite telemetry sidecar's core: the McpTelemetryStore class composed from the sibling mixins and its process-wide singleton, the connect_telemetry_db connection seam (busy timeout, WAL, secure_delete, synchronous=NORMAL on the writer thread) and the telemetry value redaction helpers, the single-thread off-loop FIFO writer with its bounded queue and drain, the idempotent schema migrations with the CF-165 lineage guards and pre-cf29 sentinels, the module-level record_* recorder wrappers (best-effort, bounded failure counting), the package facade with its enable_* switches, and the recall-store mixin composition. Owns store.py, helpers.py, async_writer.py, schema_migrations.py, recorders.py, recall_store.py and the package __init__.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/infrastructure/finish_in_thread.py, which lets a write finish on its worker thread after the caller is cancelled.",
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/finish_in_thread.py",
     "src/menhir/infrastructure/telemetry/__init__.py",
     "src/menhir/infrastructure/telemetry/async_writer.py",
     "src/menhir/infrastructure/telemetry/helpers.py",
@@ -21,7 +22,8 @@
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
     "src/menhir/infrastructure/paths.py",
     "src/menhir/core/runtime_init.py",
-    "src/menhir/infrastructure/erasure_subjects.py"
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/store.py#McpTelemetryStore",
@@ -47,7 +49,9 @@
     "tests/test_sidecar_lineage_columns.py",
     "tests/infrastructure/test_cf178_failure_count_bound.py",
     "tests/test_telemetry_logger_binding.py",
-    "tests/test_concurrent_schema_add_column.py"
+    "tests/test_concurrent_schema_add_column.py",
+    "tests/test_async_graph_threading.py",
+    "tests/test_cf79_llm_budgets_reach_every_thread.py"
   ],
   "invariants": [
     {

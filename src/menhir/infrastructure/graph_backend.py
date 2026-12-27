@@ -128,11 +128,45 @@ class GraphBackend(ABC):
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
 
+    def clear_old_repair_receipts(self) -> int:
+        """Clear erased names and old errors left on View repair receipts; returns the count."""
+        raise GraphOperationNotImplemented(self.name, "clear_old_repair_receipts")
+
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
 
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
         raise GraphOperationNotImplemented(self.name, "embedding_dimension_health")
+
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_missing_content_embedding")
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_needing_reembed")
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        raise GraphOperationNotImplemented(self.name, "episodes.reembed_scope_state")
 
     def client_read_timeout_seconds(self) -> float | None:
         raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
@@ -418,6 +452,39 @@ class GraphBackend(ABC):
     ) -> list[dict[str, str]]:
         """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
         raise GraphOperationNotImplemented(self.name, "lookup_entities_by_normalized_names")
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
+    ) -> bool:
+        """Create a correlation RELATES_TO edge between two same-tenant entities.
+
+        See ``CorrelationRepository.create_related_to_edge`` for the contract.
+        """
+        raise GraphOperationNotImplemented(self.name, "correlations.create_related_to_edge")
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        raise GraphOperationNotImplemented(self.name, "episodes.erasure_compensation_pending")
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        raise GraphOperationNotImplemented(self.name, "episodes.clear_erasure_compensation")
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        raise GraphOperationNotImplemented(self.name, "episodes.unlinked_erased_twin_candidates")
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_unlinked_erased_queue_nodes")
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
@@ -861,10 +928,31 @@ class GraphBackend(ABC):
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         raise GraphOperationNotImplemented(self.name, "fetch_node_namespaces")
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_node_uuids")
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_relationship_uuids")
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "reserved_episode_uuids_among")
+
+    def oldest_item_created_at(self) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "oldest_item_created_at")
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "namespace_reserved_episode_uuids")
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        raise GraphOperationNotImplemented(self.name, "namespace_erasure_epochs")
 
     def capture_namespace_members(
         self, group_id: str, *, namespace: str | None = None

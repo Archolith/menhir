@@ -79,18 +79,13 @@ def test_cf126_blast_radius_threads_its_namespace_into_the_memory_fetch() -> Non
     sub-queries; the memory fetch two lines above was exempt."""
     source = (_SRC / "infrastructure/graph_structure_reads.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
-    fn = next(
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef) and n.name == "query_blast_radius"
-    )
-    call = next(
-        c
-        for c in ast.walk(fn)
-        if isinstance(c, ast.Call)
-        and getattr(c.func, "attr", None) == "query_linked_memories"
-    )
-    assert "namespace" in {kw.arg for kw in call.keywords}
+    # `query_blast_radius` asks `_blast_radius`, again if a save moved the graph meanwhile.
+    for caller, callee in (("query_blast_radius", "_blast_radius"), ("_blast_radius", "query_linked_memories")):
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == caller)
+        call = next(
+            c for c in ast.walk(fn) if isinstance(c, ast.Call) and getattr(c.func, "attr", None) == callee
+        )
+        assert "namespace" in {kw.arg for kw in call.keywords}, caller
 
 
 # ---------------------------------------------------------------------------

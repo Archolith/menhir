@@ -442,6 +442,7 @@ def record_memory_revision_unless_erased(
     new_value: str | None,
     changed_by: str,
     episode_uuid: str | None = None,
+    read_epoch: int | None = None,
     store: McpTelemetryStore = telemetry_store,
 ) -> bool:
     """Wrapper around ``telemetry_store.record_memory_revision_unless_erased``.
@@ -457,6 +458,7 @@ def record_memory_revision_unless_erased(
             new_value=new_value,
             changed_by=changed_by,
             episode_uuid=episode_uuid,
+            read_epoch=read_epoch,
         )
     except Exception as exc:  # pragma: no cover
         _log_telemetry_persist_failure(

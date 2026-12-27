@@ -30,6 +30,8 @@ _DERIVED_ALONE = [
     ("edges_flagged", {"derived_edges_flagged_uuids": ["edge-1"]}),
     ("conflicts_deleted", {"derived_conflicts_deleted": 1}),
     ("merge_audits_tombstoned", {}),
+    ("leftover_views_scrubbed", {"leftover_views_scrubbed": 1}),
+    ("leftover_notes_deleted", {"leftover_notes_deleted": 1}),
 ]
 
 
@@ -80,6 +82,8 @@ def test_no_derived_work_and_no_graph_or_stored_content_is_nothing_to_erase(tmp_
             "edges_flagged",
             "conflicts_deleted",
             "merge_audits_tombstoned",
+            "leftover_views_scrubbed",
+            "leftover_notes_deleted",
         )
     )
 

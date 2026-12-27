@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from menhir.infrastructure.project_scanner import (
     _MAX_KEY_FILES,
     _cap_files,
     _classify_file_role,
+    _detect_endpoints,
     _detect_test_edges,
     _first_paragraph,
     _parse_imports,
@@ -185,6 +187,30 @@ class TestProjectScanner:
         _write(root, "src/myproject/new_file.py", "x = 1")
         r2 = scanner.scan(root)
         assert r1.scan_fingerprint != r2.scan_fingerprint
+
+    def test_unreadable_source_file_changes_scan_fingerprint(self, tmp_path, monkeypatch):
+        """An unread file changes the fingerprint so the scan that can read it again is not skipped."""
+        from menhir.infrastructure import project_scanner
+
+        _write(tmp_path, "src/app.ts", "export function hello(): number { return 1 }\n")
+        target = tmp_path / "src" / "app.ts"
+        real_read = project_scanner._read_text_for_scan
+
+        def unreadable(path):
+            if Path(path) == target:
+                raise OSError("unreadable")
+            return real_read(path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(project_scanner, "_read_text_for_scan", unreadable)
+            unread = ProjectScanner().scan(tmp_path)
+            again = ProjectScanner().scan(tmp_path)
+        readable = ProjectScanner().scan(tmp_path)
+
+        assert unread.scan_fingerprint == again.scan_fingerprint
+        assert unread.scan_fingerprint != readable.scan_fingerprint
+        assert "src/app.ts" in {s.file_path for s in readable.symbols}
+        assert readable.scan_fingerprint == ProjectScanner().scan(tmp_path).scan_fingerprint
 
     def test_beacon_generated_and_scratch_files_do_not_change_scan(self, tmp_path):
         root = _make_python_project(tmp_path)
@@ -364,6 +390,13 @@ class TestTestEdgeDetection:
 # ---------------------------------------------------------------------------
 # Endpoint detection
 # ---------------------------------------------------------------------------
+def _scan_java(tmp_path: Path, source: str):
+    root = tmp_path / "javaproj"
+    root.mkdir()
+    _write(root, "pom.xml", "<project/>")
+    _write(root, "src/Controller.java", source)
+    return ProjectScanner().scan(root)
+
 
 class TestEndpointDetection:
     def test_fastapi_routes(self, tmp_path):
@@ -391,6 +424,129 @@ class TestEndpointDetection:
         result = ProjectScanner().scan(root)
         http_eps = [ep for ep in result.endpoints if ep.kind == "http_route"]
         assert len(http_eps) >= 2
+
+    def test_spring_get_and_post_on_one_path_are_two_endpoints(self, tmp_path):
+        result = _scan_java(tmp_path, textwrap.dedent("""\
+            @RestController
+            public class C {
+                @GetMapping("/x")
+                public String get() { return ""; }
+
+                @PostMapping("/x")
+                public String post() { return ""; }
+            }
+        """))
+        names = [ep.name for ep in result.endpoints if ep.kind == "http_route"]
+        assert sorted(names) == ["GET /x", "POST /x"]
+
+    def test_spring_value_and_path_attributes(self, tmp_path):
+        source = textwrap.dedent("""\
+            @GetMapping(value = "/v")
+            public String a() { return ""; }
+
+            @GetMapping(path = "/p")
+            public String b() { return ""; }
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /v", "GET /p"}
+
+    def test_spring_request_mapping_method_before_and_after_path(self, tmp_path):
+        source = textwrap.dedent("""\
+            @RequestMapping(method = RequestMethod.GET, value = "/before")
+            public String a() { return ""; }
+
+            @RequestMapping(value = "/after", method = RequestMethod.POST)
+            public String b() { return ""; }
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /before", "POST /after"}
+
+    def test_spring_request_mapping_mixed_method_list(self, tmp_path):
+        source = '@RequestMapping(path = "/m", method = {RequestMethod.GET, POST})\n'
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /m", "POST /m"}
+
+    def test_spring_request_mapping_without_method_keeps_bare_path(self, tmp_path):
+        source = '@RequestMapping("/api")\npublic class C {}\n'
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"/api"}
+
+    def test_spring_multiline_annotation(self, tmp_path):
+        source = textwrap.dedent("""\
+            @RequestMapping(
+                value = "/multi",
+                method = RequestMethod.PUT
+            )
+            public void f() {}
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"PUT /multi"}
+
+    def test_spring_produces_and_name_are_not_taken_as_path(self, tmp_path):
+        source = textwrap.dedent("""\
+            @GetMapping(produces = "application/json")
+            public String none() { return ""; }
+
+            @GetMapping(produces = "application/json", path = "/json")
+            public String ok() { return ""; }
+
+            @RequestMapping(name = "n", path = "/x")
+            public String named() { return ""; }
+        """)
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /json", "/x"]
+
+    def test_spring_path_containing_parentheses_is_not_truncated(self, tmp_path):
+        source = '@GetMapping("/{id:(a|b)}")\npublic class C {}\n'
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /{id:(a|b)}"]
+
+    def test_spring_request_mapping_path_containing_parentheses(self, tmp_path):
+        source = (
+            '@RequestMapping(value = "/{id:(a|b)}", method = RequestMethod.POST)\n'
+            'public class C {}\n'
+        )
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["POST /{id:(a|b)}"]
+
+    def test_spring_path_with_escaped_backslash_is_read_unchanged(self, tmp_path):
+        # Java source text: @GetMapping("/{n:\\d+}") — two backslashes in the literal.
+        source = r'@GetMapping("/{n:\\d+}")' + "\npublic class C {}\n"
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == [r"GET /{n:\\d+}"]
+
+    def test_spring_annotation_text_inside_another_mapping_adds_no_endpoint(self, tmp_path):
+        source = '@GetMapping(value = "/a", name = "@PostMapping(x)")\npublic class C {}\n'
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /a"]
+
+    def test_unclosed_spring_annotation_scans_in_linear_time(self, tmp_path):
+        root = tmp_path / "javaproj"
+        root.mkdir()
+        # One long unclosed annotation, then many unclosed starts (quadratic without a cap).
+        source = '@RequestMapping(' + 'value = "/x", ' * 1500 + "@GetMapping(" * 30_000
+        assert len(source) > 20_000
+        _write(root, "src/Controller.java", source)
+        files = [FileEntry(rel_path="src/Controller.java", role="file", description="")]
+        start = time.perf_counter()
+        endpoints = _detect_endpoints(root, files, "java")
+        assert time.perf_counter() - start < 5.0
+        assert endpoints == []
+
+    @pytest.mark.parametrize("source", [
+        '@GetMapping("' * 100_000,
+        '@GetMapping("a"' * 100_000,
+        '@GetMapping(' + '"a"' * 200_000,
+    ], ids=["unterminated-string", "unterminated-argument", "quoted-arguments"])
+    def test_hostile_spring_annotation_input_scans_in_linear_time(self, tmp_path, source):
+        root = tmp_path / "javaproj"
+        root.mkdir()
+        _write(root, "src/Controller.java", source)
+        files = [FileEntry(rel_path="src/Controller.java", role="file", description="")]
+        start = time.perf_counter()
+        endpoints = _detect_endpoints(root, files, "java")
+        assert time.perf_counter() - start < 5.0
+        assert endpoints == []
 
 
 # ---------------------------------------------------------------------------

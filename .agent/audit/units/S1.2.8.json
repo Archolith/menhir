@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "id": "S1.2.8",
+  "title": "Identity match scoring and mention surfaces",
+  "responsibility": "Decide how strongly an extracted person mention matches an existing entity and record what was said about them: the name, relation and context score with its band and reason codes, the parser that turns \"my brother\" into a role, the bounded per-episode evidence reads the resolver scores against, and the surfaces (name, kind, role, band, reasons, proposed merge) written on the MENTIONS edge. It proposes merges and never performs one; S4.4.4 lists and answers the proposals.",
+  "parent": "S1.2",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/identity_match.py",
+    "src/menhir/domain/relation_said.py",
+    "src/menhir/infrastructure/identity_match_state.py",
+    "src/menhir/infrastructure/mention_surfaces.py"
+  ],
+  "watches": [
+    "src/menhir/domain/entity_kinds.py",
+    "src/menhir/infrastructure/graphiti_client_add_episode.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/identity_match.py#score_identity_match",
+    "src/menhir/domain/identity_match.py#same_memory_match",
+    "src/menhir/domain/relation_said.py#parse_relation_said",
+    "src/menhir/infrastructure/identity_match_state.py#IdentityMatchState.evidence_for",
+    "src/menhir/infrastructure/identity_match_state.py#match_lookup_for",
+    "src/menhir/infrastructure/mention_surfaces.py#SurfaceRecorder",
+    "src/menhir/infrastructure/mention_surfaces.py#surfaces_after_write_extra"
+  ],
+  "tests": [
+    "tests/domain/test_identity_match.py",
+    "tests/domain/test_relation_said.py",
+    "tests/infrastructure/test_falkor_one_command_publish_live.py",
+    "tests/test_identity_match_filter.py",
+    "tests/test_identity_match_same_memory.py",
+    "tests/test_mention_surfaces.py",
+    "tests/test_relation_conflicts.py",
+    "tests/test_relation_said.py",
+    "tests/test_relation_said_recorder.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The band is a pure function of the score and relation class: a relation conflict always gives low, otherwise a total of 3 or more is high, exactly 2 is medium and anything less is low; reasons list the name code, the relation code and then context_overlap when it applies. (src/menhir/domain/identity_match.py:224-232; src/menhir/domain/identity_match.py:235-272)"
+    },
+    {
+      "id": "I2",
+      "text": "Two people named in one memory are compared only when their names are exact, alias or near spellings: a shared role or overlapping summary alone returns None, and so do two numbered labels whose digits differ. (src/menhir/domain/identity_match.py:301-328)"
+    },
+    {
+      "id": "I3",
+      "text": "Evidence reads are bounded and fail soft: one episode makes at most 40 reads with a 2 second timeout each, results are cached per candidate, and a failure, timeout or spent budget returns None (evidence unavailable) instead of failing the episode. (src/menhir/infrastructure/identity_match_state.py:40-43; src/menhir/infrastructure/identity_match_state.py:97-122)"
+    },
+    {
+      "id": "I4",
+      "text": "The match lookup never raises into the recorder, writes keys only for person mentions, and never proposes a pair marked unsupported. (src/menhir/infrastructure/identity_match_state.py:166-172; src/menhir/infrastructure/identity_match_state.py:225-253; src/menhir/infrastructure/identity_match_state.py:256-261)"
+    },
+    {
+      "id": "I5",
+      "text": "Recorded surfaces are bounded: at most 8 distinct surfaces per resolved uuid, names cut to 200 characters, and names carrying the reserved current-speaker or inferred-user prefix are skipped. (src/menhir/infrastructure/mention_surfaces.py:43-48; src/menhir/infrastructure/mention_surfaces.py:138-168)"
+    },
+    {
+      "id": "I6",
+      "text": "A same-memory suggestion needs at least one newly created side, is written once per pair, and any failure while computing suggestions publishes the plain surfaces instead of failing the publish. (src/menhir/infrastructure/mention_surfaces.py:219-236; src/menhir/infrastructure/mention_surfaces.py:267-296)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S4.4.4",
+    "S7.2.3",
+    "S7.2.5"
+  ],
+  "exclusions": []
+}

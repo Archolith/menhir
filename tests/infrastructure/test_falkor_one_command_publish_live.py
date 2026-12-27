@@ -36,7 +36,11 @@ from menhir.infrastructure.anchored_time_persist import (
 )
 from menhir.infrastructure.anchored_time_planning import AnchoredTimeReport, AnchoredTimeResult
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
-from menhir.infrastructure.falkor_atomic import POSTCONDITION_ABORT_TEXT
+from menhir.infrastructure.falkor_atomic import (
+    POSTCONDITION_ABORT_TEXT,
+    RETRYABLE_ABORT_TEXT,
+    FalkorCommandPlan,
+)
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
 from menhir.infrastructure.graphiti_client_add_episode import AddEpisodeMixin
 from menhir.infrastructure.graphiti_edge_invalidation import KeptEdge, record_kept_conflicts_in_tx
@@ -658,6 +662,116 @@ async def test_falkor_failed_postcondition_rolls_the_command_back(
     assert POSTCONDITION_ABORT_TEXT in str(refused.value.__cause__)
     assert _dump(store, g.ns) == before
     await _assert_native_vectors(store, driver, g, _OLD_VEC, g.old_fact)
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_each_kind_of_failed_check_raises_its_own_error(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """A range check wins over a retryable one, each has its own server text, and both roll back."""
+    from redis.exceptions import ResponseError
+
+    store, _driver = falkor
+    ns = "checks-" + uuid4().hex[:10]
+
+    def plan(ordinary_needs: int) -> FalkorCommandPlan:
+        made = FalkorCommandPlan()
+        made.write(
+            "CREATE (:AbortProbe {ns: $ns})", {"ns": ns},
+            label="ordinary", at_least=ordinary_needs, failure="link_target_missing",
+        )
+        made.write(
+            "CREATE (:AbortProbe {ns: $ns})", {"ns": ns},
+            label="retryable", at_least=2, failure="links_not_written", retryable=True,
+        )
+        return made
+
+    for ordinary_needs, failure in ((2, "link_target_missing"), (1, "links_not_written")):
+        command = plan(ordinary_needs)
+        with pytest.raises(ResponseError) as raised:
+            store.execute(*command.compose())
+        aborted = command.abort_for(raised.value)
+        assert aborted is not None and aborted.failures == frozenset({failure})
+        if failure == "links_not_written":
+            assert str(raised.value) == RETRYABLE_ABORT_TEXT
+        assert store.execute("MATCH (n:AbortProbe {ns: $ns}) RETURN n.ns AS ns", {"ns": ns}) == []
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_unwritten_links_roll_the_publish_back(
+    falkor: tuple[FalkorLiteRepository, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A link save that cannot write every row fails its postcondition and undoes the publish."""
+    store, driver = falkor
+    g = _Graph("nolinks-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    before = _dump(store, g.ns)
+    real_run = fp.PublishCapture.run
+    removed = False
+
+    async def run(self: fp.PublishCapture, query: Any, **params: Any) -> Any:
+        nonlocal removed
+        if "episodic_edges" in params and not removed:
+            removed = True  # between the entity saves and the link saves
+            self.capture("MATCH (n:Entity {uuid: $u}) DETACH DELETE n", {"u": g.rome})
+        return await real_run(self, query, **params)
+
+    monkeypatch.setattr(fp.PublishCapture, "run", run)
+    with pytest.raises(pf.PublishFenced) as refused:
+        await _publish(store, driver, g, _production_writes(g, store))
+    assert refused.value.reason == "links_not_written"
+    assert _dump(store, g.ns) == before
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_a_vanished_stored_endpoint_does_not_refuse_the_publish(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """A stored fact whose endpoint was erased meanwhile is skipped; the mixed batch commits."""
+    from graphiti_core.edges import EntityEdge, EpisodicEdge
+    from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+    from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
+
+    store, driver = falkor
+    g = _Graph("vanished-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    gone, stale = f"{g.ns}-gone", f"{g.ns}-fact-gone"
+    twin = EpisodicNode(
+        uuid=g.twin, name="ep1", group_id=g.ns, source=EpisodeType.message,
+        source_description="test", content="Ada moved to Rome.", valid_at=_T1, created_at=_T1,
+    )
+    ada = EntityNode(uuid=g.ada, name="Ada", group_id=g.ns, summary="Ada lives in Rome now.",
+                     name_embedding=_NEW_VEC, created_at=_T0, labels=["Entity", "Person"])
+    rome = EntityNode(uuid=g.rome, name="Rome", group_id=g.ns, summary="A city.",
+                      name_embedding=[0.5, 0.5, 0.0], created_at=_T1, labels=["Entity"])
+    new_fact = EntityEdge(
+        uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
+        created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
+        valid_at=_T1, fact_embedding=_NEW_VEC,
+    )
+    expired = EntityEdge(
+        uuid=g.old_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.paris,
+        created_at=_T0, name="LIVES_IN", fact="Ada lives in Paris", episodes=[g.ep0],
+        valid_at=_T0, invalid_at=_T1, expired_at=_T1, fact_embedding=[0.0, 0.0, 1.0],
+    )
+    vanished = EntityEdge(
+        uuid=stale, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=gone,
+        created_at=_T0, name="LIVES_IN", fact="Ada lives in a city that is gone",
+        episodes=[g.ep0], valid_at=_T0, fact_embedding=_OLD_VEC,
+    )
+    mentions = [
+        EpisodicEdge(group_id=g.ns, source_node_uuid=g.twin, target_node_uuid=uuid, created_at=_T1)
+        for uuid in (g.ada, g.rome)
+    ]
+    await add_nodes_and_edges_bulk(
+        driver, [twin], mentions, [ada, rome], [new_fact, expired, vanished], embedder=None,
+        publish_fence=_fence(g, store, (_production_writes(g, store),), capture=True),
+        fence_episode_uuid=g.twin, previous_episode_uuids=[g.ep0],
+    )
+    _committed(store, g, capture=True)
+    assert store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() RETURN r.uuid AS uuid", {"u": stale}
+    ) == []
 
 
 def _slow_write(g: _Graph, count: int) -> Any:

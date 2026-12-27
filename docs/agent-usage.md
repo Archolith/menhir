@@ -26,11 +26,10 @@ Every MCP client receives a short version of this contract as the server instruc
    (time-ordered matching memories, oldest first).
 5. Verify stale anchors against the current file. An incomplete or stale project index makes an empty result
    inconclusive, not proof that no dependency exists.
-6. If the client exposes `rate_recall` (agent tier), call it honestly after using recall output. This
-   records retrieval quality; it does not alter memory ranking.
-   Rate only within the issuing session. Stateless Streamable HTTP exposes neither ratings nor receipt IDs.
-7. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
+6. At the end of meaningful work, store durable lessons with `add_memory`. Attach a bounded Git diff when
    code paths matter. Record remaining work as a todo with a repository-relative code reference.
+   Use `add_preference` for standing instructions. Supply the indexed project if known.
+   Choose `unknown` when unsure and mark scope explicit only when the user stated it.
 
 ### Compact recall for chat clients
 
@@ -208,7 +207,7 @@ after it republishes even though the scan fingerprint is unchanged.
 - Expected refusals (`re-ingest first`, freshness or CAS refusals, an unusable interpreter, a
   Beacon build/validate failure) print one `beacon generate refused: ...` line and exit with
   code 2; a traceback means an unexpected error.
-- **First ingest after a scanner schema bump (currently 14) is a full re-scan** of every project: the
+- **First ingest after a scanner schema bump is a full re-scan** of every project: the
   schema version is part of the scan fingerprint, so stored fingerprints are invalidated. That
   re-scan indexes the `.agent` orientation docs as `document` entities (and prunes them again
   when the files are removed), so overview entity counts change once per project. Generation

@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.edges import EntityEdge, EpisodicEdge
+from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx
 
 from menhir.infrastructure import falkor_publish as fp
-from menhir.infrastructure.falkor_atomic import FalkorAtomicWriteUnsupported, POSTCONDITION_ABORT_TEXT
+from menhir.infrastructure.falkor_atomic import (
+    POSTCONDITION_ABORT_TEXT,
+    RETRYABLE_ABORT_TEXT,
+    FalkorAtomicWriteUnsupported,
+)
+from menhir.infrastructure.fence_reasons import fence_reason_class
+from menhir.infrastructure.publish_fence import PublishFenced
 from menhir.services.enrichment_failures import classify_enrichment_failure, persisted_failure_text
 
 
@@ -257,3 +269,145 @@ async def test_a_cancel_settled_as_committed_still_runs_the_callbacks() -> None:
     with pytest.raises(asyncio.CancelledError):
         await fp.dispatch_publish(capture, _dispatch(cancelled, _settled(True)))
     assert seen == [None]
+
+
+async def test_link_steps_check_their_rows_and_split_entity_facts() -> None:
+    capture = fp.PublishCapture(object(), dict)
+    mentions = [
+        {"uuid": "m1", "source_node_uuid": "ep-1", "target_node_uuid": "a"},
+        {"uuid": "m2", "source_node_uuid": "ep-1", "target_node_uuid": "b"},
+    ]
+    await capture.run(
+        "UNWIND $episodic_edges AS edge MATCH (episode:Episodic) "
+        "MATCH (node:Entity {uuid: edge.target_node_uuid}) "
+        "MERGE (episode)-[e:MENTIONS {uuid: edge.uuid}]->(node)",
+        episodic_edges=mentions,
+    )
+    mention_steps = [step for step in capture.plan.steps if set(step.params) == {"episodic_edges"}]
+    assert len(mention_steps) == 1
+    assert mention_steps[0].params["episodic_edges"] == mentions
+    assert mention_steps[0].at_least == 2
+    assert mention_steps[0].failure == "links_not_written"
+    assert mention_steps[0].retryable is True
+
+    await capture.run(
+        "UNWIND $nodes AS node MERGE (n:Entity {uuid: node.uuid}) SET n = node",
+        nodes=[{"uuid": "a"}, {"uuid": "b"}],
+    )
+    rows = [
+        {"uuid": "f1", "source_node_uuid": "a", "target_node_uuid": "b"},
+        {"uuid": "f2", "source_node_uuid": "a", "target_node_uuid": "gone"},
+        {"uuid": "f3", "source_node_uuid": "b", "target_node_uuid": "a"},
+        {"uuid": "f4", "source_node_uuid": "gone", "target_node_uuid": "b"},
+        {"uuid": "f5", "source_node_uuid": "a", "target_node_uuid": "merged"},
+    ]
+    await capture.run(
+        "UNWIND $entity_edges AS edge MATCH (source:Entity) MATCH (target:Entity) "
+        "MERGE (source)-[r:RELATES_TO {uuid: edge.uuid}]->(target)",
+        entity_edges=rows,
+    )
+    fact_steps = [step for step in capture.plan.steps if set(step.params) == {"entity_edges"}]
+    assert [step.params["entity_edges"] for step in fact_steps] == [
+        [rows[0], rows[2]],
+        [rows[1], rows[3], rows[4]],
+    ]
+    assert fact_steps[0].at_least == 2
+    assert fact_steps[0].failure == "links_not_written"
+    assert fact_steps[0].retryable is True
+    assert fact_steps[1].at_least is None
+    assert fact_steps[1].failure is None
+    assert fact_steps[1].retryable is False
+
+
+async def test_empty_link_lists_keep_todays_unchecked_step() -> None:
+    capture = fp.PublishCapture(object(), dict)
+    await capture.run("UNWIND $episodic_edges AS edge MERGE (a)-[:MENTIONS]->(b)", episodic_edges=[])
+    await capture.run("UNWIND $entity_edges AS edge MERGE (a)-[:RELATES_TO]->(b)", entity_edges=[])
+    assert [step.params for step in capture.plan.steps] == [
+        {"episodic_edges": []},
+        {"entity_edges": []},
+    ]
+    for step in capture.plan.steps:
+        assert step.at_least is None
+        assert step.failure is None
+        assert step.retryable is False
+
+
+async def test_retryable_link_abort_vetoes_links_not_written() -> None:
+    capture = _capture()
+    capture.plan.write(
+        "CREATE (:A)", label="links", at_least=1, failure="links_not_written", retryable=True
+    )
+    capture.plan.write("CREATE (:B)", label="commit", at_least=1, failure="link_target_missing")
+
+    async def link_abort(_query: str, _params: dict[str, object]) -> list[dict[str, object]]:
+        raise ResponseError(RETRYABLE_ABORT_TEXT)
+
+    with pytest.raises(Vetoed, match="links_not_written"):
+        await fp.dispatch_publish(capture, _dispatch(link_abort))
+
+
+async def test_range_abort_with_both_link_checks_vetoes_the_ordinary_failure() -> None:
+    capture = _capture()
+    capture.plan.write(
+        "CREATE (:A)", label="links", at_least=1, failure="links_not_written", retryable=True
+    )
+    capture.plan.write("CREATE (:B)", label="commit", at_least=1, failure="link_target_missing")
+
+    async def range_abort(_query: str, _params: dict[str, object]) -> list[dict[str, object]]:
+        raise ResponseError(f"ArgumentError: {POSTCONDITION_ABORT_TEXT}")
+
+    with pytest.raises(Vetoed, match="link_target_missing"):
+        await fp.dispatch_publish(capture, _dispatch(range_abort))
+
+
+def test_links_not_written_is_unknown_and_retryable() -> None:
+    assert fence_reason_class("links_not_written") == "unknown"
+    assert classify_enrichment_failure(PublishFenced("links_not_written")) == "retryable"
+    text = persisted_failure_text(PublishFenced("links_not_written"))
+    assert classify_enrichment_failure(text) == "retryable"
+
+
+async def test_graphiti_bulk_tx_installs_the_link_postconditions() -> None:
+    capture = fp.PublishCapture(object(), dict)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    episode = EpisodicNode(
+        uuid="ep-1", name="episode", group_id="g", source=EpisodeType.text,
+        source_description="test", content="hello", valid_at=now, created_at=now,
+    )
+    entity_a = EntityNode(
+        uuid="n-a", name="Ada", group_id="g", name_embedding=[1.0, 0.0], created_at=now,
+    )
+    entity_b = EntityNode(
+        uuid="n-b", name="Bob", group_id="g", name_embedding=[1.0, 0.0], created_at=now,
+    )
+    episodic_edge = EpisodicEdge(
+        uuid="e-ep", group_id="g", source_node_uuid=episode.uuid,
+        target_node_uuid=entity_a.uuid, created_at=now,
+    )
+    entity_edge = EntityEdge(
+        uuid="e-1", group_id="g", source_node_uuid=entity_a.uuid,
+        target_node_uuid=entity_b.uuid, created_at=now, name="KNOWS", fact="Ada knows Bob",
+        fact_embedding=[1.0, 0.0], valid_at=now,
+    )
+    driver = SimpleNamespace(
+        provider=GraphProvider.FALKORDB, graph_operations_interface=None,
+    )
+    await add_nodes_and_edges_bulk_tx(
+        capture,
+        episodic_nodes=[episode],
+        episodic_edges=[episodic_edge],
+        entity_nodes=[entity_a, entity_b],
+        entity_edges=[entity_edge],
+        embedder=object(),
+        driver=driver,
+    )
+    mentions = [step for step in capture.plan.steps if set(step.params) == {"episodic_edges"}]
+    facts = [step for step in capture.plan.steps if set(step.params) == {"entity_edges"}]
+    assert len(mentions) == 1
+    assert len(facts) == 1
+    for step in (mentions[0], facts[0]):
+        assert step.at_least == 1
+        assert step.failure == "links_not_written"
+        assert step.retryable is True
+

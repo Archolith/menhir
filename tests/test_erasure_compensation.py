@@ -42,6 +42,7 @@ def test_failed_compensation_keeps_pending(reason: str | None) -> None:
 def test_pending_sweep_clears_only_after_success(success: str) -> None:
     adapter = Mock()
     adapter.list_erased_twin_compensations.return_value = [{"uuid": "queue"}]
+    adapter.list_erasure_leftovers.return_value = []
     adapter.list_unlinked_erased_queue_nodes.return_value = []
     coordinator = Mock()
     coordinator.erase_memory.side_effect = [
@@ -84,6 +85,7 @@ def test_compensation_keeps_only_the_exception_type(caplog) -> None:
             "list_unlinked_erased_queue_nodes",
             "Listing unlinked erased queue nodes failed: RuntimeError",
         ),
+        ("mark_old_erasure_copies", "Marking old erased copies failed: RuntimeError"),
         (None, "retry failed episode_id=queue-2 error=RuntimeError"),
         ("find_unlinked_erased_twin", "backstop failed episode_id=queue-3 error=RuntimeError"),
     ],
@@ -91,6 +93,7 @@ def test_compensation_keeps_only_the_exception_type(caplog) -> None:
 def test_sweep_logs_only_the_exception_type(caplog, failing: str | None, logged: str) -> None:
     adapter = Mock()
     adapter.list_erased_twin_compensations.return_value = [{"uuid": "queue-2"}]
+    adapter.list_erasure_leftovers.return_value = []
     adapter.list_unlinked_erased_queue_nodes.return_value = ["queue-3"]
     adapter.find_unlinked_erased_twin.return_value = {}
     if failing:
@@ -107,6 +110,7 @@ def test_sweep_logs_only_the_exception_type(caplog, failing: str | None, logged:
 def test_backstop_does_not_mark_failed_twin_checked() -> None:
     adapter = Mock()
     adapter.list_erased_twin_compensations.return_value = []
+    adapter.list_erasure_leftovers.return_value = []
     adapter.list_unlinked_erased_queue_nodes.return_value = ["queue"]
     adapter.find_unlinked_erased_twin.return_value = {"match": "twin"}
     coordinator = Mock()

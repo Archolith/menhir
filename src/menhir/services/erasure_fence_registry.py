@@ -294,7 +294,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
         "execute_copy_fenced with the kept and removed uuids as sources and the other group "
-        "members as anchors; records absorbed_from for the erase",
+        "members as anchors; records absorbed_from and absorbed_via for the erase",
     ),
     CopierEntry(
         _I + "correlation_queries_split", "CorrelationSplitMixin.split_entity",
@@ -479,6 +479,99 @@ COPIERS: tuple[CopierEntry, ...] = (
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",
     ),
+    CopierEntry(
+        _I + "memory_queries_namespace_erase",
+        "NamespaceEraseMixin._compare_and_set_merge_audit",
+        "merge_audit entries naming erased targets or episodes", Gate.EXEMPT,
+        "erase path itself: the pre-erase scrub's rewrite of merge_audit with the erased marker",
+    ),
+    # ------------------------------------------------- exempt: repair receipts and intents
+    CopierEntry(
+        _I + "memory_queries_erasure",
+        "MemoryErasureMixin._view_cleanup_block",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "memory_queries_namespace_erase",
+        "NamespaceEraseMixin.delete_namespace_with_scalar_cascade",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "turn_evidence_repository_purge",
+        "TurnEvidencePurgeMixin.purge_namespace",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "falkor_backend._turn_evidence_cypher_purge",
+        "_apply_view_writes",
+        "the retired View's kind, key, predicate and domain", Gate.EXEMPT,
+        "erase path itself: leaves a repair receipt for the View it retires. The key, "
+        "predicate and domain are stored for scalar kinds only, whose rebuild needs them; "
+        "other kinds store NULL",
+    ),
+    CopierEntry(
+        _I + "view_erase_cleanup",
+        "write_clear_receipts",
+        "nothing: clears names on old receipts", Gate.EXEMPT,
+        "erase cleanup: only blanks the name fields of receipts an earlier erase left",
+    ),
+    CopierEntry(
+        _I + "view_projection_repair",
+        "ViewProjectionRepairRepository.claim_pending",
+        "the receipt's own fields", Gate.EXEMPT,
+        "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "namespace, subject uuid and subtype",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.repairs_and_bindings",
+        "FalkorViewProjectionRepairRepository.claim_pending",
+        "the receipt's own fields", Gate.EXEMPT,
+        "MATCH-based SET on an existing receipt: copies the receipt's own key, predicate and "
+        "domain into its claimed_ fields; from the View it names it fills only a missing "
+        "namespace, subject uuid and subtype",
+    ),
+    CopierEntry(
+        _I + "view_projection_repair",
+        "ViewProjectionRepairRepository.produce_scalar_rebuild_receipts",
+        "the kind and subject uuid of a rebuild target", Gate.EXEMPT,
+        "fixed text: view_key is 'ingest-apply:' plus the kind and subject uuid, predicate "
+        "and domain are empty. The statement also creates nothing while the fence lists an "
+        "erase",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.repairs_and_bindings",
+        "FalkorViewProjectionRepairRepository.produce_scalar_rebuild_receipts",
+        "the kind and subject uuid of a rebuild target", Gate.EXEMPT,
+        "fixed text: view_key is 'ingest-apply:' plus the kind and subject uuid, predicate "
+        "and domain are empty. The statement also creates nothing while the fence lists an "
+        "erase",
+    ),
+    CopierEntry(
+        _I + "evidence_publication_intents",
+        "EvidencePublicationIntentRepository.begin",
+        "the queued episode's name and claimed source", Gate.EXEMPT,
+        "cannot run today: require_activation refuses without the tombstone digest and "
+        "artifact manifest services, and no production code supplies them. It locks the fence "
+        "but does not check for an erase, so it needs a gate before it is switched on (#895)",
+    ),
+    CopierEntry(
+        _I + "falkor_backend.publication_and_counting",
+        "FalkorEvidencePublicationIntentRepository.begin",
+        "the queued episode's name and claimed source", Gate.EXEMPT,
+        "cannot run today: require_activation refuses without the tombstone digest and "
+        "artifact manifest services, and no production code supplies them. It locks the fence "
+        "but does not check for an erase, so it needs a gate before it is switched on (#895)",
+    ),
     # ------------------------------------------------------------------ exempt: fresh text
     CopierEntry(
         _I + "episode_lifecycle_pending", "PendingEpisodeMixin.create_pending_episode",
@@ -493,6 +586,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "ONE statement runs under execute_copy_fenced with NEW_TEXT (fence key = the default "
         "namespace; the artifact is written with group_id ''); fresh caller text under a new "
         "uuid, no retry key, source or anchor is read from the graph",
+    ),
+    CopierEntry(
+        _I + "candidate_repository", "pending_candidate_refresh",
+        "updated evidence from the scanner for a pending candidate", Gate.G_COPY,
+        "Query builder shared by CandidateRepository.create_candidate and the separately "
+        "registered FalkorCandidateRepository.create_candidate. Both check the candidate retry "
+        "key under execute_copy_fenced with NEW_TEXT. MATCH cannot recreate a rejection.",
+        gate_at=(_I + "candidate_repository", "CandidateRepository.create_candidate"),
     ),
     CopierEntry(
         _I + "candidate_repository", "CandidateRepository.create_candidate",
@@ -538,6 +639,35 @@ COPIERS: tuple[CopierEntry, ...] = (
     ),
     # ------------------------------------------------------------------ exempt: not memory text
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.open_folder_save",
+        "code-structure project node from disk", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_pending",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.mark_folders_saved",
+        "folder-save marks on the project node", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digest",
+        "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digests",
+        "hashes of folders' code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
+        "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_index", "IndexMixin.note_fill",
+        "paths and states of the background folder fill, on the project node", Gate.EXEMPT,
+        "structure graph from files, not memory: a path is stored only when it is an indexed file or folder",
+    ),
+    CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",
         "code-structure entities built from files on disk", Gate.EXEMPT,
         "structure graph from repository files, not memory (lane G class 2 #27)",
@@ -557,6 +687,19 @@ COPIERS: tuple[CopierEntry, ...] = (
     CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._write_contains_repo_edge",
         "code containment from disk", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_adopt", "AdoptMixin._adopt_statements",
+        "an existing structure edge's own properties, moved onto the kept duplicate row", Gate.EXEMPT,
+        "structure graph, not memory: ON CREATE SET moved = properties(r) copies only the edge's "
+        "own properties (ANCHORED_TO, REFERENCES_FILE, CALLS, CONTAINS_REPO); the target label is "
+        "the fixed structure edge set the lint cannot bind, and dirty_at/structure_dirty move "
+        "between the two rows of one path",
+    ),
+    CopierEntry(
+        _I + "structure_queries_retire", "RetireMixin._retire_rows",
+        "nothing: a removed file's row is retired", Gate.EXEMPT,
+        "structure graph, not memory: sets a role constant and an empty test runner",
     ),
     CopierEntry(
         _I + "schema", "_node_defaults_queries",

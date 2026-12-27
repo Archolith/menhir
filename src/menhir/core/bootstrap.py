@@ -15,6 +15,7 @@ from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
 from menhir.infrastructure.graph_backend import (
+    GraphBackend,
     GraphOperationNotImplemented,
     build_graph_backend,
     open_graph_store,
@@ -382,6 +383,23 @@ async def _duplicate_values_suffix(graph_adapter: Any) -> str:
     return f" Duplicate values block uniqueness constraints (values held by more than one node): {detail}."
 
 
+def _clear_old_repair_receipts(backend: GraphBackend) -> None:
+    """Clear erased names older versions left on View repair receipts (#895).
+
+    A failure is logged and does not stop startup; the next start tries again.
+    """
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        cleared = backend.clear_old_repair_receipts()
+    except Exception as exc:  # noqa: BLE001 - old leftovers must not keep the server down
+        log.warning("Clearing old View repair receipts failed, continuing: %s", type(exc).__name__)
+        return
+    if cleared:
+        log.info("Cleared old names or errors from %d View repair receipt(s)", cleared)
+
+
 async def prepare_memory_runtime(
     artifacts: BuildArtifacts,
     *,
@@ -469,6 +487,7 @@ async def prepare_memory_runtime(
     backend = runtime_graph_backend(artifacts)
     if backend is not None and not schema_only:
         await asyncio.to_thread(backend.prepare_runtime)
+        await asyncio.to_thread(_clear_old_repair_receipts, backend)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
     # reads. This is a full-graph recount in one transaction, so any single damaged

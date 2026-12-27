@@ -41,7 +41,7 @@ from menhir.services.scalar_consolidation import (
 
 pytestmark = pytest.mark.online
 
-_PV_COUNTING = "v1+x2+m"  # effective counting version with extraction v2 and match on
+_PV_COUNTING = "v1+x3+m"  # effective counting version with extraction v2 and match on
 _T1 = "2026-07-01T00:00:00+00:00"
 _T2 = "2026-07-10T00:00:00+00:00"
 # Properties a no-op refresh may legitimately restamp; everything else must be byte-identical.

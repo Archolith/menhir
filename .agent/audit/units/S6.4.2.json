@@ -2,13 +2,15 @@
   "schema": 1,
   "id": "S6.4.2",
   "title": "Job loop, lease-bounded execution and job factories",
-  "responsibility": "Owns the maintenance scheduler job loop, lease-bounded job execution and job factories. `_run_loop` only runs due jobs when the lease renewal succeeds; `_run_due_jobs` gates on stop, provable lease and deferred-takeover windows; `_await_job_under_lease` cancels in-flight work on lease loss; `_run_job` records outcomes and `JOB_FAILED_KEY` opt-in failures. Job factories build the concrete scheduler job awaitables.",
+  "responsibility": "Owns the maintenance scheduler job loop, lease-bounded job execution and job factories. `_run_loop` only runs due jobs when the lease renewal succeeds; `_run_due_jobs` gates on stop, provable lease and deferred-takeover windows; `_await_job_under_lease` cancels in-flight work on lease loss; `_run_job` records outcomes and `JOB_FAILED_KEY` opt-in failures. Also owns the job that fills in the functions of large projects a piece at a time (structure_fill.py) and the free-memory reading that bounds it. Job factories build the concrete scheduler job awaitables.",
   "parent": "S6.4",
   "risk": "high",
   "owns": [
     "src/menhir/services/maintenance_scheduler_runloop.py",
     "src/menhir/services/maintenance_scheduler_jobs.py",
-    "src/menhir/services/source_embedding_repair.py"
+    "src/menhir/services/source_embedding_repair.py",
+    "src/menhir/services/structure_fill.py",
+    "src/menhir/infrastructure/free_memory.py"
   ],
   "watches": [
     "src/menhir/services/scheduler_tasks.py",
@@ -28,13 +30,16 @@
     "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._run_due_jobs",
     "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._run_job",
     "src/menhir/services/maintenance_scheduler_runloop.py#MaintenanceRunLoopMixin._await_job_under_lease",
-    "src/menhir/services/maintenance_scheduler_jobs.py#MaintenanceJobsMixin._make_consolidate_personal_memory"
+    "src/menhir/services/maintenance_scheduler_jobs.py#MaintenanceJobsMixin._make_consolidate_personal_memory",
+    "src/menhir/services/structure_fill.py#fill_large_projects"
   ],
   "tests": [
     "tests/test_cf240_scheduler_stop_start_race.py",
     "tests/test_consolidate_personal_memory.py",
     "tests/test_high_wave11_telemetry_retention.py",
-    "tests/test_derived_rederive_1005.py"
+    "tests/test_derived_rederive_1005.py",
+    "tests/test_structure_fill.py",
+    "tests/infrastructure/test_structure_fill_online.py"
   ],
   "invariants": [
     {

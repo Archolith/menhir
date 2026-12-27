@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S1.3.4",
   "title": "Erasure fences, subjects & read veto",
-  "responsibility": "Seal and release the per-namespace erasure epoch fence, keep durable erasure subjects, suppress erased subjects on read with a fail-closed veto, keep the registry of text writers and the graph text inventory the erase must cover, and export subject data under the veto.",
+  "responsibility": "Seal and release the per-namespace erasure epoch fence, keep durable erasure subjects, suppress erased subjects on read with a fail-closed veto, keep the registry of text writers and the graph text inventory the erase must cover, and export subject data under the veto. Also owns the single-memory reads that withhold text while an erase covers the node, and the fields that say so.",
   "parent": "S1.3",
   "risk": "high",
   "owns": [
@@ -11,13 +11,20 @@
     "src/menhir/infrastructure/erasure_fence_cypher.py",
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/infrastructure/graph_text_inventory.py",
+    "src/menhir/infrastructure/withheld_memory.py",
+    "src/menhir/mcp/withheld.py",
     "src/menhir/services/erasure_fence_registry.py",
     "src/menhir/services/subject_export.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/erased_key_records.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_fence_loop_guard.py",
     "src/menhir/infrastructure/falkor_backend/exports_reads.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+    "src/menhir/infrastructure/falkor_instant.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/infrastructure/publish_fence.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
@@ -29,7 +36,8 @@
     "src/menhir/infrastructure/erasure_fence.py#seal_memory",
     "src/menhir/infrastructure/erasure_fence.py#seal_namespace",
     "src/menhir/infrastructure/erasure_fence.py#release_memory",
-    "src/menhir/infrastructure/erasure_subjects.py#suppressed_node_uuids"
+    "src/menhir/infrastructure/erasure_subjects.py#suppressed_node_uuids",
+    "src/menhir/infrastructure/withheld_memory.py#fetch_memory_row"
   ],
   "tests": [
     "tests/infrastructure/test_falkor_erasure_fence.py",
@@ -39,7 +47,11 @@
     "tests/test_erasure_suppression_contract.py",
     "tests/test_erasure_text_writer_lint.py",
     "tests/test_fence_lock_off_event_loop.py",
-    "tests/test_fence_lock_off_event_loop_online.py"
+    "tests/test_fence_lock_off_event_loop_online.py",
+    "tests/test_withheld_explorer.py",
+    "tests/test_withheld_memory.py",
+    "tests/test_withheld_memory_online.py",
+    "tests/test_withheld_receipts.py"
   ],
   "invariants": [
     {

@@ -6,6 +6,7 @@ import time
 from collections import Counter
 from typing import Any
 
+from menhir.domain.erasure import own_erase_id
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseJsonTool
@@ -18,6 +19,20 @@ TIME_BUDGET_SECONDS = 90.0
 NOT_RUN = "not_run"
 ERROR = "error"
 WOULD_ERASE = "would_erase"
+
+
+def _erase_result(
+    target: str, outcome: dict[str, Any], **extra: object
+) -> dict[str, Any]:
+    """One result row, naming this erase's own op id only when the outcome has one."""
+    op_id = own_erase_id(outcome)
+    return {
+        "id": target,
+        "reason": outcome.get("reason"),
+        "message": describe_erase(target, outcome, include_id=False),
+        **({"op_id": op_id} if op_id is not None else {}),
+        **extra,
+    }
 
 
 async def delete_memories(
@@ -107,11 +122,7 @@ class DeleteMemoriesTool(BaseJsonTool):
                         target
                     ) is not None:
                         outcome = {"reason": OUTSIDE_NAMESPACE, "namespace": ns}
-                        results.append({
-                            "id": target,
-                            "reason": OUTSIDE_NAMESPACE,
-                            "message": describe_erase(target, outcome),
-                        })
+                        results.append(_erase_result(target, outcome))
                         continue
                 if dry_run:
                     node = in_namespace or await backend.fetch_memory_by_uuid(target)
@@ -119,12 +130,10 @@ class DeleteMemoriesTool(BaseJsonTool):
                     continue
                 outcome = dict(await backend.erase_memory(target, namespace=ns) or {})
                 codes = outcome.get("incomplete_reasons")
-                results.append({
-                    "id": target,
-                    "reason": outcome.get("reason"),
-                    "message": describe_erase(target, outcome),
+                results.append(_erase_result(
+                    target, outcome,
                     **({"incomplete_reasons": list(codes)} if codes else {}),
-                })
+                ))
             except Exception as exc:  # one id's failure must not hide the others' results
                 results.append({
                     "id": target,

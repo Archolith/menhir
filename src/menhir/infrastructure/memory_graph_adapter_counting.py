@@ -83,6 +83,18 @@ class CountingMixin:
             run_id=run_id, incarnation=incarnation, epoch=epoch,
             keep_ids=keep_ids, promote_ids=promote_ids)
 
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None,
+    ) -> list[dict[str, Any]]:
+        return self._turn_evidence.overlapping_version_occurrences(namespaces)
+
+    def retire_overlapping_version_occurrences(
+        self, namespace: str, pairs: list[tuple[str, str]], *, run_id: str,
+        incarnation: str, epoch: int,
+    ) -> list[str]:
+        return self._turn_evidence.retire_overlapping_version_occurrences(
+            namespace, pairs, run_id=run_id, incarnation=incarnation, epoch=epoch)
+
     # --- prior-version retirement, scalar + event lanes (#170 D1; reversion_repository) ---
     def scalar_prior_version_rows(
         self, namespace: str, turn_ids: list[str], *, perceiver_rank: int,

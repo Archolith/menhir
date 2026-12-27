@@ -29,6 +29,7 @@
     "src/menhir/infrastructure/falkor_backend/clock.py",
     "src/menhir/infrastructure/falkor_backend/consolidation.py",
     "src/menhir/infrastructure/memory_graph_adapter_consolidation.py",
+    "src/menhir/infrastructure/saga_timeout.py",
     "src/menhir/services/correlation_service.py",
     "src/menhir/services/delete_coordinator.py",
     "src/menhir/services/enrichment_steps_stamp.py",

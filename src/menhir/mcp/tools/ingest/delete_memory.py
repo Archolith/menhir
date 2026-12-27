@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, own_erase_id
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -34,6 +35,8 @@ _CHANGED_COUNTS = (
     "edges_flagged",
     "conflicts_deleted",
     "merge_audits_tombstoned",
+    "leftover_views_scrubbed",
+    "leftover_notes_deleted",
 )
 
 
@@ -72,6 +75,13 @@ def _gap_sentences(outcome: dict[str, Any]) -> list[tuple[str, str]]:
             "The telemetry database's write-ahead log could not be checkpointed, so erased "
             "bytes may remain in it until the next checkpoint.",
         ),
+        (
+            SAVED_QUERIES_UNCHECKED in (outcome.get("incomplete_reasons") or []),
+            SAVED_QUERIES_UNCHECKED,
+            "Saved search queries (the opt-in query log) could not be checked "
+            "for this memory's text. They go when the namespace they were saved in is erased, or "
+            "when their retention period ends.",
+        ),
     )
     return [(code, sentence) for found, code, sentence in checks if found]
 
@@ -105,7 +115,7 @@ def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
     return " ".join([opening, *(details or ["completeness could not be confirmed."])])
 
 
-def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
+def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     """The honest one-line description of an erase outcome (never claims unproven success).
 
     Shared by delete_memory and delete_memories so a batch reports exactly as a single call does.
@@ -214,6 +224,45 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
         f"Erasure of {node_uuid} returned an unexpected result ({reason!r}); it may not "
         "have completed. Check get_memory_stats or the operator logs."
     )
+
+
+#: Outcomes whose reply names the sources Menhir will never read claims from again.
+_REREAD_REPLY_REASONS = ("erased", "graph_already_absent", "erased_incomplete")
+#: At most this many blocked source ids are listed in a reply.
+_REREAD_ID_LIMIT = 10
+
+
+def _reread_sentence(outcome: dict[str, Any]) -> str:
+    """The reply sentence naming the sources this erase blocked from being read again."""
+    derived = outcome.get("derived") or {}
+    sources = [str(u) for u in derived.get("reread_blocked_sources") or [] if u]
+    if not sources:
+        return ""
+    listed = ", ".join(sources[:_REREAD_ID_LIMIT])
+    more = len(sources) - _REREAD_ID_LIMIT
+    suffix = f" and {more} more" if more > 0 else ""
+    return (
+        f" Menhir will not read claims from {len(sources)} source message(s) again. "
+        "The message text is still stored; to remove it, erase the message as well: "
+        f"{listed}{suffix}."
+    )
+
+
+def describe_erase(
+    node_uuid: str, outcome: dict[str, Any], *, include_id: bool = True
+) -> str:
+    """``_describe_erase`` plus this erase's own op id, when it has one and ``include_id``.
+
+    The batch carries the id in its own field and passes ``include_id=False`` so the text does
+    not repeat it.
+    """
+    message = _describe_erase(node_uuid, outcome)
+    op_id = own_erase_id(outcome)
+    if include_id and op_id is not None:
+        message += f" Erase id: {op_id}."
+    if outcome.get("reason") in _REREAD_REPLY_REASONS:
+        message += _reread_sentence(outcome)
+    return message
 
 
 def erase_failure_code(outcome: dict[str, Any]) -> str | None:

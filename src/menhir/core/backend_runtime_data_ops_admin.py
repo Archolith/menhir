@@ -64,16 +64,20 @@ class NamespaceMemoryAdminMixin:
         # The namespace delete (default refusal, pin check, max_nodes gate unless force), journaled
         # as a reset, then the :TurnEvidence purge it does not cover. ``_delete_namespace`` lives on
         # NamespaceDeleteMixin (same composed provider).
+        from menhir.domain.erasure import own_erase_id
+
         deleted = await self._delete_namespace(  # type: ignore[attr-defined]
             ns, force=force, reset=True
         )
         turn_evidence_deleted = await self._off_loop(
             self.built.graph_adapter.purge_turn_evidence, ns
         )
+        op_id = own_erase_id(deleted)
         return {
             "namespace": ns,
             "nodes_deleted": int(deleted.get("deleted", 0) or 0),
             "turn_evidence_deleted": int(turn_evidence_deleted),
+            **({"op_id": op_id} if op_id is not None else {}),
         }
 
     async def _require_own_memory(self, node_uuid: str) -> None:
