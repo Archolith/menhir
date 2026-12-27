@@ -19,6 +19,8 @@ from menhir.infrastructure.logging_config import (
 if TYPE_CHECKING:
     import logging
 
+    from fastapi import FastAPI
+
 
 # Distinct `serve` exit code meaning "another server already owns the bind port".
 # The `serve-watch` watchdog treats it as a redundant start (stop cleanly) rather
@@ -100,7 +102,6 @@ def serve(
     """Start the menhir HTTP + MCP server."""
     import sys
 
-    import uvicorn
     from menhir.env_file import load_menhir_env
 
     load_menhir_env()
@@ -209,11 +210,17 @@ def serve(
 
     logger.info("Launching menhir server on %s:%d", final_host, final_port)
 
+    _run_uvicorn(create_app(settings=settings), final_host, final_port)
+
+
+def _run_uvicorn(app: "FastAPI", host: str, port: int) -> None:
+    import uvicorn
+
     try:
         uvicorn.run(
-            create_app(settings=settings),
-            host=final_host,
-            port=final_port,
+            app,
+            host=host,
+            port=port,
             workers=1,
             log_level="info",
             log_config=build_logging_config(),

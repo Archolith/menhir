@@ -49,11 +49,11 @@
     },
     {
       "id": "I3",
-      "text": "Serve exit codes are fixed in src/menhir/cli/serve_ops.py: port in use is EXIT_PORT_IN_USE = 3 (26), embedding mismatch is EXIT_EMBEDDING_MISMATCH = 4 (31), and the watchdog startup grace is STARTUP_GRACE_S = 3.0 (36)."
+      "text": "Serve exit codes are fixed in src/menhir/cli/serve_ops.py: port in use is EXIT_PORT_IN_USE = 3 (28), embedding mismatch is EXIT_EMBEDDING_MISMATCH = 4 (33), and the watchdog startup grace is STARTUP_GRACE_S = 3.0 (38)."
     },
     {
       "id": "I4",
-      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (135-155), the embedding preflight (163-208), then uvicorn.run with workers=1, whose startup-failure exit 3 becomes 1 (212-226)."
+      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (107), assert_bind_safe (123), the EADDRINUSE bind probe that exits 3 (136-156), the embedding preflight (164-209), then _run_uvicorn with workers=1, which turns uvicorn's startup-failure exit 3 into 1 (213-233)."
     },
     {
       "id": "I5",
@@ -61,11 +61,11 @@
     },
     {
       "id": "I6",
-      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (310-315); .server.pid is claimed only after the child survives STARTUP_GRACE_S (377-384); a pid file is deleted only if it still records the owner pid, via _release_pid_file (82-89, 387, 426-427); exit codes 0, 3 and 4 stop the watchdog (393-414), any other code restarts with doubling backoff capped at max_backoff (416-423)."
+      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (317-322); .server.pid is claimed only after the child survives STARTUP_GRACE_S (384-391); a pid file is deleted only if it still records the owner pid, via _release_pid_file (84-91, 394, 433-434); exit codes 0, 3 and 4 stop the watchdog (400-421), any other code restarts with doubling backoff capped at max_backoff (423-430)."
     },
     {
       "id": "I7",
-      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 355-357; _ensure_neo4j called at 362-363)."
+      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 362-364; _ensure_neo4j called at 369-370)."
     },
     {
       "id": "I8",

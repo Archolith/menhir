@@ -36,7 +36,11 @@ def _stubbed_serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("menhir.env_file.load_menhir_env", lambda: None)
     monkeypatch.setattr(MemorySettings, "from_env", staticmethod(lambda: settings))
     monkeypatch.setattr(serve_ops_module, "configure_logging", lambda: None)
-    monkeypatch.setattr(serve_ops_module, "build_logging_config", lambda: {"version": 1})
+    monkeypatch.setattr(
+        serve_ops_module,
+        "build_logging_config",
+        lambda: {"version": 1, "disable_existing_loggers": False},
+    )
     monkeypatch.setattr("menhir.config.settings.assert_bind_safe", lambda *_a, **_kw: None)
     monkeypatch.setattr("menhir.api.server.create_app", lambda **_kw: _app_that_fails_to_start)
     monkeypatch.setattr(
