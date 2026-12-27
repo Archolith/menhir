@@ -470,6 +470,8 @@ def test_real_startup_waits_for_a_relationship_index_build(tmp_path):
                 "CREATE (a)-[:RELATES_TO {uuid: toString(i), fact: $words + i}]->(b)",
                 {"start": start, "words": words},
             )
+        # Graphiti gives the label a range index first, so the full-text one is a second build.
+        repo.execute("CREATE INDEX FOR ()-[e:RELATES_TO]-() ON (e.uuid)")
         # A store that already has the required indexes. On a new one, startup queues its own
         # builds behind this one and so waits for it anyway.
         assert schema.bootstrap_phase_one(repo, schema_only=True).success

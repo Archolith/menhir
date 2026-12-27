@@ -159,7 +159,7 @@ def _wait_for_schema(repo: FalkorLiteRepository, *, require_graphiti: bool) -> N
     """Wait as long as the native builds advance; fail on a refused constraint or a stalled build.
 
     One new property makes FalkorDB rebuild every index of its label, full text included, so the wait
-    grows with the store and has no fixed limit. Writers must not start earlier: a publish that
+    grows with the store and has no fixed limit; the reported count moves all through it. Writers must not start earlier: a publish that
     overlaps an index build can crash the embedded server. Relationship and full-text index builds
     are waited for too, not only the required node indexes.
     """

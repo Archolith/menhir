@@ -429,6 +429,11 @@ async def prepare_memory_runtime(
     graphiti_in_play = bool(graphiti_ready and graphiti_client_available)
     if graphiti_in_play:
         await artifacts.graphiti_client.build_indices_and_constraints(force=force_graphiti)
+    else:
+        # A client that failed to build can leave its FalkorDB driver still sending index commands.
+        settled = getattr(getattr(artifacts, "neo4j", None), "graphiti_schema_settled", None)
+        if settled is not None:
+            await settled()
     # Every start, not inside the bootstrap below: that is skipped on any install whose required
     # set is online, so a drop placed there never reaches an existing graph.
     retired_index_failures = await asyncio.to_thread(artifacts.graph_adapter.retire_obsolete_indexes)

@@ -887,6 +887,20 @@ async def test_build_indices_and_constraints_falkor_error_leaves_indices_not_rea
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_build_indices_and_constraints_failed_forced_rerun_is_not_ready() -> None:
+    client = _DummyIndexGraphiti(provider=GraphProvider.FALKORDB)
+    wrapper = GraphitiClient(client=client)
+    await wrapper.build_indices_and_constraints(timeout=0.01)
+    client.error = RuntimeError("index setup failed")
+
+    with pytest.raises(RuntimeError, match="index setup failed"):
+        await wrapper.build_indices_and_constraints(force=True, timeout=0.01)
+
+    assert wrapper._indices_ready is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_build_indices_and_constraints_awaits_falkor_init_task_before_explicit_call() -> None:
     events: list[str] = []
 

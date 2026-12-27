@@ -147,6 +147,7 @@ class AddEpisodeMixin:
 
         driver = getattr(self.client, "driver", None)
         if getattr(driver, "provider", None) == GraphProvider.FALKORDB:
+            self._indices_ready = False  # a failed forced rerun must not leave the old answer
             with _quiet_equivalent_index_errors():
                 await self._await_falkor_index_setup(driver, timeout=timeout)
             post_count = await self._count_existing_indices()
