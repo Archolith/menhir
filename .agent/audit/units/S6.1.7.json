@@ -92,7 +92,7 @@
     },
     {
       "id": "I9",
-      "text": "Possible issue (#1282, #1274): request models that carry caller text have no length bound. src/menhir/api/routes_support_recall.py RecallRequest.query is a bare str (:15) and src/menhir/api/routes_support_context.py TurnEvidenceRequest.text is a bare str (:99), while MemoryRequest.episode is bounded by MAX_EPISODE_CHARS (:40) and diff by MAX_DIFF_CHARS (:46). Only the body size limit applied elsewhere constrains them."
+      "text": "RecallRequest.query accepts up to 8,000 characters (#1783). TurnEvidenceRequest inherits the 48,000-character capture limit and 16 KiB serialized metadata budget from TurnEvidencePayload (#1782)."
     },
     {
       "id": "I10",

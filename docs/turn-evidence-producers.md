@@ -88,11 +88,21 @@ Every producer POSTs the same conceptual payload:
 }
 ```
 
-The **server derives** `prompt_hash` and `recorded_at`; clients never become hash authorities (the
-client-side `prompt_hash` in the envelope is provenance/correlation only and mirrors the server's
-derivation). `source_client` / `hook_version` / `prompt_hash` are queryable node properties; the rest of
-`metadata` is stored verbatim. All provenance is optional and **non-fatal**: missing git or metadata
-never blocks capture, and the old (pre-provenance) payload shape is still accepted.
+The server computes `recorded_at` and hashes the full scrubbed prompt. A client hash is
+only for correlation. Missing git details and other optional provenance do not block capture.
+
+### Capture limits
+
+The server accepts up to 48,000 characters per prompt and stores the first 8,000 scrubbed
+characters. The full scrubbed prompt still determines length, hash and text-based identity.
+Labels allow 512 characters each, including each of up to 64 triage reasons. Paths allow
+4,096 characters. The same path limit applies to `source_id` when it equals `transcript_path`.
+
+Serialized metadata must fit in 16 KiB of UTF-8 both before and after processing. The server
+applies the configured secret policy to nested string values and free-text provenance.
+It rejects identifiers and metadata keys that would change during redaction. REST requests
+over the input limits return 422. A failed capture leaves no previous turn eligible for
+attribution by the updated hooks.
 
 New top-level fields: `cwd` is the working directory from the hook input; `transcript_path` is the
 host's transcript file path; `prompt_id` is the stable per-prompt id (Claude Code v2.1.196+), unique

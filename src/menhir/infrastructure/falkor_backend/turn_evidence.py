@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -32,6 +31,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.turn_evidence_payload import MAX_STORED_CHARS, TurnEvidencePayload
 from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     advance_counting_cursor_falkor,
@@ -207,11 +207,19 @@ class FalkorTurnEvidenceRepository:
         turn_key: str | None = None,
         prompt_id: str | None = None,
     ) -> dict[str, Any]:
+        payload = TurnEvidencePayload(
+            text=text, role=role, declarant=declarant, session_id=session_id,
+            occurred_at=occurred_at, namespace=namespace, source_kind=source_kind,
+            source_id=source_id, source_client=source_client, hook_version=hook_version,
+            cwd=cwd, transcript_path=transcript_path, triage_reason=triage_reason,
+            triage_version=triage_version, metadata=metadata, turn_key=turn_key, prompt_id=prompt_id,
+        )
+        provenance = payload.storage_provenance()
         clean = ensure_scrubbed((text or "").strip())
         if not clean:
             raise ValueError("record_turn_evidence requires non-empty text")
         if role not in EVIDENCE_ROLES:
-            raise ValueError(f"role must be one of {EVIDENCE_ROLES}, got {role!r}")
+            raise ValueError(f"role must be one of {EVIDENCE_ROLES}")
         occurred_at = _normalize_occurred_at(occurred_at)
         declarant = declarant or role
         namespace_key = normalize_namespace(namespace)
@@ -235,22 +243,15 @@ class FalkorTurnEvidenceRepository:
                 "namespace_key": namespace_key,
                 "role": role,
                 "declarant": declarant,
-                "text": clean[:8000],
+                "text": clean[:MAX_STORED_CHARS],
                 "session_id": session_id,
                 "occurred_at": occurred_at,
                 "namespace": stamped_namespace(namespace),
                 "source_kind": source_kind,
-                "source_id": source_id,
-                "source_client": source_client,
-                "hook_version": hook_version,
-                "cwd": cwd,
-                "transcript_path": transcript_path,
-                "triage_reason": list(triage_reason or []),
-                "triage_version": triage_version,
+                **provenance,
                 "prompt_length": len(clean),
                 "prompt_hash": hashlib.sha256(clean.encode("utf-8", "replace")).hexdigest(),
                 "prompt_id": prompt_id or None,
-                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
         row = rows[0]
