@@ -461,17 +461,20 @@ class FalkorLiteRepository:
             if self._closed:
                 raise RuntimeError("Falkor repository is closed")
             if self._db is None:
-                from redis.backoff import NoBackoff
+                from redis.backoff import ConstantBackoff, NoBackoff
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
                 self._acquire_file_lock()
                 try:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    # The new server's socket file can exist just before it accepts connections, so
+                    # opening retries. Opening writes nothing; every later command must not retry.
                     db = FalkorDB(
-                        str(self.path), retry=Retry(NoBackoff(), 0), socket_timeout=None
+                        str(self.path), retry=Retry(ConstantBackoff(0.05), 10), socket_timeout=None
                     )
                     try:
+                        db.client.set_retry(Retry(NoBackoff(), 0))
                         db.client.execute_command(
                             "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
                         )
