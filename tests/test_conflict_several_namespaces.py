@@ -81,19 +81,26 @@ async def test_the_tool_says_to_name_a_namespace() -> None:
     assert "default, ns-a" in str(refused.value)
     assert refused.value.code == "refused"
     assert "namespace set to one of them" in refused.value.hint
+    assert "only keep_both" in refused.value.hint
 
 
-async def test_the_background_review_skips_the_group_and_goes_on() -> None:
+@pytest.mark.parametrize("removed", [True, False])
+async def test_the_background_review_takes_out_the_listed_member_and_goes_on(removed: bool) -> None:
     """The listing hides retired members, so a mixed group can look like a lone member."""
     from menhir.services.lifecycle_conflicts import LifecycleConflictMixin
 
     cleared: list[str] = []
+    taken_out: list[tuple[str, str, dict[str, Any]]] = []
 
     def resolve(group_id: str, **_kw: Any) -> dict[str, Any]:
         if group_id == "mixed":
             raise _refusal()
         cleared.append(group_id)
         return {"resolved": 1}
+
+    def remove(group_id: str, uuid: str, **kw: Any) -> dict[str, Any]:
+        taken_out.append((group_id, uuid, kw))
+        return {"removed": removed}
 
     class _Service(LifecycleConflictMixin):
         def __init__(self) -> None:
@@ -102,6 +109,7 @@ async def test_the_background_review_skips_the_group_and_goes_on() -> None:
                     {"group_id": g, "members": [{"uuid": g, "name": g}]} for g in ("mixed", "solo")
                 ],
                 resolve_conflict_group=resolve,
+                remove_conflict_member=remove,
             )
             self.llm = object()
             self.graphiti_client = None
@@ -109,4 +117,7 @@ async def test_the_background_review_skips_the_group_and_goes_on() -> None:
     result = await _Service().confirm_pending_conflicts(limit=5)
 
     assert cleared == ["solo"]
-    assert result["cleared"] == 1 and result["errors"] == 1
+    [(group_id, uuid, options)] = taken_out
+    assert (group_id, uuid) == ("mixed", "mixed")
+    assert options["reviewed_uuids"] == []  # refused if a live member has joined
+    assert (result["cleared"], result["errors"]) == ((2, 0) if removed else (1, 1))

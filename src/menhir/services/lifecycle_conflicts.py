@@ -200,12 +200,22 @@ class LifecycleConflictMixin:
                     )
                 except ValueError as exc:
                     # Members the listing hides (retired, marked erased) can be in another
-                    # namespace. That group waits for a caller; the others are still reviewed.
-                    if getattr(exc, "reason", None) != SEVERAL_NAMESPACES:
+                    # namespace. Only the listed one is taken out: left in, the group would come
+                    # back first on every run and hold a review slot.
+                    if getattr(exc, "reason", None) != SEVERAL_NAMESPACES or not members:
                         raise
-                    logger.warning("Conflict group=%s not cleared: %s", group_id, exc)
-                    errors += 1
-                    continue
+                    outcome = await asyncio.to_thread(
+                        self.graph_adapter.remove_conflict_member,
+                        group_id, str(members[0]["uuid"]),
+                        from_status=str(members[0].get("status") or status),
+                        resolution_status="false_positive",
+                        namespace=namespace, reviewed_uuids=[],
+                    )
+                    if not outcome.get("removed"):
+                        logger.warning("Conflict group=%s not cleared: %s", group_id, exc)
+                        errors += 1
+                        continue
+                    outcome = True
                 did_clear = (
                     int(outcome.get("resolved") or 0) > 0
                     if isinstance(outcome, dict)

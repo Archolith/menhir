@@ -17,6 +17,7 @@ import pytest
 from menhir.infrastructure.consolidation_queries_core import ConflictResolveRefused
 from menhir.infrastructure.falkor_backend.consolidation import FalkorConflictResolveRefused
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.services.lifecycle_conflicts import LifecycleConflictMixin
 from tests.test_erase_blanks_view_text_online import (  # noqa: F401 - fixtures
     engine,
     store,
@@ -160,7 +161,36 @@ def test_a_member_that_joins_after_the_locked_read_is_not_changed(
 
     with monkeypatch.context() as patch:
         patch.setattr(group.store, "execute", execute)
-        with pytest.raises(_REFUSED):
+        with pytest.raises(_REFUSED) as refused:
             _resolve(group, "replace", keep)
 
+    assert refused.value.reason == "several_namespaces"
     assert _snapshot(group) == late[1]
+
+
+async def test_the_background_review_takes_only_the_listed_member_out(
+    group: SimpleNamespace,
+) -> None:
+    """Its partner is retired in another namespace, so the listing shows a lone member."""
+    listed = _member(group, "listed", "listed text")
+    _member(group, "retired", "retired text", namespace=group.other, memory_retired=True)
+    group.store.execute(
+        "MATCH (n:Entity {uuid: $u}) SET n.conflict_status = 'pending_llm_review'",
+        params={"u": listed},
+    )
+    before = {row["uuid"]: row["props"] for row in _snapshot(group)}
+
+    class _Service(LifecycleConflictMixin):
+        graph_adapter = group.adapter
+        llm = object()
+        graphiti_client = None
+
+    first = await _Service().confirm_pending_conflicts(limit=1)
+    again = await _Service().confirm_pending_conflicts(limit=1)
+
+    assert (first["cleared"], first["errors"]) == (1, 0)
+    assert (again["cleared"], again["errors"]) == (0, 0)
+    rows = {row["uuid"]: row["props"] for row in _snapshot(group)}
+    assert rows.pop(listed)["conflict_status"] == "false_positive"
+    before.pop(listed)
+    assert rows == before

@@ -427,12 +427,17 @@ def resolve_conflict_group_falkor(
             RETURN can_apply, bridges_match,
                    size(keep_list) AS keep_matched,
                    [x IN rem_list | x.uuid] AS removed_uuids,
+                   [x IN (rem_list + rest_list) | {fence_key_cypher("x")}] AS fence_keys,
                    CASE WHEN can_apply THEN size(rest_list) ELSE 0 END AS resolved,
                    sum(CASE WHEN can_bridge THEN 1 ELSE 0 END) AS edges_bridged
             """,
             atomic_params,
         )
         if not atomic_rows or not atomic_rows[0].get("can_apply"):
+            found_keys = (atomic_rows[0].get("fence_keys") or []) if atomic_rows else []
+            joined = several_namespaces_detail([copy_key, *found_keys])
+            if joined is not None:
+                raise refused_exc_cls(SEVERAL_NAMESPACES, joined)
             if atomic_rows and atomic_rows[0].get("bridges_match") is False:
                 raise refused_exc_cls(
                     "member_changed", "bridge neighbors changed during the resolve"

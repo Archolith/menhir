@@ -297,7 +297,10 @@ class ResolveConflictTool(BaseJsonTool):
             if str(exc).startswith("Conflict resolve refused"):
                 hint = "Nothing was changed; retry the resolve once the cause clears."
                 if f"refused ({SEVERAL_NAMESPACES})" in str(exc):
-                    hint = "Nothing was changed. Call again with namespace set to one of them."
+                    hint = (
+                        "Nothing was changed. Call again with namespace set to one of them. Where "
+                        "a namespace has only one member, only keep_both can resolve it."
+                    )
                 elif "source_rederive_pending" in str(exc):
                     hint = (
                         "Nothing was changed. The rebuild may never finish, so do not keep "
