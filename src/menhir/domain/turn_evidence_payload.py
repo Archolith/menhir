@@ -75,7 +75,7 @@ class TurnEvidencePayload(BaseModel):
 
     model_config = ConfigDict(hide_input_in_errors=True, strict=True)
 
-    text: str = Field(max_length=MAX_CAPTURE_CHARS)
+    text: str = Field(json_schema_extra={"maxLength": MAX_CAPTURE_CHARS})
     role: _Label = "user"
     declarant: _Label | None = None
     session_id: _Label | None = None
@@ -92,6 +92,15 @@ class TurnEvidencePayload(BaseModel):
     metadata: dict[str, Any] | None = None
     turn_key: _Label | None = None
     prompt_id: _Label | None = None
+
+    @field_validator("text")
+    @classmethod
+    def check_text(cls, value: str) -> str:
+        # Pydantic's native max_length needs UTF-8. Historical Python callers can
+        # supply lone surrogates that derive_turn_key encodes with errors="replace".
+        if len(value) > MAX_CAPTURE_CHARS:
+            raise ValueError(f"Turn text exceeds {MAX_CAPTURE_CHARS} characters")
+        return value
 
     @field_validator("metadata")
     @classmethod
