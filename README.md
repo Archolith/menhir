@@ -84,8 +84,7 @@ context systems.
 
 Current development is concentrated on ingest and projection correctness for typed
 scalar state. The [typed scalar section](#typed-scalar-memory-and-current-priorities)
-explains why that work comes before further retrieval tuning and which authority paths
-remain off by default.
+explains why that work comes before further retrieval tuning.
 
 ### A coding loop
 
@@ -198,9 +197,10 @@ Repository-relative todo locations use the same rule: paths and optional symbols
 ranges are normalized, while unresolved references remain unresolved instead of being
 guessed.
 
-A few retrieval experiments remain opt-in. The
+Some experiments remain opt-in. The
 [activation ledger](.agent/default-off-features.md) lists them and the evidence required
 before activation; `src/menhir/config/feature_flags.py` is the authority for current defaults.
+To turn off something that is on, see [turning off a default](docs/default-features.md).
 
 ## Evaluation posture
 
@@ -210,6 +210,7 @@ on a fresh graph of the 500-question Oracle corpus at the frozen release candida
 LLM-judged answer-quality results are recorded separately in
 [tracker #123](https://github.com/Archolith/menhir/issues/123) (Gate E). It did not run the
 full-haystack LME-S protocol, so this README quotes no headline score.
+[Release evidence](docs/release-evidence.md) lists what was run and what was not.
 
 That evidence has still been operationally useful. Several retrieval experiments were removed
 before release (the belief gate, the diversity gate, source-memory pools and the others listed in
@@ -735,7 +736,8 @@ the private `Archolith/menhir-deploy` repository.
 
 ## Known limitations
 
-These are known gaps in 0.3.22, each with a planned fix:
+These are known gaps in 0.3.22, each with a planned fix. Smaller gaps in individual features are
+listed in [turning off a default](docs/default-features.md):
 
 - **Erasure can leave some derived text behind.** `delete_memory` removes the memory, its
   episode, evidence turns, projections and scalar assertions. Since 0.3.9, entities and facts

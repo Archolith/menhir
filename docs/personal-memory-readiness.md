@@ -4,7 +4,9 @@ The scalar and counting lanes are asynchronous. A user turn is captured
 immediately, but the scalar value or count it implies appears in recall only after a
 consolidation pass has read it. This page says when that happens, how to tell that a namespace
 has caught up, what a restart does, and how to turn a lane off and back on. The scalar lane,
-scalar history and counting ship on. For the agreement settings and the perceiver-version rules,
+scalar history and counting ship on, but they produce nothing until user statements arrive, from the
+[turn-capture hook](post-install.md#recall-and-checkpoint-hooks) or from agents that pass
+`user_statement` to `add_memory`. For the agreement settings and the perceiver-version rules,
 see `agreement-settings.md`.
 
 ## From turn to recall
@@ -83,7 +85,8 @@ Gaps:
 ## Opting out
 
 To turn a lane off, set its flag to `false`, then restart the backend and the stdio bridge. Its
-authority stops too.
+authority stops too. For the other features that are on by default, see
+[turning off a default](default-features.md).
 
 | Lane | Lane flag | Authority |
 |---|---|---|
