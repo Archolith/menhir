@@ -58,6 +58,10 @@ class FalkorAtomicWriteRolledBack(RuntimeError):
     """The command committed nothing: a snapshot or postcondition no longer held."""
 
 
+class FalkorCommandOutcomeUnknown(RuntimeError):
+    """The command returned no single outcome row, so whether it committed is unknown."""
+
+
 def _strip_literals_and_comments(query: str) -> str:
     """Blank literals, quoted identifiers, comments, and parameter tokens.
 
@@ -502,7 +506,8 @@ def command_body(query: str) -> str:
 # A guard that reads the clock or a random value could answer differently the second time, so
 # both branches, or neither, would run.
 _GUARD_NONDETERMINISTIC = re.compile(
-    r"\b(?:timestamp|rand|randomUUID|date|datetime|localdatetime|localtime|time)\s*\(\s*\)",
+    r"`?\b(?:(?:timestamp|rand|randomUUID)`?\s*\("
+    r"|(?:date|datetime|localdatetime|localtime|time)`?\s*\(\s*[){])",
     re.IGNORECASE,
 )
 
@@ -511,7 +516,8 @@ def _validated_guard(query: str) -> str:
     plain = _blank_tokens(query)
     if _READ_ONLY_FORBIDDEN.search(plain) or _COMMAND_UNCOMPOSABLE.search(plain):
         raise FalkorAtomicWriteUnsupported("a command guard must be a single read")
-    if _GUARD_NONDETERMINISTIC.search(plain):
+    # Checked on the raw text: blanking would turn ``datetime($at)`` into an empty call.
+    if _GUARD_NONDETERMINISTIC.search(query):
         raise FalkorAtomicWriteUnsupported(
             "a command guard must not read the clock or a random value; pass it as a parameter"
         )
@@ -589,6 +595,10 @@ class FalkorCommandPlan:
         writes anyway. A branch filtered off at the top never reaches its steps, and FalkorDB
         does not run them; a subquery that receives no row is not a safe gate either, because
         FalkorDB 4.22 crashes on a ``CALL { ... UNION ... }`` that writes inside it.
+
+        The guards' text is therefore sent and read twice; their parameters are bound once. The
+        first branch only reads, and FalkorDB runs the branches in order, so the second branch's
+        writes cannot change what the first branch's guards saw.
         """
         if not self.steps:
             raise ValueError("a command requires at least one write step")
@@ -615,17 +625,32 @@ class FalkorCommandPlan:
         columns: list[str] = ["mx_veto AS veto"]
         vetoed: list[str] = ["mx_veto AS veto"]
         step_parts: list[str] = []
+        results: list[str] = []
         for index, step in enumerate(self.steps):
             step_parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
-            columns.append(f"{stage} AS {stage}")
+            results.append(stage)
             vetoed.append(f"0 AS {stage}")
             for name, _ in step.outputs:
-                columns.append(f"mx_o{index}_{name} AS mx_o{index}_{name}")
+                results.append(f"mx_o{index}_{name}")
                 vetoed.append(f"0 AS mx_o{index}_{name}")
             step_checks = self._step_checks(stage, step)
             (retryable_checks if step.retryable else checks).extend(step_checks)
-        guard = " AND ".join(checks) if checks else "true"
+        columns.extend(f"{result} AS {result}" for result in results)
+        # The unvetoed branch must reach the end with exactly one row: every step is one
+        # aggregating subquery, so it always does, but if it ever did not the command would
+        # commit and still be unreadable. Collecting the rows, grouped by the (null) veto, lets
+        # the range check below roll it back instead; with no row there is no group and the
+        # branch yields nothing, which interpret() reports as an unknown outcome.
+        unpack = [
+            "WITH mx_veto, collect([" + ", ".join(results) + "]) AS mx_all",
+            "WITH mx_veto, size(mx_all) AS mx_ran, "
+            + ", ".join(
+                f"mx_all[0][{position}] AS {result}" for position, result in enumerate(results)
+            ),
+        ]
+        checks.insert(0, "mx_ran = 1")
+        guard = " AND ".join(checks)
         # A zero range step is a native execution error, which rolls back every write.
         columns.append(
             f"size(range(0,0,CASE WHEN mx_veto IS NOT NULL OR ({guard}) THEN 1 ELSE 0 END)) AS mx_ok"
@@ -649,6 +674,7 @@ class FalkorCommandPlan:
             guards,
             "WITH mx_veto WHERE mx_veto IS NULL",
             *step_parts,
+            *unpack,
             "RETURN " + ", ".join(columns),
         ])
         self._check_size(query, parameters)
@@ -695,7 +721,9 @@ class FalkorCommandPlan:
     def interpret(self, rows: Sequence[dict[str, object]]) -> CommandOutcome:
         """The outcome of a dispatched ``compose()`` command from its single reply row."""
         if len(rows) != 1:
-            raise FalkorAtomicWriteRolledBack("the composed command returned no single outcome row")
+            raise FalkorCommandOutcomeUnknown(
+                f"the composed command returned {len(rows)} outcome rows, not one"
+            )
         [row] = rows
         veto = row.get("veto")
         counts = {step.label: int(row.get(f"mx_s{i}") or 0) for i, step in enumerate(self.steps)}

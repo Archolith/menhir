@@ -11,6 +11,7 @@ from menhir.infrastructure.falkor_atomic import (
     FalkorAtomicWriteRolledBack,
     FalkorAtomicWriteUnsupported,
     FalkorCommandAborted,
+    FalkorCommandOutcomeUnknown,
     FalkorCommandPlan,
     FalkorCommandTooLarge,
     command_body,
@@ -63,7 +64,7 @@ def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
     assert "$mx_p0.u" in query and "$mx_p1.q" in query and "$u" not in query
     assert "WITH coalesce(mx_c0, mx_c1) AS mx_veto" in query
     assert query.count("WHERE mx_veto IS NULL") == 3  # the branch gate, then one per step
-    assert "mx_veto IS NOT NULL OR (mx_s1 >= 1)" in query
+    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s1 >= 1)" in query
     assert "sum(mx_i1_seen) AS mx_o1_seen" in query
     # A guard that yields other than one row fails closed instead of letting writes through.
     assert "ELSE 'guard_cardinality'" in query
@@ -84,8 +85,11 @@ def test_interpret_reads_the_veto_counts_and_outputs() -> None:
     assert outcome.outputs == {"a": {"n": 2}, "b": {}}
     vetoed = plan.interpret([{"veto": "epoch_moved", "mx_s0": 0, "mx_o0_n": 0, "mx_s1": 0, "mx_ok": 1}])
     assert vetoed.veto == "epoch_moved" and not vetoed.committed
-    with pytest.raises(FalkorAtomicWriteRolledBack):
-        plan.interpret([])
+    # No single row: the command may have committed, so the outcome is unknown, not rolled back.
+    for rows in ([], [{"veto": None}, {"veto": "x"}]):
+        with pytest.raises(FalkorCommandOutcomeUnknown) as unknown:
+            plan.interpret(rows)
+        assert not isinstance(unknown.value, FalkorAtomicWriteRolledBack)
 
 
 def test_plan_refuses_bad_steps_and_guards() -> None:
@@ -159,14 +163,14 @@ def test_a_retryable_check_uses_an_mx_ok2_substring_column_after_mx_ok() -> None
     )
     assert query.index("AS mx_ok") < query.index("AS mx_ok2")
     # The range column keeps only the ordinary check, so its error wins when both fail.
-    assert "mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s0 >= 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
 
 
-def test_a_plan_of_only_retryable_checks_keeps_the_range_guard_true() -> None:
+def test_a_plan_of_only_retryable_checks_keeps_only_the_steps_ran_check_in_the_range_guard() -> None:
     plan = FalkorCommandPlan()
     plan.write("CREATE (:A)", label="a", at_least=1, failure="retry_later", retryable=True)
     query, _ = plan.compose()
-    assert "CASE WHEN mx_veto IS NOT NULL OR (true) THEN 1 ELSE 0 END)) AS mx_ok" in query
+    assert "CASE WHEN mx_veto IS NOT NULL OR (mx_ran = 1) THEN 1 ELSE 0 END)) AS mx_ok" in query
     assert "CASE WHEN mx_veto IS NOT NULL OR (mx_s0 >= 1) THEN 0 ELSE -1 END,0)) AS mx_ok2" in query
 
 
@@ -222,7 +226,18 @@ def test_aborted_names_only_the_ordinary_failures() -> None:
     assert plan.aborted().failures == frozenset({"link_target_missing"})
 
 
-@pytest.mark.parametrize("call", ["timestamp()", "rand()", "randomUUID()", "datetime( )"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "timestamp()",
+        "rand()",
+        "randomUUID()",
+        "datetime( )",
+        "datetime({timezone: 'UTC'}).epochSeconds",
+        "`rand`()",
+        "toInteger(rand() * 10)",
+    ],
+)
 def test_a_guard_that_reads_the_clock_or_a_random_value_is_refused(call) -> None:
     plan = FalkorCommandPlan()
     with pytest.raises(FalkorAtomicWriteUnsupported, match="clock or a random value"):
@@ -232,3 +247,7 @@ def test_a_guard_that_reads_the_clock_or_a_random_value_is_refused(call) -> None
 def test_a_guard_may_compare_a_clock_parameter() -> None:
     plan = FalkorCommandPlan()
     plan.guard("RETURN CASE WHEN $now > 0 THEN null ELSE 'x' END AS veto", {"now": 1})
+    plan.guard(
+        "RETURN CASE WHEN datetime($at).epochSeconds > 0 THEN null ELSE 'x' END AS veto",
+        {"at": "2026-01-01T00:00:00Z"},
+    )

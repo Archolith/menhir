@@ -2,7 +2,7 @@
 
 A step gated only by ``WHERE mx_veto IS NULL`` used to write through a veto when it aggregated
 before its first write: ``WITH count(x) AS c CREATE ...`` gets one row back from the aggregation
-even when no row reached it. The steps now run inside a subquery a vetoed command never enters.
+even when no row reached it. A vetoed command now takes a branch that has no steps at all.
 """
 
 from __future__ import annotations
@@ -72,3 +72,24 @@ def test_a_failed_postcondition_still_rolls_every_write_back(repo: Any) -> None:
         repo.execute(*plan.compose())
     assert is_postcondition_abort(raised.value)
     assert _leaks(repo) == 0
+
+
+def test_the_reading_branch_runs_before_the_writing_one(repo) -> None:
+    """The guard reads what the step writes: a second answer would make two rows."""
+    guard = (
+        "OPTIONAL MATCH (m:OrderMarker {k: $k}) "
+        "RETURN CASE WHEN m IS NULL THEN null ELSE 'exists' END AS veto"
+    )
+
+    def plan() -> FalkorCommandPlan:
+        command = FalkorCommandPlan()
+        command.guard(guard, {"k": "one"})
+        command.write("CREATE (:OrderMarker {k: $k})", {"k": "one"}, label="mark", exactly=1, failure="mark")
+        return command
+
+    first = plan()
+    rows = repo.execute(*first.compose())
+    assert len(rows) == 1 and first.interpret(rows).committed
+    second = plan()
+    assert second.interpret(repo.execute(*second.compose())).veto == "exists"
+    assert repo.execute("MATCH (m:OrderMarker) RETURN count(m) AS n")[0]["n"] == 1
