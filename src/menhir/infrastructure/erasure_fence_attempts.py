@@ -16,9 +16,12 @@ is True for a fence this take must not close or re-claim: the guarded write only
 the fence already lists the op (``A3``), so a key released between the resolve and the write is
 refused with ``_Retry`` and simply drops out of the next resolve.
 
-Engine safety is asymmetric. On Neo4j the whole round is one transaction: every key is written
-or none is. FalkorDB has no rollback, so a failure between keys can leave some keys taken; the
-next attempt takes those too, because they list the op.
+Engine safety is asymmetric in mechanism, not in outcome. On Neo4j the whole round is one
+transaction: every key is written or none is. FalkorDB has no rollback, so every take and every
+release writes all keys in ONE statement: a single missed guard refuses the whole write and
+claims or releases nothing (only ``lock_nonce`` is stamped, and a take may create an empty
+fence), so a partial release exists on neither engine. A missed guard is never reported as a
+partial release --- the next round re-scans and decides from what it finds.
 """
 
 from __future__ import annotations
@@ -121,8 +124,20 @@ def _read_epochs(tx: FenceExecutor, keys: list[str]) -> dict[str, int]:
     return epochs
 
 
+#: Every item passed its guard, counted by key too, so a duplicate fence cannot stand in for a miss.
+_ALL_ITEMS_PASSED = (
+    " WITH collect(f) AS passed, count(DISTINCT f.namespace_key) AS passed_keys "
+    "WHERE size(passed) = size($items) AND passed_keys = size($items) UNWIND passed AS f"
+)
+
+
 def _take_write_cypher(dialect: CypherDialect) -> str:
-    """The guarded write: only where ``erasure_epoch`` still equals ``$epoch``, do all three.
+    """The guarded write: only where ``erasure_epoch`` still equals the expected epoch, do all three.
+
+    One template renders both engines: Neo4j writes one key per statement (``$key``, ``$epoch``,
+    ``$require_listed``), while the native path writes every key in ONE statement (``UNWIND
+    $items``: each item carries ``key``, ``epoch`` and ``require_listed``) and proceeds only when
+    every item passed its guard (``_ALL_ITEMS_PASSED``).
 
     ``MERGE`` creates the fence like ``fence_lock_cypher`` does. Before the guard the ``SET``
     only stamps ``lock_nonce``; the conditional ``SET`` after it appends the op (when missing),
@@ -131,18 +146,26 @@ def _take_write_cypher(dialect: CypherDialect) -> str:
     ``coalesce(last_seal_at, locked_at)``). A mismatched epoch updates zero rows, so nothing
     changes --- not even the timestamps.
 
-    ``$require_listed`` adds ``A3``'s guard: an already-listed op is appended idempotently, but
+    ``require_listed`` adds ``A3``'s guard: an already-listed op is appended idempotently, but
     when this take may not close or re-claim a fence, the write applies only where the op is
     already in ``erasing_ops``. A refused write returns no row, so the caller raises ``_Retry``.
     """
     now_expr = dialect.now("fence_now")
-    stamp = f", f.last_seal_at = {now_expr}" if dialect.native else ""
+    native = dialect.native
+    stamp = f", f.last_seal_at = {now_expr}" if native else ""
+    key_expr = "item.key" if native else "$key"
+    epoch_expr = "item.epoch" if native else "$epoch"
+    listed_expr = "item.require_listed" if native else "$require_listed"
+    unwind = "UNWIND $items AS item " if native else ""
+    with_item = ", item" if native else ""
+    all_passed = _ALL_ITEMS_PASSED if native else ""
     return (
-        "MERGE (f:EvidenceNamespaceFence {namespace_key: $key}) "
+        f"{unwind}MERGE (f:EvidenceNamespaceFence {{namespace_key: {key_expr}}}) "
         f"ON CREATE SET f.generation = 0, f.created_at = {now_expr}, f.erasure_epoch = 0 "
         "SET f.lock_nonce = $fence_nonce "
-        " WITH f WHERE coalesce(f.erasure_epoch, 0) = $epoch "
-        " AND (NOT $require_listed OR $op_id IN coalesce(f.erasing_ops, [])) "
+        f" WITH f{with_item} WHERE coalesce(f.erasure_epoch, 0) = {epoch_expr} "
+        f" AND (NOT {listed_expr} OR $op_id IN coalesce(f.erasing_ops, []))"
+        f"{all_passed} "
         f" SET f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1, "
         f" f.locked_at = {now_expr}{stamp}, "
         " f.erasing_ops = CASE WHEN $op_id IN coalesce(f.erasing_ops, []) "
@@ -165,20 +188,37 @@ def _take_locked(
     """CAS round inside a transaction / hold: write every key where its epoch is still ``expected``.
 
     ``expected`` is the epoch dict the caller read BEFORE its ``owns`` check; it is passed straight
-    through as ``$epoch``, so the guard compares against that read and not against a fresh one. A
-    key whose guarded write returns no row has moved: ``_Retry`` is raised, so a Neo4j transaction
-    rolls back (all keys or none) and the caller starts the round again. ``keys`` maps each key to
-    its ``require_listed`` flag (``A3``); a key that must stay listed but no longer is refuses the
-    same way, and the next resolve drops it. Returns each key's new epoch.
+    through as ``$epoch`` (Neo4j) or ``item.epoch`` (native), so the guard compares against that
+    read and not against a fresh one. A key whose guarded write returns no row has moved:
+    ``_Retry`` is raised, so a Neo4j transaction rolls back (all keys or none) and on FalkorDB the
+    single all-or-nothing statement already left every fence unchanged; the caller starts the
+    round again. ``keys`` maps each key to its ``require_listed`` flag (``A3``); a key that must
+    stay listed but no longer is refuses the same way, and the next resolve drops it. Returns
+    each key's new epoch. A zero-key call issues no statement.
     """
+    ordered = _ordered_keys(keys)
+    if not ordered:
+        return {}
     nonce = uuidlib.uuid4().hex
     entry = attempt_entry(op_id, attempt_id)
     params_extra: dict[str, object] = dialect.now_params("fence_now")
-    epochs: dict[str, int] = {}
     cypher = _take_write_cypher(dialect)
-    for key in _ordered_keys(keys):
-        rows = tx.execute(
-            cypher,
+    if dialect.native:
+        batches: list[dict[str, object]] = [
+            {
+                "items": [
+                    {"key": key, "epoch": expected[key], "require_listed": bool(keys[key])}
+                    for key in ordered
+                ],
+                "fence_nonce": nonce,
+                "op_id": op_id,
+                "entry": entry,
+                "entry_prefix": _entry_prefix(op_id),
+                **params_extra,
+            }
+        ]
+    else:
+        batches = [
             {
                 "key": key,
                 "fence_nonce": nonce,
@@ -188,12 +228,21 @@ def _take_locked(
                 "require_listed": bool(keys[key]),
                 "epoch": expected[key],
                 **params_extra,
-            },
-        )
+            }
+            for key in ordered
+        ]
+    epochs: dict[str, int] = {}
+    for batch in batches:
+        rows = tx.execute(cypher, batch)
         if not rows:
             raise _Retry()
-        epochs[key] = _epoch_of(rows)
-    return epochs
+        if dialect.native:
+            for row in rows:
+                if row.get("key") is not None:
+                    epochs[str(row["key"])] = _epoch_of((row,))
+        else:
+            epochs[str(batch["key"])] = _epoch_of(rows)
+    return {key: epochs[key] for key in sorted(epochs)}
 
 
 def _require_attempt(attempt_id: str, owns: OwnsFn | None) -> OwnsFn:
@@ -279,8 +328,9 @@ def _take_falkor(
     The first resolve only learns the keys to hold. The hold is not re-entrant, so the keys are
     held once and read again inside it: a key the second resolve does not hold starts the next
     round with the new key set. An empty second resolve checks ``owns`` and returns nothing without
-    writing. ``FalkorDB`` has no rollback, so a failure between keys can leave some taken, and the
-    next attempt takes those because they list the op.
+    writing. Every key is written in ONE guarded statement (``UNWIND $items``) that returns rows
+    only when every key's guard passed: a single miss claims no fence and ``_Retry`` starts the
+    next round.
     """
     for _ in range(max_attempts):
         first = resolve()
@@ -339,7 +389,7 @@ def take_attempt(
     fence is created, plus every other fence that already lists the op, which is re-claimed but
     never closed again after a release), read every key's epoch (absent = 0), check ``owns()`` (raising
     ``ErasureAttemptLostError`` and writing nothing when it is gone), then write --- all keys or
-    none on Neo4j --- where every key's epoch still equals what was read. A mismatch restarts the
+    none --- where every key's epoch still equals what was read. A mismatch restarts the
     resolve; ``max_attempts`` rounds in total, then ``ErasureAttemptContendedError``. Returns the
     maximum resulting epoch of ``keys``, or 0 when there are none. A re-claimed fence outside
     ``keys`` never counts: its epoch is unrelated and may be far ahead.
@@ -374,24 +424,34 @@ class ReleaseResult:
 def _release_attempt_cypher(dialect: CypherDialect) -> str:
     """The guarded release write: only where the fence still lists the op AND our entry.
 
+    One template renders both engines: Neo4j releases one key per statement (``$key``), while the
+    native path releases every key in ONE statement (``UNWIND $items``: each item carries ``key``)
+    and proceeds only when every item passed its guard (``_ALL_ITEMS_PASSED``).
+
     Shaped like the take: the ``SET`` before the guard only stamps ``lock_nonce`` (the node write
     lock), the conditional ``SET`` after it removes the op and the entry, bumps the epoch and
     stamps ``locked_at``. A fence that no longer lists the op, or lists it under another attempt
-    entry, updates zero rows, so nothing changes --- not even the timestamps. On the native path
-    the primary markers are stamped in the same statement.
+    entry, updates zero rows, so nothing changes --- not even the timestamps; on the native path
+    one missed guard refuses the whole statement. On the native path the primary markers are
+    stamped in the same statement.
     """
     now_expr = dialect.now("fence_now")
+    native = dialect.native
+    key_expr = "item.key" if native else "$key"
+    unwind = "UNWIND $items AS item " if native else ""
+    all_passed = _ALL_ITEMS_PASSED if native else ""
     stamp = (
         "WITH f OPTIONAL MATCH (m:ErasureMarker {op_id: $op_id}) "
         "WHERE m.namespace_key = f.namespace_key AND m.sealed_epoch IS NOT NULL "
         "WITH f, collect(m) AS primaries "
         "FOREACH (m IN primaries | SET m.released_epoch = f.erasure_epoch, m.cascade_done = true) "
-    ) if dialect.native else ""
+    ) if native else ""
     return (
-        f"MATCH (f:EvidenceNamespaceFence {{namespace_key: $key}}) "
+        f"{unwind}MATCH (f:EvidenceNamespaceFence {{namespace_key: {key_expr}}}) "
         "SET f.lock_nonce = $nonce "
         " WITH f WHERE $op_id IN coalesce(f.erasing_ops, []) "
-        " AND $entry IN coalesce(f.erasing_attempts, []) "
+        " AND $entry IN coalesce(f.erasing_attempts, [])"
+        f"{all_passed} "
         f" SET f.locked_at = {now_expr}, "
         " f.erasing_ops = [o IN f.erasing_ops WHERE o <> $op_id], "
         " f.erasing_attempts = [e IN coalesce(f.erasing_attempts, []) WHERE e <> $entry], "
@@ -508,8 +568,9 @@ def _release_falkor(
 
     The first scan only learns the keys to hold. A second scan that shows a listing fence outside
     the held keys starts the next round with the new key set; ``max_attempts`` rounds, then
-    ``ErasureAttemptContendedError``. Falkor has no rollback, so a lost attempt is decided before
-    any key is written.
+    ``ErasureAttemptContendedError``. The guarded release writes every key in ONE all-or-nothing
+    statement: a no-row write released nothing, so the next round re-scans and decides again
+    from what it finds. A partial release does not exist.
     """
     for _ in range(max_attempts):
         keys = _listing_keys(neo4j, op_id)
@@ -521,7 +582,12 @@ def _release_falkor(
                 return ReleaseResult(released=[], attempt_lost=True)
             if not set(ours) <= set(keys):
                 continue
-            return _release_attempt_locked(neo4j, op_id, entry, ours, dialect=dialect_for(neo4j))
+            try:
+                return _release_attempt_locked(
+                    neo4j, op_id, entry, ours, dialect=dialect_for(neo4j)
+                )
+            except _Retry:
+                continue
     raise ErasureAttemptContendedError(
         f"release_attempt({op_id}) contended after {max_attempts} rounds"
     )
@@ -539,9 +605,9 @@ def release_attempt(
     A fence that lists the op but holds another attempt entry (or none, a legacy fence) is left
     alone and sets ``attempt_lost``. An op listed nowhere is idempotent (``released=[]``,
     ``attempt_lost=False``). If the scan under the locks shows any key lost, nothing is released.
-    Only a FalkorDB guarded write that then matches no row can return a partial release
-    (``attempt_lost=True`` with the keys already released), because Falkor has no rollback. The
-    entries are read under the fence locks (Neo4j: inside the write transaction; Falkor: under
+    A release is all or nothing on both engines: Neo4j writes one key per statement inside one
+    transaction, FalkorDB writes every key in ONE statement, so a missed guard releases
+    nothing and the next round decides again from a new scan. The entries are read under the fence locks (Neo4j: inside the write transaction; Falkor: under
     ``fence_locks.hold``), never on read-committed data.
     """
     warn_if_on_event_loop("release_attempt")
@@ -556,43 +622,52 @@ def release_attempt(
 def _release_attempt_locked(
     tx: FenceExecutor, op_id: str, entry: str, keys: list[str], *, dialect: CypherDialect
 ) -> ReleaseResult:
-    """Write every re-scanned key with the guarded release statement.
+    """Write every re-scanned key with the guarded release statement, all or nothing.
 
-    A no-row write rolls back and retries on Neo4j. Falkor has no rollback, so there it reports the
-    attempt lost together with the keys already released.
+    Neo4j writes one key per statement inside the transaction, so a no-row write raises ``_Retry``
+    and the rollback releases every key or none. The native path writes every key in ONE
+    all-or-nothing statement (``UNWIND $items``) that returns rows only when every key's guard
+    passed: a no-row write releases nothing and raises ``_Retry``, so the caller starts
+    the round again and re-scans the loss. Neither engine returns a partial release.
     """
+    ordered = sorted(set(keys))
+    if not ordered:
+        return ReleaseResult()
     nonce = uuidlib.uuid4().hex
     params_extra: dict[str, object] = dialect.now_params("fence_now")
-    released: list[str] = []
     cypher = _release_attempt_cypher(dialect)
-    for key in sorted(keys):
-        rows = tx.execute(
-            cypher,
+    if dialect.native:
+        batches: list[dict[str, object]] = [
             {
-                "key": key,
+                "items": [{"key": key} for key in ordered],
                 "op_id": op_id,
                 "entry": entry,
                 "nonce": nonce,
                 **params_extra,
-            },
-        )
+            }
+        ]
+    else:
+        batches = [
+            {"key": key, "op_id": op_id, "entry": entry, "nonce": nonce, **params_extra}
+            for key in ordered
+        ]
+    released: set[str] = set()
+    for params in batches:
+        rows = tx.execute(cypher, params)
         if not rows:
-            if dialect.native:
-                return ReleaseResult(released=released, attempt_lost=True)
             raise _Retry()
-        for row in rows:
-            if row.get("key") is not None:
-                released.append(str(row["key"]))
-    if released and not dialect.native:
+        released.update(str(row["key"]) for row in rows if row.get("key") is not None)
+    keys_released = sorted(released)
+    if keys_released and not dialect.native:
         tx.execute(
             f"MATCH (m:{ERASURE_MARKER_LABEL} {{op_id: $op_id}}) "
             "WHERE m.sealed_epoch IS NOT NULL "
             f"MATCH (f:{FENCE_LABEL}) WHERE f.namespace_key = m.namespace_key "
             "AND f.namespace_key IN $released "
             "SET m.released_epoch = f.erasure_epoch, m.cascade_done = true",
-            {"op_id": op_id, "released": released},
+            {"op_id": op_id, "released": keys_released},
         )
-    return ReleaseResult(released=released, attempt_lost=False)
+    return ReleaseResult(released=keys_released, attempt_lost=False)
 
 
 # ---------------------------------------------------------------------------------------------
