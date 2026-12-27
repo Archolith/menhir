@@ -579,6 +579,8 @@ def _transient_failure_ctx(adapter, episode_uuid: str = "ep-79"):
         },
         started=perf_counter(),
         processing_attempts=1,
+        claim_fence=None,
+        failure_text_epoch=None,
         get_queue_depth=lambda: 0,
     )
 

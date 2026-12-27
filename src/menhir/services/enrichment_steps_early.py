@@ -201,6 +201,8 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
                 "limit": preflight_rejection["limit"],
                 "char_count": preflight_rejection["char_count"],
             },
+            namespace=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+            gate_epoch=ctx.failure_text_epoch,
         )
         record_lifecycle_event(
             component="ingest_worker",

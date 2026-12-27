@@ -139,7 +139,7 @@ def _report_enrichment_failure(
         event="episode_failed",
         state="failed",
         episode_uuid=ctx.episode_uuid,
-        details={"error_type": type(exc).__name__, "error": str(exc)},
+        details={"error_type": type(exc).__name__},
     )
     record_mcp_event(
         kind="background",
@@ -168,6 +168,8 @@ def _report_enrichment_failure(
             traceback.format_exception(type(exc), exc, exc.__traceback__)
         ),
         details=failure_details,
+        namespace=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+        gate_epoch=ctx.failure_text_epoch,
     )
     logger.exception("Background enrichment failed episode_id=%s", ctx.episode_uuid)
 
