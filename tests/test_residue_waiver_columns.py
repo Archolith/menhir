@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.telemetry.erasure_inventory import CONTENT_COLUMNS
 from menhir.infrastructure.telemetry.erasure_purge import (
     _integer_pk,
@@ -65,6 +66,8 @@ def test_the_ceiling_is_the_highest_accepted_row(db: Path) -> None:
     with sqlite3.connect(db) as conn:
         last = conn.execute("SELECT MAX(id) FROM mcp_events").fetchone()[0]
         _strand(conn, error="only an error")
+        reachable = _strand(conn, preview="has a namespace")
+        conn.execute("UPDATE mcp_events SET namespace = 'ns' WHERE id = ?", (reachable,))
 
         record_residue_waiver(conn, note="n", columns=[_PREVIEW])
 
@@ -73,8 +76,9 @@ def test_the_ceiling_is_the_highest_accepted_row(db: Path) -> None:
 
 def test_an_unknown_name_records_nothing(db: Path) -> None:
     with sqlite3.connect(db) as conn:
-        with pytest.raises(ValueError, match="mcp_events.nope"):
-            record_residue_waiver(conn, note="n", columns=[_PREVIEW, "mcp_events.nope"])
+        # Sorts after the valid name, so a check made while writing would be too late.
+        with pytest.raises(ValueError, match="mcp_events.zzz"):
+            record_residue_waiver(conn, note="n", columns=[_PREVIEW, "mcp_events.zzz"])
         assert waived_ceilings(conn) == {}
 
 
@@ -109,6 +113,42 @@ def test_the_script_needs_a_column_and_lists_the_choices(
     err = capsys.readouterr().err
     assert f"--column {_PREVIEW}  (2 rows)" in err
     assert f"--column {_ERROR}  (1 rows)" in err
+    with sqlite3.connect(db) as conn:
+        assert waived_ceilings(conn) == {}
+
+
+@pytest.mark.parametrize("with_choices", [True, False])
+def test_the_script_never_offers_a_column_it_would_refuse(
+    db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    with_choices: bool,
+) -> None:
+    key = "graph_operations.last_error"
+    GraphOperationsJournal(db_path=db)._ensure_ready()
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO graph_operations (op_id, operation_kind, request_json, state, last_error, "
+            "created_at, updated_at) VALUES ('op', 'merge', '{}', 'FAILED', 'some text', 't', 't')"
+        )
+        if not with_choices:
+            conn.execute("DELETE FROM mcp_events")
+        assert key in count_unaddressable_content(conn)
+
+    assert _run(monkeypatch, db, "--note", "n") == 2
+
+    shown = capsys.readouterr()
+    assert f"always reported:   {key}" in shown.out
+    assert f"--column {key}" not in shown.err
+    assert (f"--column {_PREVIEW}" in shown.err) is with_choices
+
+
+def test_a_dry_run_writes_nothing(
+    db: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(monkeypatch, db, "--dry-run", "--note", "n", "--column", _PREVIEW) == 0
+
+    assert f"would accept {_PREVIEW}: 2 rows" in capsys.readouterr().out
     with sqlite3.connect(db) as conn:
         assert waived_ceilings(conn) == {}
 

@@ -40,6 +40,14 @@ from menhir.infrastructure.telemetry.erasure_purge import (
 )
 
 
+def _can_waive(conn: sqlite3.Connection, key: str) -> bool:
+    try:
+        waivable_columns(conn, [key])
+    except ValueError:
+        return False
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=None, help="sidecar path (default: the telemetry db)")
@@ -77,14 +85,21 @@ def main() -> int:
         if not outstanding:
             print("\nnothing unaddressable; no waiver needed.")
             return 0
+        choices = {k: n for k, n in sorted(outstanding.items()) if _can_waive(conn, k)}
+        fixed = sorted(outstanding.keys() - choices.keys())
+        if fixed:
+            print(f"cannot be waived, always reported:   {', '.join(fixed)}")
         if args.dry_run:
             for key in args.column:
                 print(f"  would accept {key}: {outstanding.get(key, 0)} rows")
             print("\n--dry-run: nothing written.")
             return 0
         if not args.column:
+            if not choices:
+                print("\nnone of these columns can be waived.", file=sys.stderr)
+                return 2
             print("\nname each column to accept with --column:", file=sys.stderr)
-            for key, count in sorted(outstanding.items()):
+            for key, count in choices.items():
                 print(f"  --column {key}  ({count} rows)", file=sys.stderr)
             return 2
         if not args.note:
