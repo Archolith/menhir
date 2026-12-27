@@ -83,7 +83,7 @@ class Scripts:
         return [json.loads(line) for line in self._log.read_text(encoding="utf-8").splitlines()]
 
 
-def _serve(adapter) -> TestClient:
+def _serve(adapter, agent_key: str = "") -> TestClient:
     app = FastAPI()
     app.include_router(router)
     app.state.runtime_ctx = SimpleNamespace(
@@ -95,7 +95,7 @@ def _serve(adapter) -> TestClient:
         session=SimpleNamespace(session_id="s", user_id="u"),
         capabilities=SimpleNamespace(startup_mode="full", failures=[]),
     )
-    return TestClient(BearerAuthMiddleware(app), base_url="http://127.0.0.1")
+    return TestClient(BearerAuthMiddleware(app, agent_key=agent_key), base_url="http://127.0.0.1")
 
 
 @pytest.fixture
@@ -150,6 +150,32 @@ def test_client_pin_applies_to_both_scripts_and_beats_the_script_namespace(
 
 
 @pytest.mark.unit
+def test_scripts_authenticate_to_a_server_with_a_key(scripts, adapter, monkeypatch):
+    scripts.client = _serve(adapter, agent_key="test-agent-key")
+    monkeypatch.setenv("MENHIR_AGENT_KEY", "test-agent-key")
+    scripts.capture()
+    scripts.admit()
+    assert _namespaces(adapter) == (None, None)
+    assert scripts.log() == []
+
+
+@pytest.mark.unit
+def test_a_tool_restricted_agent_needs_a_separate_name_for_its_hooks(scripts, adapter, monkeypatch):
+    monkeypatch.setenv("MENHIR_CLIENT_TOOLS", "my-agent=add_memory")
+    monkeypatch.setenv("MENHIR_KNOWN_CLIENTS", "my-hooks")
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "my-agent")
+    scripts.capture()
+    adapter.record_turn_evidence.assert_not_called()
+    assert [line["status"] for line in scripts.log()] == [403]
+
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "my-hooks")
+    scripts.capture()
+    scripts.admit()
+    assert _namespaces(adapter) == (None, None)
+    assert len(scripts.log()) == 1
+
+
+@pytest.mark.unit
 def test_a_refused_link_is_logged_without_identifiers(scripts, adapter):
     adapter.link_episode_admission.return_value = False
     scripts.capture()
@@ -164,6 +190,7 @@ def test_an_unreadable_admission_reply_is_not_a_refusal(scripts, adapter, reply)
     scripts.capture()
     scripts.reply = reply
     scripts.admit()
+    assert len(scripts.headers) == 2, "the admission was never sent"
     assert scripts.log() == []
 
 

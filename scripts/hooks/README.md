@@ -87,7 +87,7 @@ python menhir_codex_turn_evidence.py --health
 | `MENHIR_TURNS_URL` | Endpoint. Default `http://127.0.0.1:8100/api/turn-evidence`. |
 | `MENHIR_AGENT_KEY` | Bearer token (agent tier). Unset => unauthenticated POST attempt. |
 | `MENHIR_TURN_NAMESPACE` | Namespace to store captured messages in. Unset => the server's default, where `add_memory` also writes. If your agent saves memories to a named namespace, set the same name here, or messages and memories are never linked. |
-| `MENHIR_CLIENT_NAME` | Client name sent to the server. Set it when the server pins or restricts clients (`MENHIR_CLIENT_NAMESPACES`, `MENHIR_CLIENT_TOOLS`), to the same name as the agent's MCP client. A pin then overrides `MENHIR_TURN_NAMESPACE`. It must be in the hook's own environment; an MCP server's `env` block does not reach hooks. |
+| `MENHIR_CLIENT_NAME` | Client name sent to the server. If the server pins your agent's client to a namespace (`MENHIR_CLIENT_NAMESPACES`), set the same name here; the pin then overrides `MENHIR_TURN_NAMESPACE`. Do not use a name listed in `MENHIR_CLIENT_TOOLS`: the server refuses capture from it. Give the hooks their own name instead, add it to the server's `MENHIR_KNOWN_CLIENTS`, and pin it to the agent's namespace if the agent is pinned. Set this in the hook's own environment; an MCP server's `env` block does not reach hooks. |
 | `MENHIR_TURN_HOOK_LOG` | Failure-log path; else `<home>/.claude/menhir-turn-hook.log`. |
 | `MENHIR_TURN_EVIDENCE_ENABLED` | Set falsey (`0`/`false`/`no`/`off`) to disable capture (fail-open no-op). Unset => enabled. |
 | `MENHIR_TURN_EVIDENCE_DRY_RUN` | Set truthy to force dry-run everywhere (never POST). |
@@ -166,6 +166,7 @@ MATCH (p:Episodic) WHERE p.is_evidence_projection RETURN p.uuid, p.content, p.pr
 | `MENHIR_ADMISSION_URL` | derived from `MENHIR_TURNS_URL` | Override the endpoint. Normally unset — one host setting, not two. |
 | `MENHIR_TURN_STASH_DIR` | `~/.claude/menhir-turns` | Where turn ids are parked between the two hooks. |
 | `MENHIR_TURN_EVIDENCE_ENABLED` | enabled | Falsey disables this hook too. |
+| `MENHIR_CLIENT_NAME` | not sent | Same value and rules as for the capture producers above. |
 
 ## What this link does NOT mean
 
