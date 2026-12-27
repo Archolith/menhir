@@ -196,7 +196,7 @@ class ReviewInboxTool(BaseTextTool):
             # Every value here is emitter-supplied; excerpt() keeps each on one line.
             silo = "" if ns else f" namespace={excerpt(_candidate_silo(row), limit=80)}"
             label = _label(row.get("label") or row.get("name") or row.get("content"))
-            uuid = excerpt(row.get("uuid"), limit=80) or "?"
+            uuid = excerpt(row.get("review_id") or row.get("uuid"), limit=80) or "?"
             items.append(f"  uuid={uuid}{silo} - {label}")
         items.append(
             "  Act with: list_candidates (detail), review_candidate (approve or reject; "

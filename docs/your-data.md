@@ -31,7 +31,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | Code-structure graph | File and symbol names, paths, signatures, first-line docstrings, README first paragraph | Neo4j, shared group (empty `group_id`) | Refreshed every 30 minutes by default; rescans prune stale entries | No tool |
 | Scan memory | What the last scan read from each file of a project on the server's own machine, so that a rescan reads only changed files: names, paths, signatures, imports, call targets, first-line docstrings, endpoint paths and a hash of the content | One SQLite file per project folder in `<state dir>/scan-memory` | Rewritten by each scan; a deleted file's rows go with the next one. Kept when the project folder is gone | Delete the files while no scan runs. The next scan reads everything again. |
 | File-event metadata | Dirty flags, file hash and mtime on existing file entities | Neo4j file entities | Overwritten per event | No tool |
-| Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; the one-time unmatched history clear blanks unmatched rows (below); `menhir erasure-backfill` for legacy rows |
+| Telemetry (observability) | `mcp_events` (500-char payload preview, sizes, client, session), `lifecycle_events`, `episode_task_events`, `lifecycle_actions` | Sidecar SQLite | 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`) | Erasure clears addressable rows; the one-time unmatched history clear blanks unmatched rows (below); old `mcp_events` rows with no key are cleared once at the first start (below) |
 | Telemetry (diagnostic) | `failure_events` (may hold prompt previews and tracebacks); the legacy `recall_receipts` table (old recall ratings, no longer written) | Sidecar SQLite | 90 days (`MENHIR_TELEMETRY_DIAGNOSTIC_RETENTION_DAYS`) | Erasure by episode or namespace; the one-time unmatched history clear blanks unmatched `failure_events` rows (below). No erase removes existing `recall_receipts` rows, which hold no memory text; they go when they age out. An export of the whole store includes them, a namespace export does not |
 | Conflict suppressions | `conflict_resolutions`: the two memory uuids, status, action and reviewer of each resolved conflict, used to keep resolved pairs suppressed | Sidecar SQLite | Never pruned; `conflict_cooldown_days` only decides whether a row still applies | Not reached by erasure (the columns are classified as non-content) |
 | Revisions | Full old and new field values, including pre-compression original content (the rehydration archive) | Sidecar `memory_revisions` | 14 days (`MENHIR_REVISION_RETENTION_DAYS`) | Erasure by node uuid; the one-time unmatched history clear blanks unmatched rows (below) |
@@ -125,7 +125,15 @@ namespace delete and unmerge do not depend on either switch.
   `transition_artifact`, `supersede_artifact`, `revoke_client`. `resolve_conflict` marks the removed
   node GONE and absorbs its content into the survivor.
 - **`menhir erasure-backfill [--apply] [--redact-unaddressable]`** redacts legacy telemetry rows
-  that erasure could not address.
+  that erasure could not address. Old MCP call log rows (`mcp_events`) with no memory id, namespace
+  or session don't need it: the first start of this version clears their text once and keeps their
+  times and outcomes. If that fails, erases report `erased_incomplete` until a later start
+  finishes it, unless a waiver from `scripts/accept_erasure_residue.py` covers those rows.
+- **The MCP call log keeps a row for each erase call**, and for later calls that name an erased
+  memory. For a call about one memory, such as `delete_memory`, the row holds the memory's id, the
+  time and the outcome, but no text. For `delete_memories` and `delete_namespace` it holds no memory
+  ids, only a preview of the request with the ids redacted; the namespace name stays. These rows are
+  removed with the rest of the log after 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`).
 - **`menhir erasure-blank-views [--apply] [--json]`** blanks the Views that erases done before this
   change retired but left with their text: the Views retired with reason
   `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version

@@ -177,7 +177,67 @@ class BackendReadsMixin:
     def correlations(self) -> CorrelationRepository:
         from menhir.infrastructure.correlation_queries import CorrelationRepository
 
-        return CorrelationRepository(self._store)
+        return CorrelationRepository(self._store, _backend=self)
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
+    ) -> bool:
+        from menhir.domain.namespace import (
+            edge_create_namespace_cypher,
+            edge_create_scope_params,
+        )
+        from menhir.domain.retention import same_tenant_cypher
+
+        low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
+        rows = self._store.execute(
+            """
+            MATCH (a:Entity {uuid: $low_uuid})
+            MATCH (b:Entity {uuid: $high_uuid})
+            WHERE __SAME_TENANT__
+            SET a._correlation_lock = true, b._correlation_lock = true
+            REMOVE a._correlation_lock, b._correlation_lock
+            WITH a, b, [(a)-[e:RELATES_TO]-(b) WHERE e.type = 'correlation' | e] AS existing
+            FOREACH (e IN existing |
+                SET e.similarity = CASE
+                        WHEN $similarity > e.similarity THEN $similarity
+                        ELSE e.similarity
+                    END,
+                    e.weight = CASE
+                        WHEN $similarity > e.weight THEN $similarity
+                        ELSE e.weight
+                    END,
+                    e.last_traversed = datetime()
+            )
+            WITH a, b, existing
+            WHERE size(existing) = 0
+            MERGE (a)-[r:RELATES_TO {type: 'correlation'}]->(b)
+            ON CREATE SET
+                r.similarity = $similarity,
+                r.source = $source,
+                r.scope = 'PERSISTENT',
+                r.weight = $similarity,
+                r.created_at = datetime(),
+                r.last_traversed = datetime(),
+                r.namespace = __EDGE_WRITE_SCOPE__
+            RETURN r.type AS edge_type
+            """.replace(
+                "__SAME_TENANT__", same_tenant_cypher("a", "b"),
+            ).replace("__EDGE_WRITE_SCOPE__", edge_create_namespace_cypher("a", "b")),
+            params={
+                "low_uuid": low_uuid,
+                "high_uuid": high_uuid,
+                "similarity": similarity,
+                "source": source,
+                **edge_create_scope_params(write_namespace),
+            },
+        )
+        return bool(rows)
 
     def structure(self) -> StructureGraphWriter:
         from menhir.infrastructure.structure_queries import StructureGraphWriter

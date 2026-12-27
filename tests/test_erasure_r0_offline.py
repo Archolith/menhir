@@ -151,6 +151,37 @@ def test_failed_late_twin_follow_up_is_incomplete_even_without_reasons(
     assert out["incomplete_reasons"] == ["late_twin_erase_failed"], out
 
 
+@pytest.mark.parametrize(
+    "outer",
+    [
+        {"reason": "prepare_failed", "diagnostics": {"error": "x"}},
+        {"reason": "residual_content_after_purge", "op_id": "outer", "residual": {"t": 1}},
+    ],
+    ids=["prepare_failed", "residual"],
+)
+def test_an_erase_that_did_not_go_through_keeps_its_own_reply(
+    outer: dict[str, Any], tmp_path, monkeypatch
+) -> None:
+    """#882: no follow-up erase of the late twin, so its result cannot replace the failure.
+
+    The flag is not cleared, so the sweep still erases the twin once this erase holds no locks.
+    """
+    db = tmp_path / "r2.db"
+    McpTelemetryStore(db_path=db)._ensure_ready()
+    adapter = _LateTwinAdapter()
+    coord = ErasureCoordinator(
+        graph_adapter=adapter,
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+    replies = [dict(outer), {"reason": "erased_incomplete", "incomplete_reasons": ["late"]}]
+    monkeypatch.setattr(coord, "_run", lambda **_kw: replies.pop(0))
+
+    assert coord.erase_memory("q-1") == outer
+    assert len(replies) == 1, "the follow-up erase ran"
+    assert adapter.cleared == []
+
+
 # ------------------------------------------------------------------ R0.4 (CF-328)
 class _FlakyRenewStore(SchedulerLeaseStore):
     """The real SQLite store, except ``renew`` raises while ``fail_renew`` is set."""

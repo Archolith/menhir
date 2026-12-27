@@ -166,3 +166,19 @@ def test_candidates_partial_empty_state() -> None:
         response = client.get("/explorer/partials/candidates")
     assert response.status_code == 200
     assert "No candidate entities awaiting review" in response.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_refreshed_candidate_buttons_submit_the_displayed_revision(action: str, monkeypatch) -> None:
+    repo = _StubCandidateRepo()
+    monkeypatch.setitem(repo._CANDIDATE_ROWS["candidate-1"], "candidate_revision", "v2")
+    with TestClient(create_app(settings=MemorySettings(), repo=repo)) as client:
+        html = client.get("/explorer/partials/candidates").text
+        assert "n.candidate_revision AS candidate_revision" in str(repo.calls[-1]["query"])
+        assert f'data-uuid="candidate-1@v2" data-action="{action}"' in html
+        assert f'data-uuid="candidate-2" data-action="{action}"' in html
+        response = client.post(f"/explorer/candidates/candidate-1@v2/{action}")
+    assert response.status_code == 200
+    assert any(isinstance(call["params"], dict) and call["params"].get("review_revision") == "v2"
+               and call["params"].get("uuid") == "candidate-1" for call in repo.calls)

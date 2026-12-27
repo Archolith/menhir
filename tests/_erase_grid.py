@@ -142,10 +142,15 @@ def gap(reason: str, *variants: str, kept_variants: tuple[str, ...] = ()) -> Gap
 #: One row per (entry, text property) of GRAPH_TEXT_INVENTORY.  Written out by hand.
 GRAPH_BOX_ROWS: tuple[tuple[str, str, str], ...] = (
     ("Episodic", "", "content"),
+    ("Episodic", "", "preference_key"),
+    ("Episodic", "", "preference_json"),
     ("Episodic", "", "source_description"),
     ("Episodic", "", "name"),
     ("Entity", "", "summary"),
     ("Entity", "", "content"),
+    ("Entity", "", "candidate_projects"),
+    ("Entity", "", "preference_key"),
+    ("Entity", "", "preference_json"),
     ("Entity", "", "original_content"),
     ("Entity", "", "compressed_summary_sha256"),
     ("Entity", "", "view_name"),
@@ -686,30 +691,30 @@ def _graph_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
 # --------------------------------------------------------------------------- sidecar outcomes
 
 _SIDECAR_ALL = gone(
-    "The purge matches a subject-keyed column (erasure_purge.py:358-422) for every erase kind: "
+    "The purge matches a subject-keyed column (erasure_purge.py:359-423) for every erase kind: "
     "uuid subjects are the targets/members and namespace subjects are supplied by namespace "
     "erase (erasure_coordinator.py:172-187, 411-414). For a namespace erase the uuid-keyed "
     "columns are also covered for items that departed the namespace before the erase."
 )
 _SIDECAR_NAMESPACE_GONE = gone(
     "Namespace erase supplies the namespace subject (erasure_coordinator.py:411-414) and the "
-    "purge blanks the bounded column (erasure_purge.py:763-804)."
+    "purge blanks the bounded column (erasure_purge.py:762-803)."
 )
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
-    "(erasure_inventory.py:363-394; erasure_purge.py:384-400, 776-804)."
+    "(erasure_inventory.py:386-417; erasure_purge.py:385-401, 775-803)."
 )
 _SIDECAR_REPLAY_ALL = gone(
     "The replay index matches subject_uuid via graphiti_replay_subjects and namespace for "
-    "namespace erases (erasure_inventory.py:395-420; erasure_purge.py:384-400)."
+    "namespace erases (erasure_inventory.py:418-443; erasure_purge.py:385-401)."
 )
 _SIDECAR_RECEIPT = (
     kept(
         "No running store can hold this text: opening the store sets every recall_receipts.reason "
-        "to NULL and two triggers null later writes (schema_migrations.py:98-118, 404-406), so the "
+        "to NULL and two triggers null later writes (schema_migrations.py:103-123, 404-406), so the "
         "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
-        "it; it reports the column in not_covered (erasure_purge.py:756-773; "
+        "it; it reports the column in not_covered (erasure_purge.py:755-772; "
         "erasure_coordinator.py:1154).",
         "target",
     ),
@@ -717,8 +722,8 @@ _SIDECAR_RECEIPT = (
 
 _SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py:351-361); a uuid-keyed erase supplies no namespace subject "
-    "(erasure_coordinator.py:172-187), so the purge skips it (erasure_purge.py:223-231, 358-422).",
+    "(erasure_inventory.py:374-384); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_coordinator.py:172-187), so the purge skips it (erasure_purge.py:224-232, 359-423).",
     "target",
 )
 _SIDECAR_NAMESPACE_ONLY = (
@@ -730,7 +735,7 @@ _SIDECAR_NAMESPACE_ONLY = (
 )
 _SIDECAR_LAB_LEFT = kept(
     "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
-    "this version deletes the runs older versions saved (schema_migrations.py:569), so the planter "
+    "this version deletes the runs older versions saved (schema_migrations.py:570), so the planter "
     "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
     "target",
 )
@@ -1099,6 +1104,8 @@ class _GraphPlanter:
             "name": markers["name"],
             "content": markers["content"],
             "source_description": markers["source_description"],
+            "preference_key": markers["preference_key"],
+            "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
             "processing_state": "DONE",
             "namespace": ns,
             "group_id": ns,
@@ -1122,6 +1129,9 @@ class _GraphPlanter:
             "attributes": json.dumps({"grid_marker": markers["attributes"]}),
             "merge_audit": [json.dumps({"grid_marker": markers["merge_audit"]})],
             "candidate_notes": markers["candidate_notes"],
+            "candidate_projects": json.dumps([{"project": markers["candidate_projects"]}]),
+            "preference_key": markers["preference_key"],
+            "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
             "candidate_structured": json.dumps({"grid_marker": markers["candidate_structured"]}),
         }
         vectors = {"content_embedding": ("grid_content_embedding", markers["content_embedding"])}
@@ -1130,10 +1140,10 @@ class _GraphPlanter:
     def _plant_targets(self) -> None:
         self._target_episode_uuid = self.gone
         episode_markers = self._text_markers(
-            "Episodic", "", ("content", "source_description", "name"), "target"
+            "Episodic", "", ("content", "source_description", "name", "preference_key", "preference_json"), "target"
         )
         self._node("Episodic", self._episodic_props(episode_markers, self.ns))
-        for prop in ("content", "source_description", "name"):
+        for prop in ("content", "source_description", "name", "preference_key", "preference_json"):
             self._emit(
                 "Episodic", "", prop, "target", episode_markers[prop], ("Episodic",), self.gone
             )
@@ -1142,7 +1152,7 @@ class _GraphPlanter:
             "Entity", "", (
                 "summary", "content", "original_content", "compressed_summary_sha256",
                 "view_name", "view_summary", "attributes", "content_embedding", "merge_audit",
-                "candidate_notes", "candidate_structured",
+                "candidate_notes", "candidate_structured", "candidate_projects", "preference_key", "preference_json",
             ), "target",
         )
         vector_marker = _vector_from_marker(entity_markers["content_embedding"], self.dim)
@@ -1152,7 +1162,7 @@ class _GraphPlanter:
         for prop in (
             "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
             "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-            "candidate_structured",
+            "candidate_structured", "candidate_projects", "preference_key", "preference_json",
         ):
             marker = vector_marker if prop == "content_embedding" else entity_markers[prop]
             kind = "vector" if prop == "content_embedding" else "text"
@@ -1180,7 +1190,7 @@ class _GraphPlanter:
         Without it these boxes would be empty before the namespace erase runs.
         """
         episode, entity = str(uuidlib.uuid4()), str(uuidlib.uuid4())
-        episode_props = ("content", "source_description", "name")
+        episode_props = ("content", "source_description", "name", "preference_key", "preference_json")
         markers = self._text_markers("Episodic", "", episode_props, "remaining")
         self._node("Episodic", {**self._episodic_props(markers, self.ns), "uuid": episode})
         for prop in episode_props:
@@ -1946,7 +1956,7 @@ class _GraphPlanter:
             "Entity", "", (
                 "summary", "content", "original_content", "compressed_summary_sha256",
                 "view_name", "view_summary", "attributes", "content_embedding", "merge_audit",
-                "candidate_notes", "candidate_structured",
+                "candidate_notes", "candidate_structured", "candidate_projects", "preference_key", "preference_json",
             ), "absorbed",
         )
         holder_vector = _vector_from_marker(holder_markers["content_embedding"], self.dim)
@@ -1968,7 +1978,7 @@ class _GraphPlanter:
         for prop in (
             "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
             "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-            "candidate_structured",
+            "candidate_structured", "candidate_projects", "preference_key", "preference_json",
         ):
             marker = holder_vector if prop == "content_embedding" else holder_markers[prop]
             kind = "vector" if prop == "content_embedding" else "text"
@@ -2125,13 +2135,14 @@ class _GraphPlanter:
         """A queue node whose Graphiti episode, the absent target, was erased without it."""
         twin = str(uuidlib.uuid4())
         markers = self._text_markers(
-            "Episodic", "", ("content", "source_description", "name"), "absent_twin"
+            "Episodic", "", ("content", "source_description", "name", "preference_key", "preference_json"), "absent_twin"
         )
         self._node(
             "Episodic",
             {
                 "uuid": twin,
                 **markers,
+                "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
                 "processing_state": "READY",
                 "resolved_episode_uuid": self.gone,
                 "namespace": self.ns,

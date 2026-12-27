@@ -28,6 +28,7 @@ EXPECTED_TOOL_NAMES = frozenset({
     "review_merge",
     "review_split",
     "add_memory",
+    "add_preference",
     "add_memory_and_track",
     "add_todo",
     "audit_artifact_corpus",

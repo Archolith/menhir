@@ -114,7 +114,7 @@ listed in `RETIRED` (`config/feature_flags.py`); component knobs stay as per-req
 | Warden gate, contradiction interrupt, fact said-time, source memories, source-memory spread, count anchor hint, stale-lead demotion | retired | always on | `370fd94e` |
 | Edge-invalidation statement order | retired | always on | `8ec03d26` |
 | Scalar reconcile attribute/scope/subject, scalar View authority (follows the scalar lane), View freshness gate, sum grounding | retired | always on | `d022a7ed` |
-| Counting recall authority-only, wording, extraction v2, related-count matching (stamp `+x2+m`) | retired | always on | `9ec4d08c` |
+| Counting recall authority-only, wording, extraction v2, related-count matching (stamp `+x3+m`) | retired | always on | `9ec4d08c` |
 | Assistant turns stored only | retired | always on | `bdad118c` |
 
 ### Graduated to default-on 2026-09-30: source-memory recall lane
