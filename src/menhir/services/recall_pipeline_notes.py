@@ -9,6 +9,7 @@ import math
 from typing import Any
 
 from menhir.domain.count_anchor_hint import count_unavailable_hint
+from menhir.domain.stale_lead import attribute_nouns
 from menhir.services.embedding_identity import comparable_model, embedder_model_name
 from menhir.infrastructure.graphiti_client import _circuit_open_cause
 from menhir.infrastructure.openai_rate_limit import QUOTA_REASON_CODE
@@ -74,14 +75,28 @@ def _embedding_model_kwargs(service: Any) -> dict[str, str]:
 
 
 
+def _verdict_answers_count_query(verdict: Any, query: str) -> bool:
+    """True when a current/as-of authority verdict actually answers this count question (#1192)."""
+    if getattr(verdict, "kind", None) not in ("current", "as_of"):
+        return False
+    attribute = getattr(verdict, "attribute", None)
+    if attribute is None:
+        return True
+    query_nouns = attribute_nouns(query)
+    slot_nouns = attribute_nouns(str(attribute)) | attribute_nouns(getattr(verdict, "scope", None))
+    if getattr(verdict, "basis", None) == "counted":
+        return not slot_nouns or bool(slot_nouns & query_nouns)
+    return bool(slot_nouns) and slot_nouns <= query_nouns
+
+
 def _count_unavailable_note(service: Any, query: str, namespace: str | None, authority_layer: Any) -> str | None:
     """The #1110 note for a count question that recall answers with mentions and no total.
 
     Only where a total could have come back: counting and the authority layer on. A current or
-    as-of verdict, stated or counted, is an answer."""
+    as-of verdict suppresses the note only when its slot answers the question (#1192)."""
     applies = (
         getattr(service, "counting_enabled", False)
         and getattr(service, "scalar_view_authority_enabled", False)
-        and not any(getattr(v, "kind", None) in ("current", "as_of") for v in (authority_layer or ()))
+        and not any(_verdict_answers_count_query(v, query) for v in (authority_layer or ()))
     )
     return count_unavailable_hint(query, has_counted_total=not applies)
