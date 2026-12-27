@@ -13,6 +13,8 @@ from menhir.domain.truth.labels import WardenLabel
 from menhir.domain.value_change import ValueChange
 
 MAX_EXPLICIT_RECALL_RESULTS = 50
+# Bound work before retrieval. Embedding truncation alone would leave other search lanes unbounded.
+MAX_RECALL_QUERY_CHARS = 8_000
 
 
 class InvalidQueryPresetError(ValueError):
