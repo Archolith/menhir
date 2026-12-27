@@ -22,7 +22,8 @@ client-side `prompt_hash` here is provenance/correlation only and mirrors the se
 Config (env), consistent across producers:
   MENHIR_TURNS_URL                default http://127.0.0.1:8100/api/turn-evidence
   MENHIR_AGENT_KEY                bearer token (agent tier); unset => unauthenticated POST attempt
-  MENHIR_TURN_NAMESPACE           optional namespace override; else inferred from cwd basename
+  MENHIR_CLIENT_NAME              client name sent to the server; set it to the name a server pins
+  MENHIR_TURN_NAMESPACE           namespace to store in; unset => the server's default, as add_memory
   MENHIR_TURN_HOOK_LOG            optional failure-log path; else <home>/.claude/menhir-turn-hook.log
   MENHIR_TURN_EVIDENCE_ENABLED    set to a falsey value (0/false/no/off) to disable capture (fail-open)
   MENHIR_TURN_EVIDENCE_DRY_RUN    set truthy to force dry-run (triage only, never POST)
@@ -147,13 +148,12 @@ def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
 # --- provenance ------------------------------------------------------------------------------------
 
 
-def infer_namespace(hook_input: dict) -> str:
-    override = (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
-    if override:
-        return override
-    cwd = hook_input.get("cwd") or ""
-    base = os.path.basename(cwd.rstrip("/\\")) if cwd else ""
-    return base or "default"
+def turn_namespace() -> str | None:
+    """The configured namespace, or None to let the server choose.
+
+    Never the project folder: `add_memory` writes to the default namespace, and a turn is linked to
+    a memory only when both are in the same one (#1784)."""
+    return (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip() or None
 
 
 def prompt_hash(text: str) -> str:
@@ -247,7 +247,7 @@ def build_payload(hook_input: dict, *, source_kind: str, source_client: str, hoo
         "role": "user",
         "declarant": "user",
         "session_id": session_id,
-        "namespace": infer_namespace(hook_input),
+        "namespace": turn_namespace(),
         "source_kind": source_kind,
         "source_client": source_client,
         "hook_version": hook_version,
@@ -290,6 +290,20 @@ def log_failure(payload: dict, exc: Exception) -> None:
 _log_failure = log_failure
 
 
+def request_headers() -> dict[str, str]:
+    """Headers for every POST to Menhir. The server applies a client's namespace pin by client name,
+    so the name is sent when configured (#1194). It is never guessed: a server that restricts clients
+    refuses a name it does not know."""
+    headers = {"Content-Type": "application/json"}
+    key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    client_name = (os.environ.get("MENHIR_CLIENT_NAME") or "").strip()
+    if client_name:
+        headers["x-menhir-client-name"] = client_name
+    return headers
+
+
 def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0) -> str | None:
     """POST one evidence record; return the server's `turn_id`, or None on any failure.
 
@@ -306,12 +320,8 @@ def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0
     Still fail-open in every case -- a capture problem must never block the host agent."""
     url = url or os.environ.get("MENHIR_TURNS_URL") or DEFAULT_URL
     body = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
+        req = urllib.request.Request(url, data=body, headers=request_headers(), method="POST")
         raw = urllib.request.urlopen(req, timeout=timeout).read()
     except Exception as exc:  # network down, 4xx/5xx, timeout -- never block the host agent
         log_failure(payload, exc)

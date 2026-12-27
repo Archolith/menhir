@@ -145,7 +145,7 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     if not is_candidate:
         return None
     # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
-    # silo; unlike the script producer it never uses the cwd folder name. A client pin overrides all
+    # silo; never the cwd folder name (the scripts in scripts/hooks do the same). A client pin overrides all
     # three in `_open_recorder`.
     namespace = (
         (namespace or "").strip()

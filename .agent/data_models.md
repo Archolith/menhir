@@ -539,7 +539,7 @@ are stored; boring prompts are dropped and never reach Menhir.
 | `role` | string | `user` \| `assistant` \| `tool` \| `agent`. Only `user` is consumed by Phase 3 in the MVP |
 | `declarant` | string | Captured at write time, never inferred from prose (defaults to `role`) |
 | `text` | string | The raw prompt span (truncated to 8000 chars) |
-| `namespace` | string | Silo; from the producer (hook infers it from cwd basename) |
+| `namespace` | string | Silo; a server-side client pin, else what the producer sends (the packaged hook's `--workspace`, else `MENHIR_TURN_NAMESPACE`), else the default silo |
 | `session_id` | string | Conversation/session id |
 | `source_kind` | string | e.g. `claude_code_hook` |
 | `source_id` | string | session id or transcript path |
