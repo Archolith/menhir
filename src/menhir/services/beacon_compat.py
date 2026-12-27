@@ -19,6 +19,7 @@ longer inspected.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -43,7 +44,8 @@ _SUBPROCESS_TIMEOUT_SECONDS = 120
 #: dropped: Menhir's process holds NEO4J_PASSWORD, provider API keys, and auth tokens loaded by
 #: ``load_menhir_env``, and a caller-chosen ``--beacon-python`` must never see them (PR #125 F3).
 #: Process plumbing only -- executable lookup, the Windows runtime, home/config lookup for git,
-#: temp space, and locale.
+#: temp space, and locale. The locale entries are an explicit allowlist (not a ``LC_*`` prefix
+#: match); LANG/LANGUAGE and the LC_* categories are the only locale variables forwarded.
 _ALLOWED_ENV = frozenset(
     {
         "PATH",
@@ -61,14 +63,32 @@ _ALLOWED_ENV = frozenset(
         "HOMEPATH",
         "LANG",
         "LANGUAGE",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LC_COLLATE",
+        "LC_MESSAGES",
+        "LC_MONETARY",
+        "LC_NUMERIC",
+        "LC_TIME",
     }
 )
-#: Interpreter behaviour switches that cannot redirect imports. PYTHONPATH, PYTHONHOME,
-#: PYTHONSTARTUP and friends are deliberately NOT forwarded: they would splice Menhir's import
-#: path into Beacon's isolated interpreter, which is the dependency clash the separate venv exists
-#: to prevent. No BEACON_* variable is forwarded because Menhir sets none; the child's behaviour
-#: is fully determined by the fixed argv.
-_ALLOWED_PYTHON_ENV = frozenset({"PYTHONUTF8", "PYTHONIOENCODING", "PYTHONDONTWRITEBYTECODE"})
+
+#: Redact URL userinfo in diagnostic text: scheme://user:pass@host -> scheme://***@host.
+#: The scheme start is anchored with a fixed-width lookbehind for scheme characters, so the
+#: scan is linear: a match can only begin where the preceding character cannot continue a
+#: scheme, instead of rescanning every suffix of a long unbroken string.
+_URL_USERINFO_RE = re.compile(r"(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@")
+
+#: Maximum captured stdout bytes allowed from a Beacon subprocess before any decoding.
+_MAX_OUTPUT_BYTES = 1024 * 1024
+
+#: Maximum failure-diagnostic bytes decoded from stderr (or fallback stdout). A longer
+#: diagnostic is withheld rather than truncated: a cut could split a credential and leave a
+#: partial secret in the message.
+_MAX_DIAGNOSTIC_BYTES = 64 * 1024
+
+#: Evidence-document flag spellings accepted in ``beacon build --help``.
+_EVIDENCE_FLAGS = (b"--menhir-evidence", b"--memory-evidence")
 
 
 class BeaconCompatError(RuntimeError):
@@ -80,13 +100,12 @@ def child_environment(parent: Mapping[str, str] | None = None) -> dict[str, str]
     source = os.environ if parent is None else parent
     env: dict[str, str] = {}
     for key, value in source.items():
-        upper = key.upper()
-        if upper in _ALLOWED_ENV or upper in _ALLOWED_PYTHON_ENV or upper.startswith("LC_"):
+        if key.upper() in _ALLOWED_ENV:
             env[key] = value
     return env
 
 
-def _run(beacon_python: str, args: list[str], *, cwd: Path | None, timeout: int) -> str:
+def _run(beacon_python: str, args: list[str], *, cwd: Path | None, timeout: int) -> bytes:
     try:
         completed = subprocess.run(  # nosec B603 - fixed argv, no shell
             # -I removes repository imports and ignores Python env switches.
@@ -104,12 +123,38 @@ def _run(beacon_python: str, args: list[str], *, cwd: Path | None, timeout: int)
         ) from exc
     except subprocess.TimeoutExpired as exc:
         raise BeaconCompatError("beacon subprocess timed out") from exc
+    except OSError as exc:
+        raise BeaconCompatError(f"beacon subprocess failed to start: {exc}") from exc
+    stdout = completed.stdout
+    if len(stdout) > _MAX_OUTPUT_BYTES:
+        raise BeaconCompatError("beacon subprocess output exceeds 1 MiB cap")
     if completed.returncode != 0:
-        detail = completed.stderr.decode("utf-8", errors="replace").strip()
+        detail = _failure_detail(completed.stderr, completed.stdout)
         raise BeaconCompatError(
             f"beacon subprocess failed ({completed.returncode}): {detail}"
         )
-    return completed.stdout.decode("utf-8", errors="replace")
+    return stdout
+
+
+def _failure_detail(stderr: bytes, stdout: bytes) -> str:
+    """Decode and redact the child's failure diagnostic, bounded before decoding.
+
+    stderr is preferred; stdout is the fallback when stderr is empty. A diagnostic over the
+    cap is withheld whole: truncating it could cut a credential in half and disclose the
+    surviving fragment.
+    """
+    raw = stderr if stderr.strip() else stdout
+    if len(raw) > _MAX_DIAGNOSTIC_BYTES:
+        return (
+            f"[diagnostic withheld: {len(raw)} bytes exceeds the "
+            f"{_MAX_DIAGNOSTIC_BYTES} byte cap]"
+        )
+    return _redact_url_userinfo(raw.decode("utf-8", errors="replace").strip())
+
+
+def _redact_url_userinfo(text: str) -> str:
+    """Redact URL userinfo in diagnostic text: scheme://user:pass@host -> scheme://***@host."""
+    return _URL_USERINFO_RE.sub(r"\1***@", text)
 
 
 def beacon_python_is_usable(beacon_python: str) -> None:
@@ -118,23 +163,29 @@ def beacon_python_is_usable(beacon_python: str) -> None:
     Probes ``beacon build --help`` and ``beacon validate --help``: Menhir
     requires those two commands, not any particular product version.
     """
-    probe = "from beacon import __version__ as v; print(v)"
     try:
-        _run(beacon_python, ["-c", probe], cwd=None, timeout=30)
+        _run(beacon_python, ["-c", "import beacon"], cwd=None, timeout=30)
     except BeaconCompatError as exc:
         raise BeaconCompatError(
             f"beacon is not importable from {beacon_python}: {exc}"
         ) from exc
     for command in _REQUIRED_COMMANDS:
         try:
-            _run(
+            output = _run(
                 beacon_python, ["-m", "beacon", command, "--help"], cwd=None, timeout=60
             )
         except BeaconCompatError as exc:
             raise BeaconCompatError(
                 f"beacon at {beacon_python} does not support the required "
-                f"'{command}' command; unsupported build contract"
+                f"'{command}' command; unsupported build contract: {exc}"
             ) from exc
+        # Current Beacon lists --memory-evidence and keeps --menhir-evidence (the flag Menhir
+        # passes) as an undocumented alias, so either spelling in the help is accepted.
+        if command == "build" and not any(flag in output for flag in _EVIDENCE_FLAGS):
+            raise BeaconCompatError(
+                f"beacon at {beacon_python} 'build --help' advertises neither "
+                f"--menhir-evidence nor --memory-evidence; unsupported build contract"
+            )
 
 
 def build_manifest_via_beacon(
@@ -169,14 +220,19 @@ def build_manifest_via_beacon(
         cwd=repo_root,
         timeout=_SUBPROCESS_TIMEOUT_SECONDS,
     )
-    return output.encode("utf-8")
+    try:
+        output.decode("utf-8")  # strict validity check only; do not re-encode
+    except UnicodeDecodeError as exc:
+        raise BeaconCompatError("beacon build output is not valid UTF-8") from exc
+    # Normalise CRLF to LF so the publication prefix check and digest are platform-independent.
+    return output.replace(b"\r\n", b"\n")
 
 
 def validate_manifest_file(beacon_python: str, manifest_path: Path) -> None:
     """Validate an on-disk manifest with Beacon's authoritative validator; raise on errors."""
     _run(
         beacon_python,
-        ["-m", "beacon", "validate", str(manifest_path)],
+        ["-m", "beacon", "validate", "--", str(manifest_path)],
         cwd=manifest_path.parent,
         timeout=_SUBPROCESS_TIMEOUT_SECONDS,
     )

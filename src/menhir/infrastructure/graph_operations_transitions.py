@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Iterable
 from typing import Any
 
 from menhir.infrastructure.graph_operations_model import (
@@ -20,6 +21,16 @@ from menhir.infrastructure.graph_operations_model import (
     _LOCK_RELEASE_STATES,
     _participants_from_request_json,
 )
+from menhir.infrastructure.graph_operations_erasure_result import (
+    ERASURE_RESULT_REASONS,
+    UNRECOGNIZED_REASON,
+    ErasureResult,
+    decode_stored_erasure_result,
+    encode_erasure_result,
+    read_erasure_result,
+)
+from menhir.infrastructure.graph_operations_graph_step import lenient_text
+from menhir.infrastructure.graph_operations_participants import _reopen_participants
 from menhir.infrastructure.telemetry import connect_telemetry_db
 from menhir.clock import utc_now_iso as _utc_now_iso
 
@@ -87,12 +98,38 @@ def _record_journal_event(
         )
 
 
+def _add_commit_fields(
+    sets: list[str],
+    params: list[object],
+    commit_graph_work: bool | None,
+    erasure_result: ErasureResult | None,
+    token: str,
+    to_state: str,
+) -> None:
+    """Add the commit-only SET clauses (graph work marker and erasure result)."""
+    if commit_graph_work is not None:
+        sets.append("commit_graph_work = ?")
+        params.append(1 if commit_graph_work else 0)
+    if erasure_result is not None and to_state == "COMMITTED":
+        # Same UPDATE as COMMITTED; only an EXPLICIT_ERASURE row stores a result.
+        sets.append(
+            "erasure_result = CASE WHEN operation_kind = 'EXPLICIT_ERASURE' "
+            "THEN ? ELSE erasure_result END"
+        )
+        params.append(encode_erasure_result(erasure_result, token))
+
+
 class _GraphOperationsTransitionsMixin:
     """Guarded state transitions for journal rows."""
 
     # ------------------------------------------------------------------ transitions
     def mark_committed(
-        self, op_id: str, *, owner_token: str, after_graph_work: bool = True
+        self,
+        op_id: str,
+        *,
+        owner_token: str,
+        after_graph_work: bool = True,
+        erasure_result: ErasureResult | None = None,
     ) -> None:
         """Move PREPARED -> COMMITTED. Only a PREPARED row may commit.
 
@@ -104,6 +141,9 @@ class _GraphOperationsTransitionsMixin:
         writer can tell "the committer did graph work too" from "the committer only observed mine".
         A refused commit after graph work leaves a durable record (CF-271 F2); one without graph
         work is only logged, because no graph state is in question.
+
+        ``erasure_result`` is written to ``erasure_result`` in the same UPDATE, encoded with this
+        call's token, for an EXPLICIT_ERASURE row only; None leaves the SQL as it was.
         """
         token = _require_token(owner_token, method="mark_committed")
         try:
@@ -114,6 +154,7 @@ class _GraphOperationsTransitionsMixin:
                 set_committed_at=True,
                 owner_token=token,
                 commit_graph_work=after_graph_work,
+                erasure_result=erasure_result,
             )
         except StaleTransitionError as exc:
             if after_graph_work:
@@ -124,6 +165,67 @@ class _GraphOperationsTransitionsMixin:
                     op_id, exc.refusal, exc,
                 )
             raise
+
+    def amend_erasure_result(
+        self,
+        op_id: str,
+        *,
+        add: Iterable[str] = (),
+        remove: Iterable[str] = (),
+    ) -> bool:
+        """Add/remove reason codes on a trusted COMMITTED erasure result.
+
+        One BEGIN IMMEDIATE; refuses (False, no write) unless read_erasure_result trusts the row.
+        Removes run before adds; an unknown added code becomes ``unrecognized_reason``. Only the
+        codes change: base, resumed and the stored token stay as they were.
+        """
+        self._ensure_ready()
+        with connect_telemetry_db(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN IMMEDIATE")
+            with lenient_text(conn):
+                raw = conn.execute(
+                    "SELECT operation_kind, state, resolved_by_token, erasure_result "
+                    "FROM graph_operations WHERE op_id = ?",
+                    (op_id,),
+                ).fetchone()
+            row = None if raw is None else dict(raw)
+            if row is None or read_erasure_result(row) is None:
+                conn.rollback()
+                return False
+            stored = decode_stored_erasure_result(row.get("erasure_result"))
+            if stored is None:
+                conn.rollback()
+                return False
+            codes = set(stored.result.codes)
+            for code in remove:
+                if isinstance(code, str):
+                    codes.discard(code)
+            for code in add:
+                if isinstance(code, str) and code in ERASURE_RESULT_REASONS:
+                    codes.add(code)
+                else:
+                    codes.add(UNRECOGNIZED_REASON)
+            updated = encode_erasure_result(
+                ErasureResult(
+                    base=stored.result.base,
+                    codes=tuple(sorted(codes)),
+                    resumed=stored.result.resumed,
+                    reread_blocked_sources=stored.result.reread_blocked_sources,
+                ),
+                stored.token,
+            )
+            cursor = conn.execute(
+                "UPDATE graph_operations SET erasure_result = ? "
+                "WHERE op_id = ? AND operation_kind = 'EXPLICIT_ERASURE' "
+                "  AND state = 'COMMITTED' AND resolved_by_token = ?",
+                (updated, op_id, stored.token),
+            )
+            if cursor.rowcount != 1:
+                conn.rollback()
+                return False
+            conn.commit()
+            return True
 
     def _record_commit_lost(self, op_id: str, exc: StaleTransitionError) -> None:
         """Best effort: never mask the StaleTransitionError the caller must see."""
@@ -226,6 +328,21 @@ class _GraphOperationsTransitionsMixin:
         PREPARED is refused as a target (#406 F-7): the claim was retired when the row left
         PREPARED, so re-opening it would create an ownerless PREPARED row that any token could
         terminate and that recovery could never claim.
+
+        An ``EXPLICIT_ERASURE`` row is tightened the same way at the two other terminal targets
+        (this is not relaxed by :meth:`reopen_quarantined_erasure`, which is a separate,
+        erasure-only path):
+
+        * FAILED is refused: it asserts "no mutation" and releases the fence, but a quarantined
+          erasure has already purged part of its subject, so it must be completed, never abandoned.
+        * REVERSED is refused for the same reason: a reverse op cannot un-purge what was purged.
+        * COMMITTED is refused unless the row carries a VALID graph-step record. COMMITTED releases
+          the fence and asserts the graph work is done; without a durably recorded graph step a
+          replay would re-run the whole-namespace delete and remove memories stored since. The
+          record is judged by ``parse_graph_step_record`` -- the SAME function the replay uses -- and
+          the read is folded into the same ``BEGIN IMMEDIATE`` as the UPDATE
+          (``refuse_committed_without_erasure_record``), so a valid record cannot be cleared and
+          then have the column disappear between the check and the write.
         """
         if to_state not in OPERATION_STATES:
             raise GraphOperationError(f"unknown target state {to_state!r}")
@@ -239,17 +356,27 @@ class _GraphOperationsTransitionsMixin:
         name = str(operator or "").strip()
         if not name:
             raise GraphOperationError("clear_needs_review requires the operator's name")
-        if to_state == "FAILED" and (self.get(op_id) or {}).get("operation_kind") == "EXPLICIT_ERASURE":
+        erasure = (self.get(op_id) or {}).get("operation_kind") == "EXPLICIT_ERASURE"
+        if to_state == "FAILED" and erasure:
             # FAILED asserts "no mutation" and releases the fence, but a quarantined erasure has
             # already purged part of its subject: it must be completed, never abandoned.
             raise GraphOperationError(
-                "clear_needs_review refuses FAILED for an erasure: complete it by live replay"
+                "clear_needs_review refuses FAILED for an erasure: complete it with "
+                "`menhir saga complete-erasure`"
             )
+        if to_state == "REVERSED" and erasure:
+            # REVERSED also releases the fence: a quarantined erasure may not be dropped either.
+            raise GraphOperationError(
+                "clear_needs_review refuses REVERSED for an erasure: complete it with "
+                "`menhir saga complete-erasure`"
+            )
+        require_erasure_record = to_state == "COMMITTED" and erasure
         self._transition(
             op_id,
             to_state=to_state,
             allowed_from={"NEEDS_REVIEW"},
             owner_token=f"{OPERATOR_TOKEN_PREFIX}{name}",
+            refuse_committed_without_erasure_record=require_erasure_record,
         )
 
     def record_attempt(
@@ -314,15 +441,31 @@ class _GraphOperationsTransitionsMixin:
         with connect_telemetry_db(self.db_path) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                row = conn.execute(
-                    "SELECT state, operation_kind, request_json FROM graph_operations "
-                    "WHERE op_id = ?",
-                    (op_id,),
-                ).fetchone()
+                row = None
+                with lenient_text(conn):
+                    row = conn.execute(
+                        "SELECT state, operation_kind, request_json, target_key, target_uuid "
+                        "FROM graph_operations WHERE op_id = ?",
+                        (op_id,),
+                    ).fetchone()
                 if row is None:
                     conn.rollback()
                     raise GraphOperationError(f"no operation {op_id!r}")
-                state, kind, request_json = row[0], row[1], row[2]
+                state, kind, request_json, target_key, target_uuid = row
+                for column, value in (
+                    ("state", state), ("operation_kind", kind),
+                    ("target_key", target_key), ("target_uuid", target_uuid),
+                ):
+                    if isinstance(value, bytes):
+                        conn.rollback()
+                        raise GraphOperationError(
+                            f"column '{column}' of graph_operations is not valid UTF-8"
+                        )
+                if isinstance(request_json, bytes) and kind != "EXPLICIT_ERASURE":
+                    conn.rollback()
+                    raise GraphOperationError(
+                        "column 'request_json' of graph_operations is not valid UTF-8"
+                    )
                 claimed = conn.execute(
                     "SELECT 1 FROM graph_operation_claims WHERE op_id = ? AND claim_token = ?",
                     (op_id, token),
@@ -333,7 +476,8 @@ class _GraphOperationsTransitionsMixin:
                     outcome = REFUSED_STATE
                 else:
                     outcome = self._refence_and_quarantine(
-                        conn, op_id, kind, request_json, state, token, observed_error, now
+                        conn, op_id, kind, request_json, state, token, observed_error, now,
+                        target_key=target_key, target_uuid=target_uuid,
                     )
                 if outcome == ESCALATED:
                     conn.commit()
@@ -365,14 +509,25 @@ class _GraphOperationsTransitionsMixin:
         conn: sqlite3.Connection,
         op_id: str,
         kind: str,
-        request_json: str,
+        request_json: object,
         from_state: str,
         token: str,
         observed_error: str,
         now: str,
+        *,
+        target_key: object = None,
+        target_uuid: object = None,
     ) -> str:
         """Inside the caller's transaction: re-take every participant lock, then quarantine."""
-        for entity_uuid in _participants_from_request_json(kind, request_json):
+        if kind == "EXPLICIT_ERASURE":
+            participants = _reopen_participants(
+                conn, op_id, kind, request_json, target_key, target_uuid
+            )
+        else:
+            participants = _participants_from_request_json(
+                kind, request_json if isinstance(request_json, str) else None
+            )
+        for entity_uuid in participants:
             holder = conn.execute(
                 "SELECT op_id FROM graph_operation_locks WHERE entity_uuid = ?", (entity_uuid,)
             ).fetchone()
@@ -424,6 +579,8 @@ class _GraphOperationsTransitionsMixin:
         set_committed_at: bool = False,
         last_error: str | None = None,
         commit_graph_work: bool | None = None,
+        erasure_result: ErasureResult | None = None,
+        refuse_committed_without_erasure_record: bool = False,
     ) -> None:
         """Compare-and-set transition (CF-271).
 
@@ -433,6 +590,14 @@ class _GraphOperationsTransitionsMixin:
         stale writer cannot overwrite a state a reconciler already moved. Zero matched rows changes
         nothing and releases nothing; it raises :class:`StaleTransitionError`. Lock release runs
         only in the same transaction as a successful update.
+
+        ``refuse_committed_without_erasure_record`` folds one extra check into that SAME
+        ``BEGIN IMMEDIATE`` (used only by :meth:`clear_needs_review`): before transitioning an
+        ``EXPLICIT_ERASURE`` row to COMMITTED, the row's ``erasure_graph_step`` column is read inside
+        the transaction and the move is refused when :func:`parse_graph_step_record` finds no valid
+        record. Reading the column in the same transaction as the UPDATE is what makes the check
+        atomic: the stored column cannot change between the validity read and the state write. The
+        transition to any other state ignores it.
         """
         # Immutable-after-PREPARED fields (op_id, request_json, expected_after_sha256) are
         # never in the SET list here -- a transition only moves state and audit stamps.
@@ -444,6 +609,8 @@ class _GraphOperationsTransitionsMixin:
         with connect_telemetry_db(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("BEGIN IMMEDIATE")
+            if refuse_committed_without_erasure_record:
+                self._refuse_commit_without_erasure_record(conn, op_id)
             sets = ["state = ?", "updated_at = ?", "resolved_by_token = ?"]
             params: list[Any] = [to_state, now, token]
             if set_committed_at:
@@ -452,9 +619,9 @@ class _GraphOperationsTransitionsMixin:
             if last_error is not None:
                 sets.append("last_error = ?")
                 params.append(last_error)
-            if commit_graph_work is not None:
-                sets.append("commit_graph_work = ?")
-                params.append(1 if commit_graph_work else 0)
+            _add_commit_fields(
+                sets, params, commit_graph_work, erasure_result, token, to_state
+            )
             # Retire the live-owner claim the moment the row leaves PREPARED (CF-20b). PREPARED is
             # the only state in which "someone is executing this right now" can be true, so any
             # transition out of it ends the claim.
@@ -530,3 +697,30 @@ class _GraphOperationsTransitionsMixin:
         if stale_evidence:
             # Idempotent, but a DIFFERENT owner made the move: keep this writer's evidence (F-9).
             self._record_stale_evidence(op_id, to_state, token, last_error)
+
+    def _refuse_commit_without_erasure_record(
+        self, conn: sqlite3.Connection, op_id: str
+    ) -> None:
+        """Inside the caller's transaction: refuse COMMITTED unless a valid graph-step record exists."""
+        from menhir.infrastructure.graph_operations_graph_step import (
+            graph_step_record_is_invalid,
+            lenient_text,
+        )
+
+        # A record that is not valid UTF-8 must read as damaged here (so the commit is refused
+        # with the usual message), not as a driver error carrying the bytes.
+        with lenient_text(conn):
+            row = conn.execute(
+                "SELECT erasure_graph_step FROM graph_operations WHERE op_id = ?", (op_id,)
+            ).fetchone()
+        if row is None:
+            conn.rollback()
+            raise GraphOperationError(f"no operation {op_id!r}")
+        raw = row["erasure_graph_step"]
+        if raw is None or graph_step_record_is_invalid(raw):
+            conn.rollback()
+            raise GraphOperationError(
+                "clear_needs_review refuses COMMITTED for an erasure with no valid graph-step "
+                "record: the graph delete was never durably recorded, so a replay could delete "
+                "memories stored since. Complete it with `menhir saga complete-erasure`"
+            )

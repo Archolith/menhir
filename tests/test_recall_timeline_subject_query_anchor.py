@@ -70,7 +70,8 @@ class _Adapter:
     def list_scalar_history_views(self, *, subject_uuid, namespace=None):
         return self.views
 
-    def list_scalar_history_entries(self, *, view_uuid, offset=0, limit=16, namespace=None):
+    def list_scalar_history_entries(self, *, view_uuid, offset=0, limit=16, namespace=None,
+                                   include_occurrences=True):
         return {"entries": [], "total": 0, "next_offset": None}
 
 
@@ -84,6 +85,7 @@ def _svc(adapter: _Adapter) -> RecallService:
         graphiti_client=_Graphiti(),
         graph_adapter=adapter,  # type: ignore[arg-type]
         scoring_service=ScoringService(),
+        scalar_history_enabled=True,
     )
 
 
@@ -130,7 +132,10 @@ async def test_subject_query_with_nothing_anchorable_returns_exhausted_note() ->
 
 @pytest.mark.asyncio
 async def test_empty_outcomes_keep_typed_histories_and_combine_notes() -> None:
-    views = [{"uuid": f"view-{i}", "attribute": f"attr-{i}"} for i in range(12)]
+    views = [
+        {"uuid": f"view-{i}", "attribute": f"attr-{i}", "namespace_stamp": "ns"}
+        for i in range(12)
+    ]
     # True no-hits branch.
     none = _Adapter(_ROWS, [], involving=set())
     none.views = views

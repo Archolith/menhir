@@ -22,7 +22,9 @@
   "watches": [
     "src/menhir/core/runtime.py",
     "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/exact_json.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/graph_write_plan.py",
     "src/menhir/infrastructure/memory_graph_adapter_views.py"
   ],
   "entry_points": [

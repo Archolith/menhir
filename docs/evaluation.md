@@ -37,7 +37,8 @@ separate acceptance tests and evidence.
 ## What the evidence changed
 
 Before release, the read-side experiments were either adopted or removed. Oracle ranking,
-the intent lens and the warden gate are always on. The belief gate, the diversity gate,
+the intent lens and the warden gate are always on. Since November 2026 a local reranker sets the final
+order when it is available, and Oracle ranking orders results without it. The belief gate, the diversity gate,
 source-memory pools and the other entries in `feature_flags.RETIRED` were removed; each entry
 records its date and reason (for example, the belief gate had a quality delta of 0 and added
 12.6% to p95 latency). The scalar, scalar-history and counting lanes ship on, and scalar
@@ -61,4 +62,6 @@ recorded in the repository [`NOTICE`](../NOTICE).
 
 Menhir publishes a benchmark number only when a current benchmark authority names the
 exact dataset variant, command, source commit, date, method, baseline, and evidence
-artifact. This page quotes no headline number; the release-gate record is in tracker #123.
+artifact. This page quotes no headline number. The commits, checks, results and hashes behind the
+0.3.0 release, and what was not run, are in [release evidence](release-evidence.md). It gives no benchmark
+score or scoring command.

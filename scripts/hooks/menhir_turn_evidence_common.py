@@ -38,6 +38,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from uuid import uuid4
 
 DEFAULT_URL = "http://127.0.0.1:8100/api/turn-evidence"
 
@@ -276,11 +277,9 @@ def log_failure(payload: dict, exc: Exception) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": type(exc).__name__,
+                "status": getattr(exc, "code", None),
                 "source_client": payload.get("source_client"),
-                "namespace": payload.get("namespace"),
-                "session_id": payload.get("session_id"),
-                "triage_reason": payload.get("triage_reason"),
                 "prompt_len": len(payload.get("text") or ""),
             }) + "\n")
     except Exception:
@@ -321,7 +320,7 @@ def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0
         turn_id = (json.loads(raw) or {}).get("turn_id")
     except Exception:
         return None  # stored, but the id is unavailable -- not a capture failure
-    return str(turn_id) if turn_id else None
+    return turn_id if isinstance(turn_id, str) and turn_id.strip() else None
 
 
 # --- config / CLI (dry-run + health) ---------------------------------------------------------------
@@ -339,34 +338,53 @@ def stash_path(session_id: str) -> str | None:
     every window (`api/auth.py`), so a server-side join cannot tell conversations apart. The host's
     `session_id` can, and both hooks see it.
 
-    `session_id` is sanitized into the filename rather than interpolated: it arrives from the host's
+    `session_id` is hashed into the filename: it arrives from the host's
     event JSON, and a value containing a path separator would otherwise write outside the directory.
     """
-    session_id = (session_id or "").strip()
-    if not session_id:
-        return None
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:96]
-    if not safe or safe.strip(".") == "":
+    if not session_id or not session_id.strip():
         return None
     base = (os.environ.get("MENHIR_TURN_STASH_DIR") or "").strip()
     if not base:
         base = os.path.join(os.path.expanduser("~"), ".claude", "menhir-turns")
-    return os.path.join(base, f"{safe}.json")
+    # Sanitized names alone can collide, especially when long session IDs share a prefix.
+    digest = hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()
+    return os.path.join(base, f"{digest}.json")
 
 
-def stash_turn_id(session_id: str, turn_id: str) -> bool:
-    """Record the turn_id just captured for this session. Best-effort, never raises."""
+def _write_stash(session_id: str, generation: str, turn_id: str | None) -> bool:
+    """Reserve a prompt, or publish its response only while the reservation is current.
+
+    Lock only during the local update. Readers treat an incomplete record as absent.
+    Closing the handle releases the OS lock even if a hook crashes.
+    """
     path = stash_path(session_id)
-    if not path or not turn_id:
+    if not path:
         return False
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"turn_id": turn_id, "session_id": session_id,
-                       "recorded_at": time.time()}, fh)
+        with open(path, "a+", encoding="utf-8") as fh:
+            fh.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            if turn_id is not None and json.load(fh).get("generation") != generation:
+                return False
+            fh.seek(0)
+            fh.truncate()
+            json.dump({"generation": generation, "turn_id": turn_id, "recorded_at": time.time()}, fh)
         return True
-    except Exception:
-        return False  # a failed stash costs provenance, never the turn capture
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def stash_turn_id(session_id: str, turn_id: str) -> bool:
+    """Store an already known turn, without an intervening network request."""
+    generation = uuid4().hex
+    return (bool(turn_id) and _write_stash(session_id, generation, None)
+            and _write_stash(session_id, generation, turn_id))
 
 
 def read_stashed_turn_id(session_id: str, *, max_age_s: float = 3600.0) -> str | None:
@@ -385,7 +403,7 @@ def read_stashed_turn_id(session_id: str, *, max_age_s: float = 3600.0) -> str |
         if max_age_s and (time.time() - float(data.get("recorded_at") or 0)) > max_age_s:
             return None
         turn_id = data.get("turn_id")
-        return str(turn_id) if turn_id else None
+        return turn_id if isinstance(turn_id, str) and turn_id.strip() else None
     except Exception:
         return None
 
@@ -481,6 +499,10 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
         print(format_dry_run(hook_input, source_client=source_client, triage_version=triage_version))
         return 0
 
+    # A new prompt retires the previous link even when this turn is skipped or refused.
+    session_id = str(hook_input.get("session_id") or "")
+    generation = uuid4().hex
+    reserved = _write_stash(session_id, generation, None)
     if not capture_enabled():
         return 0  # explicitly disabled -> fail-open no-op
 
@@ -493,6 +515,6 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
     # Park the id for a later PostToolUse on add_memory, which is the process that knows a memory was
     # written but has no other way to learn WHICH turn prompted it. Best-effort: a missed stash costs
     # provenance on one memory, never the capture itself.
-    if turn_id:
-        stash_turn_id(str(payload.get("session_id") or ""), turn_id)
+    if turn_id and reserved:
+        _write_stash(session_id, generation, turn_id)
     return 0

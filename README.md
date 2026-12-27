@@ -84,8 +84,7 @@ context systems.
 
 Current development is concentrated on ingest and projection correctness for typed
 scalar state. The [typed scalar section](#typed-scalar-memory-and-current-priorities)
-explains why that work comes before further retrieval tuning and which authority paths
-remain off by default.
+explains why that work comes before further retrieval tuning.
 
 ### A coding loop
 
@@ -123,9 +122,9 @@ dependencies, and nested project relationships. A watcher checks indexed project
 `query_structure` can answer local questions about a module, but its more useful coding
 queries follow a proposed change through the graph:
 
-- `blast_radius` walks reverse imports transitively, reports function-level callers and
-  cross-project references, maps affected tests, and returns memories anchored to the
-  affected files
+- `blast_radius` walks reverse imports transitively, reports function-level callers (for Python,
+  also where they are not certain) and cross-project references, maps affected tests, and
+  returns memories anchored to the affected files
 - `affected_tests` narrows the result to relevant test files and produces a minimal
   `pytest` command
 - `context` gathers a file's symbols, imports, importers, tests, and linked memories
@@ -198,9 +197,10 @@ Repository-relative todo locations use the same rule: paths and optional symbols
 ranges are normalized, while unresolved references remain unresolved instead of being
 guessed.
 
-A few retrieval experiments remain opt-in. The
+Some experiments remain opt-in. The
 [activation ledger](.agent/default-off-features.md) lists them and the evidence required
 before activation; `src/menhir/config/feature_flags.py` is the authority for current defaults.
+To turn off something that is on, see [turning off a default](docs/default-features.md).
 
 ## Evaluation posture
 
@@ -210,6 +210,7 @@ on a fresh graph of the 500-question Oracle corpus at the frozen release candida
 LLM-judged answer-quality results are recorded separately in
 [tracker #123](https://github.com/Archolith/menhir/issues/123) (Gate E). It did not run the
 full-haystack LME-S protocol, so this README quotes no headline score.
+[Release evidence](docs/release-evidence.md) lists what was run and what was not.
 
 That evidence has still been operationally useful. Several retrieval experiments were removed
 before release (the belief gate, the diversity gate, source-memory pools and the others listed in
@@ -290,7 +291,8 @@ opt-out.
 These lanes learn only from what the user said, never from an agent's own notes. That evidence
 comes from the turn-capture hook, which `menhir setup --install-claude-hooks` offers (or
 `--capture-turns`), or from `add_memory` calls that pass the user's exact words as
-`user_statement`. Without either, counts and current values stay empty. The lanes run every
+`user_statement`. Codex and OpenCode have their own capture hook and plugin. Only captured turns, or a candidate an operator approves, can make a value lead recall; values from `user_statement` are
+shown as advice. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
 question returns the individual mentions with a note that no total came back. Recall without a
 namespace reads totals and current values from the default namespace, where writes without one
@@ -359,12 +361,40 @@ Before you store anything, [`docs/your-data.md`](docs/your-data.md) lists what M
 - Python 3.15: PyYAML 6.0.3 has no 3.15 wheel yet, so pip builds it from source. That build is
   pure Python and needs no compiler, but it fails under `--only-binary=:all:`. Allow it with
   `--no-binary=pyyaml`, or use 3.12-3.14, where every dependency has a wheel.
-- Neo4j 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and dynamic
-  labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need Docker on the
-  machine running `menhir` for that, and nothing else.
+- A graph store, one of:
+  - **Embedded FalkorDBLite**: no Docker and no database server. It comes with the
+    `archolith-menhir[falkor]` extra and keeps the graph in one file in the state directory. It
+    needs Linux with glibc 2.39 or newer, natively or under WSL2 (Debian 13, Ubuntu 24.04 and
+    newer); macOS is untested. Native Windows and older Linux, Debian 12 and Ubuntu 22.04
+    included, must use Neo4j (`menhir setup` checks this). The extra pulls upstream FalkorDB and Redis
+    binaries under their own licenses ([post-install](docs/post-install.md)).
+  - **Neo4j** 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and
+    dynamic labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need
+    Docker on the machine running `menhir` for that, and nothing else.
 - a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or OpenAI
 
 ### Install and start
+
+Embedded, with no Docker:
+
+```bash
+python -m pip install "archolith-menhir[falkor]"
+menhir setup --backend falkor --provider openai   # writes ~/.menhir/.env
+# set OPENAI_API_KEY in ~/.menhir/.env, then:
+menhir up
+```
+
+`menhir setup --backend falkor` writes `MENHIR_GRAPH_BACKEND=falkor` and the absolute path of the
+graph file (`MENHIR_FALKOR_PATH`, default `~/.menhir/menhir.rdb`) into `.env` in the state
+directory (`MENHIR_STATE_DIR`, default `~/.menhir`). `menhir up` then opens that file itself, so
+there is no database to start or wait for. Until the key is set, `menhir up` prints the missing
+lines and stops; `menhir up --check` shows the same report without starting anything.
+
+Pick the backend before you store anything: switching later does not move existing memories. If
+a `.env` already exists, for example from an earlier `menhir up`, setup treats it as Neo4j and
+asks before switching; a script needs `--yes-switch-backend`.
+
+Or with Neo4j:
 
 ```bash
 python -m pip install archolith-menhir
@@ -408,8 +438,8 @@ Run from a source checkout it uses that checkout; otherwise `MENHIR_STATE_DIR`. 
 extraction or embedding row is a MISS, `menhir up` stops instead of serving a server that cannot
 enrich anything: paste your `OPENAI_API_KEY` (or point `LOCAL_LLM_*` at your model server or a
 hosted gateway such as OpenRouter) and run it again. `--allow-degraded` serves anyway, with new
-memories queued until the model is reachable. `menhir up --check` does everything except start
-Neo4j or the server. `menhir up` ends in
+memories queued until the model is reachable. `menhir up --check` prints the same report,
+including the `.env` changes it would make; it writes nothing and leaves nothing running. `menhir up` ends in
 `menhir serve`, which runs in the foreground until interrupted -- background it yourself when
 scripting (`nohup menhir up --compose-neo4j > up.log 2>&1 &`).
 
@@ -448,7 +478,7 @@ Keep `menhir up` (or `menhir serve`) running, then configure a local MCP client 
 the stdio bridge with the same Python installation as Menhir. The bridge connects to the
 running backend; it does not start one. A fresh loopback install needs no key. With no key, an
 agent gets the `core` and `curate` tools: recall, context, memories, todos, conflicts, artifacts
-and ingest. It does not get `add_candidate` or `review_candidate`, the scheduler, lease and enrichment controls, or
+and ingest. It does not get `add_candidate`, `review_candidate`, `review_merge` or `review_split`, the scheduler, lease and enrichment controls, or
 client and namespace administration. To give a keyless agent every tool, set
 `MENHIR_LOOPBACK_PROFILE=operator` on the backend and in the stdio client's `env`. The CLI and the
 explorer are not affected by this setting. With an agent key, described below, the key's tier
@@ -551,8 +581,8 @@ To prove the whole path without leaving test data behind, write into a throwaway
 recall from it, then delete that namespace. Deleting a single memory removes the episode and
 its projections, and deletes or blanks the entities and fact edges extracted from it (see
 [known limitations](#known-limitations)). The namespace teardown removes the
-namespace's memories and derived graph data, but it refuses `default` and does not remove TODOs,
-WorkArtifacts or the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
+namespace's memories, derived graph data, TODOs and WorkArtifacts, but it refuses `default` and
+does not remove the shared code-structure graph (see [`docs/your-data.md`](docs/your-data.md)).
 
 Namespace deletion requires the operator tier, and `menhir setup` does not write an operator key
 -- `.env` has no `MENHIR_OPERATOR_KEY` line at all, only a comment naming it. Add one, then restart
@@ -632,8 +662,9 @@ and names the fix: create a clean virtual environment (or uninstall both `graphi
 `menhir setup` is the idempotent post-install step. It creates `.env` only when missing and,
 in a checkout, enables the repository-managed Git hooks without replacing a custom hooks path
 (outside a checkout there is no working tree, so that step reports itself skipped).
-Add `--compose-neo4j` to target the root `docker-compose.yml` Neo4j and `--provider local|openai`
-to write a consistent LLM provider block; re-running never overwrites a filled-in key.
+Add `--backend falkor` for the embedded store or `--compose-neo4j` to target the root
+`docker-compose.yml` Neo4j, and `--provider local|openai` to write a consistent LLM provider
+block; re-running never overwrites a filled-in API key or password.
 Run `menhir setup --check` to audit without changing anything. Runtime, MCP client, optional agent
 hook, and Windows watchdog steps are listed in [`docs/post-install.md`](docs/post-install.md).
 
@@ -649,6 +680,8 @@ the same machine.
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
+| `MENHIR_GRAPH_BACKEND` | `neo4j`, or `falkor` for the embedded store | `neo4j` |
+| `MENHIR_FALKOR_PATH` | Absolute path of the embedded graph file, with `falkor` | `menhir.rdb` in the state directory |
 | `NEO4J_URI` | Neo4j connection | `bolt://localhost:7687` |
 | `NEO4J_USER` | Neo4j user | `neo4j` |
 | `NEO4J_PASSWORD` | Neo4j password | empty |
@@ -662,6 +695,8 @@ See [`.env.example`](.env.example) for model names, separate embedding endpoints
 telemetry, and experimental flags.
 
 #### Start Neo4j
+
+With `MENHIR_GRAPH_BACKEND=falkor`, skip this step: Menhir opens the embedded graph file itself.
 
 The root compose file starts a local Neo4j 5 (5.26+) instance with APOC:
 
@@ -735,17 +770,23 @@ the private `Archolith/menhir-deploy` repository.
 
 ## Known limitations
 
-These are known gaps in 0.3.22, each with a planned fix:
+These are known gaps in 0.3.22, each with a planned fix. Smaller gaps in individual features are
+listed in [turning off a default](docs/default-features.md):
 
 - **Erasure can leave some derived text behind.** `delete_memory` removes the memory, its
   episode, evidence turns, projections and scalar assertions. Since 0.3.9, entities and facts
   extracted from it are handled by provenance (#423). One only that memory supports is deleted. One
-  other memories also support is blanked and re-derived from them. Two gaps remain:
+  other memories also support is blanked and re-derived from them. The main gaps:
   - Older data with no recorded provenance is left in place, and the reply says
     `erased_incomplete` (as it does for other steps that could not finish, such as unaddressable
     sidecar rows).
   - Nothing yet verifies that a model-written paraphrase of the erased memory doesn't survive in
     re-derived text.
+  - Text that reached another memory through an older chain of merges, or through a duplicate
+    merge, can stay there if it was rewritten along the way (#902).
+  - Claims erased before this change can still be read again from their source turn (#903).
+  - Erasing a namespace misses history text stored only under the id of an item that was already
+    gone (#895).
 
   `delete_namespace` removes a namespace's memories, TODOs and WorkArtifacts, but refuses
   `default`. To remove data from `default`, page its ids with `list_namespace_memories` and erase
@@ -806,7 +847,7 @@ open a public issue for a security report.
 
 ## Selected MCP tools
 
-Menhir registers 70 tools. These are the main entry points; clients can discover the full
+Menhir registers 77 tools. These are the main entry points; clients can discover the full
 set through the MCP gateway.
 
 ### Store and retain memory
@@ -819,6 +860,8 @@ set through the MCP gateway.
 | `add_candidate` | Stage low-trust context for human review without making it recallable. Keyless agents don't get this tool by default |
 | `list_candidates` | List staged candidates awaiting review (read-only) |
 | `review_candidate` | Approve a candidate (it becomes an ordinary, contradiction-checked memory) or reject it (deleted). Operator tier |
+| `review_merge` | Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision. A merge is reversible with `scripts/unmerge.py`. Operator tier |
+| `review_split` | Answer a split suggestion: record that the person is one, clear that record, split the entity into two people, or undo a split. Split and undo preview unless execute=true. Operator tier |
 | `flag_memory` | Protect a memory from normal lifecycle decay |
 | `promote_memory` | Mark persistent memory as operator-designated authority |
 | `delete_memory` | Delete a memory under operator control (entities and facts only that memory supports are deleted, shared ones are blanked and re-derived; see [known limitations](#known-limitations)) |
@@ -834,7 +877,6 @@ set through the MCP gateway.
 | `read_flagged_memories` | Read memories selected for bootstrap |
 | `build_context` | Assemble context within a token budget |
 | `get_provenance` | Expand a result into source episodes, evidence, and code anchors |
-| `rate_recall` | Record explicit retrieval feedback |
 
 ### Inspect projects and operations
 
@@ -901,8 +943,8 @@ names an absolute Python interpreter that has Beacon installed; CI installs one 
 virtualenv. Without it, pass `--deselect` for those two files.
 
 For normal contributor work, do not run the complete suite after every change. Select direct and
-affected tests, broaden according to risk, and let required CI run the full offline plus supported
-graph-backed lanes on the exact reviewed commit. The authoritative selection, escalation, and
+affected tests, broaden according to risk, and let the merge queue run the full offline plus supported
+graph-backed lanes on the exact commit that becomes `main`. The authoritative selection, escalation, and
 reporting policy is [`.agent/workflows/run_and_test.md`](.agent/workflows/run_and_test.md).
 
 ```bash
@@ -925,19 +967,31 @@ contains data you want to keep.
 
 ### CI and merging
 
-Every pull request runs lint, the offline suite on Ubuntu with Python 3.12, the same suite on
-Windows (Python 3.12) and Ubuntu (Python 3.13), and the graph-backed online tests. The stdio E2E
-campaign runs on `release/*` pull requests, nightly, and by hand. All required checks must pass
-before a merge; the full run takes about 9 minutes, with the Windows job the slowest.
+CI tests a change twice: a quick run on every push, and the full suite once before it merges.
 
-A docs-only pull request finishes sooner. When every changed file is under `docs/` or `.agent/`,
-or is a top-level `*.md`, the online and other-platform jobs skip their test steps and report
-success. Lint and the Ubuntu offline suite still run, because several offline tests read the
-real docs. Anything else, including a nested `.md` file or a workflow change, runs everything.
-The rule lives in `.github/scripts/pr_scope.sh`.
+**On every push to a pull request:** lint, the quality checks, and only the tests the change can
+affect, on Ubuntu with Python 3.12 and against the test databases. `scripts/select_tests.py` picks
+them by following imports from each test file to the changed files. Tests that read the repository
+itself (censuses, baselines, docs checks) always run. The run's summary names every test file it
+left out. It runs everything, on every platform, when it cannot tell what a change affects: shared
+test setup, dependencies, a removed file, or a file no test leads to. A docs-only pull request (every
+changed file is under `docs/` or `.agent/`, or is a top-level `*.md`) skips the database tests.
+
+**In the merge queue:** the whole suite, with Windows (Python 3.12) and Ubuntu (Python 3.13), on the
+exact commit that becomes `main`. A Windows-only failure shows up here, not on the push.
+
+To run everything on a branch before queueing it, start the workflow by hand:
+
+```bash
+gh workflow run tests.yml --ref <branch>
+```
+
+The stdio E2E campaign runs on `release/*` pull requests, nightly, and by hand. The rules live in
+`.github/scripts/pr_scope.sh`. Forgejo has no merge queue, so it runs everything on every push.
 
 Auto-merge is enabled. For a small change, queue the merge when you open the pull request instead
-of waiting for CI; GitHub merges it once every required check passes, and a new push cancels it:
+of waiting for CI; GitHub puts it in the merge queue once every required check passes, and a new push
+cancels it:
 
 ```bash
 gh pr merge <number> --auto --merge --match-head-commit "$(git rev-parse HEAD)"

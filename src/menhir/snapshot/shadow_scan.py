@@ -88,6 +88,7 @@ def _structure_of(scan: Any) -> dict[str, Any]:
             for s in scan.symbols
         ),
         "call_edges": sorted([c.caller_path, c.callee_path] for c in scan.call_edges),
+        "name_uses": sorted([n.name, n.uses, n.unmatched] for n in scan.name_uses or []),
         "nested_repos": sorted([n.rel_path, n.name] for n in scan.nested_repos),
         "truncated_symbol_files": sorted(scan.truncated_symbol_files),
     }

@@ -12,9 +12,17 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.namespace import namespace_group_id_error
+from menhir.domain.namespace import namespace_group_id_error, normalize_namespace, tenant_scope_params
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.infrastructure.publish_fence import (
+    GATE_CYPHER,
+    GateFence,
+    NewText,
+    gate_from_rows,
+    read_gate_fence,
+)
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -55,7 +63,84 @@ from menhir.infrastructure.view_models import (
     _timeline_surface,
 )
 
+
+class _ScalarViewIdentityPreflight(Enum):
+    NO_CURRENT = "no_current"
+    ONE_CURRENT = "one_current"
+    MULTIPLE_CURRENT = "multiple_current"
+    UNVERIFIED = "unverified"
+
+
 class ViewQueryRepositoryMixin:
+    def read_gate_fence(self, namespace: str | None) -> GateFence:
+        """The erase epoch and open-erase count of ``namespace``'s fence (ADR 0028). Read it
+        before loading the text a View will copy, and pass the epoch to that write."""
+        from menhir.infrastructure.graph_write_plan import GraphWritePlan
+
+        key = normalize_namespace(namespace)
+        if isinstance(self.neo4j, GraphWritePlan):
+            # A plan refuses writes after an undeclared read; a declared one is checked again
+            # inside the command, so an erase in between rolls the whole commit back.
+            return gate_from_rows(self.neo4j.snapshot(
+                GATE_CYPHER, {"namespace_key": key}, order_by=("epoch",)))
+        return read_gate_fence(self.neo4j, key)
+
+    def _preflight_scalar_view_identity(
+        self, *, trusted_namespace: str, candidate_view_keys: tuple[str, ...],
+    ) -> _ScalarViewIdentityPreflight:
+        """Count owned current scalar-state identities, without selecting one.
+
+        Only migration preflight with a resolved, authorized logical silo and
+        exact same-slot keys supplied by the server. This does not build keys,
+        authorize a caller, acquire a fence, or prove it is safe to reuse an
+        identity. No normal View read or write calls it.
+        """
+        if (
+            not isinstance(trusted_namespace, str)
+            or not trusted_namespace
+            or namespace_group_id_error(trusted_namespace) is not None
+        ):
+            raise ValueError("scalar View preflight requires an explicit logical namespace")
+        if (
+            not isinstance(candidate_view_keys, tuple)
+            or not 1 <= len(candidate_view_keys) <= 2
+            or any(not isinstance(key, str) or not key or key != key.strip() for key in candidate_view_keys)
+            or len(set(candidate_view_keys)) != len(candidate_view_keys)
+        ):
+            raise ValueError("scalar View preflight requires one or two distinct exact candidate keys")
+
+        # The keys bound the scan, but do not establish ownership. Count every
+        # current match before examining the group and stamp, so an uncertain
+        # match cannot be reported as an unused slot. The result contains only
+        # two counts, never the candidate UUID, key, namespace, or View content.
+        rows = self._execute(
+            "MATCH (n:Entity {view_kind: 'scalar_state'}) "
+            "WHERE n.view_key IN $candidate_view_keys AND coalesce(n.view_current, true) "
+            "RETURN count(n) AS current_count, count(CASE WHEN "
+            "n.group_id IN $tenant_namespaces "
+            "AND (n.namespace IS NULL OR n.namespace IN $tenant_namespaces) "
+            "AND n.uuid = toString(n.uuid) AND n.uuid <> '' AND trim(toString(n.uuid)) = n.uuid "
+            "AND (n.ss_view_key_current IS NULL OR n.ss_view_key_current = n.view_key) "
+            "AND (n.view_class IS NULL OR n.view_class = 'FACT') "
+            "AND (n.type IS NULL OR (n.type <> 'STRUCTURE' AND n.type <> 'METRIC')) "
+            "AND n.structure_project IS NULL AND n.structure_path IS NULL "
+            "AND n.structure_role IS NULL AND NOT coalesce(n.is_evidence_projection, false) "
+            "AND NOT ('Metric' IN labels(n)) "
+            "THEN 1 END) AS verified_count",
+            {"candidate_view_keys": list(candidate_view_keys), **tenant_scope_params(trusted_namespace)},
+        )
+        outcome = _ScalarViewIdentityPreflight
+        if len(rows) != 1 or not isinstance(rows[0], dict):
+            return outcome.UNVERIFIED
+        current, verified = rows[0].get("current_count"), rows[0].get("verified_count")
+        if type(current) is not int or type(verified) is not int or current < 0 or current != verified:
+            return outcome.UNVERIFIED
+        if current == 0:
+            return outcome.NO_CURRENT
+        if current == 1:
+            return outcome.ONE_CURRENT
+        return outcome.MULTIPLE_CURRENT
+
     def fetch_current(
         self, kind_name: str, *, subject: str, namespace: str, subject_uuid: str | None = None,
         **key_fields: Any,
@@ -73,8 +158,11 @@ class ViewQueryRepositoryMixin:
 
     def list_counters(self, *, namespace: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
+        # The erase gate runs before ORDER BY and the page limit, so a counter an erase covers
+        # cannot take a slot on the page.
         rows = self.neo4j.execute(
-            f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter} "
+            f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter}"
+            f"{row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.view_subject AS subject, n.qs_counter AS counter, n.view_value AS value, "
             "toString(n.valid_at) AS valid_at ORDER BY n.view_value DESC LIMIT $limit",
             {"ns": (namespace or ""), "limit": int(limit)},
@@ -84,8 +172,10 @@ class ViewQueryRepositoryMixin:
     def history(self, *, subject: str, counter: str, namespace: str | None = None
                 ) -> list[dict[str, Any]]:
         """Full value history for a counter (current + superseded), newest first."""
+        # The erase gate precedes the read so a covered row of the history is never returned.
         rows = self.neo4j.execute(
             "MATCH (n:Entity {view_key:$k}) "
+            f"{row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.view_value AS value, coalesce(n.view_current, true) AS current, "
             "toString(n.valid_at) AS valid_at, toString(n.expired_at) AS expired_at "
             "ORDER BY n.valid_at DESC",
@@ -96,7 +186,8 @@ class ViewQueryRepositoryMixin:
     # ------------------------------------------------------------------ timeline API
 
     def record_timeline(
-        self, *, subject: str, entries: list[dict[str, Any]], namespace: str | None = None,
+        self, *, subject: str, entries: list[dict[str, Any]], read_epoch: int | NewText,
+        namespace: str | None = None,
         source: str = "consolidation", source_confidence: float = 0.6,
         name_embedding: list[float] | None = None,
     ) -> dict[str, Any]:
@@ -105,7 +196,7 @@ class ViewQueryRepositoryMixin:
         generic path — same node shape and supersession as a counter; only the value slot differs."""
         norm = _normalize_entries(entries)
         res = self.record(
-            "timeline", subject=subject, namespace=namespace, source=source,
+            "timeline", subject=subject, namespace=namespace, source=source, read_epoch=read_epoch,
             source_confidence=source_confidence, name_embedding=name_embedding, entries=norm,
         )
         res["count"] = int(res.get("view_value") or 0)
@@ -119,7 +210,7 @@ class ViewQueryRepositoryMixin:
 
     def record_metric(
         self, *, subject: str, counter: str, value: float, receipt_op_id: str,
-        namespace: str | None = None, valid_at: str | None = None,
+        read_epoch: int | NewText, namespace: str | None = None, valid_at: str | None = None,
         source: str = "instrumentation", source_confidence: float = 0.6,
         audit: dict[str, Any] | None = None, node_uuid: str | None = None,
     ) -> dict[str, Any]:
@@ -156,7 +247,7 @@ class ViewQueryRepositoryMixin:
             sig=kind.signature(payload), extra_props=props, audit_props=audit,
             namespace=namespace, valid_at=kind.valid_at(payload) or _now(),
             source=source, source_confidence=source_confidence,
-            episode_uuids=[], name_embedding=None,
+            episode_uuids=[], name_embedding=None, read_epoch=read_epoch,
             require_newer=kind.lww_register, view_class=ViewClass.METRIC,
             node_uuid=node_uuid,
             # Same-value fold -> no new version, but it IS a new receipt: repoint the node at it

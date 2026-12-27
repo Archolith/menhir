@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from menhir.config import MemorySettings
-from menhir.config.authority_gates import scalar_view_authority_effective
+from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
 from menhir.infrastructure.graph_backend import (
     acquire_graph_store_ownership,
     build_graph_backend,
     open_graph_store,
+    release_graph_store,
     runtime_graph_backend,
     selected_graph_backend,
 )
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
 logger = logging.getLogger(__name__)
+
+# Half of hook.CONTEXT_TIMEOUT_S (8 s): the rest is left for graph search and formatting.
+HOOK_RERANK_TIMEOUT_S = 4.0
 
 
 @dataclass
@@ -43,7 +47,15 @@ class HookServices:
             try:
                 backend.close()
             except Exception:
-                pass
+                logger.warning("menhir hook: graph store close failed", exc_info=True)
+
+
+def _release_unowned_store(store: object) -> None:
+    """Close a store whose owner was never built; a release failure must not mask the error."""
+    try:
+        release_graph_store(store)
+    except Exception:
+        logger.debug("menhir hook: graph store release failed", exc_info=True)
 
 
 def build_hook_services(
@@ -76,13 +88,18 @@ def build_hook_services(
 
     from menhir.infrastructure.graph_backend import is_store_busy_error
 
+    neo4j: Any = None
     try:
         neo4j = open_graph_store(settings)
         if selected_graph_backend(settings) == "falkor":
             # Acquire exclusive embedded ownership eagerly so a running server triggers
             # FalkorStoreBusy here with an actionable MENHIR_BACKEND_URL diagnostic.
             acquire_graph_store_ownership(neo4j)
+        graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
     except Exception as exc:
+        # An opened store without a built owner would leak the db (and its file lock).
+        if neo4j is not None:
+            _release_unowned_store(neo4j)
         if selected_graph_backend(settings) == "falkor" and is_store_busy_error(exc):
             raise RuntimeError(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
@@ -90,7 +107,6 @@ def build_hook_services(
                 "the owning runtime, or stop the server for offline direct access."
             ) from exc
         raise
-    graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
 
     # Attempt full path for context recall.
     # Always prefer the direct Graphiti path — the hook is designed to bypass HTTP.
@@ -104,9 +120,11 @@ def build_hook_services(
         from menhir.services.scoring_service import ScoringService
 
         configure_threads(int(getattr(settings, "recall_rerank_threads", 0) or 0))
+        backend = build_graph_backend(neo4j)
         graphiti_client = GraphitiClient.from_settings_with_capabilities(
             settings,
-            graph_driver_factory=build_graph_backend(neo4j).build_graphiti_driver,
+            graph_driver_factory=backend.build_graphiti_driver,
+            graph_backend=backend,
         )
         scoring_service = ScoringService()
         recall_service = RecallService(
@@ -115,8 +133,9 @@ def build_hook_services(
             scoring_service=scoring_service,
             ingest_service=None,
             lifecycle_service=None,
+            read_only=True,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
-            scalar_history_enabled=bool(getattr(settings, "personal_memory_scalar_history_enabled", False)),
+            scalar_history_enabled=scalar_history_recall_effective(settings),
             # Same tier view as the backend's recall (core/bootstrap.py), so hook context agrees.
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=graph_adapter.counting_enabled,
@@ -124,6 +143,9 @@ def build_hook_services(
             # keeps the floor.
             rerank_model_dir=cached_model_dir_for_settings(settings),
             rerank_device=str(getattr(settings, "recall_rerank_device", "auto")),
+            # A cold CPU rerank (model load + 50 pairs) can eat the hook's 8 s context budget and
+            # drop all context; bounded here it degrades to the unreranked floor instead.
+            rerank_timeout_s=HOOK_RERANK_TIMEOUT_S,
         )
         context_builder = ContextBuilderService(
             recall_service=recall_service,

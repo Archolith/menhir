@@ -17,10 +17,12 @@ trusting the rest. These rules apply to `README.md`, `docs/`, and the agent docs
    | What agents should do | `docs/agent-usage.md` and `docs/templates/AGENTS.menhir.md`, consistent with `src/menhir/mcp/instructions.py` |
    | Which tool for which job | `.agent/tasks-mcp.md` |
    | What is on or off by default | `.agent/default-off-features.md` |
+   | How to turn a default off, and what happens to its data | `docs/default-features.md` |
+   | What was run before a release | `docs/release-evidence.md` |
    | Usability rules | this folder |
 
 3. **State the default, not the history.** Say what happens on a fresh install today. History
-   belongs in `CHANGELOG.md`, not in setup instructions.
+   belongs in the changelog (a `changelog.d/` fragment), not in setup instructions.
 4. **Describe what ships, and link what is planned.** A planned change is written as a link to its
    issue, never as current behaviour.
 5. **Date reconciliations.** A document that summarises the code's state (feature ledgers,

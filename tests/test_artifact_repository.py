@@ -9,11 +9,16 @@ from uuid import uuid4
 
 import pytest
 
+from menhir.domain.artifacts import PROMOTABLE_EVIDENCE
 from menhir.infrastructure.artifact_repository import ArtifactRepository
 from menhir.infrastructure.base.artifact_create import artifact_evidence_rows
 from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor_backend.todos_and_artifacts import (
+    FalkorArtifactRepository,
+)
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
+from tests._erasure_fence_fakes import admit_copies
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -84,6 +89,9 @@ class _EchoNeo4j:
     count_key: str | None = None
     count: int = 1
     calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
         p = params or {}
@@ -225,10 +233,40 @@ def test_promote_artifact_guards_scope_status_and_evidence() -> None:
     q = neo4j.calls[0]["query"]
     assert "a.scope = 'CANDIDATE'" in q
     assert "a.scope = 'PERSISTENT'" in q
-    # Fix 1: the guard requires a NON-agent_inference evidence (LLM self-evidence can't trust).
-    assert "EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence) WHERE e.kind <> 'agent_inference' }" in q
+    # Fix 1: the guard requires normalized evidence kind IN PROMOTABLE_EVIDENCE
+    # (LLM self-evidence can't trust; unknown kinds are not promotable either).
+    assert "EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence)" in q
+    assert "toLower(trim(e.kind)) IN $promotable_kinds" in q
+    assert neo4j.calls[0]["params"]["promotable_kinds"] == sorted(PROMOTABLE_EVIDENCE)
     neo4j0 = _EchoNeo4j(count_key="promoted", count=0)
     assert ArtifactRepository(neo4j0).promote_artifact("no_evidence") is False
+
+
+@dataclass
+class _EchoFalkor:
+    """Stub that records calls and echoes a promotion-shaped row (promoted count)."""
+
+    count: int = 1
+    calls: list[dict[str, object]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
+
+    def execute(self, query: str, params: dict[str, object] | None = None) -> list[dict[str, object]]:
+        self.calls.append({"query": query, "params": params or {}})
+        return [{"promoted": self.count}]
+
+
+@pytest.mark.unit
+def test_falkor_promote_artifact_guards_normalized_evidence_kind() -> None:
+    """Falkor backend sends the same normalized-kind predicate and parameter as Neo4j."""
+    falkor = _EchoFalkor(count=1)
+    assert FalkorArtifactRepository(falkor).promote_artifact("floor_fail") is True
+    q = falkor.calls[0]["query"]
+    assert "toLower(trim(e.kind)) IN $promotable_kinds" in q
+    assert falkor.calls[0]["params"]["promotable_kinds"] == sorted(PROMOTABLE_EVIDENCE)
+    falkor0 = _EchoFalkor(count=0)
+    assert FalkorArtifactRepository(falkor0).promote_artifact("no_evidence") is False
 
 
 @pytest.mark.unit

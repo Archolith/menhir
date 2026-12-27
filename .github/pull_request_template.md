@@ -10,7 +10,7 @@
 
 - [ ] Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, ...).
 - [ ] Tests added or updated for changed behaviour.
-- [ ] `CHANGELOG.md` entry, if users would notice the change.
+- [ ] `changelog.d/` fragment (not a `CHANGELOG.md` edit), if users would notice the change.
 - [ ] No secrets, keys or private memory content.
 
 ## Usability

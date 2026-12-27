@@ -483,11 +483,13 @@ class _RepairLLM:
         return [self.answer for _ in stubs]
 
 
-def _correlation_spy() -> tuple[MagicMock, list[tuple[str, str]]]:
-    queries: list[tuple[str, str]] = []
+def _correlation_spy() -> tuple[MagicMock, list[tuple[str, str, str | None]]]:
+    queries: list[tuple[str, str, str | None]] = []
 
-    async def check_correlation(node_uuid: str, query: str, namespace: str) -> Any:
-        queries.append((node_uuid, query))
+    async def check_correlation(
+        node_uuid: str, query: str, namespace: str, *, write_namespace: str | None = None,
+    ) -> Any:
+        queries.append((query, namespace, write_namespace))
         return SimpleNamespace(results=[], related=0, merged=0, conflicts=0)
 
     service = MagicMock()
@@ -533,7 +535,8 @@ def test_epoch_move_between_publish_and_ready_then_from_link_runs_the_steps_on_r
         handled = asyncio.run(finalize_from_link(_ctx(adapter, llm=llm, claim_fence=_claim())))
 
     assert handled is True
-    assert sorted(q for _u, q in queries) == ["Acme", "Alice"]
+    # The legacy claim has no stored namespace: default is a search scope, not write proof.
+    assert sorted(queries) == [("Acme", "default", None), ("Alice", "default", None)]
     assert len(llm.calls) == 1
     content, stubs = llm.calls[0]
     assert "Alice manages Bob" in content
@@ -681,7 +684,7 @@ async def test_finished_link_failed_row_reaches_ready_only_through_the_worker(
         await ingest_service._process_pending_episode(q)
 
     assert row["processing_state"] == "READY"
-    assert sorted(query for _u, query in queries) == ["Acme", "Alice"]
+    assert sorted(queries) == [("Acme", "default", "default"), ("Alice", "default", "default")]
     assert len(llm.calls) == 1
     assert adapter.edge_fact_updates == [
         {"uuid": "edge-syn", "fact": "Alice manages work at Acme", "fact_source": "llm_repaired"}

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -108,6 +108,7 @@ class HistoryAbstention:
     reason: str
     subject_uuid: str
     malformed_assertion_ids: tuple[str, ...] = ()
+    assertion_ids: tuple[str, ...] = ()
 
 
 # Abstention reason codes (stable, for telemetry).
@@ -313,5 +314,18 @@ def build_history(
             last_valid_at=last_valid_at,
             episode_uuids=episode_uuids,
         ))
+
+    if result.abstentions:
+        result.abstentions = [
+            replace(
+                ab,
+                assertion_ids=tuple(sorted({
+                    str(m.get("assertion_id") or "")
+                    for m in slots.get(ab.slot_key, ())
+                    if m.get("assertion_id")
+                })),
+            )
+            for ab in result.abstentions
+        ]
 
     return result

@@ -205,45 +205,53 @@ class RelationshipMixin(ABC):
         return {"linked": False, "reason": "todo_not_found_or_namespace_incompatible"}
 
     def artifact_relationships(
-        self, artifact_uuid: str
+        self, artifact_uuid: str, *, namespace: str | None = None
     ) -> dict[str, list[dict[str, Any]]]:
         """Declared relationships in both directions, plus subjects and todos."""
+        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+        ns = str(namespace).strip() if namespace is not None else ""
+        scope_params = tenant_scope_params(ns or None)
         edge_types = [spec[0] for spec in ARTIFACT_RELATIONS.values()] + [
             SUPERSEDES_EDGE
         ]
         outgoing = self.neo4j.execute(
-            """
-            MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[r]->(t:WorkArtifact)
+            f"""
+            MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[r]->(t:WorkArtifact)
             WHERE type(r) IN $edge_types AND t.artifact_uuid IS NOT NULL
+              AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("t")}
             RETURN type(r) AS relation, t.artifact_uuid AS target_uuid,
                    t.title AS target_title, t.artifact_type AS target_type
             """,
-            {"uuid": artifact_uuid, "edge_types": edge_types},
+            {"uuid": artifact_uuid, "edge_types": edge_types, **scope_params},
         )
         incoming = self.neo4j.execute(
-            """
-            MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {artifact_uuid: $uuid})
+            f"""
+            MATCH (s:WorkArtifact)-[r]->(a:WorkArtifact {{artifact_uuid: $uuid}})
             WHERE type(r) IN $edge_types AND s.artifact_uuid IS NOT NULL
+              AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("s")}
             RETURN type(r) AS relation, s.artifact_uuid AS source_uuid,
                    s.title AS source_title, s.artifact_type AS source_type
             """,
-            {"uuid": artifact_uuid, "edge_types": edge_types},
+            {"uuid": artifact_uuid, "edge_types": edge_types, **scope_params},
         )
         subjects = self.neo4j.execute(
             f"""
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[:{ABOUT_EDGE}]->(e:Entity)
             WHERE e.uuid IS NOT NULL
+              AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("e")}
             RETURN e.uuid AS entity_uuid, e.name AS name
             """,
-            {"uuid": artifact_uuid},
+            {"uuid": artifact_uuid, **scope_params},
         )
         todos = self.neo4j.execute(
             f"""
             MATCH (a:WorkArtifact {{artifact_uuid: $uuid}})-[:{REFERENCES_TODO_EDGE}]->(t:Todo)
             WHERE t.uuid IS NOT NULL
+              AND {tenant_scope_cypher("a")} AND {tenant_scope_cypher("t")}
             RETURN t.uuid AS todo_uuid, t.status AS status
             """,
-            {"uuid": artifact_uuid},
+            {"uuid": artifact_uuid, **scope_params},
         )
         return {
             "outgoing": [r for r in outgoing if r.get("relation")],

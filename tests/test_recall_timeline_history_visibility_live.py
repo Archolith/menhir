@@ -41,7 +41,7 @@ def _record_second_assertion(repo, *, namespace: str, subject: str) -> str:
         stated_span=text, span_start=0, span_end=len(text), episode_uuid=turn_id,
         valid_at="2026-07-21T00:00:00+00:00", learned_at="2026-07-21T00:00:00+00:00",
         evidence_tier="user", perceiver_version="v1", namespace=namespace,
-    ))
+    ), read_epoch=0)
     assert rec["binding_pending"] is False
     return rec["assertion_id"]
 
@@ -58,7 +58,7 @@ def _current_history_audiences(repo, *, namespace: str, subject: str) -> list[st
 
 async def _timeline_scalar_histories(adapter, *, namespace: str, subject: str):
     histories, _note = await _typed_histories(
-        adapter, subject_uuid=subject, gid=namespace, history_view=None,
+        adapter, subject_uuid=subject, namespace=namespace, history_view=None,
         history_offset=None, history_limit=16,
     )
     return [h for h in histories if h.kind == "scalar"]

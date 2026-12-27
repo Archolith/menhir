@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
 from menhir.services.counting_consolidation import (
@@ -67,7 +68,10 @@ class _Adapter:
     def ensure_self_entity(self, _ns):
         return "self-1"
 
-    def record_typed_assertion(self, assertion):
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
+
+    def record_typed_assertion(self, assertion, *, read_epoch):
         self.log.append(("record", assertion.source_key))
         return {"assertion_id": f"id-{assertion.source_key[:8]}", "binding_pending": False,
                 "binding_mismatch": False}
@@ -92,7 +96,7 @@ def _perceive(llm, *, k=2, **kw):
     out = service.perceive_and_persist(
         _EPISODES, llm, k=k, threshold=1.0, namespace="ns-1",
         system_prompt=COUNTING_SYSTEM_PROMPT, allowed_operations=COUNTING_OPERATIONS,
-        claim_ordinal=1, **kw)
+        claim_ordinal=1, **kw, read_epoch=0)
     return out, log, adapter
 
 
@@ -123,7 +127,7 @@ def test_a_rule_rejection_of_the_quoted_span_still_counts_as_reading_the_turn():
     out = service.perceive_and_persist(
         episodes, _SeqLlm(reply), k=2, threshold=1.0, namespace="ns-1",
         system_prompt=COUNTING_SYSTEM_PROMPT, allowed_operations=COUNTING_OPERATIONS,
-        claim_ordinal=1, defer_rebuild=True)
+        claim_ordinal=1, defer_rebuild=True, read_epoch=0)
     assert out["spans"] == {"clean_turns": ["t1"], "proposed": [], "committed": []}
     old = [_prior("plan", "t1", 0, 30)]
     assert reversion_carried(old, out["spans"], []) == []
@@ -484,3 +488,50 @@ def test_each_page_retires_only_its_own_turns(rev):
     _run(graph, batch_size=1)
     turns = [c[1][1] for c in graph.of("retire_prior_version_occurrences")]
     assert turns == [["t1"], ["t2"]]
+
+
+class _RaisingSvc(_CompleteSvc):
+    """The rebuild of `s1` raises, as a database error or an unreadable stored row does."""
+
+    def rebuild_scalar_state(self, subject, **kw):
+        out = super().rebuild_scalar_state(subject, **kw)
+        if subject == "s1":
+            raise RuntimeError("stored row cannot be folded")
+        return out
+
+    rebuild_scalar_projections = rebuild_scalar_state
+
+
+class _RaisingGraph(_RevGraph):
+    def scalar_state_service(self, **kw):
+        self._log("scalar_state_service", **kw)
+        return _RaisingSvc(self)
+
+
+@pytest.mark.unit
+def test_a_rebuild_that_raises_stops_neither_the_page_nor_other_subjects(rev):
+    # #1580 S2.2.5 F09. Fails if one subject's error stops the pass before the cursor moves: every
+    # later pass would then read the same page and pay for the same model calls again.
+    rev.script = {
+        "spend": 2,
+        "results": [{"bound": True, "assertion_id": "n1", "subject_uuid": "s1"},
+                    {"bound": True, "assertion_id": "n2", "subject_uuid": "s2"}],
+        "spans": {"clean_turns": ["t1"], "proposed": [], "committed": []},
+    }
+    graph = _RaisingGraph(pages=[[_row(1)]])
+    out = _run(graph)
+    assert [c[1] for c in graph.of("rebuild")] == [("s1",), ("s2",)]
+    # s1 keeps its projection_pending marker, so the repair pass rebuilds it.
+    assert [c[1] for c in graph.of("mark_projection_complete")] == [(["n2"],)]
+    assert len(graph.of("advance_counting_cursor")) == 1
+    assert out["counting_namespaces_failed"] == 0
+
+
+@pytest.mark.unit
+def test_a_retired_subject_whose_rebuild_raises_stays_owed(rev):
+    # Fails if the raising subject is cleared from the watermark: its View would keep counting the
+    # retired row with nothing left to rebuild it.
+    rev.script = {"spans": {"clean_turns": ["t1"], "proposed": [], "committed": []}}
+    graph = _RaisingGraph(pages=[[_row(1)]], prior=_OLD, retire_subjects=["s1", "s2"])
+    _run(graph)
+    assert _released(graph) == ["s2"]

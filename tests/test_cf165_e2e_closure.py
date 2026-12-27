@@ -129,28 +129,6 @@ def test_mcp_event_is_namespace_erasable_without_node_uuid(tmp_path) -> None:
     assert value is None
 
 
-def test_extraction_lab_store_never_creates_new_null_lineage(tmp_path) -> None:
-    db = tmp_path / "telemetry.db"
-    store = McpTelemetryStore(db_path=db)
-
-    store.record_extraction_lab_run(
-        request_payload={"current_message": "private A", "source_namespace": "tenant-a"},
-        result_payload={"current_message": "private A", "arms": []},
-    )
-    store.record_extraction_lab_run(
-        request_payload={"current_message": "synthetic fixture"},
-        result_payload={"current_message": "synthetic fixture", "arms": []},
-    )
-
-    with sqlite3.connect(db) as conn:
-        rows = conn.execute(
-            "SELECT namespace FROM extraction_lab_runs ORDER BY id"
-        ).fetchall()
-        stranded = count_unaddressable_content(conn)
-    assert rows == [("tenant-a",), ("__extraction_lab_unscoped__",)]
-    assert not any(key.startswith("extraction_lab_runs.") for key in stranded)
-
-
 def test_recall_feedback_prose_is_scrubbed_by_migration(tmp_path) -> None:
     db = tmp_path / "telemetry.db"
     store = McpTelemetryStore(db_path=db)
@@ -239,6 +217,12 @@ class _ErasureAdapter:
         self.purged_turn_evidence: list[str] = []
 
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
+        return []
+
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id: str, *, namespace: str | None = None):
         return []
 
     def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:

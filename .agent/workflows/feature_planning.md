@@ -79,7 +79,7 @@ Copy this template and fill it in before implementation:
 - data_models.md
 - endpoints.md
 - roadmap/backlog docs
-- CHANGELOG.md
+- changelog.d/ fragment (not CHANGELOG.md itself)
 ```
 
 ## Review checklist

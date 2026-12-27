@@ -31,6 +31,7 @@ import pytest
 
 from menhir.infrastructure.scalar_view_repository import ScalarViewRepositoryMixin
 from menhir.infrastructure.view_write_repository import ViewWriteRepositoryMixin
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 class _ComposedRepo(ViewWriteRepositoryMixin, ScalarViewRepositoryMixin):
     """Same MRO as the real `ViewRepository`, without its construction requirements.
@@ -100,7 +101,7 @@ def test_record_counter_resolves_anchors_through_the_chokepoint() -> None:
     repo, neo = _repo([_grounded_row()])
     with pytest.raises(ValueError) as err:
         repo.record_counter(subject="user", counter="sessions", value=3.0,
-                            namespace="ns", episode_uuids=[_EPISODIC])
+                            namespace="ns", episode_uuids=[_EPISODIC], read_epoch=NEW_TEXT)
     # The stub returns no rows for the write, so the refusal path runs and reports the contributors
     # the write actually declared.
     assert neo.resolver_ran(), "record_counter must route contributors through resolution"
@@ -143,7 +144,7 @@ def test_evidence_retracted_between_resolve_and_write_refuses_rather_than_publis
     repo = _ComposedRepo(neo)
     with pytest.raises(ValueError) as err:
         repo.record_counter(subject="user", counter="sessions", value=3.0,
-                            namespace="ns", episode_uuids=[_EPISODIC])
+                            namespace="ns", episode_uuids=[_EPISODIC], read_epoch=NEW_TEXT)
     assert "refused" in str(err.value).lower()
 
 
@@ -157,7 +158,7 @@ def test_the_write_statement_itself_rechecks_finalization() -> None:
     repo = _ComposedRepo(neo)
     with pytest.raises(ValueError):
         repo.record_counter(subject="user", counter="sessions", value=3.0,
-                            namespace="ns", episode_uuids=[_EPISODIC])
+                            namespace="ns", episode_uuids=[_EPISODIC], read_epoch=NEW_TEXT)
     writes = [q for q in neo.queries if "resolved_count" in q]
     assert writes, "no write statement carrying the contributor gate was emitted"
     for query in writes:

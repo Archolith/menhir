@@ -21,6 +21,7 @@ import pytest
 from menhir.domain.scalar_history import MALFORMED_VALID_AT
 from menhir.domain.scalar_state_fold import Abstention, FoldResult
 from menhir.services.scalar_state_service import ScalarStateService, _blocked_slots
+from tests._erasure_fence_fakes import OpenGate
 
 
 class _AssertionSource:
@@ -33,7 +34,7 @@ class _AssertionSource:
         return [r for r in self._rows if r.get("subject_uuid") == subject_uuid]
 
 
-class _ViewSink:
+class _ViewSink(OpenGate):
     def __init__(self, view: dict[str, Any] | None) -> None:
         self._view = view
         self.retired: list[str] = []

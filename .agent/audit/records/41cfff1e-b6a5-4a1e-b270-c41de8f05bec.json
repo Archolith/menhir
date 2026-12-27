@@ -1,0 +1,321 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.1.4 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "3b6d2a32bf5ab7159d1ceb61047fb7c749fa2f26",
+        "path": "src/menhir/cli/sync.py"
+      },
+      {
+        "blob": "ccc2300eba71d99699309e6479c6f68209c28091",
+        "path": "src/menhir/config/settings_helpers.py"
+      },
+      {
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0",
+        "path": "src/menhir/config/snapshot_mode.py"
+      },
+      {
+        "blob": "ef39a490a5a5ba505f48f1ff4e1abaa0365f4a95",
+        "path": "src/menhir/infrastructure/project_scanner_core.py"
+      },
+      {
+        "blob": "cf398df02c8131585d0bbe4e2e2396568a8f20b7",
+        "path": "src/menhir/snapshot/archive_plan.py"
+      },
+      {
+        "blob": "8c3bdbd4279ae913f90d4748b0223de4c4413404",
+        "path": "src/menhir/snapshot/bundler.py"
+      },
+      {
+        "blob": "0e0fc8453e0d0177a6201f1c614e7ddd8d6b2aed",
+        "path": "src/menhir/snapshot/policy.py"
+      },
+      {
+        "blob": "0397d8802bd7b6e214850146330c8d0fbf0196f8",
+        "path": "src/menhir/snapshot/protocol.py"
+      },
+      {
+        "blob": "884d2f05fbb9fd136465bdb7d2b250125d93d4c9",
+        "path": "src/menhir/snapshot/protocol_digest.py"
+      },
+      {
+        "blob": "931a012f2b1ddfda44c71778cb74c904287e9e17",
+        "path": "src/menhir/snapshot/protocol_records.py"
+      },
+      {
+        "blob": "7be1f93fc9701a08fa1abe999b111167289b6915",
+        "path": "src/menhir/snapshot/receive.py"
+      },
+      {
+        "blob": "aee030176d2b0cfb0159425230fb2afbcafc8696",
+        "path": "src/menhir/snapshot/receive_records.py"
+      },
+      {
+        "blob": "0debe157c1d7fbb380348d2efce03c3274ba346c",
+        "path": "src/menhir/snapshot/upload_client.py"
+      },
+      {
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5",
+        "path": "tests/snapshot/test_hostile_corpus.py"
+      },
+      {
+        "blob": "31a344bb5e0fb603a3da508c2d514c411f8708f9",
+        "path": "tests/snapshot/test_hostile_manifest.py"
+      },
+      {
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8",
+        "path": "tests/snapshot/test_limit_boundaries.py"
+      },
+      {
+        "blob": "cd72b829e03cfd2cc46f50a955d9a5552579a190",
+        "path": "tests/snapshot/test_snapshot_bundler.py"
+      },
+      {
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602",
+        "path": "tests/snapshot/test_snapshot_protocol.py"
+      },
+      {
+        "blob": "f4c2976166bb9938409a6ffdf6818f19b04b6a35",
+        "path": "tests/snapshot/test_sync_cli.py"
+      },
+      {
+        "blob": "a7ad9361fd246fc6b72ee76100ae7c6fde7a384f",
+        "path": "tests/snapshot/test_upload_client_offline.py"
+      },
+      {
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982",
+        "path": "tests/snapshot/test_upload_security.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/receive.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/snapshot/test_hostile_corpus.py tests/snapshot/test_hostile_manifest.py tests/snapshot/test_limit_boundaries.py tests/snapshot/test_snapshot_bundler.py tests/snapshot/test_snapshot_protocol.py tests/snapshot/test_sync_cli.py tests/snapshot/test_upload_client_offline.py (206 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "pytest -q -p no:cacheprovider tests/snapshot/test_upload_security.py (unsandboxed loopback bind: 10 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "offline repros: archive_plan accepted 47.6x ratio despite max_expansion_ratio=20.0; from_mapping(omissions=123) raised TypeError",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "98f8f4bf62a033b021e907b29a4972b159144d4360537d1050651f35a9ca34eb"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F01",
+      "status": "open",
+      "summary": "bundler.py follows working-tree symlinks and Windows junctions on tracked 100644 files via stat()/is_file()/read_bytes() without lstat() or repo-root containment, allowing out-of-repo files/secrets to be bundled (bundler.py:297-306,325,420)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F02",
+      "status": "open",
+      "summary": "archive_plan.py ignores SnapshotLimits.max_expansion_ratio (20.0 in protocol.py:219), hardcoding MAX_EXPANSION_RATIO=100 (reproduced offline: 47.6x ratio accepted) and skipping ratio check when compress_size == 0 (archive_plan.py:67,190-197)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F03",
+      "status": "open",
+      "summary": "archive_plan.py relies on zipfile.ZipInfo.filename, which silently repairs backslashes to '/' on Windows before normalize_bundle_path runs, violating I1 (archive_plan.py:140,166)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F04",
+      "status": "open",
+      "summary": "bundler.build_plan checks len(records) >= limits.max_file_count BEFORE classify()/read_bytes()/oversize omission, refusing repos with excluded/oversized files after index 20,000 and masking late .env refusals (bundler.py:308-333)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F05",
+      "status": "open",
+      "summary": "Unhandled exceptions crash menhir sync instead of clean BundlerError exits: BundlePathError on case/unicode collision, BundlerError/OSError in write_bundle, UnicodeDecodeError on non-UTF-8 repo root (sync.py:152-155,227-236; bundler.py:148,420)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F06",
+      "status": "open",
+      "summary": "SnapshotManifest.from_mapping raises unhandled TypeError/ValueError on non-iterable omissions (reproduced offline: omissions=123 -> TypeError) or bad deleted_count, accepts bool/float coercion and negative deleted_count, and silently drops malformed omissions (#1283) (protocol.py:385-395,438-454)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F07",
+      "status": "open",
+      "summary": "SnapshotUploader._call and _parse_mcp_body crash with AttributeError/UnicodeDecodeError/HTTPException on non-dict JSON, non-dict error, non-UTF-8 body, or IncompleteRead, leak HTTPError sockets, and treat empty MCP content[] as success (upload_client.py:173-224,312-343)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F08",
+      "status": "open",
+      "summary": "SnapshotUploader.upload() does not bound server-negotiated chunk_bytes <= max_chunk_bytes, does not verify total_chunks or bytes_sent == size, and fails to abort on open()/parse errors after begin_project_snapshot (upload_client.py:241-309)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F09",
+      "status": "open",
+      "summary": "_collect_provenance swallows git status failures/timeouts via _git_text and silently stamps dirty=False (bundler.py:154-160,182-189)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F10",
+      "status": "open",
+      "summary": "secret_risk_label checks '.env*' prefix only and does not refuse '<name>.env' suffix files like prod.env/secrets.env (policy.py:138-151)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F11",
+      "status": "open",
+      "summary": "SnapshotUploader.upload() (chunk loop, I5 retry-once, abort, progress) and sync._upload have zero unit tests across all 8 test files."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec/F12",
+      "status": "open",
+      "summary": "Stale docstrings/CLI output: protocol.py:234-237 & sync.py:72 claim chunk_bytes is unmeasured/provisional; protocol_digest.py:36-38 claims mis-ordered manifests fail digest check while protocol.py:421 sorts first; duplicate _collision_key in archive_plan.py:111-118."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec",
+  "reviewed_at": "2026-12-14T19:30:00Z",
+  "reviewed_commit": "71908833c7e7ba3cebf754a6c5bd0d881ff5b4be",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.1.4 at 71908833. test_upload_security.py verified unsandboxed (loopback bind blocked inside Windows sandbox).",
+  "supersedes_review_uuid": null,
+  "unit": "S1.1.4",
+  "unknowns": [
+    "End-to-end upload against live remote MCP server."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "build_plan max_file_count order; unhandled exceptions in sync/bundler/from_mapping/upload_client.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1 violated by Windows zipfile backslash repair; I3/I4 weakened by ignored max_expansion_ratio, compress_size==0 bypass, and from_mapping gaps.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "upload_client.upload fails to abort after begin on open()/parse errors; HTTPError not closed.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "_collect_provenance stamps dirty=False on git status failure/timeout; mis-ordered manifest silently sorted before digest check.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "bundler follows working-tree symlinks/junctions on tracked files; <name>.env suffix not refused.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "upload_client.upload does not enforce negotiated <= max_chunk_bytes or bytes_sent == size; policy vs limits max_file_bytes unvalidated.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "read_bytes() allocates full grown file before oversize check; sync.py does not pre-check 64 MiB compressed cap locally.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Zero unit tests for SnapshotUploader.upload() and sync._upload; missing boundary/hostile tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicate _collision_key in archive_plan.py; unused OmissionReason.SECRET_RISK.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Docstring/CLI drift in protocol.py, protocol_digest.py, archive_plan.py, sync.py, snapshot_mode.py.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "sync.py sends bare display_name as project_key, sharing per-project quotas across unrelated repos/namespaces.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    }
+  ]
+}

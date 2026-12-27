@@ -15,8 +15,9 @@ Invariants (Hook Center):
 - Deterministic: no LLM, no structure rebuild here. Dirty marking is a property write; a later scan /
   recall consumes it.
 
-The "stale" signal (the whole point): a memory `(sem)-[a:ANCHORED_TO]->(f:file)` is STALE when
+The "stale" signal (the whole point): a memory `(sem)-[a:ANCHORED_TO]->(f)` is STALE when
 `f.structure_dirty` and `f.dirty_at > a.created_at` — the file changed after the memory was anchored.
+`f` is any row that stands for a path (`_STALE_ROLES`), including a removed file.
 """
 
 from __future__ import annotations
@@ -29,28 +30,39 @@ if _TYPE_CHECKING:
 import logging
 from datetime import datetime, timezone
 from typing import Any
-from menhir.infrastructure.graph_telemetry import graph_operations
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from uuid import uuid4
+
+from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 
 logger = logging.getLogger(__name__)
+
+# A removed file can come back under any of these roles, and keeps its change mark.
+_STALE_ROLES = ["file", "entrypoint", "config", "test", "document", "directory", REMOVED_FILE_ROLE]
 
 _DIRTY_FILES_MATCH = """
 MATCH (f:Entity {structure_role: 'file'})
 WHERE f.structure_dirty = true AND ($project IS NULL OR f.structure_project = $project)
 """
 _STALE_ANCHORS_MATCH = f"""
-MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
-WHERE f.structure_dirty = true
+MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
+WHERE f.structure_role IN {_STALE_ROLES}
+  AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND NOT {memory_retired_cypher("sem", native=False)}
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
 """
 _STALE_ANCHORS_MATCH_NATIVE = f"""
-MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity {{structure_role: 'file'}})
-WHERE f.structure_dirty = true
+MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
+WHERE f.structure_role IN {_STALE_ROLES}
+  AND f.structure_dirty = true
   AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
@@ -122,8 +134,8 @@ class ToolEventRepository:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> int:
-        return self._backend.mark_structure_files_dirty(
+    ) -> tuple[int, str | None]:
+        return self._backend.mark_structure_files_dirty_detail(
             paths, project, op, after_hash, mtime, source_client
         )
 
@@ -135,9 +147,9 @@ class ToolEventRepository:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> tuple[bool, int]:
+    ) -> tuple[bool, int, str | None]:
         """Path-only fallback for a `project` the graph has no entities for (#964)."""
-        return self._backend.mark_structure_files_dirty_unknown_project(
+        return self._backend.mark_structure_files_dirty_unknown_project_detail(
             paths, project, op, after_hash, mtime, source_client
         )
 
@@ -153,17 +165,20 @@ class ToolEventRepository:
         source_client: str | None = None,
     ) -> dict[str, Any]:
         """Mark the affected file `:Entity` node(s) dirty. Returns
-        `{accepted, matched, marked_dirty, paths, project_fallback_used}`. `matched` = how many
-        existing file nodes were found; a file not in the structure graph yet -> accepted, matched
-        0 (no error). NO content is stored -- only the optional `after_hash`/`mtime` provenance.
+        `{accepted, matched, marked_dirty, paths, project_fallback_used, matched_project}`.
+        `matched` = how many existing file nodes were found; a file not in the structure graph
+        yet -> accepted, matched 0 (no error). NO content is stored -- only the optional
+        `after_hash`/`mtime` provenance.
 
         With `project` given the match is scoped to that structure_project. An event naming an
         indexed project never marks another project's files. If the scoped match finds nothing and
         the project is UNKNOWN to the graph, a path-only fallback marks the files only when every
         match belongs to ONE project (worktree / renamed-directory aliases keep working).
         Residual: an unknown project whose path exists in exactly one indexed project still marks
-        that file. `project_fallback_used` is True whenever that fallback was eligible, even if it
-        matched nothing. With `project=None` the match is path-only across projects."""
+        that file; `project_fallback_used` is True whenever that fallback was eligible (even if it
+        matched nothing), and `matched_project` names the target project when a file was marked.
+        With `project=None` the match is path-only and marks files only when every match belongs
+        to ONE project (ambiguous multi-project paths mark nothing)."""
         text = (path or "").strip()
         if not text:
             raise ValueError("record_file_event requires a non-empty path")
@@ -171,10 +186,12 @@ class ToolEventRepository:
         if op not in FILE_OPERATIONS:
             raise ValueError(f"operation must be one of {FILE_OPERATIONS}, got {operation!r}")
         paths = affected_paths(text, old_path, op)
-        matched = self._match_and_mark_dirty(paths, project, op, after_hash, mtime, source_client)
+        matched, matched_project = self._match_and_mark_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
         fallback_used = False
         if matched == 0 and project is not None:
-            known, matched = self._mark_dirty_for_unknown_project(
+            known, matched, matched_project = self._mark_dirty_for_unknown_project(
                 paths, project, op, after_hash, mtime, source_client
             )
             fallback_used = not known
@@ -184,6 +201,7 @@ class ToolEventRepository:
             "marked_dirty": matched > 0,
             "paths": paths,
             "project_fallback_used": fallback_used,
+            "matched_project": matched_project if matched > 0 else None,
         }
 
     def clear_file_dirty(self, *, path: str, old_path: str | None = None,
@@ -316,57 +334,68 @@ class ToolEventRepository:
         # OWNERSHIP CHECK, and it must precede the write. Refusing a uuid the caller's tenant does
         # not own is what stops a cross-tenant receipt; a uuid that resolves to nothing is refused
         # too, because a verification of an anchor that does not exist is not a receipt, it is an
-        # unbounded write surface keyed on a string the caller chose.
-        owned = self._neo4j.execute(
-            f"""
-            MATCH (m:Entity) WHERE m.uuid = $memory_uuid
-                  AND {tenant_scope_cypher("m")}
-            RETURN count(m) AS n
-            """,
-            params={"memory_uuid": uid, **tenant_scope_params(tenant)},
-        )
-        if not owned or int(owned[0].get("n", 0)) < 1:
+        # unbounded write surface keyed on a string the caller chose. The check and the CREATE are
+        # ONE fenced statement: a missing match yields no row, and so writes no receipt at all.
+        dialect = dialect_for(self._neo4j)
+        note_uuid = str(uuid4())
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            # ``work`` may run again after a rollback: the note uuid was generated once outside.
+            return tx.execute(
+                f"""
+                MATCH (m:Entity) WHERE m.uuid = $memory_uuid
+                      AND {tenant_scope_cypher("m")}
+                WITH m LIMIT 1
+                CREATE (v:StaleAnchorVerification {{
+                    namespace: $namespace,
+                    uuid: $uuid,
+                    memory_uuid: $memory_uuid,
+                    project: $project,
+                    path: $path,
+                    outcome: $outcome,
+                    verified_by: $verified_by,
+                    basis: $basis,
+                    current_file_hash: $current_file_hash,
+                    notes: $notes,
+                    verified_at: $verified_at,
+                    created_at: {dialect.now("now")}
+                }})
+                RETURN v.uuid AS uuid, v.memory_uuid AS memory_uuid,
+                       v.project AS project, v.path AS path,
+                       v.outcome AS outcome, v.verified_by AS verified_by,
+                       v.basis AS basis, v.verified_at AS verified_at
+                """,
+                params={
+                    "memory_uuid": uid,
+                    "namespace": tenant,
+                    "uuid": note_uuid,
+                    "project": project,
+                    "path": text,
+                    "outcome": outcome,
+                    "verified_by": verified_by,
+                    "basis": basis,
+                    "current_file_hash": current_file_hash,
+                    "notes": notes,
+                    "verified_at": verified_at,
+                    **dialect.now_params("now"),
+                    **tenant_scope_params(tenant),
+                },
+            )
+
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self._neo4j,
+                normalize_namespace(tenant),
+                NEW_TEXT,
+                (),
+                work,
+                anchor_uuids=(uid,),
+            )
+        if not rows:
             raise ValueError(
                 "memory_uuid does not resolve to a memory in this namespace"
             )
-
-        dialect = dialect_for(self._neo4j)
-        rows = self._neo4j.execute(
-            f"""
-            CREATE (v:StaleAnchorVerification {{
-                namespace: $namespace,
-                uuid: randomUUID(),
-                memory_uuid: $memory_uuid,
-                project: $project,
-                path: $path,
-                outcome: $outcome,
-                verified_by: $verified_by,
-                basis: $basis,
-                current_file_hash: $current_file_hash,
-                notes: $notes,
-                verified_at: $verified_at,
-                created_at: {dialect.now("now")}
-            }})
-            RETURN v.uuid AS uuid, v.memory_uuid AS memory_uuid,
-                   v.project AS project, v.path AS path,
-                   v.outcome AS outcome, v.verified_by AS verified_by,
-                   v.basis AS basis, v.verified_at AS verified_at
-            """,
-            params={
-                "memory_uuid": uid,
-                "namespace": tenant,
-                "project": project,
-                "path": text,
-                "outcome": outcome,
-                "verified_by": verified_by,
-                "basis": basis,
-                "current_file_hash": current_file_hash,
-                "notes": notes,
-                "verified_at": verified_at,
-                **dialect.now_params("now"),
-            },
-        )
-        row = dict(rows[0]) if rows else {}
+        row = dict(rows[0])
         return {"accepted": True, "verification": row}
 
     def list_stale_anchor_verifications(

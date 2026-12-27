@@ -1,0 +1,408 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [
+      "offline unit tests and direct Python repro fixtures at 71908833"
+    ],
+    "contracts_checked": [
+      "S1.3.2 invariants I1-I5"
+    ],
+    "files": [
+      {
+        "blob": "97e3d1141691ba5bb8a6f293f1aeb59e112206dd",
+        "path": "src/menhir/api/routes_bootstrap.py"
+      },
+      {
+        "blob": "09d75d665d97aa1326b3d6529a5468ca63e35f0b",
+        "path": "src/menhir/api/routes_mutations.py"
+      },
+      {
+        "blob": "65d41474570c38d2a74f6817f20a4707a896a5c9",
+        "path": "src/menhir/cli/retire_cmd.py"
+      },
+      {
+        "blob": "d35a59e11bf924dbdb26760e0e253d7c3d65497e",
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py"
+      },
+      {
+        "blob": "e18303f712d16bc58ea9290ee7aa5afd99bcce78",
+        "path": "src/menhir/domain/bootstrap_scope.py"
+      },
+      {
+        "blob": "fca6f543c496f2c2fd3db148069dddf3940665c0",
+        "path": "src/menhir/domain/recall_visibility.py"
+      },
+      {
+        "blob": "ac38ffe34aac1614acca7f99625ddcab7f0455b0",
+        "path": "src/menhir/domain/retention.py"
+      },
+      {
+        "blob": "2c15f5394318891f79398e926ae4d0c4dd170a40",
+        "path": "src/menhir/domain/retire_judge.py"
+      },
+      {
+        "blob": "fa32b69ed9591ee8d440d6c3e37975ea119218ff",
+        "path": "src/menhir/infrastructure/falkor_backend/publication_and_counting.py"
+      },
+      {
+        "blob": "1207532d46573e09133a51d46e1974cfce60e4f1",
+        "path": "src/menhir/infrastructure/falkor_backend/timeline.py"
+      },
+      {
+        "blob": "b35137cca6b69c13feefa1344c3d4755f0f7954e",
+        "path": "src/menhir/infrastructure/memory_queries_flagged.py"
+      },
+      {
+        "blob": "16f6a9709d6e8094ec7bd9d81d97f562a5dffee4",
+        "path": "src/menhir/infrastructure/memory_queries_retention.py"
+      },
+      {
+        "blob": "fb7551cca9864ea09ce1140a0728c1adb8248e80",
+        "path": "src/menhir/infrastructure/neo4j_backend/operator_reads.py"
+      },
+      {
+        "blob": "057d0e793b41dabdedbe16da28ab74ff7d711ccb",
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py"
+      },
+      {
+        "blob": "ac5ad1cd0811df0bb50d7985ba76df138c63a66a",
+        "path": "src/menhir/mcp/tools/ingest/flag_memory.py"
+      },
+      {
+        "blob": "6d6f386acf18f12163f22c6329f017ac72e99892",
+        "path": "src/menhir/mcp/tools/ingest/restore_memory.py"
+      },
+      {
+        "blob": "2d4d2d9b31942249caf180af7ce0940cdc51e567",
+        "path": "src/menhir/mcp/tools/ingest/retire_memory.py"
+      },
+      {
+        "blob": "d98960c688dc2ad55ebc5d3688cfcbc8c493afaf",
+        "path": "src/menhir/mcp/tools/ingest/unflag_memory.py"
+      },
+      {
+        "blob": "78bab1644c0a2e1cdb1e7b43cb4ef3872b70c78e",
+        "path": "src/menhir/services/auto_mutation_policy.py"
+      },
+      {
+        "blob": "6fa206a0748d94c80fb79241a8bfa7d4b20faffd",
+        "path": "src/menhir/services/retire_judge.py"
+      },
+      {
+        "blob": "7a3af40d29a8695fcaf0b6b5b714358f49d61545",
+        "path": "tests/test_backfill_legacy_retention.py"
+      },
+      {
+        "blob": "ae5051d5212655580fbdfe6636aac706cd6b9a6b",
+        "path": "tests/test_bootstrap_scope.py"
+      },
+      {
+        "blob": "886117890251dba3e1a2dd75af32183c4b3db6e9",
+        "path": "tests/test_cf238_bootstrap_receipt_identity.py"
+      },
+      {
+        "blob": "5becfe854e765315f76dc261ddc3426708e43136",
+        "path": "tests/test_cf53_bootstrap_pin_requires_flagged.py"
+      },
+      {
+        "blob": "00006d3189880a04c2abf82b07462d75af085873",
+        "path": "tests/test_cypher_helper_rendering_stable.py"
+      },
+      {
+        "blob": "1843f7fa909e2b5e1f8c801604f8ca7f5d0d701a",
+        "path": "tests/test_high_wave4_pin_scope.py"
+      },
+      {
+        "blob": "01a7204c223b84a41f3ca7a1af030e02cf11f6c9",
+        "path": "tests/test_issue674_pin_priority.py"
+      },
+      {
+        "blob": "20edaee6df79824105f588c9f55c985310bd72be",
+        "path": "tests/test_issue_1048_retire_judge_stale_window.py"
+      },
+      {
+        "blob": "fc9286e5f000dd9b38477c44121549c9e1697b44",
+        "path": "tests/test_live_source_retention.py"
+      },
+      {
+        "blob": "cd45bc11f499dc79a118b30d37a6db7eab8fca2a",
+        "path": "tests/test_live_source_retention_live.py"
+      },
+      {
+        "blob": "e31bc96cfafa965b44954a6ee656a6d8d6873fd0",
+        "path": "tests/test_memory_retire_census.py"
+      },
+      {
+        "blob": "0d623f7d80246157f3c2d94d1ab2554575366823",
+        "path": "tests/test_memory_retire_live.py"
+      },
+      {
+        "blob": "d57dce9f9289692777833bbb2529d60a264d7915",
+        "path": "tests/test_memory_retired_reads.py"
+      },
+      {
+        "blob": "cbcf4d65cbdaa2a71dbf8eb4d3433743608d7abd",
+        "path": "tests/test_merge_retention_live.py"
+      },
+      {
+        "blob": "f351f0acb835f09ed28ab3dadb6507b82f2dabed",
+        "path": "tests/test_merge_retention_rule1.py"
+      },
+      {
+        "blob": "094b0c4022ca63710188c24d840d9879da1b0438",
+        "path": "tests/test_migrate_flagged_bootstrap_scope.py"
+      },
+      {
+        "blob": "61334e96f168222895fd6852a54251af2bf85271",
+        "path": "tests/test_retire_judge.py"
+      },
+      {
+        "blob": "4ddf334936bc06542f9a7efb8bcb7b51e0608bd5",
+        "path": "tests/test_retire_judge_live.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_bootstrap.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/merge_eligibility.py",
+      "src/menhir/domain/recall_visibility.py",
+      "src/menhir/infrastructure/consolidation_queries_conflict_status.py",
+      "src/menhir/infrastructure/consolidation_queries_core.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_session.py",
+      "src/menhir/infrastructure/correlation_queries.py",
+      "src/menhir/infrastructure/correlation_queries_edges.py",
+      "src/menhir/infrastructure/correlation_queries_eligibility.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/episode_stamping.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_conflicts.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_helpers.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_session.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/memory_queries_flagged.py",
+      "src/menhir/infrastructure/neo4j_backend/operator_reads.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/recall/read_flagged_memories.py",
+      "src/menhir/mcp/tools/recall/recall_context_memories.py",
+      "src/menhir/services/ingest_intake.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q -p no:cacheprovider tests/test_backfill_legacy_retention.py tests/test_bootstrap_scope.py tests/test_cf238_bootstrap_receipt_identity.py tests/test_cf53_bootstrap_pin_requires_flagged.py tests/test_cypher_helper_rendering_stable.py tests/test_high_wave4_pin_scope.py tests/test_issue674_pin_priority.py tests/test_issue_1048_retire_judge_stale_window.py tests/test_live_source_retention.py tests/test_memory_retire_census.py tests/test_memory_retired_reads.py tests/test_merge_retention_rule1.py tests/test_migrate_flagged_bootstrap_scope.py tests/test_retire_judge.py (242 passed, 5 skipped)",
+        "result": "pass"
+      },
+      {
+        "command": "tests/test_live_source_retention_live.py, test_memory_retire_live.py, test_merge_retention_live.py, test_retire_judge_live.py (live Neo4j tests)",
+        "result": "not_run"
+      },
+      {
+        "command": "offline check: src/menhir/api/routes.py has 0 '@router.' definitions (confirms test_cf30_every_rest_route_resolves_its_namespace is vacuous)",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "198b5b6080356ae3096f779982ac82f146e059b0d3fa8169b183d3a68d55f98a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A03",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F01",
+      "status": "open",
+      "summary": "Enriched pinned episodes violate I1 on Graphiti twins (stamp_ingest_metadata stamps bootstrap_scope on twin g with user_flagged=false) AND vanish from scoped fetch_flagged_memories(namespace=...) because _flagged_pin_filter checks n.group_id IN $group_ids (q has no group_id, g has user_flagged=false) (episode_stamping.py:118-131, memory_queries_flagged.py:89-92)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F02",
+      "status": "open",
+      "summary": "flag_memory and unflag_memory update only one node (q or g), breaking episode-pair RETENTION_SOURCE protection when twin g is flagged and leaving orphaned flags/pins when one half is unflagged (memory_queries_retention.py:149-180)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F03",
+      "status": "open",
+      "summary": "flag_memory allows flagging :Episodic evidence projections, derived Views, erased tombstones (no erased_at/deleted_by_user/ErasureMarker guard), and structure_role='' nodes, and has a guard-then-write TOCTOU race on twin retirement (memory_queries_retention.py:95-160)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F04",
+      "status": "open",
+      "summary": "TemporalRepository.create_temporal writes user_flagged and bootstrap_scope verbatim with zero normalize_bootstrap_scope_for_flag validation, allowing unflagged pins and invalid scopes (temporal_repository.py:37-50,122-163)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F05",
+      "status": "open",
+      "summary": "REST POST /api/memory/{uuid}/flag, /unflag, and /api/memory return unhandled HTTP 500 on domain ValueError/PermissionError; blank bootstrap_scope clears on REST vs preserves on MCP; MEMORY_RETURN_FIELDS omits pin_priority (routes_mutations.py:58-90, routes_ingest.py:36-67)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F06",
+      "status": "open",
+      "summary": "FalkorDB nominate_retire_candidates_falkor compares recency and target_date as raw strings (Z vs +00:00 and '' < $today); Neo4j NOMINATION_QUERY uses unguarded date(n.target_date) which crashes whole namespace scan on malformed date (publication_and_counting.py:756-780, operator_reads.py:43)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F07",
+      "status": "open",
+      "summary": "ConsolidationRepository (fetch_session_entities, promote_to_persistent, complete_rehydration, update_sharpness) mutates memory_retired entities (automatic_lifecycle_protection_cypher omits memory_retired_cypher); _EPISODE_PAIR_MATCH lacks same_tenant_cypher; retire nomination diverges from retire_memory on half-retired episode pairs."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F08",
+      "status": "open",
+      "summary": "retire_judge.gather_evidence calls fetch_node_receipts and fetch_temporal_facts with namespace=None (cross-tenant leak!), clips ep.content at 500 chars BEFORE _withhold() secret detection, skips :Episodic evidence, and runs N+1 queries (retire_judge.py:167-215,256)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F09",
+      "status": "open",
+      "summary": "memory_queries_flagged.py uses n.group_id only for _flagged_pin_filter vs n.namespace only for fetch_memories_by_scope/type; MCP flag/unflag/retire/restore tools act as cross-namespace UUID existence oracles and duplicate 4 reads in-process; unflag_structural_nodes is unwired."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942/F10",
+      "status": "open",
+      "summary": "test_cf30_every_rest_route_resolves_its_namespace (tests/test_high_wave4_pin_scope.py:81) parses the post-split re-export facade src/menhir/api/routes.py (0 '@router.' defs — vacuous, verified offline); FlagMemoryTool omitted from test_et002; zero Falkor/REST-flag coverage."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "f7bba69a-df6a-4135-a6c6-92b2fd8cc942",
+  "reviewed_at": "2026-12-14T19:55:00Z",
+  "reviewed_commit": "72bf9a3f0c6f7ee40836b5ece42715b20914da1f",
+  "reviewer": "Antigravity (Gemini 4 Neon) verifying a review-lane (flash) first pass",
+  "schema": 1,
+  "scope_notes": "Offline audit of S1.3.2 at 71908833. Live Neo4j retention/retire tests not run locally.",
+  "supersedes_review_uuid": null,
+  "unit": "S1.3.2",
+  "unknowns": [
+    "Live Neo4j execution of episode-pair flagging and Falkor nomination queries."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "UnflagMemoryTool except ValueError is dead; unflag_structural_nodes has no caller/adapter wiring.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "flag_memory structure_role='' falsy check & :Episodic projections; Falkor string recency/target_date; REST 500s; gather_evidence skips :Episodic.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "I1 violated by stamp_ingest_metadata & create_temporal; I2 violated by flag_memory; I3/I4 violated on episode pairs & ConsolidationRepository.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "flag_memory guard-then-write TOCTOU on twin retirement; MCP/tenancy read-then-uuid-write TOCTOU.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Checked against owned/watched files and offline tests; no defect found for this code.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "ConsolidationRepository mutates memory_retired entities; flagging twin g leaves RETENTION_SOURCE unprotected; unflagged twin g gets bootstrap_scope.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "gather_evidence clips before secret detection; MCP ownership guards expose cross-namespace UUID existence oracles.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "REST vs MCP blank bootstrap_scope divergence; REST 500 on ValueError/PermissionError; GET /bootstrap/flagged schema drift; missing CLI bounds.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "unflag_structural_nodes unwired; retire_judge passes GraphBackend without namespace into gather_evidence.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "gather_evidence N+1 queries; nominate enriches all SCAN_CAP=5000 rows before limit=20; unbounded flagged_bootstrap_reads cache.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Vacuous test_cf30_every_rest_route_resolves_its_namespace (routes.py has 0 @router.); FlagMemoryTool omitted from test_et002; zero Falkor/REST tests.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Duplicate namespace predicates; duplicate ownership checks between MCP tools and RuntimeProvider.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "retire_judge, retire_memory, and memory_queries_retention docstrings contradict code.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Unanchored :Episodic retire candidates get 0 evidence handles; bootstrap_selection('workspace:x') double-prefixes.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "FlagMemoryTool omits code= on ValueError; routes_mutations echoes caller pin_priority instead of stored value.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "flag_memory lacks erased_at/deleted_by_user/ErasureMarker guard.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "_flagged_pin_filter (group_id only) vs fetch_memories_by_scope (namespace only); gather_evidence unscoped; _EPISODE_PAIR_MATCH lacks same_tenant_cypher.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "nominate_retire_candidates_falkor raw string recency/target_date comparisons; unguarded Neo4j date(n.target_date).",
+      "verdict": "fail"
+    }
+  ]
+}

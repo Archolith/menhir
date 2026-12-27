@@ -186,16 +186,23 @@ async def test_unique_node_promoted_via_sharpness(stub_memory_graph_adapter, stu
 
 
 @pytest.mark.asyncio
-async def test_similarity_search_failure_skips_node(stub_memory_graph_adapter, stub_graphiti_client):
+@pytest.mark.parametrize("mode", ["sentinel", "exception"])
+async def test_similarity_search_failure_skips_node(stub_memory_graph_adapter, stub_graphiti_client, monkeypatch, mode):
     stub_memory_graph_adapter.session_entities = [_make_entity("a")]
 
-    # F2: Make count_similar_by_cosine (sharpness path) fail, simulating graphiti unavailable
-    stub_graphiti_client.count_similar_by_cosine_exception = RuntimeError("graphiti unavailable")
+    if mode == "sentinel":
+        stub_graphiti_client.count_similar_by_cosine_results = -1
+    else:
+        stub_graphiti_client.count_similar_by_cosine_exception = RuntimeError("graphiti unavailable")
 
     svc = LifecycleService(
         graph_adapter=stub_memory_graph_adapter,
         graphiti_client=stub_graphiti_client,
     )
+    def unexpected_score(_count):
+        pytest.fail("an unavailable count must not become sharpness")
+
+    monkeypatch.setattr(svc, "compute_sharpness", unexpected_score)
     result = await svc.consolidate_session()
 
     assert result.promoted == 0
@@ -810,10 +817,11 @@ async def test_apply_decay_handles_empty_candidate_sets(stub_memory_graph_adapte
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["sentinel", "exception"])
 async def test_apply_decay_skips_sharpness_update_when_similarity_search_fails(
     stub_memory_graph_adapter,
     stub_graphiti_client,
-    tmp_path,
+    tmp_path, monkeypatch, mode,
 ):
     old_active = datetime.now(timezone.utc) - timedelta(days=45)
     stub_memory_graph_adapter.edge_counts_synced = 1
@@ -836,8 +844,10 @@ async def test_apply_decay_skips_sharpness_update_when_similarity_search_fails(
         "COMPRESSED": [],
     }
 
-    # F2: Make count_similar_by_cosine (sharpness path) fail, simulating graphiti unavailable
-    stub_graphiti_client.count_similar_by_cosine_exception = RuntimeError("graphiti unavailable")
+    if mode == "sentinel":
+        stub_graphiti_client.count_similar_by_cosine_results = -1
+    else:
+        stub_graphiti_client.count_similar_by_cosine_exception = RuntimeError("graphiti unavailable")
 
     svc = LifecycleService(
         graph_adapter=stub_memory_graph_adapter,
@@ -846,6 +856,10 @@ async def test_apply_decay_skips_sharpness_update_when_similarity_search_fails(
         pending_actions=PendingActionStore(db_path=tmp_path / "test.db"),
     )
 
+    def unexpected_score(_count):
+        pytest.fail("an unavailable count must not become sharpness")
+
+    monkeypatch.setattr(svc, "compute_sharpness", unexpected_score)
     result = await svc.apply_decay()
 
     assert result == DecayResult(

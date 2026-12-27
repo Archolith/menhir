@@ -114,12 +114,19 @@ class MemoryFacetIndex:
         return self
 
     def candidates(self, query_facets: MemoryFacetSet) -> list[tuple[str, int]]:
-        """(memory_id, overlap_count) for memories sharing >=1 facet pair, overlap-then-id sorted."""
+        """Rank overlaps, requiring a non-scope pair before scope can add weight."""
         overlap: dict[str, int] = defaultdict(int)
+        topical: set[str] = set()
         for pair in query_facets.discrete_pairs():
-            for memory_id in self._postings.get(pair, ()):
+            matches = self._postings.get(pair, ())
+            for memory_id in matches:
                 overlap[memory_id] += 1
-        return sorted(overlap.items(), key=lambda item: (-item[1], item[0]))
+            if pair[0] not in SCOPE_FACETS:
+                topical.update(matches)
+        return sorted(
+            ((memory_id, overlap[memory_id]) for memory_id in topical),
+            key=lambda item: (-item[1], item[0]),
+        )
 
     def candidate_ids(self, query_facets: MemoryFacetSet) -> list[str]:
         return [memory_id for memory_id, _ in self.candidates(query_facets)]

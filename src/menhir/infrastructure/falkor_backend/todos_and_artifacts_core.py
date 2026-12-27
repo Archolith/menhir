@@ -5,12 +5,13 @@ Part of menhir.infrastructure.falkor_backend.todos_and_artifacts; re-exported by
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime
 from typing import Any
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
+from menhir.domain.todo_location import TODO_LINK_RELATIONS
 from menhir.infrastructure.falkor import decode_instant
 from menhir.infrastructure.schema import ARTIFACT_RECONCILIATION_REQUIRED_CONSTRAINTS
+from menhir.infrastructure.todo_repository_core import _STOPWORDS, _query_words
 
 _TODO_NAMESPACE = tenant_scope_cypher("n", scheme=TenancyScheme.NAMESPACE_PROPERTY)
 
@@ -21,12 +22,7 @@ RESOLUTION_RESOLVED = "resolved"
 RESOLUTION_UNRESOLVED = "unresolved"
 
 
-_TODO_LINK_RELATIONS: dict[str, str] = {
-    "addresses": "ADDRESSES_TODO",
-    "blocks": "BLOCKS_TODO",
-    "informs": "INFORMS_TODO",
-    "related": "RELATED_TO_TODO",
-}
+_TODO_LINK_RELATIONS = TODO_LINK_RELATIONS
 
 
 _TODO_LIFECYCLE_RELATIONS: dict[str, str] = {
@@ -38,25 +34,12 @@ _TODO_LIFECYCLE_RELATIONS: dict[str, str] = {
 _ALL_TODO_INBOUND_EDGES: list[str] = [
     *_TODO_LINK_RELATIONS.values(),
     *_TODO_LIFECYCLE_RELATIONS.values(),
+    # Older Falkor stores may contain these edges. Allow reads only.
+    "BLOCKS_TODO", "INFORMS_TODO", "RELATED_TO_TODO",
 ]
 
 
 _SEARCH_SCAN_CAP = 500
-
-
-_STOPWORDS = frozenset({
-    "about", "after", "again", "against", "because", "before", "being", "between",
-    "could", "doing", "during", "every", "first", "found", "going", "having", "other",
-    "should", "since", "still", "their", "there", "these", "thing", "think", "those",
-    "through", "under", "until", "using", "where", "which", "while", "without", "would",
-})
-
-
-def _query_words(text: str) -> list[str]:
-    return [
-        w for w in re.findall(r"\b[a-zA-Z]{5,}\b", (text or "").lower())
-        if w not in _STOPWORDS
-    ]
 
 
 _TODO_STALE_DAYS = 30

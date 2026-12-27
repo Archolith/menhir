@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,43 +34,34 @@ def _parse_dependencies(root: Path, stack: str) -> list[str]:
     return []
 
 
+def _pep621_dependency_names(pyproject_text: str) -> list[str]:
+    """Names in ``[project] dependencies``; empty when absent or when the file cannot be parsed."""
+    try:
+        project = tomllib.loads(pyproject_text).get("project")
+    except (ValueError, RecursionError):  # invalid TOML, an oversized integer, or very deep nesting
+        return []
+    entries = project.get("dependencies") if isinstance(project, dict) else None
+    if not isinstance(entries, list):
+        return []
+    names = (re.match(r"\s*([a-zA-Z0-9_][a-zA-Z0-9_.-]*)", e) for e in entries if isinstance(e, str))
+    return [m.group(1) for m in names if m]
+
+
 def _parse_python_deps(root: Path) -> list[str]:
     # Try pyproject.toml first
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
         try:
             text = _read_text_for_scan(pyproject)
-            deps: list[str] = []
+            # Strategy 1: PEP 621 - dependencies = ["pkg>=1.0", ...] under [project]
+            deps = _pep621_dependency_names(text)
 
-            # Strategy 1: PEP 621 inline list — dependencies = ["pkg>=1.0", ...]
-            # Collect everything between `dependencies = [` and the closing `]`
-            in_inline_deps = False
-            for line in text.splitlines():
-                stripped = line.strip()
-                if re.match(r"^dependencies\s*=\s*\[", stripped):
-                    in_inline_deps = True
-                    # May have items on the same line
-                    for m in re.finditer(r'"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', stripped):
-                        deps.append(re.split(r"[>=<!\[;,\s]", m.group(1))[0])
-                    if "]" in stripped.split("[", 1)[-1]:
-                        in_inline_deps = False
-                    continue
-                if in_inline_deps:
-                    if "]" in stripped:
-                        # Last line of the list — parse items before ]
-                        for m in re.finditer(r'"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', stripped):
-                            deps.append(re.split(r"[>=<!\[;,\s]", m.group(1))[0])
-                        in_inline_deps = False
-                        continue
-                    m = re.match(r'^"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)', stripped)
-                    if m:
-                        deps.append(re.split(r"[>=<!\[;,\s]", m.group(1))[0])
-
-            # Strategy 2: section-based — [project.dependencies] or [dependency-groups]
+            # Strategy 2: section-based, e.g. [tool.poetry.dependencies]. The keys of an
+            # optional-dependencies table are group names, not packages.
             if not deps:
                 in_section = False
                 for line in text.splitlines():
-                    if re.match(r"^\[.*dependencies.*\]", line, re.IGNORECASE):
+                    if re.match(r"^\[(?!.*optional-dependencies).*dependencies.*\]", line, re.IGNORECASE):
                         in_section = True
                         continue
                     if in_section and line.startswith("["):

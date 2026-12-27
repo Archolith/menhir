@@ -42,7 +42,9 @@ from menhir.config import MemorySettings, build_oauth_config, resolve_auth_mode
 from menhir.config.settings import is_loopback_host
 from menhir.core.bootstrap import build_graph_adapter
 from menhir.core.runtime import RuntimeContext, start_runtime, stop_runtime
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.extensions import RuntimeExtensions
+from menhir.services.erasure_ended_mark import EraseRefusedError, ErasureUnfinishedError
 from menhir.explorer.integration import mount_explorer
 from menhir.services.candidate_service import CandidateService
 from menhir.services.lifecycle_service import LifecycleService
@@ -181,6 +183,7 @@ def build_runtime_lifespan(
         app.state.candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ctx.built.ingest_service,
         )
         app.state.mutation_fence_active = candidate_readonly
         logger.info("Runtime ready — session=%s", ctx.session.session_id)
@@ -235,13 +238,24 @@ def register_exception_handlers(app: FastAPI) -> None:
             request_id,
             len(exc.errors()),
         )
+        # Only type/loc/msg: the raw `input` echoes the caller's payload back, and `ctx`
+        # can hold a non-JSON-serializable exception object (which would turn the 422
+        # into a 500).
+        errors = [
+            {
+                "type": error.get("type"),
+                "loc": list(error.get("loc", ())),
+                "msg": error.get("msg"),
+            }
+            for error in exc.errors()
+        ]
         return error_response(
             status_code=422,
             error="ValidationError",
             detail="Request validation failed",
             code="request_validation_error",
             request_id=request_id,
-            extra={"errors": exc.errors()},
+            extra={"errors": errors},
         )
 
     @app.exception_handler(PermissionError)
@@ -274,6 +288,75 @@ def register_exception_handlers(app: FastAPI) -> None:
             error="Forbidden",
             detail=str(exc) or "Forbidden",
             code="forbidden",
+            request_id=request_id,
+        )
+
+    @app.exception_handler(EraseRefusedError)
+    async def _erase_refused_handler(
+        request: Request, exc: EraseRefusedError
+    ) -> JSONResponse:
+        """An erase that could not start answers 409 with its reason and op id."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase refused: %s %s request_id=%s -- reason=%s op_id=%s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc.reason,
+            exc.op_id,
+        )
+        return error_response(
+            status_code=409,
+            error="EraseRefused",
+            detail=str(exc),
+            code="erase_refused",
+            request_id=request_id,
+            extra={"reason": exc.reason, "op_id": exc.op_id},
+        )
+
+    @app.exception_handler(ErasedWriteRefusedError)
+    async def _erased_write_refused_handler(
+        request: Request, exc: ErasedWriteRefusedError
+    ) -> JSONResponse:
+        """A write an erase forbids: 410 for good, 503 with Retry-After while one runs."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erased write refused: %s %s request_id=%s -- reason=%s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc.reason,
+        )
+        response = error_response(
+            status_code=410 if exc.permanent else 503,
+            error="ErasedWriteRefused",
+            detail=str(exc),
+            code=exc.code,
+            request_id=request_id,
+            extra={"reason": exc.reason},
+        )
+        if not exc.permanent:
+            response.headers["Retry-After"] = "5"
+        return response
+
+    @app.exception_handler(ErasureUnfinishedError)
+    async def _erasure_unfinished_handler(
+        request: Request, exc: ErasureUnfinishedError
+    ) -> JSONResponse:
+        """A failed erase answers 500 with its notice, which holds no exception text."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase unfinished: %s %s request_id=%s -- %s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc,
+        )
+        return error_response(
+            status_code=500,
+            error="ErasureUnfinished",
+            detail=str(exc),
+            code="erasure_unfinished",
             request_id=request_id,
         )
 

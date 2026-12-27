@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -70,7 +71,11 @@ from menhir.infrastructure.publish_fence import (
     FenceLost,
     PublishFenced,
 )
-from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
+from menhir.services.enrichment_failures import (
+    EnrichmentDeadlineExceeded,
+    content_free_failure_text,
+)
+from menhir.services.failure_text import with_failure_text_epoch
 from menhir.services.ingest_gate import IngestGate
 
 logger = logging.getLogger(__name__)
@@ -117,6 +122,10 @@ def _find_fence_exception(exc: BaseException) -> PublishFenced | FenceLost | Non
         return None
 
     return visit(exc)
+
+
+#: Required because one episode's concurrent calls report their start from worker threads.
+_JOB_LLM_CALL_LOCK = threading.Lock()
 
 
 class IngestWorkerMixin:
@@ -305,6 +314,7 @@ class IngestWorkerMixin:
             # cannot happen before that instant plus the remaining lease; we abandon locally first.
             try:
                 async with asyncio.timeout(self._max_enrichment_seconds) as deadline:
+                    ctx = await with_failure_text_epoch(ctx)
                     # Store-only: embed for the source-memory lane, then finish READY. Ahead of
                     # reconcile/preflight/budget, which are all about extraction.
                     by_turn_role = self._store_only_by_turn_role(claimed)
@@ -397,7 +407,7 @@ class IngestWorkerMixin:
                 event="circuit_breaker_requeue",
                 state="completed",
                 episode_uuid=episode_uuid,
-                details={"error": str(exc)},
+                details={"error_type": type(exc).__name__},
             )
             return
         except Exception as exc:
@@ -567,8 +577,9 @@ class IngestWorkerMixin:
             #
             # Raising lands in `_process_episode`'s `except Exception` and goes through
             # `handle_enrichment_failure`, the same path any mid-episode LLM error already takes.
-            count = self._job_llm_call_counts.get(episode_uuid, 0) + 1
-            self._job_llm_call_counts[episode_uuid] = count
+            with _JOB_LLM_CALL_LOCK:
+                count = self._job_llm_call_counts.get(episode_uuid, 0) + 1
+                self._job_llm_call_counts[episode_uuid] = count
             if count > self._budget_settings_max_per_job and event.report_only:
                 # CF-234 measurement mode. The call is counted -- so the overrun is visible and
                 # the counter stays truthful for every later call in this job -- but it is not
@@ -646,7 +657,8 @@ class IngestWorkerMixin:
                 model=event.model,
                 endpoint=event.endpoint,
                 task=logical_task,
-                error=event.error,
+                # A provider error can quote the prompt; this write checks no erase (#895).
+                error=content_free_failure_text(event.error) if event.error else event.error,
             )
         except (OSError, RuntimeError):
             logger.debug(
@@ -671,7 +683,8 @@ class IngestWorkerMixin:
                     "reasoning_output_tokens": event.reasoning_output_tokens,
                     "cache_write_input_tokens": event.cache_write_input_tokens,
                     "service_tier": event.service_tier,
-                    "error": event.error,
+                    # Not event.error: it can quote the memories the model was shown (#895).
+                    "error_code": event.error_code,
                 }.items()
                 if value is not None
             }

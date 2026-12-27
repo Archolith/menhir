@@ -670,6 +670,10 @@ def test_export_round_trips_recorded_runtime_receipts(
         embedding_input_sha256=digest,
     )
     assert repo.set_episode_content_embedding("unreceipted", [1.0, 0.0], "legacy-model")
+    # Creating the episode already made this namespace's fence node.
+    graph.execute(
+        "MERGE (f:EvidenceNamespaceFence {namespace_key: 'sealed'}) SET f.erasing_ops = ['erase-test']"
+    )
     graph.execute(
         """
         MATCH (a:Episodic {uuid: 'receipted'}), (b:Episodic {uuid: 'unreceipted'}),
@@ -678,7 +682,6 @@ def test_export_round_trips_recorded_runtime_receipts(
             b.processing_state = 'FAILED', b.resolved_episode_uuid = 'failed-twin', t.erased_at = datetime()
         REMOVE b.ingest_source_capture_version
         CREATE (:ErasureMarker {subject_uuid: 'marked', namespace_key: 'pilot-a'}),
-               (:EvidenceNamespaceFence {namespace_key: 'sealed', erasing_ops: ['erase-test']}),
                (:Episodic {uuid: 'twin', menhir_memory_uuid: 'receipted', namespace: 'pilot-a',
                           processing_state: 'READY', valid_at: datetime(),
                           ingest_graphiti_receipt_schema_version: 1, ingest_graphiti_replay_outcome: 'unavailable'}),

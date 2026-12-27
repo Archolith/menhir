@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from menhir.domain.retirement_marker import stored_memory_retired_cypher
+
 
 def _canonical_tenant_cypher(variable: str) -> str:
     """Canonical tenant expression for legacy empty/default namespace spellings."""
@@ -101,16 +103,16 @@ def memory_retired_cypher(
         mentions_clause = (
             f"AND size({episodes}) > 0 "
             f"AND NOT any(e IN {episodes} "
-            f"WHERE NOT coalesce(e.memory_retired, false))"
+            f"WHERE NOT {stored_memory_retired_cypher('e')})"
         )
     else:
         mentions_clause = (
             f"AND EXISTS {{ MATCH (:Episodic)-[:MENTIONS]->({v}) }} "
             f"AND NOT EXISTS {{ MATCH (e:Episodic)-[:MENTIONS]->({v}) "
-            f"WHERE NOT coalesce(e.memory_retired, false) }}"
+            f"WHERE NOT {stored_memory_retired_cypher('e')} }}"
         )
     return (
-        f"(coalesce({v}.memory_retired, false) OR ({v}:Entity "
+        f"({stored_memory_retired_cypher(v)} OR ({v}:Entity "
         f"AND {ordinary} "
         f"{protection}"
         f"{mentions_clause}))"

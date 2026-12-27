@@ -22,6 +22,7 @@ from menhir.infrastructure.view_write_repository import (
     ViewWriteRepositoryMixin,
 )
 from menhir.services.ingest_intake import IngestIntakeMixin
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 _LOST = "View write refused: LOST UPDATE on view_key=k. Expected the current version ..."
 
@@ -47,7 +48,7 @@ def _refused_write(
         kind="admission_audit", key="k", subject="s", name="n", summary="s", sig="sig",
         extra_props={}, namespace="agent-status", valid_at="2026-01-01T00:00:00+00:00",
         source="admission_gate", source_confidence=0.6, episode_uuids=eps or [],
-        name_embedding=None,
+        name_embedding=None, read_epoch=NEW_TEXT,
     )
 
 

@@ -18,6 +18,9 @@ async def list_conflicts(
 ) -> str:
     """List conflict groups detected by contradiction checks.
 
+    Each group's ``status`` is derived from its members' statuses; ``mixed`` means the
+    members disagree.
+
     Args:
         status: Filter by status ("unresolved", "resolved", "auto-resolved", "all").
         limit: Max groups to return (default: 25, max: 200).
@@ -31,6 +34,25 @@ async def list_conflicts(
     return await ListConflictsTool().execute(
         status=status, limit=limit, namespace=namespace
     )
+
+
+def _group_status(members: list[dict[str, object]], status_filter: str | None) -> str:
+    """Derive a group's status from its members' non-empty ``status`` values.
+
+    Neither backend returns a group-level ``status``, so the members are the only
+    source: one distinct value is the group's status, more than one is ``mixed``, and
+    none falls back to the query filter (``unknown`` when the filter is ``all``/unset).
+    """
+    statuses = {
+        str(member.get("status") or "").strip()
+        for member in members
+        if str(member.get("status") or "").strip()
+    }
+    if len(statuses) == 1:
+        return statuses.pop()
+    if len(statuses) > 1:
+        return "mixed"
+    return status_filter or "unknown"
 
 
 def _origin_note(members: list[dict[str, object]]) -> dict[str, object]:
@@ -92,7 +114,7 @@ class ListConflictsTool(BaseJsonTool):
                 group_id = str(row.get("group_id") or "")
                 members = _coerce_conflict_members(row)
                 group_payload: dict[str, object] = {
-                    "status": str(status_filter or "all"),
+                    "status": _group_status(members, status_filter),
                     "group_id": group_id or None,
                     "detected_at": _coerce_iso(row.get("created_at")),
                     "member_count": len(members),
@@ -110,13 +132,32 @@ class ListConflictsTool(BaseJsonTool):
                     ],
                 }
                 if len(members) >= 2:
-                    group_payload["suggested_resolution"] = {
-                        "tool": "resolve_conflict",
-                        "group_id": group_id or None,
-                        "action": "replace",
-                        "keep_uuid": members[0].get("uuid"),
-                        "remove_uuid": members[1].get("uuid"),
-                    }
+                    promoted_members = [
+                        m for m in members if str(m.get("scope") or "") == "PROMOTED"
+                    ]
+                    non_promoted = [
+                        m for m in members if str(m.get("scope") or "") != "PROMOTED"
+                    ]
+                    if len(promoted_members) >= 2 or not non_promoted:
+                        group_payload["suggested_resolution"] = {
+                            "tool": "resolve_conflict",
+                            "group_id": group_id or None,
+                            "action": "keep_both",
+                        }
+                    else:
+                        keep_member = promoted_members[0] if promoted_members else members[0]
+                        removable = [
+                            m for m in non_promoted if m.get("uuid") != keep_member.get("uuid")
+                        ]
+                        suggestion: dict[str, object] = {
+                            "tool": "resolve_conflict",
+                            "group_id": group_id or None,
+                            "action": "replace",
+                            "keep_uuid": keep_member.get("uuid"),
+                        }
+                        if len(removable) == 1:
+                            suggestion["remove_uuid"] = removable[0].get("uuid")
+                        group_payload["suggested_resolution"] = suggestion
                 groups.append(group_payload)
 
             return self.render_json(

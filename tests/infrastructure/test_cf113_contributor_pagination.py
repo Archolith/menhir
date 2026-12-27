@@ -52,29 +52,30 @@ def _emitted(fake):
     return "\n".join(q for q, _ in fake.calls)
 
 
-def test_both_queries_push_skip_limit_before_collect_and_drop_the_slice() -> None:
-    """The finding: SKIP/LIMIT must precede collect() and the `all_rows[$offset..` slice is gone."""
+def test_both_queries_prove_eligibility_before_paging_and_hydrate_only_the_page() -> None:
+    """Count and page share proof; SKIP/LIMIT precede narrative materialisation."""
     fake = _RecordingNeo4j(_page_routes(total=1, contributors=[], entries=[]))
     repo = _Repo(fake)
     repo.fetch_scalar_authority_contributors(view_uuid="v1", limit=8, offset=2, namespace="ns")
     repo.list_scalar_history_entries(view_uuid="v1", limit=8, offset=2, namespace="ns")
 
-    for query, _ in fake.calls:
-        assert "all_rows[$offset" not in query
-        assert "size(all_rows)" not in query
-        if "SKIP" in query:
-            # SKIP and LIMIT must appear BEFORE the page-building collect() aggregation. (A
-            # preceding collect(DISTINCT ...) -- e.g. in the history query -- must stay before the
-            # pagination, so we anchor on the LAST collect, which is the projection.)
-            skip = query.index("SKIP $offset")
-            limit = query.index("LIMIT $limit")
-            collect = query.rindex("collect(")
-            assert skip < collect and limit < collect, "SKIP/LIMIT must precede collect()"
-            # Both pagination tokens survive on the page query.
-            assert "SKIP $offset" in query and "LIMIT $limit" in query
-
     # Every call is either the count query or the paged query.
     assert len(fake.calls) == 4
+    for count_index, narrative in [(0, "turn.text"), (2, "[:ADMITTED_ON]")]:
+        count, count_params = fake.calls[count_index]
+        page, page_params = fake.calls[count_index + 1]
+        proof, suffix = count.rsplit(" RETURN count(*) AS total", maxsplit=1)
+        assert not suffix and page.startswith(proof)
+        assert count_params == {k: v for k, v in page_params.items() if k not in ("offset", "limit")}
+        assert "scalar_read_cutoff" in count_params
+        assert "all_rows[$offset" not in page
+        assert "size(all_rows)" not in page
+        assert narrative not in count
+        # Source ownership and erasure can determine eligibility, so their joins are
+        # allowed before paging. Only the returned text/link hydration is page-bound.
+        assert "OPTIONAL MATCH" in proof and "ErasureMarker" in proof
+        assert page.index("SKIP $offset") < page.index("LIMIT $limit") < page.index(narrative)
+        assert page.index("LIMIT $limit") < page.index("WITH collect({")
 
 
 def test_total_is_a_real_count_not_the_size_of_the_collected_list() -> None:
@@ -164,3 +165,48 @@ def test_parameters_are_still_named_the_same() -> None:
     assert "offset" in page_params and "limit" in page_params
     assert page_params["offset"] == 2 and page_params["limit"] == 8
     assert "$offset" in page_query and "$limit" in page_query and "$view_uuid" in page_query
+
+
+def test_latest_history_page_uses_count_to_place_one_bounded_page() -> None:
+    fake = _RecordingNeo4j(_page_routes(total=17, entries=[{"ordinal": 15}, {"ordinal": 16}]))
+    result = _Repo(fake).list_scalar_history_entries(
+        view_uuid="v1", namespace="ns", limit=2, offset=None, include_occurrences=False,
+    )
+    assert result == {"entries": [{"ordinal": 15}, {"ordinal": 16}],
+                      "total": 17, "next_offset": None}
+    assert len(fake.calls) == 2
+    assert fake.calls[1][1]["offset"] == 15 and fake.calls[1][1]["limit"] == 2
+    assert all(params["include_occurrences"] is False for _, params in fake.calls)
+    assert all(tenant_scope_cypher("v") in query for query, _ in fake.calls)
+
+
+@pytest.mark.unit
+def test_history_drilldown_derives_occurrence_time_from_paged_turn() -> None:
+    from types import SimpleNamespace
+
+    from menhir.services.scalar_view_items import fetch_scalar_view_items
+
+    entry = {
+        "assertion_id": "a1", "ordinal": 0, "operation": "occurrence",
+        "value": 1, "stated_span": "viewed a 1-bedroom condo",
+        "valid_at": "2023-03-08T10:00:00+00:00", "time_basis": "episode_reference",
+        "turn_text": "Other context. I viewed a 1-bedroom condo on February 10th.",
+    }
+    fake = _RecordingNeo4j(_page_routes(total=1, entries=[entry]))
+    adapter = SimpleNamespace(
+        fetch_scalar_authority_contributors=lambda **kwargs: {"total": 0, "contributors": []},
+        list_scalar_history_entries=_Repo(fake).list_scalar_history_entries,
+    )
+    out = fetch_scalar_view_items(adapter, view_uuid="v1", namespace="ns")
+    count, page = (query for query, _ in fake.calls)
+    assert "te.text" not in count
+    projection = page.split("LIMIT $limit", 1)[1]
+    assert "time_basis: a.time_basis" in projection
+    assert "turn_text:" in projection and "te.text" in projection
+    assert out["kind"] == "scalar_history"
+    item, = out["items"]
+    assert item["relation"] == "HISTORY_ENTRY"
+    assert item["event_at"].startswith("2023-02-10")
+    assert "on February 10th" in item["source_sentence"]
+    assert "Other context" not in item["source_sentence"]
+    assert "turn_text" not in item

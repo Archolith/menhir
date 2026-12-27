@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from menhir.infrastructure.erasure_fence import ErasureFenceRepository, SealResult
+from menhir.infrastructure.namespace_erase_members import NamespaceMembers
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure import operation_owner as oo
@@ -48,7 +49,16 @@ class FakeAdapter:
     def capture_namespace_uuids(self, group_id: str, *, namespace: str | None = None):
         return list(self.members)
 
-    def delete_namespace(self, group_id: str, *, namespace: str | None = None) -> int:
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id: str, *, namespace: str | None = None):
+        return []
+
+    def capture_namespace_members(self, group_id: str, *, namespace: str | None = None):
+        return NamespaceMembers(frozenset(self.members), frozenset(), 0)
+
+    def delete_namespace(self, group_id: str, *, namespace: str | None = None, attempt=None) -> int:
         self.deleted_namespaces.append(group_id)
         return len(self.members)
 
@@ -373,6 +383,12 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
     fence.sealed_closure_uuids.return_value = {"root"}
     fence.rederive_flagged_uuids.return_value = set()
     fence.read_purge_receipt.side_effect = [({"edge", "absorbed"}, {"live"}), (set(), set())]
+    from tests.test_erasure_graph_step_record import _attempt_surface
+
+    _attempt_surface(fence)
+    receipt = [("n1", ["edge", "absorbed"], ["live"])]
+    # Seal-time checkpoint, the count read after the delete, then the release.
+    fence.read_purge_receipt_nodes.side_effect = [receipt, [], []]
     coord = _coordinator(tmp_path, adapter)
     db = tmp_path / "t.db"
     for item in ("edge", "absorbed", "live", "unrelated"):
@@ -391,17 +407,19 @@ def test_restart_imports_graph_only_receipt_before_purge(tmp_path):
             ("DERIVED_UUID", "absorbed"), ("FLAGGED_UUID", "live"),
         }
 
-    fence.clear_purge_receipt.side_effect = validate_handoff
+    fence.clear_purge_receipt_nodes.side_effect = lambda a, _n: validate_handoff(a.op_id)
     result, _ = coord.replay_prepared_row({"op_id": "restart"}, owner_token=oo.process_owner_token())
     assert result == "REPLAYED"
-    fence.clear_purge_receipt.assert_called_once_with("restart")
+    fence.clear_purge_receipt_nodes.assert_called_once()
+    attempt, cleared = fence.clear_purge_receipt_nodes.call_args[0]
+    assert (attempt.op_id, cleared) == ("restart", receipt)
     assert adapter.deleted_nodes == ["root"]
     for item in ("edge", "absorbed", "live"):
         assert _revision_values(db, item) == [(None, None)]
     assert _revision_values(db, "unrelated") == [("secret", "secret")]
 
 
-def test_partial_seal_is_released_without_deletion(tmp_path):
+def test_partial_seal_stays_closed_without_deletion(tmp_path):
     adapter = FakeAdapter()
     adapter.backend = Mock()
     fence = adapter.backend.erasure_fence.return_value
@@ -409,7 +427,7 @@ def test_partial_seal_is_released_without_deletion(tmp_path):
     coord = _coordinator(tmp_path, adapter)
     with pytest.raises(RuntimeError, match="seal interrupted"):
         coord.erase_memory("root")
-    fence.release.assert_called_once_with(fence.seal_memory.call_args.args[0])
+    fence.release.assert_not_called()  # only the retry or an operator opens it (ADR 0028)
     assert adapter.deleted_nodes == []
 
 
@@ -801,7 +819,9 @@ def test_waiver_silences_the_accepted_batch(tmp_path):
 
     with sqlite3.connect(db) as conn:
         assert count_unaddressable_content(conn)["mcp_events.payload_preview"] == 2
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
         assert count_unaddressable_content(conn) == {}
 
@@ -821,7 +841,9 @@ def test_waiver_does_not_cover_rows_stranded_afterwards(tmp_path):
     _coordinator(tmp_path, FakeAdapter())
     _seed_mcp_event(db, node_uuid=None, preview="legacy row")
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
         assert count_unaddressable_content(conn) == {}
 
@@ -839,7 +861,9 @@ def test_erasure_reports_erased_again_once_residue_is_accepted(tmp_path):
     _seed_revision(db, "n-1")
     _seed_mcp_event(db, node_uuid=None)
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
 
     assert coord.erase_memory("n-1")["reason"] == ERASED
@@ -854,7 +878,9 @@ def test_a_new_stranding_reopens_the_incomplete_verdict(tmp_path):
     coord = _coordinator(tmp_path, FakeAdapter(present=True))
     _seed_mcp_event(db, node_uuid=None, preview="legacy row")
     with sqlite3.connect(db) as conn:
-        record_residue_waiver(conn, note="legacy batch, accepted")
+        record_residue_waiver(
+            conn, note="legacy batch, accepted", columns=["mcp_events.payload_preview"]
+        )
         conn.commit()
 
     _seed_mcp_event(db, node_uuid=None, preview="new stranding")

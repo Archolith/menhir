@@ -9,6 +9,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from menhir.config.snapshot_mode import SNAPSHOT_RECEIVE_MODE_ENV
+from menhir.infrastructure.structure_write_fence import (
+    StructureNameConflict,
+    StructureNameOwned,
+)
 from menhir.mcp.tools.ingest import snapshot_staging
 from menhir.mcp.tools.ingest.add_memory import AddMemoryTool
 from menhir.mcp.tools.ingest.add_memory_and_track import AddMemoryAndTrackTool
@@ -253,7 +257,7 @@ async def test_review_candidate_missing() -> None:
     backend = MagicMock()
     backend.fetch_candidate = AsyncMock(return_value=None)
     backend.fetch_memory_by_uuid = AsyncMock(return_value=None)
-    backend.reject_candidate = AsyncMock(return_value=False)
+    backend.reject_candidate = AsyncMock(return_value={"status": "not_found"})
     result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="reject")
     error_of(result, code="not_found")
     assert text_of(result) == "No candidate awaiting review with uuid=c."
@@ -267,6 +271,21 @@ async def test_review_candidate_already_approved() -> None:
     result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="approve")
     error_of(result, code="not_found")
     assert "already approved" in text_of(result)
+
+
+async def test_review_candidate_structured_is_unsupported() -> None:
+    backend = MagicMock()
+    backend.fetch_candidate = AsyncMock(return_value={"uuid": "c"})
+    backend.approve_candidate = AsyncMock(
+        return_value={
+            "status": "unsupported",
+            "uuid": "c",
+            "reason": "structured candidate approval is not available yet",
+        }
+    )
+    result = await _tool(ReviewCandidateTool, backend).execute(uuid="c", decision="approve")
+    error = error_of(result, code="unsupported")
+    assert error["message"] == "structured candidate approval is not available yet"
 
 
 # --- ingest_document / ingest_project ------------------------------------------------------------
@@ -347,6 +366,59 @@ async def test_ingest_project_rename_is_a_name_conflict_refusal(monkeypatch) -> 
     error_of(result, code="name_conflict")
     assert text_of(result) == message
     assert "already indexed as 'old-name'" in text_of(result)
+
+
+@pytest.mark.parametrize(
+    ("exception", "message"),
+    [
+        (
+            StructureNameConflict,
+            "Refusing to write structure under the name 'new-name' for pid-1: this checkout is "
+            "already indexed as 'old-name'. Nothing was written.",
+        ),
+        (
+            StructureNameOwned,
+            "Refusing to write structure under the name 'shared' for pid-1: that name is already "
+            "owned by bound project identity pid-2. Nothing was written.",
+        ),
+    ],
+)
+async def test_ingest_document_name_ownership_refusal_is_a_name_conflict(
+    tmp_path, monkeypatch, exception, message
+) -> None:
+    """A structure-name refusal is a name_conflict refusal and queues no episode."""
+    doc = tmp_path / "d.md"
+    doc.write_text("x", encoding="utf-8")
+    backend = MagicMock()
+    backend.ingest_document = AsyncMock(side_effect=exception(message))
+    backend.queue_episode = AsyncMock()
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.ingest_document.get_mcp_session",
+        lambda: SimpleNamespace(session_id="s", user_id="u"),
+    )
+    result = await _tool(IngestDocumentTool, backend).execute(path=str(doc))
+    error_of(result, code="name_conflict")
+    assert text_of(result) == message
+    backend.queue_episode.assert_not_awaited()
+
+
+async def test_ingest_project_name_owned_is_a_name_conflict_refusal(monkeypatch) -> None:
+    """A name owned by another bound project is a refusal, not an internal error."""
+    message = (
+        "Refusing to write structure under the name 'shared' for pid-1: that name is already "
+        "owned by bound project identity pid-2. Nothing was written."
+    )
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.ingest_project.get_mcp_session",
+        lambda: SimpleNamespace(session_id="s", user_id="u"),
+    )
+    monkeypatch.setattr(
+        "menhir.mcp.tools.ingest.ingest_project.execute_project_ingest",
+        AsyncMock(side_effect=StructureNameOwned(message)),
+    )
+    result = await _tool(IngestProjectTool, MagicMock()).execute(path="/x", name="shared")
+    error_of(result, code="name_conflict")
+    assert text_of(result) == message
 
 
 # --- snapshot staging ----------------------------------------------------------------------------

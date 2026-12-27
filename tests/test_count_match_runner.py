@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.count_decide import DECIDE_K
 from menhir.domain.count_match import RELATED_POOL_LIMIT, UNDECIDED_SWEEP_LIMIT
 from menhir.services.counting_consolidation import (
@@ -95,6 +96,9 @@ class _Graph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list_counting_dirty_namespaces", **kw)
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load_next_counting_batch", namespace, **kw)
@@ -290,7 +294,7 @@ def test_bridge_resolution_reaches_perception_only_under_match(perception):
 # ------------------------------------------------------------------ C.2 match on
 
 @pytest.mark.unit
-@pytest.mark.parametrize("extract_v2,version", [(False, "cv1+m"), (True, "cv1+x2+m")])
+@pytest.mark.parametrize("extract_v2,version", [(False, "cv1+m"), (True, "cv1+x3+m")])
 def test_match_on_decides_records_then_rebuilds(perception, extract_v2, version):
     # Fails if match is not threaded (version/prompt/service), if decisions are written with the
     # wrong claim identity, if the rebuild happens before the record, or the tally is wrong.
@@ -506,10 +510,10 @@ def test_flag_sweep_default_is_match_off():
 @pytest.mark.unit
 def test_effective_perceiver_version_suffixes():
     assert effective_counting_perceiver_version("v1", False, False) == "v1"
-    assert effective_counting_perceiver_version("v1", True, False) == "v1+x2"
+    assert effective_counting_perceiver_version("v1", True, False) == "v1+x3"
     assert effective_counting_perceiver_version("v1", False, True) == "v1+m"
-    assert effective_counting_perceiver_version("v1", True, True) == "v1+x2+m"
-    assert effective_counting_perceiver_version("v1") == "v1+x2+m"
+    assert effective_counting_perceiver_version("v1", True, True) == "v1+x3+m"
+    assert effective_counting_perceiver_version("v1") == "v1+x3+m"
 
 
 @pytest.mark.unit

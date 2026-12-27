@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid as uuidlib
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +93,36 @@ def test_now_is_the_current_instant(store: Any, tag: str) -> None:
     assert before <= at <= datetime.now(UTC)
 
 
+def test_now_shifted_is_the_current_instant_moved_by_the_seconds(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    shift = 3600
+    now = datetime.now(UTC)
+    # FalkorDB reads the bound instants; Neo4j reads the seconds. Each binds what its form needs.
+    params = {"t": tag, "shift_s": shift}
+    if d.native:
+        params["later_at"] = (now + timedelta(seconds=shift)).isoformat()
+        params["earlier_at"] = (now - timedelta(seconds=shift)).isoformat()
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, "
+        f"later: {d.now_shifted('shift_s', param='later_at', later=True)}, "
+        f"earlier: {d.now_shifted('shift_s', param='earlier_at', later=False)}}})",
+        params=params,
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.later AS later, n.earlier AS earlier",
+        params={"t": tag},
+    )
+    got = {}
+    for key in ("later", "earlier"):
+        raw = rows[0][key]
+        if hasattr(raw, "to_native"):
+            raw = raw.to_native()
+        got[key] = decode_instant(raw)
+    slack = timedelta(seconds=60)
+    assert abs(got["later"] - (now + timedelta(seconds=shift))) < slack
+    assert abs(got["earlier"] - (now - timedelta(seconds=shift))) < slack
+
+
 def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) -> None:
     d = dialect_for(store)
     store.execute(
@@ -108,6 +138,69 @@ def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) 
     assert rows[0] == {
         "s": True, "e": True, "n": False, "f": False, "b": False, "l": False, "missing": False,
     }
+
+
+def test_vector_stores_the_list_and_reads_it_back(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        f"CREATE (:DialectProbe {{dialect_tag: $t, v: {d.vector('$v')}}})",
+        params={"t": tag, "v": [0.5, -0.25]},
+    )
+    rows = store.execute("MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.v AS v", params={"t": tag})
+    assert [float(x) for x in rows[0]["v"]] == [0.5, -0.25]
+
+
+def test_cosine_similarity_is_on_the_one_plus_cos_scale(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    cases = {
+        "identical": ([1.0, 0.0], 1.0),
+        "orthogonal": ([0.0, 1.0], 0.5),
+        "opposite": ([-1.0, 0.0], 0.0),
+    }
+    forms = {
+        "stored_vector": (d.vector("$v"), "n.v"),
+        "plain_list": ("$v", d.vector("n.v")),
+    }
+    for form, (write, stored) in forms.items():
+        for name, (vector, expected) in cases.items():
+            store.execute(
+                f"CREATE (:DialectProbe {{dialect_tag: $t, form: $form, k: $k, v: {write}}})",
+                params={"t": tag, "form": form, "k": name, "v": vector},
+            )
+            rows = store.execute(
+                f"MATCH (n:DialectProbe {{dialect_tag: $t, form: $form, k: $k}}) "
+                f"RETURN {d.cosine_similarity(stored, '$q')} AS cosine",
+                params={"t": tag, "form": form, "k": name, "q": [1.0, 0.0]},
+            )
+            assert rows[0]["cosine"] == pytest.approx(expected, abs=1e-6), (form, name)
+
+
+def test_instant_value_binds_what_instant_parameter_reads(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    when = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC).isoformat()
+    store.execute(
+        f"CREATE (:DialectProbe {{dialect_tag: $t, at: {d.instant_parameter('at')}}})",
+        params={"t": tag, "at": d.instant_value(when)},
+    )
+    rows = store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) RETURN n.at = {d.instant_parameter('at')} AS same",
+        params={"t": tag, "at": d.instant_value(when)},
+    )
+    assert rows[0]["same"] is True
+
+
+def test_regex_matches_an_anchored_pattern_against_the_whole_string(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        "CREATE (:DialectProbe {dialect_tag: $t, hit: 'src/app.py', miss: 'see src/app.py now'})",
+        params={"t": tag},
+    )
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN "
+        f"{d.regex_matches('n.hit', 'rx')} AS hit, {d.regex_matches('n.miss', 'rx')} AS miss",
+        params={"t": tag, "rx": r"^src/[a-z]+\.py$"},
+    )
+    assert rows[0] == {"hit": True, "miss": False}
 
 
 def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:

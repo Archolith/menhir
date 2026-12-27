@@ -1,0 +1,231 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "a386daa240ead21c5c1f301e12e5332a8f217db1",
+        "path": "src/menhir/api/routes_recall.py"
+      },
+      {
+        "blob": "ecb10882db751aac286462760b3db173e5c1e2b0",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "2f7420ac9c3233efe112a6d2897b4c59ede52a81",
+        "path": "src/menhir/domain/recall_provenance.py"
+      },
+      {
+        "blob": "e0d7b006074b164eaba1f360f2d9c354bac2d03c",
+        "path": "src/menhir/domain/self_identity.py"
+      },
+      {
+        "blob": "d3eddc8e4e20345113819247fd632ee077bc6c17",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "ed618b735c9080e446706517098e754dce267db7",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "ae739b46721a265cbc25a8610dcbee9d5558eab2",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "1d4d75bfd7588a98a24879eeeee5da380edcc8c0",
+        "path": "tests/test_recall_provenance.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_recall.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/resources.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/recall_pipeline_run.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_recall_provenance.py [29 passed, 1 warning in 0.80s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1c8fb9d145bd914c2df9ca44b8de2acf6af13be4e4f417d5605bcaa3ebfb3264"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F01",
+      "status": "open",
+      "summary": "provenance query joins epi/receipt/TurnEvidence without tenant scope (memory_queries_provenance.py:175,180,187-188,211-212) (src/menhir/infrastructure/memory_queries_provenance.py:175, 180, 187-188, 211-212, 230, 235) [P3]; related #899"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F02",
+      "status": "open",
+      "summary": "string/non-iterable `sources` mishandled (src/menhir/domain/recall_provenance.py:45, 49, 73; src/menhir/services/recall_pipeline_run.py:1725-1726) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F03",
+      "status": "open",
+      "summary": "domain re-sorts turn ids lexicographically, discarding earliest-first query order; native vs Neo4j branches differ (src/menhir/domain/recall_provenance.py:73, 78; src/menhir/infrastructure/memory_queries_provenance.py:200-205, 242-245, 252-257) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F04",
+      "status": "open",
+      "summary": "untested placeholder types / dedup / blank ids (tests/test_recall_provenance.py:34-37, 51-56, 60-72) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "73549773-ae62-4d5f-a689-eb2974003a1d/F05",
+      "status": "open",
+      "summary": "future first_seen_at and blank turn id pass through (src/menhir/domain/recall_provenance.py:69-72, 77) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "73549773-ae62-4d5f-a689-eb2974003a1d",
+  "reviewed_at": "2026-12-16T07:47:55Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S4.1.6 at c49df407. Lanes (S4.1.6; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S4.1.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "`derive_recall_provenance` wired in `recall_pipeline_run.py:1717`; `provenance_label` consumed at all five renderer sites cited in I4, verified by search. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Classification logic at `recall_provenance.py:54-68` matches I2; no forbidden state reachable via `derive_recall_provenance` (direct `RecallProvenance(said_by=...)` construction is unvalidated but only used internally/tested). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure function, no shared state; pipeline attaches provenance post-rank via `asyncio.to_thread` with no writes. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 3: a `TypeError` from malformed row data is re-raised as a programming error (`recall_pipeline_run.py:1725-1726`), breaking recall instead of degrading.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "Sources/turn ids de-duplicated and sorted (`:47-53`, `:73`); exact-string dedup quirk is documented in I1. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 1: cross-namespace joined episodes can contribute disclosed `sources`/`turn_evidence_ids`.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "No setting involved; pipeline-to-renderer wiring verified end to end. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Turn ids capped at 5 (`:17`, `:78`); one batched query per recall (`recall_pipeline_run.py:1710-1715`). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Human-source set imported by identity from `self_identity.py:156`, pinned by `test_human_set_is_the_gate_set_not_a_copy`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "Module docstring (`:1-7`) matches behavior; infra docstring at `memory_queries_provenance.py:155-160` matches I5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Pipeline logs `logger.exception(\"Result provenance enrichment failed; continuing without labels\")` (`recall_pipeline_run.py:1728`), distinguishable from legitimate absence in logs without sensitive data. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 2: provenance query has no `erasing_ops`/erase-marker/retired check on joined episodes, receipts, or turns.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding 6: `first_seen_at` is passed through unbounded, including future-dated values.",
+      "verdict": "pass"
+    }
+  ]
+}

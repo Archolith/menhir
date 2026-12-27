@@ -16,6 +16,8 @@ from menhir.services.scalar_state_service import ScalarStateService
 from tests.view_baselines import corpus
 from tests.view_baselines.golden import assert_matches_golden
 from tests.view_baselines.normalize import normalize
+from menhir.infrastructure.publish_fence import NEW_TEXT
+from tests._erasure_fence_fakes import OpenGate
 
 KEEP = [corpus.subject_uuid(ns, s) for ns in corpus.NAMESPACES for s in ("me", "cat")]
 
@@ -66,7 +68,7 @@ class _Source:
         return self._rows(subject_uuid)
 
 
-class _Sink:
+class _Sink(OpenGate):
     """Recording sink: every write kwarg is kept; view_key is deterministic and no uuid is returned
     (so no provenance edges are drawn and nothing is retired)."""
 
@@ -74,11 +76,13 @@ class _Sink:
         self.calls: list[dict[str, Any]] = []
 
     def record_scalar_state(self, **kwargs):
+        kwargs.pop("read_epoch")
         self.calls.append({"method": "record_scalar_state", **kwargs})
         return {"view_key": f"state|{kwargs['subject_uuid']}|{kwargs['attribute']}|{kwargs['scope']}"
                             f"|{kwargs['unit']}", "created": True}
 
     def record_scalar_history(self, **kwargs):
+        kwargs.pop("read_epoch")
         self.calls.append({"method": "record_scalar_history", **kwargs})
         return {"view_key": f"history|{kwargs['subject_uuid']}|{kwargs['attribute']}|{kwargs['scope']}"
                             f"|{kwargs['unit']}", "created": True}
@@ -134,6 +138,7 @@ class _TimelineAdapter:
         self.calls: list[dict[str, Any]] = []
 
     def record_timeline(self, **kwargs):
+        kwargs.pop("read_epoch")
         self.calls.append(kwargs)
         return {"created": True}
 
@@ -142,7 +147,7 @@ def test_timeline_fold_baseline():
     adapter = _TimelineAdapter()
     res = fold_events_to_timeline(
         graph_adapter=adapter, subject=corpus.TIMELINE_SUBJECT,
-        events=list(corpus.TIMELINE_EVENTS), namespace=corpus.NS_A, source=corpus.SOURCE, embed=None)
+        events=list(corpus.TIMELINE_EVENTS), namespace=corpus.NS_A, source=corpus.SOURCE, embed=None, read_epoch=NEW_TEXT)
     assert res["entries"] == 5                                   # one duplicate (when, identity) dropped
     assert adapter.calls[0]["name_embedding"] is None
     assert_matches_golden("fold_timeline", _norm({"calls": adapter.calls, "result": res}))

@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "S4.4.2",
+  "title": "Merge undo",
+  "responsibility": "Undo a committed merge from its journaled snapshot, undo an older merge from its audit entry with every loss reported, keep an undo and a split of the same facts from crossing, and report which past merges can still be undone exactly.",
+  "parent": "S4.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/domain/merge_delta.py",
+    "src/menhir/services/legacy_unmerge_coordinator.py",
+    "src/menhir/services/merge_recoverability.py",
+    "src/menhir/services/split_unmerge_guard.py",
+    "src/menhir/services/unmerge_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/domain/erasure.py",
+    "src/menhir/domain/merge_snapshot.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/saga_erasure_epoch.py",
+    "src/menhir/services/saga_reconcile_outcomes.py",
+    "src/menhir/services/saga_writer_heartbeat.py",
+    "src/menhir/services/saga_writer_outcomes.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/unmerge_coordinator.py#UnmergeCoordinator.unmerge",
+    "src/menhir/services/unmerge_coordinator.py#UnmergeCoordinator.replay_prepared_row",
+    "src/menhir/services/legacy_unmerge_coordinator.py#LegacyUnmergeCoordinator.unmerge_legacy",
+    "src/menhir/services/split_unmerge_guard.py#find_split_blocking_unmerge",
+    "src/menhir/services/split_unmerge_guard.py#find_unmerge_blocking_split",
+    "src/menhir/domain/legacy_snapshot.py#parse",
+    "src/menhir/domain/merge_delta.py#replay_survivor_merge",
+    "src/menhir/services/merge_recoverability.py#inventory"
+  ],
+  "tests": [
+    "tests/infrastructure/test_entity_merge_backend_parity.py",
+    "tests/infrastructure/test_falkor_unmerge_live.py",
+    "tests/test_cf232_legacy_unmerge_ownership.py",
+    "tests/test_erasure_merge_undo.py",
+    "tests/test_erasure_merge_undo_online.py",
+    "tests/test_legacy_unmerge_live.py",
+    "tests/test_merge_delta.py",
+    "tests/test_merge_keeps_fact_edges_live.py",
+    "tests/test_merge_keeps_fact_edges_plan.py",
+    "tests/test_merge_mention_surfaces_plan.py",
+    "tests/test_merge_retention_live.py",
+    "tests/test_merge_retention_rule1.py",
+    "tests/test_review_fixes_1046_live.py",
+    "tests/test_saga_recovery_matrix_live.py",
+    "tests/test_saga_writer_counterexamples.py",
+    "tests/test_split_unmerge_guard.py",
+    "tests/test_split_unmerge_guard_live.py",
+    "tests/test_unmerge_coordinator_live.py",
+    "tests/test_unmerge_precondition.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An undo starts only from the merge's recorded after-state; the erasure epoch is read before any text, and a missing linked node refuses the whole undo. (src/menhir/services/unmerge_coordinator.py:215-249; src/menhir/services/unmerge_coordinator.py:279-296)"
+    },
+    {
+      "id": "I2",
+      "text": "If the survivor no longer holds exactly what the merge wrote, the undo is refused and the newer values are kept. (src/menhir/services/unmerge_coordinator.py:267-277; src/menhir/domain/merge_delta.py:154-182)"
+    },
+    {
+      "id": "I3",
+      "text": "A split of the survivor since the merge, or any split that moved or is moving one of the facts to restore, blocks an undo before PREPARE and again before the write; a split request that cannot be read blocks it too. (src/menhir/services/unmerge_coordinator.py:255-265; src/menhir/services/unmerge_coordinator.py:603-617; src/menhir/services/split_unmerge_guard.py:116-201)"
+    },
+    {
+      "id": "I4",
+      "text": "A legacy undo never claims to be exact: every result says exact False, a merge outside the approved manifest is refused, and without acknowledge_degraded only a preview is returned. (src/menhir/services/legacy_unmerge_coordinator.py:248-320; src/menhir/domain/legacy_snapshot.py:95-113)"
+    },
+    {
+      "id": "I5",
+      "text": "Survivor properties are reconstructed by a pure replay of the merge rule, so the forward merge and its undo cannot disagree silently. (src/menhir/domain/merge_delta.py:52-98)"
+    },
+    {
+      "id": "I6",
+      "text": "The recoverability inventory only reads: it classifies past merges and never writes or invents a snapshot. (src/menhir/services/merge_recoverability.py:115-219)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S4.4.1",
+    "S4.4.3",
+    "S6.4.7",
+    "S7.3.3"
+  ],
+  "exclusions": []
+}

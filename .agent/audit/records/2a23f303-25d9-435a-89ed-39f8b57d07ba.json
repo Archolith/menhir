@@ -1,0 +1,269 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "5940920c78c1351bd785eea170c452a661c02d5c",
+        "path": "src/menhir/core/backend_runtime_data_ops_structure.py"
+      },
+      {
+        "blob": "64eda2d5d12a89e2acc9a63c6838d01aada506c1",
+        "path": "src/menhir/domain/structure_paths.py"
+      },
+      {
+        "blob": "1f481633cea2c69a63b3511e29b360671669e00f",
+        "path": "src/menhir/infrastructure/graph_structure_reads.py"
+      },
+      {
+        "blob": "4fec4c86975c75427405226c8aa356692e15e0d9",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_structure.py"
+      },
+      {
+        "blob": "505338c995f72d39d3dc5355a286325454a131a3",
+        "path": "src/menhir/infrastructure/structure_queries_index.py"
+      },
+      {
+        "blob": "2f276ef1ea28b52e88e2ba9b4cb5d3ef3979ac4e",
+        "path": "src/menhir/infrastructure/structure_queries_reads.py"
+      },
+      {
+        "blob": "c86f9a83154ccf4aae030275991d5edad9fcd586",
+        "path": "src/menhir/mcp/tools/base.py"
+      },
+      {
+        "blob": "0ae2baed5cedf49929cb5b536e067ad5392dddcf",
+        "path": "src/menhir/mcp/tools/recall/__init__.py"
+      },
+      {
+        "blob": "9c4d0c70b00a91dc33936b3f5b31d406af6d0d6b",
+        "path": "src/menhir/mcp/tools/recall/query_structure.py"
+      },
+      {
+        "blob": "53a09974547378cf98fa66018063384fc88f1b90",
+        "path": "tests/mcp/test_coercion_and_namespace_notes.py"
+      },
+      {
+        "blob": "4c79ed0b5796cbd5aeb11c02f06a8005715bb174",
+        "path": "tests/mcp/test_error_contract_conflict_recall.py"
+      },
+      {
+        "blob": "8a17cac6e3d7a8be56ab690d45fefd0a3c22328a",
+        "path": "tests/test_cf164_structure_query_allowlist.py"
+      },
+      {
+        "blob": "b1b48a69102a3a6c468709eca5e1360f37a1bba5",
+        "path": "tests/test_query_structure_tool.py"
+      },
+      {
+        "blob": "8986cdf36a0cbf21851a84ea4fb348d361f91123",
+        "path": "tests/test_structure_edges_c2.py"
+      },
+      {
+        "blob": "28e4b84e86df38aeb43584d0f7bcf0b8fd2f579e",
+        "path": "tests/test_structure_query_paths.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/tools/recall/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_query_structure_tool.py tests/test_structure_query_paths.py tests/test_cf164_structure_query_allowlist.py tests/test_structure_edges_c2.py tests/mcp/test_coercion_and_namespace_notes.py tests/mcp/test_error_contract_conflict_recall.py [178 passed, 1 skipped, 1 warning in 5.61s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "66d171eabad156d9c7d856bce9858ff032429ea8fbda1cdaa247359704673331"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F01",
+      "status": "open",
+      "summary": "overview omits the coverage section when `known` is false (query_structure.py:860-874) (src/menhir/mcp/tools/recall/query_structure.py:860-874) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F02",
+      "status": "open",
+      "summary": "`doc_type` comment promises a filter the tool never sends; `documents` not in `_NORMALIZED_QUERY_TYPES` (query_structure.py:435-438) (src/menhir/mcp/tools/recall/query_structure.py:435-438) [P3]; related #1301; see also S5.2.2 F01 (same defect (documents path filter is not normalised)); S5.2.3 F01 (same defect (documents path filter is not normalised))"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F03",
+      "status": "open",
+      "summary": "comma in a file name is split by `path.split(\",\")` (query_structure.py:396, 410, 467-473) (src/menhir/mcp/tools/recall/query_structure.py:396, 410, 467-473) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F04",
+      "status": "open",
+      "summary": "dead suffix branch in the `files` query (query_structure.py:301-308) (src/menhir/mcp/tools/recall/query_structure.py:301-308) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F05",
+      "status": "open",
+      "summary": "blast_radius with no namespace forwards None, memory previews and TODOs are unfiltered across silos (query_structure.py:400-404; graph_structure_reads.py:390-404, 603) (src/menhir/mcp/tools/recall/query_structure.py:400-404, 659-680) [P3]; see also S5.2.3 F05 (same finding (blast_radius with no namespace reads all silos))"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F06",
+      "status": "open",
+      "summary": "formatters index payload keys directly (query_structure.py:164-183, 315-329, 836) (src/menhir/mcp/tools/recall/query_structure.py:164-183, 315-320, 329, 364, 836) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F07",
+      "status": "open",
+      "summary": "sync os.path.isdir per project in the async endpoint, extra probe round-trip (query_structure.py:46, 165, 231, 495-509) (src/menhir/mcp/tools/recall/query_structure.py:46, 165, 231, 495-509) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F08",
+      "status": "open",
+      "summary": "stale banner/notes dropped for refusals other than not_indexed (query_structure.py:266-274) (src/menhir/mcp/tools/recall/query_structure.py:266-274) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "2a23f303-25d9-435a-89ed-39f8b57d07ba/F09",
+      "status": "open",
+      "summary": "probe failure collapses to None (query_structure.py:501-509) (src/menhir/mcp/tools/recall/query_structure.py:501-509) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2a23f303-25d9-435a-89ed-39f8b57d07ba",
+  "reviewed_at": "2026-12-16T13:50:44Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.2.1 at c49df407. Lanes (S5.2.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.2.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "NAMESPACED readonly `menhir:read` tool (:118-131) registered in RECALL_TOOLS (__init__.py:12) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. findings #1, #2 break I3/I8; I1/I2/I5/I6 hold in code",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "read-only dispatch, no writes; only sync `isdir` concern in finding #8 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "no durable steps in this tool; refusals are terminal answers No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "namespace reaches blast_radius backend (:400-404); other modes intentionally ignore it No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. findings #2, #3, #5, #6 have no covering assertions in listed tests",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "related-memory previews labelled with anchor source and truncation (:659-671); erasure aspect in finding #10 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F01, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. finding #10",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "no current-value/time logic in this file beyond ignored `last_write.at`",
+      "verdict": "not_run"
+    }
+  ]
+}

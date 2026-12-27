@@ -127,9 +127,6 @@
           <span><span class='muted'>success</span><b class='rate {{ 'good' if p.success_rate_pct >= 90 else 'warn' if p.success_rate_pct >= 70 else 'bad' }}'>{{ p.success_rate_pct }}%</b></span>
           <span><span class='muted'>errors</span><b>{{ p.errors }}</b></span>
           <span><span class='muted'>p50</span><b>{{ p.typical_p50_ms if p.typical_p50_ms is not none else '-' }}<small class='muted'>ms</small></b></span>
-          {% if p.avg_score is not none %}
-          <span><span class='muted'>useful</span><b class='rate {{ 'good' if p.avg_score >= 0.7 else 'warn' if p.avg_score >= 0.4 else 'bad' }}'>{{ '%.2f'|format(p.avg_score) }}</b></span>
-          {% endif %}
         </div>
       </div>
       {% endfor %}
@@ -150,8 +147,6 @@
             <th data-key='total_calls' data-type='num' class='sorted desc'>Calls</th>
             <th data-key='calls_per_day' data-type='num'>Calls/day</th>
             <th data-key='success_rate_pct' data-type='num'>Success %</th>
-            <th data-key='avg_score' data-type='num' title='Self-reported usefulness (0-1), agent_inference grade'>Usefulness</th>
-            <th data-key='rated_pct' data-type='num' title='Share of recalls that received a rating'>Rated %</th>
             <th data-key='p50_ms' data-type='num'>p50 ms</th>
             <th data-key='p95_ms' data-type='num'>p95 ms</th>
             <th data-key='avg_result_size' data-type='num'>Avg result</th>
@@ -169,14 +164,6 @@
             <td data-success_rate_pct='{{ f.success_rate_pct }}'>
               <span class='rate {{ 'good' if f.success_rate_pct >= 90 else 'warn' if f.success_rate_pct >= 70 else 'bad' }}'>{{ f.success_rate_pct }}%</span>
             </td>
-            <td data-avg_score='{{ f.avg_score if f.avg_score is not none else -1 }}'>
-              {% if f.avg_score is not none %}
-              <span class='rate {{ 'good' if f.avg_score >= 0.7 else 'warn' if f.avg_score >= 0.4 else 'bad' }}'>{{ '%.2f'|format(f.avg_score) }}</span>
-              {% else %}<span class='dash'>&mdash;</span>{% endif %}
-            </td>
-            <td data-rated_pct='{{ f.rated_pct if f.receipts else -1 }}' class='muted'>
-              {% if f.receipts %}{{ f.rated_pct }}% <small>({{ f.rated }}/{{ f.receipts }})</small>{% else %}<span class='dash'>&mdash;</span>{% endif %}
-            </td>
             <td data-p50_ms='{{ f.p50_ms if f.p50_ms is not none else -1 }}'>{{ f.p50_ms if f.p50_ms is not none else '-' }}</td>
             <td data-p95_ms='{{ f.p95_ms if f.p95_ms is not none else -1 }}'>{{ f.p95_ms if f.p95_ms is not none else '-' }}</td>
             <td data-avg_result_size='{{ f.avg_result_size if f.avg_result_size is not none else -1 }}'>{{ '{:,}'.format(f.avg_result_size) if f.avg_result_size is not none else '-' }}</td>
@@ -192,9 +179,6 @@
       <b>Usage</b>: Calls = invocations in window; Calls/day normalises by the active date span.
       <b>Effectiveness</b>: Success % = calls that did not error;
       p50/p95 = latency percentiles; Avg result = mean serialized result size (bytes) of successful calls.
-      <b>Usefulness</b> (0-1) and <b>Rated %</b> are <b>self-reported</b> by the agent via <code>rate_recall</code>
-      (useful=1.0 / partial=0.5 / noise=0.0; unused excluded from the mean). This is an agent_inference-grade
-      operational signal only &mdash; it never affects memory heat, promotion, or ranking (R8).
       Click a parent card to filter, click any column header to sort.
     </p>
   </main>

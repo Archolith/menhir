@@ -420,7 +420,7 @@ class IngestQueueMixin:
 
         if not self._enrichment_enabled:
             return False
-        row = self.graph_adapter.fetch_episode_processing(episode_uuid)
+        row = await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, episode_uuid)
         if row is None or row.get("processing_state") != ProcessingState.PENDING:
             return False
         # No consumer in this process: an in-memory enqueue nothing drains is not a success. The
@@ -436,7 +436,7 @@ class IngestQueueMixin:
 
         if not self._enrichment_enabled:
             return False
-        row = self.graph_adapter.fetch_episode_processing(episode_uuid)
+        row = await asyncio.to_thread(self.graph_adapter.fetch_episode_processing, episode_uuid)
         if row is None or row.get("processing_state") != ProcessingState.FAILED:
             return False
         # No consumer in this process: an in-memory enqueue nothing drains is not a success. The

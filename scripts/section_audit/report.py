@@ -234,8 +234,8 @@ def build_impact(root: Path, base_ref: str, head_ref: str) -> dict[str, object]:
     )
     base_owns_all = sorted({p for uid in unit_ids for p in _unit_paths(base_registry, uid, "owns")})
     head_owns_all = sorted({p for uid in unit_ids for p in _unit_paths(head_registry, uid, "owns")})
-    base_importers = static_importers(base, base_owns_all) if base_owns_all else {}
-    head_importers = static_importers(head, head_owns_all) if head_owns_all else {}
+    base_importers = static_importers(base, base_owns_all, include_owned=True) if base_owns_all else {}
+    head_importers = static_importers(head, head_owns_all, include_owned=True) if head_owns_all else {}
 
     affected: list[dict[str, object]] = []
     ownership_changes: list[dict[str, object]] = []
@@ -274,8 +274,8 @@ def build_impact(root: Path, base_ref: str, head_ref: str) -> dict[str, object]:
                 }
             )
         for owned_path in sorted(new_owns):
-            mapped_base = {rename_map.get(p, p) for p in base_importers.get(owned_path, [])}
-            for caller in sorted(set(head_importers.get(owned_path, [])) - mapped_base):
+            mapped_base = {rename_map.get(p, p) for p in base_importers.get(owned_path, []) if p not in old_owns}
+            for caller in sorted(set(head_importers.get(owned_path, [])) - new_owns - mapped_base):
                 new_callers.append({"unit": unit_id, "owned_path": owned_path, "caller": caller})
 
     return {

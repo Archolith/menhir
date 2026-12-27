@@ -58,7 +58,7 @@ def _service(repo: Any, graphiti: Any, tmp_path: Any, llm: Any) -> LifecycleServ
 
 def _compress(repo: Any, uid: str, summary: str, read_content: str | None) -> bool:
     return ConsolidationRepository(repo).compress_node(
-        uid, summary, read_content=read_content, min_days_since_accessed=_MIN_DAYS, fence_key=None,
+        uid, summary, read_content=read_content, min_days_since_accessed=_MIN_DAYS, fence_key=None, read_epoch=0
     )
 
 
@@ -108,9 +108,9 @@ def test_compress_of_a_node_that_read_blank_content_summarises_the_summary(test_
     repo = ConsolidationRepository(test_neo4j_repo)
 
     assert repo.compress_node(uid, "gist", read_content=None, read_summary="a stale summary",
-                              min_days_since_accessed=_MIN_DAYS, fence_key=None) is False
+                              min_days_since_accessed=_MIN_DAYS, fence_key=None, read_epoch=0) is False
     assert repo.compress_node(uid, "gist", read_content=None, read_summary="only a summary",
-                              min_days_since_accessed=_MIN_DAYS, fence_key=None) is True
+                              min_days_since_accessed=_MIN_DAYS, fence_key=None, read_epoch=0) is True
 
     assert _props(test_neo4j_repo, uid)["original_content"] == "only a summary"
 
@@ -177,9 +177,9 @@ def test_a_rederive_pending_node_is_not_restored(test_neo4j_repo) -> None:
 
     assert repo.complete_rehydration(
         uid, "the full original body", read_summary="gist",
-        read_base="the full original body") is False
+        read_base="the full original body", read_epoch=0) is False
     assert repo.complete_rehydration(
-        uid, "merged text", read_summary="gist", read_base="the full original body") is False
+        uid, "merged text", read_summary="gist", read_base="the full original body", read_epoch=0) is False
 
     p = _props(test_neo4j_repo, uid)
     assert (p["freshness"], p["content"]) == ("COMPRESSED", "gist")
@@ -207,12 +207,12 @@ def test_rehydrate_refuses_when_the_summary_or_base_moved_since_the_read(test_ne
     assert _compress(test_neo4j_repo, uid, "gist", "body") is True
     repo = ConsolidationRepository(test_neo4j_repo)
 
-    assert repo.complete_rehydration(uid, "merged", read_summary="stale", read_base="body") is False
-    assert repo.complete_rehydration(uid, "merged", read_summary="gist", read_base="stale") is False
-    assert repo.complete_rehydration(uid, "body", read_summary="stale", read_base="body") is False
+    assert repo.complete_rehydration(uid, "merged", read_summary="stale", read_base="body", read_epoch=0) is False
+    assert repo.complete_rehydration(uid, "merged", read_summary="gist", read_base="stale", read_epoch=0) is False
+    assert repo.complete_rehydration(uid, "body", read_summary="stale", read_base="body", read_epoch=0) is False
     assert _props(test_neo4j_repo, uid)["freshness"] == "COMPRESSED"
 
-    assert repo.complete_rehydration(uid, "merged", read_summary="gist", read_base="body") is True
+    assert repo.complete_rehydration(uid, "merged", read_summary="gist", read_base="body", read_epoch=0) is True
 
 
 def test_a_state_flip_does_not_compare_the_read_text(test_neo4j_repo) -> None:
@@ -221,7 +221,7 @@ def test_a_state_flip_does_not_compare_the_read_text(test_neo4j_repo) -> None:
     assert _compress(test_neo4j_repo, uid, "gist", "body") is True
 
     assert ConsolidationRepository(test_neo4j_repo).complete_rehydration(
-        uid, read_summary="stale", read_base="stale") is True
+        uid, read_summary="stale", read_base="stale", read_epoch=0) is True
 
     p = _props(test_neo4j_repo, uid)
     assert (p["freshness"], p["content"]) == ("ACTIVE", "gist")
@@ -382,7 +382,7 @@ def test_a_rehydrate_waiting_on_a_content_write_refuses_after_it_commits(test_ne
     refused = _write_blocked_then_refused(
         test_neo4j_repo, uid,
         lambda: ConsolidationRepository(test_neo4j_repo).complete_rehydration(
-            uid, "the body", read_summary="gist", read_base="the body"))
+            uid, "the body", read_summary="gist", read_base="the body", read_epoch=0))
 
     assert refused is False
     p = _props(test_neo4j_repo, uid)

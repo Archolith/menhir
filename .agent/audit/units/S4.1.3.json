@@ -9,14 +9,14 @@
     "src/menhir/domain/truth/__init__.py",
     "src/menhir/domain/truth/kinds.py",
     "src/menhir/domain/truth/labels.py",
-    "src/menhir/domain/truth/attestation.py"
+    "src/menhir/domain/truth/attestation.py",
+    "src/menhir/domain/utils.py"
   ],
   "watches": [
     "src/menhir/domain/__init__.py",
     "src/menhir/domain/belief.py",
     "src/menhir/domain/warden.py",
     "src/menhir/domain/self_reinforcement.py",
-    "src/menhir/domain/utils.py",
     "src/menhir/services/recall_service.py",
     "src/menhir/services/recall_policies.py",
     "src/menhir/infrastructure/structure_queries_core.py"
@@ -36,27 +36,27 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "EvidenceKindDefinition validates on construction (domain/truth/kinds.py:52-74): the name must be non-empty and already trimmed lowercase, a kind cannot be both anchor and self source, belief_signal must be an EvidenceSignal or None, source labels are lowercased, non-empty and unique within the kind, and a blank diversity_family is rejected. EvidenceKindRegistry rejects a non-definition member, a duplicate kind name, a source label equal to another kind's name, and a label claimed by two kinds (:87-113); with_definition returns a new registry and never mutates (:115-117)."
+      "text": "EvidenceKindDefinition validates on construction (domain/truth/kinds.py:51-89): the name must be non-empty and already trimmed lowercase, a kind cannot be both anchor and self source, belief_signal must be an EvidenceSignal or None, source labels are lowercased, non-empty and unique within the kind, and diversity_family is stripped and lowercased, with a blank one rejected. EvidenceKindRegistry rejects a non-definition member, a duplicate kind name, a source label equal to another kind's name, and a label claimed by two kinds (:102-128); with_definition returns a new registry and never mutates (:130-132)."
     },
     {
       "id": "I2",
-      "text": "evidence_kind_for_source resolves in the order: explicit source label, then a canonical self-source kind kept as-is, then 'agent_inference' (kinds.py:156-169); the source is stripped and lowercased first. The default registry (:185-267) has 8 anchors (user, log, test, git, file, external, manual, timestamp), 4 self sources (agent_inference, llm_summary, retrieval_trace, memory_call_hint) and 'graphiti', which is neither (:259-264). external, manual and timestamp carry no belief signal; graphiti, agent_inference and the other self sources are not in the label map."
+      "text": "evidence_kind_for_source resolves in the order: explicit source label, then a canonical self-source kind kept as-is, then 'agent_inference' (kinds.py:171-187); the source is stripped and lowercased first. The default registry (:240-322) has 8 anchors (user, log, test, git, file, external, manual, timestamp), 4 self sources (agent_inference, llm_summary, retrieval_trace, memory_call_hint) and 'graphiti', which is neither (:314-319). external, manual and timestamp carry no belief signal; graphiti, agent_inference and the other self sources are not in the label map."
     },
     {
       "id": "I3",
-      "text": "The module constants ANCHOR_KINDS, SELF_SOURCE_KINDS, SOURCE_LABEL_TO_KIND, KIND_TO_SIGNAL and DIVERSITY_FAMILY are projections of the default registry taken at import (kinds.py:275-299). Production reads the constants, not the registry object: domain/self_reinforcement.py:27-30 (which keeps its own evidence_kind_for_source with the same order, :42-53), recall_policies.py:24 and recall_service.py:17 (DIVERSITY_FAMILY). The registry's extension API (with_definition, evidence_kind_for_source, has_external_anchor, is_synthetic_only) and KIND_TO_SIGNAL have no production caller outside tests and the domain/__init__.py re-export, so a kind added through with_definition does not reach any production decision. The module docstring is stale (:12-16): it names domain/belief_evidence.py, which does not exist, and says structure_queries.py imports SOURCE_CONFIDENCE_* (structure_queries_core.py:145 derives STRUCTURE_SOURCE_CONFIDENCE through source_confidence_for instead). Possible-issue #1292."
+      "text": "The module constants ANCHOR_KINDS, SELF_SOURCE_KINDS, SOURCE_LABEL_TO_KIND, KIND_TO_SIGNAL and DIVERSITY_FAMILY are projections of the default registry taken at import (kinds.py:327-360), all read-only: the two kind sets are frozensets and the three mappings are wrapped in MappingProxyType. Production reads the constants, not the registry object: domain/self_reinforcement.py:27-30 (which keeps its own evidence_kind_for_source with the same order, :42-53), recall_policies.py:24 and recall_service.py:17 (DIVERSITY_FAMILY). The registry's extension API (with_definition, evidence_kind_for_source, has_external_anchor, is_synthetic_only) and KIND_TO_SIGNAL have no production caller outside tests and the domain/__init__.py re-export, so a kind added through with_definition does not reach any production decision. The module docstring is stale (:12-16): it names domain/belief_evidence.py, which does not exist, and says structure_queries.py imports SOURCE_CONFIDENCE_* (structure_queries_core.py:145 derives STRUCTURE_SOURCE_CONFIDENCE through source_confidence_for instead). Possible-issue #1292."
     },
     {
       "id": "I4",
-      "text": "Source-confidence tiers are USER 1.0, STRUCTURAL 0.9, AGENT_REVIEWED 0.7 and AGENT 0.5 (kinds.py:309-323). Production reads USER and STRUCTURAL (domain/utils.py:9-13, :79-87, :247) and AGENT (infrastructure/structure_queries_writes.py:12); AGENT_REVIEWED is read by attestation.py:30-34 and by the 'claude-code' source label in domain/utils.py:88."
+      "text": "Source-confidence tiers are USER 1.0, STRUCTURAL 0.9, AGENT_REVIEWED 0.7 and AGENT 0.5 (kinds.py:368-384). Production reads USER and STRUCTURAL (domain/utils.py:9-13, :79-87, :247) and AGENT (infrastructure/structure_queries_writes.py:12); AGENT_REVIEWED is read by attestation.py:31-35 and by the 'claude-code' source label in domain/utils.py:88."
     },
     {
       "id": "I5",
-      "text": "review_state_from_confidence maps None to UNREVIEWED, >= 0.9 to HUMAN_REVIEWED, >= 0.7 to AGENT_REVIEWED, else UNREVIEWED (domain/truth/attestation.py:68-86); a value above 1.0 is HUMAN_REVIEWED and NaN is UNREVIEWED (every comparison is false). TruthAttestation.from_source_confidence and unscored replace a None confidence with SOURCE_CONFIDENCE_AGENT (:180, :207) and keep any other float unclamped; unscored defaults to SAFE_TO_ASSERT and ADMIT (:208-209). is_admitted is true only for WardenDecision.ADMIT or ATTENUATE (:151-154); FLAG and REFUSE are not admitted. TruthClaim, TruthAttestation, ReviewState and review_state_from_confidence have no production caller; their only importers outside tests are domain/truth/__init__.py and domain/__init__.py (possible-issue #1292)."
+      "text": "review_state_from_confidence maps None and non-finite values to UNREVIEWED, >= 0.9 to HUMAN_REVIEWED, >= 0.7 to AGENT_REVIEWED, else UNREVIEWED (domain/truth/attestation.py:69-87); a finite value above 1.0 is HUMAN_REVIEWED. TruthAttestation.from_source_confidence and unscored store a sanitised confidence (None, NaN and infinity become SOURCE_CONFIDENCE_AGENT, finite values are clamped to [0.0, 1.0], :90-94, :201, :229) and derive review_state from the raw value; unscored defaults to SAFE_TO_ASSERT and ADMIT (:235-236). Direct construction raises TypeError for a wrongly typed review_state, assertion_policy, warden_decision or label, and ValueError unless source_confidence is a finite number in [0.0, 1.0] (:153-168). is_admitted is true only for WardenDecision.ADMIT or ATTENUATE (:176-179); FLAG and REFUSE are not admitted. TruthClaim, TruthAttestation, ReviewState and review_state_from_confidence have no production caller; their only importers outside tests are domain/truth/__init__.py and domain/__init__.py (possible-issue #1292)."
     },
     {
       "id": "I6",
-      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/truth/attestation.py:35, domain/warden.py:31, explorer/recall_lab.py:28 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
+      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/truth/attestation.py:36, domain/warden.py:31, explorer/recall_lab.py:28 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
     }
   ],
   "audits": [

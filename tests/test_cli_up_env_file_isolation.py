@@ -182,8 +182,9 @@ def test_up_to_serve_pins_checkout_env_file_against_bystander_cwd_dotenv(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("explicit_falkor_path", [False, True])
 def test_up_to_serve_respects_explicit_custom_env_file_and_restores_on_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_falkor_path: bool
 ) -> None:
     """Explicit `ENV_FILE` remains authoritative across `up -> serve` (beating both `repo/.env`
     and `cwd/.env`), and its prior value is restored even when `serve()` fails."""
@@ -205,10 +206,16 @@ def test_up_to_serve_respects_explicit_custom_env_file_and_restores_on_failure(
     )
 
     custom_env = tmp_path / "custom.env"
-    falkor_db = (tmp_path / "custom-state" / "menhir.rdb").resolve()
+    state = tmp_path / "custom-state"
+    falkor_db = (state / "menhir.rdb").resolve()
+    path_setting = (
+        f"MENHIR_FALKOR_PATH={falkor_db.as_posix()}\n"
+        if explicit_falkor_path
+        else f"MENHIR_STATE_DIR={state.as_posix()}\n"
+    )
     custom_env.write_text(
         f"MENHIR_GRAPH_BACKEND=falkor\n"
-        f"MENHIR_FALKOR_PATH={falkor_db}\n"
+        f"{path_setting}"
         f"GRAPHITI_LLM_PROVIDER=local\n",
         encoding="utf-8",
     )
@@ -231,6 +238,7 @@ def test_up_to_serve_respects_explicit_custom_env_file_and_restores_on_failure(
     def _fake_create_app(*, settings: object) -> object:
         captured["env_file"] = os.environ.get("ENV_FILE")
         captured["settings"] = settings
+        captured["falkor_path"] = graph_backend.resolve_falkor_db_path(settings)
         captured["bystander_only"] = os.environ.get("MENHIR_BYSTANDER_ONLY")
         captured["openai_key_env"] = os.environ.get("OPENAI_API_KEY")
         return object()
@@ -263,6 +271,7 @@ def test_up_to_serve_respects_explicit_custom_env_file_and_restores_on_failure(
         )
         assert res.exit_code == 1
         assert "simulated serve failure" in res.output
+        assert f"[falkor] embedded store: {falkor_db}" in res.output
         assert os.environ.get("ENV_FILE") == rel_custom_env
 
     assert loaded_env_paths == [custom_env.resolve()]
@@ -272,6 +281,6 @@ def test_up_to_serve_respects_explicit_custom_env_file_and_restores_on_failure(
 
     serve_settings = captured["settings"]
     assert getattr(serve_settings, "graph_backend") == "falkor"
-    assert getattr(serve_settings, "falkor_db_path") == str(falkor_db)
+    assert captured["falkor_path"] == falkor_db
     assert getattr(serve_settings, "graphiti_provider") == "local"
     assert getattr(serve_settings, "openai_api_key", "") not in ("sk-repo-wrong", "sk-bystander-wrong")

@@ -6,6 +6,8 @@
   "parent": "S6.1",
   "risk": "high",
   "owns": [
+    "src/menhir/core/__init__.py",
+    "src/menhir/core/reader_identity.py",
     "src/menhir/core/runtime.py",
     "src/menhir/core/runtime_core.py",
     "src/menhir/core/runtime_init.py",
@@ -17,7 +19,12 @@
     "src/menhir/core/runtime_saga.py",
     "src/menhir/core/runtime_scheduler.py",
     "src/menhir/core/runtime_preflight.py",
-    "src/menhir/core/backend_runtime.py"
+    "src/menhir/core/backend_runtime.py",
+    "src/menhir/config/__init__.py",
+    "src/menhir/services/embedding_identity.py",
+    "src/menhir/domain/__init__.py",
+    "src/menhir/services/__init__.py",
+    "src/menhir/extensions.py"
   ],
   "entry_points": [
     "src/menhir/core/runtime_init.py#_initialize_services",

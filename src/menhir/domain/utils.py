@@ -44,7 +44,11 @@ def days_ago(
     return default
 
 
-def excerpt(value: object | None, *, limit: int = 160) -> str | None:
+#: How much of a memory's text the list surfaces show.
+EXCERPT_CHARS = 160
+
+
+def excerpt(value: object | None, *, limit: int = EXCERPT_CHARS) -> str | None:
     """Collapse whitespace and truncate *value* to *limit* characters."""
     if value is None:
         return None

@@ -1,7 +1,7 @@
 """P3 of the erasure rebuild: sidecar physical erasure (real SQLite under tmp_path, no Neo4j).
 
 Covers the secure connection seam, the erased-subject denylist and its generated triggers (with
-the down-migration), the op-keyed subquery purge, FLAGGED_UUID / CONTEXT_HOLDER_UUID column
+the down-migration), the op-keyed subquery purge, FLAGGED_UUID column
 purges, ``suppressed_node_uuids`` and the scheduled compaction job, including a raw-bytes proof.
 """
 
@@ -58,6 +58,12 @@ class _Adapter:
         return True
 
     def capture_namespace_uuids(self, group_id, namespace=None):
+        return []
+
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id, namespace=None):
         return []
 
     def delete_namespace(self, group_id, namespace=None):
@@ -130,11 +136,11 @@ def test_coordinator_and_subject_store_connections_go_through_the_seam(tmp_path)
 
 def test_denylist_filled_with_closure_subjects_only_for_explicit_erasure(tmp_path):
     db = _db(tmp_path)
-    node, derived, ns, flagged, holder = _id(), _id(), "ns-x", _id(), _id()
+    node, derived, ns, flagged = _id(), _id(), "ns-x", _id()
     _prepare_erasure_op(
         db,
         [("NODE_UUID", node), ("DERIVED_UUID", derived), ("NAMESPACE", ns),
-         ("FLAGGED_UUID", flagged), ("CONTEXT_HOLDER_UUID", holder)],
+         ("FLAGGED_UUID", flagged)],
     )
     assert _denylist(db) == {node, derived}
 
@@ -271,7 +277,7 @@ def test_purge_is_a_subquery_and_handles_40k_subjects(tmp_path):
     assert _failure_rows(db, members[-1]) == [(ERASED_MARKER, None)]
 
 
-# ------------------------------------------------------------------ 4. FLAGGED / CONTEXT_HOLDER
+# ------------------------------------------------------------------ 4. FLAGGED
 
 
 def test_flagged_uuid_purges_content_columns_but_keeps_row_and_is_not_denylisted(tmp_path):
@@ -296,33 +302,6 @@ def test_flagged_uuid_purges_content_columns_but_keeps_row_and_is_not_denylisted
             ).fetchone()
         assert row == (None, None)  # row kept, content gone
     assert _failure_rows(db, flagged) == [("episode-keyed error", None)]
-
-
-def test_context_holder_purges_exactly_three_columns_and_keeps_rows(tmp_path):
-    db = _db(tmp_path)
-    holder = _id()
-    _failure(db, holder, "prompt text", '{"detail": "kept"}')
-    with sqlite3.connect(db) as conn:
-        conn.execute(
-            "INSERT INTO llm_usage_events (call_id, recorded_at, episode_uuid, kind, status, "
-            "provider_usage_json, error) VALUES ('c1', 't', ?, 'chat', 'ok', '{\"p\": 1}', 'err text')",
-            (holder,),
-        )
-    op_id = _prepare_erasure_op(db, [("CONTEXT_HOLDER_UUID", holder)])
-    assert holder not in _denylist(db)
-    for subjects in (
-        ErasureSubjects(op_id=op_id),
-        ErasureSubjects(context_holder_uuids=frozenset({holder})),
-    ):
-        with connect_telemetry_db(db) as conn:
-            purge_content(conn, subjects)
-            conn.commit()
-    assert _failure_rows(db, holder) == [(ERASED_MARKER, '{"detail": "kept"}')]
-    with sqlite3.connect(db) as conn:
-        usage = conn.execute(
-            "SELECT provider_usage_json, error FROM llm_usage_events WHERE call_id='c1'"
-        ).fetchone()
-    assert usage == (None, None)
 
 
 # ------------------------------------------------------------------ 5. suppression

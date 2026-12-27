@@ -1,0 +1,443 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d4e721a368bd49c28a1b9004418c95194cefc34a",
+        "path": "src/menhir/api/auth.py"
+      },
+      {
+        "blob": "4ec578897ab6f929a5edc13c226f2fc0a21230f4",
+        "path": "src/menhir/api/auth_client_token.py"
+      },
+      {
+        "blob": "c430f977b750e0995216f72da51094f1dec56618",
+        "path": "src/menhir/api/auth_core.py"
+      },
+      {
+        "blob": "a7d38a6d3826c5a704929ed7a4e4b5744f2ab37a",
+        "path": "src/menhir/api/auth_dispatch.py"
+      },
+      {
+        "blob": "35f85671766af86351d2b19476a04786e765a88c",
+        "path": "src/menhir/api/auth_mode.py"
+      },
+      {
+        "blob": "8f12704055828c7c4dbd4ae5bd27c3a4912482d2",
+        "path": "src/menhir/api/auth_oauth.py"
+      },
+      {
+        "blob": "7438841ecbae55bc57f32ee06a732c468958ee17",
+        "path": "src/menhir/api/auth_session.py"
+      },
+      {
+        "blob": "f4a991628741bb5a8d3de951c8950c61f1e7334f",
+        "path": "src/menhir/api/client_token_store.py"
+      },
+      {
+        "blob": "12954cbc8cae099bd86c33ebac0f33332cdc14b3",
+        "path": "src/menhir/api/production_routes.py"
+      },
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "ebb98c216bec92bd4ada0a8a562e5e6cdcbca140",
+        "path": "src/menhir/api/routes_support_admin.py"
+      },
+      {
+        "blob": "ae6f2d33d0dc00ef1ce52eb7723f9ebcb0626e50",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "3f2b2374ec3f9799de2c9fb3f10326d57879f80e",
+        "path": "src/menhir/cli/serve_ops.py"
+      },
+      {
+        "blob": "e35f1f09247ef884abebb00fafcf9a7afeb728ff",
+        "path": "src/menhir/config/auth_mode.py"
+      },
+      {
+        "blob": "53e45c4e1e436906841f380ce75e2149191be8fe",
+        "path": "src/menhir/config/settings_helpers.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "f9e2027ffea45e34a2f336636a4e6380e7a49a65",
+        "path": "src/menhir/core/request_context.py"
+      },
+      {
+        "blob": "ce2ac067e2aa40519002cdca85a6c0d801139a7d",
+        "path": "src/menhir/explorer/explorer_app_helpers.py"
+      },
+      {
+        "blob": "3fdd200400c81a2b71157def3988c97b94c6fb1e",
+        "path": "src/menhir/mcp/contracts_query_auth.py"
+      },
+      {
+        "blob": "d207a5087deea8d4951657cedb95c2ecfba76281",
+        "path": "src/menhir/mcp/contracts_resource.py"
+      },
+      {
+        "blob": "8b6a618d56704c9cc40d1269550b275a85d32239",
+        "path": "src/menhir/mcp/contracts_scope.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "658ca6f2852c82631f39b656843e58d49350028d",
+        "path": "src/menhir/mcp/tools/ops/get_client_context.py"
+      },
+      {
+        "blob": "d3064c652304e70043602a8cb973484d19042743",
+        "path": "src/menhir/mcp/tools/ops/list_clients.py"
+      },
+      {
+        "blob": "1fe55c1bccbd7cca588ed9784a195bdc52beee2a",
+        "path": "src/menhir/mcp/tools/ops/mint_client.py"
+      },
+      {
+        "blob": "ac8564f688eb5af3a8f8aff81bfd282738539cd2",
+        "path": "src/menhir/mcp/tools/ops/revoke_client.py"
+      },
+      {
+        "blob": "c95e8ef4e2971c0042dfbf5f0089de7122f97496",
+        "path": "src/menhir/operator_diagnostics.py"
+      },
+      {
+        "blob": "35d8bee40201db6bec796a9d29403896dab4e0c2",
+        "path": "src/menhir/tiers.py"
+      },
+      {
+        "blob": "b645b171311a63d5c873db2718aefe6c14fb2dd9",
+        "path": "tests/mcp/test_cf34_absent_tier_is_refused.py"
+      },
+      {
+        "blob": "6388f6c5a0812ff6913b80cd10f1ab3f4560370c",
+        "path": "tests/test_api_auth.py"
+      },
+      {
+        "blob": "70b1a871470fcfee80b6ad17c1cd890a58db9b8a",
+        "path": "tests/test_api_tier_enforcement.py"
+      },
+      {
+        "blob": "9425d5da5f40ed2596cc549eb5d43a8aae4a90e2",
+        "path": "tests/test_auth_mode.py"
+      },
+      {
+        "blob": "00e19dec35ebcaf7dac16c0a5d8c69f7edcccf61",
+        "path": "tests/test_client_token_store.py"
+      },
+      {
+        "blob": "620afece685bd4b8bcc1feb27a2a242680702b1b",
+        "path": "tests/test_client_token_tier_auth.py"
+      },
+      {
+        "blob": "345771639fb65c3aa2fd28b7d4234178e8f807c8",
+        "path": "tests/test_loopback_auth_safety.py"
+      },
+      {
+        "blob": "ea29946a5cb26264811d8aac3e966ba63b85a463",
+        "path": "tests/test_loopback_cross_origin.py"
+      },
+      {
+        "blob": "5f6b606d54468ada31c153e98b4e41eb5ea02335",
+        "path": "tests/test_loopback_dns_rebinding.py"
+      },
+      {
+        "blob": "7d7f91c9beddd32d364d56d396f5d0ae26938b34",
+        "path": "tests/test_loopback_multiclient_provenance.py"
+      },
+      {
+        "blob": "60a7634ac272be3976194733a1064ed6c273d09f",
+        "path": "tests/test_mcp_client_tools.py"
+      },
+      {
+        "blob": "ca372a5ff5eb92bb9b212b368ca5bbf30a727dac",
+        "path": "tests/test_query_auth_policy.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/client_policy.py",
+      "src/menhir/api/mcp_remote.py",
+      "src/menhir/api/production_routes.py",
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/config/__init__.py",
+      "src/menhir/config/settings_helpers.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/core/backend_runtime_data_ops_structure.py",
+      "src/menhir/core/tenancy.py",
+      "src/menhir/mcp/contracts.py",
+      "src/menhir/mcp/contracts_core.py",
+      "src/menhir/mcp/contracts_resource.py",
+      "src/menhir/mcp/contracts_scope.py",
+      "src/menhir/mcp/contracts_tool.py",
+      "src/menhir/mcp/server.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/telemetry/tracker.py",
+      "src/menhir/mcp/tool_profiles.py",
+      "src/menhir/mcp/tools/ops/__init__.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_api_auth.py tests/test_auth_mode.py tests/test_client_token_store.py tests/test_client_token_tier_auth.py tests/test_api_tier_enforcement.py tests/test_loopback_auth_safety.py tests/test_loopback_cross_origin.py tests/test_loopback_dns_rebinding.py tests/test_loopback_multiclient_provenance.py tests/test_query_auth_policy.py tests/test_mcp_client_tools.py tests/mcp/test_cf34_absent_tier_is_refused.py [263 passed, 2 warnings in 10.17s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "f002c2a20e89e03b6a6f481d6cbcbf1b4d4cc26856e0cce0807117bef7a0367a"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A01",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F01",
+      "status": "open",
+      "summary": "explorer loopback pass-through binds no tier, so force_readonly clamp never applies (auth_dispatch.py:95-103) (src/menhir/api/auth_dispatch.py:95-103) [P2]; related #1079"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F02",
+      "status": "open",
+      "summary": "client-token identity presented via the api_key query parameter is labelled self_declared (mode \"query\"), so server-verified identity is downgraded on the MCP query-key path (src/menhir/api/auth_client_token.py:153; src/menhir/core/request_context.py:65,74-76 | src/menhir/core/request_context.py:62-76; src/menhir/api/auth_client_token.py:153) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F03",
+      "status": "open",
+      "summary": "websocket scope gets http.response.* on auth failure (auth_oauth.py:150-162) (src/menhir/api/auth_oauth.py:150-162; src/menhir/api/auth_dispatch.py:22) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F04",
+      "status": "open",
+      "summary": "explicit auth_mode CLIENT_TOKEN without store raises AssertionError (auth_client_token.py:32) (src/menhir/api/auth.py:192-198; src/menhir/api/auth_client_token.py:32) [P3]"
+    },
+    {
+      "audit": "A09",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F05",
+      "status": "open",
+      "summary": "configure_client_token_store vs lazy singleton path divergence (client_token_store.py:238-283) (src/menhir/api/client_token_store.py:238-249,267-283) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F06",
+      "status": "open",
+      "summary": "blocking has_active() on loop (auth_client_token.py:71) (src/menhir/api/auth_client_token.py:71) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F07",
+      "status": "open",
+      "summary": "MemorySettings.from_env per call + per-call sqlite connections (client_token_store.py:252-264) (src/menhir/api/client_token_store.py:252-264,146-164) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F08",
+      "status": "open",
+      "summary": "store accepts any tier string (client_token_store.py:80-144) (src/menhir/api/client_token_store.py:80-107,109-144) [P3]"
+    },
+    {
+      "audit": "A01",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F09",
+      "status": "open",
+      "summary": "OPTIONS+Origin bypass without Access-Control-Request-Method (auth_dispatch.py:114-116) (src/menhir/api/auth_dispatch.py:114-116) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F10",
+      "status": "open",
+      "summary": "query-auth add_memory rate key uses caller-chosen client_id header (contracts_query_auth.py:74-87) (src/menhir/mcp/contracts_query_auth.py:74-87,124-140) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F11",
+      "status": "open",
+      "summary": "allowlist failure cached permanently (contracts_query_auth.py:17-44) (src/menhir/mcp/contracts_query_auth.py:17-44) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F12",
+      "status": "open",
+      "summary": "get_client_context reads last_accessed for self-declared session id (get_client_context.py:27-42) (src/menhir/mcp/tools/ops/get_client_context.py:27-42,55-56; src/menhir/api/auth_session.py:40-46) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F13",
+      "status": "open",
+      "summary": "sync SQLite in async endpoints (ops tools) (src/menhir/mcp/tools/ops/get_client_context.py:42; src/menhir/mcp/tools/ops/list_clients.py:47; src/menhir/mcp/tools/ops/mint_client.py:80; src/menhir/mcp/tools/ops/revoke_client.py:39) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F14",
+      "status": "open",
+      "summary": "future/naive last_accessed renders \"-5m\"/swallowed (get_client_context.py:55-70) (src/menhir/mcp/tools/ops/get_client_context.py:55-70) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F15",
+      "status": "open",
+      "summary": "sweep docstring claims constant cost but copies keys (contracts_query_auth.py:90-121) (src/menhir/mcp/contracts_query_auth.py:90-121) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "b5e9e1d8-a7b5-4973-ad04-775323d5db80/F16",
+      "status": "open",
+      "summary": "revoke false conflates unknown/already-revoked; bare except pass (revoke_client.py:39) (src/menhir/mcp/tools/ops/revoke_client.py:39-40; src/menhir/mcp/contracts_query_auth.py:143-170) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "b5e9e1d8-a7b5-4973-ad04-775323d5db80",
+  "reviewed_at": "2026-12-16T14:18:19Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.2.1 at c49df407. Lanes (S6.2.1-L1, S6.2.1-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.2.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03, F04, F11, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F02, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F10, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F10, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "[S6.2.1-L2] `tiers.py` is the single rank authority reused by MCP contracts; unknown tiers fail closed. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F06, F07, F13, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F10, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F02, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F14, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "[S6.2.1-L1] No memory-text reads feeding a model in this lane's files [S6.2.1-L2] No memory-text reads feeding a model/rewrite/export in lane files.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F14.",
+      "verdict": "fail"
+    }
+  ]
+}

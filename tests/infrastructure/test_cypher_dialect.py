@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for, literal_identifier
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
 
 def test_dialect_for_picks_falkor_only_for_a_falkor_repository(tmp_path: Path) -> None:
@@ -29,6 +31,25 @@ def test_now_binds_a_parameter_only_on_falkor() -> None:
     assert list(params) == ["merge_now"] and isinstance(params["merge_now"], str)
 
 
+def test_now_shifted_binds_the_instant_only_on_falkor() -> None:
+    assert NEO4J.now_shifted("lease_seconds", param="deadline", later=True) == (
+        "datetime() + duration({seconds: $lease_seconds})"
+    )
+    assert NEO4J.now_shifted("recheck_s", param="cutoff", later=False) == (
+        "datetime() - duration({seconds: $recheck_s})"
+    )
+    assert FALKOR.now_shifted("lease_seconds", param="deadline", later=True) == "$deadline"
+    assert FALKOR.now_shifted("recheck_s", param="cutoff", later=False) == "$cutoff"
+
+
+@pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
+def test_now_shifted_validates_both_parameter_names(bad: str) -> None:
+    with pytest.raises(ValueError):
+        NEO4J.now_shifted(bad, param="ok", later=True)
+    with pytest.raises(ValueError):
+        FALKOR.now_shifted("ok", param=bad, later=True)
+
+
 @pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
 def test_parameter_names_are_validated(bad: str) -> None:
     with pytest.raises(ValueError):
@@ -40,6 +61,16 @@ def test_parameter_names_are_validated(bad: str) -> None:
 def test_is_string_not_null() -> None:
     assert NEO4J.is_string_not_null("f.uuid") == "(f.uuid IS :: STRING NOT NULL)"
     assert FALKOR.is_string_not_null("f.uuid") == "(f.uuid IS NOT NULL AND typeOf(f.uuid) = 'String')"
+
+
+def test_bound_instant_and_stored_type() -> None:
+    assert NEO4J.instant_parameter("cutoff") == "datetime($cutoff)"
+    assert FALKOR.instant_parameter("cutoff") == "$cutoff"
+    assert NEO4J.is_stored_instant_type("a.valid_at") == "a.valid_at IS :: ZONED DATETIME NOT NULL"
+    assert FALKOR.is_stored_instant_type("a.valid_at") == FALKOR.is_string_not_null("a.valid_at")
+    for dialect in (NEO4J, FALKOR):
+        with pytest.raises(ValueError):
+            dialect.instant_parameter("$cutoff")
 
 
 def test_labels() -> None:
@@ -75,6 +106,27 @@ def test_falkor_now_is_encode_instant_spelling() -> None:
 def test_to_string_or_null() -> None:
     assert NEO4J.to_string_or_null("n.v") == "toStringOrNull(n.v)"
     assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
+
+
+def test_vector() -> None:
+    assert NEO4J.vector("row.emb") == "row.emb"
+    assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
+
+
+def test_instant_value_encodes_only_on_falkor() -> None:
+    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert NEO4J.instant_value(aware) is aware
+    assert FALKOR.instant_value(aware) == encode_instant(aware)
+    assert FALKOR.instant_value("2026-01-02T03:04:05Z") == encode_instant(aware)
+    assert FALKOR.instant_value(None) is None
+    assert NEO4J.instant_value(None) is None
+    with pytest.raises(TypeError):
+        FALKOR.instant_value(5)
+
+
+def test_regex_matches() -> None:
+    assert NEO4J.regex_matches("n.name", "rx") == "n.name =~ $rx"
+    assert FALKOR.regex_matches("n.name", "rx") == "size(string.matchRegEx(n.name, $rx)) > 0"
 
 
 def test_remove_keys() -> None:
@@ -177,3 +229,58 @@ def test_shared_repositories_follow_cypher_engine_marker_not_isinstance() -> Non
     assert neo4j_views._view_evidence_lookup == ""
     assert "n, view_evidence" in falkor_views._view_visibility_filter
     assert "view_evidence" not in neo4j_views._view_visibility_filter
+
+
+def test_cosine_similarity() -> None:
+    assert NEO4J.cosine_similarity("n.v", "$q") == "vector.similarity.cosine(n.v, $q)"
+    assert FALKOR.cosine_similarity("n.v", "$q") == (
+        "(2 - vec.cosineDistance(n.v, vecf32($q))) / 2"
+    )
+
+
+def test_assertion_search_uses_dialect_cosine_similarity() -> None:
+    falkor = _StubFalkorStore()
+    repo = MemoryQueryRepository(falkor)
+    assert repo._search_assertion_embeddings_impl([1.0, 0.0], native=True) == []
+    query, params = falkor.calls[-1]
+    assert (
+        "(2 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))) / 2"
+        in query
+    )
+    assert "vecf32(a.name_embedding)" not in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+    neo4j = _StubNeo4jStore()
+    repo = MemoryQueryRepository(neo4j)
+    assert repo._search_assertion_embeddings_impl([1.0, 0.0]) == []
+    query, params = neo4j.calls[-1]
+    assert "vector.similarity.cosine(a.name_embedding, $query_vector)" in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+
+def test_episode_search_uses_dialect_cosine_similarity() -> None:
+    falkor = _StubFalkorStore()
+    repo = MemoryQueryRepository(falkor)
+    assert repo._search_episode_embeddings_impl([1.0, 0.0], native=True) == []
+    query, params = falkor.calls[-1]
+    assert (
+        "(2 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))) / 2"
+        in query
+    )
+    assert params["query_vector"] == [1.0, 0.0]
+
+    neo4j = _StubNeo4jStore()
+    repo = MemoryQueryRepository(neo4j)
+    assert repo._search_episode_embeddings_impl([1.0, 0.0]) == []
+    query, params = neo4j.calls[-1]
+    assert "vector.similarity.cosine(n.content_embedding, $query_vector)" in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+
+def test_cosine_similarity_py_uses_neo4j_scale() -> None:
+    py = MemoryQueryRepository._cosine_similarity_py
+    assert py([1.0, 0.0], [1.0, 0.0]) == 1.0
+    assert py([1.0, 0.0], [0.0, 1.0]) == 0.5
+    assert py([1.0, 0.0], [-1.0, 0.0]) == 0.0
+    assert py([0.0, 0.0], [1.0, 0.0]) is None
+    assert py([1.0], [1.0, 0.0]) is None

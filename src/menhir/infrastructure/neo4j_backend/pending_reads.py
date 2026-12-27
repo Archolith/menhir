@@ -50,13 +50,18 @@ class PendingReadMixin:
             params={"ids": list(assertion_ids)},
         )
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         if not node_uuids:
             return []
-        query = """
-            MATCH (n:Entity) WHERE n.uuid IN $uuids
-            WITH n,
+        from menhir.domain.namespace import same_memory_scope_params, tenant_scope_params
+        from menhir.infrastructure.base.candidate_provenance import candidate_provenance_admission_cypher
+        from menhir.infrastructure.cypher_dialect import NEO4J
+
+        query = candidate_provenance_admission_cypher(NEO4J) + """
+            WITH n, episode_sources, evidence_node_kinds,
                  [ (n)-[r]-()
                    WHERE type(r) = $relates_to_type
                      AND r[$fact_key] IS NOT NULL AND trim(toString(r[$fact_key])) <> ''
@@ -71,16 +76,15 @@ class PendingReadMixin:
                        invalid_at: toString(r[$invalid_at_key]),
                        expired_at: toString(r[$expired_at_key])
                      } ] AS _fe
-            WITH n, _fe, [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            WITH n, _fe, episode_sources, evidence_node_kinds,
+                 [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
             RETURN n.uuid AS uuid,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | ev[$evidence_kind_key] ] AS evidence_node_kinds,
+                   evidence_node_kinds,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_project ] AS anchor_projects,
                    [ (n)-[:ANCHORED_TO]->(st:Entity)
                      WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
-                   [ (epi:Episodic)-[:MENTIONS]->(n) | epi.source ] AS episode_sources,
+                   episode_sources,
                    [ (wa)-[about_rel]->(n)
                      WHERE type(about_rel) = $about_type
                        AND $wa_label IN labels(wa)
@@ -119,6 +123,8 @@ class PendingReadMixin:
             query,
             params={
                 "uuids": node_uuids,
+                **tenant_scope_params(namespace),
+                **same_memory_scope_params(),
                 "relates_to_type": "RELATES_TO",
                 "fact_key": "fact",
                 "rederive_pending_key": "rederive_pending",
@@ -143,28 +149,34 @@ class PendingReadMixin:
         """Resolve a subject thread anchor among visible non-View :Entity nodes in scope."""
         from menhir.domain.namespace import (
             namespace_spellings,
-            tenant_scope_cypher,
             tenant_scope_params,
             tenant_scope_prefilter_cypher,
+            verified_memory_scope_cypher,
         )
         from menhir.domain.recall_visibility import default_recall_visibility_cypher
         from menhir.infrastructure.cypher import non_derived_view_cypher
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         where = [
             "(n.uuid = $subject OR (n.name IS NOT NULL AND toLower(n.name) = toLower($subject)))",
             non_derived_view_cypher("n"),
+            timeline_node_visible_cypher("n"),
             default_recall_visibility_cypher("n", include_retired=True, native=False),
         ]
         params: dict[str, Any] = {"subject": str(subject).strip(), "limit": 5}
         params.update(tenant_scope_params(namespace))
         if namespace_spellings(namespace) is not None:
             where.insert(0, tenant_scope_prefilter_cypher("n"))
-        where.append(tenant_scope_cypher("n"))
+        where.append(verified_memory_scope_cypher("n"))
         query = f"""
             MATCH (n:Entity)
             WHERE {" AND ".join(where)}
-            RETURN n.uuid AS uuid, n.name AS name
-            ORDER BY n.uuid
+            {timeline_read_fence_cypher("n", "n")}
+            RETURN DISTINCT n.uuid AS uuid, n.name AS name
+            ORDER BY uuid
             LIMIT $limit
         """
         return self._store.execute(query, params=params)
@@ -189,62 +201,44 @@ class PendingReadMixin:
         self, node_uuid: str, namespace: str | None = None
     ) -> dict[str, object] | None:
         """Receipts for one node: mentioning episodes, SUPPORTED_BY evidence, and ANCHORED_TO paths."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.infrastructure.withheld_memory import fetch_receipts_row
 
-        query = f"""
-            MATCH (n:Entity {{uuid: $uuid}})
-            WHERE {tenant_scope_cypher("n")}
-            OPTIONAL MATCH (epi:Episodic)-[:MENTIONS]->(n)
-              WHERE {tenant_scope_cypher("epi")}
-            OPTIONAL MATCH (receipt:Episodic)
-              WHERE epi IS NOT NULL AND receipt.resolved_episode_uuid = epi.uuid
-                AND {tenant_scope_cypher("receipt")}
-            WITH n,
-                 [ e IN collect(
-                     CASE WHEN epi IS NULL THEN null ELSE
-                       {{uuid: epi.uuid, source: epi.source, content: epi.content,
-                        created_at: epi.created_at, episode_id: receipt.uuid}}
-                     END
-                   ) WHERE e IS NOT NULL ] AS episodes
-            RETURN n.uuid AS uuid,
-                   coalesce(n['view_name'], n.name) AS name,
-                   n.view_kind AS view_kind,
-                   episodes,
-                   [ (n)-[supported_by]->(ev:Evidence)
-                     WHERE type(supported_by) = $supported_by_type
-                     | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
-                   [ (n)-[:ANCHORED_TO]->(st:Entity)
-                     WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths
-        """
-        rows = self._store.execute(
-            query,
-            params={
-                "uuid": node_uuid,
-                "supported_by_type": "SUPPORTED_BY",
-                "evidence_kind_key": "kind",
-                "evidence_ref_key": "ref",
-                **tenant_scope_params(namespace),
-            },
-        )
-        return dict(rows[0]) if rows else None
+        return fetch_receipts_row(self._store, node_uuid, namespace)
 
     def timeline_facts(
         self, *, episode_uuids: list[str], namespace: str | None
     ) -> dict[str, list[dict[str, Any]]]:
         """RELATES_TO facts attached to the page's episodes, grouped per episode."""
-        from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+        from menhir.domain.namespace import (
+            same_memory_scope_cypher,
+            same_memory_scope_params,
+            tenant_scope_cypher,
+            tenant_scope_params,
+            verified_memory_scope_cypher,
+        )
         from menhir.infrastructure.cypher import FACT_NOT_REDERIVE_PENDING
+        from menhir.infrastructure.timeline_read_guards import (
+            timeline_eligible_twins_cypher,
+            timeline_node_visible_cypher,
+            timeline_read_fence_cypher,
+        )
 
         safe_uuids = [u for u in episode_uuids if u][:50]
         if not safe_uuids:
             return {}
         query = f"""
             UNWIND $episode_uuids AS episode_uuid
-            MATCH (ep:Episodic {{uuid: episode_uuid}})-[:MENTIONS]->(:Entity)
-                  -[r:RELATES_TO]-(:Entity)
+            MATCH (ep:Episodic {{uuid: episode_uuid}})
+            WHERE ep.valid_at IS NOT NULL AND coalesce(ep.processing_state, '') <> 'FAILED'
+              AND {verified_memory_scope_cypher("ep")}
+              AND {timeline_node_visible_cypher("ep")}
+            {timeline_read_fence_cypher("ep", "ep, episode_uuid")}
+            {timeline_eligible_twins_cypher(self.dialect, episode="ep", carrying="ep, episode_uuid")}
+            WITH DISTINCT ep, episode_uuid
+            MATCH (ep)-[:MENTIONS]->(:Entity)-[r:RELATES_TO]-(:Entity)
             WHERE episode_uuid IN coalesce(r.episodes, [])
               AND {FACT_NOT_REDERIVE_PENDING}
-              AND {tenant_scope_cypher("r")}
+              AND {tenant_scope_cypher("r")} AND {same_memory_scope_cypher("ep", "r", dialect=self.dialect)}
             WITH DISTINCT episode_uuid, r
             ORDER BY r.valid_at
             WITH episode_uuid, collect({{
@@ -258,6 +252,7 @@ class PendingReadMixin:
         params: dict[str, Any] = {
             "episode_uuids": safe_uuids,
             **tenant_scope_params(namespace),
+            **same_memory_scope_params(),
         }
         rows = self._store.execute(query, params=params)
         return {str(row["episode_uuid"]): list(row.get("facts") or []) for row in rows}

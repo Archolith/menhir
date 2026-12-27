@@ -34,6 +34,9 @@ _LANES: dict[str, tuple[str, str, str | None, str, str, dict[str, str]]] = {
     ),
 }
 
+#: lane -> count of subjects whose Views did not rebuild. The namespace itself still went on.
+_REBUILDS_FAILED = {"scalar": "scalar_rebuilds_failed", "counting": "counting_rebuilds_failed"}
+
 
 def _int(value: Any) -> int:
     try:
@@ -69,14 +72,17 @@ def lane_outcomes(result: dict[str, Any], *, enabled: dict[str, bool]) -> dict[s
 
 
 def failed_lanes(result: dict[str, Any], namespaces: list[str]) -> list[dict[str, Any]]:
-    """Lanes that failed closed on ``namespaces`` in this pass: one entry per lane whose failed
-    counter is above zero. The result carries counts only, so a caller that ran one namespace gets
-    that namespace named; with several, every one is listed as a candidate."""
+    """Lanes that failed on ``namespaces`` in this pass: one entry per lane that failed closed on a
+    namespace (``failed``) or left a subject's Views unrebuilt (``rebuilds_failed``, present only
+    when above zero). The result carries counts only, so a caller that ran one namespace gets that
+    namespace named; with several, every one is listed as a candidate."""
     out: list[dict[str, Any]] = []
     for lane, (_dirty, _processed, failed, *_rest) in _LANES.items():
         count = _int(result.get(failed)) if failed is not None else 0
-        if count > 0:
-            out.append({"lane": lane, "namespaces": list(namespaces), "failed": count})
+        rebuilds = _int(result.get(_REBUILDS_FAILED.get(lane, "")))
+        if count > 0 or rebuilds > 0:
+            out.append({"lane": lane, "namespaces": list(namespaces), "failed": count,
+                        **({"rebuilds_failed": rebuilds} if rebuilds else {})})
     return out
 
 

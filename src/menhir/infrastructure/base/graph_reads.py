@@ -1,11 +1,48 @@
 """Cypher reads shared by the graph backends."""
 
+from menhir.domain.namespace import verified_memory_scope_cypher
+from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
     fence_idle_match_cypher,
     fence_key_cypher,
     marker_native_match_cypher,
 )
+
+def entity_not_tombstoned_cypher(variable: str) -> str:
+    return (
+        f"{variable}.erased_at IS NULL "
+        f"AND coalesce({variable}.processing_substage, '') <> 'deleted_by_user'"
+    )
+
+
+def entity_not_withheld_cypher(variable: str) -> str:
+    """Search outputs cannot serve an erased body, stale derivation, or pending activation."""
+    return (
+        f"{entity_not_tombstoned_cypher(variable)} "
+        f"AND coalesce({variable}.rederive_pending, false) = false "
+        f"AND coalesce({variable}.activation_pending, false) = false"
+    )
+
+
+def entity_read_fence_cypher(variable: str) -> str:
+    """Apply marker and silo erase checks inside the same bounded read."""
+    return f"""
+{marker_native_match_cypher(variable, "_em")}
+{fence_idle_match_cypher(variable)}
+WITH {variable}, _em, _ef WHERE _em IS NULL AND {fence_idle_cypher()}
+"""
+
+
+ENTITY_SEARCH_ADMISSION_QUERY = f"""
+MATCH (n:Entity) WHERE n.uuid IN $uuids
+    AND {verified_memory_scope_cypher("n")}
+    AND {entity_not_withheld_cypher("n")}
+    AND {non_structural_memory_cypher("n")}
+{entity_read_fence_cypher("n")}
+RETURN n.uuid AS uuid, n.name AS name, toString(n.valid_at) AS valid_at
+"""
+
 
 # The integrity audit compares stored properties across namespaces, including inconsistent rows.
 CROSS_NAMESPACE_QUERY = (

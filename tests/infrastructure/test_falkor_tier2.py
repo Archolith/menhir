@@ -52,7 +52,7 @@ def test_falkor_phase2_todo_artifacts_anchoring_and_watermarks(tmp_path):
             body="Details",
             status="candidate",
             source="agent",
-            evidence=[{"kind": "file_read", "ref": "src/falkor.py", "note": "verified"}],
+            evidence=[{"kind": "log", "ref": "src/falkor.py", "note": "verified"}],
         )
         assert a1["status"] == "candidate"
         assert arts.promote_artifact("art-1") is True
@@ -63,7 +63,7 @@ def test_falkor_phase2_todo_artifacts_anchoring_and_watermarks(tmp_path):
             body="Updated",
             status="candidate",
             source="user",
-            evidence=[{"kind": "file_read", "ref": "src/falkor.py", "note": "confirmed"}],
+            evidence=[{"kind": "log", "ref": "src/falkor.py", "note": "confirmed"}],
         )
         assert arts.promote_artifact("art-2") is True
         assert arts.supersede_artifact("art-1", "art-2") is True
@@ -282,6 +282,7 @@ def test_falkor_phase2_typed_repairs_view_repairs_and_project_identity(tmp_path)
 @pytest.mark.online
 def test_falkor_tier2_adapter_full_crud_parity(tmp_path) -> None:
     """Exercise Tier 2 methods through MemoryGraphAdapter (todos, artifacts, work artifacts, candidates, verifiers)."""
+    from menhir.domain.work_artifact import ArtifactSourceSpec
     from menhir.infrastructure.falkor import FalkorLiteRepository
     from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 
@@ -338,9 +339,16 @@ def test_falkor_tier2_adapter_full_crud_parity(tmp_path) -> None:
             artifact_type="plan",
             title="Falkor OOP Backend Plan",
             namespace="ns1",
+            source=ArtifactSourceSpec(medium="file", locator={"path": "plans/falkor.md"}),
+            code_refs="src/app.py:10-20",
         )
         got_wa = adapter.get_artifact(wa["artifact_uuid"], namespace="ns1")
         assert got_wa is not None and got_wa["title"] == "Falkor OOP Backend Plan"
+        assert [source["locator_path"] for source in got_wa["embodiments"]] == ["plans/falkor.md"]
+        assert [
+            (location["path"], location["line_start"], location["line_end"])
+            for location in got_wa["locations"]
+        ] == [("src/app.py", 10, 20)]
         listed_wa = adapter.list_artifacts(namespace="ns1")
         assert any(a["artifact_uuid"] == wa["artifact_uuid"] for a in listed_wa)
 

@@ -74,7 +74,9 @@ with provider-owned dashboard settings). The plugin has no third-party Python de
    non-bot user-authored message. IDs expire after 24 hours. A failed server write retains the
    proposal; repeat the approval message after fixing connectivity. If Menhir refuses the write
    outright (HTTP 400, 401, 403, 404 or 422) the notice says so instead: repeating the message
-   does nothing until the credential, client registration or namespace is fixed. After approval, check the
+   does nothing until the credential, client registration or namespace is fixed. HTTP 410 means the
+   memory was erased from Menhir after an earlier approval: to store it again, propose it in a new
+   session or with different wording. After approval, check the
    write `status`: `queued` means enrichment is pending, **not** that the memory is searchable.
    Use `menhir_recall` later to verify the completed result. A recent memory usually shows up
    under `source_memories` rather than `results`: Menhir ranks a new, session-scope memory only

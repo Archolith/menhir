@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "archolith-graphiti-core"
-version = "0.32.1.post5"
+version = "0.32.1.post6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -66,9 +66,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e8/81/7e81be58370b6b89e3acd771e1a89fa013b7ce8fe80df458458eaf828381/archolith_graphiti_core-0.32.1.post5.tar.gz", hash = "sha256:269a02ac7f4097c18f89184eac51f9697096a9e03118623097136b76c0debde3", size = 7544205, upload-time = "2026-12-02T00:38:43.19Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/e5/3b98887624c9c97f3d02fdcb0456797d8fb01248ce11bebb0f64c87bba27/archolith_graphiti_core-0.32.1.post6.tar.gz", hash = "sha256:11925b52cb32c49dc3a97d60638d9340f6a8a1b6fb5cfebc64ddb5082d527c15", size = 7550870, upload-time = "2026-12-27T19:12:19.807Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/b0/10c2fb1f01401df648b2e302dcd16be4ec2d3e9335f01c375710fb186b07/archolith_graphiti_core-0.32.1.post5-py3-none-any.whl", hash = "sha256:7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e", size = 530836, upload-time = "2026-12-02T00:38:41.398Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/76/7ff585bff791fad5cb45ee49c8322e8aa9a9de08a42525dbfc6b75a8469c/archolith_graphiti_core-0.32.1.post6-py3-none-any.whl", hash = "sha256:85f13da91dced9d302c1f3291acc0a08e5a35ba53f21e576399c196d666abf05", size = 531431, upload-time = "2026-12-27T19:12:18.052Z" },
 ]
 
 [[package]]
@@ -88,6 +88,7 @@ name = "archolith-menhir"
 version = "0.3.22"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "archolith-graphiti-core" },
     { name = "archolith-mcp-framework" },
     { name = "archolith-oauth" },
@@ -103,6 +104,7 @@ dependencies = [
     { name = "onnxruntime" },
     { name = "openai" },
     { name = "pydantic" },
+    { name = "python-dateutil" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
     { name = "rich" },
@@ -132,7 +134,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "archolith-graphiti-core", specifier = "==0.32.1.post5" },
+    { name = "anyio", specifier = ">=4.0,<5" },
+    { name = "archolith-graphiti-core", specifier = "==0.32.1.post6" },
     { name = "archolith-mcp-framework", specifier = "==0.2.0" },
     { name = "archolith-oauth", specifier = "==0.3.1" },
     { name = "detect-secrets", specifier = "==1.5.0" },
@@ -144,10 +147,11 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=0.26,<3" },
     { name = "jinja2", specifier = ">=3.1,<4" },
     { name = "joserfc", specifier = ">=1.0,<2" },
-    { name = "neo4j", specifier = ">=6.2,<7" },
+    { name = "neo4j", specifier = ">=6.2,<6.4" },
     { name = "onnxruntime", specifier = ">=1.20,<2" },
     { name = "openai", specifier = ">=2.45,<3" },
     { name = "pydantic", specifier = ">=2.0,<3" },
+    { name = "python-dateutil", specifier = ">=2.9,<3" },
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "python-multipart", specifier = ">=0.0.32,<1" },
     { name = "rich", specifier = ">=13.9,<16" },

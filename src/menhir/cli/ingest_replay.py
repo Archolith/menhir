@@ -178,19 +178,34 @@ class MigrateOptions:
 
 
 def hard_erasures(sidecar: Path, namespace: str) -> int:
-    """Committed explicit erasures of ``namespace`` in the source sidecar (read-only)."""
+    """Committed explicit erasures of ``namespace`` in the source sidecar (read-only).
+
+    A committed row whose ``request_json`` is not a JSON object (invalid JSON, another type) is a
+    possible erase of the asked namespace: the ``CASE`` keeps ``json_type`` and ``json_extract``
+    off such a row, so one malformed row cannot hide the others. Only the absence of the journal
+    table means nothing was erased through it; any other ``OperationalError`` propagates.
+    """
     import sqlite3
 
-    uri = f"file:{Path(sidecar).resolve().as_posix()}?mode=ro"
+    source = Path(sidecar)
+    if not source.exists():  # no sidecar, no journal
+        return 0
+    uri = f"file:{source.resolve().as_posix()}?mode=ro"
     try:
         with sqlite3.connect(uri, uri=True) as conn:
             row = conn.execute(
                 "SELECT count(*) FROM graph_operations WHERE operation_kind = 'EXPLICIT_ERASURE' "
-                "AND state = 'COMMITTED' AND json_extract(request_json, '$.caller_namespace') = ?",
+                "AND state = 'COMMITTED' AND CASE"
+                " WHEN json_valid(request_json) IS NOT 1 THEN 1"
+                " WHEN json_type(request_json) <> 'object' THEN 1"
+                " WHEN json_extract(request_json, '$.caller_namespace') = ? THEN 1"
+                " ELSE 0 END",
                 (namespace,),
             ).fetchone()
-    except sqlite3.OperationalError:  # no journal table: nothing was erased through it
-        return 0
+    except sqlite3.OperationalError as error:
+        if "no such table" in str(error).lower():  # no journal table
+            return 0
+        raise
     return int(row[0])
 
 

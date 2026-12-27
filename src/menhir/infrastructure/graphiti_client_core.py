@@ -48,13 +48,13 @@ except ImportError as exc:
             raise
         raise ImportError(
             f"graphiti_core is broken or incomplete ({exc}). Menhir requires "
-            "archolith-graphiti-core==0.32.1.post5, which shares the graphiti_core package with "
+            "archolith-graphiti-core==0.32.1.post6, which shares the graphiti_core package with "
             "upstream graphiti-core. Use a fresh virtual environment or uninstall both "
             "graphiti-core distributions before reinstalling Menhir (see docs/post-install.md)."
         ) from exc
     raise ImportError(
         "graphiti_core is missing GraphitiRequestTooLargeError. Menhir requires "
-        "archolith-graphiti-core==0.32.1.post5; an older graphiti-core install may have "
+        "archolith-graphiti-core==0.32.1.post6; an older graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."
@@ -106,13 +106,13 @@ def _quiet_equivalent_index_errors():
 
 
 def _is_vector_dimension_mismatch_error(exc: Exception) -> bool:
-    """Return True when Neo4j/Graphiti failed due to mixed embedding dimensions."""
+    """Return True when Neo4j or Falkor rejects mismatched embedding dimensions."""
 
     text = str(exc).lower()
     return (
         "vector.similarity.cosine" in text
         and "dimension" in text
-    ) or "do not have the same number of dimensions" in text
+    ) or "do not have the same number of dimensions" in text or "vector dimension mismatch" in text
 
 
 def _schedule_client_close(client: Any) -> asyncio.Task | None:
@@ -187,7 +187,7 @@ def require_graphiti_fork_hooks(graphiti_cls: Any) -> None:
             "import package and may have replaced or shadowed archolith-graphiti-core, or the "
             "fork predates the publish fence. Fix: reinstall the fork in a clean virtual "
             "environment (uninstall graphiti-core and archolith-graphiti-core, then install "
-            "archolith-graphiti-core==0.32.1.post5)."
+            "archolith-graphiti-core==0.32.1.post6)."
         )
 
 

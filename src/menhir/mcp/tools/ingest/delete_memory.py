@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.domain.erasure import SAVED_QUERIES_UNCHECKED, own_erase_id
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.contracts import ToolScope
@@ -26,7 +27,95 @@ async def delete_memory(node_uuid: str, namespace: str = "") -> str:
     return await DeleteMemoryTool().execute(node_uuid=node_uuid, namespace=namespace)
 
 
-def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
+#: ``derived`` counts that mean the erase removed or hid something.
+_CHANGED_COUNTS = (
+    "entities_deleted",
+    "entities_flagged",
+    "edges_deleted",
+    "edges_flagged",
+    "conflicts_deleted",
+    "merge_audits_tombstoned",
+    "leftover_views_scrubbed",
+    "leftover_notes_deleted",
+)
+
+
+def _gap_sentences(outcome: dict[str, Any]) -> list[tuple[str, str]]:
+    """(reason code, sentence) for each gap the outcome's own fields prove."""
+    derived = outcome.get("derived") or {}
+    unaddressable = len(outcome.get("unaddressable") or [])
+    unknown_provenance = int(derived.get("unknown_provenance") or 0)
+    checks = (
+        (
+            unaddressable,
+            "unaddressable_content",
+            f"{unaddressable} content location(s) could not be addressed and were left "
+            "untouched.",
+        ),
+        (
+            unknown_provenance,
+            "unknown_provenance",
+            f"{unknown_provenance} derived fact(s) or entit(ies) have no traceable source "
+            "and were left in place.",
+        ),
+        (
+            derived.get("twin_missing"),
+            "twin_missing",
+            "The memory's extracted graph data could not be located (no twin link), so "
+            "derived facts may remain.",
+        ),
+        (
+            outcome.get("unaddressable_known") is False,
+            "unaddressable_census_failed",
+            "The stored content census failed, so completeness is unknown.",
+        ),
+        (
+            outcome.get("wal_checkpoint_complete") is False,
+            "wal_checkpoint_incomplete",
+            "The telemetry database's write-ahead log could not be checkpointed, so erased "
+            "bytes may remain in it until the next checkpoint.",
+        ),
+        (
+            SAVED_QUERIES_UNCHECKED in (outcome.get("incomplete_reasons") or []),
+            SAVED_QUERIES_UNCHECKED,
+            "Saved search queries (the opt-in query log) could not be checked "
+            "for this memory's text. They go when the namespace they were saved in is erased, or "
+            "when their retention period ends.",
+        ),
+    )
+    return [(code, sentence) for found, code, sentence in checks if found]
+
+
+def _describe_incomplete(node_uuid: str, outcome: dict[str, Any]) -> str:
+    """The purge ran but provably missed something; enumerate what we can prove.
+
+    A reason code is listed only when no sentence here explains it: a late-twin follow-up merges
+    its codes into the outcome without the fields the sentences are built from.
+    """
+    gaps = _gap_sentences(outcome)
+    explained = {code for code, _ in gaps}
+    details = [sentence for _, sentence in gaps]
+    codes = [c for c in outcome.get("incomplete_reasons") or [] if c not in explained]
+    if codes:
+        details.append(f"Reasons: {', '.join(codes)}.")
+
+    derived = outcome.get("derived") or {}
+    found_nothing = (
+        outcome.get("graph_deleted") == 0
+        and not sum((outcome.get("purged") or {}).values())
+        and not any(derived.get(key) for key in _CHANGED_COUNTS)
+    )
+    if found_nothing:
+        opening = (
+            f"Nothing was found to erase for {node_uuid}, but completeness could not be "
+            "confirmed"
+        )
+        return f"{opening}: {' '.join(details)}" if details else f"{opening}."
+    opening = f"Erased memory {node_uuid}, but the erasure is INCOMPLETE:"
+    return " ".join([opening, *(details or ["completeness could not be confirmed."])])
+
+
+def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     """The honest one-line description of an erase outcome (never claims unproven success).
 
     Shared by delete_memory and delete_memories so a batch reports exactly as a single call does.
@@ -53,6 +142,12 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
             f"Memory {node_uuid} was already absent from the graph, but {purged} stored "
             "record(s) still held its content. Those are now erased."
         )
+    if reason == "namespace_erase_unfinished":
+        # Fixed text from the coordinator, naming the unfinished erase.
+        message = (outcome.get("diagnostics") or {}).get("message") or (
+            "An erase of this memory's namespace is unfinished. Try again later."
+        )
+        return f"Erasure of {node_uuid} did NOT run (reason: {reason}). {message}"
     if reason == "residual_content_after_purge":
         return (
             f"Erasure of {node_uuid} did NOT complete: content remains after the purge and "
@@ -74,48 +169,20 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
             f"Refused: {node_uuid} belongs to another namespace. Nothing was erased."
         )
     if reason == "erased_incomplete":
-        # The purge ran but provably missed something. Enumerate what, so the caller can
-        # tell a benign leftover from a real leak; only claim what we can prove.
-        derived = outcome.get("derived") or {}
-        message = f"Erased memory {node_uuid}, but the erasure is INCOMPLETE:"
-        gaps = 0
-        unaddressable_count = len(outcome.get("unaddressable") or [])
-        if unaddressable_count:
-            message += (
-                f" {unaddressable_count} content location(s) could not be addressed and "
-                "were left untouched."
-            )
-            gaps += 1
-        unknown_provenance = int(derived.get("unknown_provenance") or 0)
-        if unknown_provenance:
-            message += (
-                f" {unknown_provenance} derived fact(s) or entit(ies) have no traceable "
-                "source and were left in place."
-            )
-            gaps += 1
-        if derived.get("twin_missing"):
-            message += (
-                " The memory's extracted graph data could not be located (no twin link), "
-                "so derived facts may remain."
-            )
-            gaps += 1
-        if outcome.get("unaddressable_known") is False:
-            message += " The stored content census failed, so completeness is unknown."
-            gaps += 1
-        if outcome.get("wal_checkpoint_complete") is False:
-            message += (
-                " The telemetry database's write-ahead log could not be checkpointed, so "
-                "erased bytes may remain in it until the next checkpoint."
-            )
-            gaps += 1
-        if not gaps:
-            message += " completeness could not be confirmed."
-        return message
+        return _describe_incomplete(node_uuid, outcome)
     if reason == "erased":
-        message = (
-            f"Erased memory {node_uuid}: the graph node, all its relationships, and {purged} "
-            "stored record(s) of its content."
-        )
+        if int(outcome.get("graph_deleted") or 0) > 0:
+            message = (
+                f"Erased memory {node_uuid}: the graph node, all its relationships, and "
+                f"{purged} stored record(s) of its content."
+            )
+        else:
+            # The node itself was gone (a merge removes what it absorbs); what this erase
+            # provably did is the derived work reported below. Never claim a node was erased.
+            message = (
+                f"Memory {node_uuid} was already absent from the graph; data derived from it "
+                "was removed or hidden."
+            )
         derived = outcome.get("derived") or {}
         entities_deleted = int(derived.get("entities_deleted") or 0)
         edges_deleted = int(derived.get("edges_deleted") or 0)
@@ -159,6 +226,45 @@ def describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
     )
 
 
+#: Outcomes whose reply names the sources Menhir will never read claims from again.
+_REREAD_REPLY_REASONS = ("erased", "graph_already_absent", "erased_incomplete")
+#: At most this many blocked source ids are listed in a reply.
+_REREAD_ID_LIMIT = 10
+
+
+def _reread_sentence(outcome: dict[str, Any]) -> str:
+    """The reply sentence naming the sources this erase blocked from being read again."""
+    derived = outcome.get("derived") or {}
+    sources = [str(u) for u in derived.get("reread_blocked_sources") or [] if u]
+    if not sources:
+        return ""
+    listed = ", ".join(sources[:_REREAD_ID_LIMIT])
+    more = len(sources) - _REREAD_ID_LIMIT
+    suffix = f" and {more} more" if more > 0 else ""
+    return (
+        f" Menhir will not read claims from {len(sources)} source message(s) again. "
+        "The message text is still stored; to remove it, erase the message as well: "
+        f"{listed}{suffix}."
+    )
+
+
+def describe_erase(
+    node_uuid: str, outcome: dict[str, Any], *, include_id: bool = True
+) -> str:
+    """``_describe_erase`` plus this erase's own op id, when it has one and ``include_id``.
+
+    The batch carries the id in its own field and passes ``include_id=False`` so the text does
+    not repeat it.
+    """
+    message = _describe_erase(node_uuid, outcome)
+    op_id = own_erase_id(outcome)
+    if include_id and op_id is not None:
+        message += f" Erase id: {op_id}."
+    if outcome.get("reason") in _REREAD_REPLY_REASONS:
+        message += _reread_sentence(outcome)
+    return message
+
+
 def erase_failure_code(outcome: dict[str, Any]) -> str | None:
     """The error code for an erase outcome that is a refusal or a failure, None for a success.
 
@@ -177,6 +283,8 @@ def erase_failure_code(outcome: dict[str, Any]) -> str | None:
         outcome.get("incomplete_reasons") or []
     ):
         return "outside_namespace"
+    if reason == "namespace_erase_unfinished":
+        return "erase_refused"
     return "write_failed"
 
 

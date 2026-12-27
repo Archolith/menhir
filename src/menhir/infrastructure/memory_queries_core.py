@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from menhir.infrastructure.graph_backend import GraphBackend
 
 import logging
@@ -23,7 +25,16 @@ from menhir.infrastructure.cypher_dialect import (
     CypherDialect,
     dialect_for,
 )
+from menhir.infrastructure.erasure_attempt_guard import (
+    ErasureAttempt,
+    run_checked,
+)
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor import repair_key_expression
+from menhir.infrastructure.namespace_erase_scope import (
+    _NAMESPACE_ERASE_START,
+    _NAMESPACE_SILO,
+)
 from menhir.infrastructure.neo4j import Neo4jRepository
 
 
@@ -45,26 +56,12 @@ ADMISSION_NO_TURNS = "no_turns"
 
 _OPAQUE_DIGEST_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 _DIGEST_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-# Single source of truth for what a namespace erase removes directly (over variable `n`, params
-# $group_id and $namespace_key). Delete, count and uuid capture all use it so they cannot drift.
-# Membership is the normalized silo key (``silo_key_cypher``: coalesce(namespace, group_id, ''),
-# trimmed, '' -> 'default'), so legacy rows with namespace NULL/''/'default' belong to the
-# default scope exactly as ``tenant_scope_cypher`` spells them, and a NULL namespace never
-# compares UNKNOWN against the erased key. $namespace_key is None only for an unscoped count,
-# where the namespace terms must contribute nothing (only the $group_id partition counts).
-_NAMESPACE_SILO = silo_key_cypher("n")
-_NAMESPACE_ERASE_START = f"""n.group_id = $group_id
-               OR (n:Episodic AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedAssertion AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedAssertionHead AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:ScalarConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TurnEvidence AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:EventConsolidationWatermark AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:TypedEventAssertion AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:DerivedRederiveRepair AND {_NAMESPACE_SILO} = $namespace_key)"""
+# The predicate's first part and its comment live in namespace_erase_scope.
 _NAMESPACE_ERASE_END = f"""
                OR (n:Todo AND {_NAMESPACE_SILO} = $namespace_key)
-               OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)"""
+               OR (n:WorkArtifact AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:StaleAnchorVerification AND {_NAMESPACE_SILO} = $namespace_key)
+               OR (n:AssertionRebind AND {_NAMESPACE_SILO} = $namespace_key)"""
 
 def namespace_erase_predicate(head_membership: str) -> str:
     """Build the namespace-erase closure with the engine's event-head membership expression."""
@@ -89,22 +86,23 @@ NAMESPACE_ERASE_PREDICATE = (
 
 
 # Subordinate expansion. Input: `direct` (list of directly doomed nodes). Output column: `subs`,
-# the Todo/WorkArtifact children that carry no namespace/group_id themselves and have no
-# incoming owner edge from a node outside `direct`. Use as: WITH ..., direct <this> then
-# WITH ..., direct + subs AS doomed.
+# the Todo/WorkArtifact children and Entity Evidence that carry no namespace/group_id themselves
+# and have no incoming owner edge from a node outside `direct`. Use as: WITH ..., direct
+# <this> then WITH ..., direct + subs AS doomed.
 NAMESPACE_SUBORDINATES_CALL = """
             CALL {
                 WITH direct
                 UNWIND direct AS d
-                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                OPTIONAL MATCH (d)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s)
                 WHERE (
                         (d:Todo AND s:TodoLocation)
                         OR (d:WorkArtifact AND (s:ArtifactSource OR s:ArtifactLocation
                                                 OR s:OpenQuestion OR s:ArtifactDeclaration))
+                        OR (d:Entity AND s:Evidence)
                       )
                   AND NOT s IN direct
                   AND NOT EXISTS {
-                      MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES]->(s)
+                      MATCH (o)-[:HAS_LOCATION|EMBODIED_IN|HAS_OPEN_QUESTION|DECLARES|SUPPORTED_BY]->(s)
                       WHERE NOT o IN direct
                   }
                 RETURN collect(DISTINCT s) AS subs
@@ -124,12 +122,15 @@ NAMESPACE_PRIMARY_LABEL_CASE = """CASE
                 WHEN n:TurnEvidence THEN 'TurnEvidence'
                 WHEN n:Episodic THEN 'Episodic'
                 WHEN n:Entity THEN 'Entity'
+                WHEN n:Evidence THEN 'Evidence'
                 WHEN n:TypedAssertionHead THEN 'TypedAssertionHead'
                 WHEN n:TypedAssertion THEN 'TypedAssertion'
                 WHEN n:TypedEventAssertionHead THEN 'TypedEventAssertionHead'
                 WHEN n:TypedEventAssertion THEN 'TypedEventAssertion'
                 WHEN n:ScalarConsolidationWatermark THEN 'ScalarConsolidationWatermark'
                 WHEN n:EventConsolidationWatermark THEN 'EventConsolidationWatermark'
+                WHEN n:AssertionRebind THEN 'AssertionRebind'
+                WHEN n:StaleAnchorVerification THEN 'StaleAnchorVerification'
                 ELSE coalesce(head(labels(n)), 'unlabeled')
             END"""
 
@@ -199,17 +200,54 @@ class MemoryQueryBase:
     def _erasure_clock_expression(self) -> str:
         return self._dialect.now("erasure_now")
 
-    def _execute_erasure(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+    def _execute_erasure(
+        self,
+        query: str,
+        *args: Any,
+        attempt: ErasureAttempt | None = None,
+        require_listed: bool = False,
+        **kwargs: Any,
+    ) -> list[dict[str, Any]]:
         dialect = self._dialect
         if not dialect.native:
-            return self.neo4j.execute(query, *args, **kwargs)
+            if attempt is None:
+                return self.neo4j.execute(query, *args, **kwargs)
+            params = dict((args[0] if args else kwargs.get("params")) or {})
+            return run_checked(
+                self.neo4j, attempt, self._erasure_work(query, params, args, kwargs),
+                require_listed=require_listed,
+            )
         params = dict((args[0] if args else kwargs.get("params")) or {})
         params.update(dialect.now_params("erasure_now"))
         ns_key = params.get("namespace_key") or params.get("namespace") or "default"
+        if attempt is not None:
+            # The guard holds the fence itself (extra_keys carries today's hold key), so the
+            # statement runs inside that hold and no nested hold is taken (locks are not
+            # re-entrant). The query text and parameters are unchanged.
+            return run_checked(
+                self.neo4j, attempt, self._erasure_work(query, params, args, kwargs),
+                extra_keys=[str(ns_key)], require_listed=require_listed,
+            )
         with self.neo4j.fence_locks.hold([str(ns_key)]):
             if args:
                 return self.neo4j.execute(query, params, *args[1:], **kwargs)
             return self.neo4j.execute(query, **{**kwargs, "params": params})
+
+    def _erasure_work(
+        self,
+        query: str,
+        params: dict[str, Any],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> Callable[[FenceExecutor], list[dict[str, Any]]]:
+        """Build the guarded write body shared by the Neo4j and Falkor guarded paths."""
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            if args:
+                return tx.execute(query, params, *args[1:], **kwargs)
+            return tx.execute(query, **{**kwargs, "params": params})
+
+        return work
 
     @property
     def _fact_text_present(self) -> str:

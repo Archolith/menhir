@@ -290,6 +290,34 @@ def test_each_of_the_nine_kinds_round_trips_with_real_grounding():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("text", "span", "unit", "value", "seconds"),
+    [
+        ("My commute is 25 mins each way", "commute is 25 mins", "mins", 25, 1500),
+        ("My commute is 1 min on foot", "commute is 1 min", "min", 1, 60),
+        ("My flight is 2 hrs long", "flight is 2 hrs", "hrs", 2, 7200),
+        ("My nap is 1.5 hr most days", "nap is 1.5 hr", "Hr", 1.5, 5400),
+        ("I can hold my breath for 45 secs", "hold my breath for 45 secs", "secs", 45, 45),
+        ("I rest 1 sec between reps", "rest 1 sec", "sec", 1, 1),
+        ("My commute is 25 to 35 mins", "commute is 25 to 35 mins", "mins", [25, 35], [1500, 2100]),
+    ],
+)
+def test_abbreviated_duration_units_are_kept_as_seconds(text, span, unit, value, seconds):
+    """#1580 S2.1.1 F02: the unit as the user wrote it is no reason to drop the row."""
+    drops: list[str] = []
+    row = _row(attribute="time", value_kind="duration", unit=unit, value=value, stated_span=span)
+    (out,) = extract_typed_scalars_once([_Ep(uuid="e", content=text)], _llm([row]), on_drop=drops.append)
+    assert (out.value, out.unit) == (seconds, "seconds")
+    assert drops == []
+
+
+@pytest.mark.unit
+def test_an_unknown_duration_unit_is_still_dropped():
+    row = _row(attribute="time", value_kind="duration", unit="m", value=5, stated_span="walk is 5 m")
+    assert extract_typed_scalars_once([_Ep(uuid="e", content="My walk is 5 m")], _llm([row])) == []
+
+
+@pytest.mark.unit
 def test_value_coercion_rescues_common_near_misses():
     ep = [_Ep(uuid="e", content="my rent is $1200 and I am married")]
     rows = [

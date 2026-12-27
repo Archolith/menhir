@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from menhir.config.graph_backend_config import (
     VALID_GRAPH_BACKENDS as VALID_GRAPH_BACKENDS,
+    resolve_default_falkor_db_path,
     resolve_effective_backend,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
@@ -33,8 +34,12 @@ from menhir.infrastructure.graph_repository_contracts import (
     ViewProjectionRepairRepositoryContract,
     WorkArtifactRepositoryContract,
 )
+from menhir.infrastructure.saga_revocation import (
+    SagaOwnershipRevoked as SagaOwnershipRevoked,
+)
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.namespace_erase_members import NamespaceMembers
     from menhir.infrastructure.hosted_repository_registry import HostedRepositoryRegistry
     from menhir.infrastructure.correlation_queries import CorrelationRepository
     from menhir.infrastructure.episode_repository import EpisodeRepository
@@ -50,16 +55,7 @@ if TYPE_CHECKING:
     from menhir.infrastructure.project_identity_binding import RootBinding
     from menhir.infrastructure.projection_lifecycle_types import ProjectionLifecycle
     from menhir.infrastructure.publish_fence import ClaimFence, GateFence
-
-
-class SagaOwnershipRevoked(RuntimeError):
-    """A statement was not dispatched because the caller lost ownership of its operation.
-
-    Deliberately NOT a Neo4j error: nothing went wrong with the database, and a caller catching
-    driver exceptions to retry must not swallow this one -- retrying is the exact thing it exists
-    to stop.
-    """
-
+    from menhir.domain.candidate_write import CandidateWrite
 
 class GraphOperationNotImplemented(NotImplementedError):
     """The selected backend has no implementation for a named graph operation."""
@@ -128,15 +124,53 @@ class GraphBackend(ABC):
     def build_graphiti_driver(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "connection.graphiti_driver")
 
+    async def graphiti_schema_settled(self) -> None:
+        """Wait until the Graphiti driver has stopped sending index commands."""
+        raise GraphOperationNotImplemented(self.name, "graphiti_schema_settled")
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
+
+    def clear_old_repair_receipts(self) -> int:
+        """Clear erased names and old errors left on View repair receipts; returns the count."""
+        raise GraphOperationNotImplemented(self.name, "clear_old_repair_receipts")
 
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         raise GraphOperationNotImplemented(self.name, "scheduler_projection_lifecycle")
 
     def embedding_dimension_health(self, expected_dim: int) -> dict[str, object]:
         raise GraphOperationNotImplemented(self.name, "embedding_dimension_health")
+
+    def list_episodes_missing_content_embedding(
+        self,
+        *,
+        namespace: str | None,
+        model: str | None,
+        after_uuid: str | None,
+        ready_only: bool,
+        settled_only: bool,
+        max_failures: int | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Menhir queue episodes that need a content embedding (see EpisodeEmbeddingMixin)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_missing_content_embedding")
+
+    def list_episodes_needing_reembed(
+        self,
+        namespaces: list[str],
+        *,
+        model: str,
+        uuids: list[str] | None,
+        after_uuid: str | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Settled episodes in scope whose vector is not current for ``model`` (ADR 0011 repair)."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_episodes_needing_reembed")
+
+    def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
+        """Per namespace: active erasure ops and queue episodes a worker may still embed."""
+        raise GraphOperationNotImplemented(self.name, "episodes.reembed_scope_state")
 
     def client_read_timeout_seconds(self) -> float | None:
         raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
@@ -149,6 +183,9 @@ class GraphBackend(ABC):
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "subject_export_relationships")
+
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "erasure_fence_states")
 
     def list_merge_survivors(self) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "list_merge_survivors")
@@ -173,13 +210,19 @@ class GraphBackend(ABC):
     def erasure_fence(self) -> ErasureFenceRepository:
         raise GraphOperationNotImplemented(self.name, "erasure_fence")
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         raise GraphOperationNotImplemented(self.name, "facet_graph_reader")
 
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
         raise GraphOperationNotImplemented(self.name, "suppressible_provenance")
+
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        raise GraphOperationNotImplemented(self.name, "changed_values")
 
     def find_conflict_scan_candidates(
         self, *, limit: int, cursor: str | None, namespace: str
@@ -354,6 +397,20 @@ class GraphBackend(ABC):
     ) -> int:
         raise GraphOperationNotImplemented(self.name, "structural.mark_structure_files_dirty")
 
+    def mark_structure_files_dirty_detail(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[int, str | None]:
+        matched = self.mark_structure_files_dirty(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return matched, (project if matched > 0 else None)
+
     def mark_structure_files_dirty_unknown_project(
         self,
         paths: list[str],
@@ -366,6 +423,20 @@ class GraphBackend(ABC):
         raise GraphOperationNotImplemented(
             self.name, "structural.mark_structure_files_dirty_unknown_project"
         )
+
+    def mark_structure_files_dirty_unknown_project_detail(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int, str | None]:
+        known, matched = self.mark_structure_files_dirty_unknown_project(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return known, matched, None
 
     def fetch_memory_by_uuid(
         self, node_uuid: str, *, namespace: str | None = None
@@ -385,6 +456,39 @@ class GraphBackend(ABC):
     ) -> list[dict[str, str]]:
         """Exact same-namespace :Entity lookup by bounded normalized name spellings."""
         raise GraphOperationNotImplemented(self.name, "lookup_entities_by_normalized_names")
+
+    def create_related_to_edge(
+        self,
+        source_uuid: str,
+        target_uuid: str,
+        *,
+        similarity: float,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
+    ) -> bool:
+        """Create a correlation RELATES_TO edge between two same-tenant entities.
+
+        See ``CorrelationRepository.create_related_to_edge`` for the contract.
+        """
+        raise GraphOperationNotImplemented(self.name, "correlations.create_related_to_edge")
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        raise GraphOperationNotImplemented(self.name, "episodes.erasure_compensation_pending")
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        raise GraphOperationNotImplemented(self.name, "episodes.clear_erasure_compensation")
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        raise GraphOperationNotImplemented(self.name, "episodes.unlinked_erased_twin_candidates")
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        raise GraphOperationNotImplemented(self.name, "episodes.list_unlinked_erased_queue_nodes")
 
     def get_project_root_path(self, project_name: str) -> str | None:
         """Read the last scanned root. A cross-project reference alone has no root."""
@@ -478,6 +582,198 @@ class GraphBackend(ABC):
     ) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_temporal_facts")
 
+    def fetch_profile_entity(
+        self, *, node_uuid: str, namespace: str
+    ) -> dict[str, Any] | None:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_entity")
+
+    def fetch_entity_kinds(
+        self, uuids: list[str], namespace: str
+    ) -> dict[str, str]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_entity_kinds")
+
+    def write_approved_candidate(
+        self,
+        *,
+        candidate_uuid: str,
+        approval_token: str,
+        namespace: str | None,
+        subject_uuid: str,
+        write: CandidateWrite,
+        read_epoch: int | None,
+        extra_source_uuids: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Write an approved structured candidate's rows and flip it, in ONE fenced statement.
+
+        Provided natively by each backend (design ``design-e3-approval-saga.md`` Revision 2)."""
+        raise GraphOperationNotImplemented(self.name, "write_approved_candidate")
+
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        raise GraphOperationNotImplemented(self.name, "read_candidate_approval")
+
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        raise GraphOperationNotImplemented(self.name, "pending_candidate_assertion_ids")
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_approval")
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "fail_candidate_approval")
+
+    def claim_candidate_ingest(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
+        raise GraphOperationNotImplemented(self.name, "claim_candidate_ingest")
+
+    def set_candidate_episode(
+        self, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+    ) -> bool:
+        """Store the evidence episode uuid on a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "set_candidate_episode")
+
+    def bind_candidate_subject(
+        self, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+    ) -> dict[str, Any] | None:
+        """Bind the resolved subject to a claimed candidate ingest."""
+        raise GraphOperationNotImplemented(self.name, "bind_candidate_subject")
+
+    def begin_candidate_reject(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
+    ) -> dict[str, Any] | None:
+        """Begin rejecting a structured candidate, returning its approval fields."""
+        raise GraphOperationNotImplemented(self.name, "begin_candidate_reject")
+
+    def abort_candidate_reject(
+        self, *, uuid: str, namespace: str | None, code: str, token: str | None = None
+    ) -> bool:
+        """Abort a begun candidate rejection, marking it failed with ``code``."""
+        raise GraphOperationNotImplemented(self.name, "abort_candidate_reject")
+
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Structured candidates the scheduler should advance, across namespaces."""
+        raise GraphOperationNotImplemented(self.name, "list_stuck_candidate_approvals")
+
+    def fetch_mention_candidates(
+        self, *, episode_uuid: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Entities the queue episode or its twin mention, for subject resolution."""
+        raise GraphOperationNotImplemented(self.name, "fetch_mention_candidates")
+
+    def find_entities_by_relation_said(
+        self, *, namespace: str, role: str, limit: int = 3
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.find_entities_by_relation_said")
+
+    def list_profile_entities(
+        self, *, namespace: str, kind: str | None = None, limit: int, after: str | None = None
+    ) -> list[dict[str, Any]]:
+        raise GraphOperationNotImplemented(self.name, "queries.list_profile_entities")
+
+    def fetch_profile_facts(
+        self, *, node_uuids: list[str], namespace: str, limit: int
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts")
+
+    def fetch_profile_facts_by_uuid(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_facts_by_uuid")
+
+    def fetch_fact_conflicts(
+        self, *, edge_uuids: list[str], namespace: str
+    ) -> list[dict[str, object]]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_fact_conflicts")
+
+    def fetch_profile_mentions(
+        self, *, node_uuids: list[str], namespace: str, surface_limit: int
+    ) -> dict[str, Any]:
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_profile_mentions")
+
+    def fetch_identity_evidence(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 200
+    ) -> list[str]:
+        """Raw surface strings of the node's newest ``edge_limit`` MENTIONS edges (bounded)."""
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_evidence")
+
+    def fetch_mention_bands(
+        self, *, node_uuid: str, namespace: str, edge_limit: int = 500
+    ) -> dict[str, Any]:
+        """Bounded per-(episode, surface) MENTIONS rows plus the existence of proposed uuids.
+
+        Returns ``{"mentions": [{"episode_uuid", "surfaces"}], "existing_uuids": [...],
+        "sampled": bool}``. The LIMIT applies to the (newest-first) edges before the ``UNWIND``
+        of ``m.surfaces``; ``sampled`` is True when the edge cap was hit. ``existing_uuids``
+        is a separate bounded existence read (the caller collects ``p`` uuids from the
+        surfaces and asks which still exist in the namespace here, so no reader does one
+        lookup per proposal).
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_mention_bands")
+
+    def fetch_identity_proposals(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded identity proposals from the ``p`` keys on the newest MENTIONS surfaces.
+
+        Returns ``{"proposals": [{"entity_uuid", "proposed_uuid", "namespace", "episode_uuid",
+        "name", "b", "c"}], "sampled": bool}``. Both the mentioning episode and the mentioned
+        ``person`` entity are filtered; with ``namespace=None`` the two nodes' normalised
+        namespaces are compared so no cross-namespace pair is listed (I5). The LIMIT applies to
+        the (newest-first) edges; ``sampled`` is True when the edge cap was hit. ``entity_uuids``
+        (optional) restricts the read to the mentioning entities named (``n.uuid IN $entity_uuids``).
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_identity_proposals")
+
+    def fetch_self_relation_evidence(
+        self, *, namespace: str | None, limit: int,
+        entity_uuids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Bounded self-relation evidence, read-only.
+
+        Returns ``{"mentions": [{"entity_uuid", "namespace", "episode_uuid", "role"}],
+        "facts": [<profile fact row>], "sampled": bool}``: the newest ``limit`` live ``r``
+        mentions of visible ``person`` entities and the newest ``limit`` profile facts between a
+        self entity and a non-self ``person``. ``sampled`` is True when either cap was hit.
+        ``entity_uuids`` (optional) restricts both reads; an empty list returns nothing.
+        """
+        raise GraphOperationNotImplemented(self.name, "queries.fetch_self_relation_evidence")
+
     def fetch_candidate_metadata(self, node_uuids: list[str]) -> list[dict[str, object]]:
         raise GraphOperationNotImplemented(self.name, "queries.fetch_candidate_metadata")
 
@@ -500,7 +796,9 @@ class GraphBackend(ABC):
         """Hydrate scoring/display fields for surfaced :TypedAssertion observations by id."""
         raise GraphOperationNotImplemented(self.name, "fetch_assertion_candidate_metadata")
 
-    def fetch_candidate_provenance(self, node_uuids: list[str]) -> list[dict[str, object]]:
+    def fetch_candidate_provenance(
+        self, node_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[dict[str, object]]:
         """Raw per-candidate provenance for the frontier oracle/warden path (evidence + scope)."""
         raise GraphOperationNotImplemented(self.name, "fetch_candidate_provenance")
 
@@ -634,10 +932,36 @@ class GraphBackend(ABC):
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
         raise GraphOperationNotImplemented(self.name, "fetch_node_namespaces")
 
+    def live_node_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_node_uuids")
+
+    def live_relationship_uuids(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "live_relationship_uuids")
+
+    def reserved_episode_uuids_among(self, uuids: list[str]) -> set[str]:
+        raise GraphOperationNotImplemented(self.name, "reserved_episode_uuids_among")
+
+    def oldest_item_created_at(self) -> str | None:
+        raise GraphOperationNotImplemented(self.name, "oldest_item_created_at")
+
     def capture_namespace_uuids(
         self, group_id: str, *, namespace: str | None = None
     ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "capture_namespace_uuids")
+
+    def namespace_reserved_episode_uuids(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> list[str]:
+        raise GraphOperationNotImplemented(self.name, "namespace_reserved_episode_uuids")
+
+    def namespace_erasure_epochs(self) -> list[tuple[str, int]]:
+        """(namespace_key, erasure_epoch) of every namespace fence with an erase epoch >= 1."""
+        raise GraphOperationNotImplemented(self.name, "namespace_erasure_epochs")
+
+    def capture_namespace_members(
+        self, group_id: str, *, namespace: str | None = None
+    ) -> NamespaceMembers:
+        raise GraphOperationNotImplemented(self.name, "capture_namespace_members")
 
     def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
         raise GraphOperationNotImplemented(self.name, "fetch_artifact_source_owner")
@@ -692,7 +1016,9 @@ class GraphBackend(ABC):
         """Names of structure projects whose identity is bound to a remote host (any state)."""
         raise GraphOperationNotImplemented(self.name, "remote_structure_project_names")
 
-    def find_cross_linked_semantic_entities(self, structural_uuids: list[str]) -> list[str]:
+    def find_cross_linked_semantic_entities(
+        self, structural_uuids: list[str], *, namespace: str | None = None,
+    ) -> list[str]:
         raise GraphOperationNotImplemented(self.name, "find_cross_linked_semantic_entities")
 
     def nominate_retire_candidates(
@@ -708,6 +1034,13 @@ class GraphBackend(ABC):
 
 def is_server_rolled_back_error(exc: BaseException) -> bool:
     """Return True when ``exc`` proves the graph server rolled the statement back."""
+    from menhir.infrastructure.falkor_atomic import (
+        is_statement_rejected,
+        is_statement_timeout,
+    )
+
+    if is_statement_timeout(exc) or is_statement_rejected(exc):
+        return True
     try:
         from neo4j.exceptions import ClientError, TransientError
     except ImportError:
@@ -745,22 +1078,45 @@ def resolve_falkor_db_path(settings: object) -> Path:
             )
         path = candidate.resolve()
     else:
-        # Same state-dir precedence as setup and every other runtime state file (#1203):
-        # MENHIR_STATE_DIR, then legacy WORKSPACE_ROOT/.agent, then ~/.menhir.
-        from menhir.infrastructure.paths import state_dir
-
-        path = (state_dir() / "menhir.rdb").resolve()
+        path = resolve_default_falkor_db_path()
     if path.exists() and path.is_dir():
         raise ValueError(f"MENHIR_FALKOR_PATH must point to a file, not a directory: {path}")
     return path
 
 
-def resolve_falkor_database(settings: object, database: str | None = None) -> str:
+def resolve_falkor_database(settings: object) -> str:
     """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
-    if database is not None and database.strip():
-        return database.strip()
     configured = str(getattr(settings, "falkor_database", "") or "").strip()
     return configured or "menhir"
+
+
+def _ignored_falkor_arguments(
+    database: str | None,
+    user: str | None,
+    password: str | None,
+    kwargs: Mapping[str, Any],
+) -> list[str]:
+    """Names of connection arguments the embedded Falkor backend cannot accept."""
+    ignored: list[str] = []
+    if database is not None:
+        ignored.append("database")
+    if user is not None:
+        ignored.append("user")
+    if password is not None:
+        ignored.append("password")
+    ignored.extend(sorted(kwargs))
+    return ignored
+
+
+def _missing_neo4j_connection_arguments(
+    uri: str | None,
+    database: str | None,
+    user: str | None,
+    password: str | None,
+) -> list[str]:
+    """Names of the connection arguments Neo4j needs that the caller left unset."""
+    candidates = (("uri", uri), ("database", database), ("user", user), ("password", password))
+    return [name for name, value in candidates if value is None]
 
 
 def open_graph_store(
@@ -774,6 +1130,12 @@ def open_graph_store(
 ) -> Any:
     """Open the configured graph repository behind the backend boundary."""
     if uri is None and settings is not None and selected_graph_backend(settings) == "falkor":
+        ignored = _ignored_falkor_arguments(database, user, password, kwargs)
+        if ignored:
+            raise ValueError(
+                "the embedded Falkor backend accepts no connection arguments: "
+                + ", ".join(ignored)
+            )
         try:
             import redislite.falkordb_client  # noqa: F401
         except ImportError as exc:
@@ -786,7 +1148,15 @@ def open_graph_store(
         from menhir.infrastructure.falkor import FalkorLiteRepository
 
         path = resolve_falkor_db_path(settings)
-        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings, database))
+        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings))
+
+    if settings is None:
+        missing = _missing_neo4j_connection_arguments(uri, database, user, password)
+        if missing:
+            raise ValueError(
+                "open_graph_store requires settings or explicit connection arguments; "
+                "missing: " + ", ".join(missing)
+            )
 
     from menhir.infrastructure.neo4j import Neo4jRepository
 
@@ -794,6 +1164,21 @@ def open_graph_store(
         **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
         **kwargs,
     )
+
+
+def release_graph_store(store: object) -> None:
+    """Close a store whose owner will not retry."""
+    if getattr(type(store), "__exit__", None) is not None:
+        store.__exit__(None, None, None)  # type: ignore[attr-defined]
+    else:
+        store.close()  # type: ignore[attr-defined]
+
+
+def release_runtime_graph_store(artifacts: object) -> None:
+    """Release the graph store of a partly built runtime."""
+    store = getattr(artifacts, "neo4j", None)
+    if store is not None:
+        release_graph_store(store)
 
 
 @contextmanager
@@ -816,6 +1201,29 @@ def initialize_embedded_graph_snapshot(path: Path, *, source: Path | None = None
     from menhir.infrastructure.falkor import initialize_embedded_snapshot
 
     return initialize_embedded_snapshot(path, source=source)
+
+
+def copy_embedded_store(store_path: Path, destination: Path) -> None:
+    """Copy an existing embedded store without opening it or leaving a new lock file behind.
+
+    Raises the busy-store error (see ``is_store_busy_error``) when a running owner holds it.
+    """
+    import shutil
+
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    source = FalkorLiteRepository(store_path)
+    if not source.lock_path.exists():
+        # Every owner creates the lock file before opening the store, so none has it open;
+        # taking the lock here would leave a new file behind.
+        shutil.copyfile(store_path, destination)
+        if not source.lock_path.exists():
+            return
+        # A server started during the copy, so those bytes may be torn: drop them and take the
+        # snapshot the owner's lock protects.
+        destination.unlink(missing_ok=True)
+    with source.frozen_snapshot_copy(destination):
+        pass
 
 
 def embedded_snapshot_sha256(graph: FalkorLiteRepository) -> str:
@@ -938,6 +1346,19 @@ def is_graph_unavailable_error(exc: BaseException) -> bool:
         return isinstance(exc, ServiceUnavailable)
     except ImportError:
         return False
+
+
+def is_transient_graph_error(exc: BaseException) -> bool:
+    """Return True when retrying the same statement later may succeed."""
+    from menhir.infrastructure.falkor_atomic import is_statement_timeout
+
+    if is_statement_timeout(exc) or is_store_busy_error(exc) or is_graph_unavailable_error(exc):
+        return True
+    try:
+        from neo4j.exceptions import SessionExpired, TransientError
+    except ImportError:
+        return False
+    return isinstance(exc, (SessionExpired, TransientError))
 
 
 def revocation_scope(should_continue: Callable[[], bool] | None = None) -> Any:

@@ -20,12 +20,16 @@ from typing import Any
 #
 # METRIC_WRITE is preserved verbatim (invariant 13): renaming it would strand PREPARED rows written
 # by an earlier build and silently stop their replay.
+# ENTITY_SPLIT (Unit 3a) splits ONE entity into an original (``original_uuid``) and a new entity
+# (``new_uuid``), moving picked episode uuids to the new one; ENTITY_SPLIT_UNDO reverses such a
+# split and names it in ``reverses_op_id``. Both lock the two entities of the split.
 OPERATION_KINDS = frozenset(
     {
         "METRIC_WRITE", "METRIC_MIGRATE", "METRIC_REVERSE",
         "ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE",
         "ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE",
         "EXPLICIT_ERASURE",
+        "ENTITY_SPLIT", "ENTITY_SPLIT_UNDO",
     }
 )
 # FAILED is terminal and means "no graph mutation occurred" (plan section 1's state list). It is
@@ -46,7 +50,8 @@ OPERATION_STATES = frozenset(
 # at most one unresolved operation may hold any given participant. Metric kinds fence on target_key
 # (metric identity, not entity pairs) and take no participant locks.
 #
-# Entity-pair kinds lock {survivor, absorbed}; delete kinds lock each target uuid.
+# Entity-pair kinds lock {survivor, absorbed}; delete kinds lock each target uuid; split kinds
+# lock {original, new}.
 _PARTICIPANT_PAIR_KINDS = frozenset(
     {"ENTITY_MERGE", "ENTITY_UNMERGE", "LEGACY_ENTITY_UNMERGE"}
 )
@@ -58,11 +63,31 @@ _PARTICIPANT_PAIR_KINDS = frozenset(
 _PARTICIPANT_DELETE_KINDS = frozenset(
     {"ENTITY_DELETE", "SESSION_TTL_DELETE", "DECAY_DELETE", "EXPLICIT_ERASURE"}
 )
-_PARTICIPANT_KINDS = _PARTICIPANT_PAIR_KINDS | _PARTICIPANT_DELETE_KINDS
+# Unit 3a: a split and its undo fence the SAME two entities (the original and the new one), so no
+# other unresolved operation may touch either while a split is in flight or quarantined.
+_PARTICIPANT_SPLIT_KINDS = frozenset({"ENTITY_SPLIT", "ENTITY_SPLIT_UNDO"})
+_PARTICIPANT_KINDS = (
+    _PARTICIPANT_PAIR_KINDS | _PARTICIPANT_DELETE_KINDS | _PARTICIPANT_SPLIT_KINDS
+)
 
 # A lock is released only when its op reaches a terminal state. NEEDS_REVIEW keeps the fence
 # (quarantine still fences); PREPARED keeps it (the op is in flight).
 _LOCK_RELEASE_STATES = frozenset({"COMMITTED", "REVERSED", "FAILED"})
+
+
+def encodes_utf8(value: object) -> bool:
+    """True only for a ``str`` that SQLite can store as TEXT (no lone surrogates).
+
+    One definition for the whole erasure path: the journal reopen, the coordinator's request
+    reader and the legacy backfills must agree on which stored strings are damaged.
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str]:
@@ -70,7 +95,8 @@ def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str
 
     Entity-pair kinds fence {survivor, absorbed}; delete kinds fence each target. Everything else
     (Metric writes/migrations/reversals) takes no participant lock. Used identically at PREPARE and
-    at backfill so the two paths can never disagree about what a row locks.
+    at backfill so the two paths can never disagree about what a row locks. Split kinds fence
+    {original, new}.
     """
     if operation_kind in _PARTICIPANT_PAIR_KINDS:
         return [
@@ -78,12 +104,25 @@ def _participant_uuids(operation_kind: str, request: dict[str, Any]) -> list[str
             for u in (request.get("survivor_uuid"), request.get("absorbed_uuid"))
             if u
         ]
+    if operation_kind in _PARTICIPANT_SPLIT_KINDS:
+        return [
+            str(u)
+            for u in (request.get("original_uuid"), request.get("new_uuid"))
+            if u
+        ]
     if operation_kind in _PARTICIPANT_DELETE_KINDS:
         seen: dict[str, None] = {}
         # fence_uuids: derived entities an erasure may delete (#423); fenced, never deleted by uuid.
-        for t in [*(request.get("targets") or []), *(request.get("fence_uuids") or [])]:
-            if t:
-                seen.setdefault(str(t), None)
+        # Each field is read as a list only: a string or object there is a damaged request, and
+        # iterating it would turn "m-1" into three bogus locks. An item a lock row cannot store
+        # (a non-string, an empty string, a lone-surrogate string) is not a participant either.
+        for field in ("targets", "fence_uuids"):
+            values = request.get(field)
+            if not isinstance(values, list):
+                continue
+            for t in values:
+                if t and encodes_utf8(t):
+                    seen.setdefault(t, None)
         return list(seen)
     return []
 
@@ -98,7 +137,7 @@ def _participants_from_request_json(operation_kind: str, request_json: str | Non
         return []
     try:
         request = json.loads(request_json)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return []
     if not isinstance(request, dict):
         return []
@@ -116,6 +155,18 @@ RECONCILIATION_LEASE_NAME = "saga-reconciliation"
 
 class GraphOperationError(RuntimeError):
     """Raised when a saga invariant would be violated (immutability, fencing, state)."""
+
+
+class UnresolvedOperationError(GraphOperationError):
+    """An unresolved operation of the same kind already fences this target_key.
+
+    Carries that operation's id and state, so a caller can act on it without reading the message.
+    """
+
+    def __init__(self, op_id: str, state: str, message: str) -> None:
+        super().__init__(message)
+        self.op_id = op_id
+        self.state = state
 
 
 class SagaWritesPausedError(GraphOperationError):

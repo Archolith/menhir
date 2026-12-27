@@ -5,11 +5,19 @@ Part of CorrelationRepository; composed by menhir.infrastructure.correlation_que
 
 from __future__ import annotations
 
-from menhir.domain.retention import same_tenant_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
+
 
 class CorrelationEdgeMixin:
     """Related-to edge creation."""
+
+    def _graph_backend(self) -> GraphBackend:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return getattr(self, "_backend", None) or build_graph_backend(self._neo4j)
 
     def create_related_to_edge(
         self,
@@ -18,6 +26,7 @@ class CorrelationEdgeMixin:
         *,
         similarity: float,
         source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         """Create a RELATES_TO edge between two entities if none exists, in either direction.
 
@@ -32,56 +41,18 @@ class CorrelationEdgeMixin:
         refuses: the candidate search is scoped by group_id, and an entity whose namespace
         disagrees with its group can still pair across tenants.
 
+        An explicit write scope that agrees with both owners is stamped on new edges only.
+        Retrying a pre-existing edge never claims it for scoped recall.
+
         A new edge always points from the lower uuid to the higher, so checking the pair the
         other way round matches it instead of creating a reverse edge. Both nodes are write-locked
         (lower uuid first, so two callers cannot deadlock) before the existence check, which makes
         check-then-create atomic: a concurrent call on the same pair waits, then sees the edge.
         """
-        low_uuid, high_uuid = sorted((str(source_uuid), str(target_uuid)))
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            create_related_to_edge_falkor,
+        return self._graph_backend().create_related_to_edge(
+            source_uuid,
+            target_uuid,
+            similarity=similarity,
+            source=source,
+            write_namespace=write_namespace,
         )
-
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            return create_related_to_edge_falkor(
-                self._neo4j, source_uuid, target_uuid, similarity=similarity, source=source
-            )
-        rows = self._neo4j.execute(
-            """
-            MATCH (a:Entity {uuid: $low_uuid})
-            MATCH (b:Entity {uuid: $high_uuid})
-            WHERE __SAME_TENANT__
-            SET a._correlation_lock = true, b._correlation_lock = true
-            REMOVE a._correlation_lock, b._correlation_lock
-            WITH a, b, [(a)-[e:RELATES_TO]-(b) WHERE e.type = 'correlation' | e] AS existing
-            FOREACH (e IN existing |
-                SET e.similarity = CASE
-                        WHEN $similarity > e.similarity THEN $similarity
-                        ELSE e.similarity
-                    END,
-                    e.weight = CASE
-                        WHEN $similarity > e.weight THEN $similarity
-                        ELSE e.weight
-                    END,
-                    e.last_traversed = datetime()
-            )
-            WITH a, b, existing
-            WHERE size(existing) = 0
-            MERGE (a)-[r:RELATES_TO {type: 'correlation'}]->(b)
-            ON CREATE SET
-                r.similarity = $similarity,
-                r.source = $source,
-                r.scope = 'PERSISTENT',
-                r.weight = $similarity,
-                r.created_at = datetime(),
-                r.last_traversed = datetime()
-            RETURN r.type AS edge_type
-            """.replace("__SAME_TENANT__", same_tenant_cypher("a", "b")),
-            params={
-                "low_uuid": low_uuid,
-                "high_uuid": high_uuid,
-                "similarity": similarity,
-                "source": source,
-            },
-        )
-        return bool(rows)

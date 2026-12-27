@@ -62,7 +62,7 @@ class _RichRecall:
         return _rich_result(query, scope=self.scope, uuid=self.uuid)
 
 
-def _write_then_read(recall: Any, **app_kwargs: Any):
+def _with_history_stub(recall: Any, **app_kwargs: Any):
     store = _StubRecallLabStore()
     app = _create_test_app(
         settings=MemorySettings(privacy_redact=False),
@@ -76,11 +76,15 @@ def _write_then_read(recall: Any, **app_kwargs: Any):
 
 @pytest.mark.unit
 def test_history_detail_and_list_redacted_for_reader_without_reveal() -> None:
-    app, _store = _write_then_read(_RichRecall())
+    app, store = _with_history_stub(_RichRecall())
     with TestClient(app) as client:
-        written = client.post("/explorer/api/recall-lab/run", json=_body())
-        assert "Secret baseline memory" in written.text  # writer with reveal on sees content
-        assert "I spent $40 on lights" in written.text
+        live = client.post("/explorer/api/recall-lab/run", json=_body())
+        assert live.json()["saved"] is False
+        assert "Secret baseline memory" in live.text  # a reveal-enabled reader still gets the live result
+        assert "I spent $40 on lights" in live.text
+        # Supply an equivalent legacy result to exercise both history readers.
+        result = {k: v for k, v in live.json().items() if k not in {"saved", "saved_run_id", "save_reason"}}
+        store.runs.append({"id": 1, "recorded_at": "fixture-time", "request": _body(), "result": result})
 
         revealed = client.get("/explorer/api/recall-lab/history/1")
         assert "Secret baseline memory" in revealed.text and QUERY in revealed.text
@@ -104,7 +108,7 @@ def test_history_detail_and_list_redacted_for_reader_without_reveal() -> None:
 
 @pytest.mark.unit
 def test_stored_row_written_before_fix_is_masked_at_read_time() -> None:
-    app, store = _write_then_read(_RichRecall())
+    app, store = _with_history_stub(_RichRecall())
     store.runs.append({
         "id": 1, "recorded_at": "x",
         "request": {"query": QUERY},
@@ -159,12 +163,12 @@ def test_judge_error_hides_input_even_when_revealed() -> None:
 
 @pytest.mark.unit
 def test_non_vocabulary_scope_is_masked_but_node_scope_passes() -> None:
-    app, _ = _write_then_read(_RichRecall(scope="fluoxetine_for_depression"))
+    app, _ = _with_history_stub(_RichRecall(scope="fluoxetine_for_depression"))
     with TestClient(app, cookies=HIDE) as client:
         text = client.post("/explorer/api/recall-lab/run", json=_body()).text
     assert "fluoxetine_for_depression" not in text
 
-    ok_app, _ = _write_then_read(_RichRecall(scope="PERSISTENT"))
+    ok_app, _ = _with_history_stub(_RichRecall(scope="PERSISTENT"))
     with TestClient(ok_app, cookies=HIDE) as client:
         arm = client.post("/explorer/api/recall-lab/run", json=_body()).json()["arms"][0]
     assert arm["authority_layer"][0]["scope"] == "PERSISTENT"
@@ -175,7 +179,7 @@ def test_non_vocabulary_scope_is_masked_but_node_scope_passes() -> None:
 def test_synthetic_scalar_id_hashed_stably_and_distinctly() -> None:
     synthetic = "scalar-asof:default:2026-03-15:subj-1:medication_dose:fluoxetine:measurement:mg"
     other = synthetic.replace("mg", "kg")
-    app, _ = _write_then_read(_RichRecall(uuid=synthetic))
+    app, _ = _with_history_stub(_RichRecall(uuid=synthetic))
     with TestClient(app, cookies=HIDE) as client:
         arms = client.post("/explorer/api/recall-lab/run", json=_body()).json()["arms"]
     ids = {arm["results"][0]["uuid"] for arm in arms}
@@ -210,7 +214,7 @@ def test_arm_error_is_class_name_only_when_redacted() -> None:
 
 @pytest.mark.unit
 def test_prefix_row_with_event_authority_layer_and_unknown_keys_masked() -> None:
-    app, store = _write_then_read(_RichRecall())
+    app, store = _with_history_stub(_RichRecall())
     store.runs.append({
         "id": 1, "recorded_at": "x", "request": {"query": QUERY},
         "result": {
@@ -251,7 +255,7 @@ def test_history_kind_passes_and_error_text_helpers() -> None:
 
 
 @pytest.mark.unit
-def test_redacted_run_stores_no_raw_query_but_reveal_run_does() -> None:
+def test_redaction_changes_what_the_live_reader_sees_but_neither_run_is_saved() -> None:
     for redact, expect_raw in ((True, False), (False, True)):
         store = _StubRecallLabStore()
         app = _create_test_app(
@@ -261,11 +265,16 @@ def test_redacted_run_stores_no_raw_query_but_reveal_run_does() -> None:
             recall_lab_store=store,
         )
         with TestClient(app) as client:
-            client.post("/explorer/api/recall-lab/run", json=_body())
-        stored = str(store.runs[0])
-        assert (QUERY in str(store.runs[0]["request"])) is expect_raw
-        assert (QUERY in stored) is expect_raw
-        assert store.runs[0]["request"]["limit"] == 5  # non-content request keys survive
+            response = client.post("/explorer/api/recall-lab/run", json=_body())
+            assert client.get("/explorer/api/recall-lab/history").json() == {"runs": []}
+        assert response.status_code == 200
+        payload = response.json()
+        assert (QUERY in payload["query"]) is expect_raw
+        assert payload["limit"] == 5
+        assert payload["saved"] is False
+        assert payload["saved_run_id"] is None
+        assert payload["save_reason"] == "unverified_scope"
+        assert store.runs == []
 
 
 @pytest.mark.unit

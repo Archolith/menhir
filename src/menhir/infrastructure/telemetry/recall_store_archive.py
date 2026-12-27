@@ -69,10 +69,6 @@ class TelemetryRecallArchiveMixin:
         # for a node that was deleted. An erasure that has committed its intent but not finished
         # purging must already suppress it -- otherwise the window between the two is exactly
         # when the supposedly erased text is served.
-        #
-        # Checked against the subject inventory directly rather than through services'
-        # ErasureVeto: infrastructure importing services would invert the layering. The predicate
-        # is the same one that veto calls.
         if self._erasure_suppresses(node_uuid):
             return None
         try:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from menhir.services.scalar_state_service import ScalarStateService
+from tests._erasure_fence_fakes import OpenGate, row_namespace
 
 
 def _row(assertion_id, subject_uuid, attribute, value, valid_at, *, scope="", value_kind="count",
@@ -43,7 +44,7 @@ class _StatefulAssertions:
         return [dict(r) for r in self.rows
                 if r["subject_uuid"] == subject_uuid
                 and not r.get("binding_pending") and not r.get("superseded")
-                and (namespace is None or r.get("namespace") == namespace)]
+                and (namespace is None or row_namespace(r) == namespace)]
 
     def rebind_assertions(self, *, absorbed_uuid, survivor_uuid, merge_op_id, namespace=None):
         if absorbed_uuid == survivor_uuid:
@@ -155,7 +156,7 @@ class _StatefulAssertions:
         return len(work_items)
 
 
-class _StatefulViews:
+class _StatefulViews(OpenGate):
     def __init__(self):
         self.current = {}
 

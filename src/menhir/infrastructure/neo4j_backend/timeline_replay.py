@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 from collections.abc import (
     Callable,
+    Collection,
     Mapping,
 )
 from typing import Any
@@ -26,6 +27,8 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.departed_subjects import departures_for_rows, record_departures
+from menhir.infrastructure.erasure_fence_cypher import ERASED_RETRY_KEY_LABEL, fence_key_cypher
 from menhir.infrastructure.base.graph_writes import (
     REPLAY_SEED_INSTANTS,
     REPLAY_TURN_INSTANTS,
@@ -122,9 +125,12 @@ class TimelineReplayMixin:
         return [str(row["name"]) for row in rows if row.get("name")]
 
     def secret_scan_page(self, namespace: str, *, after: str, limit: int) -> list[dict[str, Any]]:
+        from menhir.infrastructure.cypher_dialect import NEO4J
         from menhir.infrastructure.secret_scan_queries import secret_scan_page
 
-        return secret_scan_page(self._store.execute, namespace, after=after, limit=limit)
+        return secret_scan_page(
+            self._store.execute, namespace, after=after, limit=limit, dialect=NEO4J
+        )
 
     def carry_verbatim_replay(self, target: GraphBackend, namespace: str) -> int:
         from menhir.domain.verbatim_skip_status import verbatim_skipped_cypher
@@ -163,8 +169,16 @@ class TimelineReplayMixin:
     def close(self) -> None:
         self._store.close()
 
+    async def graphiti_schema_settled(self) -> None:
+        """Nothing to wait for: Neo4j builds indexes safely alongside other writes."""
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
+
+    def clear_old_repair_receipts(self) -> int:
+        from menhir.infrastructure.view_erase_cleanup import clear_old_receipts
+
+        return clear_old_receipts(self._store)
 
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
@@ -189,7 +203,7 @@ class TimelineReplayMixin:
         node_rows = self._store.execute(
             f"""
             MATCH (n)
-            WHERE {tenant_scope_cypher("n")}
+            WHERE {tenant_scope_cypher("n")} AND NOT n:{ERASED_RETRY_KEY_LABEL}
             RETURN coalesce(n.uuid, '') AS uuid, labels(n) AS labels,
                    {ns_node} AS namespace,
                    n.structure_role IS NOT NULL AS structural,
@@ -198,6 +212,11 @@ class TimelineReplayMixin:
             tenant_scope_params(namespace or None),
         )
         return [dict(row) for row in node_rows]
+
+    def erasure_fence_states(self) -> list[dict[str, Any]]:
+        from menhir.infrastructure.withheld_memory import fetch_erasure_fence_states
+
+        return fetch_erasure_fence_states(self._store)
 
     def subject_export_relationships(self, namespace: str | None) -> list[dict[str, Any]]:
         start_namespace = _SUBJECT_EXPORT_NAMESPACE.format(var="n")
@@ -263,10 +282,10 @@ class TimelineReplayMixin:
             raise GraphOperationNotImplemented(self.name, "erasure_fence")
         return ErasureFenceRepository(store)
 
-    def facet_graph_reader(self) -> FacetGraphReader:
+    def facet_graph_reader(self, *, namespace: str | None = None) -> FacetGraphReader:
         from menhir.infrastructure.facet_graph_reader import Neo4jFacetGraphReader
 
-        return Neo4jFacetGraphReader(self._store)
+        return Neo4jFacetGraphReader(self._store, namespace=namespace)
 
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
@@ -279,9 +298,21 @@ class TimelineReplayMixin:
             namespace=namespace, candidate_uuids=candidate_uuids
         )
 
+    def changed_values(
+        self, *, namespace: str, episode_uuids: Collection[str] = (),
+        memory_uuids: Collection[str] = (), assertion_ids: Collection[str] = (),
+    ) -> dict[str, list[dict[str, Any]]]:
+        from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+
+        return TypedAssertionRepository(self._store).changed_values(
+            namespace=namespace, episode_uuids=episode_uuids, memory_uuids=memory_uuids,
+            assertion_ids=assertion_ids,
+        )
+
     def find_conflict_scan_candidates(
         self, *, limit: int, cursor: str | None, namespace: str
     ) -> list[dict[str, Any]]:
+        from menhir.domain.retention import canonical_tenant_cypher
         from menhir.infrastructure.cypher import Cypher
 
         query = (
@@ -292,7 +323,7 @@ class TimelineReplayMixin:
             .where(tenant_scope_cypher("n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "
-                "coalesce(n.namespace, 'default') AS namespace"
+                f"{canonical_tenant_cypher('n')} AS namespace"
             )
             .order_by("n.uuid")
             .limit()
@@ -322,6 +353,7 @@ class TimelineReplayMixin:
                 MATCH (p:Entity {structure_role: 'project'})
                 WHERE p.root_path IS NOT NULL AND p.structure_project_id IS NOT NULL
                 OPTIONAL MATCH (n:Entity {structure_project_id: p.structure_project_id})
+                WHERE coalesce(n.structure_role, '') <> 'removed_file'
                 RETURN p.structure_project_id AS id, p.structure_project AS name,
                        p.root_path AS root, toString(p.last_accessed) AS last_scan, count(n) AS entities
                 """,
@@ -396,7 +428,7 @@ class TimelineReplayMixin:
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         rows = self._store.execute(
-            f"MATCH (n) WHERE {tenant_scope_cypher('n')} "
+            f"MATCH (n) WHERE {tenant_scope_cypher('n')} AND NOT n:{ERASED_RETRY_KEY_LABEL} "
             "RETURN labels(n) AS labels, properties(n) AS node",
             params=tenant_scope_params(namespace),
         )
@@ -440,6 +472,16 @@ class TimelineReplayMixin:
         return str(rows[0]["state"]) if rows else None
 
     def reset_incomplete_replay_episode(self, queue_uuid: str) -> None:
+        # Recorded before the delete (#895): a crash before the re-create would lose the uuids.
+        rows = self._store.execute(
+            "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL "
+            f"RETURN n.uuid AS uuid, {fence_key_cypher('n')} AS fence_key, "
+            "n.reserved_twin_uuids AS reserved_twin_uuids",
+            params={"u": queue_uuid},
+        )
+        if not rows:
+            return
+        record_departures(departures_for_rows(rows))
         self._store.execute(
             "MATCH (n:Episodic {uuid: $u}) WHERE n.resolved_episode_uuid IS NULL DETACH DELETE n",
             params={"u": queue_uuid},

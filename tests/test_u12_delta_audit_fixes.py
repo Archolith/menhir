@@ -75,7 +75,7 @@ async def test_typed_history_prev_offset_never_negative():
 
     adapter = _StubAdapter([])
     adapter.subject_candidates = [{"uuid": "entity-1", "name": "Rachel"}]
-    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version"}]
+    adapter.scalar_views = [{"uuid": "view-1", "attribute": "version", "namespace_stamp": "ns"}]
     adapter.scalar_entries["view-1"] = [_scalar_entry(i) for i in range(1, 14)]
     result = await _svc(adapter).recall_timeline(
         namespace="ns", subject="Rachel", history_view="view-1",

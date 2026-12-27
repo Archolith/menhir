@@ -10,14 +10,68 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dateutil.zoneinfo import get_zonefile_instance
 
 #: Cursor direction keys. "after" pages forward (ascending), "before" pages backward.
 CURSOR_DIRECTIONS = ("after", "before")
 
-#: Schema version byte for the cursor payload. Bumping it invalidates old cursors.
-_CURSOR_VERSION = 1
+# A terminal Neo4j zone annotation may qualify either an offset or a local time.
+_ZONE_SUFFIX = re.compile(r"([^\[\]]+)\[([A-Za-z0-9_+.-]+(?:/[A-Za-z0-9_+.-]+)*)\]")
+
+
+def _timeline_zone(name: str) -> tzinfo:
+    if name in {"UTC", "Etc/UTC", "GMT", "Z"}:
+        return UTC
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError):
+        # Windows often has no system IANA database. Use dateutil's bundled list,
+        # not gettz(), which also accepts arbitrary paths and POSIX specifications.
+        zone = get_zonefile_instance().get(name)
+        if zone is None:
+            raise ValueError("unknown timeline time zone") from None
+        return zone
+
+
+def _zoned_timeline_instant(bare: str, zone_name: str) -> datetime:
+    parsed = datetime.fromisoformat(bare.replace("Z", "+00:00"))
+    zone = _timeline_zone(zone_name)
+    if parsed.tzinfo is None:
+        instant = parsed.replace(tzinfo=zone).astimezone(UTC)
+        # A skipped local time has no UTC instant. Resolve it consistently rather
+        # than depending on how the platform's timezone provider shifts the gap.
+        if instant.astimezone(zone).replace(tzinfo=None) != parsed:
+            raise ValueError("timeline local time does not exist in its zone")
+        return instant
+    instant = parsed.astimezone(UTC)
+    if instant.astimezone(zone).utcoffset() != parsed.utcoffset():
+        raise ValueError("timeline offset and zone disagree")
+    return instant
+
+
+def timeline_instant(name: str, text: str) -> datetime:
+    """Validate a timeline boundary and return its UTC comparison instant.
+
+    Preserve the original text for Neo4j's total-order keys, including submicrosecond
+    precision and its legitimate zone suffix. Falkor keys use UTC microsecond strings.
+    """
+    try:
+        suffix = _ZONE_SUFFIX.fullmatch(text)
+        if suffix is not None:
+            bare, zone_name = suffix.groups()
+            return _zoned_timeline_instant(bare, zone_name)
+        if "[" in text or "]" in text:
+            raise ValueError("malformed timeline time zone")
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).astimezone(UTC)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError(f"{name} must be a valid ISO instant") from exc
 
 
 @dataclass(frozen=True)
@@ -123,6 +177,18 @@ def encode_cursor(
     return base64.urlsafe_b64encode(raw).decode("ascii")
 
 
+def _decode_cursor_key(payload: dict[str, Any]) -> tuple[str, str | None, str]:
+    valid_at, created_at, uuid = payload["v"], payload["c"], payload["u"]
+    if not isinstance(valid_at, str) or (created_at is not None and not isinstance(created_at, str)):
+        raise ValueError("cursor order timestamps must be strings")
+    if not isinstance(uuid, str) or not uuid.strip():
+        raise ValueError("cursor must contain a non-empty row key")
+    timeline_instant("cursor valid_at", valid_at)
+    if created_at is not None:
+        timeline_instant("cursor created_at", created_at)
+    return valid_at, created_at, uuid
+
+
 def decode_cursor_with_window(
     token: str,
     *,
@@ -160,9 +226,8 @@ def decode_cursor_with_window(
     window_to = payload.get("wt")
     if window_to is not None and not isinstance(window_to, str):
         raise ValueError("cursor window_to must be a string")
-    created_at = payload["c"]
     return (
-        (str(payload["v"]), None if created_at is None else str(created_at), str(payload["u"])),
+        _decode_cursor_key(payload),
         str(payload["d"]),
         window_from,
         window_to,

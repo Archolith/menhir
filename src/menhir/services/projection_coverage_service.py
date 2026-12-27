@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from menhir.domain.assertion_operations import folds_into_view, is_counting_occurrence, is_known
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.projection_coverage import (
     AssertionEligibilitySource,
     AssertionLifecycle,
@@ -125,10 +126,16 @@ class ProjectionCoverageService:
         namespace: str | None = None,
         eligibility_source: AssertionEligibilitySource | None = None,
     ) -> ProjectionCoverageReport:
-        """Audit one entity without mutating assertions, Views, or projection markers."""
+        """Audit one entity without mutating assertions, Views, or projection markers.
+
+        A blank ``namespace`` means the default silo, as the source's rows spell it; ``None`` is
+        unscoped.
+        """
         subject_uuid = str(subject_uuid or "").strip()
         if not subject_uuid:
             raise ValueError("projection coverage audit requires a non-blank subject_uuid")
+        if namespace is not None:
+            namespace = normalize_namespace(namespace)
 
         assertions = self._source.assertions_for_projection_audit(
             subject_uuid,

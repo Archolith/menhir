@@ -54,6 +54,7 @@ def _merge(journal, owner: str = _REMOTE) -> str:
         request_json=json.dumps({"survivor_uuid": "sur", "absorbed_uuid": "abs"}),
         target_key="sur|abs",
         owner_token=owner,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 
@@ -277,4 +278,7 @@ def test_clear_review_refuses_failed_for_an_erasure(journal):
     res = ops.clear_review(journal, op_id, to_state="FAILED", by="me")
     assert res["refused"] and "erasure" in res["reason"]
     assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"
-    assert ops.clear_review(journal, op_id, to_state="COMMITTED", by="me")["ok"] is True
+    # COMMITTED needs a valid graph-step record; this row has none, so it is refused too.
+    res = ops.clear_review(journal, op_id, to_state="COMMITTED", by="me")
+    assert res["refused"] and "complete-erasure" in res["reason"]
+    assert _row(journal, op_id)["state"] == "NEEDS_REVIEW"

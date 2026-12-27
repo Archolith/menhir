@@ -102,3 +102,40 @@ def _parse_entity_types_mode(raw: str) -> str:
     if value not in ("off", "on"):
         raise ValueError("MENHIR_ENTITY_TYPES must be 'off' or 'on'")
     return value
+
+
+def _parse_entity_mention_surfaces_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_ENTITY_MENTION_SURFACES must be 'off' or 'on'")
+    return value
+
+
+def _parse_identity_match_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_IDENTITY_MATCH must be 'off' or 'on'")
+    return value
+
+
+def _parse_entity_profile_recall(raw: str) -> bool:
+    value = str(raw).strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError("MENHIR_ENTITY_PROFILE_RECALL must be 'off' or 'on'")
+
+
+def _parse_fact_ended_by_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_FACT_ENDED_BY must be 'off' or 'on'")
+    return value
+
+
+def _parse_subject_relation_binding_mode(raw: str) -> str:
+    value = str(raw).strip().lower()
+    if value not in ("off", "on"):
+        raise ValueError("MENHIR_SUBJECT_RELATION_BINDING must be 'off' or 'on'")
+    return value

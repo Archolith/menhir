@@ -37,6 +37,25 @@ async def test_calls_the_mapped_operation_and_drops_unset_arguments() -> None:
 
 
 @pytest.mark.asyncio
+async def test_namespace_presence_survives_standalone_sdk_serialization() -> None:
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/internal/backend/recall"
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"items": []})
+
+    async with _client(handler) as client:
+        await client.recall("synthetic color note")
+        await client.recall("synthetic color note", namespace=None)
+        await client.recall("synthetic color note", namespace="")
+        await client.recall("synthetic color note", namespace="default")
+        await client.recall("synthetic color note", namespace="SampleSilo")
+    assert all("namespace" not in body for body in bodies[:2])
+    assert [body["namespace"] for body in bodies[2:]] == ["", "default", "SampleSilo"]
+
+
+@pytest.mark.asyncio
 async def test_an_explicit_recall_limit_is_marked_explicit() -> None:
     bodies = []
 

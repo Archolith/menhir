@@ -2,10 +2,11 @@
   "schema": 1,
   "id": "S7.3.3",
   "title": "Lifecycle audit, merge audit, retention pruning, client/session registry",
-  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/.",
+  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/infrastructure/audit_trail.py.",
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/audit_trail.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
     "src/menhir/infrastructure/telemetry/recall_store_sessions.py"
@@ -16,9 +17,11 @@
     "src/menhir/infrastructure/erasure_subjects.py",
     "src/menhir/services/scheduler_tasks_telemetry.py",
     "src/menhir/services/legacy_unmerge_coordinator.py",
-    "src/menhir/services/merge_recoverability.py",
     "src/menhir/cli/hook.py",
-    "src/menhir/mcp/service_access.py"
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/services/merge_recoverability.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/lifecycle_store.py#TelemetryLifecycleStoreMixin",
@@ -32,8 +35,7 @@
     "tests/test_telemetry_stats.py",
     "tests/test_telemetry_retention_same_date.py",
     "tests/test_issue_961_touch_session_blank_ids.py",
-    "tests/test_telemetry_logger_binding.py",
-    "tests/test_cf232_legacy_unmerge_ownership.py"
+    "tests/test_telemetry_logger_binding.py"
   ],
   "invariants": [
     {

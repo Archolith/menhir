@@ -29,6 +29,8 @@ class _EventStoreFailuresMixin:
         error_type: str | None,
         error: str,
         details_json: str | None,
+        namespace: str | None = None,
+        gate_epoch: int | None = None,
     ) -> bool:
         """Persist one structured failure record.
 
@@ -77,8 +79,10 @@ class _EventStoreFailuresMixin:
                     worker_id,
                     error_type,
                     error,
-                    details_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    details_json,
+                    namespace,
+                    gate_epoch
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     recorded_at,
@@ -93,6 +97,8 @@ class _EventStoreFailuresMixin:
                     error_type,
                     error,
                     details_json,
+                    namespace,
+                    gate_epoch,
                 ),
             )
             conn.commit()

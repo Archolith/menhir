@@ -10,15 +10,19 @@ mutating the default registry or editing this module. Legacy constants remain co
 projections of the default registry so existing callers keep today's behavior.
 
 Consumers:
-- ``domain/self_reinforcement.py``  — imports ANCHOR_KINDS, SELF_SOURCE_KINDS, SOURCE_LABEL_TO_KIND
-- ``domain/belief_evidence.py``     — imports KIND_TO_SIGNAL
-- ``services/recall_service.py``    — imports DIVERSITY_FAMILY
-- ``infrastructure/structure_queries.py`` — imports SOURCE_CONFIDENCE_* constants
+- ``domain/__init__.py`` and ``domain/truth/__init__.py`` — re-export KIND_TO_SIGNAL and other kind constants
+- ``domain/self_reinforcement.py`` — thin delegations to DEFAULT_EVIDENCE_KIND_REGISTRY; re-exports ANCHOR_KINDS and SELF_SOURCE_KINDS
+- ``domain/utils.py`` — imports SOURCE_CONFIDENCE_* constants
+- ``services/recall_service.py`` — imports DIVERSITY_FAMILY
+- ``services/recall_support_frontier.py`` — episode-source mapping via episode_source_evidence_kind
+- ``services/retrieval_oracles.py`` — EvidenceOracle uses DEFAULT_EVIDENCE_KIND_REGISTRY.has_external_anchor
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from menhir.domain.belief import EvidenceSignal
 
@@ -30,6 +34,17 @@ from menhir.domain.belief import EvidenceSignal
 
 def _normalise_token(value: str) -> str:
     return value.strip().lower()
+
+
+#: Episode ``source`` labels that may count as external anchors, but only after the
+#: admission gate in services/ingest_intake.py (evaluate_user_tier_claim) or
+#: infrastructure/temporal_repository.py has verified the claim. Every other caller
+#: label is unverified and must not by itself anchor a recalled memory.
+GATED_EPISODE_SOURCE_LABELS: frozenset[str] = frozenset({"user", "manual"})
+
+#: Graphiti's default EpisodeType values. An Episodic twin can keep one when Menhir's stamp
+#: never ran; it says nothing about provenance, so it maps to no evidence kind.
+GRAPHITI_PLACEHOLDER_SOURCES: frozenset[str] = frozenset({"message", "text", "json"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +83,7 @@ class EvidenceKindDefinition:
         object.__setattr__(self, "source_labels", labels)
 
         if self.diversity_family is not None:
-            family = self.diversity_family.strip()
+            family = _normalise_token(self.diversity_family)
             if not family:
                 raise ValueError("diversity_family must not be blank")
             object.__setattr__(self, "diversity_family", family)
@@ -153,14 +168,17 @@ class EvidenceKindRegistry:
             if definition.diversity_family is not None
         }
 
-    def evidence_kind_for_source(self, source: str | None) -> str:
+    def evidence_kind_for_source(self, source: object) -> str:
         """Resolve freeform source provenance using the existing rule-zero fallback.
 
         Explicit source labels resolve first. A canonical self-source kind is preserved as-is.
         Everything else collapses to ``agent_inference`` so unknown agent/harness labels cannot
-        masquerade as externally anchored evidence.
+        masquerade as externally anchored evidence. Non-string, non-None input is treated as
+        unverified and returns ``agent_inference`` rather than crashing.
         """
-        label = _normalise_token(source or "")
+        if not isinstance(source, str):
+            return "agent_inference"
+        label = _normalise_token(source)
         mapped = self.source_label_to_kind.get(label)
         if mapped is not None:
             return mapped
@@ -168,18 +186,55 @@ class EvidenceKindRegistry:
             return label
         return "agent_inference"
 
+    def episode_source_evidence_kind(self, source: object) -> str | None:
+        """Resolve a caller-supplied episode ``source`` label to an evidence kind at read time.
+
+        Only ``user`` and ``manual`` map to themselves, and even those are anchors only because
+        services/ingest_intake.py (evaluate_user_tier_claim) or
+        infrastructure/temporal_repository.py gated the claim at write time. Graphiti placeholder
+        types ("message", "text", "json") and every other label are unverified. Canonical
+        self-source kinds pass through; everything else collapses to ``agent_inference``.
+        """
+        if not isinstance(source, str):
+            return None
+        label = _normalise_token(source)
+        if not label:
+            return None
+        if label in GRAPHITI_PLACEHOLDER_SOURCES:
+            return None
+        if label in GATED_EPISODE_SOURCE_LABELS:
+            return label
+        if label in self.self_source_kinds:
+            return label
+        return "agent_inference"
+
     def has_external_anchor(self, support_kinds: list[str] | tuple[str, ...]) -> bool:
-        """Return whether at least one support kind is an anchor in this registry."""
+        """Return whether at least one support kind is an anchor in this registry.
+
+        A bare ``str`` or ``bytes`` is rejected with TypeError. Each element is normalized with
+        ``_normalise_token``; non-strings and blanks are skipped. A kind is external iff it
+        normalizes to a registered anchor kind.
+        """
+        if isinstance(support_kinds, (str, bytes)):
+            raise TypeError("support_kinds must be a list or tuple of kind strings, not a single str or bytes")
         anchors = self.anchor_kinds
-        return any(kind in anchors for kind in support_kinds)
+        normalized_kinds: list[str] = []
+        for kind in support_kinds:
+            if not isinstance(kind, str):
+                continue
+            normalized = _normalise_token(kind)
+            if normalized:
+                normalized_kinds.append(normalized)
+        return any(kind in anchors for kind in normalized_kinds)
 
     def is_synthetic_only(self, support_kinds: list[str] | tuple[str, ...]) -> bool:
-        """Return whether support is empty or consists entirely of registered self sources."""
-        kinds = list(support_kinds)
-        if not kinds:
-            return True
-        self_sources = self.self_source_kinds
-        return all(kind in self_sources for kind in kinds)
+        """Return whether support has no external anchor.
+
+        This is the exhaustive complement of ``has_external_anchor``: empty support is
+        synthetic-only, and unknown/non-anchor kinds (e.g. graphiti) next to self sources are
+        also synthetic-only because nothing externally anchors them.
+        """
+        return not self.has_external_anchor(support_kinds)
 
 
 _DEFAULT_DEFINITIONS: tuple[EvidenceKindDefinition, ...] = (
@@ -281,7 +336,9 @@ SELF_SOURCE_KINDS: frozenset[str] = DEFAULT_EVIDENCE_KIND_REGISTRY.self_source_k
 # Freeform episode ``source`` provenance labels that ARE external anchors.
 # Anything else — agent harness labels like "claude-code"/"codex", or unknown provenance
 # — collapses to "agent_inference" inside ``evidence_kind_for_source``.
-SOURCE_LABEL_TO_KIND: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.source_label_to_kind
+SOURCE_LABEL_TO_KIND: Mapping[str, str] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.source_label_to_kind
+)
 
 # evidence_kind -> EvidenceSignal for the belief-scoring model.
 # Unknown kinds are ignored by the scorer (returns None for unrecognised kinds).
@@ -292,11 +349,15 @@ SOURCE_LABEL_TO_KIND: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.source_lab
 # "semantic" for it). In practice "graphiti" does not surface as an evidence_kind in
 # production memory nodes — the entry is preserved from the original belief_evidence.py for
 # completeness and in case internal provenance nodes use it in future.
-KIND_TO_SIGNAL: dict[str, EvidenceSignal] = DEFAULT_EVIDENCE_KIND_REGISTRY.kind_to_signal
+KIND_TO_SIGNAL: Mapping[str, EvidenceSignal] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.kind_to_signal
+)
 
 # evidence_kind -> diversity family string for the oracle combiner's diversity gate.
 # Families group kinds whose results should not all surface together (source-aware spread).
-DIVERSITY_FAMILY: dict[str, str] = DEFAULT_EVIDENCE_KIND_REGISTRY.diversity_family
+DIVERSITY_FAMILY: Mapping[str, str] = MappingProxyType(
+    DEFAULT_EVIDENCE_KIND_REGISTRY.diversity_family
+)
 
 
 # ---------------------------------------------------------------------------
