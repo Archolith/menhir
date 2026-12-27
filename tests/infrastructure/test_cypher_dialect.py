@@ -106,6 +106,11 @@ def test_to_string_or_null() -> None:
     assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
 
 
+def test_regex_matches() -> None:
+    assert NEO4J.regex_matches("n.name", "rx") == "n.name =~ $rx"
+    assert FALKOR.regex_matches("n.name", "rx") == "size(string.matchRegEx(n.name, $rx)) > 0"
+
+
 def test_remove_keys() -> None:
     assert (
         NEO4J.remove_keys("n", ["a", "b"])
