@@ -312,7 +312,7 @@ class ErasureCoordinator:
             ),
         )
         if outcome.get("reason") in (NAMESPACE_ERASE_UNFINISHED, PREPARE_FAILED, RESIDUAL_CONTENT):
-            return outcome  # did not go through: a flag already set stays for the sweep
+            return outcome  # a flag already set stays for the sweep, once this op holds no locks
         # A twin linked after the targets were resolved keeps the queue node as a flagged
         # tombstone (B-1). Erase it now; the sweep's pending retry covers a crash before this.
         if not _follow_late_twin or dry_run:

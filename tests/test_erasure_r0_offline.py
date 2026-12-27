@@ -164,7 +164,7 @@ def test_an_erase_that_did_not_go_through_keeps_its_own_reply(
 ) -> None:
     """#882: no follow-up erase of the late twin, so its result cannot replace the failure.
 
-    The flag is not cleared, so the sweep still erases the twin.
+    The flag is not cleared, so the sweep still erases the twin once this erase holds no locks.
     """
     db = tmp_path / "r2.db"
     McpTelemetryStore(db_path=db)._ensure_ready()
