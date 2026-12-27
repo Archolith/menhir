@@ -85,11 +85,14 @@ user's own. There are two kinds:
 - **Captured messages.** A turn-capture hook or plugin records what you type (Claude Code, Codex, OpenCode), or
   a client sends it to `POST /api/turn-evidence`. Setup offers the
   [Claude Code hook](post-install.md#recall-and-checkpoint-hooks); it is off unless you accept it. Only captured
-  messages can put a value first in recall. The hook keeps a message only when it contains a number, a date or
+  messages, or a candidate an operator approves, can put a value first in recall. The hook keeps a message only when it contains a number, a date or
   certain phrases, so some statements are never captured.
-  - **Facts on your one identity need one more step.** They attach only when a captured message is linked to a
-    saved memory. Setup's hook does not make that link. The separate
-    [capture and memory-admission scripts](../scripts/hooks/README.md) do.
+  - **Some things need the message linked to a saved memory.** Values about you ("I have 25 postcards") do not.
+    Facts on your one identity do. So do values about anyone or anything else, unless Menhir already knows it by
+    that exact name. Setup's hook does not make the link. The separate
+    [capture and memory-admission scripts](../scripts/hooks/README.md) do, when the message and the memory are
+    in the same namespace. The capture script uses the project folder's name unless you set
+    `MENHIR_TURN_NAMESPACE`.
   - **Menhir trusts the client.** Any program that can write to Menhir can send a message marked as yours. With
     no key set, the default on a local install, that is any program on this computer.
 - **Words an agent passes on** as `user_statement` when it saves a memory. Values from these are shown as

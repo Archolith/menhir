@@ -13,9 +13,9 @@ see `agreement-settings.md`.
 ## From turn to recall
 
 1. **Capture.** A host hook records the user's words as `:TurnEvidence`
-   (`POST /api/turn-evidence`), and the agent admits a memory on that turn (`add_memory` with
-   `turn_evidence_uuid`). The raw memory is recallable straight away, through the ranked items
-   and `source_memories`.
+   (`POST /api/turn-evidence`). A memory the agent saves is recallable straight away, through the
+   ranked items and `source_memories`. Linking the two is a separate step that
+   [some values need](default-features.md#why-a-feature-can-be-on-and-do-nothing).
 2. **Pass.** A consolidation pass reads each lane's turns past that lane's durable cursor. It
    writes assertions and rebuilds the affected Views. Lanes run in this order: scalar, counting.
 3. **Recall.** Once the View exists, `recall_memories` returns a verdict in `authority_layer`,
