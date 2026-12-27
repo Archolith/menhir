@@ -49,6 +49,7 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     retire_prior_version_occurrences_falkor,
     sanitize_silo_params_falkor,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import counting_key_storable_cypher
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import (
     overlapping_version_occurrences_falkor,
     retire_overlapping_version_occurrences_falkor,
@@ -57,6 +58,11 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import 
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 _TE_CURSOR_KEY = "coalesce(t.namespace, $null_key)"
 _TE_IN_KEYS = tenant_scope_cypher("t")
+#: Only for the counting cursor: the scalar one is not UNIQUE, so any key can be stored there.
+_COUNTING_CURSOR_KEY = f"""
+    WITH __CARRY__, CASE WHEN ck = '' THEN $null_key ELSE ck END AS ck
+    WHERE {counting_key_storable_cypher("ck")}
+"""
 
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
@@ -75,6 +81,12 @@ def _falkor_silo_query(query: str) -> str:
     )
 
 
+def _counting_cursor_key(watermark_label: str, carry: str) -> str:
+    if watermark_label != "CountingConsolidationWatermark":
+        return ""
+    return _COUNTING_CURSOR_KEY.replace("__CARRY__", carry)
+
+
 def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = False) -> str:
     gate = _SCALAR_GATE.replace("__CARRY__", "t, ns, ck") if scalar_gated else ""
     return _falkor_silo_query(
@@ -86,6 +98,7 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t, ns")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH ns, w, t.recorded_at AS ckey, t.turn_id AS tuuid
         WITH ns,
@@ -114,6 +127,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH t, w, (w IS NULL OR w.perceiver_version IS NULL OR w.perceiver_version <> $pv) AS reset
         WITH t, t.recorded_at AS ckey,

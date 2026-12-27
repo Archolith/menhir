@@ -21,7 +21,10 @@ page traversal, worker execution or lease behavior.
   `ConsolidationWatermark` joins the logical name; it is not a scalar or
   counting cursor. This check does not verify watermark uniqueness in a
   store. The scalar/counting dirty scans instead use the raw
-  namespace for each watermark lookup and group the result afterward.
+  namespace for each watermark lookup and group the result afterward. One
+  exception: FalkorDB's counting reads look an empty namespace up under
+  `::nul::null` and leave out a name that begins or ends with a space, tab
+  or line break, because its server stops when such a key is stored (#1787).
   See Neo4j [counter reads](../../src/menhir/infrastructure/turn_evidence_repository_record.py),
   [scalar/counting query templates](../../src/menhir/infrastructure/turn_evidence_repository_core.py)
   and the [Falkor equivalents](../../src/menhir/infrastructure/falkor_backend/turn_evidence.py).
@@ -47,7 +50,9 @@ page traversal, worker execution or lease behavior.
   applying its result limit, not a cursor page. This is separate from the
   counting lease: claim/renew/release take one logical name from the
   caller and bind it exactly as passed on
-  `CountingConsolidationWatermark`, not as aliases or cursor keys. Renew
+  `CountingConsolidationWatermark`, not as aliases or cursor keys. On
+  FalkorDB an empty name is bound as `default`, and a name that begins or
+  ends with a space gets no claim. Renew
   also checks the owner, incarnation and epoch. A dirty result is not
   authorization to write. These checks do not acquire claims or run a sweep.
 

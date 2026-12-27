@@ -48,6 +48,7 @@ from menhir.infrastructure.evidence_publication_intents_models import (
     publication_intent_key,
     publication_operation_id,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import counting_namespace_key
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 
 _DATETIME_PARAM_RE = re.compile(r"\bdatetime\(\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*\)")
@@ -730,7 +731,7 @@ class FalkorCountDecisionRepository:
             RETURN fence_ok, written, swapped
             """,
             params={
-                "ns": namespace,
+                "ns": counting_namespace_key(namespace),
                 "pv": str(perceiver_version),
                 "run_id": str(run_id),
                 "inc": str(incarnation),
