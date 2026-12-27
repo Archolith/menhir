@@ -7,3 +7,5 @@
 - The scan-cap step of the `stdio-e2e` isolation lane wrote one file more than the cap, so once the
   cap rose to 100,000 its scan outlasted the call and the nightly run failed. That lane now runs its
   backend with a cap of 200.
+- Setting, changing or clearing `MENHIR_STRUCTURE_MAX_FILES` re-scans a project that did not change
+  on disk, so its index takes the new cap.

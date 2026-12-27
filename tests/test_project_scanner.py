@@ -812,11 +812,12 @@ class TestCoverageAccounting:
         monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "4")
         assert ProjectScanner().scan(root, max_files=3).files_indexed == 3
 
-    @pytest.mark.parametrize("raw", ["", "  ", "0", "-3", "ten", "2.5"])
+    @pytest.mark.parametrize("raw", ["", "  ", "0", "-3", "ten", "2.5", "1_000", "+5", "\u0665"])
     def test_an_empty_or_bad_value_keeps_the_cap(self, raw, tmp_path, monkeypatch, caplog):
         root = _make_python_project(tmp_path)
         for i in range(20):
             _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._warned_values", set())
         monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", raw)
 
         with caplog.at_level("WARNING", logger="menhir.infrastructure.project_scanner"):
@@ -825,6 +826,29 @@ class TestCoverageAccounting:
         assert result.partial_index is False
         warned = any("MENHIR_STRUCTURE_MAX_FILES" in r.getMessage() for r in caplog.records)
         assert warned is bool(raw.strip())
+
+    def test_a_bad_value_warns_once(self, tmp_path, monkeypatch, caplog):
+        root = _make_python_project(tmp_path)
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._warned_values", set())
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "ten")
+
+        with caplog.at_level("WARNING", logger="menhir.infrastructure.project_scanner"):
+            ProjectScanner().scan(root)
+            ProjectScanner().scan(root)
+
+        assert sum("MENHIR_STRUCTURE_MAX_FILES" in r.getMessage() for r in caplog.records) == 1
+
+    def test_changing_the_lowered_cap_changes_the_fingerprint(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        full = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "5000")
+        lowered = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "4000")
+        lower_still = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.delenv("MENHIR_STRUCTURE_MAX_FILES")
+
+        assert len({full, lowered, lower_still}) == 3
+        assert ProjectScanner().scan(root).scan_fingerprint == full
 
     def test_documentation_excluded_from_eligible_count(self, tmp_path):
         root = _make_python_project(tmp_path)
