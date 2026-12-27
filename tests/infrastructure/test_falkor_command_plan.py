@@ -67,6 +67,9 @@ def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
     assert "sum(mx_i1_seen) AS mx_o1_seen" in query
     # A guard that yields other than one row fails closed instead of letting writes through.
     assert "ELSE 'guard_cardinality'" in query
+    # Every step runs inside the subquery that a vetoed command never enters.
+    gate = query.index("UNWIND CASE WHEN mx_veto IS NULL THEN [1] ELSE [] END AS mx_go")
+    assert gate < query.index("MERGE (t:T") < query.index("RETURN collect([mx_s0, mx_s1, mx_o1_seen]) AS mx_all")
 
 
 def test_interpret_reads_the_veto_counts_and_outputs() -> None:

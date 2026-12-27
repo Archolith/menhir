@@ -590,13 +590,33 @@ class FalkorCommandPlan:
         checks: list[str] = []
         retryable_checks: list[str] = []
         columns: list[str] = ["mx_veto AS veto"]
+        # A vetoed command must not reach any write. Gating each step with a WHERE is not
+        # enough: a step that aggregates before it writes (``WITH count(x) AS c CREATE ...``)
+        # gets one row back from the aggregation and writes anyway. So the steps run inside one
+        # subquery that receives no row at all when the command is vetoed, and their counts are
+        # carried out of it in one collected row, which is empty when the steps never ran.
+        parts.append(
+            "CALL { WITH mx_veto\n"
+            "    UNWIND CASE WHEN mx_veto IS NULL THEN [1] ELSE [] END AS mx_go"
+        )
+        results: list[str] = []
         for index, step in enumerate(self.steps):
             parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
-            columns.append(f"{stage} AS {stage}")
-            columns.extend(f"mx_o{index}_{name} AS mx_o{index}_{name}" for name, _ in step.outputs)
+            results.append(stage)
+            results.extend(f"mx_o{index}_{name}" for name, _ in step.outputs)
             step_checks = self._step_checks(stage, step)
             (retryable_checks if step.retryable else checks).extend(step_checks)
+        parts.append(f"    RETURN collect([{', '.join(results)}]) AS mx_all }}")
+        parts.append(
+            "WITH mx_veto, CASE WHEN size(mx_all) = 1 THEN mx_all[0] "
+            f"ELSE [{', '.join('0' for _ in results)}] END AS mx_all"
+        )
+        parts.append(
+            "WITH mx_veto, "
+            + ", ".join(f"mx_all[{position}] AS {result}" for position, result in enumerate(results))
+        )
+        columns.extend(f"{result} AS {result}" for result in results)
         guard = " AND ".join(checks) if checks else "true"
         # A zero range step is a native execution error, which rolls back every write. A vetoed
         # command wrote nothing, so its zero counts are not a failure.
