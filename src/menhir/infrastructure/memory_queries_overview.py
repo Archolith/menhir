@@ -14,6 +14,7 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import (
@@ -117,7 +118,8 @@ class MemoryOverviewMixin(MemoryQueryBase):
                    count(CASE WHEN n.scope = 'PROMOTED' THEN 1 END) AS promoted_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'PENDING' THEN 1 END) AS pending_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'ENRICHING' THEN 1 END) AS enriching_count,
-                   count(CASE WHEN n:Episodic AND effective_state = 'READY' THEN 1 END) AS ready_count,
+                   count(CASE WHEN n:Episodic AND effective_state = 'READY'
+                              AND {menhir_queue_episode_cypher("n")} THEN 1 END) AS ready_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'FAILED' THEN 1 END) AS failed_count,
                    max(CASE WHEN n:Episodic AND effective_state = 'FAILED'
                             THEN n.processing_completed_at END) AS latest_failed_at,
