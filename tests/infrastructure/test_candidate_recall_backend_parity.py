@@ -158,6 +158,12 @@ async def test_preference_refresh_approval_and_rejection(store: Any) -> None:
         **candidate, namespace="three", applies_to="project", explicit=True, project="alpha",
         user_statement=quote, source_projects=sources[:1],
     )
+    replay = dict(candidate, namespace="three", applies_to="project", explicit=True,
+                  project="alpha", user_statement=quote, source_projects=sources[:1])
+    assert not (await runtime.create_candidate(**replay)).get("preference_conflict")
+    mismatch = await runtime.create_candidate(**dict(replay, content="Never use examples"))
+    assert mismatch["preference_conflict"]
+    assert graph.fetch_candidate(initial["uuid"], namespace="three")["content"] == candidate["content"]
     updated = await runtime.create_candidate(**payload, namespace="three", expected_revision=initial["uuid"])
     assert not updated.get("skipped")
     pending = graph.list_candidates(namespace="three")[0]["preference"]

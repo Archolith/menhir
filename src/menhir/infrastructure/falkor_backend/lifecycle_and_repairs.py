@@ -173,6 +173,7 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
                 n.candidate_revision AS candidate_revision,
+                n.content = $content AS content_matches,
                 n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """

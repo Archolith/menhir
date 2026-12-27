@@ -116,7 +116,13 @@ def review_params(handle: str) -> dict[str, str]:
 def preference_result(row: dict[str, Any], preference: Preference | None) -> None:
     stored = row.pop("stored_preference", None)
     refreshed = row.pop("refreshed", None)
+    # An initial replay can reuse the same scope JSON for entirely different text.
+    matches = row.pop("content_matches", None)
     if refreshed is False:
+        row["preference_conflict"] = True
+    elif refreshed is None and not row["created"] and (stored or preference) and (
+        matches is not True or preference is None
+    ):
         row["preference_conflict"] = True
     elif preference and not row["created"] and stored != preference.to_json():
         if refreshed and stored and Preference.from_json(stored).explicit and not preference.explicit:
@@ -421,6 +427,7 @@ class CandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
                 n.candidate_revision AS candidate_revision,
+                n.content = $content AS content_matches,
                 n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """
