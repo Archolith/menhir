@@ -128,7 +128,8 @@ namespace delete and unmerge do not depend on either switch.
   that erasure could not address. Old MCP call log rows (`mcp_events`) with no memory id, namespace
   or session don't need it: the first start of this version clears their text once and keeps their
   times and outcomes. If that fails, erases report `erased_incomplete` until a later start
-  finishes it, unless a waiver from `scripts/accept_erasure_residue.py` covers those rows.
+  finishes it, unless a waiver from `scripts/accept_erasure_residue.py` covers those rows. The
+  script accepts only the columns you name with `--column table.column`; `--dry-run` lists them.
 - **The MCP call log keeps a row for each erase call**, and for later calls that name an erased
   memory. For a call about one memory, such as `delete_memory`, the row holds the memory's id, the
   time and the outcome, but no text. For `delete_memories` and `delete_namespace` it holds no memory

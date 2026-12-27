@@ -146,7 +146,7 @@ def _with_conn(fn):
 
 
 def _waiver(conn: sqlite3.Connection) -> None:
-    record_residue_waiver(conn, note="r1.2 inventory coverage")
+    record_residue_waiver(conn, note="r1.2 inventory coverage", columns=[])
 
 
 # Every production path that creates tables in the telemetry sidecar file.
