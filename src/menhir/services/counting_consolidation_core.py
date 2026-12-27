@@ -89,7 +89,8 @@ COUNTING_SYSTEM_PROMPT_V2 = COUNTING_SYSTEM_PROMPT + (
 
 COUNTING_MATCH_PROMPT_ADDENDUM = (
     " Each observation ALSO carries: \"object\": <the kind of thing the happening is about, as a "
-    "short plain noun phrase with no verb, e.g. 'model kit', 'museum', 'concert ticket'; use the "
+    "short plain noun phrase with no verb, in the episode's own word where it has one ('repo' stays "
+    "'repo', not 'repository'), e.g. 'model kit', 'museum', 'concert ticket'; use the "
     "same phrase every time the same kind of thing comes up>, \"item\": <the specific thing if the "
     "episode names it, e.g. 'Tamiya 1/48 Spitfire', else \"\">, \"action\": <one plain verb for "
     "what was done, e.g. 'finished', 'bought', 'started', 'visited'>. These fields never widen "
