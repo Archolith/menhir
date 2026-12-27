@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from menhir.infrastructure import falkor
+from menhir.infrastructure.falkor_structure_publication import project_publication_statement
 from menhir.infrastructure.project_identity_binding import root_key_for
 from menhir.infrastructure.project_scanner import (
     DirEntry,
@@ -332,7 +332,7 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
         [{"path": "src/gone.py", "whole": 1, "fraction": 0, "mtime": 1.0}]
     )
 
-    statement, parameters = falkor._project_publication_statement(
+    statement, parameters = project_publication_statement(
         repository, claim, scan, "session", "user"
     )
 
@@ -400,7 +400,7 @@ def test_publication_planning_rewrites_symbols_of_a_path_stored_on_both_owner_ar
 
     repository = _BothArms([])
 
-    _statement, parameters = falkor._project_publication_statement(
+    _statement, parameters = project_publication_statement(
         repository, claim, scan, "session", "user"
     )
 
