@@ -258,7 +258,7 @@ def _created_from_call(store: _FalkorWriteStore) -> tuple[str, dict[str, Any]]:
 
 
 def test_create_todo_reports_linked_when_row_returned() -> None:
-    repo, store = _write_repo([[{"uuid": "episode-1"}]])
+    repo, store = _write_repo([[{"episode_uuid": "episode-1"}]])
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
@@ -266,7 +266,8 @@ def test_create_todo_reports_linked_when_row_returned() -> None:
 
     assert result["episode_linked"] is True
     query, _ = _created_from_call(store)
-    assert query.rstrip().endswith("RETURN ep.uuid AS uuid")
+    assert "ep.uuid AS linked_episode_uuid" in query
+    assert query.rstrip().endswith("linked_episode_uuid AS episode_uuid")
 
 
 def test_create_todo_reports_unlinked_when_no_row_and_todo_merged() -> None:
@@ -283,18 +284,20 @@ def test_create_todo_reports_unlinked_when_no_row_and_todo_merged() -> None:
 
 
 def test_create_todo_link_statement_params_scope_to_todo_namespace() -> None:
-    repo, store = _write_repo([[{"uuid": "episode-1"}]])
+    repo, store = _write_repo([[{"episode_uuid": "episode-1"}]])
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
     )
 
     _, params = _created_from_call(store)
-    assert params == {
-        "u": result["uuid"],
-        "ep": "episode-1",
-        **tenant_scope_params(normalize_namespace("team")),
-    }
+    scope = tenant_scope_params(normalize_namespace("team"))
+    expected = {"uuid": result["uuid"], "ep": "episode-1", **scope}
+    assert {key: params[key] for key in expected} == expected
+    # The link shares its statement with the todo; nothing beyond the todo's own values is sent.
+    todo_keys = {"content", "code_ref", "priority", "source", "namespace", "due_date", "now"}
+    assert set(params) == set(expected) | todo_keys
+    assert params["namespace"] == "team"
 
 
 def test_create_todo_blank_content_refuses_with_no_statement_run() -> None:
@@ -314,7 +317,7 @@ class _RerunStore(_FalkorWriteStore):
 
 
 def test_create_todo_rerun_finding_no_episode_reports_unlinked() -> None:
-    store = _RerunStore([[{"uuid": "episode-1"}], []], runs=2)
+    store = _RerunStore([[{"episode_uuid": "episode-1"}], []], runs=2)
     write_twice = store.execute_write
     admit_copies(store)
     store.execute_write = write_twice
@@ -330,7 +333,7 @@ def test_create_todo_rerun_finding_no_episode_reports_unlinked() -> None:
 
 
 def test_neo4j_create_todo_rerun_finding_no_episode_reports_unlinked() -> None:
-    store = _RerunStore([[{"uuid": "episode-1"}], []], runs=2)
+    store = _RerunStore([[{"episode_uuid": "episode-1"}], []], runs=2)
     repo = TodoRepository(store)
 
     result = repo.create_todo(

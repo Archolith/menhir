@@ -675,7 +675,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py": {
-    "query": 8
+    "query": 9
   },
   "src/menhir/infrastructure/falkor_backend/turn_evidence.py": {
     "query": 21

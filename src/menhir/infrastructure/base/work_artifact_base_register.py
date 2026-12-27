@@ -174,15 +174,20 @@ class RegisterMixin(ABC):
             raise preparation_error
         if prepared is None or props is None:
             raise RuntimeError("register_work_artifact was not prepared")
-        created = self._create_artifact_body(tx, prepared)
-        tx.execute(
-            """
+
+        def writes(ex: FenceExecutor) -> dict[str, Any]:
+            created = self._create_artifact_body(ex, prepared)
+            ex.execute(
+                """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})-[:EMBODIED_IN]->(s:ArtifactSource)
             WHERE s.locator_path = $path
             SET s += $props
             """,
-            {"uuid": created["artifact_uuid"], "path": path, "props": props},
-        )
+                {"uuid": created["artifact_uuid"], "path": path, "props": props},
+            )
+            return created
+
+        created = self._write_together(tx, writes)
         created["applied"] = True
         created["source_uuid"] = props["source_uuid"]
         return created

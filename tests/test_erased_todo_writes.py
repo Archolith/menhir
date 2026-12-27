@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -30,14 +31,14 @@ DUE_DATE = "2027-02-16"
 CODE_REF = "src/menhir/infrastructure/todo_repository_create.py"
 
 #: The statements create_todo runs inside its one admission, in order: the Todo, its reminder,
-#: CREATED_FROM and the code-ref locations.
-WRITER_STATEMENTS = 4
+#: CREATED_FROM and the code-ref locations. FalkorDB sends all four as one statement.
+WRITER_STATEMENTS = {"neo4j": 4, "falkor": 1}
 
 #: Markers of a statement that creates a Todo, its reminder, CREATED_FROM or a location.
 _CREATE_MARKERS = (":Todo", "HAS_REMINDER", "CREATED_FROM", "HAS_LOCATION")
 
-#: The parameter each engine binds the Todo's uuid to in its CREATED_FROM statement.
-_CREATED_FROM_TODO_PARAM = {"neo4j": "todo_uuid", "falkor": "u"}
+#: The parameter neo4j binds the Todo's uuid to in its CREATED_FROM statement.
+_CREATED_FROM_TODO_PARAM = {"neo4j": "todo_uuid"}
 
 
 class _StatementFailed(Exception):
@@ -167,13 +168,35 @@ def _recheck_params(store: _Store) -> list[dict[str, Any]]:
     return [params for query, params in store.queries if "AS marked" in query]
 
 
+def _assert_falkor_stamped_or_reachable(query: str, params: dict[str, Any]) -> None:
+    """The one statement stamps its Todo and reminder and hangs the rest off that same Todo."""
+    assert "MERGE (n:Todo {uuid: $uuid})" in query
+    assert params["namespace"] == STAMPED_NAMESPACE
+    # The reminder is in the same statement, bound to the Todo, and stamped the same way.
+    assert "MERGE (r:Entity {uuid: $r_uuid})" in query and "HAS_REMINDER" in query
+    assert re.search(r"r\.namespace\s*=\s*\$namespace", query)
+    # CREATED_FROM creates no node; it is created from the Todo this statement made.
+    assert "MERGE (n)-[:CREATED_FROM]->(e)" in query
+    assert "todo_uuid" not in params
+    # A :TodoLocation holds no namespace; it is reachable only through that same Todo.
+    assert "CREATE (t)-[:HAS_LOCATION]->(l:TodoLocation)" in query
+    assert [row["path"] for row in params["rows"]] == [CODE_REF]
+    assert all("namespace" not in row for row in params["rows"])
+
+
 def _assert_stamped_or_reachable(engine: str, ran: list[tuple[str, dict[str, Any]]]) -> None:
     """Every node the statements that ran created carries the todo's namespace or is reachable.
 
-    A statement that creates a node either stamps it with the todo's namespace, or matches the
-    Todo by the uuid its own statement created it with and creates the relationship from that
-    Todo in the same statement.
+    FalkorDB sends the Todo, its reminder, CREATED_FROM and the locations as one statement, so
+    that statement is checked as a whole. Neo4j sends one statement per part: a statement that
+    creates a node either stamps it with the todo's namespace, or matches the Todo by the uuid
+    its own statement created it with and creates the relationship from that Todo in the same
+    statement.
     """
+    if engine == "falkor":
+        for query, params in ran:
+            _assert_falkor_stamped_or_reachable(query, params)
+        return
     todo_uuid: str | None = None
     for position, (query, params) in enumerate(ran):
         if position == 0:
@@ -235,9 +258,11 @@ def test_a_partial_write_leaves_only_stamped_or_reachable_nodes(engine: str) -> 
     result = _create_todo(_repo(engine, planned))
 
     plan = [query for query, _ in planned.writes]
-    assert len(plan) == WRITER_STATEMENTS
+    assert len(plan) == WRITER_STATEMENTS[engine]
     assert result["reminder_uuid"] is not None
     assert len(result["locations"]) == 1
+    # The complete write too: on FalkorDB it is one statement, so a failure below leaves nothing.
+    _assert_stamped_or_reachable(engine, planned.writes)
 
     for index in range(len(plan)):
         store = _store(engine, fail_at=index)

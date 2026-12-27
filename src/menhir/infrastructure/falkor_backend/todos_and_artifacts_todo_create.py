@@ -24,6 +24,18 @@ from menhir.infrastructure.paths import default_workspace_marker
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import _VALID_PRIORITIES
 
+
+def _merge_params(*parts: dict[str, Any]) -> dict[str, Any]:
+    """One parameter dict for one statement; no key may be bound to two different values."""
+    merged: dict[str, Any] = {}
+    for part in parts:
+        for key, value in part.items():
+            if key in merged and merged[key] != value:
+                raise ValueError(f"conflicting values for parameter {key!r}")
+            merged[key] = value
+    return merged
+
+
 class FalkorTodoCreateMixin:
     """Todo creation and location writes."""
 
@@ -39,33 +51,18 @@ class FalkorTodoCreateMixin:
         )
         return frozenset(str(r["p"]) for r in rows if r.get("p"))
 
-    def _write_locations(
-        self,
-        executor: FenceExecutor,
-        todo_uuid: str,
-        parsed_rows: list[dict[str, Any]],
-        namespace: str,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Write the parsed location rows and link only individually unambiguous visible files.
-
-        ``parsed_rows`` is left untouched: ``work`` may run again after a rollback, so every
-        run writes and updates its own fresh copies.
-        """
-        if not parsed_rows:
-            return [], []
-        rows = [dict(row) for row in parsed_rows]
-        results = executor.execute(
-            f"""
-            MATCH (t:Todo {{uuid: $uuid}})
+    def _location_clause(self) -> str:
+        """The location part of create_todo's one statement: rows, links and the returned rows."""
+        return f"""
             UNWIND $rows AS row
             OPTIONAL MATCH (f:Entity)
             WHERE row.resolution_status = 'resolved'
               AND f.structure_role IN ['file', 'entrypoint', 'config', 'test']
               AND {code_ref_file_predicate('f', 'row.path')}
               AND (row.project IS NULL OR f.structure_project = row.project)
-              AND (f.namespace IS NULL OR f.namespace IN [$namespace, $default_namespace])
-            WITH t, row, collect(DISTINCT f) AS candidates
-            WITH t, row, candidates, size(candidates) AS candidate_count
+              AND (f.namespace IS NULL OR f.namespace IN [$location_namespace, $default_namespace])
+            WITH t, row, linked_episode_uuid, collect(DISTINCT f) AS candidates
+            WITH t, row, linked_episode_uuid, candidates, size(candidates) AS candidate_count
             CREATE (t)-[:HAS_LOCATION]->(l:TodoLocation)
             SET l += row,
                 l.project = CASE WHEN candidate_count = 1
@@ -90,16 +87,24 @@ class FalkorTodoCreateMixin:
                    l.unresolved_reason AS unresolved_reason,
                    candidate_count AS candidate_count,
                    CASE WHEN candidate_count = 1 THEN head(candidates).structure_path ELSE null END AS linked_path,
-                   CASE WHEN candidate_count = 1 THEN head(candidates).structure_project ELSE null END AS linked_project
+                   CASE WHEN candidate_count = 1 THEN head(candidates).structure_project ELSE null END AS linked_project,
+                   linked_episode_uuid AS episode_uuid
             ORDER BY ordinal
-            """,
-            params={
-                "uuid": todo_uuid,
-                "rows": rows,
-                "namespace": namespace,
-                "default_namespace": DEFAULT_NAMESPACE,
-            },
-        )
+            """
+
+    def _apply_location_results(
+        self,
+        parsed_rows: list[dict[str, Any]],
+        results: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Link only individually unambiguous visible files, and report the parsed rows written.
+
+        ``parsed_rows`` is left untouched: ``work`` may run again after a rollback, so every
+        run updates its own fresh copies.
+        """
+        if not parsed_rows:
+            return [], []
+        rows = [dict(row) for row in parsed_rows]
         by_ordinal = {int(result["ordinal"]): result for result in results}
         links: list[dict[str, Any]] = []
         for row in rows:
@@ -161,8 +166,10 @@ class FalkorTodoCreateMixin:
                 )
             ]
 
-        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
-            tx.execute(
+        def work(
+            tx: FenceExecutor,
+        ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+            clauses = [
                 """
                 MERGE (n:Todo {uuid: $uuid})
                 ON CREATE SET
@@ -175,9 +182,10 @@ class FalkorTodoCreateMixin:
                     n.closed_at = null,
                     n.due_date = $due_date,
                     n.namespace = $namespace
-                RETURN n.uuid AS uuid
-                """,
-                params={
+                """
+            ]
+            param_parts: list[dict[str, Any]] = [
+                {
                     "uuid": uid,
                     "content": clean,
                     "code_ref": code_ref,
@@ -186,12 +194,12 @@ class FalkorTodoCreateMixin:
                     "namespace": stamped_namespace(ns),
                     "due_date": due_date,
                     "now": now,
-                },
-            )
+                }
+            ]
             if reminder_uuid is not None:
-                tx.execute(
+                clauses.append(
                     """
-                    MATCH (t:Todo {uuid: $todo_uuid})
+                    WITH n
                     MERGE (r:Entity {uuid: $r_uuid})
                     ON CREATE SET
                         r.name          = $r_name,
@@ -203,38 +211,55 @@ class FalkorTodoCreateMixin:
                         r.status        = 'open',
                         r.source        = $source,
                         r.scope         = 'PERSISTENT',
-                        r.namespace     = $r_namespace,
+                        r.namespace     = $namespace,
                         r.created_at    = $now,
                         r.last_accessed = $now,
                         r.freshness     = 'ACTIVE',
                         r.edge_count    = 0,
                         r.sharpness     = 1.0
-                    MERGE (t)-[:HAS_REMINDER]->(r)
-                    """,
-                    params={
-                        "todo_uuid": uid,
+                    MERGE (n)-[:HAS_REMINDER]->(r)
+                    """
+                )
+                param_parts.append(
+                    {
                         "r_uuid": reminder_uuid,
                         "r_name": reminder_name,
-                        "content": clean,
-                        "due_date": due_date,
-                        "source": source,
-                        "now": now,
                         "r_group_id": namespace_to_group_id(ns),
-                        "r_namespace": stamped_namespace(ns),
-                    },
+                        "namespace": stamped_namespace(ns),
+                    }
                 )
-            episode_linked = False
             if episode_uuid:
-                episode_linked = bool(tx.execute(
+                clauses.append(
                     f"""
-                    MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
+                    WITH DISTINCT n
+                    OPTIONAL MATCH (ep:Episodic {{uuid: $ep}})
                     WHERE {tenant_scope_cypher("ep")}
-                    MERGE (n)-[:CREATED_FROM]->(ep)
-                    RETURN ep.uuid AS uuid
-                    """,
-                    params={"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
-                ))
-            return *self._write_locations(tx, uid, location_rows, ns), episode_linked
+                    FOREACH (e IN CASE WHEN ep IS NULL THEN [] ELSE [ep] END |
+                        MERGE (n)-[:CREATED_FROM]->(e))
+                    """
+                )
+                param_parts.append({"ep": episode_uuid, **tenant_scope_params(ns)})
+            clauses.append(
+                "WITH DISTINCT n AS t, ep.uuid AS linked_episode_uuid"
+                if episode_uuid
+                else "WITH DISTINCT n AS t, null AS linked_episode_uuid"
+            )
+            if location_rows:
+                clauses.append(self._location_clause())
+                param_parts.append(
+                    {
+                        "rows": [dict(row) for row in location_rows],
+                        "location_namespace": ns,
+                        "default_namespace": DEFAULT_NAMESPACE,
+                    }
+                )
+            else:
+                clauses.append("RETURN t.uuid AS uuid, linked_episode_uuid AS episode_uuid")
+            results = tx.execute("\n".join(clauses), params=_merge_params(*param_parts))
+            # A missing or foreign-namespace episode still creates the todo, unlinked.
+            episode_linked = bool(results and results[0].get("episode_uuid"))
+            locations, linked_files = self._apply_location_results(location_rows, results)
+            return locations, linked_files, episode_linked
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
