@@ -33,6 +33,17 @@ SCALAR_GATE = (
     "AND s.cursor_at IS NOT NULL AND (t.recorded_at < s.cursor_at "
     "OR (t.recorded_at = s.cursor_at AND t.turn_id <= s.cursor_uuid))"
 )
+_FALKOR_COUNTING_KEY = re.compile(
+    r"WITH (?:t|t, ns), CASE WHEN ck = '' THEN \$null_key ELSE ck END AS ck WHERE NOT \(.*?\]\) "
+)
+
+
+def _without_falkor_counting_key(query: str, backend: type, watermark: str | None) -> str:
+    """Drop the one step only FalkorDB's counting reads have: some keys stop its server (#1787)."""
+    query, found = _FALKOR_COUNTING_KEY.subn("", query)
+    wanted = backend is FalkorTurnEvidenceRepository and watermark == "CountingConsolidationWatermark"
+    assert found == int(wanted)
+    return query
 
 
 class ReadTrace:
@@ -65,7 +76,7 @@ def test_dirty_reads_keep_one_logical_projection_and_independent_cursors(method,
         db = ReadTrace([{"namespace": "default"}, {"namespace": "project-blue"}])
         assert getattr(backend(db), method)(limit=7, **kwargs) == ["default", "project-blue"]
         (query, params), = db.calls
-        traces.append(query)
+        traces.append(_without_falkor_counting_key(query, backend, watermark))
         assert f"{LOGICAL_DISCOVERY} AS ns" in query
         assert "t.role = 'user' AND t.declarant = 'user'" in query
         assert "t.text IS NOT NULL AND t.text <> ''" in query
@@ -150,7 +161,7 @@ def test_scoped_evidence_reads_agree_on_aliases_and_cursor_partitions(namespace,
                 assert params["spv"] == "scalar-v1"
             else:
                 assert SCALAR_GATE not in query and "spv" not in params
-        traces.append(query)
+        traces.append(_without_falkor_counting_key(query, backend, watermark))
     assert traces[0] == traces[1]
 
 

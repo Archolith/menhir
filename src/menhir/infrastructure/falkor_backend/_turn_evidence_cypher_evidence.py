@@ -58,19 +58,34 @@ def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[
 #: the null-namespace rows are replayed a single time.
 FALKOR_NUL_REPLACEMENT = "::nul::"
 
-#: The counting cursor of turns stored with a blank namespace. FalkorDB stops when a blank value is
-#: stored in a UNIQUE property, so they share the no-namespace key: one advance moves both (#1787).
+#: The counting cursor of turns stored with an empty namespace. They share the no-namespace key,
+#: because FalkorDB cannot store an empty one; one advance moves both (#1787).
 COUNTING_BLANK_CURSOR_KEY = TURN_EVIDENCE_NULL_NAMESPACE_KEY.replace("\x00", FALKOR_NUL_REPLACEMENT)
+_KEY_SPACES = " \t\n\r\v\f"
+_KEY_SPACES_CYPHER = "[' ', '\\t', '\\n', '\\r', '\\v', '\\f']"
 
 
 def counting_namespace_key(namespace: str) -> str:
-    """The key of *namespace*'s counting claim and flag: a blank name is the default one (#1787)."""
-    return namespace if namespace.strip() else DEFAULT_NAMESPACE
+    """The key of *namespace*'s counting claim and flag: an empty name is the default one (#1787)."""
+    return namespace or DEFAULT_NAMESPACE
+
+
+def counting_key_storable(key: str) -> bool:
+    """False for a key that begins or ends with a space. FalkorDB's server stops when one is stored
+    in a UNIQUE property, so counting leaves such a namespace alone (#1787)."""
+    return key == key.strip(_KEY_SPACES)
+
+
+def counting_key_storable_cypher(expr: str) -> str:
+    """``counting_key_storable`` for a non-empty *expr*, as a Cypher predicate."""
+    return (
+        f"NOT (left({expr}, 1) IN {_KEY_SPACES_CYPHER} OR right({expr}, 1) IN {_KEY_SPACES_CYPHER})"
+    )
 
 
 def counting_cursor_keys_falkor(keys: list[str]) -> list[str]:
-    """*keys* with every blank one replaced by ``COUNTING_BLANK_CURSOR_KEY``, without repeats."""
-    return list(dict.fromkeys(k if k.strip() else COUNTING_BLANK_CURSOR_KEY for k in keys))
+    """*keys* with the empty one replaced by ``COUNTING_BLANK_CURSOR_KEY``, without repeats."""
+    return list(dict.fromkeys(k or COUNTING_BLANK_CURSOR_KEY for k in keys))
 
 
 def sanitize_silo_params_falkor(params: dict[str, Any]) -> dict[str, Any]:

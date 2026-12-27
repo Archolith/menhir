@@ -135,11 +135,48 @@ def test_a_run_given_a_blank_namespace(case: SimpleNamespace) -> None:
     fence = {"run_id": "run-1", "incarnation": claim["incarnation"], "epoch": claim["epoch"]}
     assert case.adapter.record_count_decisions("", [], perceiver_version="v1", **fence)["fence_ok"]
     case.adapter.retire_prior_version_occurrences("", ["blank"], perceiver_version="v1", **fence)
+    # Raises when the claim is not found.
+    assert case.adapter.retire_overlapping_version_occurrences("", [("a", "b")], **fence) == []
     for create_only in (True, False):
         case.adapter.mark_counting_flag_state("", enabled=True, at=_AT, create_only=create_only)
     assert len(case.adapter.counting_flag_sweep_targets(
         enabled=False, namespaces=[""], limit=10
     )) == 1
+
+
+@pytest.mark.parametrize("name", [" ", "\t", "\n", "\r", "\v", "\f", " a", "a ", "a\t"])
+def test_a_name_with_a_space_at_either_end(case: SimpleNamespace, name: str) -> None:
+    _turn(case, "older", 1, None)
+    _turn(case, "padded", 5, name)
+    _scalar(case, "default", "older", 1)
+    _scalar(case, name, "padded", 5)
+    case.store.execute(
+        "CREATE (:TypedAssertionHead {source_key: 'k'})-[:CURRENT]->(:TypedAssertion "
+        "{assertion_key: 'k', assertion_id: 'k', namespace: $ns, claim_ordinal: 1, "
+        "operation: 'occurrence'})",
+        params={"ns": name},
+    )
+
+    if case.engine == "neo4j":
+        assert sorted(_dirty(case)) == sorted(["default", name])
+        _count(case, name, "padded", 5)
+        assert _unread(case, name) == []
+        assert case.adapter.counting_flag_sweep_targets(
+            enabled=False, namespaces=[name], limit=10) == [name]
+    else:
+        # FalkorDB cannot store such a key, so counting leaves the namespace alone.
+        assert _dirty(case) == ["default"]
+        assert _unread(case, name) == []
+        assert case.adapter.claim_counting_namespace(
+            name, run_id="run-1", lease_seconds=600, now=_AT) is None
+        case.adapter.mark_counting_flag_state(name, enabled=True, at=_AT)
+        assert case.adapter.counting_flag_sweep_targets(
+            enabled=False, namespaces=None, limit=10) == []
+        assert _marks(case) == []
+
+    assert _unread(case, "default") == ["older"]  # its place did not move
+    _count(case, "default", "older", 1)
+    assert _unread(case, "default") == []
 
 
 @pytest.mark.parametrize("path", PATHS)

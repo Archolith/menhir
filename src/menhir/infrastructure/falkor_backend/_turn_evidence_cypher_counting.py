@@ -24,7 +24,8 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import (
     _parse_iso, _norm_instant, advance_keys_cypher_falkor,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import (
-    counting_cursor_keys_falkor, counting_namespace_key, sanitize_silo_params_falkor,
+    counting_cursor_keys_falkor, counting_key_storable, counting_key_storable_cypher,
+    counting_namespace_key, sanitize_silo_params_falkor,
 )
 
 class _RepositoryExecutor(Protocol):
@@ -38,6 +39,8 @@ class _RepositoryExecutor(Protocol):
 def claim_counting_namespace_falkor(
     repo: Any, *, namespace: str, run_id: str, lease_seconds: int, now: str
 ) -> dict[str, Any] | None:
+    if not counting_key_storable(namespace):
+        return None
     dt_now = _parse_iso(now) or datetime.now(UTC)
     now_iso = encode_instant(dt_now)
     lease_expires = encode_instant(dt_now + timedelta(seconds=int(lease_seconds)))
@@ -363,7 +366,7 @@ def retire_overlapping_version_occurrences_falkor(
         RETURN fence_ok, subjects
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "run_id": str(run_id),
             "inc": str(incarnation),
             "epoch": int(epoch),
@@ -383,6 +386,8 @@ def mark_counting_flag_state_falkor(
     create_only: bool = False,
     match: bool = False,
 ) -> None:
+    if not counting_key_storable(namespace):
+        return
     if create_only:
         query = """
         MERGE (m:CountingFlagState {namespace_key: $ns})
@@ -421,7 +426,7 @@ def counting_flag_sweep_targets_falkor(
         WHERE a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}
           AND coalesce(a.claim_ordinal, 0) = 1
         WITH DISTINCT a.namespace AS ns
-        WHERE ns IS NOT NULL AND trim(ns) <> ''
+        WHERE ns IS NOT NULL AND ns <> '' AND {counting_key_storable_cypher("ns")}
           AND ($namespaces IS NULL OR ns IN $namespaces)
         OPTIONAL MATCH (existing:CountingFlagState {{namespace_key: ns}})
         WITH ns, count(existing) AS existing_cnt

@@ -61,8 +61,9 @@ _KEYED_LABELS: tuple[tuple[str, tuple[str, ...]], ...] = (
 #: Labels whose key is used as written, blank included. ``CountingFlagState`` is keyed by the
 #: namespace the counting run was given, and a run over an explicit blank namespace
 #: (``namespaces=['']`` -> ``claim_counting_namespace`` -> ``mark_counting_flag_state(create_only=True)``)
-#: can write a blank ``namespace_key``; treating that as unidentified would make such an erase refuse
-#: forever. ``counting_flag_identity`` lists it under the same rule.
+#: can write a blank ``namespace_key`` on Neo4j (FalkorDB stores 'default'); treating that as
+#: unidentified would make such an erase refuse forever. ``counting_flag_identity`` lists it under
+#: the same rule.
 _RAW_KEY_LABELS = frozenset({"CountingFlagState"})
 
 #: Locations have no key of their own: owner id + these fields (see ``as_properties()`` of
