@@ -152,7 +152,7 @@ def test_vector_stores_the_list_and_reads_it_back(store: Any, tag: str) -> None:
 
 def test_instant_value_binds_what_instant_parameter_reads(store: Any, tag: str) -> None:
     d = dialect_for(store)
-    when = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
+    when = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC).isoformat()
     store.execute(
         f"CREATE (:DialectProbe {{dialect_tag: $t, at: {d.instant_parameter('at')}}})",
         params={"t": tag, "at": d.instant_value(when)},
