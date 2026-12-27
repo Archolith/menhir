@@ -1807,3 +1807,42 @@ def test_get_todo_tool_notes_kept_file_with_invalid_line_range() -> None:
         "location: alpha:src/a.py\n"
         "  ^ NOTE: file reference kept; line numbers were invalid and ignored."
     ) in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text", ["", "  \n"])
+def test_add_todo_tool_refuses_empty_text(text: str) -> None:
+    import asyncio
+
+    from menhir.mcp.telemetry.tracker import McpToolRefusal
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock()
+    tool.get_backend = lambda: backend  # type: ignore[method-assign]
+
+    with pytest.raises(McpToolRefusal, match="text is empty"):
+        asyncio.run(tool.endpoint(text=text))
+    backend.create_todo.assert_not_awaited()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("linked", "expected"),
+    [(True, "provenance: episode ep-1"), (False, "provenance not linked: no episode ep-1")],
+)
+def test_add_todo_tool_reports_whether_the_source_was_linked(linked: bool, expected: str) -> None:
+    import asyncio
+
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(return_value={
+        "uuid": "t-1", "content": "Task", "priority": "normal",
+        "episode_uuid": "ep-1", "episode_linked": linked,
+    })
+    tool.get_backend = lambda: backend  # type: ignore[method-assign]
+
+    assert expected in asyncio.run(tool.endpoint(text="Task", episode_uuid="ep-1"))
