@@ -271,6 +271,80 @@ async def test_a_cancel_settled_as_committed_still_runs_the_callbacks() -> None:
     assert seen == [None]
 
 
+async def test_a_cancel_during_the_settle_wait_reaches_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    recorded: list[dict[str, object]] = []
+
+    def record(**kwargs: object) -> None:
+        recorded.append(kwargs)
+
+    monkeypatch.setattr("menhir.infrastructure.telemetry.record_lifecycle_event", record)
+
+    def blocks(_query: str, _params: dict[str, object]) -> list[dict[str, object]]:
+        started.set()
+        release.wait(5)
+        return [{"linked": True}]
+
+    capture = _capture()
+    capture.plan.write("CREATE (:A)", label="a")
+    seen: list[Any] = []
+    capture.on_commit(seen.append)
+    task = asyncio.create_task(fp.dispatch_publish(capture, _dispatch(_broken, blocks)))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        release.set()
+    assert [event["state"] for event in recorded] == [fp.SETTLED_UNKNOWN]
+    assert seen == []
+
+
+async def test_a_second_cancel_during_the_settle_wait_stays_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+    recorded: list[dict[str, object]] = []
+
+    def record(**kwargs: object) -> None:
+        recorded.append(kwargs)
+
+    monkeypatch.setattr("menhir.infrastructure.telemetry.record_lifecycle_event", record)
+
+    async def cancelled(_query: str, _params: dict[str, object]) -> list[dict[str, object]]:
+        raise asyncio.CancelledError
+
+    def blocks(_query: str, _params: dict[str, object]) -> list[dict[str, object]]:
+        started.set()
+        release.wait(5)
+        return [{"linked": True}]
+
+    capture = _capture()
+    capture.plan.write("CREATE (:A)", label="a")
+    seen: list[Any] = []
+    capture.on_commit(seen.append)
+    task = asyncio.create_task(fp.dispatch_publish(capture, _dispatch(cancelled, blocks)))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        release.set()
+    assert task.cancelled()
+    assert [event["state"] for event in recorded] == [fp.SETTLED_UNKNOWN]
+    assert seen == []
+
+
 async def test_link_steps_check_their_rows_and_split_entity_facts() -> None:
     capture = fp.PublishCapture(object(), dict)
     mentions = [

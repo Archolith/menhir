@@ -329,7 +329,7 @@ async def settle_outcome(dispatch: PublishDispatch) -> str:
             asyncio.shield(asyncio.wrap_future(settling)),
             timeout=SETTLE_TIMEOUT_S,
         )
-    except (Exception, asyncio.CancelledError):
+    except Exception:
         logger.exception("Falkor publish settle barrier failed q_uuid=%s", dispatch.q_uuid)
         return SETTLED_UNKNOWN
     if len(rows) != 1:
@@ -361,7 +361,9 @@ async def dispatch_publish(capture: PublishCapture, dispatch: PublishDispatch) -
     the aborted error. Any other server error also left nothing behind and is raised as it is. An
     interrupted dispatch (cancellation, a broken connection) is settled first: a commit returns, a
     settled non-commit raises the original error, and a failed settle raises
-    ``FalkorPublishOutcomeUnknown`` (a cancellation is always re-raised, after it is settled).
+    ``FalkorPublishOutcomeUnknown`` (a cancellation is always re-raised, after it is settled). A
+    cancellation that arrives during the settle wait is the caller's: the outcome is recorded as
+    unknown, no commit callbacks run, and the cancellation is re-raised.
     """
     query, params = _compose(capture, dispatch)
     try:
@@ -396,7 +398,12 @@ def _abort_error(dispatch: PublishDispatch, aborted: FalkorCommandAborted) -> Ex
 
 
 async def _raise_settled(capture: PublishCapture, dispatch: PublishDispatch, exc: BaseException) -> None:
-    settled = await settle_outcome(dispatch)
+    try:
+        settled = await settle_outcome(dispatch)
+    except asyncio.CancelledError as cancelled:
+        # The caller cancelled the settle wait: record the unknown outcome and run no callbacks.
+        _record_settled(dispatch, exc, SETTLED_UNKNOWN)
+        raise cancelled from exc
     _record_settled(dispatch, exc, settled)
     if settled == SETTLED_COMMITTED:
         _finish(capture, None)  # committed, even when the caller's cancel is re-raised below

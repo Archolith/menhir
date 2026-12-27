@@ -78,8 +78,10 @@ class SchemaStructureMixin:
         return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
 
     def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
-        from menhir.infrastructure.memory_graph_adapter import PhaseOneSchemaResult
-        from menhir.infrastructure.schema import get_phase1_bootstrap_queries
+        from menhir.infrastructure.schema import (
+            PhaseOneSchemaResult,
+            get_phase1_bootstrap_queries,
+        )
 
         queries = get_phase1_bootstrap_queries(schema_only=schema_only)
         failures: list[str] = []

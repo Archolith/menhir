@@ -11,7 +11,11 @@ allowlisted rejection but stays PREPARED, still holding its participant locks, f
 
 from __future__ import annotations
 
+import contextlib
+import os
+import signal
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -360,3 +364,98 @@ def test_an_unlisted_server_error_leaves_the_row_prepared_and_still_locked(
     [row] = journal.list_by_state("PREPARED")
     assert row["state"] == "PREPARED"
     assert _locks(journal, str(row["op_id"])) == {node}
+
+
+# --------------------------------------------------------------------------- part 3: limits and kills
+#
+# The per-command limit is server state, so it has to hold after the snapshot is closed and
+# reopened. The kill case proves a killed write is absent in full: only what was saved before
+# the server died comes back.
+
+#: Rows in one slow CREATE: far more than a short limit, and long enough to kill mid-flight.
+_SLOW_ROWS = 2_000_000
+#: Time limit for the slow write, well under its runtime.
+_SLOW_LIMIT_S = 0.2
+#: Time given to the killed write to reach the server before the server is stopped.
+_KILL_SETTLE_S = 0.2
+#: Bound on the killed thread reporting its own connection error.
+_KILL_JOIN_S = 20.0
+
+
+def _slow_create(label: str) -> str:
+    """One command creating ``_SLOW_ROWS`` nodes of ``label``, each carrying a property."""
+    return f"UNWIND range(1, {_SLOW_ROWS}) AS i CREATE (:{label} {{i: i}})"
+
+
+def _connection_error() -> type[Exception]:
+    """``redis.exceptions.ConnectionError``: how a killed server surfaces on the socket."""
+    return pytest.importorskip("redis.exceptions").ConnectionError
+
+
+def test_a_write_time_limit_still_applies_after_the_store_is_closed_and_reopened(
+    tmp_path: Path,
+) -> None:
+    """The limit outlives a close and reopen, and the stopped write leaves no node behind."""
+    pytest.importorskip("redislite.falkordb_client")
+    path = tmp_path / "limit.rdb"
+    repo = FalkorLiteRepository(path)
+    try:
+        repo.execute("CREATE (:Seeded {k: 1})")
+    finally:
+        repo.close()
+
+    reopened = FalkorLiteRepository(path)
+    try:
+        assert _count(reopened, "Seeded") == 1
+        with pytest.raises(_response_error(), match=r"(?i)timed out"):
+            reopened.execute(_slow_create("Slow"), timeout_s=_SLOW_LIMIT_S)
+        assert _count(reopened, "Slow") == 0
+        reopened.execute("CREATE (:AfterLimit {k: 1})")
+        assert _count(reopened, "AfterLimit") == 1
+    finally:
+        reopened.close()
+
+
+def test_killing_the_embedded_server_mid_write_leaves_the_killed_write_absent(
+    tmp_path: Path,
+) -> None:
+    """Reopening after the kill shows the saved baseline and none of the killed write's nodes."""
+    pytest.importorskip("redislite.falkordb_client")
+    path = tmp_path / "kill.rdb"
+    repo = FalkorLiteRepository(path)
+    try:
+        repo.execute("CREATE (:Baseline {k: 'b'})")
+        repo.persist_snapshot()
+        # This test's own client reports the server pid; no process is looked up by name.
+        pid = repo._get_db().client.pid
+        assert isinstance(pid, int) and pid > 0
+        assert pid != os.getpid()
+
+        connection_error = _connection_error()
+        errors: list[Exception] = []
+
+        def killed_write() -> None:
+            try:
+                repo.execute(_slow_create("Killed"))
+            except connection_error as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=killed_write, daemon=True)
+        thread.start()
+        time.sleep(_KILL_SETTLE_S)
+        assert thread.is_alive()
+        os.kill(pid, signal.SIGKILL)
+        thread.join(_KILL_JOIN_S)
+        assert not thread.is_alive()
+        assert errors
+    finally:
+        with contextlib.suppress(Exception):
+            # save() cannot reach the killed server; force still releases the file lock.
+            repo.close(force=True)
+
+    reopened = FalkorLiteRepository(path)
+    try:
+        assert _count(reopened, "Baseline") == 1
+        assert _count(reopened, "Killed") == 0
+    finally:
+        reopened.close()

@@ -494,6 +494,52 @@ async def test_entity_kind_mirror_keeps_kinds_it_cannot_derive(backend: tuple[An
     }
 
 
+@pytest.mark.timeout(120)
+async def test_entity_kind_mirror_leaves_lower_case_kind_labels_unmatched(
+    backend: tuple[Any, Any],
+) -> None:
+    """A kind label counts only in its stored case: a lower-case 'place' derives no kind, so a
+    stored kind survives and an entity with none keeps none, while 'Place' still derives."""
+    store, driver = backend
+    g = _Graph("kindcase-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    kept, bare, control = (f"{g.ns}-{part}" for part in ("kept", "bare", "control"))
+    store.execute(
+        "CREATE (a:Entity:place {uuid: $kept, name: 'Kept', group_id: $ns, "
+        "entity_kind: 'organization'}) "
+        "CREATE (b:Entity:place {uuid: $bare, name: 'Bare', group_id: $ns}) "
+        "CREATE (c:Entity:Place {uuid: $control, name: 'Control', group_id: $ns})",
+        {"kept": kept, "bare": bare, "control": control, "ns": g.ns},
+    )
+    extra = AddEpisodeMixin._entity_kind_extra(SimpleNamespace())
+
+    async def mention_lower_case(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        # The twin also mentions both lower-case entities and the 'Place' control.
+        for target in (kept, bare, control):
+            await pf._tx_run(
+                tx,
+                "MATCH (e:Episodic {uuid: $e}) MATCH (n:Entity {uuid: $n}) "
+                "MERGE (e)-[m:MENTIONS {uuid: $u}]->(n) RETURN count(m) AS c",
+                {"e": episode_uuid, "n": target, "u": f"{episode_uuid}-{target}-m"},
+            )
+
+    await _publish(store, driver, g, mention_lower_case, extra)
+    [mentioned] = store.execute(
+        "MATCH (:Episodic {uuid: $twin})-[:MENTIONS]->(n:Entity) WHERE n.uuid IN $uuids "
+        "RETURN count(n) AS mentioned",
+        {"twin": g.twin, "uuids": [kept, bare, control]},
+    )
+    assert mentioned["mentioned"] == 3
+    rows = store.execute(
+        "MATCH (n:Entity) WHERE n.uuid IN $uuids "
+        "RETURN n.uuid AS uuid, coalesce(n.entity_kind, '') AS kind",
+        {"uuids": [kept, bare, control]},
+    )
+    assert {row["uuid"]: row["kind"] for row in rows} == {
+        kept: "organization", bare: "", control: "place",
+    }
+
+
 def _anchored_report(edge_uuid: str) -> AnchoredTimeReport:
     result = AnchoredTimeResult(
         edge_uuid=edge_uuid, fact_index=0, expression="since December", basis="dated", kind="state",

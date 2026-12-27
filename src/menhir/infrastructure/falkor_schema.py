@@ -92,6 +92,7 @@ def _startup_scalar_indexes() -> list[tuple[str, tuple[str, ...], str]]:
 
 
 def _indexes_ready(rows: list[dict[str, Any]], required: list[tuple[str, tuple[str, ...], str]]) -> bool:
+    # Range indexes are created without names, so label, property and kind identify one.
     return all(
         any(
             row.get("entitytype") == "NODE"
