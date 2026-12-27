@@ -701,6 +701,9 @@ class TurnEvidenceRepositoryContract(Protocol):
         create_only: bool = False,
         match: bool = False,
     ) -> None: ...
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None
+    ) -> list[dict[str, Any]]: ...
     def prior_version_occurrences(
         self, namespace: str, turn_ids: list[str], *, perceiver_version: str
     ) -> list[dict[str, Any]]: ...
@@ -744,6 +747,15 @@ class TurnEvidenceRepositoryContract(Protocol):
         lease_seconds: int,
         now: str,
     ) -> bool: ...
+    def retire_overlapping_version_occurrences(
+        self,
+        namespace: str,
+        pairs: list[tuple[str, str]],
+        *,
+        run_id: str,
+        incarnation: str,
+        epoch: int,
+    ) -> list[str]: ...
     def retire_prior_version_occurrences(
         self,
         namespace: str,

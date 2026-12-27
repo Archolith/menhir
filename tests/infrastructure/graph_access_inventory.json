@@ -581,7 +581,7 @@
     "query": 14
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py": {
-    "query": 9
+    "query": 11
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py": {
     "query": 1
@@ -970,7 +970,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
-    "query": 8
+    "query": 10
   },
   "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
     "query": 9

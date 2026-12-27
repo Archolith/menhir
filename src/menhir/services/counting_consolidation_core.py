@@ -176,6 +176,15 @@ class CountingConsolidationGraph(Protocol):
         keep_ids: list[str] | None = None, promote_ids: list[str] | None = None,
     ) -> list[str]: ...
 
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None,
+    ) -> list[dict[str, Any]]: ...
+
+    def retire_overlapping_version_occurrences(
+        self, namespace: str, pairs: list[tuple[str, str]], *, run_id: str,
+        incarnation: str, epoch: int,
+    ) -> list[str]: ...
+
     def mark_projection_complete(self, assertion_ids: list[str]) -> Any: ...
 
     def mark_counting_flag_state(
