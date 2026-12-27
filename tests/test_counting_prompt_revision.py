@@ -21,7 +21,7 @@ from menhir.services.counting_consolidation_run import build_counting_context
 
 #: When this fails, raise EXTRACT_VERSION_SUFFIX and record the new pair. Stored turns are only read
 #: again when the version changes, so an unbumped prompt fix never reaches existing memories.
-_REVISION = ("+x3", "7a4badb348ab6b67")
+_REVISION = ("+x3", "94606ae7d687ee09")
 
 
 def _digest() -> str:
