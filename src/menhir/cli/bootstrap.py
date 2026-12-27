@@ -13,6 +13,7 @@ from menhir.infrastructure.graph_backend import (
     acquire_graph_store_ownership,
     build_graph_backend,
     open_graph_store,
+    release_graph_store,
     runtime_graph_backend,
     selected_graph_backend,
 )
@@ -46,7 +47,15 @@ class HookServices:
             try:
                 backend.close()
             except Exception:
-                pass
+                logger.warning("menhir hook: graph store close failed", exc_info=True)
+
+
+def _release_unowned_store(store: object) -> None:
+    """Close a store whose owner was never built; a release failure must not mask the error."""
+    try:
+        release_graph_store(store)
+    except Exception:
+        logger.debug("menhir hook: graph store release failed", exc_info=True)
 
 
 def build_hook_services(
@@ -79,13 +88,18 @@ def build_hook_services(
 
     from menhir.infrastructure.graph_backend import is_store_busy_error
 
+    neo4j: Any = None
     try:
         neo4j = open_graph_store(settings)
         if selected_graph_backend(settings) == "falkor":
             # Acquire exclusive embedded ownership eagerly so a running server triggers
             # FalkorStoreBusy here with an actionable MENHIR_BACKEND_URL diagnostic.
             acquire_graph_store_ownership(neo4j)
+        graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
     except Exception as exc:
+        # An opened store without a built owner would leak the db (and its file lock).
+        if neo4j is not None:
+            _release_unowned_store(neo4j)
         if selected_graph_backend(settings) == "falkor" and is_store_busy_error(exc):
             raise RuntimeError(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
@@ -93,7 +107,6 @@ def build_hook_services(
                 "the owning runtime, or stop the server for offline direct access."
             ) from exc
         raise
-    graph_adapter = build_graph_adapter(neo4j, settings, extensions=registry)
 
     # Attempt full path for context recall.
     # Always prefer the direct Graphiti path — the hook is designed to bypass HTTP.

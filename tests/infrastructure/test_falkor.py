@@ -139,6 +139,83 @@ def test_failed_persistence_keeps_owner_available_for_recovery(tmp_path):
     assert not repo._closed and calls == []
 
 
+def _closing_db(calls, *, save_fails=False, disconnect_fails=False):
+    """A fake db that records save, client disconnect and close in call order."""
+
+    def save():
+        calls.append("save")
+        if save_fails:
+            raise OSError("disk full")
+
+    def client_kill_filter(*args, **kwargs):
+        calls.append("disconnect")
+        if disconnect_fails:
+            raise RuntimeError("kill failed")
+
+    return SimpleNamespace(
+        client=SimpleNamespace(save=save, client_kill_filter=client_kill_filter),
+        close=lambda: calls.append("close"),
+    )
+
+
+def test_close_disconnects_other_clients_between_save_and_close(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls)
+    repo.close()
+    assert calls == ["save", "disconnect", "close"]
+
+
+def test_forced_close_disconnects_other_clients_between_save_and_close(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls)
+    repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+
+
+def test_forced_close_with_a_failed_save_still_disconnects_and_closes(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+
+
+def test_plain_close_with_a_failed_save_disconnects_nothing(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close()
+    assert calls == ["save"]
+    assert not repo._closed
+
+
+def test_a_failed_disconnect_still_closes_the_db_and_releases_the_lock(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._acquire_file_lock()
+    repo._db = _closing_db(calls, disconnect_fails=True)
+    repo.close()
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+    second = FalkorLiteRepository(tmp_path / "graph.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_forced_close_raises_the_save_error_when_the_disconnect_also_fails(tmp_path):
+    calls = []
+    repo = FalkorLiteRepository(tmp_path / "graph.rdb")
+    repo._db = _closing_db(calls, save_fails=True, disconnect_fails=True)
+    with pytest.raises(OSError, match="disk full"):
+        repo.close(force=True)
+    assert calls == ["save", "disconnect", "close"]
+    assert repo._closed and repo._lock_fd is None
+
 def test_injected_backend_assembly_failure_does_not_silently_degrade(tmp_path, monkeypatch):
     from menhir.config import MemorySettings
     from menhir.core import bootstrap
@@ -630,6 +707,58 @@ def test_exclusive_file_lock_refuses_second_owner_and_releases_on_close(tmp_path
         first.close()
     second._acquire_file_lock()
     second.close()
+
+
+def _failing_save_repo(path: Path) -> tuple[FalkorLiteRepository, list[str]]:
+    calls: list[str] = []
+
+    def fail_save():
+        raise OSError("disk full")
+
+    repo = FalkorLiteRepository(path)
+    repo._acquire_file_lock()
+    repo._db = SimpleNamespace(
+        client=SimpleNamespace(save=fail_save), close=lambda: calls.append("close")
+    )
+    return repo, calls
+
+
+def test_release_graph_store_propagates_failed_save_and_releases_lock(tmp_path):
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    repo, calls = _failing_save_repo(tmp_path / "release.rdb")
+    with pytest.raises(OSError, match="disk full"):
+        release_graph_store(repo)
+    assert repo._closed and calls == ["close"]
+    second = FalkorLiteRepository(tmp_path / "release.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_falkor_backend_close_propagates_failed_save_and_releases_lock(tmp_path):
+    from menhir.infrastructure.falkor_backend import FalkorBackend
+
+    repo, calls = _failing_save_repo(tmp_path / "backend_close.rdb")
+    backend = FalkorBackend(repo)
+    with pytest.raises(OSError, match="disk full"):
+        backend.close()
+    assert repo._closed and calls == ["close"]
+    second = FalkorLiteRepository(tmp_path / "backend_close.rdb")
+    second._acquire_file_lock()
+    second.close()
+
+
+def test_release_graph_store_calls_close_on_object_without_exit():
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    calls: list[str] = []
+
+    class _CloseOnly:
+        def close(self) -> None:
+            calls.append("close")
+
+    release_graph_store(_CloseOnly())
+    assert calls == ["close"]
 
 
 @pytest.mark.asyncio

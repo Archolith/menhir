@@ -102,29 +102,32 @@ def erasure_backfill(
     configure_logging()
     from menhir.config import MemorySettings
     from menhir.core import build_memory_services
+    from menhir.infrastructure.graph_backend import release_runtime_graph_store
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
     from menhir.services.erasure_backfill import run_backfill
 
     settings = MemorySettings.from_env()
     built = build_memory_services(settings)
-    db_path = GraphOperationsJournal().db_path
-    from menhir.infrastructure.telemetry import connect_telemetry_db
-
-    conn = connect_telemetry_db(db_path)
     try:
-        report = run_backfill(
-            conn,
-            built.graph_adapter,
-            dry_run=not apply,
-            redact_unaddressable=redact_unaddressable,
-        )
-    finally:
-        conn.close()
+        db_path = GraphOperationsJournal().db_path
+        from menhir.infrastructure.telemetry import connect_telemetry_db
 
-    if json_mode:
-        typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
-    else:
-        typer.echo(report.render())
+        conn = connect_telemetry_db(db_path)
+        try:
+            report = run_backfill(
+                conn,
+                built.graph_adapter,
+                dry_run=not apply,
+                redact_unaddressable=redact_unaddressable,
+            )
+        finally:
+            conn.close()
+        if json_mode:
+            typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+        else:
+            typer.echo(report.render())
+    finally:
+        release_runtime_graph_store(built)
 
 
 @app.command("erasure-blank-views")
@@ -183,16 +186,19 @@ def saga_preflight(
     configure_logging()
     from menhir.config import MemorySettings
     from menhir.core import build_memory_services
+    from menhir.infrastructure.graph_backend import release_runtime_graph_store
     from menhir.services.saga_preflight import build_default_dispatcher, run_preflight
 
     settings = MemorySettings.from_env()
     built = build_memory_services(settings)
-    report = run_preflight(build_default_dispatcher(built.graph_adapter))
-
-    if json_mode:
-        typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
-    else:
-        typer.echo(report.render())
+    try:
+        report = run_preflight(build_default_dispatcher(built.graph_adapter))
+        if json_mode:
+            typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+        else:
+            typer.echo(report.render())
+    finally:
+        release_runtime_graph_store(built)
     raise SystemExit(0 if report.clean else 1)
 
 

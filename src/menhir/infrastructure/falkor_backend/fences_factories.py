@@ -30,7 +30,7 @@ class FencesFactoriesMixin:
     """Publish/erasure fences and repository factory accessors."""
 
     def close(self) -> None:
-        self._store.close()
+        self._store.close(force=True)
 
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         return self.projection_lifecycle()
