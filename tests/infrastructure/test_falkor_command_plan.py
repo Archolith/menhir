@@ -251,3 +251,40 @@ def test_a_guard_may_compare_a_clock_parameter() -> None:
         "RETURN CASE WHEN datetime($at).epochSeconds > 0 THEN null ELSE 'x' END AS veto",
         {"at": "2026-01-01T00:00:00Z"},
     )
+
+
+_SUBQUERY_STEP = (
+    "MATCH (s:S {k: $k}) "
+    "CALL { WITH s WITH s WHERE s.a IS NULL RETURN s AS t UNION WITH s MERGE (t:T {k: s.k}) RETURN t } "
+    "MERGE (s)-[:TO]->(t) RETURN count(*) AS n"
+)
+
+
+def test_command_body_takes_a_whole_subquery_only_when_asked() -> None:
+    with pytest.raises(FalkorAtomicWriteUnsupported):
+        command_body(_SUBQUERY_STEP)
+    body = command_body(_SUBQUERY_STEP, subqueries=True)
+    # The RETURNs inside the subquery stay; only the statement's own projection goes.
+    assert body.endswith("MERGE (s)-[:TO]->(t) ")
+    assert "RETURN s AS t UNION" in body
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "MATCH (n) SET n.x = 1 RETURN n AS n UNION MATCH (m) RETURN m AS n",  # UNION outside a CALL
+        "MATCH (n) CALL { WITH n SET n.x = 1 RETURN n AS m ",  # an unclosed CALL
+        "CALL { CREATE (:A) RETURN 1 AS a }; CREATE (:B)",  # a second statement
+        "MATCH (n) CALL { WITH n RETURN n AS m } RETURN m AS m",  # no write anywhere
+    ],
+)
+def test_subqueries_still_refuse_what_cannot_nest(query: str) -> None:
+    with pytest.raises(FalkorAtomicWriteUnsupported):
+        command_body(query, subqueries=True)
+
+
+def test_plan_write_passes_subqueries_through() -> None:
+    plan = FalkorCommandPlan()
+    plan.write(_SUBQUERY_STEP, {"k": 1}, label="nested", subqueries=True)
+    query, _ = plan.compose()
+    assert "UNION WITH s MERGE (t:T {k: s.k})" in query

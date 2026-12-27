@@ -673,12 +673,13 @@ class FalkorLiteRepository:
             structure_name_owners,
         )
 
-        query, params = _project_publication_statement(
+        publication = _project_publication_plan(
             self, claim, scan, session_id, user_id, observation_at=observation_at,
             attribution=attribution, step=step, nested_targets=nested_targets,
         )
-        rows = self.execute(query, params)
-        if not rows:
+        query, params = publication.plan.compose()
+        outcome = publication.plan.interpret(self.execute(query, params))
+        if not outcome.committed:
             owners = structure_name_owners(self, str(scan.name), claim.project_id)
             if owners:
                 raise StructureNameOwned(
@@ -688,7 +689,7 @@ class FalkorLiteRepository:
             if observation_at is not None:
                 raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
-        return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
+        return {"entities": publication.entities, "edges": publication.edges(outcome)}
 
     def close(self, *, force: bool = False) -> None:
         with self._lock:
@@ -774,22 +775,14 @@ _PROJECT_PARAMETER_TOKENS = re.compile(
     re.DOTALL,
 )
 _PROJECT_TERMINAL_COUNT = re.compile(r"\bRETURN\s+count\([^)]*\)\s+AS\s+(cnt|deleted|updated)\s*$", re.IGNORECASE)
+_PROJECT_READ_RETURN = re.compile(r"\bRETURN\b(?P<columns>[^;]*)$", re.IGNORECASE)
 
-
-def _bind_project_parameters(query: str, parameters: dict[str, Any], name: str) -> str:
-    """Namespace parameters for the fixed project operation, preserving literals/comments."""
-
-    def replace(match: re.Match[str]) -> str:
-        parameter = match.group("parameter")
-        if parameter is not None:
-            if parameter == "project_now":
-                return match.group(0)
-            if parameter not in parameters:
-                raise ValueError(f"missing structure parameter {parameter}")
-            return f"${name}.{parameter}"
-        return match.group(0)
-
-    return _PROJECT_PARAMETER_TOKENS.sub(replace, query)
+#: Bounds for one project publication command (#1175). The publication had none before it
+#: moved onto the typed command plan, and a small project already composes 40 to 53 write
+#: steps, over the shared plan's 64, so it has its own step limit. FalkorDB#1482: CALL {}
+#: buffers pending writes without a quota, so a bound stays.
+PROJECT_PUBLICATION_MAX_STEPS = 512
+PROJECT_PUBLICATION_MAX_BYTES = 256 * 1024 * 1024
 
 
 #: FalkorDB replies with floats cut to 15 significant digits, which is too few for a file time
@@ -806,7 +799,21 @@ def _exact_mtime_query(query: str) -> str:
     )
 
 
-def _project_publication_statement(
+@dataclass
+class _ProjectPublication:
+    """One planned project publication: its typed command and what it reports back."""
+
+    plan: Any
+    entities: int
+    fixed_edges: int
+    edge_steps: tuple[str, ...]
+
+    def edges(self, outcome: Any) -> int:
+        """Edges written: the fixed edges plus each edge batch's MERGEd rows."""
+        return self.fixed_edges + sum(outcome.counts[label] for label in self.edge_steps)
+
+
+def _project_publication_plan(
     repository: Any,
     claim: Any,
     scan: Any,
@@ -816,20 +823,25 @@ def _project_publication_statement(
     attribution: WriteAttribution | None = None,
     step: SaveStep | None = None,
     nested_targets: dict[str, NestedTarget] | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Prepare only StructureGraphWriter's project operation or one planned step of it.
+) -> _ProjectPublication:
+    """Plan StructureGraphWriter's project operation, or one planned step of it, as one command.
 
-    Mtime reads determine the shared Python incremental/partial policy. Recheck the exact
-    inputs in the atomic command. Write results used only for diagnostic counters are
-    deferred; batch-edge counts and the exact-one completion assertion execute server-side.
-    A step reads nothing: it was planned under this scan generation, which the guard checks.
+    Mtime reads determine the shared Python incremental/partial policy. The command re-checks
+    the identity, the observation order, the name ownership and those exact reads as guards;
+    any of them failing vetoes the command, which then writes nothing. The writes follow: the
+    identity probe, the observation record (on a whole publish or a final step), then the
+    captured project statements, the last of which must update exactly one project. A step
+    reads nothing: it was planned under this scan generation, which the guard checks.
     """
+    from menhir.infrastructure.falkor_atomic import CommandLimits, FalkorCommandPlan
     from menhir.infrastructure.project_identity_binding import root_key_for
     from menhir.infrastructure.structure_queries import StructureGraphWriter
     from menhir.infrastructure.structure_write_fence import (
         _STRUCTURE_NAME_OWNERSHIP_CYPHER,
         _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
+        _STRUCTURE_PUBLICATION_IDENTITY_CHECK_CYPHER,
+        _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER,
+        _STRUCTURE_PUBLICATION_PROBE_CYPHER,
         record_cypher_for,
     )
 
@@ -911,71 +923,96 @@ def _project_publication_statement(
     )
     if not steps or steps[-1][2] != "updated" or any(step[2] == "updated" for step in steps[:-1]):
         raise ValueError("unrecognized project completion contract")
-    parameters: dict[str, Any] = {
-        "project_id": claim.project_id,
-        "project_entities": counts["entities"],
-        "project_fixed_edges": counts["edges"],
-    }
-    parameters["project_now"] = encode_instant(datetime.now(UTC))
-    parameters.update({
+
+    plan = FalkorCommandPlan(
+        CommandLimits(
+            max_steps=PROJECT_PUBLICATION_MAX_STEPS, max_bytes=PROJECT_PUBLICATION_MAX_BYTES
+        )
+    )
+    identity_params: dict[str, Any] = {
         "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
         "identity_generation": claim.generation, "scan_generation": scan.scan_generation,
-        "observation_at": observation_at,
-    })
-    parameters["structure_name"] = str(scan.name)
-    if attribution is not None:
-        parameters.update(attribution.params())
-    # No name lock is taken here: this command reads name ownership (the guard's
-    # _STRUCTURE_NAME_OWNERSHIP_CYPHER section) and writes the project in ONE command, and the
-    # store runs write commands one at a time, so a rival identity cannot read "no owner" and
-    # commit in between.
-    parts = [
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
-        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        "WITH p AS identity, true AS gate",
-    ]
-    for i, (query, params, rows) in enumerate(reads):
-        name = f"read{i}"
-        parameters[name], parameters[f"snapshot{i}"] = params, rows
-        body = _bind_project_parameters(query, params, name)
-        parts.append(f"""
-CALL {{ WITH gate
-    CALL {{ WITH gate WITH gate WHERE gate {body} }}
-    WITH path, mtime ORDER BY path, mtime
-    RETURN collect({{path:path,mtime:mtime}}) AS actual{i}
-}}
-WITH identity, gate, actual{i}
-WHERE coalesce(actual{i}=$snapshot{i},false)
-""")
-    # Record the observation only after the mtime snapshot gates: a gate that filters the row
-    # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
-    # keeps its row or raises, and a raise rolls this SET back with the writes.
-    # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
-    if step is None or step.final:
-        parts.append("WITH identity AS p" + record_cypher_for(attribution))
-    parts.append("WITH 0 AS stage_initial")
-    previous = "stage_initial"
-    edge_counts = ["$project_fixed_edges"]
-    for i, (query, params, alias, edge_batch) in enumerate(steps):
-        name, result = f"step{i}", f"stage{i}"
-        parameters[name] = params
-        body = _bind_project_parameters(query, params, name)
-        if alias == "project_rows":
-            body += " RETURN count(*) AS project_rows"
-        parts.append(f"""
-CALL {{ WITH {previous}
-    CALL {{ WITH {previous} WITH {previous} WHERE {previous}>=0 {body} }}
-    RETURN sum({alias}) AS {result}
-}}
-""")
-        if edge_batch:
-            edge_counts.append(result)
-        previous = result
-    parts.append(
-        # A zero range step is a native execution error: failed postconditions roll back
-        # all preceding writes. The step depends on the actual completion count.
-        f"RETURN size(range(0,0,CASE WHEN {previous}=1 THEN 1 ELSE 0 END)) AS committed, "
-        f"$project_entities AS entities, toInteger({'+'.join(edge_counts)}) AS edges"
+        "observation_at": observation_at, "structure_name": str(scan.name),
+    }
+    # No name lock is taken here: the guards read name ownership and the writes follow in ONE
+    # command, and the store runs write commands one at a time, so a rival identity cannot read
+    # "no owner" and commit in between.
+    plan.guard(
+        _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER
+        + _STRUCTURE_PUBLICATION_IDENTITY_CHECK_CYPHER
+        + _STRUCTURE_OBSERVATION_ORDER_CYPHER
+        + _STRUCTURE_NAME_OWNERSHIP_CYPHER
+        + "        RETURN CASE WHEN count(p) = 1 THEN null ELSE 'stale_publication' END AS veto",
+        identity_params,
     )
-    return "\n".join(parts), parameters
+    for query, params, rows in reads:
+        match = _PROJECT_READ_RETURN.search(query)
+        if match is None:
+            raise ValueError("unrecognized project mtime read")
+        plan.guard(
+            f"{query[:match.start()]}WITH {match.group('columns').strip()}\n"
+            "        WITH path, mtime ORDER BY path, mtime\n"
+            "        WITH collect({path: path, mtime: mtime}) AS actual\n"
+            "        RETURN CASE WHEN coalesce(actual = $snapshot, false) THEN null"
+            " ELSE 'stale_mtimes' END AS veto",
+            {**params, "snapshot": rows},
+        )
+    plan.write(
+        _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER + _STRUCTURE_PUBLICATION_PROBE_CYPHER,
+        {"project_id": claim.project_id},
+        label="probe",
+    )
+    if step is None or step.final:
+        plan.write(
+            _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER + record_cypher_for(attribution),
+            {
+                "project_id": claim.project_id, "observation_at": observation_at,
+                **(attribution.params() if attribution is not None else {}),
+            },
+            label="record",
+        )
+    now = encode_instant(datetime.now(UTC))
+    edge_steps: list[str] = []
+    last = len(steps) - 1
+    for index, (query, params, alias, edge_batch) in enumerate(steps):
+        body = query
+        match = _PROJECT_TERMINAL_COUNT.search(query.rstrip())
+        if match is not None:
+            # Each terminal count is a count of the body's own rows, which the plan counts.
+            body = query[:match.start()]
+        if "$project_now" in body:
+            params = {**params, "project_now": now}
+        label = f"step{index}"
+        if index == last:
+            plan.write(
+                body, params, label=label, exactly=1, failure="project_completion",
+                subqueries=True,
+            )
+        else:
+            plan.write(body, params, label=label, subqueries=True)
+        if edge_batch:
+            edge_steps.append(label)
+    return _ProjectPublication(
+        plan=plan,
+        entities=int(counts["entities"]),
+        fixed_edges=int(counts["edges"]),
+        edge_steps=tuple(edge_steps),
+    )
+
+
+def _project_publication_statement(
+    repository: Any,
+    claim: Any,
+    scan: Any,
+    session_id: str,
+    user_id: str,
+    observation_at: int | None = None,
+    attribution: WriteAttribution | None = None,
+    step: SaveStep | None = None,
+    nested_targets: dict[str, NestedTarget] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """The composed command of ``_project_publication_plan``, for inspecting its shape."""
+    return _project_publication_plan(
+        repository, claim, scan, session_id, user_id, observation_at=observation_at,
+        attribution=attribution, step=step, nested_targets=nested_targets,
+    ).plan.compose()

@@ -93,3 +93,24 @@ def test_the_reading_branch_runs_before_the_writing_one(repo) -> None:
     second = plan()
     assert second.interpret(repo.execute(*second.compose())).veto == "exists"
     assert repo.execute("MATCH (m:OrderMarker) RETURN count(m) AS n")[0]["n"] == 1
+
+
+_SUBQUERY_WRITE = (
+    "MERGE (s:Src {k: 1}) WITH s "
+    "CALL { WITH s RETURN 1 AS v UNION WITH s RETURN 2 AS v } "
+    "CREATE (s)-[:TO {v: v}]->(:Tgt)"
+)
+
+
+@pytest.mark.parametrize("veto", ["refused", None])
+def test_a_subquery_step_is_gated_by_the_veto_and_runs_without_one(repo: Any, veto: str | None) -> None:
+    plan = FalkorCommandPlan()
+    plan.guard("RETURN $veto AS veto", {"veto": veto})
+    plan.write(_SUBQUERY_WRITE, label="nested", exactly=2, failure="nested", subqueries=True)
+    outcome = plan.interpret(repo.execute(*plan.compose()))
+    edges = repo.execute("MATCH (:Src)-[r:TO]->(:Tgt) RETURN count(r) AS n")[0]["n"]
+    if veto:
+        assert outcome.veto == veto and edges == 0
+        assert repo.execute("MATCH (n) RETURN count(n) AS n")[0]["n"] == 0
+    else:
+        assert outcome.committed and outcome.counts == {"nested": 2} and edges == 2

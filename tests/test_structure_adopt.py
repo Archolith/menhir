@@ -338,8 +338,9 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
 
     statements = AdoptMixin._adopt_statements()
     adopt_params = {"project": scan.name, "project_id": claim.project_id}
+    # Each write step of the command plan binds its parameters under mx_p<index> (#1175).
     step_keys = sorted(
-        (key for key in parameters if key.startswith("step")),
+        (key for key in parameters if key.startswith("mx_p")),
         key=lambda key: int(key[4:]),
     )
     # The closing collect takes the same parameters; the loop below ties each step to its statement.
@@ -362,7 +363,7 @@ def test_publication_command_plans_adopt_before_prune_and_merge() -> None:
     ownership_at = statement.index("WHERE rival_owners = 0")
     rename_at = statement.index("WHERE renamed_owners = 0")
     prune_at = statement.index(RETIRE)
-    merge_at = statement.index("MERGE (n:Entity {structure_project: $step")
+    merge_at = statement.index("MERGE (n:Entity {structure_project: $mx_p")
     assert guard_at < min(positions)
     assert ownership_at < min(positions)
     assert rename_at < min(positions)
