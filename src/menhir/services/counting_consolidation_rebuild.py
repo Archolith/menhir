@@ -137,8 +137,9 @@ def _rebuild_owed_namespaces(
     """Retry the rebuilds owed on counting watermarks, whether or not the namespace has new turns.
     Its cursor may already be past the page that retired the rows, so nothing else would list it.
     Reads no page, decides nothing and makes no model call. An error stops only its namespace.
-    Best effort: a pass that stops before this step does not retry, and erasing evidence deletes the
-    namespace's watermark together with its owed list. `failed` is kept as in `_rebuild_subjects`."""
+    Best effort: a pass that stops before this step does not retry. An erase resets the watermarks of
+    the namespaces it touches but keeps their owed lists (`owed_counts_carry`); only erasing a whole
+    namespace drops that namespace's own list. `failed` is kept as in `_rebuild_subjects`."""
     try:
         targets = graph.list_counting_owed_namespaces(limit=limit)
     except Exception:

@@ -19,6 +19,10 @@ from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, ErasureT
 from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+from menhir.infrastructure.owed_counts_carry import (
+    drop_erased_owed_subjects_calls,
+    reset_watermarks_cypher,
+)
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
     blanked_property_names,
@@ -589,8 +593,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                       AND (coalesce(w.group_id, w.namespace, '') = ns
                            OR (ns = 'default'
                                AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
-                    WITH collect(DISTINCT w) AS watermarks
-                    FOREACH (w IN watermarks | DETACH DELETE w)
+                    {reset_watermarks_cypher()}
                     RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
                 }}
                 RETURN size(current_views) AS dependent_views_retired,
@@ -779,6 +782,8 @@ class MemoryErasureMixin(MemoryQueryBase):
                 FOREACH (v IN stale_notes | DETACH DELETE v)
                 RETURN size([v IN stale_notes WHERE v IS NOT NULL]) AS stale_notes_deleted
             }}
+            {drop_erased_owed_subjects_calls("[$node_uuid] + entities_deleted_uuids",
+                                             imports="entities_deleted_uuids")}
             // Only the target owns artifact evidence; evidence shared with another owner stays.
             CALL {{
                 OPTIONAL MATCH (:Entity {{uuid: $node_uuid}})-[:SUPPORTED_BY]->(candidate:Evidence)

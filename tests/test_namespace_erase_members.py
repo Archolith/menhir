@@ -729,11 +729,12 @@ def test_the_listing_sends_the_parameters_the_namespace_delete_sends_for_a_blank
 # Pinned from HEAD 8c409f71 (the branch before the member-list fixes); change only on purpose.
 # Re-pinned for #901: the erase now selects Views anchored on erased assertions and blanks every dependent View.
 # Re-pinned for #895: the namespace delete also removes check notes, evidence, rebinds and read markers.
+# Re-pinned for #1656: a surviving namespace keeps the counts it still has to rebuild.
 _PINNED_DELETE_DIGESTS = {
-    "neo4j/namespace-delete": "64884dba06110f0571b6f9c1f18bcd266d19575700716ba55fa7da7807cd80e5",
-    "falkor/namespace-delete": "3e7c375d714d467556b18ad56ee09941e1d55ef51b1fb439ac66f4b24c555e80",
-    "neo4j/turn-purge": "4f3fca9c4586922103c12df00756d774271854ef63ad86206719a3e82e04aefe",
-    "falkor/turn-purge": "d932634736fee428b7fe3cd9a71a6a6647533ca2b15cabbae37852f55b6af10b",
+    "neo4j/namespace-delete": "bb243d7dc1bf2de3c624cac31ed3926c81127ac62e7cdffe28d628b170b985b9",
+    "falkor/namespace-delete": "e7549cd8a5342a8c871acea1085adcb7ae869d4d8861aa4d24ed5f23b92b064d",
+    "neo4j/turn-purge": "438f64e96b8805d23ec21467a9ed39a42ccd12072a62c15126cacb78e6e9d6fe",
+    "falkor/turn-purge": "09af61a5191430dc2700191fd8bd87d782da5af23f069a41f79e2c1c9e3b4214",
 }
 
 
