@@ -50,6 +50,7 @@ from menhir.infrastructure.telemetry.erasure_inventory import (
     CONTEXT_HOLDER_COLUMNS,
     ContentColumn,
     ErasureShape,
+    unreachable_row_sql,
 )
 
 logger = logging.getLogger(__name__)
@@ -710,9 +711,7 @@ def count_unaddressable_content(
         else:
             # Stranded only when EVERY key column is empty. One populated key still lets some
             # subject set address the row, so it is reachable in principle and not counted here.
-            key_empty = " AND ".join(
-                f"({col} IS NULL OR {col} = '')" for col in entry.key_columns
-            )
+            key_empty = unreachable_row_sql(entry)
             if not key_empty:
                 continue
             where = f"{populated} AND {key_empty}"

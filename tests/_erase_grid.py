@@ -686,30 +686,30 @@ def _graph_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
 # --------------------------------------------------------------------------- sidecar outcomes
 
 _SIDECAR_ALL = gone(
-    "The purge matches a subject-keyed column (erasure_purge.py:358-422) for every erase kind: "
+    "The purge matches a subject-keyed column (erasure_purge.py:359-423) for every erase kind: "
     "uuid subjects are the targets/members and namespace subjects are supplied by namespace "
     "erase (erasure_coordinator.py:172-187, 411-414). For a namespace erase the uuid-keyed "
     "columns are also covered for items that departed the namespace before the erase."
 )
 _SIDECAR_NAMESPACE_GONE = gone(
     "Namespace erase supplies the namespace subject (erasure_coordinator.py:411-414) and the "
-    "purge blanks the bounded column (erasure_purge.py:763-804)."
+    "purge blanks the bounded column (erasure_purge.py:762-803)."
 )
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
-    "(erasure_inventory.py:363-394; erasure_purge.py:384-400, 776-804)."
+    "(erasure_inventory.py:386-417; erasure_purge.py:385-401, 775-803)."
 )
 _SIDECAR_REPLAY_ALL = gone(
     "The replay index matches subject_uuid via graphiti_replay_subjects and namespace for "
-    "namespace erases (erasure_inventory.py:395-420; erasure_purge.py:384-400)."
+    "namespace erases (erasure_inventory.py:418-443; erasure_purge.py:385-401)."
 )
 _SIDECAR_RECEIPT = (
     kept(
         "No running store can hold this text: opening the store sets every recall_receipts.reason "
-        "to NULL and two triggers null later writes (schema_migrations.py:98-118, 404-406), so the "
+        "to NULL and two triggers null later writes (schema_migrations.py:103-123, 404-406), so the "
         "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
-        "it; it reports the column in not_covered (erasure_purge.py:756-773; "
+        "it; it reports the column in not_covered (erasure_purge.py:755-772; "
         "erasure_coordinator.py:1154).",
         "target",
     ),
@@ -717,8 +717,8 @@ _SIDECAR_RECEIPT = (
 
 _SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py:351-361); a uuid-keyed erase supplies no namespace subject "
-    "(erasure_coordinator.py:172-187), so the purge skips it (erasure_purge.py:223-231, 358-422).",
+    "(erasure_inventory.py:374-384); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_coordinator.py:172-187), so the purge skips it (erasure_purge.py:224-232, 359-423).",
     "target",
 )
 _SIDECAR_NAMESPACE_ONLY = (
@@ -730,7 +730,7 @@ _SIDECAR_NAMESPACE_ONLY = (
 )
 _SIDECAR_LAB_LEFT = kept(
     "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
-    "this version deletes the runs older versions saved (schema_migrations.py:569), so the planter "
+    "this version deletes the runs older versions saved (schema_migrations.py:570), so the planter "
     "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
     "target",
 )

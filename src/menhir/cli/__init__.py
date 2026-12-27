@@ -93,8 +93,8 @@ def erasure_backfill(
     a missing survivor proves nothing and the row is left NULL.
 
     Rows in mcp_events / extraction_lab_runs that predate lineage carry memory text with no
-    subject, so nothing can derive one. They are reported, and --redact-unaddressable erases
-    them. That destroys historical telemetry and cannot be undone, which is why it is separate
+    subject, so nothing can derive one. Opening the store clears the mcp_events rows that have no
+    key at all, once. What is left is reported, and --redact-unaddressable erases it. That destroys historical telemetry and cannot be undone, which is why it is separate
     and opt-in: the alternative is retaining content that no erasure request can ever reach.
     """
     import json

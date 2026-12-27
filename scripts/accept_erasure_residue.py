@@ -2,7 +2,8 @@
 
 The legacy `mcp_events` rows written before the CF-165 Phase C lineage migration carry memory
 text with no subject key. Nothing identifies whose content they are, so no erasure can ever
-reach them, and until this is run every erasure reports ``erased_incomplete`` on their account.
+reach them. Opening the sidecar now clears those rows once, so this is only needed for residue in
+other tables, or while that clear keeps failing: then every erasure reports ``erased_incomplete``.
 
 This does NOT erase anything. It records a decision: that this specific, already-existing batch
 is accepted residue rather than an open question. The rows keep their content.
