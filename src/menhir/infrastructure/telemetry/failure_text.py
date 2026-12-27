@@ -4,8 +4,8 @@ A failed extraction of message B stores the error text, the model's reply and a 
 uuid. The model may have been shown an older message A as context, so that text can quote A, and an
 erase of A never reaches a row keyed by B. Each row therefore stores the namespace and the erase
 epoch read before the extraction loaded anything. An erase that finished at epoch E clears every row
-of its namespace that was not read at E, and raises a floor so that a row written later by an
-extraction that started before E is stored without its text.
+of its namespace, and raises a floor so that a row written later by an extraction that started
+before E is stored without its text.
 
 The row itself stays: when it failed, at which stage, its classification and its error type.
 """
@@ -128,10 +128,10 @@ def clear_failure_text(
             (namespace, int(epoch)),
         )
         if placed:
-            # Not only lower epochs: a graph restored under a kept sidecar restarts at a low epoch.
+            # Whatever the epoch: a graph restored under a kept sidecar repeats epochs, so an equal
+            # one does not prove that the row was read after this erase.
             cleared += conn.execute(
-                f"{_BLANK_FAILURE} WHERE namespace = ? AND gate_epoch IS NOT ? AND {_HAS_TEXT}",
-                (namespace, int(epoch)),
+                f"{_BLANK_FAILURE} WHERE namespace = ? AND {_HAS_TEXT}", (namespace,)
             ).rowcount
     ids: dict[str, list[int]] = {}
     for row in unplaced:

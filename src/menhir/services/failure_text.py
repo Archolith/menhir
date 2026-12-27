@@ -68,21 +68,20 @@ def plan_failure_text_clear(
     Such a row is cleared unless its episode is known to live in another namespace, so a row nobody
     can place is cleared too.
 
-    With no sealed namespace the target had already left the graph. Only a recorded departure then
-    names its namespace; without one nothing is cleared, so a mistyped id costs no diagnostics.
+    A target that had already left the graph seals nothing, so a recorded departure names its
+    namespace. With neither, nothing is cleared, so a mistyped id costs no diagnostics.
     """
     if fence is None:
         return FailureTextClear()
     with contextlib.closing(connect()) as conn:
         unplaced = failure_text.unplaced_rows(conn)
-        departed = set() if sealed else failure_text.departed_namespaces(conn, op_id)
-    key_epochs = dict(sealed)
+        departed = failure_text.departed_namespaces(conn, op_id)
+    if caller_namespace is not None:
+        departed &= {normalize_namespace(caller_namespace)}
+    departed -= set(sealed)
+    key_epochs = {**sealed, **(fence.bump_epochs(departed) if departed else {})}
     if not key_epochs:
-        if caller_namespace is not None:
-            departed &= {normalize_namespace(caller_namespace)}
-        if not departed:
-            return FailureTextClear()
-        key_epochs = dict(fence.bump_epochs(departed))
+        return FailureTextClear()
     episodes = {row.episode_uuid for row in unplaced if row.episode_uuid}
     elsewhere = fence.episodes_outside(episodes, set(key_epochs)) if episodes else set()
     return FailureTextClear(
