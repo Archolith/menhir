@@ -118,8 +118,8 @@ class FencesFactoriesMixin:
         target_uuid: str,
         *,
         similarity: float,
-        source: str,
-        write_namespace: str | None,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
             create_related_to_edge_falkor,

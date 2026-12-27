@@ -185,8 +185,8 @@ class BackendReadsMixin:
         target_uuid: str,
         *,
         similarity: float,
-        source: str,
-        write_namespace: str | None,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         from menhir.domain.namespace import (
             edge_create_namespace_cypher,

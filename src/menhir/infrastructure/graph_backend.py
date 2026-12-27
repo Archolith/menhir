@@ -459,8 +459,8 @@ class GraphBackend(ABC):
         target_uuid: str,
         *,
         similarity: float,
-        source: str,
-        write_namespace: str | None,
+        source: str = "correlation-detected",
+        write_namespace: str | None = None,
     ) -> bool:
         """Create a correlation RELATES_TO edge between two same-tenant entities.
 
