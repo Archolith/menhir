@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, namespace_to_group_id, normalize_namespace, stamped_namespace,
+    tenant_scope_cypher, tenant_scope_params,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
@@ -138,9 +139,15 @@ class TodoCreateMixin:
 
         Edges created:
           - REFERENCES_FILE → one visible structural file per unambiguous location
-          - CREATED_FROM    → :Episodic matching episode_uuid
+          - CREATED_FROM    → :Episodic matching episode_uuid in the todo's own namespace
+
+        ``episode_linked`` in the result says whether the CREATED_FROM edge was made.
+
+        Raises ValueError when ``content`` is empty or only whitespace.
         """
-        content = ensure_scrubbed(content)
+        content = ensure_scrubbed((content or "").strip())
+        if not content:
+            raise ValueError("Todo content must be non-empty")
         code_ref = ensure_scrubbed(code_ref)
         source = str(ensure_scrubbed(source) or "claude-code")
         safe_priority = priority if priority in _VALID_PRIORITIES else "normal"
@@ -164,7 +171,7 @@ class TodoCreateMixin:
                 )
             ]
 
-        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
             tx.execute(
                 """
                 // CF-158 criterion 1. `:Todo.uuid` carries no uniqueness constraint either
@@ -241,25 +248,30 @@ class TodoCreateMixin:
                 )
 
             # --- CREATED_FROM edge ---
+            episode_linked = False
             if episode_uuid:
-                tx.execute(
-                    """
-                    MATCH (todo:Todo {uuid: $todo_uuid})
-                    OPTIONAL MATCH (ep:Episodic {uuid: $episode_uuid})
-                    WITH todo, ep WHERE ep IS NOT NULL
+                episode_linked = bool(tx.execute(
+                    f"""
+                    MATCH (todo:Todo {{uuid: $todo_uuid}}), (ep:Episodic {{uuid: $episode_uuid}})
+                    WHERE {tenant_scope_cypher("ep")}
                     CREATE (todo)-[:CREATED_FROM]->(ep)
+                    RETURN ep.uuid AS uuid
                     """,
-                    params={"todo_uuid": todo_uuid, "episode_uuid": episode_uuid},
-                )
+                    params={
+                        "todo_uuid": todo_uuid,
+                        "episode_uuid": episode_uuid,
+                        **tenant_scope_params(safe_namespace),
+                    },
+                ))
 
             # --- HAS_LOCATION nodes (normalized from the author's code_ref) ---
-            return self._write_locations(tx, todo_uuid, location_rows, safe_namespace)
+            return *self._write_locations(tx, todo_uuid, location_rows, safe_namespace), episode_linked
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
         anchors = [episode_uuid] if episode_uuid else []
         with refusing_erased_writes():
-            locations, linked_files = execute_copy_fenced(
+            locations, linked_files, episode_linked = execute_copy_fenced(
                 self.neo4j,
                 safe_namespace,
                 NEW_TEXT,
@@ -281,6 +293,7 @@ class TodoCreateMixin:
             "namespace": safe_namespace,
             "reminder_uuid": reminder_uuid,
             "episode_uuid": episode_uuid,
+            "episode_linked": episode_linked,
             "structure_project": structure_project,
             "linked_file_path": linked_files[0]["path"] if linked_files else None,
             "linked_files": linked_files,

@@ -921,10 +921,10 @@ empty orphan episodes. Requires operator access in both local and HTTP modes.
 Concept id: `mcp.tool.add_todo`
 
 Create a persistent TODO item that survives across sessions. TODOs are stored as `:Todo` nodes in Neo4j and are never enriched or decayed.
-- **`text`** (str): The TODO description. Be specific and actionable.
+- **`text`** (str): The TODO description. Be specific and actionable. Empty text is refused.
 - **`code_ref`** (str, optional): One or more file paths with optional lines, e.g. `src/api/routes.py:42`.
 - **`priority`** (str, optional): `low`, `normal`, or `high` (default: `normal`).
-- **`episode_uuid`** (str, optional): UUID of an episodic memory that triggered this TODO. Creates a `CREATED_FROM` edge.
+- **`episode_uuid`** (str, optional): UUID of an episodic memory that triggered this TODO. Creates a `CREATED_FROM` edge when that memory is in the TODO's own namespace; otherwise the TODO is saved and the response says the source was not linked.
 - **`structure_project`** (str, optional): Project name for scoped `REFERENCES_FILE` linking. Supply it when paths are shared across projects.
 - **`namespace`** (str, optional): Silo to scope the TODO to. Empty means the shared `default` silo — a stored TODO always carries a non-null namespace.
 - Response includes `uuid`, priority tag, linked files, and an explicit reason for every unresolved or ambiguous location. A file edge is created only for one unique visible match per normalized location.
