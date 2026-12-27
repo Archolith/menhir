@@ -47,7 +47,7 @@ class HookServices:
             try:
                 backend.close()
             except Exception:
-                pass
+                logger.warning("menhir hook: graph store close failed", exc_info=True)
 
 
 def _release_unowned_store(store: object) -> None:

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any
 
 import typer
@@ -16,10 +18,13 @@ saga_app = typer.Typer(
 _BY = Annotated[str, typer.Option("--by", help="Operator name, recorded on the row.")]
 
 
-def _wiring() -> tuple[Any, dict[str, Any], Any]:
+@contextmanager
+def _wiring() -> Iterator[tuple[Any, dict[str, Any], Any]]:
+    """Yield the operator's collaborators and release the graph store on the way out."""
     from menhir.infrastructure.logging_config import configure_logging
     from menhir.config import MemorySettings
     from menhir.core import build_memory_services
+    from menhir.infrastructure.graph_backend import release_runtime_graph_store
     from menhir.services.saga_preflight import build_default_dispatcher
 
     from menhir.env_file import load_menhir_env
@@ -27,10 +32,13 @@ def _wiring() -> tuple[Any, dict[str, Any], Any]:
     load_menhir_env()  # like the other operator commands: settings kept only in .env still apply
     configure_logging()
     built = build_memory_services(MemorySettings.from_env())
-    dispatcher = build_default_dispatcher(built.graph_adapter)
-    from menhir.services.saga_reconcile_gate import ReconciliationGate
+    try:
+        dispatcher = build_default_dispatcher(built.graph_adapter)
+        from menhir.services.saga_reconcile_gate import ReconciliationGate
 
-    return dispatcher.journal, dict(dispatcher.handlers), ReconciliationGate()
+        yield dispatcher.journal, dict(dispatcher.handlers), ReconciliationGate()
+    finally:
+        release_runtime_graph_store(built)
 
 
 def _journal() -> Any:
@@ -59,8 +67,8 @@ def show_cmd(op_id: str) -> None:
     """Show a row, its claim history, ownership and the handler's verdict. Read-only."""
     from menhir.services import saga_operator
 
-    journal, handlers, _gate = _wiring()
-    _emit(saga_operator.show_operation(journal, handlers, op_id))
+    with _wiring() as (journal, handlers, _gate):
+        _emit(saga_operator.show_operation(journal, handlers, op_id))
 
 
 @saga_app.command("attest")
@@ -89,8 +97,8 @@ def resolve_cmd(
     """Close an abandoned PREPARED row from the graph's observed state (dry run by default)."""
     from menhir.services import saga_operator
 
-    journal, handlers, gate = _wiring()
-    _emit(saga_operator.resolve(journal, handlers, gate, op_id, by=by, apply=apply))
+    with _wiring() as (journal, handlers, gate):
+        _emit(saga_operator.resolve(journal, handlers, gate, op_id, by=by, apply=apply))
 
 
 @saga_app.command("clear-review")
@@ -139,16 +147,16 @@ def complete_erasure_cmd(
     """Finish a quarantined EXPLICIT_ERASURE by re-running its live-replay recovery (dry run by default)."""
     from menhir.services import saga_operator
 
-    journal, handlers, _gate = _wiring()
-    _emit(
-        saga_operator.complete_erasure(
-            journal,
-            handlers,
-            op_id,
-            by=by,
-            apply=apply,
-            include_newer=include_newer,
-            memory=memory,
-            namespace=namespace,
+    with _wiring() as (journal, handlers, _gate):
+        _emit(
+            saga_operator.complete_erasure(
+                journal,
+                handlers,
+                op_id,
+                by=by,
+                apply=apply,
+                include_newer=include_newer,
+                memory=memory,
+                namespace=namespace,
+            )
         )
-    )

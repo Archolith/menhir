@@ -176,7 +176,6 @@ def serve(
                 logger.warning(
                     "failed to close graph store after embedding preflight", exc_info=True
                 )
-                raise
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 — best-effort; never false-block on infra errors
