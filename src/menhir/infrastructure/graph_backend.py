@@ -124,6 +124,10 @@ class GraphBackend(ABC):
     def build_graphiti_driver(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "connection.graphiti_driver")
 
+    async def graphiti_schema_settled(self) -> None:
+        """Wait until the Graphiti driver has stopped sending index commands."""
+        raise GraphOperationNotImplemented(self.name, "graphiti_schema_settled")
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
