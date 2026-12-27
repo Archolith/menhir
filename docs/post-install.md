@@ -98,7 +98,7 @@ settings use the installed version's code defaults. `ENV_FILE` selects the file;
 `./.env`, then the state directory's `.env` (`MENHIR_STATE_DIR`, default `~/.menhir`) is read.
 `menhir up` otherwise selects its checkout/state `.env`. Removing a setting restores the current code
 default, not the previous release's behavior. Fresh and existing installs get the same defaults,
-by [owner decision](https://github.com/Archolith/menhir/issues/168#issuecomment-6509528230),
+because Menhir has [no separate upgrade policy](https://github.com/Archolith/menhir/issues/168#issuecomment-6509528230),
 so an upgrade can turn a feature on. To keep one off, set it to `false` explicitly.
 [Turning off a default](default-features.md) lists each switch, what happens to the data the feature
 already wrote, and its known gaps.

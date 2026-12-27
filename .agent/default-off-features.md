@@ -147,13 +147,13 @@ frontier errors can fall back to baseline results. This is not universal enforce
 
 Defaults switched on without a section of their own below:
 
-| Feature | Flag / env | On since |
-|---|---|---|
-| Scalar history | `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` | 2026-10-28, `125b6a623` (#399) |
-| Observation dedup | `MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED` | 2026-10-28, `8c62673a8` (#399) |
-| Approximate scalar claims | `MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED` | 2026-11-09, `97d93ab7f` (#519) |
-| Change labels in recall | `MENHIR_RECALL_CHANGE_LABELS_ENABLED` | 2026-12-24, `d491c6c8e` (#1672) |
-| Background structure fill | `MENHIR_STRUCTURE_FILL_ENABLED` | 2026-12-26, `e65d3cb3f` (#1487) |
+| Feature | Flag / env | On since | Evidence recorded |
+|---|---|---|---|
+| Scalar history | `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` | 2026-10-28, `125b6a623` (#399) | o500 A/B 457 vs 448; 3 flips had changed recall (+2/-1), the rest was answer and judge variance |
+| Observation dedup | `MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED` | 2026-10-28, `8c62673a8` (#399) | o500 A/B 457 vs 448; changed-recall flips +4/-0, mostly noise in the headline |
+| Approximate scalar claims | `MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED` | 2026-11-09, `97d93ab7f` ([#519](https://github.com/Archolith/menhir/issues/519), [PR #562](https://github.com/Archolith/menhir/pull/562)) | 26-item o500 hedge subset, 22 to 24 correct, no losses |
+| Change labels in recall | `MENHIR_RECALL_CHANGE_LABELS_ENABLED` | 2026-12-24, `d491c6c8e` (#1672) | No measurement in the commit |
+| Background structure fill | `MENHIR_STRUCTURE_FILL_ENABLED` | 2026-12-26, `e65d3cb3f` (#1487) | No measurement in the commit |
 
 ### Graduated to default-on 2026-11-08: cross-encoder recall rerank (model downloads itself)
 

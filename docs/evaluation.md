@@ -62,5 +62,6 @@ recorded in the repository [`NOTICE`](../NOTICE).
 
 Menhir publishes a benchmark number only when a current benchmark authority names the
 exact dataset variant, command, source commit, date, method, baseline, and evidence
-artifact. This page quotes no headline number. The commits, commands, results and hashes behind the
-0.3.0 release, and what was not run, are in [release evidence](release-evidence.md).
+artifact. This page quotes no headline number. The commits, checks, results and hashes behind the
+0.3.0 release, and what was not run, are in [release evidence](release-evidence.md). It gives no benchmark
+score or scoring command.

@@ -4,9 +4,10 @@ The scalar and counting lanes are asynchronous. A user turn is captured
 immediately, but the scalar value or count it implies appears in recall only after a
 consolidation pass has read it. This page says when that happens, how to tell that a namespace
 has caught up, what a restart does, and how to turn a lane off and back on. The scalar lane,
-scalar history and counting ship on, but they produce nothing until user statements arrive, from the
-[turn-capture hook](post-install.md#recall-and-checkpoint-hooks) or from agents that pass
-`user_statement` to `add_memory`. For the agreement settings and the perceiver-version rules,
+scalar history and counting ship on, but they produce nothing until user statements arrive: from a
+turn-capture hook or plugin, from `POST /api/turn-evidence`, or from agents that pass `user_statement` to
+`add_memory`. Values from `user_statement` are advisory only and never lead recall; see
+[why a feature can be on and do nothing](default-features.md#why-a-feature-can-be-on-and-do-nothing). For the agreement settings and the perceiver-version rules,
 see `agreement-settings.md`.
 
 ## From turn to recall
@@ -94,8 +95,9 @@ authority stops too. For the other features that are on by default, see
 | Counting | `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED` (needs scalar) | counted Views are hidden from recall when counting is off |
 
 What happens (E2E-18):
-- **The lane stops.** A pass makes no model calls for it, and its stored Views and assertions
-  stay as they were. Turning a lane off is not a rollback.
+- **The lane stops.** A pass makes no model calls for it, and its stored assertions stay as they were.
+  Turning a lane off is not a rollback. With scalar off, stored Views stay too. With only counting off, the
+  next pass rebuilds the affected Views without the counted events, and turning it on rebuilds them again.
 - **Authority stops with its lane.** Authority is applied only while its lane flag is on
   (`config/authority_gates.py`). The stored Views no longer update, so serving them as current
   would give a changed value its old number. Recall serves ordinary memories instead.
