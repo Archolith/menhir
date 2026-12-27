@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from menhir.domain.namespace import normalize_namespace
+from menhir.domain.namespace import effective_memory_namespace, stamped_namespace
 from menhir.domain.truth.assertion_spans import claim_is_grounded
 from menhir.domain.turn_role import is_agent_quoted
 
@@ -159,7 +159,11 @@ def evaluate_user_tier_claim(
             turn_evidence_uuid=turn_id,
         )
 
-    if normalize_namespace(turn_evidence.get("namespace")) != normalize_namespace(namespace):
+    # Legacy turns can lack a stamp. Match the write stamp, but never trim a malformed
+    # stored name into a different silo or let two unknown scopes match each other.
+    evidence_scope = effective_memory_namespace(stamped_namespace(turn_evidence.get("namespace")))
+    write_scope = effective_memory_namespace(stamped_namespace(namespace))
+    if evidence_scope is None or evidence_scope != write_scope:
         return AdmissionVerdict(
             granted=False,
             effective_source="agent_inference",

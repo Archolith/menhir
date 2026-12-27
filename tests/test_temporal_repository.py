@@ -448,6 +448,7 @@ async def test_lifecycle_transitions_survive_real_graph_generic_reads(test_neo4j
         ("team", None, False),
         ("team", "", False),
         ("team", "other", False),
+        ("team", "team ", False),
         ("team", "team", True),
         (None, "default", True),
         ("default", None, True),
