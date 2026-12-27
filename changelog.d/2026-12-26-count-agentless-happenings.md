@@ -1,10 +1,11 @@
 ## 2026-12-26 - Counting reads events that name nobody (#1110)
 
-- "The deploy failed again." said three times, in separate messages, now counts as 3. Before, sentences that did not say who
-  did something were usually not read as happenings, and the repeat check treated the same words on
-  the same day as one happening even when they said "again".
+- "The deploy failed again." said three times, in separate messages, now counts as 3. Before,
+  sentences that did not say who did something were usually not read as happenings, and the repeat
+  check treated the same words on the same day as one happening even when they said "again".
 - The same sentence repeated on one day without "again", "another" or "once more" is still normally
   counted once, since it may be a retelling. With one of those words it is taken as a new happening,
-  so retelling the same failure in those words in a later message can count it twice.
+  so retelling the same failure in those words can count it twice.
 - UPGRADE NOTE: the counting version changes from `+x2` to `+x3`, so each install reads its stored
-  turns for counting once more after the upgrade. That uses model calls in proportion to history, and counts can change while it runs.
+  turns for counting once more after the upgrade. That uses model calls in proportion to history,
+  and counts can change while it runs.
