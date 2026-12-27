@@ -506,7 +506,7 @@ def _purge_namespace_body(
                OR w:EventConsolidationWatermark OR w:CountingConsolidationWatermark)
           AND (coalesce(w.group_id, w.namespace, '') = ns
                OR (ns = 'default'
-                   AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
+                   AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null', '::nul::null']))
         """ + reset_watermarks_cypher(own="$own_namespace"),
         params={"namespaces": sorted(namespaces_to_reset), "own_namespace": namespace_key},
     )

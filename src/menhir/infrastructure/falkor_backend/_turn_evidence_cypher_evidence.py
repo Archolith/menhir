@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from uuid import uuid4
+from menhir.domain.namespace import DEFAULT_NAMESPACE, TURN_EVIDENCE_NULL_NAMESPACE_KEY
 from menhir.infrastructure.base.graph_writes import write_turn_evidence
 from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
 from menhir.infrastructure.erasure_fence import (
@@ -56,6 +57,20 @@ def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[
 #: Watermark nodes already written under the old key on an existing FalkorDB are orphaned once, so
 #: the null-namespace rows are replayed a single time.
 FALKOR_NUL_REPLACEMENT = "::nul::"
+
+#: The counting cursor of turns stored with a blank namespace. FalkorDB stops when a blank value is
+#: stored in a UNIQUE property, so they share the no-namespace key: one advance moves both (#1787).
+COUNTING_BLANK_CURSOR_KEY = TURN_EVIDENCE_NULL_NAMESPACE_KEY.replace("\x00", FALKOR_NUL_REPLACEMENT)
+
+
+def counting_namespace_key(namespace: str) -> str:
+    """The key of *namespace*'s counting claim and flag: a blank name is the default one (#1787)."""
+    return namespace if namespace.strip() else DEFAULT_NAMESPACE
+
+
+def counting_cursor_keys_falkor(keys: list[str]) -> list[str]:
+    """*keys* with every blank one replaced by ``COUNTING_BLANK_CURSOR_KEY``, without repeats."""
+    return list(dict.fromkeys(k if k.strip() else COUNTING_BLANK_CURSOR_KEY for k in keys))
 
 
 def sanitize_silo_params_falkor(params: dict[str, Any]) -> dict[str, Any]:

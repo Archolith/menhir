@@ -20,7 +20,7 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import (
     _parse_iso, _norm_instant, advance_keys_cypher_falkor,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import (
-    sanitize_silo_params_falkor,
+    counting_cursor_keys_falkor, counting_namespace_key, sanitize_silo_params_falkor,
 )
 
 def claim_counting_namespace_falkor(
@@ -44,7 +44,7 @@ def claim_counting_namespace_falkor(
                coalesce(w.rebuild_subjects, []) AS rebuild_subjects
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "run_id": str(run_id),
             "new_inc": uuid4().hex,
             "now": now_iso,
@@ -80,7 +80,7 @@ def renew_counting_claim_falkor(
         RETURN count(w) AS c
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "run_id": str(run_id),
             "inc": str(incarnation),
             "epoch": int(epoch),
@@ -106,7 +106,7 @@ def release_counting_claim_falkor(
             w.rebuild_subjects = [s IN coalesce(w.rebuild_subjects, []) WHERE NOT (s IN $done)]
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "run_id": str(run_id),
             "inc": str(incarnation),
             "done": [str(s) for s in (rebuilt_subjects or []) if s],
@@ -129,6 +129,7 @@ def advance_counting_cursor_falkor(
 ) -> list[dict[str, Any]]:
     clean_silo = sanitize_silo_params_falkor(silo_params)
     clean_silo.pop("null_key", None)
+    clean_silo["keys"] = counting_cursor_keys_falkor(clean_silo["keys"])
     return repo.execute(
         """
         MATCH (f:CountingConsolidationWatermark {group_id: $ns})
@@ -141,7 +142,7 @@ def advance_counting_cursor_falkor(
         RETURN count(DISTINCT f) AS c
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "cursor_at": _norm_instant(cursor_at) or cursor_at,
             "cu": cursor_uuid,
             "pv": str(perceiver_version),
@@ -236,7 +237,7 @@ def retire_prior_version_occurrences_falkor(
         RETURN fence_ok, subjects
         """,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "run_id": str(run_id),
             "inc": str(incarnation),
             "epoch": int(epoch),
@@ -274,7 +275,7 @@ def mark_counting_flag_state_falkor(
     repo.execute(
         query,
         params={
-            "ns": namespace,
+            "ns": counting_namespace_key(namespace),
             "enabled": bool(enabled),
             "match": bool(match),
             "at": _norm_instant(at) or at,
@@ -290,14 +291,14 @@ def counting_flag_sweep_targets_falkor(
     limit: int,
     match: bool = False,
 ) -> list[str]:
-    ns_param = None if namespaces is None else [str(n) for n in namespaces]
+    ns_param = None if namespaces is None else [counting_namespace_key(str(n)) for n in namespaces]
     repo.execute(
         f"""
         MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
         WHERE a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}
           AND coalesce(a.claim_ordinal, 0) = 1
         WITH DISTINCT a.namespace AS ns
-        WHERE ns IS NOT NULL AND ns <> ''
+        WHERE ns IS NOT NULL AND trim(ns) <> ''
           AND ($namespaces IS NULL OR ns IN $namespaces)
         OPTIONAL MATCH (existing:CountingFlagState {{namespace_key: ns}})
         WITH ns, count(existing) AS existing_cnt

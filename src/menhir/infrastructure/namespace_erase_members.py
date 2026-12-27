@@ -144,7 +144,7 @@ def identity_cypher(var: str = "n") -> str:
     watermark = " OR ".join(f"{var}:{label}" for label in WATERMARK_LABELS)
     whens.append(
         f"WHEN {watermark} THEN 'Watermarks|' + "
-        f"CASE WHEN {ns} IN ['', '\\u0000null'] THEN 'default' ELSE {ns} END"
+        f"CASE WHEN {ns} IN ['', '\\u0000null', '::nul::null'] THEN 'default' ELSE {ns} END"
     )
     return "CASE " + " ".join(whens) + " ELSE null END"
 
@@ -156,9 +156,9 @@ def member_hash(identity: str) -> str:
 
 
 def watermark_identity(namespace: str) -> str:
-    """Identity of the consolidation watermarks of a namespace ('' and the null spelling are default)."""
+    """Identity of the consolidation watermarks of a namespace ('' and both null spellings are default)."""
     ns = str(namespace)
-    return "Watermarks|" + ("default" if ns in ("", "\u0000null") else ns)
+    return "Watermarks|" + ("default" if ns in ("", "\u0000null", "::nul::null") else ns)
 
 
 def counting_flag_identity(namespace: str) -> str:

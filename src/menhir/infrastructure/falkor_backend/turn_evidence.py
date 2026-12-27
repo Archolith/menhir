@@ -53,6 +53,8 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 _TE_CURSOR_KEY = "coalesce(t.namespace, $null_key)"
 _TE_IN_KEYS = tenant_scope_cypher("t")
+#: Only the counting cursor: the scalar one is not UNIQUE and keeps its blank key.
+_COUNTING_CURSOR_KEY = "CASE WHEN trim(ck) = '' THEN $null_key ELSE ck END"
 
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
@@ -71,6 +73,10 @@ def _falkor_silo_query(query: str) -> str:
     )
 
 
+def _watermark_key(watermark_label: str) -> str:
+    return _COUNTING_CURSOR_KEY if watermark_label == "CountingConsolidationWatermark" else "ck"
+
+
 def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = False) -> str:
     gate = _SCALAR_GATE.replace("__CARRY__", "t, ns, ck") if scalar_gated else ""
     return _falkor_silo_query(
@@ -82,7 +88,8 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
-        OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
+        WITH t, ns, {_watermark_key(watermark_label)} AS wk
+        OPTIONAL MATCH (w:{watermark_label} {{group_id: wk}})
         WITH ns, w, t.recorded_at AS ckey, t.turn_id AS tuuid
         WITH ns,
              max(CASE
@@ -110,7 +117,8 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __CKEY__ AS ck
         {gate}
-        OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
+        WITH t, {_watermark_key(watermark_label)} AS wk
+        OPTIONAL MATCH (w:{watermark_label} {{group_id: wk}})
         WITH t, w, (w IS NULL OR w.perceiver_version IS NULL OR w.perceiver_version <> $pv) AS reset
         WITH t, t.recorded_at AS ckey,
              CASE WHEN reset THEN null ELSE w.cursor_at END AS cca,
