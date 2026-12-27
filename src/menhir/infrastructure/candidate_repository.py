@@ -76,24 +76,53 @@ def pending_candidate_refresh(*, falkor: bool) -> str:
           AND n.candidate_structured IS NULL
           AND $structured_json IS NULL
           AND coalesce(n.approval_state, '') <> 'done'
-          AND ($preference_json IS NULL OR n.content = $content)
-        SET n.candidate_evidence_strength = $evidence_strength,
-            n.candidate_distinct_sessions = $distinct_sessions,
-            n.candidate_last_seen = $last_seen,
-            n.candidate_notes = $notes,
-            n.last_accessed = {now},
-            n.preference_json = CASE WHEN n.preference_explicit = true THEN n.preference_json
-                                     ELSE coalesce($preference_json, n.preference_json) END,
-            n.preference_key = coalesce($preference_key, n.preference_key),
-            n.preference_explicit = coalesce(n.preference_explicit, false) OR coalesce($preference_explicit, false),
-            n.type = CASE WHEN $preference_json IS NULL THEN n.type ELSE 'PREFERENCE' END,
-            n.candidate_projects = coalesce($candidate_projects, n.candidate_projects)
+        WITH n, CASE
+            WHEN $expected_revision IS NOT NULL
+                THEN coalesce(n.candidate_revision, n.uuid) = $expected_revision
+                     AND (n.preference_json IS NULL OR $preference_json IS NOT NULL)
+                     AND (n.content = $content OR ($preference_json IS NOT NULL
+                          AND (coalesce(n.preference_explicit, false) = false OR $preference_explicit = true)))
+            ELSE n.candidate_revision IS NULL AND n.content = $content AND n.preference_json IS NULL
+            END AS allowed
+        FOREACH (_ IN CASE WHEN allowed THEN [1] ELSE [] END |
+            SET n.candidate_evidence_strength = $evidence_strength,
+                n.candidate_distinct_sessions = $distinct_sessions,
+                n.candidate_last_seen = $last_seen,
+                n.candidate_notes = $notes,
+                n.last_accessed = {now},
+                n.candidate_revision = CASE WHEN $preference_json IS NULL THEN n.candidate_revision ELSE $uuid END,
+                n.content = $content,
+                n.preference_json = CASE WHEN n.preference_explicit = true AND $preference_explicit = false
+                                         THEN n.preference_json ELSE coalesce($preference_json, n.preference_json) END,
+                n.preference_key = coalesce($preference_key, n.preference_key),
+                n.preference_explicit = coalesce(n.preference_explicit, false) OR coalesce($preference_explicit, false),
+                n.type = CASE WHEN $preference_json IS NULL THEN n.type ELSE 'PREFERENCE' END,
+                n.candidate_projects = coalesce($candidate_projects, n.candidate_projects))
         RETURN n.uuid AS uuid, n.scope AS scope, n.candidate_cluster_id AS cluster_id,
                n.candidate_evidence_strength AS evidence_strength,
                n.candidate_distinct_sessions AS distinct_sessions,
                n.created_at AS created_at, n.candidate_last_seen AS last_seen,
+               n.candidate_revision AS candidate_revision, allowed AS refreshed,
                n.preference_json AS stored_preference
     """
+
+
+def review_params(handle: str) -> dict[str, str]:
+    """Keep the graph identity stable while checking the version shown for review."""
+    uuid, _, revision = handle.partition("@")
+    return {"uuid": uuid, "review_revision": revision or uuid}
+
+
+def preference_result(row: dict[str, Any], preference: Preference | None) -> None:
+    stored = row.pop("stored_preference", None)
+    refreshed = row.pop("refreshed", None)
+    if refreshed is False:
+        row["preference_conflict"] = True
+    elif preference and not row["created"] and stored != preference.to_json():
+        if refreshed and stored and Preference.from_json(stored).explicit and not preference.explicit:
+            row["explicit_retained"] = True
+        else:
+            row["preference_conflict"] = True
 
 
 def _cap_notes(notes: list[str] | None) -> list[str]:
@@ -112,6 +141,8 @@ def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
     (or None). An unreadable payload reads as None, so one bad row cannot fail a whole list; the
     promote and approve statements check the stored property themselves.
     """
+    if row.get("candidate_revision"):
+        row["review_id"] = f"{row['uuid']}@{row['candidate_revision']}"
     for stored, field in (("preference_json", "preference"), ("candidate_projects", "source_projects")):
         raw = row.pop(stored, None)
         if raw:
@@ -256,6 +287,7 @@ class CandidateRepository:
         preference: Preference | None = None,
         source_projects: list[dict[str, Any]] | None = None,
         update_only: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         """Create or refresh a CANDIDATE :Entity node (idempotent on source+cluster_id).
 
@@ -357,25 +389,27 @@ class CandidateRepository:
                 n.sharpness = 0.0
             ON MATCH SET
                 n.candidate_source = coalesce(n.candidate_source, $source),
-                n.candidate_projects = CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done'
-                    THEN coalesce($candidate_projects, n.candidate_projects) ELSE n.candidate_projects END,
-                n.preference_json = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
-                    AND coalesce(n.preference_explicit, false) = false THEN $preference_json ELSE n.preference_json END,
-                n.preference_explicit = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_key = $preference_key
-                    AND coalesce(n.preference_explicit, false) = false THEN $preference_explicit ELSE n.preference_explicit END,
+                n.candidate_projects = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL
+                    AND $preference_json IS NULL THEN coalesce($candidate_projects, n.candidate_projects)
+                    ELSE n.candidate_projects END,
                 n.candidate_evidence_strength =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
                 n.candidate_distinct_sessions =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
                          ELSE n.candidate_distinct_sessions END,
                 n.candidate_last_seen =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
                          ELSE n.candidate_last_seen END,
                 n.candidate_notes =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
                 n.last_accessed =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN datetime($now)
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN datetime($now)
                          ELSE n.last_accessed END
             RETURN
                 n.uuid AS uuid,
@@ -386,6 +420,7 @@ class CandidateRepository:
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
+                n.candidate_revision AS candidate_revision,
                 n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """
@@ -396,6 +431,7 @@ class CandidateRepository:
             "group_id": normalized.group_id,
             "stamped_namespace": normalized.stamped_namespace,
             "uuid": node_uuid,
+            "expected_revision": expected_revision,
             "name": node_name,
             "content": normalized.content,
             "type": "PREFERENCE" if preference is not None else normalized.type,
@@ -441,9 +477,7 @@ class CandidateRepository:
             return {"skipped": True, "created": False, "cluster_id": cluster_id}
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
-        stored_preference = row.pop("stored_preference", None)
-        if preference and not row["created"] and stored_preference != preference.to_json():
-            row["preference_conflict"] = True
+        preference_result(row, preference)
         stored_structured = row.pop("stored_structured", None)
         row["structured_conflict"] = bool(
             not row["created"] and stored_structured != structured_json
@@ -485,6 +519,7 @@ class CandidateRepository:
               AND n.candidate_structured IS NULL
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
             SET n.scope = 'PERSISTENT',
                 n.freshness = 'ACTIVE',
                 n.promoted_at = datetime(),
@@ -495,7 +530,7 @@ class CandidateRepository:
                 SET n.name_embedding = $emb)
             RETURN count(n) AS promoted
             """,
-            {"uuid": uuid, "now": now, "emb": name_embedding, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), "now": now, "emb": name_embedding, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 
@@ -523,14 +558,15 @@ class CandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE {tenant_scope_cypher("n")}
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
             RETURN {fence_key_cypher("n")} AS fence_key
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
         fence_key = str(fence_rows[0].get("fence_key") or "").strip() if fence_rows else ""
         if not fence_key:
             return False
-        record_departures([Departure(str(uuid), fence_key, KIND_NODE)])
+        record_departures([Departure(uuid.partition("@")[0], fence_key, KIND_NODE)])
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
@@ -544,6 +580,7 @@ class CandidateRepository:
                        AND n.approval_reject_token = $reject_token))
               AND {tenant_scope_cypher("n")}
             {_REVIEW_LOCK}
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND (n.candidate_structured IS NULL
                    OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
                        AND n.approval_episode_uuid IS NULL
@@ -555,7 +592,7 @@ class CandidateRepository:
             DETACH DELETE n
             RETURN count(removed) AS rejected
             """,
-            {"uuid": uuid, "reject_token": reject_token, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), "reject_token": reject_token, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("rejected", 0)) > 0)
 
@@ -599,6 +636,7 @@ class CandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.candidate_revision AS candidate_revision,
                 n.preference_json AS preference_json,
                 n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
@@ -621,6 +659,7 @@ class CandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND {tenant_scope_cypher("n")}
             RETURN
                 n.uuid AS uuid,
@@ -639,12 +678,13 @@ class CandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.candidate_revision AS candidate_revision,
                 n.preference_json AS preference_json,
                 n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
         return _with_structured(dict(rows[0])) if rows else None

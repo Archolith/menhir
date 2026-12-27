@@ -80,6 +80,7 @@ class TemporalCandidateMixin:
         preference: Preference | None = None,
         source_projects: list[dict[str, Any]] | None = None,
         update_only: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         return self._candidates.create_candidate(
             content=content,
@@ -100,6 +101,7 @@ class TemporalCandidateMixin:
             preference=preference,
             source_projects=source_projects,
             update_only=update_only,
+            expected_revision=expected_revision,
         )
 
     def list_candidates(

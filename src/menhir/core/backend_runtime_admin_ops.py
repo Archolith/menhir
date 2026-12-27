@@ -968,6 +968,7 @@ class RuntimeProviderAdminOpsMixin:
         user_statement: str | None = None,
         source_projects: list[dict[str, Any]] | None = None,
         update_only: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         from menhir.domain.structured_candidate import coerce_structured_candidate
 
@@ -977,6 +978,10 @@ class RuntimeProviderAdminOpsMixin:
         fields: dict[str, Any] = {}
         if update_only:
             fields["update_only"] = True
+        if expected_revision is not None:
+            if not update_only or not isinstance(expected_revision, str) or not expected_revision.strip():
+                raise ValueError("expected_revision requires a pending refresh and a nonempty token")
+            fields["expected_revision"] = expected_revision
         scoped = applies_to is not None or project is not None or situation is not None or explicit or bool(user_statement)
         if scoped or source_projects is not None:
             from menhir.domain.preference_input import preference_input
@@ -1020,7 +1025,8 @@ class RuntimeProviderAdminOpsMixin:
 
             result["preference_receipt"] = (
                 "Earlier scope retained. Review the existing candidate before replacing it."
-                if result.get("preference_conflict") else preference_receipt(resolved)
+                if result.get("preference_conflict") else "Evidence updated. Explicit scope retained."
+                if result.get("explicit_retained") else preference_receipt(resolved)
             )
         return result
 

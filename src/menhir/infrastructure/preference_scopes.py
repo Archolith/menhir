@@ -100,7 +100,7 @@ def _observations(graph: _PreferenceGraph, namespace: str | None, uuids: list[st
     links = graph.neo4j.execute(
         f"""
         MATCH (e:Entity)<-[:MENTIONS]-(t:Episodic)
-        WHERE e.uuid IN $ids AND {verified_memory_scope_cypher("e")}
+        WHERE e.uuid IN $ids AND e.type = 'PREFERENCE' AND {verified_memory_scope_cypher("e")}
               AND {same_memory_scope_cypher("e", "t", dialect=dialect)}
         {row_erasure_gate_cypher("t", "e, t")}
         RETURN DISTINCT t.uuid AS twin, e.uuid AS entity, {memory_scope_projection_cypher("t")}
@@ -173,6 +173,7 @@ def preference_scopes(
     wanted = set(episode_uuids)
     groups: dict[_Group, list[tuple[str, Preference]]] = defaultdict(list)
     refs: dict[str, set[_Group]] = defaultdict(set)
+    mentions: dict[str, set[_Group]] = defaultdict(set)
     ordered = [(row, _decode(row["metadata"])) for row in sorted(
         rows, key=lambda r: (r["created"] or "", r["uuid"]),
     )]
@@ -184,11 +185,15 @@ def preference_scopes(
         identity = row["owner"], row["pref"]
         key = (*identity, None if identity in corrected else preference.situation)
         groups[key].append((row["uuid"], preference))
-        for uuid in wanted.intersection({row["uuid"], row["twin"], *row["aliases"]}):
+        for uuid in wanted.intersection({row["uuid"], row["twin"]}):
             refs[uuid].add(key)
+        for uuid in wanted.intersection(row["aliases"]):
+            mentions[uuid].add(key)
     return {
         uuid: effective_scope(groups[next(iter(keys))], current)
-        for uuid, keys in refs.items() if len(keys) == 1
+        if len(keys) == 1 else {"applies_to": "unknown", "applies_here": False,
+                                "warning": "Multiple instructions mention this entity."}
+        for uuid, keys in (mentions | refs).items()
     }
 
 

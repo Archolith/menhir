@@ -142,7 +142,10 @@ async def test_preference_refresh_approval_and_rejection(store: Any) -> None:
     assert refresh["uuid"] == uuid and not refresh["created"]
     assert graph.list_candidates(namespace="one")[0]["preference"]["applies_to"] == "general"
     assert not preference_scopes(graph, [uuid], namespace="one", project=None)
-    assert graph.promote_candidate(uuid, namespace="one")
+    assert not graph.promote_candidate(uuid, namespace="one")
+    assert not graph.reject_candidate(uuid, namespace="one")
+    handle = graph.list_candidates(namespace="one")[0]["review_id"]
+    assert graph.promote_candidate(handle, namespace="one")
     assert preference_scopes(graph, [uuid], namespace="one", project=None)[uuid]["applies_here"]
     assert (await runtime.create_candidate(**payload, namespace="one"))["skipped"]
     rejected = (await runtime.create_candidate(**candidate, namespace="two"))["uuid"]
@@ -151,15 +154,30 @@ async def test_preference_refresh_approval_and_rejection(store: Any) -> None:
     assert not graph.list_candidates(namespace="two")
 
     quote = "Only in alpha, use examples."
-    await runtime.create_candidate(
+    initial = await runtime.create_candidate(
         **candidate, namespace="three", applies_to="project", explicit=True, project="alpha",
         user_statement=quote, source_projects=sources[:1],
     )
-    updated = await runtime.create_candidate(**payload, namespace="three")
+    updated = await runtime.create_candidate(**payload, namespace="three", expected_revision=initial["uuid"])
     assert not updated.get("skipped")
     pending = graph.list_candidates(namespace="three")[0]["preference"]
     assert pending["source_projects"] == sources
     assert pending["explicit"] and pending["project"] == "alpha" and pending["user_statement"] == quote
-    assert graph.promote_candidate(updated["uuid"], namespace="three")
+    assert updated["explicit_retained"]
+    old = graph.list_candidates(namespace="three")[0]["review_id"]
+    correction = dict(payload, applies_to="project", project="beta", explicit=True,
+                      content="Use examples\nReferenced file/location: guide.md.",
+                      user_statement="Only in beta, Use examples", namespace="three",
+                      expected_revision=updated["candidate_revision"])
+    changed = await runtime.create_candidate(**correction)
+    assert not changed.get("preference_conflict")
+    stale = await runtime.create_candidate(**dict(correction, project="alpha"))
+    assert stale["preference_conflict"]
+    assert not graph.promote_candidate(old, namespace="three")
+    assert not graph.reject_candidate(old, namespace="three")
+    current = graph.list_candidates(namespace="three")[0]
+    assert current["content"] == correction["content"] and current["preference"]["project"] == "beta"
+    assert graph.fetch_candidate(current["review_id"], namespace="three")
+    assert graph.promote_candidate(current["review_id"], namespace="three")
     scope = preference_scopes(graph, [updated["uuid"]], namespace="three", project="beta")
-    assert not scope[updated["uuid"]]["applies_here"]
+    assert scope[updated["uuid"]]["applies_here"]

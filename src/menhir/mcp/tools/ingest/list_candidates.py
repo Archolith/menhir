@@ -115,7 +115,7 @@ class ListCandidatesTool(BaseTextTool):
         for row in rows[:cap]:
             silo = "" if namespace else f" namespace={_field(_silo(row), 80)}"
             label = _field(row.get("label") or row.get("name"), 120, "(no label)")
-            lines.append(f"- uuid={_field(row.get('uuid'), 80)}{silo} - {label}")
+            lines.append(f"- uuid={_field(row.get('review_id') or row.get('uuid'), 80)}{silo} - {label}")
             lines.append(
                 f"  kind={_field(row.get('kind'))} candidate_type={_field(row.get('type'))} "
                 f"memory_type={_field(row.get('memory_type'))} "

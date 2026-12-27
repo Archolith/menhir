@@ -254,6 +254,8 @@ class AddCandidateTool(BaseTextTool):
                 f"Candidate uuid={result.get('uuid')}, cluster_id={result.get('cluster_id')} was "
                 "already approved; nothing was changed."
             )
+        if result.get("preference_conflict"):
+            return "Candidate changed. Use list_candidates to review its current text and scope."
         conflict = (
             " The structured payload stored earlier was kept and differs from this one; reject "
             "that candidate first to replace it."

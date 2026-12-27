@@ -136,7 +136,7 @@ def test_candidates_store_scope_and_refresh_without_resurrection(repo) -> None:
     original = Preference("project", project="alpha", explicit=True, user_statement="Only in alpha.")
     updated = Preference("general", source_projects=_SOURCES)
     candidate.create_candidate(**_CANDIDATE, preference=updated, update_only=True)
-    assert "WHEN n.preference_explicit = true THEN n.preference_json" in store.query
+    assert "WHEN n.preference_explicit = true AND $preference_explicit = false" in store.query
     assert "AND coalesce(n.preference_explicit, false) = false" not in store.query
     assert json.loads(store.params["candidate_projects"]) == _SOURCES
     review = _with_structured({"preference_json": original.to_json(),

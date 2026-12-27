@@ -105,7 +105,8 @@ def test_batch_separates_namespaces_conditions_and_ambiguous_entities(engine: st
     assert scopes["1"]["applies_to"] == "project"
     assert scopes["0"]["applies_to"] == "situation"
     assert scopes["2"]["applies_to"] == "general"
-    assert "hub" not in scopes
+    assert scopes["hub"]["applies_here"] is False
+    assert "e.type = 'PREFERENCE'" in graph.neo4j.execute.call_args_list[0].args[0]
     for call in graph.neo4j.execute.call_args_list[-2:]:
         query = call.args[0]
         assert "memory_retired" in query and "ErasureMarker" in query
@@ -162,3 +163,18 @@ def test_explicit_situation_corrects_old_general_hits_until_erased(monkeypatch):
     assert not scopes["1"]["applies_here"]
     rows.pop(2)
     assert preference_scopes(None, ["1"], namespace="team", project=None)["1"]["applies_here"]
+
+
+def test_direct_source_and_twin_win_over_unrelated_mentions(monkeypatch):
+    rows = [
+        dict(uuid="direct", twin="t", aliases=set(), owner="team", pref="key",
+             metadata=_project("a").to_json(), created="1"),
+        dict(uuid="other", twin="o", aliases={"direct", "t"}, owner="team", pref="other",
+             metadata=Preference("general", explicit=True, project_ids={}).to_json(), created="2"),
+    ]
+    monkeypatch.setattr("menhir.infrastructure.preference_scopes._observations", lambda *_: rows)
+    scopes = preference_scopes(None, ["direct", "t", "other"], namespace="team", project=None)
+    assert scopes["other"]["applies_here"]
+    assert scopes["direct"] == scopes["t"]
+    assert not scopes["direct"]["applies_here"]
+    assert scopes["direct"]["memory_ids"] == ["direct"]
