@@ -25,6 +25,7 @@ _FORBIDDEN_MODULE_PREFIXES = (
     "menhir.infrastructure.neo4j_backend",
     "menhir.infrastructure.falkor_backend",
     "menhir.infrastructure.falkor",
+    "menhir.infrastructure.falkor_structure_publication",
     "falkordb",
     "graphiti_core.driver",
     "redislite",
