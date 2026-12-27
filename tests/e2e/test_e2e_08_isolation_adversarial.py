@@ -56,7 +56,7 @@ from uuid import uuid4
 
 import pytest
 
-from menhir.infrastructure.project_scanner import _MAX_KEY_FILES
+from menhir.infrastructure.project_scanner import STRUCTURE_MAX_FILES_ENV
 from tests.e2e._harness.client import stdio_session, wait_for_project_indexed
 from tests.e2e._harness.config import E2EConfig, child_environment
 from tests.e2e._harness.evidence import LaneEvidence
@@ -144,7 +144,14 @@ def _deny_directory_listing(directory: Path) -> Iterator[None]:
         pytest.skip(f"OS-level directory denial is unsupported on {os.name}")
 
 
+# The scan-cap step must make the file cap bind. At the real cap (100,000 files since #1487) the
+# fixture would take longer to scan than the call may wait, so this lane's backend runs with a
+# lower one. Every other project this lane scans stays well under it.
+_LANE_FILE_CAP = 200
+
+
 @pytest.mark.provider("deterministic")
+@pytest.mark.stack_env(**{STRUCTURE_MAX_FILES_ENV: str(_LANE_FILE_CAP)})
 async def test_e2e_08_isolation(
     e2e_config: E2EConfig,
     e2e_installed,
@@ -445,7 +452,7 @@ async def test_e2e_08_isolation(
         # is deliberately omitted from the second scan. Its old graph node must survive.
         filler = cap_fixture.path / "src" / "cap"
         filler.mkdir(parents=True, exist_ok=True)
-        for index in range(_MAX_KEY_FILES + 1):
+        for index in range(_LANE_FILE_CAP + 1):
             (filler / f"f{index:04d}.py").write_text("value = 1\n", encoding="utf-8")
         second = _text(await client.call_tool("call_tool", {
             "name": "ingest_project", "arguments": {
