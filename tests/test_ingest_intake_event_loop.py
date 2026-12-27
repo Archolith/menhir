@@ -3,7 +3,7 @@
 The method used to call `graph_adapter.fetch_episode_processing` — a plain synchronous
 `def` — directly on the loop. With `timeout_s=60.0` and a default `poll_interval_s=0.1`
 that is up to 600 blocking network round trips on the shared event loop for a single
-`POST /memory?wait=true` request, starving every other API/MCP/explorer caller.
+`POST /memory?wait=true` request, starving every other API/MCP caller.
 
 The load-bearing test proves the loop stays responsive while the wait runs: a heartbeat
 task that should tick every ~5ms must advance meaningfully. On the pre-fix source the

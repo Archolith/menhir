@@ -140,13 +140,10 @@ Results land in `archolith-bench/results/menhir_scalar_state_e2e*.json|md`.
 
 `scalar_history` is a second projection kind for the same slot, preserving ordered delta evidence
 without computing a current value. It activates in recall as an advisory lane (never authority) for
-history-intent queries or when `scalar_state` abstains. The dashboard's scalar explorer shows both
-projections side by side, including the postcard regression (state abstains, history shows the two
-deltas in source-time order). Feature flag: `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED`.
+history-intent queries or when `scalar_state` abstains. Feature flag: `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED`.
 
 The existing instruments above measure `scalar_state` only. To measure `scalar_history` coverage,
-use the dashboard explorer's history cards or the `archolith-bench/tests/test_scalar_viewer.py`
-postcard regression fixture.
+use the `archolith-bench/tests/test_scalar_viewer.py` postcard regression fixture.
 
 ## Related but NOT built
 

@@ -248,54 +248,13 @@ def test_cf48_the_composed_supersession_query_still_interpolates_its_edge_type()
 
 
 # ---------------------------------------------------------------------------
-# CF-107 -- the explorer parks the shared event loop
+# CF-107 -- the extraction lab must not block its event loop
 # ---------------------------------------------------------------------------
-
-
-def _explorer_unthreaded_db_calls() -> list[tuple[str, int, str]]:
-    tree = ast.parse((_SRC / "explorer/app.py").read_text(encoding="utf-8"))
-    helpers = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and any(
-            isinstance(c, ast.Call) and "repo.execute" in ast.unparse(c.func)
-            for c in ast.walk(node)
-        )
-    }
-    found: list[tuple[str, int, str]] = []
-
-    def walk(node: ast.AST, on_loop: bool, fn: str | None = None) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.AsyncFunctionDef):
-                walk(child, True, child.name)
-                continue
-            if isinstance(child, (ast.FunctionDef, ast.Lambda)):
-                walk(child, False, getattr(child, "name", fn))
-                continue
-            if (
-                on_loop
-                and isinstance(child, ast.Call)
-                and isinstance(child.func, ast.Name)
-                and child.func.id in helpers
-            ):
-                found.append((fn or "?", child.lineno, child.func.id))
-            walk(child, on_loop, fn)
-
-    walk(tree, False)
-    return found
-
-
-def test_cf107_no_explorer_handler_runs_cypher_on_the_event_loop() -> None:
-    """The explorer shares its loop with the API and MCP surfaces, so one page load degraded all
-    three. `explorer_home` alone made nine of these calls in sequence -- a count the register
-    marked as the lane's and unverified, and which a scope-correct walk confirms."""
-    assert _explorer_unthreaded_db_calls() == []
 
 
 def test_cf107_to_thread_receives_the_callable_not_its_result() -> None:
     """`to_thread(f(x))` reads like the fix and still runs f on the event loop."""
-    for name in ("explorer/app.py", "explorer/extraction_lab.py"):
+    for name in ("explorer/extraction_lab.py",):
         tree = ast.parse((_SRC / name).read_text(encoding="utf-8"))
         bad = [
             node.lineno

@@ -344,21 +344,3 @@ async def test_scheduler_start_publishes_an_extension_projection(
     queue = build_graph_backend(named_operation_store).projection_lifecycle()
     (report,) = queue.preparation_reports(definition_id=definition.definition_id)
     assert (report["definition_id"], report["state"]) == (definition.definition_id, "done")
-
-
-@pytest.mark.online
-def test_the_explorer_pages_read_the_selected_graph(
-    named_operation_store: Neo4jRepository | FalkorLiteRepository,
-) -> None:
-    from menhir.explorer.explorer_app_helpers import _recent_episodes
-
-    uuid = uuid4().hex
-    now = "datetime()" if isinstance(named_operation_store, Neo4jRepository) else "$now"
-    named_operation_store.execute(
-        f"CREATE (:Episodic {{uuid: $uuid, name: 'seen', content: 'text', created_at: {now}}})",
-        {"uuid": uuid, "now": "2099-01-01T00:00:00.000000+00:00"},
-    )
-
-    rows = _recent_episodes(named_operation_store, limit=100)
-
-    assert [(row["name"], row["preview"]) for row in rows if row["uuid"] == uuid] == [("seen", "text")]

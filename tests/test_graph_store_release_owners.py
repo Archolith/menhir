@@ -1,7 +1,7 @@
 """Every graph-store owner that will not retry releases through ``release_graph_store``.
 
 The failed-startup paths do too: serve preflight, the beacon reader and ``generate``, artifacts,
-turn capture, the explorer, hook services, and the failed service build with its partial
+turn capture, hook services, and the failed service build with its partial
 cleanup. So a Falkor save that raises still closes the db and frees the exclusive file lock.
 """
 
@@ -25,7 +25,6 @@ from menhir.cli.beacon import beacon_app
 from menhir.config import MemorySettings
 from menhir.core import runtime as runtime_module
 from menhir.core.bootstrap import build_memory_services
-from menhir.explorer.app import create_app
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.falkor_backend import FalkorBackend
 from menhir.infrastructure.graph_backend import release_graph_store
@@ -311,26 +310,6 @@ def test_turn_capture_close_tolerates_a_store_without_close(
         close()
 
     assert not _warned(caplog, "menhir capture: graph store close failed")
-    _assert_released(repo, calls, repo_path)
-
-
-@pytest.mark.asyncio
-async def test_explorer_releases_owned_store_when_save_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo_path = tmp_path / "explorer.rdb"
-    repo, calls = _failing_save_repo(repo_path)
-
-    monkeypatch.setattr("menhir.explorer.app._repo_from_settings", lambda _settings: repo)
-    monkeypatch.setattr(
-        "menhir.core.bootstrap.resolve_graph_extensions", lambda _extensions: None
-    )
-
-    app = create_app(settings=MemorySettings(backend_url=""))
-    with pytest.raises(OSError, match="disk full"):
-        async with app.router.lifespan_context(app):
-            assert not repo._closed
-
     _assert_released(repo, calls, repo_path)
 
 

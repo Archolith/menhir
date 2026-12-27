@@ -56,7 +56,7 @@
     },
     {
       "id": "I6",
-      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/truth/attestation.py:36, domain/warden.py:31, explorer/recall_lab.py:28 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
+      "text": "WardenLabel is a str Enum with exactly four values: historical, conflict, possible_conflict, unsettled_conflict (domain/truth/labels.py:16-26). It is the one live part of attestation-era vocabulary: it is imported by domain/recall.py:12, domain/retrieval_trace_models.py:27, domain/truth/attestation.py:36, domain/warden.py:31 and services/assertion_pipeline.py:31. domain/truth/__init__.py re-exports 14 names (:14-51) and domain/__init__.py re-exports 14 of them (domain/__init__.py:35-50)."
     }
   ],
   "audits": [

@@ -241,7 +241,7 @@ async def test_registered_decision_timeline_corrects_erases_and_recovers_on_rest
         ctx = app.state.runtime_ctx
         scheduler = ctx.scheduler
         assert ctx.built.graph_adapter.view_kinds is registry.view_kinds
-        assert app.state.candidate_service.graph_adapter is ctx.built.graph_adapter
+        assert ctx.built.candidate_service.graph_adapter is ctx.built.graph_adapter
         lane = f"reconcile_projection:{EXTENSION.definition.definition_id}"
         assert scheduler is not None and lane in scheduler.status_snapshot()["jobs"]
         scheduler._projection_lanes[0]._jobs[lane].interval_s = 0

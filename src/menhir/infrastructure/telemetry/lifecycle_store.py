@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, Iterable
 
 from menhir.infrastructure.telemetry.helpers import (
     _json_default,
-    _span_days,
     _utc_now_iso,
     add_column_if_missing,
 )

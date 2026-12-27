@@ -45,10 +45,9 @@ def _route_paths(app) -> set[str]:
     }
 
 
-def test_production_surface_omits_general_api_explorer_and_sse(tmp_path: Path) -> None:
+def test_production_surface_omits_general_api_and_sse(tmp_path: Path) -> None:
     app = _inner_app(
         _production_settings(
-            explorer_enabled=True,
             oauth_as_dir=str(tmp_path / "oauth"),
             oauth_signing_key_path=str(tmp_path / "oauth-signing-key.test.json"),
         )
@@ -61,7 +60,6 @@ def test_production_surface_omits_general_api_explorer_and_sse(tmp_path: Path) -
     assert "/mcp" not in paths
     assert "/api/health" not in paths
     assert "/api/internal/backend/{operation}" not in paths
-    assert "/explorer" not in paths
     assert app.docs_url is None
     assert app.openapi_url is None
 

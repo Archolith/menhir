@@ -1,4 +1,4 @@
-"""Pydantic request/response models for the Explorer Extraction Lab.
+"""Pydantic request/response models for the Extraction Lab.
 
 Extracted verbatim from extraction_lab.py; the original module re-exports
 every name defined here.

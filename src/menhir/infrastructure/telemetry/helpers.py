@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import timezone
 from pathlib import Path
 from typing import Any
 
@@ -119,22 +119,6 @@ def _json_default(value: Any) -> Any:
     if hasattr(value, "isoformat"):
         return value.isoformat()
     return str(value)
-
-
-def _span_days(first_seen: str | None, last_seen: str | None) -> float:
-    """Return the day span between two ISO timestamps (minimum 1.0 day).
-
-    Used to normalise call counts into a calls-per-day rate. A single-sample or
-    unparseable range collapses to 1.0 so the rate equals the raw count.
-    """
-    if not first_seen or not last_seen:
-        return 1.0
-    try:
-        start = datetime.fromisoformat(first_seen)
-        end = datetime.fromisoformat(last_seen)
-        return max((end - start).total_seconds() / 86400.0, 1.0)
-    except (TypeError, ValueError):
-        return 1.0
 
 
 def _size_of(value: Any) -> int:

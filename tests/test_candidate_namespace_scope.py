@@ -5,7 +5,7 @@ nothing to inject into: a client pinned to one silo read every silo's candidates
 `/api/internal/backend/list_candidates`, and `review_inbox` over the stdio bridge (where the pin
 exists only server-side) listed them under an "all namespaces" header.
 
-The repository default must stay global: the explorer and every existing caller pass nothing.
+The repository default must stay global: every existing caller passes nothing.
 """
 
 from __future__ import annotations

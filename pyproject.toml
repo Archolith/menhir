@@ -24,7 +24,6 @@ dependencies = [
     # openai 3.x builds httpx2 clients, which reject the httpx CachingDNSTransport in
     # infrastructure/observability.py on every request (#1108). Lift with an httpx2 transport.
     "openai>=2.45,<3",
-    "jinja2>=3.1,<4",
     # PyPI release, not the git URL it replaced: 0.2.0 is the same code as commit 0a7c300
     # (the wheel and that tree hash identically across all 17 modules). Upgrading past
     # 0.2.0 is a separate, tested decision -- see issue #110.
@@ -77,9 +76,6 @@ Security = "https://github.com/Archolith/menhir/security/policy"
 
 [project.scripts]
 menhir = "menhir.main:main"
-
-[tool.setuptools.package-data]
-"menhir.explorer" = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.coverage.run]
 # CF-140: every coverage figure this programme has reported came from a run WITHOUT --branch, so

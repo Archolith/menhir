@@ -139,10 +139,9 @@ Implementation order suggestion:
   - **Phase 3 — perception/admission**: flag-gated shadow event perception with a small generic predicate registry (`purchased/acquired`, then measured additions); preserves exact quotes, distinguishes completed events from intent/hypotheticals; shadow-first, recording abstentions and disagreements; ordering/folding/selection stay deterministic
   - **Phase 4 — recall authority**: detects latest/predecessor temporal queries independently of scalar current-state intent; resolves subject/predicate/domain; applies evidence, time, uniqueness, and foundation gates; serializes a separate event verdict without changing scalar verdict contracts
   - **Phase 5 — transport/lifecycle closeout**: runtime scheduling/manual Phase 3 integration; API/backend/MCP/context transport; bounded metrics; deterministic lane rebuild; namespace cleanup/shared-head lifecycle safety
-  - **Recall Lab inspection**: task pages separate Current Scalar, Change Scalar, and Event Scalar roles; show absolute/delta/event derivation; and render grounded event assertions plus ordered occurrence Views
 - pending:
   - operator enablement only — the path ships default-off; no default enablement until an operator explicitly turns it on
-  - **post-plan rollout hardening**: add event-specific durable repair receipts; render the selected authority verdict alongside the now-visible evidence → event assertion → timeline path; then run a broader stratified temporal-categorical set before any default enablement
+  - **post-plan rollout hardening**: add event-specific durable repair receipts; then run a broader stratified temporal-categorical set before any default enablement
 - constraints: `valid_at` is the only ordering/selection time (`learned_at` is audit/ingest time only — its sole permitted use is choosing a deterministic representative inside an already-proven exact replay group); exact replay dedups and distinct same-world-time winners fail closed as ambiguous; event siblings never supersede by recency; projection is disposable, durable assertion + evidence is source of truth; no benchmark IDs/answers in production docs beyond the approved plan's acceptance section; no canonical-run gains claimed from infrastructure alone
 
 ## Read Next

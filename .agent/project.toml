@@ -22,5 +22,3 @@ sqlite = true
 [mcp]
 enabled = true
 gateway = "scripts/run_mcp_gateway.py"
-explorer = true
-explorer_port = 8090

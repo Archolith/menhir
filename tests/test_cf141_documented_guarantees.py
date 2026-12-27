@@ -9,9 +9,6 @@ Only item 5 was a behaviour change; the rest were comments corrected to match co
 right. So most of what is asserted here is a DOCUMENTED CLAIM, checked against the code it describes.
 That is unusual for a test file and is the whole point: the defect class is claim-vs-code drift, so
 the assertion has to be about the claim.
-
-Item 1 of the entry (`STRUCTURAL_FIELDS` documented but unenforced) was already fixed by CF-14 before
-this was worked; `tests/test_cf14_structural_fields.py` owns it and nothing is duplicated here.
 """
 
 from __future__ import annotations

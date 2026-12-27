@@ -208,9 +208,6 @@ def test_no_auth_mode_refuses_a_proxied_request() -> None:
     only local processes can connect. A same-host reverse proxy IS a local process and forwards
     from anywhere, so every protected surface is reachable with no credential -- the widest
     bypass in the cluster, because there is no credential to get wrong.
-
-    CF-8 fixed the explorer half of this same assumption and recorded that this half was left
-    open.
     """
     app = FastAPI()
 

@@ -11,7 +11,6 @@ import pytest
 from menhir.config.feature_flags import FEATURES
 from menhir.config.settings_model import MemorySettings
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
-from menhir.explorer.recall_lab import RecallLabTuning
 from menhir.services import cross_encoder_rerank as cer
 from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
@@ -200,7 +199,6 @@ def test_default_on_but_inert_without_a_model_dir(monkeypatch):
     assert FEATURES["recall_rerank_enabled"].default is True
     assert MemorySettings().retrieval_tuning().enable_cross_encoder_rerank is True
     assert RetrievalTuningConfig().enable_cross_encoder_rerank is True
-    assert RecallLabTuning().enable_cross_encoder_rerank is True
 
     def must_not_load(model_dir, device):
         raise AssertionError("no model dir: the reranker must not load")
@@ -235,9 +233,6 @@ def test_preload_fails_fast_when_a_model_dir_is_set_and_unloadable(tmp_path):
 def test_top_n_is_validated():
     with pytest.raises(ValueError, match="rerank_top_n"):
         RetrievalTuningConfig(rerank_top_n=0)
-    with pytest.raises(ValueError):
-        RecallLabTuning(rerank_top_n=201)
-    assert RecallLabTuning(enable_cross_encoder_rerank=True).to_domain().enable_cross_encoder_rerank
 
 
 async def _recall_capped(client, adapter, *, enabled, cap):
@@ -327,13 +322,11 @@ async def test_max_results_leaves_the_floor_path_alone(
 
 def test_max_results_default_env_and_validation(monkeypatch):
     assert MemorySettings().retrieval_tuning().rerank_max_results == 7
-    assert RecallLabTuning().to_domain().rerank_max_results == 7
+    assert RetrievalTuningConfig().rerank_max_results == 7
     monkeypatch.setenv("MENHIR_RECALL_RERANK_MAX_RESULTS", "4")
     assert MemorySettings.from_env().retrieval_tuning().rerank_max_results == 4
     with pytest.raises(ValueError, match="rerank_max_results"):
         RetrievalTuningConfig(rerank_max_results=0)
-    with pytest.raises(ValueError):
-        RecallLabTuning(rerank_max_results=201)
 
 
 
@@ -744,15 +737,6 @@ def test_scoring_runs_one_at_a_time():
     for t in threads:
         t.join(10)
     assert state["peak"] == 1
-
-
-def test_recall_lab_caps_rerank_top_n_at_100():
-    """SEC-05: Lab runs many arms per request, so it gets a lower cap than the setting."""
-    from pydantic import ValidationError
-
-    assert RecallLabTuning(rerank_top_n=100).rerank_top_n == 100
-    with pytest.raises(ValidationError):
-        RecallLabTuning(rerank_top_n=101)
 
 
 def test_disabled_rerank_gives_no_model_dir_even_when_one_is_set(monkeypatch):

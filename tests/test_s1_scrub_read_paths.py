@@ -102,26 +102,6 @@ def test_scrub_read_result_off_policy_is_identity(monkeypatch: pytest.MonkeyPatc
     assert scrub_read_result(res) is res
 
 
-def test_explorer_kwargs_only_template_context_is_scrubbed() -> None:
-    from menhir.explorer.explorer_app_core import TEMPLATES
-
-    captured: dict = {}
-
-    def fake(self, *args, **kwargs):
-        captured.update(kwargs=kwargs, args=args)
-        return None
-
-    from starlette.templating import Jinja2Templates
-
-    original = Jinja2Templates.TemplateResponse
-    Jinja2Templates.TemplateResponse = fake  # type: ignore[method-assign]
-    try:
-        TEMPLATES.TemplateResponse("_x.html", context={"v": CANARY})
-    finally:
-        Jinja2Templates.TemplateResponse = original  # type: ignore[method-assign]
-    assert CANARY not in repr(captured)
-
-
 def test_remote_backend_client_is_scrub_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
     from menhir.core.backend_scrub import ScrubbingBackend
     from menhir.core.runtime import _state

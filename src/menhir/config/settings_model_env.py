@@ -339,7 +339,6 @@ class MemorySettingsEnvMixin:
                 "MENHIR_SOURCE_FENCE_PRIVATE_KEY_PATH",
                 default=cls.source_fence_private_key_path,
             ).strip(),
-            explorer_enabled=parse_bool_env(_getenv("MENHIR_EXPLORER_ENABLED", default=str(cls.explorer_enabled))),
             privacy_redact=parse_bool_env(_getenv("MENHIR_PRIVACY_REDACT", default=str(cls.privacy_redact))),
             secret_policy=_parse_secret_policy(_getenv("MENHIR_SECRET_POLICY", default=cls.secret_policy)),
             telemetry_record_recall_queries=parse_bool_env(

@@ -12,7 +12,7 @@ from menhir.mcp.service_access import (
     bind_request_auth_mode, bind_request_session, bind_request_tier, require_trusted_client_identity, reset_request_auth_mode, reset_request_session, reset_request_tier,
 )
 from menhir.api.auth_core import (
-    Scope, Receive, Send, _EXEMPT_PATHS, _CONTROL_CHAR_RE, _EXEMPT_PATH_PREFIXES, _duplicate_sensitive_headers, _is_mcp_path,
+    Scope, Receive, Send, _EXEMPT_PATHS, _CONTROL_CHAR_RE, _duplicate_sensitive_headers, _is_mcp_path,
 )
 
 class BearerAuthDispatchMixin:
@@ -37,16 +37,10 @@ class BearerAuthDispatchMixin:
             return
         is_mcp = _is_mcp_path(path)
         is_api = path.startswith("/api/")
-        is_explorer = path == "/explorer" or path.startswith("/explorer/")
         raw_headers = list(scope.get("headers", []))
         headers = dict(raw_headers)
 
-        # Exempt static assets from auth
-        if any(path.startswith(prefix) for prefix in _EXEMPT_PATH_PREFIXES):
-            await self.app(scope, receive, send)
-            return
-
-        if not is_api and not is_mcp and not is_explorer:
+        if not is_api and not is_mcp:
             await self.app(scope, receive, send)
             return
 
@@ -63,43 +57,6 @@ class BearerAuthDispatchMixin:
                 detail=f"Duplicate security-sensitive header: {', '.join(duplicate_headers)}",
                 code="duplicate_header",
             )
-            return
-
-        # Explorer is open to a direct loopback browser, whatever the auth mode. This
-        # covers both a loopback-only bind and a local connection to a LAN-bound server;
-        # browsers cannot attach a bearer token to ordinary navigation. Forwarded
-        # requests are excluded so a same-host reverse proxy cannot turn remote clients
-        # into apparent loopback callers.
-        #
-        # Remote clients remain enforced exactly like /api/* (graph reads AND candidate
-        # approve/reject writes), so LAN exposure still requires a credential.
-        # CF-8: the forwarding exclusion is now unconditional, which is what the comment above
-        # always claimed and the code did not do.
-        #
-        # It read `(self._loopback_admin_ok or direct_loopback)`. `_loopback_admin_ok` is
-        # `loopback_bound` -- a static SERVER-configuration boolean, permanently True on a
-        # loopback-bound server -- so the `or` short-circuited and `direct_loopback`, the only
-        # term excluding proxy-forwarded requests, was never evaluated. A same-host reverse proxy
-        # connects from 127.0.0.1, so it satisfies every remaining condition.
-        #
-        # Note what is NOT changed: on a loopback bind the BIND is still the boundary, and the
-        # peer is not separately required to be loopback. That is deliberate and documented --
-        # the explorer is a browser UI and a browser cannot attach a bearer token, so gating it
-        # on the peer would make it unreachable rather than hardened. Three existing tests
-        # encode that intent, and a first attempt at this fix that copied the admin-mint path's
-        # stricter three-way `and` broke all three. The mint path is stricter because it issues
-        # credentials; this one has a different contract, and the defect was only ever the
-        # unevaluated forwarding term.
-        # A loopback Host is also required: a DNS-rebound page is a loopback peer with no
-        # forwarding header, and only its Host names the attacker's domain.
-        explorer_loopback_ok = (
-            (self._loopback_admin_ok or self._client_is_loopback(scope))
-            and not self._has_proxy_forwarding_header(headers)
-            and self._host_header_is_loopback(headers)
-            and not self._is_cross_origin_browser_request(scope, headers)
-        )
-        if is_explorer and explorer_loopback_ok:
-            await self.app(scope, receive, send)
             return
 
         auth_value = headers.get(b"authorization", b"").decode("latin-1")
@@ -138,10 +95,9 @@ class BearerAuthDispatchMixin:
             # credential at all -- the widest bypass in this cluster, because there is no
             # credential to get wrong.
             #
-            # CF-8 fixed the explorer half of exactly this assumption and its commit recorded
-            # that the no-auth half was left open. This is that half. A forwarding header is
-            # positive evidence the request was relayed, so the peer address proves nothing
-            # about the origin and the mode's own precondition does not hold.
+            # A forwarding header is positive evidence the request was relayed, so the peer
+            # address proves nothing about the origin and the mode's own precondition does not
+            # hold.
             #
             # Refused rather than downgraded to another mode: there is no credential to fall
             # back to, and silently serving a proxied caller is the defect. The message names
@@ -209,7 +165,7 @@ class BearerAuthDispatchMixin:
             # clamped to readonly while the candidate fence is active.
             tier_token = bind_request_tier(self._effective_tier("operator"))
             # #439: on MCP paths a keyless caller gets the loopback tool set, not every tool.
-            # /api/* keeps the operator tier for the CLI and explorer.
+            # /api/* keeps the operator tier for the CLI.
             allowlist_token = (
                 bind_request_tool_allowlist(self._loopback_tool_allowlist)
                 if is_mcp and self._loopback_tool_allowlist is not None

@@ -1,5 +1,5 @@
 """Prompt-variant constants and graphiti-core prompt patching for the
-Explorer Extraction Lab.
+Extraction Lab.
 
 Extracted verbatim from extraction_lab.py; the original module re-exports
 every name defined here.

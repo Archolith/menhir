@@ -403,12 +403,6 @@ def test_in_agent_allowed_tools():
     assert "list_entities" in AGENT_ALLOWED_TOOLS
 
 
-def test_in_feature_taxonomy():
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "list_entities" in PARENTS["retrieve"]
-
-
 def test_in_backend_methods():
     from menhir.api.routes_support import _BACKEND_METHODS
 
@@ -500,4 +494,3 @@ async def test_default_alias_resolves_to_the_default_namespace(monkeypatch):
 
     assert await _list_namespace_seen(monkeypatch, "default") == DEFAULT_NAMESPACE
     assert await _list_namespace_seen(monkeypatch, "") == DEFAULT_NAMESPACE
-

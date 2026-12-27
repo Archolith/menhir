@@ -66,7 +66,7 @@
     },
     {
       "id": "I5",
-      "text": "Routes and middleware: src/menhir/api/server_support.py mount_server_routes always mounts the OAuth metadata routers, replaces the authorize/register/token routes with a 503 stub when candidate-readonly (:357-374), mounts only the health router on the production surface and the full REST router otherwise (:376-379), mounts the explorer only for a non-production scope with a backend (:381-386), mounts the SSE app at /mcp only off production and always inserts /mcp-http first in the route list (:388-396). wrap_server_middlewares wraps BearerAuthMiddleware (force_readonly when candidate-readonly, loopback allowlist from the loopback profile) inside RequestContextMiddleware (:399-431)."
+      "text": "Routes and middleware: src/menhir/api/server_support.py mount_server_routes always mounts the OAuth metadata routers, replaces the authorize/register/token routes with a 503 stub when candidate-readonly (:357-374), mounts only the health router on the production surface and the full REST router otherwise (:376-379), mounts the SSE app at /mcp only off production and always inserts /mcp-http first in the route list (:388-396). wrap_server_middlewares wraps BearerAuthMiddleware (force_readonly when candidate-readonly, loopback allowlist from the loopback profile) inside RequestContextMiddleware (:399-431)."
     },
     {
       "id": "I6",
