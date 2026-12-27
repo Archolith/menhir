@@ -19,6 +19,8 @@ from menhir.infrastructure.logging_config import (
 if TYPE_CHECKING:
     import logging
 
+    from fastapi import FastAPI
+
 
 # Distinct `serve` exit code meaning "another server already owns the bind port".
 # The `serve-watch` watchdog treats it as a redundant start (stop cleanly) rather
@@ -100,7 +102,6 @@ def serve(
     """Start the menhir HTTP + MCP server."""
     import sys
 
-    import uvicorn
     from menhir.env_file import load_menhir_env
 
     load_menhir_env()
@@ -209,14 +210,27 @@ def serve(
 
     logger.info("Launching menhir server on %s:%d", final_host, final_port)
 
-    uvicorn.run(
-        create_app(settings=settings),
-        host=final_host,
-        port=final_port,
-        workers=1,
-        log_level="info",
-        log_config=build_logging_config(),
-    )
+    _run_uvicorn(create_app(settings=settings), final_host, final_port)
+
+
+def _run_uvicorn(app: "FastAPI", host: str, port: int) -> None:
+    import uvicorn
+
+    try:
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            workers=1,
+            log_level="info",
+            log_config=build_logging_config(),
+        )
+    except SystemExit as exc:
+        # Uvicorn's own exit code for a failed startup is also 3. Report a plain failure, so
+        # the watchdog retries. The retry checks the port again, on IPv4 only.
+        if exc.code == EXIT_PORT_IN_USE:
+            raise SystemExit(1) from None
+        raise
 
 
 def _ensure_neo4j(container: str, logger: "logging.Logger") -> None:  # type: ignore[name-defined]
