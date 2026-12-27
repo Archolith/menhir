@@ -28,10 +28,9 @@ from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.infrastructure.turn_evidence_repository import CountingFenceLost
+from menhir.services import counting_consolidation
 from menhir.services.counting_consolidation import (
     CountingConsolidationConfig,
-    _overlap_losers,
-    _resolve_overlapping_versions,
     run_counting_consolidation,
 )
 from menhir.services.erasure_coordinator import ERASED, ErasureCoordinator
@@ -364,7 +363,7 @@ def _watermark(rig: _Rig) -> tuple[Any, Any] | None:
 
 def _resolve_direct(rig: _Rig) -> set[tuple[str, str]]:
     failed: set[tuple[str, str]] = set()
-    _resolve_overlapping_versions(
+    counting_consolidation._resolve_overlapping_versions(
         rig.adapter,
         rig.adapter.scalar_state_service(),
         namespaces=[rig.ns],
@@ -680,7 +679,7 @@ def test_watermark_taken_over_between_read_and_write_retires_nothing(rig: _Rig) 
     _rebuild_view(rig, subject)
     count_before = _view_count(rig, subject, "gym_visit_count")
     rows = rig.adapter.overlapping_version_occurrences([rig.ns])
-    pairs = _overlap_losers(rows).get(rig.ns, [])
+    pairs = counting_consolidation._overlap_losers(rows).get(rig.ns, [])
     assert pairs == [(new_id, old_id)]
 
     # The erase deleted the watermark: run A's claim creates it, and run B's takeover advances the
@@ -730,7 +729,7 @@ def test_winner_erased_between_read_and_write_keeps_the_loser_live(rig: _Rig) ->
 
     _erase_mark(rig, scalar_id, turn)
     rows = rig.adapter.overlapping_version_occurrences([rig.ns])
-    pairs = _overlap_losers(rows).get(rig.ns, [])
+    pairs = counting_consolidation._overlap_losers(rows).get(rig.ns, [])
     assert pairs == [(new_id, old_id)]
 
     outcome = rig.coord.erase_memory(old_id)
@@ -762,6 +761,37 @@ def test_winner_erased_between_read_and_write_keeps_the_loser_live(rig: _Rig) ->
     assert _is_current(rig, new_id)
     assert not _superseded(rig, new_id)
     assert _view_count(rig, subject, "gym_visit_count") == count_before
+
+
+# --------------------------------------------------------------------------- 8b. loser gone
+def test_loser_erased_between_read_and_write_retires_nothing(rig: _Rig) -> None:
+    subject = _subject(rig)
+    turn = _turn(rig)
+    _scalar_cursor(rig, turn)
+    old_id = _occurrence(rig, turn, subject, _Q_A, version=_OLD)
+    new_id = _occurrence(rig, turn, subject, _Q_B, version=_NEW)
+    scalar_id = _scalar_claim(rig, turn, subject)
+    _erase_mark(rig, scalar_id, turn)
+    assert rig.coord.erase_memory(new_id)["reason"] == ERASED
+
+    claim = rig.adapter.claim_counting_namespace(
+        rig.ns, run_id="run-gone", lease_seconds=600, now=datetime.now(UTC).isoformat()
+    )
+    assert claim is not None
+    subjects = rig.adapter.retire_overlapping_version_occurrences(
+        rig.ns,
+        [(new_id, old_id)],
+        run_id="run-gone",
+        incarnation=str(claim["incarnation"]),
+        epoch=int(claim["epoch"]),
+    )
+    rig.adapter.release_counting_claim(
+        rig.ns, run_id="run-gone", incarnation=str(claim["incarnation"])
+    )
+
+    assert subjects == []
+    assert _live(rig, turn) == [(old_id, _OLD)]
+    assert _is_current(rig, old_id) and not _superseded(rig, old_id)
 
 
 # --------------------------------------------------------------------------- 9a. second pass

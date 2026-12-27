@@ -307,6 +307,8 @@ def retire_overlapping_version_occurrences_falkor(
     if not pairs:
         return []
     now = falkor_now()
+    # An indexed lookup on a property of `la` fails when `la` is absent, so the episode is carried
+    # as a value and the two rows are compared after both reads.
     return repo.execute(
         f"""
         OPTIONAL MATCH (w:CountingConsolidationWatermark {{group_id: $ns}})
@@ -323,20 +325,21 @@ def retire_overlapping_version_occurrences_falkor(
               AND la.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}
               AND coalesce(la.claim_ordinal, 0) = 1
               AND {tenant_scope_cypher("la")}
+        WITH w, fence_ok, winner_id, la, lr, coalesce(la.episode_uuid, '') AS episode
         OPTIONAL MATCH (wh:TypedAssertionHead)-[:CURRENT]->(wa:TypedAssertion)
-        WHERE la IS NOT NULL
-              AND wa.assertion_id = winner_id
+        WHERE wa.assertion_id = winner_id
               AND NOT coalesce(wa.superseded, false)
               AND NOT coalesce(wa.binding_pending, false)
               AND wa.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER}
               AND coalesce(wa.claim_ordinal, 0) = 1
               AND {tenant_scope_cypher("wa")}
-              AND wa.episode_uuid = la.episode_uuid
-              AND coalesce(wa.perceiver_version, '') <> coalesce(la.perceiver_version, '')
         OPTIONAL MATCH (t:TurnEvidence)
-        WHERE t.turn_id = la.episode_uuid AND t.claim_reread_blocked = true
+        WHERE t.turn_id = episode AND t.claim_reread_blocked = true
         WITH w, fence_ok, la, lr, wa,
-             (la IS NOT NULL AND wa IS NOT NULL AND t IS NOT NULL) AS retire_ok
+             (la IS NOT NULL AND wa IS NOT NULL AND t IS NOT NULL
+              AND wa.episode_uuid = episode
+              AND coalesce(wa.perceiver_version, '') <> coalesce(la.perceiver_version, '')
+             ) AS retire_ok
         FOREACH (_ IN CASE WHEN retire_ok THEN [1] ELSE [] END |
             SET la.superseded = true, la.expired_at = $now,
                 la.retired_reason = 'counting_reversion',
