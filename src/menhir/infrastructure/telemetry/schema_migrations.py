@@ -693,8 +693,9 @@ def clear_unreachable_call_text_once(conn: sqlite3.Connection) -> None:
 def clear_unreachable_call_text_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:
     """Run :func:`clear_unreachable_call_text_once`, warning instead of failing the open.
 
-    Until it succeeds the census counts what is left, so an erase reports itself incomplete. Only
-    the exception class is logged: the sqlite message can quote the text being cleared.
+    Until it succeeds the census counts what is left, so an erase reports itself incomplete, unless
+    a waiver covers those rows. Only the exception class is logged: the sqlite message can quote the
+    text being cleared.
     """
     try:
         clear_unreachable_call_text_once(conn)

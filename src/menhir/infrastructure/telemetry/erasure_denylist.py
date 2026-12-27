@@ -2,8 +2,8 @@
 
 ``erased_subject_denylist`` holds the uuids of closure subjects of an EXPLICIT_ERASURE op. A
 BEFORE INSERT trigger per content-bearing table, and a BEFORE UPDATE OF <column> trigger per
-content column, make a late writer (an in-flight worker, a retry) a silent no-op for an erased
-subject: ``RAISE(IGNORE)`` in the same SQLite write transaction.
+content column, keep a late writer (an in-flight worker, a retry) from storing an erased subject's
+text: ``RAISE(IGNORE)`` in the same write transaction, except in ``KEEP_ROW_TABLES`` (below).
 
 Design rules (plan 2.2 G-sidecar, 3.5):
 
