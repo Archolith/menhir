@@ -145,7 +145,6 @@
     "menhir.infrastructure.telemetry.recall_store_folds",
     "menhir.infrastructure.telemetry.recorders",
     "menhir.infrastructure.telemetry.store",
-    "menhir.infrastructure.temporal_repository",
     "menhir.infrastructure.tool_event_repository",
     "menhir.infrastructure.typed_assertion_reconciliation",
     "menhir.infrastructure.typed_assertion_repository",
