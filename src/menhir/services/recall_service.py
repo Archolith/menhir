@@ -6,7 +6,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from menhir.domain.recall import QueryPreset, RecallResult
+from menhir.domain.recall import MAX_RECALL_QUERY_CHARS, QueryPreset, RecallResult
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -94,6 +94,8 @@ class RecallService(RecallSupportMixin):
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
         """Recall memories."""
+        if len(query) > MAX_RECALL_QUERY_CHARS:
+            raise ValueError(f"Recall query exceeds {MAX_RECALL_QUERY_CHARS} characters")
         if limit <= 0:
             raise ValueError("limit must be positive")
         if candidate_k <= 0:
