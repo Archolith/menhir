@@ -164,6 +164,83 @@ def _rebuild_owed_namespaces(
             logger.exception("counting: owed rebuilds for %s failed", namespace)
 
 
+def _rows_overlap(row: dict[str, Any], kept: dict[str, Any]) -> bool:
+    """True when two counting rows on one turn overlap: a row with no stored span (either row)
+    overlaps everything on its turn; otherwise by `_overlaps`."""
+    if row.get("span_start") is None or row.get("span_end") is None:
+        return True
+    start, end = kept.get("span_start"), kept.get("span_end")
+    if start is None or end is None:
+        return True
+    return _overlaps(row, (kept.get("episode_uuid"), start, end))
+
+
+def _overlap_losers(rows: list[dict[str, Any]]) -> dict[str, list[tuple[str, str]]]:
+    """Pick which live counting rows `rows` must retire as (loser_id, winner_id) pairs per
+    namespace. Walks each (namespace, episode) in the order given (older reading first) keeping the
+    rows that won; a row loses to the first kept row of another perceiver version that it overlaps
+    (a missing version compares as '') and is dropped, otherwise it is kept. A loser is never kept,
+    so a winner is never also a loser."""
+    kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    pairs: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        namespace = str(row.get("namespace") or "")
+        turn = kept.setdefault((namespace, str(row.get("episode_uuid") or "")), [])
+        version = str(row.get("perceiver_version") or "")
+        winner = next((other for other in turn
+                       if str(other.get("perceiver_version") or "") != version
+                       and _rows_overlap(row, other)), None)
+        if winner is None:
+            turn.append(row)
+            continue
+        pairs.setdefault(namespace, []).append(
+            (str(row.get("assertion_id") or ""), str(winner.get("assertion_id") or "")))
+    return pairs
+
+
+def _resolve_overlapping_versions(
+    graph: CountingConsolidationGraph, state_service: ScalarStateService, *,
+    namespaces: list[str] | None, run_id: str, limit: int, lease_seconds: int, history: bool,
+    failed: set[tuple[str, str]],
+) -> None:
+    """Retire the rows `_overlap_losers` drops (two perceiver versions left live over one turn) and
+    rebuild the subjects they belonged to. Runs once per counting pass whether or not match is on,
+    and for `namespaces=None` over every namespace, since a namespace with no new turns is never
+    dirty. An erase or another counting run can retire a row, mark the turn or move a head between
+    the read and the retire: retire re-checks each pair, the claim fences this namespace only, and
+    a lost fence or any other error in one namespace stops only that namespace. Makes no model
+    call; a failed rebuild stays owed on the watermark. `failed` is kept as in `_rebuild_subjects`."""
+    try:
+        rows = graph.overlapping_version_occurrences(namespaces)
+    except Exception:
+        logger.exception("counting: overlapping-version listing failed")
+        return
+    by_namespace = _overlap_losers(rows)
+    for namespace in sorted(ns for ns, pairs in by_namespace.items() if pairs)[:limit]:
+        try:
+            claim = graph.claim_counting_namespace(
+                namespace, run_id=run_id, lease_seconds=lease_seconds,
+                now=datetime.now(timezone.utc).isoformat())
+            if claim is None:
+                continue
+            incarnation = str(claim["incarnation"])
+            done: set[str] = set()
+            try:
+                subjects = graph.retire_overlapping_version_occurrences(
+                    namespace, by_namespace[namespace], run_id=run_id, incarnation=incarnation,
+                    epoch=int(claim["epoch"]))
+                done = _rebuild_subjects(
+                    state_service, namespace,
+                    set(subjects) | set(claim.get("rebuild_subjects") or []), history=history,
+                    failed=failed)
+            finally:
+                graph.release_counting_claim(
+                    namespace, run_id=run_id, incarnation=incarnation,
+                    **({"rebuilt_subjects": sorted(done)} if done else {}))
+        except Exception:
+            logger.exception("counting: overlapping versions for %s failed", namespace)
+
+
 def _sweep_subjects(
     graph_adapter: CountingConsolidationGraph,
     svc: object,

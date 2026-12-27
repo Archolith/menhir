@@ -21,6 +21,7 @@ from menhir.services.counting_consolidation_core import (
 from menhir.services.counting_consolidation_decide import _DecideContext, _decide_and_rebuild
 from menhir.services.counting_consolidation_rebuild import (
     reversion_carried, _rebuild_subjects, _rebuild_page, _rebuild_owed_namespaces,
+    _resolve_overlapping_versions,
 )
 
 def build_counting_context(
@@ -131,6 +132,13 @@ def run_counting_consolidation(
 
     if service is not None:
         run_id = uuid4().hex
+        # Rows of two perceiver versions left live over one turn (a counting-version change): retire
+        # the newer reading and rebuild its subject. Runs for an explicit namespace too, costs no model
+        # call, and is fenced like the owed rebuilds below.
+        _resolve_overlapping_versions(
+            graph_adapter, state_service, namespaces=namespaces, run_id=run_id,
+            limit=config.max_namespaces, lease_seconds=config.lease_seconds,
+            history=config.scalar_history_enabled, failed=rebuilds_failed)
         # Listed here, after the scalar phase, so turns scalars finished this pass are counted now.
         if namespaces is not None:
             targets = list(dict.fromkeys(namespaces))
