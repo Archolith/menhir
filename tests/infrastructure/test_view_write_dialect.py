@@ -9,7 +9,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, ClassVar
 
+import pytest
+
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.view_write_repository import ViewWriteRepositoryMixin
+
+pytestmark = pytest.mark.unit
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
@@ -25,6 +30,15 @@ class _Neo4jStore:
 
 class _FalkorStore(_Neo4jStore):
     cypher_engine: ClassVar[str] = "falkor"
+
+
+class _RecordingFalkorRepository(FalkorLiteRepository):
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def execute(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        self.calls.append((query, args, kwargs))
+        return []
 
 
 class _FalkorWritePlan(_Neo4jStore):
@@ -48,6 +62,16 @@ def test_falkor_repository_gets_falkor_forms() -> None:
     assert repo._embedding_expression == "vecf32($emb)"
     assert repo._instant_expression(None) == "$view_now"
     assert repo._instant_expression("now") == "$now"
+
+
+def test_a_falkor_repository_gets_falkor_text_and_falkor_bindings_together() -> None:
+    store = _RecordingFalkorRepository()
+    repo = ViewWriteRepositoryMixin(store)
+    assert repo._instant_expression(None) == "$view_now"
+    repo._execute("Q", {"now": _NOW})
+    sent = store.calls[0][1][0]
+    assert sent["now"] == encode_instant(_NOW)
+    assert isinstance(sent["view_now"], str)
 
 
 def test_falkor_write_plan_gets_falkor_cypher_but_keeps_its_parameters() -> None:
