@@ -17,8 +17,9 @@ from menhir.domain.namespace import (
 from menhir.domain.preference import Preference, effective_scope, preference_key
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.repository_identity import remote_key
+from menhir.domain.retention import RETENTION_SOURCE_RELATIONSHIP, same_tenant_cypher
 from menhir.domain.retirement_marker import stored_memory_retired_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR, dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_filter_cypher,
@@ -130,22 +131,17 @@ def _observations(graph: _PreferenceGraph, namespace: str | None, uuids: list[st
     )
     if not keys:
         return []
-    native = dialect is FALKOR
     params["keys"] = list({row["pref"] for row in keys})
     rows = []
     for label in ("Episodic", "Entity"):
-        guard = (
-            f"n.scope = 'PERSISTENT' AND NOT ({memory_retired_cypher(native=native)})"
-            if label == "Entity" else
-            f"coalesce(n.processing_substage, '') <> 'deleted_by_user' AND NOT {stored_memory_retired_cypher('n')}"
-        )
+        guard = _live_source_clause(label, dialect)
         records = graph.neo4j.execute(
             f"""
             MATCH (n:{label})
             WHERE n.preference_key IN $keys AND n.preference_json IS NOT NULL
               AND n.type = 'PREFERENCE' AND {verified_memory_scope_cypher()}
               AND n.erased_at IS NULL AND coalesce(n.freshness, 'ACTIVE') <> 'GONE'
-              AND {guard}
+            {guard}
             {episode_erasure_filter_cypher("n")}
             RETURN n.uuid AS uuid, n.preference_key AS pref, n.preference_json AS metadata,
                    n.resolved_episode_uuid AS twin, toString(n.created_at) AS created,
@@ -177,22 +173,16 @@ def preference_scopes(
     wanted = set(episode_uuids)
     groups: dict[_Group, list[tuple[str, Preference]]] = defaultdict(list)
     refs: dict[str, set[_Group]] = defaultdict(set)
-    for row in sorted(rows, key=lambda r: (r["created"] or "", r["uuid"])):
-        try:
-            preference = Preference.from_json(row["metadata"])
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Invalid stored preference metadata") from exc
-        if (
-            preference.applies_to not in ("general", "project", "situation", "unknown")
-            or type(preference.explicit) is not bool
-            or (preference.project is not None and not isinstance(preference.project, str))
-            or (preference.situation is not None and not isinstance(preference.situation, str))
-            or (preference.applies_to == "situation") != bool(preference.situation)
-            or not isinstance(preference.project_ids, dict)
-            or not all(isinstance(v, str) and v for v in preference.project_ids.values())
-        ):
-            raise ValueError("Invalid stored preference scope")
-        key = row["owner"], row["pref"], preference.situation
+    ordered = [(row, _decode(row["metadata"])) for row in sorted(
+        rows, key=lambda r: (r["created"] or "", r["uuid"]),
+    )]
+    # Explicit corrections supersede all earlier interpretations of this exact
+    # instruction, even if they introduce or remove a condition. Inferred
+    # conditions alone must never contribute to unconditional widening.
+    corrected = {(row["owner"], row["pref"]) for row, pref in ordered if pref.explicit}
+    for row, preference in ordered:
+        identity = row["owner"], row["pref"]
+        key = (*identity, None if identity in corrected else preference.situation)
         groups[key].append((row["uuid"], preference))
         for uuid in wanted.intersection({row["uuid"], row["twin"], *row["aliases"]}):
             refs[uuid].add(key)
@@ -200,3 +190,45 @@ def preference_scopes(
         uuid: effective_scope(groups[next(iter(keys))], current)
         for uuid, keys in refs.items() if len(keys) == 1
     }
+
+
+def _decode(metadata: str) -> Preference:
+    try:
+        preference = Preference.from_json(metadata)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid stored preference metadata") from exc
+    if (
+        preference.applies_to not in ("general", "project", "situation", "unknown")
+        or type(preference.explicit) is not bool
+        or (preference.project is not None and not isinstance(preference.project, str))
+        or (preference.situation is not None and not isinstance(preference.situation, str))
+        or (preference.applies_to == "situation") != bool(preference.situation)
+        or not isinstance(preference.project_ids, dict)
+        or not all(isinstance(v, str) and v for v in preference.project_ids.values())
+    ):
+        raise ValueError("Invalid stored preference scope")
+    return preference
+
+def _live_source_clause(label: str, dialect: CypherDialect) -> str:
+    if label == "Episodic":
+        return (
+            "AND coalesce(n.processing_substage, '') <> 'deleted_by_user' "
+            f"AND NOT {stored_memory_retired_cypher('n')}"
+        )
+    if not dialect.native:
+        return f"AND n.scope = 'PERSISTENT' AND NOT ({memory_retired_cypher(native=False)})"
+    # Falkor cannot filter on an unbound pattern comprehension. Bind the
+    # mentioning episodes and the same-tenant retention count before filtering.
+    retired = memory_retired_cypher(
+        native=True, mentioning_episodes="mentions", source_retention_protected="retained > 0",
+    )
+    return f"""
+        AND n.scope = 'PERSISTENT'
+        OPTIONAL MATCH (src:Episodic)-[:{RETENTION_SOURCE_RELATIONSHIP}]->(n)
+        WHERE coalesce(src.user_flagged, false) AND {same_tenant_cypher("src", "n")}
+        WITH n, count(src) AS retained
+        OPTIONAL MATCH (ep:Episodic)-[:MENTIONS]->(n)
+        WITH n, retained, collect(ep) AS mentions
+        WHERE NOT ({retired})
+        WITH n
+    """

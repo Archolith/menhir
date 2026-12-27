@@ -189,7 +189,10 @@ class FalkorCandidateRepository:
             "preference_json": preference.to_json() if preference is not None else None,
             "preference_key": preference_key(normalized.content) if preference is not None else None,
             "preference_explicit": preference.explicit if preference is not None else None,
-            "candidate_projects": json.dumps(source_projects) if source_projects is not None else None,
+            "candidate_projects": (
+                json.dumps(preference.source_projects) if preference and preference.source_projects is not None
+                else json.dumps(source_projects) if source_projects is not None else None
+            ),
             "source_confidence": normalized.source_confidence,
             "now": now,
         }

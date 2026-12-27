@@ -831,6 +831,10 @@
   "src/menhir/infrastructure/personal_memory_queries.py": {
     "query": 2
   },
+  "src/menhir/infrastructure/preference_scopes.py": {
+    "driver": 5,
+    "query": 4
+  },
   "src/menhir/infrastructure/project_identity_binding.py": {
     "query": 14
   },

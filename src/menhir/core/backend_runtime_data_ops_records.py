@@ -110,9 +110,17 @@ class RecordReadsMixin:
         kwargs: dict[str, Any] = {"limit": limit}
         if namespace is not None:
             kwargs["namespace"] = namespace
-        return _to_jsonable(
-            await self._off_loop(self.built.graph_adapter.fetch_recent_memories, **kwargs)
-        )
+        from menhir.services.preference_recall import lookup_preference_scopes
+
+        graph = self.built.graph_adapter
+        rows = _to_jsonable(await self._off_loop(graph.fetch_recent_memories, **kwargs))
+        ids = [row["uuid"] for row in rows if row.get("uuid")]
+        # A startup workspace selects pins, never an indexed project.
+        scopes, _ = await lookup_preference_scopes(graph, ids, namespace, project=None)
+        for row in rows:
+            if row.get("uuid") in scopes:
+                row["preference_scope"] = scopes[row["uuid"]]
+        return rows
 
     async def fetch_flagged_memories(
         self,

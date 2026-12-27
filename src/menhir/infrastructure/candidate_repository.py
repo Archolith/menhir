@@ -66,7 +66,9 @@ _REVIEW_LOCK = """SET n._candidate_review_lock = true
 def pending_candidate_refresh(*, falkor: bool) -> str:
     """Re-push only a pending, plain candidate. Never re-create a deleted rejection."""
     lock = "WITH n WHERE n.scope = 'CANDIDATE'" if falkor else _REVIEW_LOCK
-    now = "$now" if falkor else "datetime($now)"
+    from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
+
+    now = (FALKOR if falkor else NEO4J).instant_parameter("now")
     return f"""
         MATCH (n:Entity {{source: $source, candidate_cluster_id: $cluster_id, namespace: $stamped_namespace}})
         WHERE n.scope = 'CANDIDATE'
@@ -74,15 +76,16 @@ def pending_candidate_refresh(*, falkor: bool) -> str:
           AND n.candidate_structured IS NULL
           AND $structured_json IS NULL
           AND coalesce(n.approval_state, '') <> 'done'
-          AND ($preference_json IS NULL OR (n.content = $content AND coalesce(n.preference_explicit, false) = false))
+          AND ($preference_json IS NULL OR n.content = $content)
         SET n.candidate_evidence_strength = $evidence_strength,
             n.candidate_distinct_sessions = $distinct_sessions,
             n.candidate_last_seen = $last_seen,
             n.candidate_notes = $notes,
             n.last_accessed = {now},
-            n.preference_json = coalesce($preference_json, n.preference_json),
+            n.preference_json = CASE WHEN n.preference_explicit = true THEN n.preference_json
+                                     ELSE coalesce($preference_json, n.preference_json) END,
             n.preference_key = coalesce($preference_key, n.preference_key),
-            n.preference_explicit = coalesce($preference_explicit, n.preference_explicit),
+            n.preference_explicit = coalesce(n.preference_explicit, false) OR coalesce($preference_explicit, false),
             n.type = CASE WHEN $preference_json IS NULL THEN n.type ELSE 'PREFERENCE' END,
             n.candidate_projects = coalesce($candidate_projects, n.candidate_projects)
         RETURN n.uuid AS uuid, n.scope AS scope, n.candidate_cluster_id AS cluster_id,
@@ -116,6 +119,10 @@ def _with_structured(row: dict[str, Any]) -> dict[str, Any]:
                 row[field] = json.loads(raw)
             except ValueError:
                 logger.warning("Candidate %s has unreadable %s", row.get("uuid"), stored)
+    # Source counts can change after the user has fixed the scope. The
+    # immutable statement and target remain on the original preference.
+    if row.get("preference") and "source_projects" in row:
+        row["preference"]["source_projects"] = row["source_projects"]
     raw = row.pop("structured_json", None)
     row["structured"] = None
     if raw:
@@ -404,7 +411,10 @@ class CandidateRepository:
             "preference_json": preference.to_json() if preference is not None else None,
             "preference_key": preference_key(normalized.content) if preference is not None else None,
             "preference_explicit": preference.explicit if preference is not None else None,
-            "candidate_projects": json.dumps(source_projects) if source_projects is not None else None,
+            "candidate_projects": (
+                json.dumps(preference.source_projects) if preference and preference.source_projects is not None
+                else json.dumps(source_projects) if source_projects is not None else None
+            ),
             "source_confidence": normalized.source_confidence,
             "now": now,
         }

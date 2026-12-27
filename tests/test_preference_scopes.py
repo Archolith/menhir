@@ -143,3 +143,22 @@ def test_incomplete_history_cannot_silently_discard_a_correction(monkeypatch) ->
     graph.neo4j.execute.side_effect = [[], [{"pref": "same"}], [{}, {}]]
     with pytest.raises(RuntimeError, match="exceeded"):
         preference_scopes(graph, ["a"], namespace="one", project=None)
+
+
+def test_explicit_situation_corrects_old_general_hits_until_erased(monkeypatch):
+    rows = []
+    def add(uuid, pref):
+        rows.append(dict(uuid=uuid, twin="t"+uuid, aliases=set(), owner="team", pref="key",
+                         metadata=pref.to_json(), created=uuid))
+
+    add("1", _project("a"))
+    add("2", _project("b"))
+    add("3", Preference("situation", situation="only in tests", explicit=True, project_ids={}))
+    add("4", _project("c"))
+    monkeypatch.setattr("menhir.infrastructure.preference_scopes._observations", lambda *_: rows)
+    scopes = preference_scopes(None, ["1", "t2", "3", "4"], namespace="team", project=None)
+    assert scopes["1"] == scopes["t2"] == scopes["3"] == scopes["4"]
+    assert scopes["1"]["situation"] == "only in tests"
+    assert not scopes["1"]["applies_here"]
+    rows.pop(2)
+    assert preference_scopes(None, ["1"], namespace="team", project=None)["1"]["applies_here"]

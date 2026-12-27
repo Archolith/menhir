@@ -149,3 +149,17 @@ async def test_preference_refresh_approval_and_rejection(store: Any) -> None:
     assert graph.reject_candidate(rejected, namespace="two")
     assert (await runtime.create_candidate(**payload, namespace="two"))["skipped"]
     assert not graph.list_candidates(namespace="two")
+
+    quote = "Only in alpha, use examples."
+    await runtime.create_candidate(
+        **candidate, namespace="three", applies_to="project", explicit=True, project="alpha",
+        user_statement=quote, source_projects=sources[:1],
+    )
+    updated = await runtime.create_candidate(**payload, namespace="three")
+    assert not updated.get("skipped")
+    pending = graph.list_candidates(namespace="three")[0]["preference"]
+    assert pending["source_projects"] == sources
+    assert pending["explicit"] and pending["project"] == "alpha" and pending["user_statement"] == quote
+    assert graph.promote_candidate(updated["uuid"], namespace="three")
+    scope = preference_scopes(graph, [updated["uuid"]], namespace="three", project="beta")
+    assert not scope[updated["uuid"]]["applies_here"]

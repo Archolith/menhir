@@ -13,7 +13,7 @@ def _text(value: object, field: str, limit: int) -> str | None:
         return None
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"Use at most {limit} characters for {field}.")
-    return prepare_memory_text(value.strip()) if value.strip() else None
+    return str(prepare_memory_text(value.strip())) if value.strip() else None
 
 
 def preference_input(

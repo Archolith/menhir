@@ -88,6 +88,7 @@ async def test_candidate_bridge_scopes_only_on_review_node() -> None:
     assert kwargs["type"] == "PREFERENCE" and kwargs["update_only"]
     assert pref.applies_to == "general" and not pref.explicit
     assert pref.source_projects[-1]["project"] is None
+    assert Preference.from_json(pref.to_json()) == pref
     assert "held for review" in receipt
     bridge.ingest.queue_episode_for_enrichment.assert_not_awaited()
     await tool.endpoint(**_CANDIDATE, source_projects=_SOURCES)
@@ -129,3 +130,17 @@ def test_candidates_store_scope_and_refresh_without_resurrection(repo) -> None:
     assert result["skipped"]
     assert "MATCH (n:Entity" in store.query and "MERGE" not in store.query
     assert "n.scope = 'CANDIDATE'" in store.query and "namespace: $stamped_namespace" in store.query
+    import json
+    from menhir.infrastructure.candidate_repository import _with_structured
+
+    original = Preference("project", project="alpha", explicit=True, user_statement="Only in alpha.")
+    updated = Preference("general", source_projects=_SOURCES)
+    candidate.create_candidate(**_CANDIDATE, preference=updated, update_only=True)
+    assert "WHEN n.preference_explicit = true THEN n.preference_json" in store.query
+    assert "AND coalesce(n.preference_explicit, false) = false" not in store.query
+    assert json.loads(store.params["candidate_projects"]) == _SOURCES
+    review = _with_structured({"preference_json": original.to_json(),
+                               "candidate_projects": store.params["candidate_projects"]})
+    assert review["preference"]["source_projects"] == _SOURCES
+    assert review["preference"]["user_statement"] == "Only in alpha."
+    assert review["preference"]["project"] == "alpha"

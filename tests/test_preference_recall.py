@@ -65,7 +65,32 @@ async def test_lookup_outage_keeps_source_but_does_not_imply_a_rule():
     service = RecallService(Mock(), graph, Mock())
     source = SourceMemory("episode", "Use spaces", None, .9, "mcp")
     hits = RecallResult("spaces", "knowledge", [], 0, 0, note="Earlier note.", source_memories=(source,))
-    result = await service._label_preferences(hits, "team", None)
+    from menhir.services.preference_recall import label_preferences
+
+    result = await label_preferences(service.graph_adapter, hits, "team", None)
     assert result.note.startswith("Earlier note. Preference scope unavailable")
     assert "internal diagnostics" not in result.note
     assert "context only" in _preference_label(result.source_memories[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outage", [False, True])
+async def test_recent_startup_never_assumes_a_project(outage):
+    from types import SimpleNamespace
+
+    from menhir.core.backend_runtime import RuntimeProvider
+
+    graph = Mock()
+    graph.fetch_recent_memories.return_value = [{"uuid": "p", "content": "Use spaces"}]
+    if outage:
+        graph.preference_scopes.side_effect = TimeoutError("internal")
+    else:
+        graph.preference_scopes.return_value = {
+            "p": {"applies_to": "project", "projects": ["alpha"], "applies_here": False}
+        }
+    runtime = RuntimeProvider(SimpleNamespace(graph_adapter=graph), None)
+    rows = await runtime.fetch_recent_memories(namespace="team")
+    graph.preference_scopes.assert_called_once_with(["p"], namespace="team", project=None)
+    scope = _compact_memory_item(rows[0], tag="recent")["preference_scope"]
+    assert scope["applies_here"] is False
+    assert scope["applies_to"] == ("unknown" if outage else "project")
