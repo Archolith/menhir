@@ -6,7 +6,6 @@ Part of menhir.cli.setup; re-exported by that facade.
 from __future__ import annotations
 
 import os
-import shutil
 import stat
 from pathlib import Path
 from menhir.cli.hook import install_hooks
@@ -19,8 +18,9 @@ from menhir.cli.cli_setup_core import (
 from menhir.cli.cli_setup_discovery import (
     is_checkout, _run_git, _git_hooks_path, _is_managed_hooks_path, _claude_settings_path, _claude_hooks_installed,
 )
-from menhir.cli.cli_setup_envwrite import upsert_env_keys, plan_env_text, _GENERATED_ENV_HEADER
-from menhir.cli.cli_setup_falkor import _falkor_platform_note
+from menhir.cli.cli_setup_env import _format_env_value
+from menhir.cli.cli_setup_envwrite import plan_env_text, _GENERATED_ENV_HEADER
+from menhir.cli.cli_setup_falkor import _atomic_write_text, _falkor_platform_note
 
 def inspect_setup(
     repo: Path,
@@ -112,6 +112,8 @@ def apply_setup(
             if (backend == "falkor" or explicit_falkor_path)
             else None
         )
+        if explicit_falkor_path and resolved_falkor_path is not None:
+            _format_env_value(str(resolved_falkor_path), key="MENHIR_FALKOR_PATH")
     except ValueError as exc:
         raise SetupError(str(exc)) from exc
 
@@ -126,21 +128,9 @@ def apply_setup(
     checkout = is_checkout(repo)
 
     if create_env:
-        env_example = repo / ".env.example"
-        if not env_path.exists():
-            env_path.parent.mkdir(parents=True, exist_ok=True)
-            if not env_example.is_file() and checkout:
-                raise SetupError(f"Missing environment template: {env_example}")
-            if env_example.is_file():
-                shutil.copyfile(env_example, env_path)
-            else:
-                env_path.write_text(_GENERATED_ENV_HEADER, encoding="utf-8", newline="\n")
-            # copyfile copies CONTENTS only, so the new file lands at the process
-            # default mode (typically 0o644). This file holds the Neo4j password and
-            # every API key, so restrict it before the operator is told to fill it in.
-            env_path.chmod(0o600)
-            changes.append(f"created {env_path}")
-            changes.extend(_restrict_secret_file(env_path))
+        planned_text, created_changes = _planned_env_text(repo, env_path)
+        new_env = bool(created_changes)
+        update_changes: list[str] = []
         for updates, preserve_nonempty in _env_update_steps(
             provider,
             backend=backend,
@@ -148,7 +138,19 @@ def apply_setup(
             resolved_falkor_path=resolved_falkor_path,
             explicit_falkor_path=explicit_falkor_path,
         ):
-            changes.extend(upsert_env_keys(env_path, updates, preserve_nonempty=preserve_nonempty))
+            planned_text, step_changes = plan_env_text(
+                planned_text, updates, preserve_nonempty=preserve_nonempty
+            )
+            update_changes.extend(step_changes)
+        if new_env or update_changes:
+            _atomic_write_text(env_path, planned_text)
+        changes.extend(created_changes)
+        if new_env:
+            # The file holds the Neo4j password and every API key, so restrict it before
+            # the operator is told to fill it in.
+            env_path.chmod(0o600)
+            changes.extend(_restrict_secret_file(env_path))
+        changes.extend(update_changes)
 
     if configure_git_hooks and not checkout:
         # Nothing to hook: a pip install has no working tree. Reported rather than skipped
