@@ -25,6 +25,7 @@ dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
 anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
 stored vector           ``x`` (a list of floats)        ``vecf32(x)``
+vector or NULL          ``x`` (a list or NULL)          ``CASE`` around ``vecf32(x)``
 cosine similarity       ``vector.similarity.cosine(x, y)``  ``(2 - vec.cosineDistance(x, vecf32(y))) / 2``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
@@ -213,9 +214,15 @@ class CypherDialect:
         """A list of floats as the engine stores an embedding.
 
         FalkorDB needs ``vecf32`` for a property its vector functions and indexes read; Neo4j stores
-        the list. ``vecf32(NULL)`` is an error, so guard a nullable value with ``CASE``.
+        the list. ``vecf32(NULL)`` is an error, so use ``vector_or_null`` for a nullable value.
         """
         return f"vecf32({expr})" if self.native else expr
+
+    def vector_or_null(self, expr: str) -> str:
+        """``vector(expr)``, or NULL when ``expr`` is NULL."""
+        if self.native:
+            return f"CASE WHEN {expr} IS NULL THEN null ELSE {self.vector(expr)} END"
+        return expr
 
     def cosine_similarity(self, stored: str, query: str) -> str:
         """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale.
