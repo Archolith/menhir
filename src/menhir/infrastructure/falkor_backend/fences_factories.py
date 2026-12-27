@@ -35,6 +35,10 @@ class FencesFactoriesMixin:
     def scheduler_projection_lifecycle(self) -> ProjectionLifecycle:
         return self.projection_lifecycle()
 
+    @property
+    def embedded(self) -> bool:
+        return True
+
     def client_read_timeout_seconds(self) -> float | None:
         # Embedded Falkor does not get a Neo4j server-provided socket deadline.
         return None

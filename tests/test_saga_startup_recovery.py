@@ -146,6 +146,32 @@ def test_preflight_uses_the_dispatcher_it_was_given(monkeypatch):
     assert isinstance(report, PreflightReport)
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_only_a_separate_graph_server_is_warned_about_its_read_deadline(
+    monkeypatch, tmp_path, engine
+):
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.services.saga_preflight import run_preflight
+
+    monkeypatch.setenv(oo.HOST_PID_NAMESPACE_ENV, "1")
+    monkeypatch.setenv(oo.SAGA_WRITERS_GATE_AWARE_ENV, "1")
+    store = (
+        FalkorLiteRepository(tmp_path / "graph.rdb") if engine == "falkor"
+        else types.SimpleNamespace(client_read_timeout_seconds=lambda: None)
+    )
+    adapter = types.SimpleNamespace(backend=build_graph_backend(store))
+    dispatcher = types.SimpleNamespace(
+        observe=_Run, handlers={"merge": types.SimpleNamespace(graph_adapter=adapter)}
+    )
+
+    report = run_preflight(dispatcher)
+
+    assert report.clean is True
+    assert any("Neo4j connection" in w for w in report.warnings) is (engine == "neo4j")
+    assert report.client_read_timeout_measured is (engine == "neo4j")
+
+
 # --------------------------------------------------------------------------- the startup barrier
 
 
