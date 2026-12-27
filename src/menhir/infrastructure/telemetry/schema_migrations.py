@@ -660,6 +660,9 @@ def clear_unreachable_call_text_once(conn: sqlite3.Connection) -> None:
     """
     if conn.execute("SELECT 1 FROM unreachable_call_text_cleared LIMIT 1").fetchone():
         return
+    if conn.in_transaction:
+        # The scan below must not hold the write lock, nor a failure undo the caller's work.
+        conn.commit()
     entries = [entry for entry in CONTENT_COLUMNS if entry.table == "mcp_events"]
     unreachable = " AND ".join(sorted({f"({unreachable_row_sql(entry)})" for entry in entries}))
     has_text = " OR ".join(f"({e.column} IS NOT NULL AND {e.column} != '')" for e in entries)

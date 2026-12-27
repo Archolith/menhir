@@ -130,8 +130,8 @@ namespace delete and unmerge do not depend on either switch.
   times and outcomes. If that fails, erases report `erased_incomplete` until a later start
   finishes it.
 - **The MCP call log keeps a row for each erase call**, and for later calls that name an erased
-  memory. The row holds the memory's id, the time and the outcome, but no text, and stays until
-  normal log cleanup removes it.
+  memory. The row holds the memory's id, the time and the outcome, but no text, and is
+  removed with the rest of the log after 30 days (`MENHIR_TELEMETRY_OBSERVABILITY_RETENTION_DAYS`).
 - **`menhir erasure-blank-views [--apply] [--json]`** blanks the Views that erases done before this
   change retired but left with their text: the Views retired with reason
   `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version
