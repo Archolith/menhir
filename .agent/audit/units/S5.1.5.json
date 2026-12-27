@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S5.1.5",
   "title": "Structure graph writer",
-  "responsibility": "The Cypher writer that publishes one ProjectScanResult into the structure graph: StructureGraphWriter and its write mixins (project write order and completion marker, document writes, indexed-binding refresh, mtime reads, identity-keyed owner arms, stale-entity and stale-edge pruning, batch entity/symbol/edge MERGEs, inferred cross-project edges), the split of a large scan into folder steps that each fit one transaction (structure_publication.py), plus the Falkor backend mixin that admits a structure writer under the fence before delegating to it. The structure_queries_reads mixin the facade composes is the 13 query modes and belongs to S5.2; the identity settle/fence/transfer machinery belongs to S5.1.4. Also owns taking over rows that earlier identities left under a project's name, and keeping the row of a removed file while a memory or todo still points at it.",
+  "responsibility": "The Cypher writer that publishes one ProjectScanResult into the structure graph: StructureGraphWriter and its write mixins (project write order and completion marker, document writes, indexed-binding refresh, mtime reads, identity-keyed owner arms, stale-entity and stale-edge pruning, batch entity/symbol/edge MERGEs, inferred cross-project edges), the split of a large scan into folder steps that each fit one transaction (structure_publication.py), the plan that composes a publication into one FalkorDB command (falkor_structure_publication.py), plus the Falkor backend mixin that admits a structure writer under the fence before delegating to it. The structure_queries_reads mixin the facade composes is the 13 query modes and belongs to S5.2; the identity settle/fence/transfer machinery belongs to S5.1.4. Also owns taking over rows that earlier identities left under a project's name, and keeping the row of a removed file while a memory or todo still points at it.",
   "parent": "S5.1",
   "risk": "high",
   "owns": [
@@ -11,6 +11,7 @@
     "src/menhir/infrastructure/structure_queries_project.py",
     "src/menhir/infrastructure/structure_queries_folders.py",
     "src/menhir/infrastructure/structure_publication.py",
+    "src/menhir/infrastructure/falkor_structure_publication.py",
     "src/menhir/infrastructure/structure_queries_index.py",
     "src/menhir/infrastructure/structure_queries_cleanup.py",
     "src/menhir/infrastructure/structure_queries_writes.py",
@@ -47,12 +48,14 @@
     "tests/test_structure_edges_c2.py",
     "tests/infrastructure/test_cf99_prune_identity_keying.py",
     "tests/infrastructure/test_cf257_detached_write_identity.py",
-    "tests/test_structure_adopt.py"
+    "tests/test_structure_adopt.py",
+    "tests/infrastructure/test_falkor_native_publication.py",
+    "tests/infrastructure/test_structure_nested_repo_root.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "Facade composition: StructureGraphWriter is a dataclass over neo4j and a keyword-only _backend, composed from ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin and StructureWritesMixin (structure_queries.py:84-90). The re-exported names in __all__ (structure_queries.py:58-81) are what existing callers and tests import, including private helpers, so removing one is a breaking change. Production constructors include StructureGraphWriter(self._store, _backend=self) in falkor_backend/fences_factories.py:113-116 and neo4j_backend/backend_reads.py:46-49, StructureGraphWriter(self._store) in falkor_backend/structure_writes.py:110 and :139 and StructureGraphWriter(ReadCapture()) and StructureGraphWriter(repository) in falkor.py:796 and :827, and StructureGraphWriter(tx) inside the Neo4j transaction callbacks (neo4j_backend/schema_structure.py:178, 231, 268)."
+      "text": "Facade composition: StructureGraphWriter is a dataclass over neo4j and a keyword-only _backend, composed from ProjectWriteMixin, IndexMixin, CleanupMixin, StructureReadMixin and StructureWritesMixin (structure_queries.py:84-90). The re-exported names in __all__ (structure_queries.py:58-81) are what existing callers and tests import, including private helpers, so removing one is a breaking change. Production constructors include StructureGraphWriter(self._store, _backend=self) in falkor_backend/fences_factories.py:113-116 and neo4j_backend/backend_reads.py:46-49, StructureGraphWriter(self._store) in falkor_backend/structure_writes.py:110 and :139 and StructureGraphWriter(ReadCapture()) and StructureGraphWriter(repository) in falkor_structure_publication.py:129, :162 and :167, and StructureGraphWriter(tx) inside the Neo4j transaction callbacks (neo4j_backend/schema_structure.py:178, 231, 268)."
     },
     {
       "id": "I2",
@@ -88,7 +91,7 @@
     },
     {
       "id": "I10",
-      "text": "Wrappers with no production caller, possible-issue #1301: StructureGraphWriter.get_project_coverage and which_paths_indexed only forward to the backend's structure_reads (structure_queries_index.py:94-114), and a grep of src finds no caller of them on a writer (graph_structure_reads.py:160 and :696 call the reads class's own methods). The methods that production does call are write_project (neo4j_backend/schema_structure.py:178; the planner subclass in falkor.py:814-836), write_document (schema_structure.py:231; falkor_backend/structure_writes.py:110) and refresh_indexed_binding (schema_structure.py:268; falkor_backend/structure_writes.py:139). Callers of get_beacon_evidence_guard and get_beacon_evidence_guard_by_id go through the beacon evidence reader protocol and were not traced for this unit."
+      "text": "Wrappers with no production caller, possible-issue #1301: StructureGraphWriter.get_project_coverage and which_paths_indexed only forward to the backend's structure_reads (structure_queries_index.py:94-114), and a grep of src finds no caller of them on a writer (graph_structure_reads.py:160 and :696 call the reads class's own methods). The methods that production does call are write_project (neo4j_backend/schema_structure.py:178; the planner subclass in falkor_structure_publication.py:147-176), write_document (schema_structure.py:231; falkor_backend/structure_writes.py:110) and refresh_indexed_binding (schema_structure.py:268; falkor_backend/structure_writes.py:139). Callers of get_beacon_evidence_guard and get_beacon_evidence_guard_by_id go through the beacon evidence reader protocol and were not traced for this unit."
     }
   ],
   "audits": [

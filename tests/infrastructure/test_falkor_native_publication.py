@@ -16,6 +16,7 @@ from menhir.core import runtime_preflight
 from menhir.core.runtime import start_runtime, stop_runtime
 from menhir.infrastructure import falkor
 from menhir.infrastructure.falkor import FalkorStoreBusy
+from menhir.infrastructure.falkor_structure_publication import project_publication_statement
 from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
 from menhir.infrastructure.project_identity_binding import root_key_for
 from menhir.infrastructure.project_scanner import DirEntry, FileEntry, ProjectScanResult
@@ -450,7 +451,7 @@ class _EmptyRepo:
 def test_publication_statement_guards_name_ownership_before_any_project_write() -> None:
     """Offline: the composed FalkorDB command checks the name BEFORE writing the project."""
     claim = _race_claim("offline-project")
-    statement, _ = falkor._project_publication_statement(
+    statement, _ = project_publication_statement(
         _EmptyRepo(), claim, _race_scan(_RACE_NAME, claim), "session", "user"
     )
 
