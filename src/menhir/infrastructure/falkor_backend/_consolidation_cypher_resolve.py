@@ -5,6 +5,7 @@ Part of menhir.infrastructure.falkor_backend._consolidation_cypher; re-exported 
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from itertools import combinations
 from typing import Any
 from uuid import uuid4
@@ -23,7 +24,11 @@ from menhir.infrastructure.graph_text_inventory import (
     ABSORBED_BLOCK_SEPARATOR,
     absorbed_via_links,
 )
-from menhir.infrastructure.fence_reasons import resolve_refusal_detail
+from menhir.infrastructure.fence_reasons import (
+    SEVERAL_NAMESPACES,
+    resolve_refusal_detail,
+    several_namespaces_detail,
+)
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
 from menhir.infrastructure.falkor_backend._consolidation_cypher_gates import (
     _bridge_neighbor_read, _eligible_bridge_neighbors_falkor,
@@ -57,7 +62,13 @@ def resolve_conflict_group_falkor(
     namespace_params = tenant_scope_params(namespace_value)
     group_params = {"group_id": conflict_group_id, **namespace_params}
 
+    def refuse_several_namespaces(fence_keys: Iterable[object]) -> None:
+        detail = several_namespaces_detail(fence_keys)
+        if detail is not None:
+            raise refused_exc_cls(SEVERAL_NAMESPACES, detail)
+
     if action == "keep_both":
+        # One statement: a group in several namespaces is found and left alone atomically (#1346).
         with repo.fence_locks.hold("conflict:governance"):
             rows = repo.execute(
                 f"""
@@ -68,12 +79,18 @@ def resolve_conflict_group_falkor(
                 {_reTAINING_view_optional("n")}
                 WITH n, count(_rv) AS _rv_cnt
                 WHERE _rv_cnt = 0
-                SET n.conflict_status = $resolution_status,
-                    n.conflict_group_id = null
-                RETURN count(n) AS resolved, collect(n.uuid) AS member_uuids
+                WITH collect(n) AS members,
+                     collect(DISTINCT {fence_key_cypher("n")}) AS fence_keys
+                FOREACH (m IN CASE WHEN size(fence_keys) < 2 THEN members ELSE [] END |
+                    SET m.conflict_status = $resolution_status,
+                        m.conflict_group_id = null
+                )
+                RETURN size(members) AS resolved, [m IN members | m.uuid] AS member_uuids,
+                       fence_keys
                 """,
                 params={**group_params, "resolution_status": resolution_status},
             )
+        refuse_several_namespaces(rows[0].get("fence_keys") or [] if rows else [])
         resolved = int(rows[0].get("resolved", 0)) if rows else 0
         member_uuids_written = (
             sorted(str(u) for u in (rows[0].get("member_uuids") or []) if u) if rows else []
@@ -146,6 +163,7 @@ def resolve_conflict_group_falkor(
         """,
         params=group_params,
     )
+    refuse_several_namespaces(r.get("fence_key") for r in members)
     # The text the resolve reads and writes is the keep's and the removed members'; the other
     # members only change their conflict state.
     text_uuids = [keep_uuid, *validated_removals(members)]
@@ -183,6 +201,7 @@ def resolve_conflict_group_falkor(
                 "the group's members changed since they were read: "
                 + ", ".join(sorted(set(by_uuid) ^ set(fence_keys))),
             )
+        refuse_several_namespaces(r.get("fence_key") for r in locked_rows)
         try:
             remove_uuids = validated_removals(locked_rows)
         except Exception as exc:
@@ -211,11 +230,6 @@ def resolve_conflict_group_falkor(
                 continue
             if action == "discard_new" and overlap_fn(keep_content, remove_content) >= 0.85:
                 continue
-            if str(target.get("fence_key") or "default") != copy_key:
-                raise refused_exc_cls(
-                    "fence_key_mismatch",
-                    f"{target_uuid} is in another erasure namespace than keep {keep_uuid}",
-                )
             absorbed_date = _today_iso()
             block = (
                 f"{ABSORBED_BLOCK_SEPARATOR}{target_uuid}) on {absorbed_date} ---\n"
@@ -296,6 +310,7 @@ def resolve_conflict_group_falkor(
             **group_params,
             **bridge_scope_params,
             "keep_uuid": keep_uuid,
+            "copy_key": copy_key,
             "remove_uuids": remove_uuids,
             "resolution_status": resolution_status,
             "allow_promoted": bool(allow_promoted_removal),
@@ -354,7 +369,9 @@ def resolve_conflict_group_falkor(
                   WHERE x IS NOT NULL] AS rest_list
             WITH keep_list, rem_list, rest_list,
                  ((NOT $need_absorb OR size(keep_list) = 1)
-                  AND size(rem_list) = size($remove_uuids)) AS can_apply
+                  AND size(rem_list) = size($remove_uuids)
+                  AND all(x IN (rem_list + rest_list)
+                          WHERE {fence_key_cypher("x")} = $copy_key)) AS can_apply
             UNWIND $bridge_sources AS expected
             OPTIONAL MATCH (n:Entity {{uuid: expected.removed_uuid}})
             {_bridge_neighbor_read(
@@ -410,12 +427,17 @@ def resolve_conflict_group_falkor(
             RETURN can_apply, bridges_match,
                    size(keep_list) AS keep_matched,
                    [x IN rem_list | x.uuid] AS removed_uuids,
+                   [x IN (rem_list + rest_list) | {fence_key_cypher("x")}] AS fence_keys,
                    CASE WHEN can_apply THEN size(rest_list) ELSE 0 END AS resolved,
                    sum(CASE WHEN can_bridge THEN 1 ELSE 0 END) AS edges_bridged
             """,
             atomic_params,
         )
         if not atomic_rows or not atomic_rows[0].get("can_apply"):
+            found_keys = (atomic_rows[0].get("fence_keys") or []) if atomic_rows else []
+            joined = several_namespaces_detail([copy_key, *found_keys])
+            if joined is not None:
+                raise refused_exc_cls(SEVERAL_NAMESPACES, joined)
             if atomic_rows and atomic_rows[0].get("bridges_match") is False:
                 raise refused_exc_cls(
                     "member_changed", "bridge neighbors changed during the resolve"

@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.cypher_dialect import FALKOR, CypherDialect, dialect_for
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.neo4j import Neo4jTransaction, SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.view_kind_registry import resolve_view_kinds
@@ -121,17 +122,22 @@ class ViewWriteRepositoryMixin(
         return bool(getattr(self.neo4j, "_is_falkor_write_plan", False))
 
     @property
+    def _dialect(self) -> CypherDialect:
+        """The Cypher the queries are written in. A FalkorDB write plan stages FalkorDB Cypher."""
+        return FALKOR if self._is_falkor_write_plan else dialect_for(self.neo4j)
+
+    @property
     def _is_falkor(self) -> bool:
-        return isinstance(self.neo4j, FalkorLiteRepository) or self._is_falkor_write_plan
+        return self._dialect.native
 
     @property
     def _embedding_expression(self) -> str:
-        return "vecf32($emb)" if self._is_falkor else "$emb"
+        return self._dialect.vector("$emb")
 
     def _instant_expression(self, parameter: str | None = None) -> str:
-        if self._is_falkor:
-            return "$" + (parameter or "view_now")
-        return "datetime($" + parameter + ")" if parameter else "datetime()"
+        if parameter:
+            return self._dialect.instant_parameter(parameter)
+        return self._dialect.now("view_now")
 
     def _execute(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         if not isinstance(self.neo4j, FalkorLiteRepository):

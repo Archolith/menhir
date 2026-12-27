@@ -15,10 +15,15 @@ from menhir.infrastructure.claim_reread_block import (
     reread_blocked_sources_statement,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect
-from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
+from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, ErasureTargetMovedError
 from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
+from menhir.infrastructure.owed_counts_carry import (
+    drop_absent_owed_subjects_statement,
+    drop_erased_owed_subjects_calls,
+    reset_watermarks_cypher,
+)
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
     blanked_property_names,
@@ -142,7 +147,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                 "evidence erasure target resolves to multiple canonical namespaces; refusing "
                 "an unfenced cross-namespace mutation"
             )
-        return self._delete_memory_with_scalar_cascade_in_namespace(
+        result = self._delete_memory_with_scalar_cascade_in_namespace(
             node_uuid,
             operation_id=operation_id,
             namespace_key=namespace_keys[0],
@@ -150,6 +155,17 @@ class MemoryErasureMixin(MemoryQueryBase):
             erased_uuids=erased or [node_uuid],
             deletable_entity_uuids=deletable_entity_uuids,
             attempt=attempt,
+        )
+        if result is not None:
+            return result
+        # Nothing matched: the target went away or changed namespace after the read above (#1324).
+        if self.erase_target_namespace_keys(node_uuid):
+            # Not retried here: this attempt sealed the namespace first read, not the current one.
+            raise ErasureTargetMovedError(
+                "erase target still exists but was not deleted: its namespace changed during the erase"
+            )
+        return self._erase_absent_target(
+            node_uuid, erased or [node_uuid], scope, receipt_op, operation_id, attempt
         )
 
     @staticmethod
@@ -191,7 +207,8 @@ class MemoryErasureMixin(MemoryQueryBase):
         operation_id: str,
         attempt: ErasureAttempt | None,
     ) -> dict[str, Any]:
-        """Clean the retired Views, stale-anchor notes, edges and raw captures of a target gone."""
+        """Clean what still names a target already gone: retired Views, stale-anchor notes, edges,
+        raw captures and the lists of counts still owed."""
         view_counts = self._erase_absent_views(node_uuid, scope, operation_id, attempt)
         note_params: dict[str, Any] = {"erased_uuids": erased}
         if scope:
@@ -231,6 +248,18 @@ class MemoryErasureMixin(MemoryQueryBase):
             int(note_rows[0].get("leftover_notes_deleted") or 0) if note_rows else 0
         )
         result.update(view_counts)
+        owed_params: dict[str, Any] = {
+            "gone_uuids": [*erased, *result["derived_entities_deleted_uuids"]]
+        }
+        if scope:
+            owed_params["namespace_key"] = scope
+        self._execute_erasure(
+            drop_absent_owed_subjects_statement(
+                f"{fence_key_cypher('cw')} = $namespace_key" if scope else ""
+            ),
+            params=owed_params,
+            attempt=attempt,
+        )
         if receipt_op is not None:
             blocked_params: dict[str, Any] = {"receipt_op": receipt_op}
             if scope:
@@ -578,8 +607,7 @@ class MemoryErasureMixin(MemoryQueryBase):
                       AND (coalesce(w.group_id, w.namespace, '') = ns
                            OR (ns = 'default'
                                AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
-                    WITH collect(DISTINCT w) AS watermarks
-                    FOREACH (w IN watermarks | DETACH DELETE w)
+                    {reset_watermarks_cypher()}
                     RETURN size([w IN watermarks WHERE w IS NOT NULL]) AS watermarks_reset
                 }}
                 RETURN size(current_views) AS dependent_views_retired,
@@ -597,8 +625,8 @@ class MemoryErasureMixin(MemoryQueryBase):
         erased_uuids: Sequence[str] | None = None,
         deletable_entity_uuids: Sequence[str] | None = None,
         attempt: ErasureAttempt | None = None,
-    ) -> dict[str, Any]:
-        """Apply one erasure after locking and revalidating its preflight namespace."""
+    ) -> dict[str, Any] | None:
+        """Apply one erasure after locking and revalidating its preflight namespace; None on a miss."""
         dialect = self._dialect
         native = dialect.native
         erased = list(erased_uuids) if erased_uuids else [node_uuid]
@@ -768,6 +796,8 @@ class MemoryErasureMixin(MemoryQueryBase):
                 FOREACH (v IN stale_notes | DETACH DELETE v)
                 RETURN size([v IN stale_notes WHERE v IS NOT NULL]) AS stale_notes_deleted
             }}
+            {drop_erased_owed_subjects_calls("[$node_uuid] + entities_deleted_uuids",
+                                             imports="entities_deleted_uuids")}
             // Only the target owns artifact evidence; evidence shared with another owner stays.
             CALL {{
                 OPTIONAL MATCH (:Entity {{uuid: $node_uuid}})-[:SUPPORTED_BY]->(candidate:Evidence)
@@ -945,8 +975,8 @@ class MemoryErasureMixin(MemoryQueryBase):
             require_listed=True,
         )
         if not rows:
-            return self._empty_memory_erasure_result()
-        row = dict(rows[0]) if rows else {}
+            return None
+        row = dict(rows[0])
         return {
             "touched": bool(int(row.get("memory_touched", 0) or 0)
                             or int(row.get("assertions_deleted", 0) or 0)),

@@ -341,6 +341,14 @@ _MISSING_SUBJECTS_NAME_NEEDED = {
 _NAMED_MEMORY_UNSCOPED_WARNING = (
     "the matching name resolves to no single namespace, so this finish is not limited to one namespace"
 )
+_MOVED_TARGETS_WARNING = (
+    "part of this erase is now outside its namespace, and this finish erases it there: "
+)
+_OUTSIDE_NAMESPACE_HINT = (
+    "; part of this erase may now be in a namespace the erase was not allowed to touch. To erase it "
+    "there too, run this command again with --memory UUID, the memory the erase was for; without "
+    "--apply it lists what would be erased where"
+)
 _BLANK_NAME_REFUSAL = "--memory and --namespace must not be blank"
 
 
@@ -369,13 +377,16 @@ def _is_namespace_row(row: Mapping[str, Any]) -> bool:
     return isinstance(target, str) and target.startswith(NAMESPACE_KEY_PREFIX)
 
 
-def _named_memory_is_unscoped(
-    handler: object, op_id: str, named: EraseName | None = None
-) -> bool:
-    check = getattr(handler, "named_memory_is_unscoped", None)
-    if not callable(check):
-        return False
-    return bool(check(op_id) if named is None else check(op_id, named=named))
+def _named_memory_warning(
+    handler: ErasureCoordinator, op_id: str, named: EraseName
+) -> str | None:
+    """What finishing by this name reaches outside the erase's namespace, or None."""
+    reach = handler.named_memory_reach(op_id, named=named)
+    if reach is None:
+        return _NAMED_MEMORY_UNSCOPED_WARNING
+    if not reach:
+        return None
+    return _MOVED_TARGETS_WARNING + ", ".join(f"{uuid} in {key}" for uuid, key in reach.items())
 
 
 def _missing_inventory_name(
@@ -417,9 +428,11 @@ def _erase_name_check(
         if apply:
             return None, _refuse(needed, **context)
         return needed, None
-    if damaged and named is not None and named.memory and not apply:
-        if _named_memory_is_unscoped(handler, op_id, named):
-            return _NAMED_MEMORY_UNSCOPED_WARNING, None
+    if named is not None and named.memory and not apply:
+        try:
+            return _named_memory_warning(handler, op_id, named), None
+        except Exception as exc:  # noqa: BLE001
+            return None, _refuse(f"name check failed: {type(exc).__name__}", **context)
     return None, None
 
 
@@ -797,6 +810,8 @@ def _restore_needs_review(
             return _refuse(message, quarantined=False, **context)
         raise exc
     if isinstance(exc, Exception):
+        if isinstance(exc, PermissionError):
+            message += _OUTSIDE_NAMESPACE_HINT
         return _refuse(message, quarantined=True, **context)
     raise exc
 

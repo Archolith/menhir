@@ -44,7 +44,7 @@ _LEGACY_UNADDRESSABLE: dict[str, tuple[str, ...]] = {
 #:
 #: Owner ruling 2026-08-21: *"There is very little value in preserving historical raw
 #: prompt/memory snippets inside an observability sidecar."* Measured on the live sidecar, these
-#: five account for 6,131 of 218,921 rows; everything else is scheduler, enrichment and identity
+#: operations account for 6,131 of 218,921 rows; everything else is scheduler, enrichment and identity
 #: telemetry whose previews are operation shape (`{"max_age_hours": 4.0}`) and carry nothing to
 #: erase.
 #:

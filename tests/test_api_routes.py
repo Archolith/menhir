@@ -1453,3 +1453,28 @@ class TestOwnEraseId:
         from menhir.services import erasure_resend
 
         assert BLOCKING_ERASE_REASONS == set(erasure_resend._MESSAGES)
+
+
+@pytest.mark.parametrize("char", ["q", "😀"])
+def test_recall_length_limit_precedes_backend(client, fake_backend, char) -> None:
+    response = client.post("/api/recall", json={"query": char * 8001})
+    assert response.status_code == 422
+    fake_backend.recall.assert_not_awaited()
+
+    query = char * 8000
+    assert client.post("/api/recall", json={"query": query}).status_code == 200
+    assert fake_backend.recall.await_args.args[0] == query
+
+
+@pytest.mark.asyncio
+async def test_oversized_recall_stops_before_pipeline(monkeypatch) -> None:
+    from menhir.services import recall_service
+
+    pipeline = AsyncMock()
+    monkeypatch.setattr(recall_service, "run_recall", pipeline)
+    service = recall_service.RecallService(
+        graphiti_client=Mock(), graph_adapter=Mock(), scoring_service=Mock(),
+    )
+    with pytest.raises(ValueError, match="8000"):
+        await service.recall("q" * 8001)
+    pipeline.assert_not_awaited()

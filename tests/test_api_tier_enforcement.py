@@ -93,7 +93,9 @@ def test_project_observation_apply_requires_agent():
 
 def test_destructive_ops_require_operator():
     for op in ("delete_memory", "delete_namespace", "recover_orphans",
-               "resolve_conflict_group", "scheduler_force_takeover"):
+               "resolve_conflict_group", "scheduler_force_takeover", "erase_status",
+               "decide_merge_proposal", "decide_split_suggestion", "request_entity_split",
+               "request_entity_split_undo"):
         assert _required_tier_for_operation(op) == "operator", op
 
 
@@ -104,22 +106,48 @@ def test_write_ops_require_agent():
 
 def test_read_ops_are_readonly():
     for op in ("recall", "build_context", "fetch_memory_overview", "list_todos",
-               "scheduler_status_snapshot", "get_queue_depth"):
+               "scheduler_status_snapshot", "get_queue_depth", "get_entity_profile",
+               "list_entities", "list_merge_proposals", "list_split_suggestions"):
         assert _required_tier_for_operation(op) == "readonly", op
 
 
+@pytest.mark.parametrize("operation", ["queue_episode", "delete_memory", "unknown_read"])
+def test_tier_validation_rejects_overlap_and_unknown_operations(monkeypatch, operation):
+    from menhir.api import routes_support_admin as admin
+
+    monkeypatch.setattr(admin, "_OP_TIER_READONLY", admin._OP_TIER_READONLY | {operation})
+    with pytest.raises(RuntimeError, match=operation):
+        admin._validate_operation_tiers()
+
+
+def test_readonly_operations_follow_read_naming_conventions():
+    from menhir.api.routes_support_admin import _OP_TIER_READONLY
+
+    prefixes = ("recall", "build_context", "view_entropy", "fetch_", "list_", "get_",
+                "query_", "scheduler_status", "circuit_breaker", "embedding_cache")
+    for operation in _OP_TIER_READONLY:
+        assert operation.startswith(prefixes), operation
+
+
 def test_every_backend_method_has_a_deliberate_tier():
-    # The remainder rule makes the policy total, but every REMAINDER op must genuinely be a
-    # read: enforce the naming convention so a future mutating op named outside it cannot
-    # silently land in the readonly bucket (implicit policy is forbidden).
-    read_prefixes = ("recall", "build_context", "view_entropy", "fetch_", "list_", "get_",
-                     "query_", "scheduler_status", "circuit_breaker", "embedding_cache")
-    remainder = _BACKEND_METHODS - _OP_TIER_OPERATOR - _OP_TIER_AGENT
-    for op in sorted(remainder):
-        assert op.startswith(read_prefixes), (
-            f"backend op {op!r} is unclassified and does not look read-only — "
-            "add it to _OP_TIER_OPERATOR or _OP_TIER_AGENT (or the read prefixes)"
-        )
+    from menhir.api.routes_support_admin import _OP_TIER_READONLY
+
+    tiers = {"readonly": _OP_TIER_READONLY, "agent": _OP_TIER_AGENT, "operator": _OP_TIER_OPERATOR}
+    assert set().union(*tiers.values()) == _BACKEND_METHODS
+    for operation in _BACKEND_METHODS:
+        assigned = [name for name, methods in tiers.items() if operation in methods]
+        assert assigned == [_required_tier_for_operation(operation)], operation
+
+
+@pytest.mark.parametrize("operation", ["new_write", "fetch_new_report"])
+def test_unclassified_backend_method_is_refused_even_if_allowlisted(monkeypatch, operation):
+    from menhir.api import routes_support_admin as admin
+
+    monkeypatch.setattr(admin, "_BACKEND_METHODS", _BACKEND_METHODS | {operation})
+    with pytest.raises(RuntimeError, match="missing="):
+        admin._validate_operation_tiers()
+    with pytest.raises(RuntimeError, match="Unclassified backend operation"):
+        _required_tier_for_operation(operation)
 
 
 # ---------------------------------------------------------------------------
