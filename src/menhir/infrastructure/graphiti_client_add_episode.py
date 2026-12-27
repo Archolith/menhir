@@ -170,7 +170,7 @@ class AddEpisodeMixin:
             )
         self._indices_ready = True
 
-    async def _await_falkor_index_setup(self, driver: object, *, timeout: float) -> None:
+    async def _await_falkor_index_setup(self, driver: object, *, timeout: float) -> None:  # noqa: ASYNC109 -- warning interval
         """Wait for FalkorDB index setup to finish; an unfinished build never gets abandoned.
 
         The FalkorDB driver sends its index commands from a background ``_init_task`` that
@@ -202,7 +202,7 @@ class AddEpisodeMixin:
         pending.result()
 
     async def _wait_while_pending(
-        self, task: asyncio.Task[Any], *, timeout: float, what: str
+        self, task: asyncio.Task[Any], *, timeout: float, what: str  # noqa: ASYNC109 -- warning interval
     ) -> None:
         """Wait for ``task`` in ``timeout`` slices, warning after each slice that it still runs."""
         while not task.done():
