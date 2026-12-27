@@ -35,8 +35,8 @@ _KNOWN_EMBEDDING_DIMENSIONS = {
 #: Typing the scans replaces a predicate bad rows can fail with one they cannot. ``RELATES_TO`` is
 #: the only type that can carry ``fact_embedding``, established two ways because a claim about the
 #: writer is not a claim about the rows (ledger T28): graphiti's ``get_entity_edge_save_query`` and
-#: ``get_entity_edge_save_bulk_query`` are the only writers of the property and both MERGE
-#: ``[e:RELATES_TO]`` (``MENTIONS`` carries group_id/created_at only), AND a production census
+#: ``get_entity_edge_save_bulk_query`` are the only writers of the property and both write
+#: only ``[e:RELATES_TO]`` (``MENTIONS`` carries group_id/created_at only), AND a production census
 #: found 7,959 of 7,959 rows holding a ``fact_embedding`` are ``RELATES_TO``.
 #:
 #: Known residual, deliberate: a stray ``fact_embedding`` on some other type would no longer be
