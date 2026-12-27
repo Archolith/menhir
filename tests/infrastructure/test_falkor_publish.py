@@ -9,12 +9,13 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.edges import EntityEdge, EpisodicEdge
+from graphiti_core.edges import EntityEdge, EpisodicEdge, get_entity_edge_from_record
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx
 
 from menhir.infrastructure import falkor_publish as fp
 from menhir.infrastructure.falkor_atomic import (
+    command_body,
     POSTCONDITION_ABORT_TEXT,
     RETRYABLE_ABORT_TEXT,
     FalkorAtomicWriteUnsupported,
@@ -485,3 +486,47 @@ async def test_graphiti_bulk_tx_installs_the_link_postconditions() -> None:
         assert step.failure == "links_not_written"
         assert step.retryable is True
 
+
+def _stored_edge(uuid: str) -> EntityEdge:
+    """An edge as Graphiti's own record parser reads it from the store."""
+    now = "2026-01-01T00:00:00+00:00"
+    return get_entity_edge_from_record(
+        {
+            "uuid": uuid, "source_node_uuid": "n-a", "target_node_uuid": "n-b", "fact": "f",
+            "fact_embedding": [1.0, 0.0], "name": "KNOWS", "group_id": "g", "episodes": [],
+            "created_at": now, "expired_at": None, "valid_at": now, "invalid_at": None,
+            "attributes": {},
+        },
+        GraphProvider.FALKORDB,
+    )
+
+
+async def test_graphiti_fact_saves_are_sent_in_the_guarded_form() -> None:
+    """#258: fails when a Graphiti upgrade changes its save text or how it marks a loaded edge."""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    entities = [
+        EntityNode(uuid=uuid, name=uuid, group_id="g", name_embedding=[1.0, 0.0], created_at=now)
+        for uuid in ("n-a", "n-b")
+    ]
+    fresh = EntityEdge(
+        uuid="fresh", group_id="g", source_node_uuid="n-a", target_node_uuid="n-b",
+        created_at=now, name="KNOWS", fact="f", fact_embedding=[1.0, 0.0],
+    )
+    edges = [_stored_edge("stored"), fresh]
+    loaded = fp.loaded_edge_uuids([[], entities, edges, None])
+    assert loaded == {"stored"}
+
+    capture = fp.PublishCapture(object(), dict, loaded_edges=loaded)
+    await add_nodes_and_edges_bulk_tx(
+        capture, episodic_nodes=[], episodic_edges=[], entity_nodes=entities, entity_edges=edges,
+        embedder=object(),
+        driver=SimpleNamespace(provider=GraphProvider.FALKORDB, graph_operations_interface=None),
+    )
+    saves = [step for step in capture.plan.steps if set(step.params) == {"entity_edges"}]
+    assert [(step.query, [row["uuid"] for row in step.params["entity_edges"]]) for step in saves] == [
+        (command_body(fp.fact_save_cypher(loaded=False), subqueries=True), ["fresh"]),
+        (command_body(fp.fact_save_cypher(loaded=True), subqueries=True), ["stored"]),
+    ]
+    assert [step.at_least for step in saves] == [1, 1]
+    # Python-only bookkeeping never reaches the stored edge.
+    assert not any(key.startswith("_") for step in saves for row in step.params["entity_edges"] for key in row)

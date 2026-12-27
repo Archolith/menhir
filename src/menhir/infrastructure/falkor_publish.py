@@ -17,6 +17,10 @@ uncertain commit. Claim checks live in ``publish_fence``; the namespace lock tha
 publish against an erase is taken by the Falkor session in ``falkor``. It imports neither, so it
 stays outside their import cycle.
 
+Graphiti's Falkor fact save replaces the stored edge outright, so a publish holding an old copy
+would revive a fact another writer ended or deleted (#258). The capture sends Menhir's guarded
+form of that save instead (``fact_save_cypher``).
+
 Graphiti never reads the rows of its saves on Falkor, so capturing them needs no fork change.
 A statement whose rows a caller does inspect fails closed through ``DeferredRows``.
 """
@@ -25,7 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 
 from menhir.infrastructure.falkor_atomic import (
@@ -78,6 +82,73 @@ CLEAR_DISPATCH_TOKEN_CYPHER = (
     "MATCH (q:Episodic {uuid: $q_uuid}) WHERE q.publish_abandoned_dispatch IS NOT NULL "
     "REMOVE q.publish_abandoned_dispatch"
 )
+
+#: Graphiti's Falkor fact save plus the two rules its Neo4j save has: a stored expiry is never
+#: undone (the earliest ``expired_at`` and the earliest non-null ``invalid_at`` win once the stored
+#: edge is expired), and an edge loaded from the store is not recreated when no copy of its uuid is
+#: left. No lock is needed: only one write command runs at a time. Instants are stored as UTC ISO
+#: text, so ``<`` orders them. A skipped edge still returns its row, because the link count checks
+#: endpoints and a deleted fact is not a failed publish.
+_FACT_SAVE_CYPHER = """
+UNWIND $entity_edges AS edge
+MATCH (source:Entity {uuid: edge.source_node_uuid})
+MATCH (target:Entity {uuid: edge.target_node_uuid})
+CALL {
+    WITH edge
+    OPTIONAL MATCH (a)-[s:RELATES_TO {uuid: edge.uuid}]->(b)
+    WITH s, s.expired_at IS NOT NULL AND a.uuid = edge.source_node_uuid
+        AND b.uuid = edge.target_node_uuid AS ended
+    RETURN count(s) AS copies,
+        min(CASE WHEN ended THEN s.expired_at ELSE null END) AS stored_expired_at,
+        min(CASE WHEN ended THEN s.invalid_at ELSE null END) AS stored_invalid_at
+}
+FOREACH (_ IN CASE WHEN __SAVE_WHEN__ THEN [1] ELSE [] END |
+    MERGE (source)-[r:RELATES_TO {uuid: edge.uuid}]->(target)
+    SET r = edge
+    SET r.fact_embedding = vecf32(edge.fact_embedding)
+    SET r.expired_at = CASE
+            WHEN stored_expired_at IS NULL THEN edge.expired_at
+            WHEN edge.expired_at IS NULL OR stored_expired_at < edge.expired_at
+            THEN stored_expired_at ELSE edge.expired_at END,
+        r.invalid_at = CASE
+            WHEN stored_invalid_at IS NULL THEN edge.invalid_at
+            WHEN edge.invalid_at IS NULL OR stored_invalid_at < edge.invalid_at
+            THEN stored_invalid_at ELSE edge.invalid_at END
+)
+RETURN edge.uuid AS uuid
+"""
+
+
+def fact_save_cypher(*, loaded: bool) -> str:
+    """The guarded fact save; ``loaded`` rows are skipped when their edge was deleted."""
+    return _FACT_SAVE_CYPHER.replace("__SAVE_WHEN__", "copies > 0" if loaded else "true")
+
+
+#: The only captured statements that may hold a `CALL { }` block.
+_GUARDED_FACT_SAVES = frozenset(fact_save_cypher(loaded=loaded) for loaded in (False, True))
+
+
+def _is_graphiti_fact_save(query: str) -> bool:
+    from graphiti_core.driver.driver import GraphProvider
+    from graphiti_core.models.edges.edge_db_queries import get_entity_edge_save_bulk_query
+
+    return query == get_entity_edge_save_bulk_query(GraphProvider.FALKORDB)
+
+
+def loaded_edge_uuids(values: Iterable[object]) -> frozenset[str]:
+    """Uuids of the edges Graphiti read from the store, among a bulk write's arguments.
+
+    The rows Graphiti sends no longer say which edges those are. A uuid counts as loaded when any
+    copy of it was.
+    """
+    return frozenset(
+        str(getattr(item, "uuid"))
+        for value in values
+        if isinstance(value, (list, tuple))
+        for item in value
+        if getattr(item, "_loaded_from_store", False) is True
+    )
+
 
 #: The words ``enrichment_failures`` grades as an unknown remote outcome (parked for review).
 OUTCOME_UNKNOWN_TEXT = "remote completion status unknown"
@@ -186,6 +257,8 @@ class PublishCapture:
     entity_nodes: int = 0
     entity_edges: int = 0
     fenced: bool = False
+    #: Facts Graphiti read from the store: a deleted one is not saved again.
+    loaded_edges: frozenset[str] = frozenset()
     callbacks: list[Callable[[CommandOutcome | None], None]] = field(default_factory=list)
     _captured: int = 0
     _saved_entity_uuids: set[str] = field(default_factory=set)
@@ -213,13 +286,29 @@ class PublishCapture:
             return
         entity = _link_rows(params, "entity_edges")
         if entity is not None:
-            checked = [row for row in entity if _link_endpoints_saved(row, self._saved_entity_uuids)]
-            rest = [
-                row for row in entity if not _link_endpoints_saved(row, self._saved_entity_uuids)
-            ]
-            self._capture_link_steps(query, "entity_edges", checked, rest)
+            self._capture_fact_saves(query, entity)
             return
         self.capture(query, params)
+
+    def _capture_fact_saves(self, query: str, rows: list[object]) -> None:
+        batches = [(query, rows)]
+        if rows and _is_graphiti_fact_save(query):
+            loaded = [row for row in rows if self._is_loaded(row)]
+            new = [row for row in rows if not self._is_loaded(row)]
+            batches = [
+                (fact_save_cypher(loaded=stored), batch)
+                for stored, batch in ((False, new), (True, loaded))
+                if batch
+            ]
+        for save, batch in batches:
+            checked = [row for row in batch if _link_endpoints_saved(row, self._saved_entity_uuids)]
+            rest = [
+                row for row in batch if not _link_endpoints_saved(row, self._saved_entity_uuids)
+            ]
+            self._capture_link_steps(save, "entity_edges", checked, rest)
+
+    def _is_loaded(self, row: object) -> bool:
+        return isinstance(row, dict) and row.get("uuid") in self.loaded_edges
 
     def _capture_link_steps(
         self, query: str, key: str, checked: list[object], unchecked: list[object]
@@ -256,6 +345,7 @@ class PublishCapture:
                 at_least=at_least,
                 failure=failure,
                 retryable=retryable,
+                subqueries=query in _GUARDED_FACT_SAVES,
             )
         except FalkorPublishTooLarge:
             raise

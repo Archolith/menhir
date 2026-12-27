@@ -265,6 +265,7 @@ async def _run_composed_publish(
         PublishCapture,
         PublishDispatch,
         dispatch_publish,
+        loaded_edge_uuids,
     )
     from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
 
@@ -277,7 +278,9 @@ async def _run_composed_publish(
 
     await repo.graphiti_schema_settled()
     async with repo.fence_locks.hold_async([namespace_key]):
-        capture = PublishCapture(repo, _clean_params)
+        capture = PublishCapture(
+            repo, _clean_params, loaded_edges=loaded_edge_uuids([*args, *kwargs.values()])
+        )
         result = await func(capture, *args, **kwargs)
         await dispatch_publish(
             capture,
