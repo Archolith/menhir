@@ -14,7 +14,8 @@ Before upgrading from 0.3.22:
   - details already saved in the consolidation and recall audit logs are cleared at the first start (#942);
   - the old `payload_preview` and `error` text of MCP call-log rows that no erase can reach is cleared at the first start, including rows accepted earlier with a waiver (#894);
   - saved Recall Lab and Extraction Lab runs are deleted at the first start, and names on old View repair receipts are blanked at every normal start (#895);
-  - history rows about items that are gone from the graph and never recorded a namespace lose their text at the first start a day or more after the upgrade (#895).
+  - history rows about items that are gone from the graph and never recorded a namespace lose their text at the first start a day or more after the upgrade (#895);
+  - failure records saved before the upgrade lose their error text, reply previews and tracebacks at the first memory erase in any namespace, unless their message is known to live in another one (#895).
 
 After upgrading:
 
@@ -31,6 +32,50 @@ After upgrading:
 What an erase still leaves behind is listed in `docs/your-data.md`.
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. The version bump changes no dependency; the Neo4j driver limit is in the step above.
+
+## 2026-12-27 - Erasing a memory clears failure text in its namespace
+
+- Erasing a memory now also clears the error text, model reply previews and tracebacks saved in the
+  failure records of the same namespace, because that text can quote the erased memory (#895). A
+  message being processed during the erase stores its failure without text. When each failure
+  happened, its stage, classification and error type are kept.
+- Failure records written before this version have no namespace. The first erase clears their text
+  too, unless the message is known to live in another namespace.
+- The background retry job's failure records now name the retry decision instead of copying the
+  message's error, and the `episode_failed` and `circuit_breaker_requeue` lifecycle events keep only
+  the error type. A failed model call in an episode's trace (`episode_task_events`) now stores an
+  error code instead of the provider's error text. Erasing a memory clears the older copies too.
+- The failed message's own last error in the graph (`processing_error`) is cleared too. Only the
+  fixed words that decide whether the message is retried are kept, so retries do not change. The
+  queue health report can then show "error text cleared" as the top cause.
+- Erases that finished before this version are not repeated. Failure text they left stays until
+  the next memory erase in that namespace.
+
+## 2026-12-27 - To-dos behave the same on Neo4j and FalkorDB
+
+- An empty or whitespace-only todo is refused on Neo4j, as it already was on FalkorDB, and
+  spaces around the text are dropped. `add_todo` says the text is empty. Blank todos saved
+  earlier are kept (#1517).
+- On Neo4j, a new todo is no longer linked to a source memory in another namespace, as on
+  FalkorDB. Links made earlier are kept (#1518).
+- `add_todo` reports the source memory only when the link was made. When the id is unknown or
+  belongs to another namespace, it says the source was not linked. The todo is still
+  saved (#1519).
+- Todo keyword search on FalkorDB skips the same common words as Neo4j. For example, a search
+  containing "because" or "first" now also finds todos with those words, while "above" or
+  "needs" in a longer search no longer finds todos on its own (#1518).
+
+## 2026-12-26 - `MENHIR_STRUCTURE_MAX_FILES` lowers the file cap of a structure scan
+
+- A structure scan keeps at most 100,000 files (#1487). `MENHIR_STRUCTURE_MAX_FILES` lowers that
+  for every scan the server runs, for a machine that cannot hold a large index or a test that needs
+  the cap to bind. It cannot raise the cap. Unset or empty keeps 100,000. A value that is not a
+  whole number above 0 keeps it too, with a warning in the log.
+- The scan-cap step of the `stdio-e2e` isolation lane wrote one file more than the cap, so once the
+  cap rose to 100,000 its scan outlasted the call and the nightly run failed. That lane now runs its
+  backend with a cap of 200.
+- Setting, changing or clearing `MENHIR_STRUCTURE_MAX_FILES` re-scans a project that did not change
+  on disk, so its index takes the new cap.
 
 ## 2026-12-27 - README quick start covers the embedded backend
 
