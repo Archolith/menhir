@@ -16,6 +16,7 @@ from menhir.domain.namespace import namespace_to_group_ids
 from menhir.domain.temporal import parse_iso8601
 from menhir.domain.utils import days_ago
 from menhir.config import MemorySettings
+from menhir.infrastructure.fence_reasons import SEVERAL_NAMESPACES
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.llm import LLMAdapter
 
@@ -191,11 +192,30 @@ class LifecycleConflictMixin:
                 if await self._has_unlisted_members(group_id, namespace):
                     continue
                 # Spurious single-member group — clear without LLM call
-                outcome = await asyncio.to_thread(
-                    self.graph_adapter.resolve_conflict_group,
-                    group_id, action="keep_both", resolution_status="false_positive",
-                    namespace=namespace,
-                )
+                try:
+                    outcome = await asyncio.to_thread(
+                        self.graph_adapter.resolve_conflict_group,
+                        group_id, action="keep_both", resolution_status="false_positive",
+                        namespace=namespace,
+                    )
+                except ValueError as exc:
+                    # Members the listing hides (retired, marked erased) can be in another
+                    # namespace. Only the listed one is taken out: left in, the group would come
+                    # back first on every run and hold a review slot.
+                    if getattr(exc, "reason", None) != SEVERAL_NAMESPACES or not members:
+                        raise
+                    outcome = await asyncio.to_thread(
+                        self.graph_adapter.remove_conflict_member,
+                        group_id, str(members[0]["uuid"]),
+                        from_status=str(members[0].get("status") or status),
+                        resolution_status="false_positive",
+                        namespace=namespace, reviewed_uuids=[],
+                    )
+                    if not outcome.get("removed"):
+                        logger.warning("Conflict group=%s not cleared: %s", group_id, exc)
+                        errors += 1
+                        continue
+                    outcome = True
                 did_clear = (
                     int(outcome.get("resolved") or 0) > 0
                     if isinstance(outcome, dict)
