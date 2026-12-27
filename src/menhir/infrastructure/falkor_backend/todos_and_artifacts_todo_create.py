@@ -161,7 +161,9 @@ class FalkorTodoCreateMixin:
                 )
             ]
 
-        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        def work(
+            tx: FenceExecutor,
+        ) -> tuple[str | None, list[dict[str, Any]], list[dict[str, Any]]]:
             tx.execute(
                 """
                 MERGE (n:Todo {uuid: $uuid})
@@ -223,22 +225,28 @@ class FalkorTodoCreateMixin:
                         "r_namespace": stamped_namespace(ns),
                     },
                 )
+            linked_episode_uuid: str | None = None
             if episode_uuid:
-                tx.execute(
+                rows = tx.execute(
                     f"""
                     MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
                     WHERE {tenant_scope_cypher("ep")}
                     MERGE (n)-[:CREATED_FROM]->(ep)
+                    RETURN ep.uuid AS episode_uuid
                     """,
                     params={"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
                 )
-            return self._write_locations(tx, uid, location_rows, ns)
+                # A missing or foreign-namespace episode still creates the todo, unlinked.
+                found = rows[0].get("episode_uuid") if rows else None
+                linked_episode_uuid = found if isinstance(found, str) else None
+            locations, linked_files = self._write_locations(tx, uid, location_rows, ns)
+            return linked_episode_uuid, locations, linked_files
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
         anchors = [episode_uuid] if episode_uuid else []
         with refusing_erased_writes():
-            locations, linked_files = execute_copy_fenced(
+            linked_episode_uuid, locations, linked_files = execute_copy_fenced(
                 self._repo,
                 ns,
                 NEW_TEXT,
@@ -258,7 +266,7 @@ class FalkorTodoCreateMixin:
             "due_date": due_date,
             "namespace": ns,
             "reminder_uuid": reminder_uuid,
-            "episode_uuid": episode_uuid,
+            "episode_uuid": linked_episode_uuid,
             "structure_project": structure_project,
             "linked_file_path": linked_files[0]["path"] if linked_files else None,
             "linked_files": linked_files,

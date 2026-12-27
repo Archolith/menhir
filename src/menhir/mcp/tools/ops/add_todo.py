@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
@@ -10,6 +12,17 @@ from menhir.mcp.contracts import ToolScope
 
 #: The priorities todo_repository stores; a test pins the two sets equal.
 TODO_PRIORITIES = ("low", "normal", "high")
+
+
+def _provenance_lines(todo: Mapping[str, object], episode_uuid: str | None) -> list[str]:
+    """The single episode-provenance line the created todo earns, if any."""
+    if todo.get("episode_uuid"):
+        return [f"  → provenance: episode {todo['episode_uuid']}"]
+    if episode_uuid:
+        return [
+            f"  → saved but not linked: episode {episode_uuid} was not found in this namespace"
+        ]
+    return []
 
 
 async def add_todo(
@@ -76,6 +89,8 @@ class AddTodoTool(BaseTextTool):
                 f"Cannot add todo: invalid priority {priority!r}. "
                 f"Use one of: {', '.join(TODO_PRIORITIES)}."
             )
+        if not text.strip():
+            raise McpToolRefusal("Cannot add todo: text must not be blank.")
         backend = self.get_backend()
         try:
             todo = await backend.create_todo(
@@ -114,8 +129,7 @@ class AddTodoTool(BaseTextTool):
                 parts.append(
                     f"  → file link kept for {declared}: line numbers were invalid and ignored"
                 )
-        if todo.get("episode_uuid"):
-            parts.append(f"  → provenance: episode {todo['episode_uuid']}")
+        parts.extend(_provenance_lines(todo, episode_uuid))
         if todo.get("reminder_uuid"):
             parts.append(f"  → reminder: TEMPORAL {todo['reminder_uuid']} due {due_date}")
 

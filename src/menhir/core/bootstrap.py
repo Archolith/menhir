@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,10 +20,13 @@ from menhir.infrastructure.graph_backend import (
     GraphOperationNotImplemented,
     build_graph_backend,
     open_graph_store,
+    release_graph_store,
     runtime_graph_backend,
 )
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+
+logger = logging.getLogger(__name__)
 
 
 class UnavailableGraphitiClient:
@@ -361,9 +365,9 @@ def build_memory_services(
             close_store = getattr(graph_store, "close", None)
             if callable(close_store):
                 try:
-                    close_store()
+                    release_graph_store(graph_store)
                 except Exception:
-                    pass
+                    logger.warning("Failed to release graph store after startup failure", exc_info=True)
         raise
 
 

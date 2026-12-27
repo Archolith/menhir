@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import (
     DEFAULT_NAMESPACE, namespace_to_group_id, normalize_namespace, stamped_namespace,
+    tenant_scope_cypher, tenant_scope_params,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
@@ -140,9 +141,11 @@ class TodoCreateMixin:
           - REFERENCES_FILE → one visible structural file per unambiguous location
           - CREATED_FROM    → :Episodic matching episode_uuid
         """
-        content = ensure_scrubbed(content)
+        content = ensure_scrubbed((content or "").strip())
         code_ref = ensure_scrubbed(code_ref)
         source = str(ensure_scrubbed(source) or "claude-code")
+        if not content:
+            raise ValueError("Todo content must be non-empty")
         safe_priority = priority if priority in _VALID_PRIORITIES else "normal"
         safe_namespace = normalize_namespace(namespace)
         todo_uuid = str(uuid4())
@@ -164,7 +167,9 @@ class TodoCreateMixin:
                 )
             ]
 
-        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        def work(
+            tx: FenceExecutor,
+        ) -> tuple[str | None, list[dict[str, Any]], list[dict[str, Any]]]:
             tx.execute(
                 """
                 // CF-158 criterion 1. `:Todo.uuid` carries no uniqueness constraint either
@@ -241,25 +246,34 @@ class TodoCreateMixin:
                 )
 
             # --- CREATED_FROM edge ---
+            linked_episode_uuid: str | None = None
             if episode_uuid:
-                tx.execute(
-                    """
-                    MATCH (todo:Todo {uuid: $todo_uuid})
-                    OPTIONAL MATCH (ep:Episodic {uuid: $episode_uuid})
-                    WITH todo, ep WHERE ep IS NOT NULL
-                    CREATE (todo)-[:CREATED_FROM]->(ep)
+                rows = tx.execute(
+                    f"""
+                    MATCH (todo:Todo {{uuid: $todo_uuid}}), (ep:Episodic {{uuid: $episode_uuid}})
+                    WHERE {tenant_scope_cypher("ep")}
+                    MERGE (todo)-[:CREATED_FROM]->(ep)
+                    RETURN ep.uuid AS episode_uuid
                     """,
-                    params={"todo_uuid": todo_uuid, "episode_uuid": episode_uuid},
+                    params={
+                        "todo_uuid": todo_uuid,
+                        "episode_uuid": episode_uuid,
+                        **tenant_scope_params(safe_namespace),
+                    },
                 )
-
-            # --- HAS_LOCATION nodes (normalized from the author's code_ref) ---
-            return self._write_locations(tx, todo_uuid, location_rows, safe_namespace)
+                # A missing or foreign-namespace episode still creates the todo, unlinked.
+                found = rows[0].get("episode_uuid") if rows else None
+                linked_episode_uuid = found if isinstance(found, str) else None
+            locations, linked_files = self._write_locations(
+                tx, todo_uuid, location_rows, safe_namespace
+            )
+            return linked_episode_uuid, locations, linked_files
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
         anchors = [episode_uuid] if episode_uuid else []
         with refusing_erased_writes():
-            locations, linked_files = execute_copy_fenced(
+            linked_episode_uuid, locations, linked_files = execute_copy_fenced(
                 self.neo4j,
                 safe_namespace,
                 NEW_TEXT,
@@ -280,7 +294,7 @@ class TodoCreateMixin:
             "due_date": due_date,
             "namespace": safe_namespace,
             "reminder_uuid": reminder_uuid,
-            "episode_uuid": episode_uuid,
+            "episode_uuid": linked_episode_uuid,
             "structure_project": structure_project,
             "linked_file_path": linked_files[0]["path"] if linked_files else None,
             "linked_files": linked_files,

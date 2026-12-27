@@ -12,6 +12,7 @@ from menhir.infrastructure.todo_repository import (
     TODO_STALE_AFTER_DAYS,
     TodoRepository,
 )
+from menhir.domain.namespace import tenant_scope_params
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
 from menhir.cli.output import format_hook_output
 from tests._erasure_fence_fakes import admit_copies
@@ -375,7 +376,7 @@ def test_create_todo_with_episode_uuid_issues_created_from_query() -> None:
 
 @pytest.mark.unit
 def test_create_todo_episode_uuid_in_result() -> None:
-    neo4j = _StubNeo4j()
+    neo4j = _StubNeo4j(responses=[[], [{"episode_uuid": "ep-abc"}]])
     repo = TodoRepository(neo4j)
 
     result = repo.create_todo(content="Task", episode_uuid="ep-abc")
@@ -395,13 +396,62 @@ def test_create_todo_no_episode_uuid_skips_created_from() -> None:
 
 
 @pytest.mark.unit
+def test_create_todo_returns_linked_episode_uuid_when_the_link_matched() -> None:
+    neo4j = _StubNeo4j(responses=[[], [{"episode_uuid": "ep-linked"}]])
+    repo = TodoRepository(neo4j)
+
+    result = repo.create_todo(content="Task", episode_uuid="ep-requested")
+
+    # The linked node's uuid, not the requested string.
+    assert result["episode_uuid"] == "ep-linked"
+    assert "MERGE (todo)-[:CREATED_FROM]->(ep)" in neo4j.calls[1]["query"]
+
+
+@pytest.mark.unit
+def test_create_todo_returns_no_episode_uuid_when_the_link_matched_nothing() -> None:
+    # A missing or foreign-namespace episode returns no row; the todo is still created.
+    neo4j = _StubNeo4j(responses=[[], []])
+    repo = TodoRepository(neo4j)
+
+    result = repo.create_todo(content="Task", episode_uuid="ep-elsewhere")
+
+    assert result["episode_uuid"] is None
+    assert "MERGE (n:Todo {uuid: $uuid})" in neo4j.calls[0]["query"]
+
+
+@pytest.mark.unit
+def test_create_todo_link_statement_is_scoped_to_the_todos_namespace() -> None:
+    neo4j = _StubNeo4j(responses=[[], [{"episode_uuid": "ep-1"}]])
+    repo = TodoRepository(neo4j)
+
+    result = repo.create_todo(content="Task", episode_uuid="ep-1", namespace=" tenantA ")
+
+    scope = tenant_scope_params("tenantA")
+    link = neo4j.calls[1]
+    assert result["namespace"] == "tenantA"
+    assert link["params"]["tenant_namespaces"] == scope["tenant_namespaces"]
+    assert "ep.namespace" in link["query"]
+
+
+@pytest.mark.unit
+def test_create_todo_refuses_blank_content_before_any_statement() -> None:
+    neo4j = _StubNeo4j()
+    repo = TodoRepository(neo4j)
+
+    with pytest.raises(ValueError, match="Todo content must be non-empty"):
+        repo.create_todo(content="   ", episode_uuid="ep-1")
+
+    assert neo4j.calls == []
+
+
+@pytest.mark.unit
 def test_create_todo_all_params_together() -> None:
     # Call order: CREATE, CREATED_FROM, visible-project lookup, combined location/link mutation.
     # The location->file audit-edge write that used to follow was removed in CF-143 (dead write).
     neo4j = _StubNeo4j(responses=[
         [],
         [],
-        [{"p": "menhir"}],
+        [{"episode_uuid": "ep-123"}],
         [{"ordinal": 0, "resolution_status": "resolved", "unresolved_reason": None,
           "linked_path": "src/api/routes.py", "linked_project": "menhir"}],
     ])
@@ -1807,3 +1857,59 @@ def test_get_todo_tool_notes_kept_file_with_invalid_line_range() -> None:
         "location: alpha:src/a.py\n"
         "  ^ NOTE: file reference kept; line numbers were invalid and ignored."
     ) in out
+
+
+@pytest.mark.unit
+def test_add_todo_tool_refuses_blank_text() -> None:
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(return_value={"uuid": "u1", "priority": "normal"})
+    tool.get_backend = MagicMock(return_value=backend)
+
+    import asyncio
+    result = asyncio.run(tool.execute(text="   "))
+
+    error = error_of(result, code="invalid_argument")
+    assert error["message"] == "Cannot add todo: text must not be blank."
+    assert "text must not be blank" in text_of(result)
+    backend.create_todo.assert_not_awaited()
+
+
+@pytest.mark.unit
+def test_add_todo_tool_notes_when_a_requested_episode_was_not_linked() -> None:
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(
+        return_value={"uuid": "u1", "priority": "normal", "episode_uuid": None}
+    )
+    tool.get_backend = MagicMock(return_value=backend)
+
+    import asyncio
+    out = asyncio.run(tool.endpoint(text="Task", episode_uuid="ep-missing"))
+
+    assert (
+        "  → saved but not linked: episode ep-missing was not found in this namespace" in out
+    )
+    assert "provenance" not in out
+
+
+@pytest.mark.unit
+def test_add_todo_tool_keeps_provenance_when_the_requested_episode_linked() -> None:
+    from menhir.mcp.tools.ops.add_todo import AddTodoTool
+
+    tool = AddTodoTool()
+    backend = MagicMock()
+    backend.create_todo = AsyncMock(
+        return_value={"uuid": "u1", "priority": "normal", "episode_uuid": "ep-linked"}
+    )
+    tool.get_backend = MagicMock(return_value=backend)
+
+    import asyncio
+    out = asyncio.run(tool.endpoint(text="Task", episode_uuid="ep-linked"))
+
+    assert "  → provenance: episode ep-linked" in out
+    assert "not linked" not in out

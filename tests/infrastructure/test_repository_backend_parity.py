@@ -863,3 +863,89 @@ async def test_artifact_review_persists_only_evidence_backed_promotion(
             "confidence": pytest.approx(0.9 if promoted else 0.4),
             "scope": "PERSISTENT" if promoted else "CANDIDATE",
         }
+
+
+# ---------------------------------------------------------------------------
+# Todo write and search gaps: blank content, provenance, empty-query search
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.online
+def test_todo_blank_content_refused_parity(matrix_store: Any) -> None:
+    """Whitespace-only content is refused before any write, on both engines."""
+    todos = build_graph_backend(matrix_store).todos()
+    namespace = "blank-ns"
+
+    with pytest.raises(ValueError, match="non-empty"):
+        todos.create_todo(content="   ", namespace=namespace)
+
+    count = _one(
+        matrix_store,
+        "MATCH (t:Todo {namespace: $ns}) RETURN count(t) AS c",
+        {"ns": namespace},
+    )
+    assert int(count["c"]) == 0
+
+
+@pytest.mark.online
+def test_todo_created_from_provenance_parity(matrix_store: Any) -> None:
+    """CREATED_FROM links only an episode in the TODO's own silo; the TODO always exists."""
+    todos = build_graph_backend(matrix_store).todos()
+    store = matrix_store
+    own, foreign, missing = "ep-own", "ep-foreign", "ep-missing"
+    for uuid, silo in ((own, "alpha"), (foreign, "beta")):
+        store.execute(
+            "CREATE (:Episodic {uuid:$u, namespace:$ns, group_id:$ns})",
+            {"u": uuid, "ns": silo},
+        )
+
+    def created_from(todo_uuid: str) -> list[str]:
+        rows = store.execute(
+            "MATCH (t:Todo {uuid: $t})-[:CREATED_FROM]->(e:Episodic) RETURN e.uuid AS u",
+            {"t": todo_uuid},
+        )
+        return sorted(str(row["u"]) for row in rows)
+
+    linked = todos.create_todo(content="linked task", namespace="alpha", episode_uuid=own)
+    assert linked["episode_uuid"] == own
+    assert created_from(linked["uuid"]) == [own]
+
+    for episode in (missing, foreign):
+        unlinked = todos.create_todo(
+            content=f"unlinked {episode}", namespace="alpha", episode_uuid=episode
+        )
+        assert unlinked["episode_uuid"] is None
+        assert created_from(unlinked["uuid"]) == []
+        exists = _one(
+            store, "MATCH (t:Todo {uuid: $t}) RETURN count(t) AS c", {"t": unlinked["uuid"]}
+        )
+        assert int(exists["c"]) == 1
+
+
+@pytest.mark.online
+def test_todo_empty_query_search_parity(matrix_store: Any) -> None:
+    """An empty query matches every open TODO, never a closed one (current behaviour)."""
+    todos = build_graph_backend(matrix_store).todos()
+    # The test Neo4j fixture wipes the whole scratch graph after each test and the Falkor store
+    # is a fresh tmp file, so the TODOs seeded here are the only ones in the graph.
+    open_uuids = {
+        todos.create_todo(content=content, namespace="silo-search", priority=priority)["uuid"]
+        for content, priority in (
+            ("urgent thing", "high"),
+            ("normal thing one", "normal"),
+            ("normal thing two", "normal"),
+            ("low thing", "low"),
+        )
+    }
+    closed_uuid = todos.create_todo(content="closed thing", namespace="silo-search")["uuid"]
+    assert todos.close_todo(closed_uuid) is True
+    assert closed_uuid not in open_uuids
+
+    everything = todos.search_by_query("", limit=10)
+    returned = [row["uuid"] for row in everything]
+    assert set(returned) == open_uuids
+    assert closed_uuid not in returned
+
+    limited = [row["uuid"] for row in todos.search_by_query("", limit=2)]
+    assert len(limited) == 2
+    assert set(limited) <= open_uuids
