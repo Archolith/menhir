@@ -209,14 +209,21 @@ def serve(
 
     logger.info("Launching menhir server on %s:%d", final_host, final_port)
 
-    uvicorn.run(
-        create_app(settings=settings),
-        host=final_host,
-        port=final_port,
-        workers=1,
-        log_level="info",
-        log_config=build_logging_config(),
-    )
+    try:
+        uvicorn.run(
+            create_app(settings=settings),
+            host=final_host,
+            port=final_port,
+            workers=1,
+            log_level="info",
+            log_config=build_logging_config(),
+        )
+    except SystemExit as exc:
+        # Uvicorn's own exit code for a failed startup is also 3. Report a plain failure, so
+        # the watchdog retries; if the port was taken meanwhile, the retry's check says so.
+        if exc.code == EXIT_PORT_IN_USE:
+            raise SystemExit(1) from None
+        raise
 
 
 def _ensure_neo4j(container: str, logger: "logging.Logger") -> None:  # type: ignore[name-defined]
