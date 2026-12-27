@@ -323,7 +323,8 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   Erasing a memory therefore clears the text of every `failure_events` row in its namespace, and a
   message that was being processed during the erase stores its failure without text (#895). Each row
   keeps its time, message id, stage, classification and error type, so older failures in that
-  namespace are harder to troubleshoot. Rows written before this change have no namespace: their
+  namespace are harder to troubleshoot. Model-call and lifecycle events store only an error code or
+  type. Rows written before this change have no namespace, and older events repeated the text: their
   text is cleared too, unless the message is known to live in another namespace. If the memory had
   already left the graph, this happens only when `departed_subjects` names its namespace. Two
   limits: the failed message itself still keeps its last error (`processing_error`) in the graph,

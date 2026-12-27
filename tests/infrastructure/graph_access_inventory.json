@@ -924,6 +924,9 @@
   "src/menhir/infrastructure/structure_write_fence.py": {
     "query": 12
   },
+  "src/menhir/infrastructure/telemetry/failure_text.py": {
+    "query": 1
+  },
   "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
     "query": 4
   },

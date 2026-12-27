@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Mapping
+from collections.abc import Iterable, Mapping
+from typing import NamedTuple
 
 from menhir.domain.erasure import ERASED_MARKER
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
@@ -27,9 +28,14 @@ _HAS_TEXT = (
 )
 _BLANK_FAILURE = f"UPDATE failure_events SET error = '{ERASED_MARKER}', details_json = NULL"
 
+_DROP_ERROR_KEY = (
+    "SET details_json = CASE WHEN json_valid(details_json) "
+    "THEN json_remove(details_json, '$.error') END"
+)
+
 #: Rows with no stored namespace that can carry extraction text, each with the update that drops it.
-#: Before the column existed the retry job copied the text from the graph and the lifecycle event
-#: repeated it. The retry job now stores its ``error_type`` as the error, and its details are fixed.
+#: Before the column existed the retry job copied the text from the graph, and two lifecycle events
+#: and the failed model call repeated it. The writers now store a fixed label in those places.
 _UNPLACED = (
     (
         "failure_events",
@@ -44,11 +50,22 @@ _UNPLACED = (
     ),
     (
         "lifecycle_events",
-        "event = 'episode_failed' AND details_json LIKE '%\"error\":%'",
-        "UPDATE lifecycle_events SET details_json = CASE WHEN json_valid(details_json) "
-        "THEN json_remove(details_json, '$.error') END",
+        "event IN ('episode_failed', 'circuit_breaker_requeue') "
+        "AND details_json LIKE '%\"error\":%'",
+        f"UPDATE lifecycle_events {_DROP_ERROR_KEY}",
+    ),
+    (
+        "episode_task_events",
+        "details_json LIKE '%\"error\":%'",
+        f"UPDATE episode_task_events {_DROP_ERROR_KEY}",
     ),
 )
+
+
+class UnplacedRow(NamedTuple):
+    table: str
+    row_id: int
+    episode_uuid: str
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
@@ -72,6 +89,10 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     add_column_if_missing(conn, "failure_events", "namespace", "TEXT", existing)
     add_column_if_missing(conn, "failure_events", "gate_epoch", "INTEGER", existing)
     conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_failure_events_namespace "
+        "ON failure_events (namespace, gate_epoch)"
+    )
+    conn.execute(
         f"CREATE TRIGGER IF NOT EXISTS {_TRIGGER} AFTER INSERT ON failure_events "
         f"WHEN EXISTS (SELECT 1 FROM {FLOOR_TABLE} f WHERE f.namespace = NEW.namespace "
         "AND COALESCE(NEW.gate_epoch, -1) < f.epoch) "
@@ -79,28 +100,22 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def unplaced_episode_uuids(conn: sqlite3.Connection) -> set[str]:
-    """The episodes whose failure text has no stored namespace, for the caller to look up."""
-    found: set[str] = set()
-    for table, predicate, _blank in _unplaced(conn):
-        found.update(
-            str(row[0])
-            for row in conn.execute(
-                f"SELECT DISTINCT episode_uuid FROM {table} WHERE {predicate}"
-            )
-            if row[0]
-        )
-    return found
+def unplaced_rows(conn: sqlite3.Connection) -> list[UnplacedRow]:
+    """The failure text with no stored namespace. Scans whole tables: call it with no write open."""
+    return [
+        UnplacedRow(table, int(row[0]), str(row[1] or ""))
+        for table, predicate, _blank in _unplaced(conn)
+        for row in conn.execute(f"SELECT id, episode_uuid FROM {table} WHERE {predicate}")
+    ]
 
 
 def clear_failure_text(
-    conn: sqlite3.Connection, key_epochs: Mapping[str, int], *, elsewhere: Collection[str]
+    conn: sqlite3.Connection, key_epochs: Mapping[str, int], *, unplaced: Iterable[UnplacedRow]
 ) -> int:
     """Clear the failure text of each namespace and refuse late text; return the rows cleared.
 
-    ``key_epochs`` gives each namespace's epoch after the graph delete. ``elsewhere`` names the
-    episodes known to live in another namespace: a row with no stored namespace is cleared unless
-    its episode is one of them, so a row nobody can place is cleared too. The caller commits.
+    ``key_epochs`` gives each namespace's epoch after the graph delete. ``unplaced`` names the rows
+    with no stored namespace to clear with them. The caller commits.
     """
     if not key_epochs:
         return 0
@@ -118,13 +133,15 @@ def clear_failure_text(
                 f"{_BLANK_FAILURE} WHERE namespace = ? AND gate_epoch IS NOT ? AND {_HAS_TEXT}",
                 (namespace, int(epoch)),
             ).rowcount
-    keep = json.dumps(sorted(elsewhere))
-    for _table, predicate, blank in _unplaced(conn):
-        cleared += conn.execute(
-            f"{blank} WHERE {predicate} "
-            "AND COALESCE(episode_uuid, '') NOT IN (SELECT value FROM json_each(?))",
-            (keep,),
-        ).rowcount
+    ids: dict[str, list[int]] = {}
+    for row in unplaced:
+        ids.setdefault(row.table, []).append(row.row_id)
+    for table, predicate, blank in _unplaced(conn):
+        if table in ids:
+            cleared += conn.execute(
+                f"{blank} WHERE id IN (SELECT value FROM json_each(?)) AND {predicate}",
+                (json.dumps(ids[table]),),
+            ).rowcount
     return cleared
 
 
@@ -142,8 +159,9 @@ def departed_namespaces(conn: sqlite3.Connection, op_id: str) -> set[str]:
 
 __all__ = [
     "FLOOR_TABLE",
+    "UnplacedRow",
     "clear_failure_text",
     "departed_namespaces",
     "ensure_schema",
-    "unplaced_episode_uuids",
+    "unplaced_rows",
 ]

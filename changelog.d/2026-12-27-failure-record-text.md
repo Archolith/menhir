@@ -7,5 +7,7 @@
 - Failure records written before this version have no namespace. The first erase clears their text
   too, unless the message is known to live in another namespace.
 - The background retry job's failure records now name the retry decision instead of copying the
-  message's error, and the `episode_failed` lifecycle event keeps only the error type.
+  message's error, and the `episode_failed` and `circuit_breaker_requeue` lifecycle events keep only
+  the error type. A failed model call in an episode's trace (`episode_task_events`) now stores an
+  error code instead of the provider's error text. Erasing a memory clears the older copies too.
 - The failed message's own last error in the graph (`processing_error`) is not cleared yet.

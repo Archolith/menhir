@@ -47,10 +47,10 @@ class FailureTextClear:
     """What one erase clears, read from the graph before its sidecar transaction."""
 
     key_epochs: Mapping[str, int] = field(default_factory=dict)
-    elsewhere: frozenset[str] = frozenset()
+    unplaced: tuple[failure_text.UnplacedRow, ...] = ()
 
     def apply(self, conn: sqlite3.Connection) -> None:
-        cleared = failure_text.clear_failure_text(conn, self.key_epochs, elsewhere=self.elsewhere)
+        cleared = failure_text.clear_failure_text(conn, self.key_epochs, unplaced=self.unplaced)
         if cleared:
             logger.info("Memory erase cleared the text of %d failure records", cleared)
 
@@ -63,7 +63,10 @@ def plan_failure_text_clear(
     sealed: Mapping[str, int],
     caller_namespace: str | None,
 ) -> FailureTextClear:
-    """The namespaces to clear with their epochs, and the unplaced episodes that live elsewhere.
+    """The namespaces to clear with their epochs, and the rows to clear that store no namespace.
+
+    Such a row is cleared unless its episode is known to live in another namespace, so a row nobody
+    can place is cleared too.
 
     With no sealed namespace the target had already left the graph. Only a recorded departure then
     names its namespace; without one nothing is cleared, so a mistyped id costs no diagnostics.
@@ -71,7 +74,7 @@ def plan_failure_text_clear(
     if fence is None:
         return FailureTextClear()
     with contextlib.closing(connect()) as conn:
-        unplaced = failure_text.unplaced_episode_uuids(conn)
+        unplaced = failure_text.unplaced_rows(conn)
         departed = set() if sealed else failure_text.departed_namespaces(conn, op_id)
     key_epochs = dict(sealed)
     if not key_epochs:
@@ -80,8 +83,11 @@ def plan_failure_text_clear(
         if not departed:
             return FailureTextClear()
         key_epochs = dict(fence.bump_epochs(departed))
-    elsewhere = fence.episodes_outside(unplaced, set(key_epochs)) if unplaced else set()
-    return FailureTextClear(key_epochs, frozenset(elsewhere))
+    episodes = {row.episode_uuid for row in unplaced if row.episode_uuid}
+    elsewhere = fence.episodes_outside(episodes, set(key_epochs)) if episodes else set()
+    return FailureTextClear(
+        key_epochs, tuple(row for row in unplaced if row.episode_uuid not in elsewhere)
+    )
 
 
 __all__ = ["FailureTextClear", "plan_failure_text_clear", "with_failure_text_epoch"]

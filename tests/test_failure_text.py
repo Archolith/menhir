@@ -12,10 +12,12 @@ from types import SimpleNamespace
 import pytest
 
 from menhir.domain.erasure import ERASED_MARKER
+from menhir.infrastructure.observability import LLMUsageEvent
 from menhir.infrastructure.telemetry import failure_text
 from menhir.infrastructure.telemetry.recorders import record_failure_event
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.services import ingest_worker
 from menhir.services.failure_text import with_failure_text_epoch
 
 SECRET = "quoted from the erased message"
@@ -54,7 +56,7 @@ def test_only_text_read_at_the_epoch_after_the_erase_is_kept(store, conn) -> Non
         _fail(store, uuid, "ns", epoch)
     _fail(store, "other", "elsewhere", 1)
 
-    assert failure_text.clear_failure_text(conn, {"ns": 4}, elsewhere=()) == 3
+    assert failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=()) == 3
     conn.commit()
 
     texts = _texts(conn)
@@ -62,12 +64,12 @@ def test_only_text_read_at_the_epoch_after_the_erase_is_kept(store, conn) -> Non
         "older", "reset-graph", "unread"
     }
     assert SECRET in texts["current"][0] and SECRET in texts["other"][0]
-    assert failure_text.clear_failure_text(conn, {"ns": 4}, elsewhere=()) == 0
+    assert failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=()) == 0
 
 
 def test_a_late_record_below_the_floor_is_stored_without_text(store, conn) -> None:
-    failure_text.clear_failure_text(conn, {"ns": 4}, elsewhere=())
-    failure_text.clear_failure_text(conn, {"ns": 2}, elsewhere=())  # a floor never goes down
+    failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=())
+    failure_text.clear_failure_text(conn, {"ns": 2}, unplaced=())  # a floor never goes down
     conn.commit()
     for uuid, epoch in (("late", 3), ("unread", None), ("fresh", 4)):
         _fail(store, uuid, "ns", epoch)
@@ -89,9 +91,12 @@ def test_unplaced_retry_and_lifecycle_records(store, conn) -> None:
             "INSERT INTO lifecycle_events (recorded_at, phase, event, status, episode_uuid, "
             "details_json) VALUES ('t', 'c', 'episode_failed', 'failed', ?, ?)", (uuid, details),
         )
-    assert failure_text.unplaced_episode_uuids(conn) == {"copied"}
+    unplaced = failure_text.unplaced_rows(conn)
+    assert sorted((row.table, row.episode_uuid) for row in unplaced) == [
+        ("failure_events", "copied"), ("lifecycle_events", "copied")
+    ]
 
-    failure_text.clear_failure_text(conn, {"ns": 1}, elsewhere=())
+    failure_text.clear_failure_text(conn, {"ns": 1}, unplaced=unplaced)
     conn.commit()
 
     texts = _texts(conn)
@@ -103,12 +108,54 @@ def test_unplaced_retry_and_lifecycle_records(store, conn) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("table", "columns", "values"),
+    [
+        ("episode_task_events", "recorded_at, phase", "'t', 'failed'"),
+        ("lifecycle_events", "recorded_at, phase, event, status",
+         "'t', 'c', 'circuit_breaker_requeue', 'completed'"),
+    ],
+)
+def test_older_events_that_repeated_the_text(conn, table: str, columns: str, values: str) -> None:
+    for uuid in ("here", "away"):
+        conn.execute(
+            f"INSERT INTO {table} ({columns}, episode_uuid, details_json) VALUES ({values}, ?, ?)",
+            (uuid, f'{{"error": "{SECRET}", "call_id": "1"}}'),
+        )
+    here = [row for row in failure_text.unplaced_rows(conn) if row.episode_uuid == "here"]
+
+    assert failure_text.clear_failure_text(conn, {"ns": 1}, unplaced=here) == 1
+
+    found = dict(conn.execute(f"SELECT episode_uuid, details_json FROM {table}").fetchall())
+    assert found["here"] == '{"call_id":"1"}'
+    assert SECRET in found["away"]
+
+
+def test_a_failed_model_call_stores_a_code_and_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    stored: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        ingest_worker, "record_episode_task_event", lambda **kwargs: stored.append(kwargs)
+    )
+    monkeypatch.setattr(ingest_worker, "record_llm_usage_event", lambda **_kwargs: True)
+    worker = SimpleNamespace(
+        _job_llm_call_counts={},
+        graph_adapter=SimpleNamespace(increment_episode_llm_usage=lambda *_a, **_k: None),
+    )
+    ingest_worker.IngestWorkerMixin._record_episode_llm_usage(
+        worker, "ep",
+        LLMUsageEvent(kind="chat", phase="failed", error=SECRET, error_code="BadRequestError:400"),
+        budget_key=None,
+    )
+    assert stored[0]["details"] == {"error_code": "BadRequestError:400"}
+
+
 def test_a_sidecar_from_before_the_columns_is_upgraded(store, conn) -> None:
     conn.execute(f"DROP TRIGGER {failure_text._TRIGGER}")
+    conn.execute("DROP INDEX idx_failure_events_namespace")
     conn.execute("ALTER TABLE failure_events DROP COLUMN gate_epoch")
     conn.execute("ALTER TABLE failure_events DROP COLUMN namespace")
     ensure_lineage_columns(conn)
-    failure_text.clear_failure_text(conn, {"ns": 2}, elsewhere=())
+    failure_text.clear_failure_text(conn, {"ns": 2}, unplaced=())
     conn.commit()
     _fail(store, "late", "ns", 1)
     assert _texts(conn)["late"] == (ERASED_MARKER, None)

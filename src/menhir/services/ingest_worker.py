@@ -404,7 +404,7 @@ class IngestWorkerMixin:
                 event="circuit_breaker_requeue",
                 state="completed",
                 episode_uuid=episode_uuid,
-                details={"error": str(exc)},
+                details={"error_type": type(exc).__name__},
             )
             return
         except Exception as exc:
@@ -679,7 +679,8 @@ class IngestWorkerMixin:
                     "reasoning_output_tokens": event.reasoning_output_tokens,
                     "cache_write_input_tokens": event.cache_write_input_tokens,
                     "service_tier": event.service_tier,
-                    "error": event.error,
+                    # Not event.error: it can quote the memories the model was shown (#895).
+                    "error_code": event.error_code,
                 }.items()
                 if value is not None
             }

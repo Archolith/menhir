@@ -17,7 +17,11 @@ import pytest
 
 from menhir.infrastructure.departed_subjects import KIND_NODE, Departure, record_departures
 from menhir.infrastructure.publish_fence import ClaimFence
-from menhir.infrastructure.telemetry.recorders import record_failure_event
+from menhir.infrastructure.telemetry.recorders import (
+    record_failure_event,
+    record_lifecycle_event,
+    record_mcp_event,
+)
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services import enrichment_steps_failure
 from menhir.services.enrichment_steps_context import EnrichmentContext
@@ -40,6 +44,11 @@ def _record_in_the_rig(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         enrichment_steps_failure, "record_failure_event", partial(record_failure_event, store=store)
     )
+    # The other two records of the same failure, so the scan of the whole sidecar covers them.
+    for name, recorder in (
+        ("record_mcp_event", record_mcp_event), ("record_lifecycle_event", record_lifecycle_event)
+    ):
+        monkeypatch.setattr(enrichment_steps_failure, name, partial(recorder, store=store))
 
 
 def _message(rig: _Rig, uuid: str, namespace: str) -> None:
@@ -87,6 +96,15 @@ def _record(rig: _Rig, uuid: str) -> SimpleNamespace:
     return SimpleNamespace(text=f"{error} {details}", error=error, details=details)
 
 
+def _holders(rig: _Rig) -> set[str]:
+    """Every sidecar table and episode that still holds the canary, whatever the column."""
+    found: set[str] = set()
+    for (table,) in rig.sql("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        found.update(f"{table}: {row}" for row in rig.sql(f"SELECT * FROM {table}")
+                     if CANARY in str(row))
+    return found
+
+
 def _erase(rig: _Rig, uuid: str, **kwargs: Any) -> None:
     assert rig.coord.erase_memory(uuid, **kwargs)["reason"] in (
         ERASED, GRAPH_ALREADY_ABSENT, NOTHING_TO_ERASE
@@ -100,12 +118,18 @@ def test_erase_clears_the_failure_text_of_other_messages_in_the_namespace(rig: _
     _message(rig, c, rig.other)
     _fail(_start(rig, b, rig.ns))
     _fail(_start(rig, c, rig.other))
+    rig.sql(
+        "INSERT INTO episode_task_events (recorded_at, phase, episode_uuid, details_json) "
+        "VALUES ('t', 'failed', ?, ?)", b, json.dumps({"error": CANARY}),
+    )
     assert CANARY in _record(rig, b).text  # recorded in full until the erase
 
     _erase(rig, a, caller_namespace=rig.ns)
 
     assert CANARY not in _record(rig, b).text
     assert CANARY in _record(rig, c).text
+    holders = _holders(rig)
+    assert len(holders) == 1 and c in holders.pop()
 
 
 def test_an_extraction_started_before_the_erase_stores_no_text_after_it(rig: _Rig) -> None:
