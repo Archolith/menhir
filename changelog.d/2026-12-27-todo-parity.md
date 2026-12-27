@@ -9,5 +9,5 @@
   belongs to another namespace, it says the source was not linked. The todo is still
   saved (#1519).
 - Todo keyword search on FalkorDB skips the same common words as Neo4j. For example, a search
-  containing "because" or "first" now also matches todos with those words, and "above" or
-  "needs" no longer match on their own (#1518).
+  containing "because" or "first" now also finds todos with those words, while "above" or
+  "needs" in a longer search no longer finds todos on its own (#1518).

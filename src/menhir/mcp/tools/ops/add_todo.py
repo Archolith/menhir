@@ -40,7 +40,7 @@ async def add_todo(
 
     Graph edges are created automatically:
       - REFERENCES_FILE → one structural file for each unambiguous code_ref location
-      - CREATED_FROM    → episodic memory node if episode_uuid is provided
+      - CREATED_FROM    → episodic memory node, if episode_uuid names one in the same namespace
       - HAS_REMINDER    → TEMPORAL :Entity node (created when due_date is set)
 
     Args:

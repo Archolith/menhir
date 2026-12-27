@@ -56,7 +56,7 @@ TODO_INBOUND_LINKS_CYPHER = f"""
 _TODO_SUPERSESSION_EDGE = "SUPERSEDED_BY"
 
 
-# Both graph engines use this list, so a search finds the same todos on either.
+# Both graph engines use this list, so a search looks for the same words on either.
 _STOPWORDS = frozenset({
     "about", "above", "after", "again", "against", "before", "being",
     "between", "could", "doing", "during", "having", "needs", "other",
