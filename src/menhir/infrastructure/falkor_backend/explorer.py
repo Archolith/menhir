@@ -313,6 +313,7 @@ class FalkorExplorerRepository:
             + row_erasure_gate_cypher("n", "n")
             + """
             RETURN n.uuid AS uuid, n.name AS name, n.content AS content, n.source AS source,
+                   n.candidate_revision AS candidate_revision,
                    n.candidate_cluster_id AS cluster_id, n.candidate_kind AS kind,
                    n.candidate_type AS type, n.candidate_label AS label,
                    n.candidate_evidence_strength AS evidence_strength,

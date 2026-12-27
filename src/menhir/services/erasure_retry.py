@@ -51,10 +51,12 @@ def run_erasure_retries(
     """Retry every unfinished erase that may be claimed now; never raises a row's exception.
 
     ``should_stop`` and ``budget_s`` are checked between rows only: a running replay is never
-    interrupted.
+    interrupted. ``finished_incomplete`` lists the erases that finished but left something behind;
+    they are not in ``finished``.
     """
     result: dict[str, Any] = {
         "finished": [],
+        "finished_incomplete": [],
         "needs_review": [],
         "failed": 0,
         "lost": 0,
@@ -149,11 +151,12 @@ def _run_claimed(
             )
             _report_needs_review(op_id, result)
             return
-        outcome, _ = coordinator.replay_prepared_row(row, owner_token=token)
+        outcome, diagnostics = coordinator.replay_prepared_row(row, owner_token=token)
         if outcome == DRIFTED:
             _report_needs_review(op_id, result)
         elif outcome in (REPLAYED, SKIPPED):
-            result["finished"].append(op_id)
+            incomplete = bool(diagnostics.get("incomplete_reasons"))
+            result["finished_incomplete" if incomplete else "finished"].append(op_id)
         elif outcome == STALE:
             result["lost"] += 1
         else:

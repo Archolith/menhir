@@ -250,6 +250,14 @@ Direction:
   every scan. A new lookup across files in a call resolver must be noted there, or links go stale;
   `tests/test_scan_memory.py` compares both kinds of scan after random edits. `force=True` empties
   the memory first. Remote clients and the beacon scan without one.
+  `services/structure_fill.py` adds the functions that a scan of a large project left out. Each run of the
+  scheduler job `fill_large_projects` rescans one project with some more folders, and saves it like any
+  other scan. The folders are stored with the save, so a restart needs nothing else. A run ends when a newer
+  scan of the project begins (`ScanMemory(stop=...)` asks on every read), and before memory runs out
+  (`infrastructure/free_memory.py`). A scan caller must pass on `get_scan_folders`, or its save removes
+  what was filled in. `say_what_is_not_filled` adds a `fill` part to the `symbols`, `context` and
+  `blast_radius` answers of such a project, and queues what was asked for. A new query that reads
+  symbols or their calls must go through it, or an unfilled folder reads as one without functions.
   `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
   parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON
@@ -964,3 +972,9 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 - Defer post-v1 automation and full traversal-query language until base behavior is stable.
 - MCP server is live with deferred enrichment, SQLite telemetry, maintenance scheduler, circuit breakers, LLM budget caps, context builder, and embedding cache.
 - Current focus is follow-on hardening and operator ergonomics: replay tooling, richer runbooks, metrics/SLO visibility, capacity controls, and larger-scale validation.
+
+### Scoped preferences (#1747)
+
+`add_preference` queues a normal memory. Scanner proposals enter through `add_candidate` and
+require review. Recall looks up scope for the final ranked hits and source episodes in one batch.
+A preference from another project is context only. Noticing telemetry remains separate.

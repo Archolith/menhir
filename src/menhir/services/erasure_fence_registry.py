@@ -588,6 +588,14 @@ COPIERS: tuple[CopierEntry, ...] = (
         "uuid, no retry key, source or anchor is read from the graph",
     ),
     CopierEntry(
+        _I + "candidate_repository", "pending_candidate_refresh",
+        "updated evidence from the scanner for a pending candidate", Gate.G_COPY,
+        "Query builder shared by CandidateRepository.create_candidate and the separately "
+        "registered FalkorCandidateRepository.create_candidate. Both check the candidate retry "
+        "key under execute_copy_fenced with NEW_TEXT. MATCH cannot recreate a rejection.",
+        gate_at=(_I + "candidate_repository", "CandidateRepository.create_candidate"),
+    ),
+    CopierEntry(
         _I + "candidate_repository", "CandidateRepository.create_candidate",
         "candidate content from the caller", Gate.G_COPY,
         "runs under execute_copy_fenced with NEW_TEXT and the candidate retry key "
@@ -647,8 +655,17 @@ COPIERS: tuple[CopierEntry, ...] = (
         "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digests",
+        "hashes of folders' code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
         _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
         "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_index", "IndexMixin.note_fill",
+        "paths and states of the background folder fill, on the project node", Gate.EXEMPT,
+        "structure graph from files, not memory: a path is stored only when it is an indexed file or folder",
     ),
     CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",

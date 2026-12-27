@@ -6,7 +6,7 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from menhir.domain.recall import QueryPreset, RecallResult
+from menhir.domain.recall import MAX_RECALL_QUERY_CHARS, QueryPreset, RecallResult
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -19,6 +19,7 @@ from menhir.services.recall_policies import (
     _oracle_similarity as _oracle_similarity,
 )
 from menhir.services.recall_pipeline import run_recall, run_recall_history
+from menhir.services.preference_recall import label_preferences
 from menhir.services.recall_support import RecallSupportMixin
 from menhir.services.scheduler_protocols import LifecycleServiceProtocol
 from menhir.services.scoring_service import (
@@ -93,11 +94,13 @@ class RecallService(RecallSupportMixin):
         source_memory_sources: tuple[str, ...] | None = None,
     ) -> RecallResult:
         """Recall memories."""
+        if len(query) > MAX_RECALL_QUERY_CHARS:
+            raise ValueError(f"Recall query exceeds {MAX_RECALL_QUERY_CHARS} characters")
         if limit <= 0:
             raise ValueError("limit must be positive")
         if candidate_k <= 0:
             raise ValueError("candidate_k must be positive")
-        return await run_recall(
+        result = await run_recall(
             self, query,
             preset=preset,
             limit=limit,
@@ -119,6 +122,10 @@ class RecallService(RecallSupportMixin):
             source_memory_limit=source_memory_limit, counted_verdict_limit=counted_verdict_limit,
             source_memory_sources=source_memory_sources,
         )
+
+        if not hasattr(self.graph_adapter, "preference_scopes"):
+            return result
+        return await label_preferences(self.graph_adapter, result, namespace, file_context_project)
 
     recall_history = run_recall_history  # drill-down; run_recall_history takes the service first
     recall_timeline = run_recall_timeline  # on-demand recorded-time navigation (same delegation)

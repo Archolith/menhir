@@ -70,7 +70,7 @@ def test_record_evidence_creates_node_with_triage():
 @pytest.mark.unit
 def test_record_evidence_stores_provenance_metadata():
     # Provenance branch: source_client/hook_version become node properties; prompt_hash is derived
-    # server-side; free-form metadata (project_root/git_*) is JSON-serialized verbatim.
+    # server-side; free-form metadata (project_root/git_*) is scrubbed before JSON serialization.
     fake = FakeNeo4j(routes=[("MERGE (t:TurnEvidence",
                               [{"turn_id": "tid-2", "created": True, "recorded_at": "x"}])])
     TurnEvidenceRepository(fake).record_turn_evidence(
@@ -576,3 +576,123 @@ def test_repair_context_nodes_are_built_with_defanged_content():
     assert len(built) == 1
     assert "</PREVIOUS MESSAGES>" not in built[0].content
     assert "<CURRENT MESSAGE>" not in built[0].content
+
+
+@pytest.fixture(params=["neo4j", "falkor"])
+def capture_writer(request, monkeypatch):
+    from menhir.infrastructure.falkor_backend import turn_evidence as falkor
+
+    monkeypatch.setenv("MENHIR_SECRET_POLICY", "redact")
+    db = FakeNeo4j(default=[{"turn_id": "turn", "created": True, "recorded_at": "now"}])
+    if request.param == "neo4j":
+        return TurnEvidenceRepository(db), db
+    monkeypatch.setattr(falkor, "record_turn_evidence_falkor", lambda store, params: store.execute("", params))
+    return falkor.FalkorTurnEvidenceRepository(db), db
+
+
+def test_turn_identity_uses_full_capture_before_storage_prefix(capture_writer):
+    repo, db = capture_writer
+    prefix = "x" * 8000
+    for suffix in ("a", "a", "b"):
+        repo.record_turn_evidence(text=prefix + suffix * 40000)
+    first, retry, changed = [params for _, params in db.executed if "prompt_hash" in params]
+    assert first["text"] == changed["text"] == prefix
+    assert first["prompt_length"] == 48000
+    assert first["prompt_hash"] == retry["prompt_hash"] != changed["prompt_hash"]
+    assert first["turn_key"] == retry["turn_key"] != changed["turn_key"]
+
+
+def test_exact_provenance_limits(capture_writer):
+    repo, db = capture_writer
+    path = "/" + "x" * 4095
+    meta = {"k": "€" * 5458 + "x"}
+    repo.record_turn_evidence(
+        text="example", session_id="s" * 512, cwd=path, transcript_path=path,
+        source_id=path, triage_reason=["a" * 512] * 64, metadata=meta,
+    )
+    params = db.executed[-1][1]
+    assert len(params["metadata_json"].encode()) == 16384
+    assert json.loads(params["metadata_json"]) == meta
+    assert params["source_id"] == params["transcript_path"] == params["cwd"] == path
+    assert len(params["triage_reason"]) == 64
+
+
+@pytest.mark.parametrize("field", [
+    "session_id", "namespace", "turn_key", "prompt_id", "source_kind", "declarant",
+    "source_id", "source_client", "hook_version", "triage_version", "occurred_at",
+])
+def test_bounded_label_never_dispatched(capture_writer, field):
+    repo, db = capture_writer
+    with pytest.raises(ValueError):
+        repo.record_turn_evidence(text="example", **{field: "x" * 513})
+    assert not db.executed
+
+
+def test_invalid_shapes_and_overflows_never_dispatched(capture_writer):
+    repo, db = capture_writer
+    for kwargs in [
+        {"text": "a" * 48001}, {"triage_reason": ["a"] * 65}, {"triage_reason": ["x" * 513]},
+        {"cwd": "/" * 4097}, {"transcript_path": "/" * 4097},
+        {"metadata": {"k": "€" * 5458 + "xx"}}, {"metadata": {"x": float("nan")}},
+        {"metadata": {"x": {1: "numeric", "1": "string"}}}, {"metadata": {"x": object()}},
+    ]:
+        with pytest.raises(ValueError):
+            repo.record_turn_evidence(**{"text": "example", **kwargs})
+    assert not db.executed
+
+
+def test_metadata_growing_during_scrub_is_refused(capture_writer):
+    repo, db = capture_writer
+    meta = {"password": "abcd", "padding": ""}
+    meta["padding"] = "x" * (16384 - len(json.dumps(meta)))
+    with pytest.raises(ValueError, match="16384"):
+        repo.record_turn_evidence(text="example", metadata=meta)
+    assert not db.executed
+
+
+def test_redaction_preserves_structure_and_siblings(capture_writer):
+    repo, db = capture_writer
+    token = "ghp_" + "x" * 36
+    meta = {"nested": [token, {"partial": "-----BEGIN PRIVATE KEY-----\nunfinished",
+                               "password": "synthetic-value " + token}], "other": [True, 42, None, 3.5]}
+    repo.record_turn_evidence(
+        text="example", triage_reason=[token], cwd=token, transcript_path=token, source_id=token,
+        source_client=token, hook_version=token, triage_version=token, metadata=meta,
+    )
+    params = db.executed[-1][1]
+    assert token not in str(params)
+    for key in ("cwd", "transcript_path", "source_id", "source_client", "hook_version", "triage_version"):
+        assert "[REDACTED:" in params[key]
+    assert "[REDACTED:" in params["triage_reason"][0]
+    stored = json.loads(params["metadata_json"])
+    assert stored["nested"][0].startswith("[REDACTED:")
+    assert stored["nested"][1]["partial"] == "[REDACTED:Private Key]"
+    assert stored["nested"][1]["password"].startswith("[REDACTED:")
+    assert stored["other"] == meta["other"]
+    assert meta["nested"][0] == token
+
+
+def test_unsafe_keys_and_identifiers_cannot_collapse(capture_writer):
+    repo, db = capture_writer
+    token = "ghp_" + "x" * 36
+    for field in ("session_id", "namespace", "prompt_id", "source_kind", "turn_key", "declarant"):
+        with pytest.raises(ValueError) as err:
+            repo.record_turn_evidence(text="example", **{field: token})
+        assert token not in str(err.value)
+    with pytest.raises(ValueError) as err:
+        repo.record_turn_evidence(text="example", metadata={"x": [{token: 1, "ghp_" + "y" * 36: 2}]})
+    assert token not in str(err.value)
+    assert not db.executed
+
+
+def test_metadata_policy_modes(capture_writer, monkeypatch):
+    repo, db = capture_writer
+    token = "ghp_" + "x" * 36
+    monkeypatch.setenv("MENHIR_SECRET_POLICY", "refuse")
+    with pytest.raises(ValueError) as err:
+        repo.record_turn_evidence(text="example", metadata={"x": [token]})
+    assert token not in str(err.value)
+    assert not db.executed
+    monkeypatch.setenv("MENHIR_SECRET_POLICY", "off")
+    repo.record_turn_evidence(text="example", metadata={"x": [token]})
+    assert json.loads(db.executed[-1][1]["metadata_json"]) == {"x": [token]}

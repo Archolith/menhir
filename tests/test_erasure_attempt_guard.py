@@ -446,7 +446,9 @@ class _CallSiteStore(_GuardStore):
             return [{"namespace_keys": [self.namespace]}]
         if "RETURN s.uuid AS uuid, s.merge_audit AS merge_audit" in query:
             return [{"uuid": "survivor", "merge_audit": list(self.scrub_entries)}]
-        return super()._dispatch(query, params)
+        rows = super()._dispatch(query, params)
+        # The memory cascade reports one row when it matched; no row means it missed (#1324).
+        return [{"memory_touched": 1}] if "AS actual_namespace_keys" in query else rows
 
 
 def _memory_repo(store: _CallSiteStore):

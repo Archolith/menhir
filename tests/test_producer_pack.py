@@ -172,3 +172,20 @@ def test_health_reports_config_without_posting_or_leaking(filename, client, monk
     assert "api_key_configured: yes" in out
     assert "super-secret-token-value" not in out, "health must never print the API key"
     assert posted == [], "health must never POST"
+
+
+@pytest.mark.parametrize("producer", [_claude, _opencode, _codex, None], ids=["claude", "opencode", "codex", "cli"])
+def test_long_prompt_and_path_fallback_survive_capture(producer, monkeypatch):
+    from menhir.api.routes_support_context import TurnEvidenceRequest
+    from menhir.cli.turn_capture import build_capture_record
+
+    event = {"prompt": "I have 12 postcards. ".ljust(8001, "x"), "transcript_path": "/" + "a" * 512}
+    if producer is None:
+        body = build_capture_record(event)
+    else:
+        hook = producer()
+        monkeypatch.setattr(hook, "_git", lambda *a: None)
+        body = hook.build_evidence_payload(event)
+    turn = TurnEvidenceRequest.model_validate(body)
+    assert turn.text == event["prompt"]
+    assert turn.source_id == turn.transcript_path == event["transcript_path"]

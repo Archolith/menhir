@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -32,6 +31,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.turn_evidence_payload import MAX_STORED_CHARS, TurnEvidencePayload
 from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     advance_counting_cursor_falkor,
@@ -49,10 +49,20 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     retire_prior_version_occurrences_falkor,
     sanitize_silo_params_falkor,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import counting_key_storable_cypher
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import (
+    overlapping_version_occurrences_falkor,
+    retire_overlapping_version_occurrences_falkor,
+)
 
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 _TE_CURSOR_KEY = "coalesce(t.namespace, $null_key)"
 _TE_IN_KEYS = tenant_scope_cypher("t")
+#: Only for the counting cursor: the scalar one is not UNIQUE, so any key can be stored there.
+_COUNTING_CURSOR_KEY = f"""
+    WITH __CARRY__, CASE WHEN ck = '' THEN $null_key ELSE ck END AS ck
+    WHERE {counting_key_storable_cypher("ck")}
+"""
 
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
@@ -71,6 +81,12 @@ def _falkor_silo_query(query: str) -> str:
     )
 
 
+def _counting_cursor_key(watermark_label: str, carry: str) -> str:
+    if watermark_label != "CountingConsolidationWatermark":
+        return ""
+    return _COUNTING_CURSOR_KEY.replace("__CARRY__", carry)
+
+
 def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = False) -> str:
     gate = _SCALAR_GATE.replace("__CARRY__", "t, ns, ck") if scalar_gated else ""
     return _falkor_silo_query(
@@ -82,6 +98,7 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t, ns")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH ns, w, t.recorded_at AS ckey, t.turn_id AS tuuid
         WITH ns,
@@ -110,6 +127,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
               AND {claim_reread_allowed_cypher('t')}
         WITH t, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH t, w, (w IS NULL OR w.perceiver_version IS NULL OR w.perceiver_version <> $pv) AS reset
         WITH t, t.recorded_at AS ckey,
@@ -189,11 +207,19 @@ class FalkorTurnEvidenceRepository:
         turn_key: str | None = None,
         prompt_id: str | None = None,
     ) -> dict[str, Any]:
+        payload = TurnEvidencePayload(
+            text=text, role=role, declarant=declarant, session_id=session_id,
+            occurred_at=occurred_at, namespace=namespace, source_kind=source_kind,
+            source_id=source_id, source_client=source_client, hook_version=hook_version,
+            cwd=cwd, transcript_path=transcript_path, triage_reason=triage_reason,
+            triage_version=triage_version, metadata=metadata, turn_key=turn_key, prompt_id=prompt_id,
+        )
+        provenance = payload.storage_provenance()
         clean = ensure_scrubbed((text or "").strip())
         if not clean:
             raise ValueError("record_turn_evidence requires non-empty text")
         if role not in EVIDENCE_ROLES:
-            raise ValueError(f"role must be one of {EVIDENCE_ROLES}, got {role!r}")
+            raise ValueError(f"role must be one of {EVIDENCE_ROLES}")
         occurred_at = _normalize_occurred_at(occurred_at)
         declarant = declarant or role
         namespace_key = normalize_namespace(namespace)
@@ -217,22 +243,15 @@ class FalkorTurnEvidenceRepository:
                 "namespace_key": namespace_key,
                 "role": role,
                 "declarant": declarant,
-                "text": clean[:8000],
+                "text": clean[:MAX_STORED_CHARS],
                 "session_id": session_id,
                 "occurred_at": occurred_at,
                 "namespace": stamped_namespace(namespace),
                 "source_kind": source_kind,
-                "source_id": source_id,
-                "source_client": source_client,
-                "hook_version": hook_version,
-                "cwd": cwd,
-                "transcript_path": transcript_path,
-                "triage_reason": list(triage_reason or []),
-                "triage_version": triage_version,
+                **provenance,
                 "prompt_length": len(clean),
                 "prompt_hash": hashlib.sha256(clean.encode("utf-8", "replace")).hexdigest(),
                 "prompt_id": prompt_id or None,
-                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
         row = rows[0]
@@ -367,6 +386,38 @@ class FalkorTurnEvidenceRepository:
         if not rows or not rows[0]["fence_ok"]:
             raise CountingFenceLost(
                 f"counting fence lost for namespace {namespace!r} during retire_prior_version_occurrences"
+            )
+        return [str(s) for s in (rows[0]["subjects"] or []) if s]
+
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None
+    ) -> list[dict[str, Any]]:
+        # An erase can mark the turn or retire a row while this reads; the retire below re-checks.
+        return overlapping_version_occurrences_falkor(self._repo, namespaces=namespaces)
+
+    def retire_overlapping_version_occurrences(
+        self,
+        namespace: str,
+        pairs: list[tuple[str, str]],
+        *,
+        run_id: str,
+        incarnation: str,
+        epoch: int,
+    ) -> list[str]:
+        if not pairs:
+            return []
+        rows = retire_overlapping_version_occurrences_falkor(
+            self._repo,
+            namespace=namespace,
+            pairs=pairs,
+            run_id=run_id,
+            incarnation=incarnation,
+            epoch=epoch,
+        )
+        if not rows or not rows[0]["fence_ok"]:
+            raise CountingFenceLost(
+                f"counting fence lost for namespace {namespace!r} during "
+                "retire_overlapping_version_occurrences"
             )
         return [str(s) for s in (rows[0]["subjects"] or []) if s]
 

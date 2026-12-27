@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for, literal_identifier
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 
 
 def test_dialect_for_picks_falkor_only_for_a_falkor_repository(tmp_path: Path) -> None:
@@ -27,6 +28,25 @@ def test_now_binds_a_parameter_only_on_falkor() -> None:
     assert FALKOR.now("merge_now") == "$merge_now"
     params = FALKOR.now_params("merge_now")
     assert list(params) == ["merge_now"] and isinstance(params["merge_now"], str)
+
+
+def test_now_shifted_binds_the_instant_only_on_falkor() -> None:
+    assert NEO4J.now_shifted("lease_seconds", param="deadline", later=True) == (
+        "datetime() + duration({seconds: $lease_seconds})"
+    )
+    assert NEO4J.now_shifted("recheck_s", param="cutoff", later=False) == (
+        "datetime() - duration({seconds: $recheck_s})"
+    )
+    assert FALKOR.now_shifted("lease_seconds", param="deadline", later=True) == "$deadline"
+    assert FALKOR.now_shifted("recheck_s", param="cutoff", later=False) == "$cutoff"
+
+
+@pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
+def test_now_shifted_validates_both_parameter_names(bad: str) -> None:
+    with pytest.raises(ValueError):
+        NEO4J.now_shifted(bad, param="ok", later=True)
+    with pytest.raises(ValueError):
+        FALKOR.now_shifted("ok", param=bad, later=True)
 
 
 @pytest.mark.parametrize("bad", ["", "1x", "a-b", "x; MATCH (n) DELETE n", "$p"])
@@ -85,6 +105,27 @@ def test_falkor_now_is_encode_instant_spelling() -> None:
 def test_to_string_or_null() -> None:
     assert NEO4J.to_string_or_null("n.v") == "toStringOrNull(n.v)"
     assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
+
+
+def test_vector() -> None:
+    assert NEO4J.vector("row.emb") == "row.emb"
+    assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
+
+
+def test_instant_value_encodes_only_on_falkor() -> None:
+    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert NEO4J.instant_value(aware) is aware
+    assert FALKOR.instant_value(aware) == encode_instant(aware)
+    assert FALKOR.instant_value("2026-01-02T03:04:05Z") == encode_instant(aware)
+    assert FALKOR.instant_value(None) is None
+    assert NEO4J.instant_value(None) is None
+    with pytest.raises(TypeError):
+        FALKOR.instant_value(5)
+
+
+def test_regex_matches() -> None:
+    assert NEO4J.regex_matches("n.name", "rx") == "n.name =~ $rx"
+    assert FALKOR.regex_matches("n.name", "rx") == "size(string.matchRegEx(n.name, $rx)) > 0"
 
 
 def test_remove_keys() -> None:

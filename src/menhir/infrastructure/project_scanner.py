@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -141,7 +142,7 @@ from menhir.infrastructure.project_scanner_symbols import (
 # Compatibility re-exports: existing callers and tests import these names
 # (including privates) from menhir.infrastructure.project_scanner.
 if TYPE_CHECKING:
-    from menhir.infrastructure.polyglot_treesitter import JsModules, PolyglotImports
+    from menhir.infrastructure.polyglot_treesitter import FileImports, JsModules, PolyglotImports
 
 
 __all__ = [
@@ -279,19 +280,47 @@ def _file_cap(max_files: int | None) -> int:
     return min(cap, lowered)
 
 
+#: Told the size of each file that can have functions, the chosen folders, the filled ones and how many
+#: files use each file, it returns the folders to fill, those included.
+Fill = Callable[[Mapping[str, int], list[str], list[str], Mapping[str, int]], list[str]]
+
+
+def _users_of_files(imports: list[ImportEdge], bindings: Mapping[str, FileImports]) -> dict[str, int]:
+    """About how many files use each file: those that import it.
+
+    No file includes a C source file. It counts for the files that include a header with one of its functions.
+    """
+    users = Counter(edge.target_path for edge in imports)
+    declared: dict[str, int] = {}  # function name -> files that include a header which declares it
+    for path, bound in bindings.items():
+        for name in bound.c_prototypes:
+            declared[name] = max(declared.get(name, 0), users[path])
+    for path, bound in bindings.items():
+        seen_by = [declared.get(name, 0) for name, static in bound.c_functions.items() if not static]
+        users[path] = max(users[path], *seen_by, 0)
+    return users
+
+
+def _has_symbols(path: str) -> bool:
+    from menhir.infrastructure.polyglot_treesitter import lang_for_path
+
+    return path.endswith(".py") or lang_for_path(path) is not None
+
+
 class ProjectScanner:
     """Scans a project directory and produces a structured result."""
 
     def scan(
         self, root: str | Path, name: str | None = None, *,
         max_symbols: int | None = None, max_files: int | None = None, memory: ScanMemory | None = None,
-        function_folders: Sequence[str] = (),
+        function_folders: Sequence[str] = (), filled_folders: Sequence[str] = (), fill: Fill | None = None,
     ) -> ProjectScanResult:
         """Scan *root* under the one selection ruleset (see project_scanner_selection).
 
         *max_symbols* and *max_files* lower the caps, and so does `STRUCTURE_MAX_FILES_ENV`. *memory* holds what earlier scans read, so that a file
         that did not change is not read again. The result is the same without it. With *function_folders*
-        only files in those folders keep their functions, however many there are.
+        only files in those folders keep their functions, however many there are. Files in *filled_folders*
+        keep theirs too, and *fill* says which folders to add to these in this scan.
         """
         root = Path(root).resolve()
         token = _SCAN_ROOT.set(root)
@@ -302,7 +331,7 @@ class ProjectScanner:
                     root, name,
                     _MAX_SYMBOLS if max_symbols is None else min(max_symbols, _MAX_SYMBOLS),
                     _file_cap(max_files),
-                    known, clean_function_folders(function_folders),
+                    known, clean_function_folders(function_folders), clean_function_folders(filled_folders), fill,
                 )
         finally:
             _SELECTED_FILES.reset(selection)
@@ -310,7 +339,7 @@ class ProjectScanner:
 
     def _scan(
         self, root: Path, name: str | None, max_symbols: int, max_files: int, memory: ScanMemory,
-        function_folders: list[str],
+        function_folders: list[str], filled_folders: list[str], fill: Fill | None,
     ) -> ProjectScanResult:
         if not root.is_dir():
             raise ValueError(f"Not a directory: {root}")
@@ -442,8 +471,6 @@ class ProjectScanner:
         fingerprint_lines.append(f"__scanner_schema__:{SCANNER_SCHEMA_VERSION}")
         if function_folders:
             fingerprint_lines.append(f"__function_folders__:{','.join(function_folders)}")
-        scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
-
         memory.begin(root, all_rel_paths)
 
         # Classify files into roles
@@ -492,7 +519,6 @@ class ProjectScanner:
             directories=directories,
             files=file_entries,
             dependencies=dependencies,
-            scan_fingerprint=scan_fingerprint,
             files_discovered=files_discovered,
             files_eligible=files_eligible,
             files_indexed=files_indexed,
@@ -536,6 +562,16 @@ class ProjectScanner:
             root, file_entries, project_name, result.import_sources_unread, memory
         )
 
+        if fill is not None:
+            sizes = _SELECTED_FILES.get() or {}
+            filled_folders = clean_function_folders(fill(
+                {f.rel_path: sizes.get(root / f.rel_path, 0) for f in result.files if _has_symbols(f.rel_path)},
+                function_folders, filled_folders, _users_of_files(result.imports, poly.file_imports),
+            ))
+        if filled_folders:
+            fingerprint_lines.append(f"__filled_folders__:{','.join(filled_folders)}")
+        result.scan_fingerprint = hashlib.sha256("\n".join(fingerprint_lines).encode()).hexdigest()
+
         # Extract symbols from Python and Tier-1 Tree-sitter languages (#1077)
         def read_symbols(path: str) -> tuple[list[SymbolEntry], bool]:
             if path.endswith(".py"):
@@ -550,10 +586,14 @@ class ProjectScanner:
                 return [], False
 
         result.symbols, without_symbols = _extract_within_budget(
-            [f for f in result.files if f.rel_path.endswith(".py") or lang_for_path(f.rel_path)],
-            extract, max_symbols, function_folders,
+            [f for f in result.files if _has_symbols(f.rel_path)],
+            extract, max_symbols, function_folders, filled_folders,
         )
         result.function_folders = function_folders
+        result.filled_folders = filled_folders
+        result.folders_without_functions = sorted({
+            path.partition("/")[0] if "/" in path else "." for path in without_symbols
+        })
         result.truncated_symbol_files = sorted(f.rel_path for f in result.files if f.symbols_truncated)
         if without_symbols and not function_folders:
             logger.warning(

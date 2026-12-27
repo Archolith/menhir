@@ -27,7 +27,6 @@ from menhir.infrastructure.erasure_fence_cypher import (
     episode_erasure_filter_cypher,
     episode_erasure_lookup_cypher,
 )
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -40,6 +39,12 @@ from menhir.domain.graphiti_coverage_receipt import (
     GraphitiCoverageReceipt,
     coverage_params,
     coverage_set_clauses,
+)
+from menhir.infrastructure.episode_failure_text import (
+    GUARDED_ERROR_CYPHER,
+    FailureTextGuard,
+    guard_error_text,
+    guard_params,
 )
 from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_PATTERN
 
@@ -75,7 +80,9 @@ class EpisodeProcessingMixin:
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
         coverage: GraphitiCoverageReceipt | None = None,
+        text_guard: FailureTextGuard | None = None,
     ) -> bool:
+        """``text_guard`` is required when *error* can quote a message (#895)."""
         # Neo4j temporal equality includes timezone identity: a stored `Z` value round-trips
         # through the Python driver as `[UTC]` and compares unequal despite naming one instant.
         # Epoch seconds + nanoseconds preserve full instant precision for the claim fence.
@@ -89,7 +96,7 @@ class EpisodeProcessingMixin:
             owner_instant = (
                 f' AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))'
             )
-        query = (
+        claimed = (
             Cypher()
             .match("(n:Episodic)")
             .where(
@@ -100,6 +107,9 @@ class EpisodeProcessingMixin:
                 " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
                 + owner_instant,
             )
+        )
+        query = (
+            (guard_error_text(claimed) if text_guard is not None else claimed)
             .set(
                 (
                     "n.transient_retries = CASE WHEN $transient_requeue"
@@ -120,7 +130,8 @@ class EpisodeProcessingMixin:
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
                     f"n.processing_heartbeat_at = {self._clock_expression}",
-                    "n.processing_error = $error",
+                    "n.processing_error = "
+                    + (GUARDED_ERROR_CYPHER if text_guard is not None else "$error"),
                     "n.processing_llm_active_task = null",
                     "n.processing_llm_active_kind = null",
                     "n.processing_llm_active_model = null",
@@ -140,6 +151,7 @@ class EpisodeProcessingMixin:
                 "transient_requeue": transient_requeue,
                 "claim_started_at": claim_started_at,
                 **coverage_params(coverage),
+                **(guard_params(text_guard) if text_guard is not None else {}),
             },
         )
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
@@ -158,7 +170,7 @@ class EpisodeProcessingMixin:
             if retry_after_s > 0
             else "n.retry_after = null"
         )
-        native_retry = isinstance(self.neo4j, FalkorLiteRepository) and retry_after_s > 0
+        native_retry = dialect_for(self.neo4j).native and retry_after_s > 0
         if native_retry:
             retry_clause = "n.retry_after = $episode_retry_at"
         query = (
@@ -240,7 +252,7 @@ class EpisodeProcessingMixin:
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = dialect_for(self.neo4j).native
         # Same as the source-memory read: FAILED stays searchable (#662). A
         # hidden status row is still available to workers, never to pending recall.
         recall_visible = " AND ".join((

@@ -48,6 +48,7 @@ from menhir.infrastructure.evidence_publication_intents_models import (
     publication_intent_key,
     publication_operation_id,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import counting_namespace_key
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 
 _DATETIME_PARAM_RE = re.compile(r"\bdatetime\(\s*(\$[A-Za-z_][A-Za-z0-9_]*)\s*\)")
@@ -76,6 +77,24 @@ def _live(v: str) -> str:
 
 def _current(v: str) -> str:
     return _live(v) + f" AND {v}.perceiver_version = $pv "
+
+
+def _decidable(v: str, *carried: str) -> str:
+    """The rows a counting decision reads: a live occurrence of the counting version in effect
+    ($pv), or an older one whose turn is re-read blocked (never re-read again, so it keeps its
+    old version) and that is not an undecided pre-match row (`_counted`'s rule). Spelled
+    OPTIONAL MATCH ... WITH ... WHERE rather than an existential subquery, which FalkorDB
+    has not; `carried` names the variables the WITH must keep, and the WHERE is left open so the
+    caller appends its own conditions with AND."""
+    grouping = ", ".join((v, "count(blocked_turn) AS blocked", *carried))
+    return (
+        f"OPTIONAL MATCH (blocked_turn:TurnEvidence {{turn_id: {v}.episode_uuid}})"
+        " WHERE blocked_turn.claim_reread_blocked = true\n"
+        f"WITH {grouping}\n"
+        f"WHERE ( {v}.perceiver_version = $pv"
+        f" OR (blocked > 0 AND NOT ({v}.count_status IS NULL"
+        f" AND NOT coalesce({v}.perceiver_version, '+m') ENDS WITH '+m')) ) "
+    )
 
 
 def _counted(v: str) -> str:
@@ -554,8 +573,10 @@ class FalkorCountDecisionRepository:
             "MATCH (a:TypedAssertion) WHERE "
             + tenant_scope_cypher("a")
             + " AND "
-            + _current("a")
-            + " AND a.count_status IS NULL RETURN "
+            + _live("a")
+            + "\n"
+            + _decidable("a")
+            + "AND a.count_status IS NULL RETURN "
             + _OCCURRENCE_FIELDS
             + " ORDER BY a.valid_at ASC, a.assertion_id ASC LIMIT $limit",
             params={
@@ -594,8 +615,8 @@ class FalkorCountDecisionRepository:
         rows = self._repo.execute(
             f"""
             MATCH (a:TypedAssertion)
-            WHERE {tenant_scope_cypher("a")} AND {_current("a")}
-              AND coalesce(a.count_run_id, '') <> $exclude_run_id
+            WHERE {tenant_scope_cypher("a")} AND {_live("a")}
+            {_decidable("a")}AND coalesce(a.count_run_id, '') <> $exclude_run_id
               AND coalesce(a.count_attempts, 0) < $max {cooled_clause}
               AND a.count_status IN ['uncertain', 'repeat', 'same_event']
             OPTIONAL MATCH (t:TypedAssertion {{assertion_id: a.count_target_id}})
@@ -623,7 +644,9 @@ class FalkorCountDecisionRepository:
         rows = self._repo.execute(
             f"""
             MATCH (a:TypedAssertion)
-            WHERE {_current("a")}
+            WHERE {_live("a")}
+            {_decidable("a")}AND (a.count_status IS NULL
+                  OR a.count_status IN ['uncertain', 'repeat', 'same_event'])
             OPTIONAL MATCH (t:TypedAssertion {{assertion_id: a.count_target_id}})
             WHERE {_counted("t")} AND t.subject_uuid = a.subject_uuid
               AND coalesce(t.namespace, t.group_id, '') = coalesce(a.namespace, a.group_id, '')
@@ -678,8 +701,8 @@ class FalkorCountDecisionRepository:
                 WITH fence_ok
                 UNWIND CASE WHEN fence_ok THEN $decisions ELSE [] END AS d
                 MATCH (a:TypedAssertion {{assertion_id: d.assertion_id}})
-                WHERE {tenant_scope_cypher("a")} AND {_current("a")}
-                      AND (a.count_status IS NULL OR d.redecide)
+                WHERE {tenant_scope_cypher("a")} AND {_live("a")}
+                {_decidable("a", "fence_ok", "d")}AND (a.count_status IS NULL OR d.redecide)
                       AND (d.subject IS NULL OR a.subject_uuid = d.subject)
                 SET {_SET_DECISION_FALKOR}
                 RETURN count(a) AS written
@@ -688,8 +711,8 @@ class FalkorCountDecisionRepository:
                 WITH fence_ok
                 UNWIND CASE WHEN fence_ok THEN $swaps ELSE [] END AS d
                 MATCH (a:TypedAssertion {{assertion_id: d.candidate_id}})
-                WHERE {tenant_scope_cypher("a")} AND {_current("a")}
-                      AND (a.count_status IS NULL OR d.redecide)
+                WHERE {tenant_scope_cypher("a")} AND {_live("a")}
+                {_decidable("a", "fence_ok", "d")}AND (a.count_status IS NULL OR d.redecide)
                       AND (d.subject IS NULL OR a.subject_uuid = d.subject)
                 MATCH (t:TypedAssertion {{assertion_id: d.target_id}})
                 WHERE {tenant_scope_cypher("t")} AND {_current("t")}
@@ -708,7 +731,7 @@ class FalkorCountDecisionRepository:
             RETURN fence_ok, written, swapped
             """,
             params={
-                "ns": namespace,
+                "ns": counting_namespace_key(namespace),
                 "pv": str(perceiver_version),
                 "run_id": str(run_id),
                 "inc": str(incarnation),

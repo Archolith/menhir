@@ -73,6 +73,16 @@ def unfinished_message(op_id: str, *, writes_blocked: bool) -> str:
     return f"Erase {op_id} did not finish.{blocked} Menhir retries it automatically."
 
 
+def moved_message(op_id: str, memory: str, *, writes_blocked: bool) -> str:
+    """The caller's text when part of a namespace-limited erase is in another namespace now."""
+    blocked = " Writes in that namespace stay blocked until it does." if writes_blocked else ""
+    return (
+        f"Erase {op_id} did not finish.{blocked} Part of it is now in another namespace, where this "
+        "erase may not delete, so Menhir's retries cannot finish it while it is there. Once they "
+        f"stop, an operator can: menhir saga complete-erasure {op_id} --by NAME --memory {memory}"
+    )
+
+
 @contextlib.contextmanager
 def reporting_unfinished() -> Iterator[None]:
     """Replace a failed erase's exception with its notice, for the callers of the backend."""

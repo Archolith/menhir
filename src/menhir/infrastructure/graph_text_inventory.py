@@ -218,6 +218,7 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         # Structure-graph project bookkeeping.
         "files_discovered", "files_eligible", "files_indexed", "partial_index",
         "files_symbols_truncated", "files_unfollowed_imports", "function_folders", "name_uses", "name_uses_partial",
+        "filled_folders", "folders_without_functions", "fill_first", "fill_stopped", "fill_stopped_at",
         "scan_fingerprint", "scanner_schema", "symbols_truncated",
         # Episode processing fields the cascade tombstone writes.
         "processing_state", "processing_stage", "processing_substage",
@@ -231,12 +232,12 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
 ENTITY_KNOWN_TEXT_PROPERTIES: tuple[str, ...] = (
     "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
     "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-    "candidate_structured",
+    "candidate_structured", "candidate_projects", "preference_json", "preference_key",
 )
 
 GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     TextHolder(
-        "Episodic", "node", ("content", "source_description", "name"),
+        "Episodic", "node", ("content", "source_description", "name", "preference_json", "preference_key"),
         (HolderSelector.UUID, HolderSelector.CLOSURE), EraseAction.DELETE_OR_TOMBSTONE,
     ),
     TextHolder(

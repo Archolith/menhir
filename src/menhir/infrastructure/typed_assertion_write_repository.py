@@ -39,13 +39,10 @@ from menhir.infrastructure.scalar_read_guards import (
 )
 from menhir.infrastructure.replaced_value_cypher import REPLACED_VALUE_FIELDS, replaced_value_match_cypher
 from menhir.infrastructure.publish_fence import CopyFenced, execute_copy_fenced
-from menhir.infrastructure.typed_assertion_models import (
-    _RECORD_CYPHER,
-    _record_cypher,
-)
+from menhir.infrastructure.typed_assertion_models import _record_cypher
 
 
-from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant, repair_key_expression
+from menhir.infrastructure.falkor import repair_key_expression
 
 _SYNTHETIC_CONTRIBUTOR_SCAN_CAP = 50
 
@@ -115,18 +112,20 @@ class TypedAssertionWriteMixin:
         self._neo4j = neo4j
 
     def _instant_expression(self, parameter: str | None = None) -> str:
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            return "$" + (parameter or "assertion_now")
-        return "datetime($" + parameter + ")" if parameter else "datetime()"
+        dialect = dialect_for(self._neo4j)
+        if parameter:
+            return dialect.instant_parameter(parameter)
+        return dialect.now("assertion_now")
 
     def _execute(self, query: str, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-        if not isinstance(self._neo4j, FalkorLiteRepository):
+        dialect = dialect_for(self._neo4j)
+        if not dialect.native:
             return self._neo4j.execute(query, *args, **kwargs)
         params = dict((args[0] if args else kwargs.get("params")) or {})
-        params["assertion_now"] = encode_instant(datetime.now(UTC))
+        params.update(dialect.now_params("assertion_now"))
         for name in ("as_of", "at"):
             if params.get(name) is not None:
-                params[name] = encode_instant(params[name])
+                params[name] = dialect.instant_value(params[name])
         if args:
             return self._neo4j.execute(query, params, *args[1:], **kwargs)
         return self._neo4j.execute(query, **{**kwargs, "params": params})
@@ -151,13 +150,13 @@ class TypedAssertionWriteMixin:
         ``source_key`` (head identity) and ``assertion_key`` (exact interpreted identity) omit
         subject_uuid, so re-perception after a rebind is idempotent and lands on the same head."""
         params = self._to_params(assertion)
-        query = _RECORD_CYPHER
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            query = _record_cypher(native=True)
-            params["assertion_now"] = encode_instant(datetime.now(UTC))
+        dialect = dialect_for(self._neo4j)
+        query = _record_cypher(native=dialect.native)
+        if dialect.native:
+            params.update(dialect.now_params("assertion_now"))
             for name in ("valid_at", "learned_at"):
                 if params.get(name) is not None:
-                    params[name] = encode_instant(params[name])
+                    params[name] = dialect.instant_value(params[name])
 
         row = execute_copy_fenced(
             self._neo4j,
@@ -216,7 +215,7 @@ class TypedAssertionWriteMixin:
             if vec:
                 embedded.append({"id": str(c.get("id")), "emb": list(vec)})
         if embedded:
-            vector = "vecf32(row.emb)" if isinstance(self._neo4j, FalkorLiteRepository) else "row.emb"
+            vector = dialect_for(self._neo4j).vector("row.emb")
             self._execute(
                 f"""
                 UNWIND $rows AS row
@@ -448,7 +447,7 @@ class TypedAssertionWriteMixin:
         due_ns_pred = f" AND {silo_key_cypher('due')} IN $namespaces" if namespaces is not None else ""
         activation_key = (
             repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
-            if isinstance(self._neo4j, FalkorLiteRepository)
+            if dialect_for(self._neo4j).native
             else "'TIME_ACTIVATION\u001f' + a.assertion_id"
         )
         # Fence-closed rule (P): no repair row is created in a namespace whose fence lists an erase.

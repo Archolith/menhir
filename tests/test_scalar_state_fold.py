@@ -15,6 +15,7 @@ from menhir.domain.scalar_state_fold import (
     AMBIGUOUS_ANCHOR,
     DELTA_ON_RANGE,
     NO_ANCHOR,
+    ROUTINE_ONLY,
     fold_assertions,
 )
 from menhir.services.scalar_state_service import ScalarStateService
@@ -136,6 +137,29 @@ def test_ambiguous_anchor_abstains():
         _row(assertion_id="a2", value=38, valid_at="2026-08-01T00:00:00+00:00"),
     ])
     assert not r.states and r.abstentions[0].reason == AMBIGUOUS_ANCHOR
+
+
+@pytest.mark.unit
+def test_abstention_names_all_slot_claims_sorted():
+    # an abstention identifies its slot by EVERY claim in it (the tied anchors AND a later delta).
+    r = fold_assertions([
+        _row(assertion_id="a2", value=37, valid_at="2026-08-01T00:00:00+00:00"),
+        _row(assertion_id="a1", value=38, valid_at="2026-08-01T00:00:00+00:00"),
+        _row(assertion_id="d9", operation="delta", value=1, valid_at="2026-09-01T00:00:00+00:00"),
+    ])
+    assert not r.states and r.abstentions[0].reason == AMBIGUOUS_ANCHOR
+    assert r.abstentions[0].assertion_ids == ("a1", "a2", "d9")
+
+
+@pytest.mark.unit
+def test_counted_abstention_names_all_slot_claims_sorted():
+    # the counted path abstains too; its abstentions carry the same sorted member ids.
+    r = fold_assertions([
+        _row(assertion_id="o2", operation="occurrence", value=1, episode_uuid="ep-2"),
+        _row(assertion_id="o1", operation="occurrence", value=1, episode_uuid="ep-1"),
+    ])
+    assert not r.states and r.abstentions[0].reason == ROUTINE_ONLY
+    assert r.abstentions[0].assertion_ids == ("o1", "o2")
 
 
 @pytest.mark.unit

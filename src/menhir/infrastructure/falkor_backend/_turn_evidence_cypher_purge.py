@@ -19,6 +19,7 @@ from menhir.infrastructure.namespace_erase_members import (
     check_rows,
     identity_cypher,
 )
+from menhir.infrastructure.owed_counts_carry import reset_watermarks_cypher
 from menhir.infrastructure.view_erase_blank import (
     blank_view_text,
     scalar_view_kind_predicate,
@@ -505,10 +506,9 @@ def _purge_namespace_body(
                OR w:EventConsolidationWatermark OR w:CountingConsolidationWatermark)
           AND (coalesce(w.group_id, w.namespace, '') = ns
                OR (ns = 'default'
-                   AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null']))
-        DETACH DELETE w
-        """,
-        params={"namespaces": sorted(namespaces_to_reset)},
+                   AND coalesce(w.group_id, w.namespace, '') IN ['', '\\u0000null', '::nul::null']))
+        """ + reset_watermarks_cypher(own="$own_namespace"),
+        params={"namespaces": sorted(namespaces_to_reset), "own_namespace": namespace_key},
     )
     if members:
         # Heads before their versions, turns last, as below; only the nodes that were checked.

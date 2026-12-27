@@ -42,8 +42,9 @@ async def ingest_project(
             Deliberately writes across an identity boundary; the second scan prunes the first
             project's files.
         function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
-            limit on their number. Other files keep their imports and test links only. Remembered for
-            later scans: leave it out to keep the stored choice. ["."] means every folder, and [] goes
+            limit on their number. The server fills in the other folders of a large project later, in the
+            background; until then their files keep imports and test links only. Remembered for later
+            scans: leave it out to keep the stored choice. ["."] means every folder at once, and [] goes
             back to the default, the functions of the whole project up to a limit.
 
     Returns:
@@ -99,8 +100,9 @@ class IngestProjectTool(BaseTextTool):
             name: Project name override (default: directory basename).
             force: Re-scan even if the project fingerprint has not changed.
             function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
-                limit on their number. Other files keep their imports and test links only. Remembered for
-                later scans: leave it out to keep the stored choice. ["."] means every folder, and [] goes
+                limit on their number. The server fills in the other folders of a large project later, in the
+                background; until then their files keep imports and test links only. Remembered for later
+                scans: leave it out to keep the stored choice. ["."] means every folder at once, and [] goes
                 back to the default, the functions of the whole project up to a limit.
 
         Returns:

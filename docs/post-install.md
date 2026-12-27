@@ -97,10 +97,11 @@ For normal startup, process/service environment wins over the selected `.env`, t
 settings use the installed version's code defaults. `ENV_FILE` selects the file; otherwise
 `./.env`, then the state directory's `.env` (`MENHIR_STATE_DIR`, default `~/.menhir`) is read.
 `menhir up` otherwise selects its checkout/state `.env`. Removing a setting restores the current code
-default, not the previous release's behavior. Current code has no separate feature-default
-policy for fresh versus existing installs. Before any future new-install-only promotion, its
-owner must choose an implementation that distinguishes those paths or explicitly preserve the
-upgrade configuration. No promotion is authorized by this audit.
+default, not the previous release's behavior. Fresh and existing installs get the same defaults,
+because Menhir has [no separate upgrade policy](https://github.com/Archolith/menhir/issues/168#issuecomment-6509528230),
+so an upgrade can turn a feature on. To keep one off, set it to `false` explicitly.
+[Turning off a default](default-features.md) lists each switch, what happens to the data the feature
+already wrote, and its known gaps.
 
 An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
 algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
@@ -121,7 +122,7 @@ undo earlier writes. Retired settings (`feature_flags.RETIRED`, for example
 and the feature it named stays on or stays removed. Boolean switches accept `true`, `1`, or
 `yes` (case-insensitive); `false`, `0`, `no` and unrecognized strings all load as false. A blank
 value takes the default, so use explicit `false`, not a blank, to opt out. Commented template lines do not
-set values; the evidence-anchor example is a code-corpus choice, not its code default.
+set values.
 
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,
@@ -417,14 +418,23 @@ ingest_project(path="<absolute-repository-path>", name="<project-key>")
 query_structure(query_type="projects")
 ```
 
-A very large repository has more functions than Menhir keeps by default (100,000). Choose the folders
-you work in, and all of their functions are kept, whatever their number:
+A very large repository has more functions than one scan keeps by default (100,000). The server then
+fills in the rest by itself, some folders at a time: first those with recent commits or uncommitted
+edits, then those that other code uses most. To have the folders you work in right away, name them:
 
 ```text
 ingest_project(path="<absolute-repository-path>", function_folders=["kernel", "mm"])
 ```
 
-Every file, import and test link is still indexed. `query_structure` says which folders have functions,
-because it cannot list a call from any other folder. The choice is kept for later scans and replaces the
-one before, so name every folder you want each time. `["."]` keeps the functions of every folder, which
-takes far more time and memory. `[]` goes back to the default. A file still holds at most 200 functions.
+Every file, import and test link is indexed from the start. A query for functions that are not indexed yet
+says so, instead of answering that there are none, and has them filled in next: ask again a few minutes
+later. `query_structure` also names the folders that still miss functions, because it cannot list a call
+from there. The fill goes on after a restart, makes way for
+other scans of the project, and pauses while the computer is short of memory; `query_structure` says so.
+It reads and stores the whole repository in the end, so it needs time, memory and disk space. A file holds
+at most 200 functions.
+
+To keep only the functions of the folders you name, set `MENHIR_STRUCTURE_FILL_ENABLED=false` for the server
+and run `ingest_project` with them. Each such call replaces the earlier choice. `["."]` keeps every folder at
+once, and `[]` goes back to the default. The fill also needs `MENHIR_STRUCTURE_WATCHER_ENABLED`, which is on
+by default.

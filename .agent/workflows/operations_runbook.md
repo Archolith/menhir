@@ -126,7 +126,9 @@ to `NEEDS_REVIEW`, logs one warning, and an operator finishes it with `complete-
 Writes stay blocked until then if the fence still lists the op. The job retries only an attempt that
 said it ended, or whose owner is proven gone: after a crash with an owner that cannot be proven dead,
 attest its claim token and the job picks the row up. It does nothing while recovery holds the write
-gate. A namespace erase can also be sent again (below), and live replay at start
+gate. Its last result lists the erases it completed under `finished`, and those that ended with
+a recorded reason for being incomplete under `finished_incomplete`; `erase_status` names the reasons.
+A namespace erase can also be sent again (below), and live replay at start
 (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) still replays abandoned erasures. A memory erase has no
 re-send.
 
@@ -204,6 +206,12 @@ an earlier `--include-newer` run added to the erase: they were stored after the 
 `unrecorded_members`, and will be deleted too. It is `null` when this cannot be read.
 The command also refuses when namespace membership cannot be read, and `--include-newer` does not
 override that refusal.
+
+If a memory changed namespace during an erase that was limited to its old namespace, every retry is
+refused (`PermissionError`), the row ends in `NEEDS_REVIEW` and the old namespace's writes stay
+blocked. Finish it with `--memory UUID`, the memory the erase was for: naming it lets the erase follow
+its own parts (the memory, its twin and its source messages) and delete each in the namespace it is in
+now. Everything else stays limited to the old namespace. A dry run with the name lists what moved where.
 
 If the row's stored request cannot be read, replay deletes nothing and leaves it `NEEDS_REVIEW`.
 Finish it by naming what it must remove: `--memory UUID` for a memory erase, `--namespace NAME` for a

@@ -18,7 +18,9 @@ Two cases, and the difference between them is the whole design:
   it. The CF-165 plan is explicit -- "the compliance-safe fallback is conservative
   redaction/deletion of that unaddressable content, not retention based on guesswork".
 
-Redaction is therefore offered but never automatic, and never bundled with the derivable half.
+Redaction is therefore offered here but never automatic, and never bundled with the derivable half.
+The one exception is outside this tool: opening the sidecar clears ``mcp_events`` rows with no key at
+all, once (#894, ``clear_unreachable_call_text_once``).
 It destroys historical telemetry, so it is a separate opt-in with a dry run in front of it.
 """
 
@@ -42,7 +44,7 @@ _LEGACY_UNADDRESSABLE: dict[str, tuple[str, ...]] = {
 #:
 #: Owner ruling 2026-08-21: *"There is very little value in preserving historical raw
 #: prompt/memory snippets inside an observability sidecar."* Measured on the live sidecar, these
-#: five account for 6,131 of 218,921 rows; everything else is scheduler, enrichment and identity
+#: operations account for 6,131 of 218,921 rows; everything else is scheduler, enrichment and identity
 #: telemetry whose previews are operation shape (`{"max_age_hours": 4.0}`) and carry nothing to
 #: erase.
 #:
@@ -51,6 +53,9 @@ _LEGACY_UNADDRESSABLE: dict[str, tuple[str, ...]] = {
 #: opposite of the ruling: it would mutate ~209k operational rows for no privacy gain while
 #: leaving a content row that happens to HAVE lineage untouched. Content-bearing and
 #: unaddressable are different properties and they get different functions.
+#:
+#: Since 2026-12-26 (owner decision, #894) opening the sidecar clears every keyless ``mcp_events``
+#: row once, operational ones included: any of them may quote a memory and no erase can reach it.
 CONTENT_BEARING_OPERATIONS: tuple[str, ...] = (
     "add_memory",
     "add_memory_and_track",

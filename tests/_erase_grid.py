@@ -142,10 +142,15 @@ def gap(reason: str, *variants: str, kept_variants: tuple[str, ...] = ()) -> Gap
 #: One row per (entry, text property) of GRAPH_TEXT_INVENTORY.  Written out by hand.
 GRAPH_BOX_ROWS: tuple[tuple[str, str, str], ...] = (
     ("Episodic", "", "content"),
+    ("Episodic", "", "preference_key"),
+    ("Episodic", "", "preference_json"),
     ("Episodic", "", "source_description"),
     ("Episodic", "", "name"),
     ("Entity", "", "summary"),
     ("Entity", "", "content"),
+    ("Entity", "", "candidate_projects"),
+    ("Entity", "", "preference_key"),
+    ("Entity", "", "preference_json"),
     ("Entity", "", "original_content"),
     ("Entity", "", "compressed_summary_sha256"),
     ("Entity", "", "view_name"),
@@ -242,11 +247,11 @@ SIDECAR_PLANTERS: dict[tuple[str, str], Any] = {}
 _EPISODIC = (
     gone(
         "Memory erase DETACH DELETEs a finished target :Episodic "
-        "(memory_queries_erasure.py:839-840); the tombstone branch also removes content (:799)."
+        "(memory_queries_erasure.py:869-870); the tombstone branch also removes content (:810)."
     ),
     kept(
         "An entity erase selects the Entity uuid and its evidence, not an unrelated mentioning "
-        ":Episodic (memory_queries_erasure.py:745-747, 123).",
+        ":Episodic (memory_queries_erasure.py:773-775, 128).",
         "target",
     ),
     gone(
@@ -269,27 +274,27 @@ _ENTITY_OPEN_ALL_GONE = (
         "non-structural key, summary is blanked and content nulled "
         "(memory_queries_derived.py:544-562, 138-220)."
     ),
-    gone("The target :Entity is DETACH DELETEd by the cascade (memory_queries_erasure.py:772-775)."),
+    gone("The target :Entity is DETACH DELETEd by the cascade (memory_queries_erasure.py:802-805)."),
     None,  # absent: per property
     gone(
         "Namespace erase matches the Entity by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20) and DETACH DELETEs it (memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20) and DETACH DELETEs it (memory_queries_namespace_erase.py:893)."
     ),
     gone(
         "Namespace erase deletes the merged survivor Entity by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:893)."
     ),
 )
 
 _ABSENT_VIEW_TEXT = gap(
     "The absent branch clears this property on an absorbed-block holder "
     "(memory_queries_derived.py:179, 365-373), but a View whose view_subject_uuid is a leftover "
-    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:308-324).",
+    "raw capture is not matched by _absent_view_predicate (memory_queries_erasure.py:337-353).",
     "raw_capture_subject_view",
 )
 _ABSENT_VIEW_NAMES = gap(
     "A View whose view_subject_uuid is a leftover raw capture is not matched by "
-    "_absent_view_predicate (memory_queries_erasure.py:308-324). The absorbed-block holder is a "
+    "_absent_view_predicate (memory_queries_erasure.py:337-353). The absorbed-block holder is a "
     "different, surviving Entity and keeps its own names (memory_queries_derived.py:178-189).",
     "raw_capture_subject_view",
     kept_variants=("absorbed_block",),
@@ -338,7 +343,7 @@ _RAW_CAPTURE = (
     ),
     gone(
         "The absent raw-capture statement deletes rc where raw_capture_for IN $erased_uuids "
-        "(memory_queries_derived.py:413-456; memory_queries_erasure.py:205-215)."
+        "(memory_queries_derived.py:413-456; memory_queries_erasure.py:222-232)."
     ),
     gone(
         "Namespace erase deletes the raw capture Entity by n.group_id = $group_id "
@@ -366,11 +371,11 @@ _RELATES_TO_SCRUB = (
     ),
     gone(
         "Namespace erase deletes the Entity endpoints, so their RELATES_TO edges die with them "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:893)."
     ),
     gone(
         "Namespace erase deletes the Entity endpoints, so their RELATES_TO edges die with them "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:893)."
     ),
 )
 _RELATES_TO_NAME = (
@@ -393,20 +398,20 @@ _TURN_EVIDENCE = (
     gone(
         "An ADMITTED_ON turn of the target episode is resolved into the erase targets "
         "(episode_lifecycle_twins.py:247-315) and its :TurnEvidence is DETACH DELETEd "
-        "(memory_queries_erasure.py:843-846)."
+        "(memory_queries_erasure.py:873-876)."
     ),
     gone(
         "A candidate Entity's deterministic TurnEvidence turn_id (candidate_write.py:138) is "
         "resolved when candidate_structured is set (episode_lifecycle_twins.py:264-288) and "
-        "deleted (memory_queries_erasure.py:843-846)."
+        "deleted (memory_queries_erasure.py:873-876)."
     ),
     gap(
         "An ADMITTED_ON turn with a turn_id different from the absent uuid is left after its "
         "Episodic is gone: erase_target_namespace_keys finds no namespace for the absent uuid "
-        "(memory_queries_erasure.py:59-69), the absent branch cleans only Views, notes, derived "
-        "edges and raw captures (memory_queries_erasure.py:124-133, 177-226), and the cascade "
+        "(memory_queries_erasure.py:64-74), the absent branch cleans only Views, notes, derived "
+        "edges and raw captures (memory_queries_erasure.py:129-138, 193-243), and the cascade "
         "deletes a TurnEvidence only when its turn_id equals the target uuid "
-        "(memory_queries_erasure.py:635-636, 691, 747, 844). Once the Episodic is gone nothing in "
+        "(memory_queries_erasure.py:663-664, 719, 775, 874). Once the Episodic is gone nothing in "
         "the graph names the turn, so its id must be recorded when the Episodic leaves. A turn "
         "still linked to a leftover queue node is resolved through that node and deleted.",
         "turn",
@@ -425,24 +430,24 @@ _TURN_EVIDENCE = (
 _TYPED_ASSERTION = (
     gone(
         "TypedAssertion nodes matching assertion_id/episode_uuid/subject_uuid or admitted "
-        "evidence are DETACH DELETEd (memory_queries_erasure.py:50-52, 660-681)."
+        "evidence are DETACH DELETEd (memory_queries_erasure.py:55-57, 688-709)."
     ),
     gone(
         "A TypedAssertion whose subject_uuid is the erased Entity is DETACH DELETEd "
-        "(memory_queries_erasure.py:50-52, 660-681)."
+        "(memory_queries_erasure.py:55-57, 688-709)."
     ),
     gone(
         "The assertion resolves the target namespace through erase_target_namespace_keys "
-        "(memory_queries_erasure.py:73-77), so the full cascade deletes it "
-        "(memory_queries_erasure.py:660-681)."
+        "(memory_queries_erasure.py:78-82), so the full cascade deletes it "
+        "(memory_queries_erasure.py:688-709)."
     ),
     gone(
         "Namespace erase deletes :TypedAssertion in the silo "
-        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:893)."
     ),
     gone(
         "Namespace erase deletes :TypedAssertion in the silo "
-        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:22; memory_queries_namespace_erase.py:893)."
     ),
 )
 _CONFLICT = (
@@ -461,25 +466,25 @@ _CONFLICT = (
     ),
     gone(
         "Namespace erase matches EdgeInvalidationConflict by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:893)."
     ),
     gone(
         "Namespace erase matches EdgeInvalidationConflict by n.group_id = $group_id "
-        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:888)."
+        "(namespace_erase_scope.py:20; memory_queries_namespace_erase.py:893)."
     ),
 )
 _MERGE_AUDIT_NEEDLE = (
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
+        "uuid (memory_queries_namespace_erase.py:339-451; erasure_coordinator.py:2330-2379)."
     ),
     gone(
         "scrub_merge_audit_for_episodes tombstones an entry whose parsed leaf equals an erased "
-        "uuid (memory_queries_namespace_erase.py:335-447; erasure_coordinator.py:2230-2276)."
+        "uuid (memory_queries_namespace_erase.py:339-451; erasure_coordinator.py:2330-2379)."
     ),
     gone(
         "The scrub runs after the per-target loop even for an absent target "
-        "(erasure_coordinator.py:2230-2276; memory_queries_namespace_erase.py:369-438)."
+        "(erasure_coordinator.py:2330-2379; memory_queries_namespace_erase.py:373-442)."
     ),
     gone(
         "Namespace erase deletes the survivor Entity by n.group_id = $group_id "
@@ -493,25 +498,25 @@ _MERGE_AUDIT_NEEDLE = (
 _MENTIONS = (
     gone(
         "The MENTIONS edge from the target :Episodic dies with its DETACH DELETE "
-        "(memory_queries_erasure.py:839-840)."
+        "(memory_queries_erasure.py:869-870)."
     ),
     gone(
         "The MENTIONS edge pointing at the target Entity dies with its DETACH DELETE "
-        "(memory_queries_erasure.py:772-775)."
+        "(memory_queries_erasure.py:802-805)."
     ),
     kept(
         "The absent branch touches only RELATES_TO edges, raw captures, conflicts, Views and "
-        "notes (memory_queries_erasure.py:177-226); a MENTIONS edge of live episodes is "
+        "notes (memory_queries_erasure.py:193-243); a MENTIONS edge of live episodes is "
         "unrelated and kept.",
         "absent_unrelated",
     ),
     gone(
         "Namespace erase deletes both :Episodic and :Entity endpoints, so their MENTIONS edges "
-        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:888)."
+        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:893)."
     ),
     gone(
         "Namespace erase deletes both :Episodic and :Entity endpoints, so their MENTIONS edges "
-        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:888)."
+        "die (namespace_erase_scope.py:20-21; memory_queries_namespace_erase.py:893)."
     ),
 )
 
@@ -528,7 +533,7 @@ def _closure_owned(direct: bool, variant: str) -> tuple[Outcome, ...]:
         "graph_text_inventory.py:287-287)."
     )
     absent_reason = (
-        "The absent branch has no Todo/work-artifact selector (memory_queries_erasure.py:177-226); "
+        "The absent branch has no Todo/work-artifact selector (memory_queries_erasure.py:193-243); "
         "the record is unrelated and kept."
     )
     namespace_reason = (
@@ -537,7 +542,7 @@ def _closure_owned(direct: bool, variant: str) -> tuple[Outcome, ...]:
         "(memory_queries_core.py:92-110)."
         if direct
         else "Namespace erase deletes the subordinate through its doomed Todo/WorkArtifact owner "
-        "(memory_queries_core.py:92-110; memory_queries_namespace_erase.py:64-78)."
+        "(memory_queries_core.py:92-110; memory_queries_namespace_erase.py:68-82)."
     )
     return (
         kept(memory_reason, variant),
@@ -560,23 +565,23 @@ _CLOSURE_OWNED = {
 _STALE_NOTE = (
     gone(
         "Notes whose memory_uuid is the target or a deleted derived entity are DETACH DELETEd "
-        "(memory_queries_erasure.py:710-718)."
+        "(memory_queries_erasure.py:738-746)."
     ),
     gone(
         "Notes whose memory_uuid is the target Entity are DETACH DELETEd "
-        "(memory_queries_erasure.py:710-718)."
+        "(memory_queries_erasure.py:738-746)."
     ),
     gone(
         "The absent note statement deletes notes whose memory_uuid is the erased uuid or a "
-        "dropped raw capture (memory_queries_erasure.py:229-255)."
+        "dropped raw capture (memory_queries_erasure.py:246-284)."
     ),
     gone(
         "Namespace erase deletes :StaleAnchorVerification in the silo and notes on doomed "
-        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:880-887)."
+        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:885-892)."
     ),
     gone(
         "Namespace erase deletes :StaleAnchorVerification in the silo and notes on doomed "
-        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:880-887)."
+        "memories (namespace_erase_scope.py:24; memory_queries_namespace_erase.py:885-892)."
     ),
 )
 # Dormant: only create_artifact writes :Evidence (artifact_repository.py:96-121), and its one
@@ -590,17 +595,17 @@ _EVIDENCE = (
     ),
     gone(
         "Evidence supported only by the target Entity (no other SUPPORTED_BY owner) is DETACH "
-        "DELETEd (memory_queries_erasure.py:719-736)."
+        "DELETEd (memory_queries_erasure.py:747-764)."
     ),
     gap(
         "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "
         "only way to write Evidence. If it is switched on, the absent branch has no Evidence "
-        "cleanup (memory_queries_erasure.py:177-226), so Evidence of a gone artifact stays.",
+        "cleanup (memory_queries_erasure.py:193-243), so Evidence of a gone artifact stays.",
         "evidence",
     ),
     gone(
         "Namespace erase deletes Evidence reached as a subordinate of a doomed Entity through "
-        "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:64-78)."
+        "SUPPORTED_BY (memory_queries_core.py:92-110; memory_queries_namespace_erase.py:68-82)."
     ),
     gap(
         "Dormant: nothing in src calls ArtifactService.capture (artifact_service.py:61-95), the "
@@ -644,7 +649,7 @@ _VIEW_REPAIR = (
     *(
         gone(
             "purge_turn_evidence deletes the namespace's stale repair receipts "
-            "(turn_evidence_repository_purge.py:74-80)."
+            "(turn_evidence_repository_purge.py:75-81)."
         ),
     ) * 2,
 )
@@ -686,39 +691,39 @@ def _graph_outcomes_for(row: tuple[str, str, str]) -> tuple[Outcome, ...]:
 # --------------------------------------------------------------------------- sidecar outcomes
 
 _SIDECAR_ALL = gone(
-    "The purge matches a subject-keyed column (erasure_purge.py:358-422) for every erase kind: "
+    "The purge matches a subject-keyed column (erasure_purge.py:348-409) for every erase kind: "
     "uuid subjects are the targets/members and namespace subjects are supplied by namespace "
-    "erase (erasure_coordinator.py:172-187, 411-414). For a namespace erase the uuid-keyed "
+    "erase (erasure_coordinator.py:180-195, 419-422). For a namespace erase the uuid-keyed "
     "columns are also covered for items that departed the namespace before the erase."
 )
 _SIDECAR_NAMESPACE_GONE = gone(
-    "Namespace erase supplies the namespace subject (erasure_coordinator.py:411-414) and the "
-    "purge blanks the bounded column (erasure_purge.py:763-804)."
+    "Namespace erase supplies the namespace subject (erasure_coordinator.py:419-422) and the "
+    "purge blanks the bounded column (erasure_purge.py:748-789)."
 )
 _SIDECAR_OPS_ALL = gone(
     "The purge matches graph_operation_subjects subject_uuid for uuid erases and member "
     "uuids for namespace erase, and blanks terminal rows "
-    "(erasure_inventory.py:361-392; erasure_purge.py:384-400, 776-804)."
+    "(erasure_inventory.py:386-417; erasure_purge.py:371-387, 761-789)."
 )
 _SIDECAR_REPLAY_ALL = gone(
     "The replay index matches subject_uuid via graphiti_replay_subjects and namespace for "
-    "namespace erases (erasure_inventory.py:393-418; erasure_purge.py:384-400)."
+    "namespace erases (erasure_inventory.py:418-443; erasure_purge.py:371-387)."
 )
 _SIDECAR_RECEIPT = (
     kept(
         "No running store can hold this text: opening the store sets every recall_receipts.reason "
-        "to NULL and two triggers null later writes (schema_migrations.py:95-115, 401-403), so the "
+        "to NULL and two triggers null later writes (schema_migrations.py:104-124, 407-409), so the "
         "planter has to lift them. The row is keyed only by session_id, so an erase does not clear "
-        "it; it reports the column in not_covered (erasure_purge.py:756-773; "
-        "erasure_coordinator.py:1154).",
+        "it; it reports the column in not_covered (erasure_purge.py:741-758; "
+        "erasure_coordinator.py:1186).",
         "target",
     ),
 ) * len(ERASE_KINDS)
 
 _SIDECAR_NAMESPACE_LEFT = gap(
     "This namespace-keyed column carries query and retrieved memory text "
-    "(erasure_inventory.py:349-359); a uuid-keyed erase supplies no namespace subject "
-    "(erasure_coordinator.py:172-187), so the purge skips it (erasure_purge.py:223-231, 358-422).",
+    "(erasure_inventory.py:374-384); a uuid-keyed erase supplies no namespace subject "
+    "(erasure_coordinator.py:180-195), so the purge skips it (erasure_purge.py:219-225, 348-409).",
     "target",
 )
 _SIDECAR_NAMESPACE_ONLY = (
@@ -730,7 +735,7 @@ _SIDECAR_NAMESPACE_ONLY = (
 )
 _SIDECAR_LAB_LEFT = kept(
     "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
-    "this version deletes the runs older versions saved (schema_migrations.py:565), so the planter "
+    "this version deletes the runs older versions saved (schema_migrations.py:573), so the planter "
     "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
     "target",
 )
@@ -1099,6 +1104,8 @@ class _GraphPlanter:
             "name": markers["name"],
             "content": markers["content"],
             "source_description": markers["source_description"],
+            "preference_key": markers["preference_key"],
+            "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
             "processing_state": "DONE",
             "namespace": ns,
             "group_id": ns,
@@ -1122,6 +1129,9 @@ class _GraphPlanter:
             "attributes": json.dumps({"grid_marker": markers["attributes"]}),
             "merge_audit": [json.dumps({"grid_marker": markers["merge_audit"]})],
             "candidate_notes": markers["candidate_notes"],
+            "candidate_projects": json.dumps([{"project": markers["candidate_projects"]}]),
+            "preference_key": markers["preference_key"],
+            "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
             "candidate_structured": json.dumps({"grid_marker": markers["candidate_structured"]}),
         }
         vectors = {"content_embedding": ("grid_content_embedding", markers["content_embedding"])}
@@ -1130,10 +1140,10 @@ class _GraphPlanter:
     def _plant_targets(self) -> None:
         self._target_episode_uuid = self.gone
         episode_markers = self._text_markers(
-            "Episodic", "", ("content", "source_description", "name"), "target"
+            "Episodic", "", ("content", "source_description", "name", "preference_key", "preference_json"), "target"
         )
         self._node("Episodic", self._episodic_props(episode_markers, self.ns))
-        for prop in ("content", "source_description", "name"):
+        for prop in ("content", "source_description", "name", "preference_key", "preference_json"):
             self._emit(
                 "Episodic", "", prop, "target", episode_markers[prop], ("Episodic",), self.gone
             )
@@ -1142,7 +1152,7 @@ class _GraphPlanter:
             "Entity", "", (
                 "summary", "content", "original_content", "compressed_summary_sha256",
                 "view_name", "view_summary", "attributes", "content_embedding", "merge_audit",
-                "candidate_notes", "candidate_structured",
+                "candidate_notes", "candidate_structured", "candidate_projects", "preference_key", "preference_json",
             ), "target",
         )
         vector_marker = _vector_from_marker(entity_markers["content_embedding"], self.dim)
@@ -1152,7 +1162,7 @@ class _GraphPlanter:
         for prop in (
             "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
             "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-            "candidate_structured",
+            "candidate_structured", "candidate_projects", "preference_key", "preference_json",
         ):
             marker = vector_marker if prop == "content_embedding" else entity_markers[prop]
             kind = "vector" if prop == "content_embedding" else "text"
@@ -1180,7 +1190,7 @@ class _GraphPlanter:
         Without it these boxes would be empty before the namespace erase runs.
         """
         episode, entity = str(uuidlib.uuid4()), str(uuidlib.uuid4())
-        episode_props = ("content", "source_description", "name")
+        episode_props = ("content", "source_description", "name", "preference_key", "preference_json")
         markers = self._text_markers("Episodic", "", episode_props, "remaining")
         self._node("Episodic", {**self._episodic_props(markers, self.ns), "uuid": episode})
         for prop in episode_props:
@@ -1946,7 +1956,7 @@ class _GraphPlanter:
             "Entity", "", (
                 "summary", "content", "original_content", "compressed_summary_sha256",
                 "view_name", "view_summary", "attributes", "content_embedding", "merge_audit",
-                "candidate_notes", "candidate_structured",
+                "candidate_notes", "candidate_structured", "candidate_projects", "preference_key", "preference_json",
             ), "absorbed",
         )
         holder_vector = _vector_from_marker(holder_markers["content_embedding"], self.dim)
@@ -1968,7 +1978,7 @@ class _GraphPlanter:
         for prop in (
             "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
             "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
-            "candidate_structured",
+            "candidate_structured", "candidate_projects", "preference_key", "preference_json",
         ):
             marker = holder_vector if prop == "content_embedding" else holder_markers[prop]
             kind = "vector" if prop == "content_embedding" else "text"
@@ -2125,13 +2135,14 @@ class _GraphPlanter:
         """A queue node whose Graphiti episode, the absent target, was erased without it."""
         twin = str(uuidlib.uuid4())
         markers = self._text_markers(
-            "Episodic", "", ("content", "source_description", "name"), "absent_twin"
+            "Episodic", "", ("content", "source_description", "name", "preference_key", "preference_json"), "absent_twin"
         )
         self._node(
             "Episodic",
             {
                 "uuid": twin,
                 **markers,
+                "preference_json": json.dumps({"grid_marker": markers["preference_json"]}),
                 "processing_state": "READY",
                 "resolved_episode_uuid": self.gone,
                 "namespace": self.ns,

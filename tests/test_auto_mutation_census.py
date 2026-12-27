@@ -135,10 +135,10 @@ CLASSIFIED = {
         ("operator", "operator-requested split undo; deletes the split node's edges and node"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         ("operator", "operator-requested erasure"),
-    _I + "memory_queries_erasure.py::MemoryErasureMixin._view_cleanup_block":
-        ("operator", "operator-requested erasure; drops the watermarks of the Views it retires"),
     _I + "memory_queries_erasure.py::MemoryErasureMixin._absent_note_delete_statement":
         ("operator", "operator-requested erasure; drops stale-anchor notes left by a memory already gone"),
+    _I + "owed_counts_carry.py::reset_watermarks_cypher":
+        ("operator", "operator-requested erasure; resets counting progress, keeps what is still owed"),
     _I + "erasure_receipts.py::clear_receipt":
         ("operator", "drops an erasure's purge receipts once its SQLite checkpoint commits"),
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
@@ -198,6 +198,8 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_overlapping_version_occurrences":
+        ("derived", "evidence version retirement"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.rebind_split_assertions":
@@ -224,6 +226,8 @@ CLASSIFIED = {
     _I + "falkor_backend/_turn_evidence_cypher_purge.py::_delete_selected":
         ("operator", "explicit namespace purge, member-list variant: deletes only the checked nodes"),
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
+        ("derived", "retires superseded evidence projections"),
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_overlapping_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
         ("operator", "explicit candidate rejection"),
@@ -321,10 +325,10 @@ EXEMPT: dict[str, str] = {
         _TWIN,
     _I + "memory_queries_erasure.py::MemoryErasureMixin._delete_memory_with_scalar_cascade_in_namespace":
         _ERASURE,
-    _I + "memory_queries_erasure.py::MemoryErasureMixin._view_cleanup_block": _ERASURE,
     _I + "memory_queries_erasure.py::MemoryErasureMixin._absent_note_delete_statement": _ERASURE,
     _I + "memory_queries_namespace_erase.py::NamespaceEraseMixin.delete_namespace_with_scalar_cascade.statement":
         _ERASURE,
+    _I + "owed_counts_carry.py::reset_watermarks_cypher": _ERASURE,
     _I + "erasure_receipts.py::clear_receipt": _ERASURE + "; receipts are not memory",
     _I + "turn_evidence_repository_purge.py::TurnEvidencePurgeMixin.purge_namespace": _ERASURE,
     _I + "falkor_backend/_turn_evidence_cypher_purge.py::_purge_namespace_body": _ERASURE,
@@ -350,6 +354,10 @@ EXEMPT: dict[str, str] = {
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         _REBUILD,
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
+        _REBUILD,
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_overlapping_version_occurrences":
+        _REBUILD,
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_overlapping_version_occurrences_falkor":
         _REBUILD,
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
         _REBUILD,

@@ -243,6 +243,7 @@ def turn_evidence_cursor_keys(namespace: str | None) -> list[str]:
     The default silo is stored three ways ('default', '', and no namespace). Each spelling keeps
     its own cursor: rows already processed under one spelling are never replayed, and rows no lane
     ever saw (the namespace-less ones) are never skipped because another spelling's cursor is ahead.
+    On FalkorDB the counting lane keeps '' and no-namespace rows on one cursor (#1787).
     """
     if namespace is None or namespace in (DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID):
         return [DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID, TURN_EVIDENCE_NULL_NAMESPACE_KEY]

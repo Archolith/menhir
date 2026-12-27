@@ -12,13 +12,13 @@ from typing import Any
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.erased_keys import INGEST_KEY
 from menhir.domain.ingest import CopySource
+from menhir.domain.preference import Preference, preference_key
 from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import (
     SOURCE_EMBEDDING_INPUT_VERSION,
     ensure_scrubbed,
 )
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -56,6 +56,7 @@ class PendingEpisodeMixin:
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
         copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> str:
         """Create the PENDING episode under the erasure write admission (ADR 0028 decision 1).
 
@@ -89,6 +90,11 @@ class PendingEpisodeMixin:
             "extraction_mode": extraction_mode,
             "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
+        params["episode_type"] = "PREFERENCE" if preference else "EPISODIC"
+        if preference is not None:
+            params["preference_key"] = preference_key(content)
+            params["preference_json"] = preference.to_json()
+            ingest_key_set += ", n.preference_key = $preference_key, n.preference_json = $preference_json"
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256
@@ -101,7 +107,7 @@ class PendingEpisodeMixin:
             MERGE (n:Episodic {{uuid: $episode_uuid}})
             ON CREATE SET
                 n.name = $name,
-                n.type = 'EPISODIC',
+                n.type = $episode_type,
                 n.scope = 'SESSION',
                 n.content = $content,
                 n.diff = $diff,
@@ -264,7 +270,7 @@ class PendingEpisodeMixin:
         vector's write time, so a pre-receipt writer that replaces the vector without
         touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         marker_lookup = (
             "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})\n"
             "            WITH n, f, _em"
@@ -331,28 +337,16 @@ class PendingEpisodeMixin:
         """
         if not episode_uuids:
             return {}
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            rows = self._execute(
-                f"""
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = {self._clock_expression}
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = datetime()
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
+        rows = self._execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE n.uuid IN $uuids
+            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                n.source_embedding_last_failed_at = {self._clock_expression}
+            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+            """,
+            params={"uuids": list(episode_uuids)},
+        )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows

@@ -133,6 +133,10 @@ class TurnEvidenceClaimsMixin:
         rows = self._neo4j.execute(
             """
             MATCH (w:CountingConsolidationWatermark {group_id: $ns})
+            // Lock, then check: an erase or a new owner may commit while this waits.
+            SET w.fence_lock = true
+            REMOVE w.fence_lock
+            WITH w
             WHERE w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch
             SET w.lease_expires_at = datetime($now) + duration({seconds: $lease})
             RETURN count(w) AS c
@@ -152,6 +156,10 @@ class TurnEvidenceClaimsMixin:
         self._neo4j.execute(
             """
             MATCH (w:CountingConsolidationWatermark {group_id: $ns})
+            // Lock, then check, as in renew.
+            SET w.fence_lock = true
+            REMOVE w.fence_lock
+            WITH w
             WHERE w.owner = $run_id AND w.incarnation = $inc
             SET w.owner = null, w.lease_expires_at = null,
                 w.rebuild_subjects = [s IN coalesce(w.rebuild_subjects, []) WHERE NOT s IN $done]
@@ -171,6 +179,10 @@ class TurnEvidenceClaimsMixin:
         rows = self._neo4j.execute(
             """
             MATCH (f:CountingConsolidationWatermark {group_id: $ns})
+            // Lock, then check, as in renew.
+            SET f.fence_lock = true
+            REMOVE f.fence_lock
+            WITH f
             WHERE f.owner = $run_id AND f.incarnation = $inc AND f.epoch = $epoch
             UNWIND $keys AS k
             MERGE (w:CountingConsolidationWatermark {group_id: k})

@@ -84,8 +84,7 @@ context systems.
 
 Current development is concentrated on ingest and projection correctness for typed
 scalar state. The [typed scalar section](#typed-scalar-memory-and-current-priorities)
-explains why that work comes before further retrieval tuning and which authority paths
-remain off by default.
+explains why that work comes before further retrieval tuning.
 
 ### A coding loop
 
@@ -198,9 +197,10 @@ Repository-relative todo locations use the same rule: paths and optional symbols
 ranges are normalized, while unresolved references remain unresolved instead of being
 guessed.
 
-A few retrieval experiments remain opt-in. The
+Some experiments remain opt-in. The
 [activation ledger](.agent/default-off-features.md) lists them and the evidence required
 before activation; `src/menhir/config/feature_flags.py` is the authority for current defaults.
+To turn off something that is on, see [turning off a default](docs/default-features.md).
 
 ## Evaluation posture
 
@@ -210,6 +210,7 @@ on a fresh graph of the 500-question Oracle corpus at the frozen release candida
 LLM-judged answer-quality results are recorded separately in
 [tracker #123](https://github.com/Archolith/menhir/issues/123) (Gate E). It did not run the
 full-haystack LME-S protocol, so this README quotes no headline score.
+[Release evidence](docs/release-evidence.md) lists what was run and what was not.
 
 That evidence has still been operationally useful. Several retrieval experiments were removed
 before release (the belief gate, the diversity gate, source-memory pools and the others listed in
@@ -290,7 +291,8 @@ opt-out.
 These lanes learn only from what the user said, never from an agent's own notes. That evidence
 comes from the turn-capture hook, which `menhir setup --install-claude-hooks` offers (or
 `--capture-turns`), or from `add_memory` calls that pass the user's exact words as
-`user_statement`. Without either, counts and current values stay empty. The lanes run every
+`user_statement`. Codex and OpenCode have their own capture hook and plugin. Only captured turns, or a candidate an operator approves, can make a value lead recall; values from `user_statement` are
+shown as advice. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
 question returns the individual mentions with a note that no total came back. Recall without a
 namespace reads totals and current values from the default namespace, where writes without one
@@ -359,12 +361,40 @@ Before you store anything, [`docs/your-data.md`](docs/your-data.md) lists what M
 - Python 3.15: PyYAML 6.0.3 has no 3.15 wheel yet, so pip builds it from source. That build is
   pure Python and needs no compiler, but it fails under `--only-binary=:all:`. Allow it with
   `--no-binary=pyyaml`, or use 3.12-3.14, where every dependency has a wheel.
-- Neo4j 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and dynamic
-  labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need Docker on the
-  machine running `menhir` for that, and nothing else.
+- A graph store, one of:
+  - **Embedded FalkorDBLite**: no Docker and no database server. It comes with the
+    `archolith-menhir[falkor]` extra and keeps the graph in one file in the state directory. It
+    needs Linux with glibc 2.39 or newer, natively or under WSL2 (Debian 13, Ubuntu 24.04 and
+    newer); macOS is untested. Native Windows and older Linux, Debian 12 and Ubuntu 22.04
+    included, must use Neo4j (`menhir setup` checks this). The extra pulls upstream FalkorDB and Redis
+    binaries under their own licenses ([post-install](docs/post-install.md)).
+  - **Neo4j** 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and
+    dynamic labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need
+    Docker on the machine running `menhir` for that, and nothing else.
 - a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or OpenAI
 
 ### Install and start
+
+Embedded, with no Docker:
+
+```bash
+python -m pip install "archolith-menhir[falkor]"
+menhir setup --backend falkor --provider openai   # writes ~/.menhir/.env
+# set OPENAI_API_KEY in ~/.menhir/.env, then:
+menhir up
+```
+
+`menhir setup --backend falkor` writes `MENHIR_GRAPH_BACKEND=falkor` and the absolute path of the
+graph file (`MENHIR_FALKOR_PATH`, default `~/.menhir/menhir.rdb`) into `.env` in the state
+directory (`MENHIR_STATE_DIR`, default `~/.menhir`). `menhir up` then opens that file itself, so
+there is no database to start or wait for. Until the key is set, `menhir up` prints the missing
+lines and stops; `menhir up --check` shows the same report without starting anything.
+
+Pick the backend before you store anything: switching later does not move existing memories. If
+a `.env` already exists, for example from an earlier `menhir up`, setup treats it as Neo4j and
+asks before switching; a script needs `--yes-switch-backend`.
+
+Or with Neo4j:
 
 ```bash
 python -m pip install archolith-menhir
@@ -632,8 +662,9 @@ and names the fix: create a clean virtual environment (or uninstall both `graphi
 `menhir setup` is the idempotent post-install step. It creates `.env` only when missing and,
 in a checkout, enables the repository-managed Git hooks without replacing a custom hooks path
 (outside a checkout there is no working tree, so that step reports itself skipped).
-Add `--compose-neo4j` to target the root `docker-compose.yml` Neo4j and `--provider local|openai`
-to write a consistent LLM provider block; re-running never overwrites a filled-in key.
+Add `--backend falkor` for the embedded store or `--compose-neo4j` to target the root
+`docker-compose.yml` Neo4j, and `--provider local|openai` to write a consistent LLM provider
+block; re-running never overwrites a filled-in API key or password.
 Run `menhir setup --check` to audit without changing anything. Runtime, MCP client, optional agent
 hook, and Windows watchdog steps are listed in [`docs/post-install.md`](docs/post-install.md).
 
@@ -649,6 +680,8 @@ the same machine.
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
+| `MENHIR_GRAPH_BACKEND` | `neo4j`, or `falkor` for the embedded store | `neo4j` |
+| `MENHIR_FALKOR_PATH` | Absolute path of the embedded graph file, with `falkor` | `menhir.rdb` in the state directory |
 | `NEO4J_URI` | Neo4j connection | `bolt://localhost:7687` |
 | `NEO4J_USER` | Neo4j user | `neo4j` |
 | `NEO4J_PASSWORD` | Neo4j password | empty |
@@ -662,6 +695,8 @@ See [`.env.example`](.env.example) for model names, separate embedding endpoints
 telemetry, and experimental flags.
 
 #### Start Neo4j
+
+With `MENHIR_GRAPH_BACKEND=falkor`, skip this step: Menhir opens the embedded graph file itself.
 
 The root compose file starts a local Neo4j 5 (5.26+) instance with APOC:
 
@@ -735,7 +770,8 @@ the private `Archolith/menhir-deploy` repository.
 
 ## Known limitations
 
-These are known gaps in 0.3.22, each with a planned fix:
+These are known gaps in 0.3.22, each with a planned fix. Smaller gaps in individual features are
+listed in [turning off a default](docs/default-features.md):
 
 - **Erasure can leave some derived text behind.** `delete_memory` removes the memory, its
   episode, evidence turns, projections and scalar assertions. Since 0.3.9, entities and facts

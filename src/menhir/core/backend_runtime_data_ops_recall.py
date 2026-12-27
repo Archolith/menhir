@@ -18,6 +18,8 @@ def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str,
     """Drop ``changed_values`` where no stated value changed, so such a recall keeps its earlier shape."""
     for section in sections:
         for entry in payload.get(section) or ():
+            if entry.get("preference_scope") is None:
+                entry.pop("preference_scope", None)
             if not entry.get("changed_values"):
                 entry.pop("changed_values", None)
             for fact in entry.get("temporal_facts") or ():

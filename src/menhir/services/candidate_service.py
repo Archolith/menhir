@@ -149,6 +149,7 @@ class CandidateService:
             # Lost a race (already promoted/rejected) - treat as not found.
             return {"status": "not_found", "uuid": uuid}
 
+        uuid = uuid.partition("@")[0]
         conflicts_detected = 0
         try:
             # The contradiction check scopes semantic search by namespace. The key is set

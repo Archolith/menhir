@@ -85,6 +85,27 @@ class ContentColumn:
     residual_exempt: str | None = None
 
 
+#: Stamped onto `mcp_events` rows that predate CF-29's identity columns. Deliberately not a
+#: plausible value: no client is named `pre-cf29`, so it can never be mistaken for a real caller.
+PRE_CF29_SENTINEL = "pre-cf29"
+
+
+def unreachable_row_sql(entry: ContentColumn) -> str:
+    """SQL predicate: no key column of the row holds a subject an erase could name.
+
+    The pre-CF-29 stamp in ``session_id`` is not a session, so it counts as empty (#894). Shared by
+    the census and the one-time clear: a row one calls stranded and the other skips would leave
+    every later erase incomplete.
+    """
+    parts = []
+    for col in entry.key_columns:
+        empty = f"{col} IS NULL OR {col} = ''"
+        if col == "session_id":
+            empty += f" OR {col} = '{PRE_CF29_SENTINEL}'"
+        parts.append(f"({empty})")
+    return " AND ".join(parts)
+
+
 #: Journal states an operation never leaves: a row in one of these will not resume, so its
 #: snapshot is no longer undo data for a pending saga. Public so a reader that classifies the
 #: same states (the unmatched-history clear) shares this one declaration.
@@ -177,7 +198,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         note=(
             "Legacy rows can contain memory text; current writers privacy-minimize the preview. "
             "Rows are addressable by a specific node UUID when one exists or by the effective "
-            "namespace for namespace erasure. Pre-lineage NULL/NULL rows remain explicit residue. "
+            "namespace for namespace erasure. The text of pre-lineage rows with no key is cleared "
+            "once on upgrade (clear_unreachable_call_text_once). A row naming an erased uuid "
+            "keeps its metadata and loses its text (erasure_denylist.KEEP_ROW_TABLES). "
             "CF-29 added session_id as a third key. Not for rows lacking a namespace -- the CF-165 "
             "insert trigger stamps 'default' on any row without one -- but so a single "
             "session's calls can be erased WITHOUT erasing the whole silo they landed in. "
@@ -305,7 +328,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         shape=ErasureShape.DERIVABLE_SUBJECT,
         key_columns=("episode_uuid",),
         note=(
-            "Diagnostic payload that can embed episode content; subject derived from episode_uuid."
+            "Diagnostic payload that can embed episode content; subject derived from episode_uuid. "
+            "The consolidation_audit and recall_audit rows hold only ids, counts, outcomes and "
+            "fixed reason codes, and older saved details were cleared once."
         ),
     ),
     ContentColumn(
@@ -524,6 +549,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("failure_events", "classification"),
         ("failure_events", "worker_id"),
         ("failure_events", "error_type"),
+        ("failure_events", "namespace"),
         # episode_task_events
         ("episode_task_events", "recorded_at"),
         ("episode_task_events", "episode_uuid"),
@@ -638,6 +664,10 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("extraction_lab_runs", "recorded_at"),
         ("extraction_lab_runs", "namespace"),
         ("lab_runs_cleared", "done_at"),
+        # audit_details_cleared -- the audit-details clear's marker row: a timestamp only.
+        ("audit_details_cleared", "done_at"),
+        # unreachable_call_text_cleared -- the old call text clear's marker row: a timestamp only.
+        ("unreachable_call_text_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),
@@ -723,6 +753,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_subjects", "observation_sha256"),
         ("graphiti_replay_subjects", "role"),
         ("erasure_namespace_floor", "namespace"),
+        ("failure_text_floor", "namespace"),
         # graphiti_replay_outcomes: structural replay results (ids, outcome label, reason code).
         ("graphiti_replay_outcomes", "run_id"),
         ("graphiti_replay_outcomes", "namespace"),
@@ -746,20 +777,10 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
 )
 
 #: Subject types the denylist (and the closure row-delete) treats as erased closure items.
-#: FLAGGED_UUID and CONTEXT_HOLDER_UUID are live shared items: they are column-purged but never
-#: denylisted and never row-deleted.
+#: FLAGGED_UUID is a live shared item: it is column-purged but never denylisted and never
+#: row-deleted.
 CLOSURE_SUBJECT_TYPES: tuple[str, ...] = (
     "NODE_UUID", "EPISODE_UUID", "DERIVED_UUID", "DEPARTED_UUID",
-)
-
-#: Columns a CONTEXT_HOLDER_UUID purge may blank (plan 3.5): prompt/provider text that can embed
-#: closure text. Keyed by the holder's episode_uuid; no other column of that row is touched.
-CONTEXT_HOLDER_COLUMNS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("failure_events", "error"),
-        ("llm_usage_events", "provider_usage_json"),
-        ("llm_usage_events", "error"),
-    }
 )
 
 _NS_REASON = (

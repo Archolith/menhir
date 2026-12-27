@@ -440,7 +440,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/correlation_queries_edges.py": {
-    "query": 1
+    "construction": 1
   },
   "src/menhir/infrastructure/correlation_queries_eligibility.py": {
     "query": 2
@@ -474,8 +474,9 @@
     "driver": 8
   },
   "src/menhir/infrastructure/episode_lifecycle_embedding.py": {
-    "driver": 11,
-    "query": 6
+    "construction": 1,
+    "driver": 4,
+    "query": 3
   },
   "src/menhir/infrastructure/episode_lifecycle_evidence.py": {
     "driver": 2,
@@ -484,6 +485,9 @@
   "src/menhir/infrastructure/episode_lifecycle_pending.py": {
     "driver": 5,
     "query": 8
+  },
+  "src/menhir/infrastructure/episode_failure_text.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/episode_lifecycle_processing.py": {
     "driver": 3,
@@ -499,8 +503,9 @@
     "query": 4
   },
   "src/menhir/infrastructure/episode_lifecycle_twins.py": {
-    "driver": 20,
-    "query": 15
+    "construction": 1,
+    "driver": 9,
+    "query": 11
   },
   "src/menhir/infrastructure/episode_maintenance.py": {
     "construction": 1,
@@ -518,7 +523,7 @@
     "transaction": 1
   },
   "src/menhir/infrastructure/erasure_fence.py": {
-    "query": 25,
+    "query": 26,
     "transaction": 5
   },
   "src/menhir/infrastructure/erasure_fence_attempts.py": {
@@ -579,7 +584,7 @@
     "query": 14
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py": {
-    "query": 9
+    "query": 11
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py": {
     "query": 1
@@ -808,7 +813,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 12,
+    "query": 20,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
@@ -836,6 +841,10 @@
   },
   "src/menhir/infrastructure/personal_memory_queries.py": {
     "query": 2
+  },
+  "src/menhir/infrastructure/preference_scopes.py": {
+    "driver": 5,
+    "query": 4
   },
   "src/menhir/infrastructure/project_identity_binding.py": {
     "query": 14
@@ -890,13 +899,13 @@
     "query": 8
   },
   "src/menhir/infrastructure/structure_queries_folders.py": {
-    "driver": 12,
-    "query": 12
+    "driver": 13,
+    "query": 13
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
-    "driver": 22,
-    "query": 9
+    "driver": 27,
+    "query": 14
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
     "driver": 1,
@@ -917,6 +926,9 @@
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
     "query": 12
+  },
+  "src/menhir/infrastructure/telemetry/failure_text.py": {
+    "query": 1
   },
   "src/menhir/infrastructure/telemetry/lifecycle_store.py": {
     "query": 4
@@ -968,7 +980,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
-    "query": 8
+    "query": 10
   },
   "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
     "query": 9

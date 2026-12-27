@@ -208,6 +208,7 @@ class IndexMixin:
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
                    n.function_folders AS function_folders,
+                   n.filled_folders AS filled_folders,
                    n.structure_project_id AS project_id,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
@@ -239,22 +240,100 @@ class IndexMixin:
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
             "function_folders": tuple(row.get("function_folders") or ()),
+            "filled_folders": tuple(row.get("filled_folders") or ()),
             "project_id": str(row.get("project_id") or ""),
             "identity_known": bool(row.get("identity_known")),
             "active_writers": tuple(str(item) for item in row.get("active_writers") or []),
             "writer_revision": str(row.get("writer_revision") or ""),
         }
 
-    def get_function_folders(self, project_id: str) -> list[str]:
-        """The folders whose functions someone chose to keep. Empty when nobody chose."""
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        """Which folders keep all their functions, as arguments of a scan: chosen by someone, and filled in."""
         rows = self.neo4j.execute(
             """
             MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
-            RETURN n.function_folders AS folders
+            RETURN n.function_folders AS function_folders, n.filled_folders AS filled_folders
             """,
             {"project_id": project_id},
         )
-        return [str(folder) for row in rows for folder in row.get("folders") or []]
+        return {
+            name: [str(folder) for row in rows for folder in row.get(name) or []]
+            for name in ("function_folders", "filled_folders")
+        }
+
+    def list_projects_to_fill(self) -> list[dict[str, Any]]:
+        """Projects with files whose functions were left out for their number, or that may have such files.
+
+        A project that was last saved before Menhir counted them only shows how many files miss some.
+        """
+        return self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            WHERE n.structure_project_id IS NOT NULL
+              AND (size(n.folders_without_functions) > 0
+                   OR (n.folders_without_functions IS NULL AND n.files_symbols_truncated > 0
+                       AND n.scan_fingerprint IS NOT NULL))
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.structure_project AS name, n.root_path AS root_path, n.structure_project_id AS project_id,
+                   n.folders_without_functions IS NOT NULL AS counted, n.scan_fingerprint AS scan_fingerprint,
+                   coalesce(p.bound_host, '') AS bound_host, n.fill_stopped_at AS stopped_at,
+                   n.fill_first AS fill_first,
+                   p.structure_scan_generation AS scan_generation
+            ORDER BY name
+            """,
+        )
+
+    def get_fill_state(self, project: str) -> dict[str, Any]:
+        """How far the background fill of *project* is. Empty when no such project has functions left out."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $project, structure_role: 'project'})
+            WHERE size(n.folders_without_functions) > 0
+               OR (n.folders_without_functions IS NULL AND n.files_symbols_truncated > 0)
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.structure_project_id AS project_id, coalesce(p.bound_host, '') AS bound_host,
+                   coalesce(n.folders_without_functions, []) AS left, n.fill_stopped AS stopped,
+                   coalesce(n.function_folders, []) + coalesce(n.filled_folders, []) AS done,
+                   coalesce(n.fill_first, []) AS fill_first,
+                   coalesce(n.folders_pending, 0) AS folders_pending
+            """,
+            {"project": project},
+        )
+        return rows[0] if len(rows) == 1 else {}
+
+    def files_with_functions_left_out(self, project: str, paths: list[str]) -> list[str]:
+        """Those of *paths* that hold no function in the index, although some were left out."""
+        rows = self.neo4j.execute(
+            """
+            UNWIND $paths AS path
+            MATCH (f:Entity {structure_project: $project, structure_path: path})
+            WHERE f.symbols_truncated = true
+            OPTIONAL MATCH (f)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
+            WITH path, count(s) AS functions
+            WHERE functions = 0
+            RETURN path
+            """,
+            {"project": project, "paths": paths},
+        )
+        return [str(row["path"]) for row in rows]
+
+    def get_scan_generation(self, project_id: str) -> int:
+        """The number of the newest scan of the project."""
+        rows = self.neo4j.execute(
+            "MATCH (p:ProjectIdentity {project_id: $project_id}) RETURN p.structure_scan_generation AS generation",
+            {"project_id": project_id},
+        )
+        return int((rows[0].get("generation") if rows else 0) or 0)
+
+    def note_fill(self, project_id: str, values: dict[str, Any]) -> None:
+        """Store what the background fill found out: `fill_stopped`, `fill_stopped_at` or the folders left."""
+        self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
+            SET n += $values
+            """,
+            {"project_id": project_id, "values": values},
+        )
 
     def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
         """Writers registered on one identity, with their age (diagnostics for a refusal)."""
@@ -322,6 +401,7 @@ class IndexMixin:
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
                    n.function_folders AS function_folders,
+                   n.filled_folders AS filled_folders,
                    n.indexed_commit AS indexed_commit,
                    n.indexed_repository AS indexed_repository,
                    n.indexed_dirty AS indexed_dirty,
@@ -350,6 +430,7 @@ class IndexMixin:
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
             "function_folders": tuple(row.get("function_folders") or ()),
+            "filled_folders": tuple(row.get("filled_folders") or ()),
             "indexed_commit": str(row.get("indexed_commit") or ""),
             "indexed_repository": str(row.get("indexed_repository") or ""),
             # None = indexed before the binding was recorded; treated as unknown, not clean.

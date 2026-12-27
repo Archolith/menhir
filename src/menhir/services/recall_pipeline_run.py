@@ -1087,10 +1087,11 @@ async def _run_recall(
                             _authority_audit.audit(
                                 "authority_annotation", "leads" if a_leads else "advisory",
                                 namespace=scalar_scope, subject_uuid=subj,
-                                slot=[attr, scp, vk, un],
-                                details={"kind": "as_of", "as_of": _as_of_str,
-                                         "value": str(st.value), "user_foundation": a_founded,
-                                         "related_stale_by": a_stale_by})
+                                details={"kind": "as_of",
+                                         "assertion_ids": sorted(st.contributor_ids),
+                                         "user_foundation": a_founded,
+                                         "related_stale_count": (
+                                             None if a_stale_by is None else len(a_stale_by))})
                             auth_added += 1
                     continue
                 view = await asyncio.to_thread(
@@ -1179,11 +1180,14 @@ async def _run_recall(
                                 _authority_audit.audit(
                                     "authority_annotation", "leads" if e_leads else "advisory",
                                     namespace=scalar_scope, subject_uuid=subj,
-                                    slot=[attr, scp, vk, un],
-                                    details={"kind": "expiry", "expired_value": str(exp.expired_value),
-                                             "valid_at": exp.valid_at, "user_foundation": e_founded,
-                                             "stale_by": list(expiry_stale_by) if expiry_stale_by is not None else None,
-                                             "related_stale_by": e_related_by})
+                                    details={"kind": "expiry",
+                                             "assertion_ids": sorted(exp.contributor_ids),
+                                             "user_foundation": e_founded,
+                                             "stale_by": (list(expiry_stale_by)
+                                                          if expiry_stale_by is not None else None),
+                                             "related_stale_count": (
+                                                 None if e_related_by is None
+                                                 else len(e_related_by))})
                                 auth_added += 1
                     continue
                 if not _projection_is_recall_eligible(view):
@@ -1315,12 +1319,13 @@ async def _run_recall(
                 _authority_audit.audit(
                     "authority_annotation", "leads" if view_leads else "advisory",
                     namespace=scalar_scope, subject_uuid=subj,
-                    slot=[attr, scp, vk, un],
-                    details={"kind": "current", "value": str(view.get("value")),
+                    details={"kind": "current", "view_uuid": vuuid,
                              "effective_tier": tier, "tier_foundation": tier_foundation,
                              "user_foundation": user_foundation,
-                             "stale_by": list(view_stale_by) if view_stale_by is not None else None,
-                             "related_stale_by": view_related_by})
+                             "stale_by": (list(view_stale_by)
+                                          if view_stale_by is not None else None),
+                             "related_stale_count": (
+                                 None if view_related_by is None else len(view_related_by))})
                 auth_added += 1
             logger.debug("scalar-authority injection query=%s added=%d", query_ref(query), auth_added)
             # Lane summary: how many observations surfaced and how many authority annotations fired,
@@ -1354,7 +1359,7 @@ async def _run_recall(
                 if service.scalar_view_authority_enabled:
                     _authority_audit.audit(
                         "observation_lane", "rolled_back", namespace=scalar_scope,
-                        details={"error": exc.__class__.__name__, "query_ref": query_ref(query),
+                        details={"error_type": exc.__class__.__name__, "query_ref": query_ref(query),
                                  "stage": "authority" if _obs_stage_done else "observation"})
         _t_phases["observation_lane"] = int((perf_counter() - _t) * 1000)
 

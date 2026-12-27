@@ -140,7 +140,7 @@ def test_build_members_never_keeps_raw_keys_or_namespaces() -> None:
 
 
 def test_default_namespace_spellings_share_one_watermark_identity() -> None:
-    assert watermark_identity("") == watermark_identity("\u0000null") == watermark_identity("default")
+    assert watermark_identity("") == watermark_identity("\u0000null") == watermark_identity("::nul::null") == watermark_identity("default")
 
 
 def test_exceptions_carry_counts_only() -> None:
@@ -680,7 +680,7 @@ def test_a_blank_key_is_missing_for_uuid_and_every_keyed_label_except_the_counti
     # the counting flag keeps the key as written (a blank namespace can have a flag state)
     assert "WHEN n:CountingFlagState AND toString(n.namespace_key) IS NOT NULL" in text
     # watermarks keep their own rule
-    assert "IN ['', '\\u0000null']" in text
+    assert "IN ['', '\\u0000null', '::nul::null']" in text
 
 
 def test_a_blank_turn_id_falls_through_to_the_turn_key_in_the_text() -> None:
@@ -729,11 +729,13 @@ def test_the_listing_sends_the_parameters_the_namespace_delete_sends_for_a_blank
 # Pinned from HEAD 8c409f71 (the branch before the member-list fixes); change only on purpose.
 # Re-pinned for #901: the erase now selects Views anchored on erased assertions and blanks every dependent View.
 # Re-pinned for #895: the namespace delete also removes check notes, evidence, rebinds and read markers.
+# Re-pinned for #1656: a surviving namespace keeps the counts it still has to rebuild.
+# Re-pinned for #1787: the reset also matches the FalkorDB key of messages with no namespace.
 _PINNED_DELETE_DIGESTS = {
-    "neo4j/namespace-delete": "64884dba06110f0571b6f9c1f18bcd266d19575700716ba55fa7da7807cd80e5",
-    "falkor/namespace-delete": "3e7c375d714d467556b18ad56ee09941e1d55ef51b1fb439ac66f4b24c555e80",
-    "neo4j/turn-purge": "4f3fca9c4586922103c12df00756d774271854ef63ad86206719a3e82e04aefe",
-    "falkor/turn-purge": "d932634736fee428b7fe3cd9a71a6a6647533ca2b15cabbae37852f55b6af10b",
+    "neo4j/namespace-delete": "c6f4651b8fd79ec078c81d0351874ff520a432e476c001c1eab188e99ee89e93",
+    "falkor/namespace-delete": "31305056b6a9efef5c1da208e6b0c0d096d8601213e6c820dfb121c916ab35d6",
+    "neo4j/turn-purge": "0c5a17f86f07d481bc7006559053189a5cd1815254bb0493acf6d6cd567a196a",
+    "falkor/turn-purge": "51e0de232759d8d8fa780bcd0c6fdac4dc362038c04da1343b7e48f1a1cb6037",
 }
 
 

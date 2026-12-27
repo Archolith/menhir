@@ -94,42 +94,6 @@ def create_related_to_edge_falkor(
     return bool(rows)
 
 
-def capture_node_state_falkor(repo: Any, uuid: str) -> dict[str, Any] | None:
-    rows = repo.execute(
-        """
-        MATCH (n {uuid: $u})
-        OPTIONAL MATCH (n)-[r]-(peer)
-        WITH n, r, peer,
-             CASE WHEN r IS NULL THEN NULL
-                  WHEN id(startNode(r)) = id(n) THEN 'out' ELSE 'in' END AS direction
-        RETURN n.uuid AS uuid,
-               labels(n) AS labels,
-               properties(n) AS properties,
-               collect(CASE WHEN r IS NULL THEN NULL ELSE {
-                   type: type(r),
-                   direction: direction,
-                   properties: properties(r),
-                   peer_uuid: peer.uuid,
-                   peer_labels: labels(peer),
-                   peer_identity: coalesce(peer.uuid, peer.name, toString(id(peer)))
-               } END) AS relationships
-        """,
-        params={"u": uuid},
-    )
-    if not rows:
-        return None
-    row = dict(rows[0])
-    rels = [dict(r) for r in (row.get("relationships") or []) if r]
-    from menhir.domain import merge_snapshot as ms
-
-    return ms.encode_node(
-        uuid=str(row["uuid"]),
-        labels=list(row.get("labels") or []),
-        properties=dict(row.get("properties") or {}),
-        relationships=rels,
-    )
-
-
 def record_source_embedding_failures_falkor(repo: Any, episode_uuids: list[str]) -> int:
     rows = repo.execute(
         """
