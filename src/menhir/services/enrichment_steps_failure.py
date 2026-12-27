@@ -24,6 +24,7 @@ from menhir.infrastructure.self_binding import (
     SelfBindMode,
 )
 from menhir.infrastructure import GraphitiClient
+from menhir.infrastructure.episode_failure_text import FailureTextGuard
 from menhir.infrastructure.finish_in_thread import finish_in_thread
 from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_request_log import (
@@ -51,6 +52,7 @@ from menhir.infrastructure.graphiti_extraction_policy import (
 )
 from menhir.services.enrichment_failures import (
     classify_enrichment_failure,
+    content_free_failure_text,
     is_graphiti_output_parse_error,
     persisted_failure_text,
 )
@@ -84,11 +86,12 @@ async def handle_enrichment_failure(
     exc = quota_exhausted_error(exc) or exc
     error_type = type(exc).__name__
     classification = classify_enrichment_failure(exc, error_type=error_type)
+    text = persisted_failure_text(exc)
     # A shutdown cancel during the write must not lose the report of a failure that was recorded.
     failed, cancelled = await finish_in_thread(
         ctx.graph_adapter.mark_episode_failed,
         ctx.episode_uuid,
-        persisted_failure_text(exc),
+        text,
         worker_id=ctx.worker_id,
         transient_requeue=classification == "retryable",
         claim_started_at=ctx.claimed.get("processing_started_at"),
@@ -96,6 +99,11 @@ async def handle_enrichment_failure(
             ctx,
             outcome="failed",
             reason=error_type,
+        ),
+        text_guard=FailureTextGuard(
+            reduced=content_free_failure_text(text),
+            namespace_key=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+            epoch=ctx.failure_text_epoch,
         ),
     )
     if not failed:

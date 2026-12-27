@@ -18,6 +18,7 @@ from menhir.infrastructure.telemetry.recorders import record_failure_event
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services import enrichment_steps_failure, ingest_worker
+from menhir.services.enrichment_failures import CLEARED_ERROR_LABEL
 from menhir.services.failure_text import plan_failure_text_clear, with_failure_text_epoch
 from tests.test_fence_chain_and_reason_classification import _claimed, _FakeAdapter, _FakeSvc
 
@@ -135,13 +136,16 @@ def test_older_events_that_repeated_the_text(conn, table: str, columns: str, val
 
 def test_a_failed_model_call_stores_a_code_and_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
     stored: list[dict[str, object]] = []
+    on_message: list[dict[str, object]] = []
     monkeypatch.setattr(
         ingest_worker, "record_episode_task_event", lambda **kwargs: stored.append(kwargs)
     )
     monkeypatch.setattr(ingest_worker, "record_llm_usage_event", lambda **_kwargs: True)
     worker = SimpleNamespace(
         _job_llm_call_counts={},
-        graph_adapter=SimpleNamespace(increment_episode_llm_usage=lambda *_a, **_k: None),
+        graph_adapter=SimpleNamespace(
+            increment_episode_llm_usage=lambda *_a, **kwargs: on_message.append(kwargs)
+        ),
     )
     ingest_worker.IngestWorkerMixin._record_episode_llm_usage(
         worker, "ep",
@@ -149,6 +153,7 @@ def test_a_failed_model_call_stores_a_code_and_no_text(monkeypatch: pytest.Monke
         budget_key=None,
     )
     assert stored[0]["details"] == {"error_code": "BadRequestError:400"}
+    assert on_message[0]["error"] == CLEARED_ERROR_LABEL
 
 
 def test_a_sidecar_from_before_the_columns_is_upgraded(store, conn) -> None:

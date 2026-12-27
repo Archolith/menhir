@@ -183,6 +183,9 @@ _PROVIDER_CONTEXT_LIMIT_MARKERS = (
     "reduce the length of the messages",
 )
 
+#: Everything ``is_context_window_error_text`` looks for in lowercased text.
+CONTEXT_WINDOW_MARKERS = _RECOVERABLE_CONTEXT_WINDOW_MARKERS + _PROVIDER_CONTEXT_LIMIT_MARKERS
+
 #: Retries for TRANSIENT conditions (provider outage, circuit-open, backpressure) do not consume
 #: the genuine-failure budget (#79/#70): `processing_attempts` is refunded when the requeue is
 #: transient, so an outage that ends can never have parked an episode on its own. Termination

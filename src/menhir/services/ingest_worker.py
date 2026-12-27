@@ -71,7 +71,10 @@ from menhir.infrastructure.publish_fence import (
     FenceLost,
     PublishFenced,
 )
-from menhir.services.enrichment_failures import EnrichmentDeadlineExceeded
+from menhir.services.enrichment_failures import (
+    EnrichmentDeadlineExceeded,
+    content_free_failure_text,
+)
 from menhir.services.failure_text import with_failure_text_epoch
 from menhir.services.ingest_gate import IngestGate
 
@@ -654,7 +657,8 @@ class IngestWorkerMixin:
                 model=event.model,
                 endpoint=event.endpoint,
                 task=logical_task,
-                error=event.error,
+                # A provider error can quote the prompt; this write checks no erase (#895).
+                error=content_free_failure_text(event.error) if event.error else event.error,
             )
         except (OSError, RuntimeError):
             logger.debug(

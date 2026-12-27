@@ -10,4 +10,8 @@
   message's error, and the `episode_failed` and `circuit_breaker_requeue` lifecycle events keep only
   the error type. A failed model call in an episode's trace (`episode_task_events`) now stores an
   error code instead of the provider's error text. Erasing a memory clears the older copies too.
-- The failed message's own last error in the graph (`processing_error`) is not cleared yet.
+- The failed message's own last error in the graph (`processing_error`) is cleared too. Only the
+  fixed words that decide whether the message is retried are kept, so retries do not change. The
+  queue health report can then show "error text cleared" as the top cause.
+- Erases that finished before this version are not repeated. Failure text they left stays until
+  the next memory erase in that namespace.

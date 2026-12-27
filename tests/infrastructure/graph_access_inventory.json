@@ -486,6 +486,9 @@
     "driver": 5,
     "query": 8
   },
+  "src/menhir/infrastructure/episode_failure_text.py": {
+    "query": 3
+  },
   "src/menhir/infrastructure/episode_lifecycle_processing.py": {
     "driver": 3,
     "query": 4
