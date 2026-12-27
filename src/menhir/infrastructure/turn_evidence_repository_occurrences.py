@@ -166,6 +166,7 @@ class TurnEvidenceOccurrencesMixin:
             RETURN a.namespace AS namespace, a.assertion_id AS assertion_id,
                    a.subject_uuid AS subject_uuid, a.episode_uuid AS episode_uuid,
                    a.perceiver_version AS perceiver_version,
+                   a.count_status AS count_status,
                    a.span_start AS span_start, a.span_end AS span_end
             ORDER BY namespace, episode_uuid, coalesce(a.expired_at, a.recorded_at) ASC,
                      a.assertion_id ASC

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
+from menhir.domain.count_match import COUNTED, status_of
 from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.services.counting_consolidation_core import logger, CountingConsolidationGraph
 
@@ -175,48 +176,85 @@ def _rows_overlap(row: dict[str, Any], kept: dict[str, Any]) -> bool:
     return _overlaps(row, (kept.get("episode_uuid"), start, end))
 
 
-def _overlap_losers(rows: list[dict[str, Any]]) -> dict[str, list[tuple[str, str]]]:
-    """Pick which live counting rows `rows` must retire as (loser_id, winner_id) pairs per
-    namespace. Walks each (namespace, episode) in the order given (older reading first) keeping the
-    rows that won; a row loses to the first kept row of another perceiver version that it overlaps
-    (a missing version compares as '') and is dropped, otherwise it is kept. A loser is never kept,
-    so a winner is never also a loser."""
-    kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    pairs: dict[str, list[tuple[str, str]]] = {}
+def _rival_groups(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Split one subject's rows on one turn into groups joined by overlaps between different
+    perceiver versions, keeping the given order inside each group."""
+    groups: list[list[dict[str, Any]]] = []
     for row in rows:
-        namespace = str(row.get("namespace") or "")
-        turn = kept.setdefault((namespace, str(row.get("episode_uuid") or "")), [])
-        version = str(row.get("perceiver_version") or "")
-        winner = next((other for other in turn
-                       if str(other.get("perceiver_version") or "") != version
-                       and _rows_overlap(row, other)), None)
-        if winner is None:
-            turn.append(row)
-            continue
-        pairs.setdefault(namespace, []).append(
-            (str(row.get("assertion_id") or ""), str(winner.get("assertion_id") or "")))
+        joined = [g for g in groups if any(
+            _version(other) != _version(row) and _rows_overlap(row, other) for other in g)]
+        groups = [g for g in groups if not any(g is j for j in joined)]
+        groups.append([other for g in joined for other in g] + [row])
+    position = {id(row): i for i, row in enumerate(rows)}
+    return [sorted(g, key=lambda row: position[id(row)]) for g in groups]
+
+
+def _version(row: dict[str, Any]) -> str:
+    return str(row.get("perceiver_version") or "")
+
+
+def _version_order(group: list[dict[str, Any]], *, match: bool) -> list[str]:
+    """The versions of one group, best first: most rows that count or have no decision yet, then
+    most rows that count, then the older reading (first in the given order). Undecided rows rank
+    with counted ones because they still get their vote; ranking counted rows first would let one
+    old sentence-wide row beat several new ones. With match off every live row counts."""
+    def rank(version: str) -> tuple[int, int]:
+        own = [row for row in group if _version(row) == version]
+        counted = sum(1 for row in own if not match or status_of(row) == COUNTED)
+        undecided = sum(1 for row in own if match and status_of(row) != COUNTED
+                        and not str(row.get("count_status") or "").strip())
+        return (-(counted + undecided), -counted)
+    return sorted(dict.fromkeys(_version(row) for row in group), key=rank)
+
+
+def _overlap_losers(
+    rows: list[dict[str, Any]], *, match: bool,
+) -> dict[str, list[tuple[str, str]]]:
+    """Pick which live counting rows `rows` (older reading first) must be retired, as
+    (loser_id, winner_id) pairs per namespace. Only rows of one subject on one turn compete, so a
+    reading about someone else is never retired. In each group the versions are walked best first
+    (`_version_order`); a row loses to the first kept row of another version that it overlaps,
+    otherwise it is kept. A loser is never kept, so a winner is never also a loser."""
+    turns: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        key = (str(row.get("namespace") or ""), str(row.get("episode_uuid") or ""),
+               str(row.get("subject_uuid") or ""))
+        turns.setdefault(key, []).append(row)
+    pairs: dict[str, list[tuple[str, str]]] = {}
+    for (namespace, _episode, _subject), turn in turns.items():
+        for group in _rival_groups(turn):
+            order = _version_order(group, match=match)
+            kept: list[dict[str, Any]] = []
+            for row in sorted(group, key=lambda r: order.index(_version(r))):
+                winner = next((other for other in kept if _version(other) != _version(row)
+                               and _rows_overlap(row, other)), None)
+                if winner is None:
+                    kept.append(row)
+                    continue
+                pairs.setdefault(namespace, []).append(
+                    (str(row.get("assertion_id") or ""), str(winner.get("assertion_id") or "")))
     return pairs
 
 
 def _resolve_overlapping_versions(
     graph: CountingConsolidationGraph, state_service: ScalarStateService, *,
     namespaces: list[str] | None, run_id: str, limit: int, lease_seconds: int, history: bool,
-    failed: set[tuple[str, str]],
+    failed: set[tuple[str, str]], match: bool,
 ) -> None:
     """Retire the rows `_overlap_losers` drops (two perceiver versions left live over one turn) and
     rebuild the subjects they belonged to. Runs once per counting pass whether or not match is on,
     and for `namespaces=None` over every namespace, since a namespace with no new turns is never
-    dirty. An erase or another counting run can retire a row, mark the turn or move a head between
-    the read and the retire: retire re-checks each pair, the claim fences this namespace only, and
-    a lost fence or any other error in one namespace stops only that namespace. Makes no model
+    dirty. The first read only finds namespaces to claim. The rows are read and picked again under
+    the claim, since another run can decide a row before it and the pick depends on decisions. An
+    erase can still retire a row after that read: retire re-checks each pair and the claim, and a
+    lost fence or any other error in one namespace stops only that namespace. Makes no model
     call; a failed rebuild stays owed on the watermark. `failed` is kept as in `_rebuild_subjects`."""
     try:
         rows = graph.overlapping_version_occurrences(namespaces)
     except Exception:
         logger.exception("counting: overlapping-version listing failed")
         return
-    by_namespace = _overlap_losers(rows)
-    for namespace in sorted(ns for ns, pairs in by_namespace.items() if pairs)[:limit]:
+    for namespace in sorted(_overlap_losers(rows, match=match))[:limit]:
         try:
             claim = graph.claim_counting_namespace(
                 namespace, run_id=run_id, lease_seconds=lease_seconds,
@@ -226,9 +264,11 @@ def _resolve_overlapping_versions(
             incarnation = str(claim["incarnation"])
             done: set[str] = set()
             try:
+                pairs = _overlap_losers(
+                    graph.overlapping_version_occurrences([namespace]), match=match).get(namespace)
                 subjects = graph.retire_overlapping_version_occurrences(
-                    namespace, by_namespace[namespace], run_id=run_id, incarnation=incarnation,
-                    epoch=int(claim["epoch"]))
+                    namespace, pairs, run_id=run_id, incarnation=incarnation,
+                    epoch=int(claim["epoch"])) if pairs else []
                 done = _rebuild_subjects(
                     state_service, namespace,
                     set(subjects) | set(claim.get("rebuild_subjects") or []), history=history,

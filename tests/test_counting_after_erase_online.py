@@ -361,7 +361,7 @@ def _watermark(rig: _Rig) -> tuple[Any, Any] | None:
     return rows[0].get("epoch"), rows[0].get("incarnation")
 
 
-def _resolve_direct(rig: _Rig) -> set[tuple[str, str]]:
+def _resolve_direct(rig: _Rig, *, match: bool = False) -> set[tuple[str, str]]:
     failed: set[tuple[str, str]] = set()
     counting_consolidation._resolve_overlapping_versions(
         rig.adapter,
@@ -372,6 +372,7 @@ def _resolve_direct(rig: _Rig) -> set[tuple[str, str]]:
         lease_seconds=600,
         history=False,
         failed=failed,
+        match=match,
     )
     return failed
 
@@ -395,6 +396,8 @@ def test_three_erase_routes_leave_one_live_row_and_count(
     scalar_id = _scalar_claim(rig, turn, subject)
     _age(rig, old_id, "2020-01-01T00:00:00+00:00")
     erased = {"done": False}
+    # Another attribute: the fold already merges two rows of one message with the same one.
+    new_reading = _obs(_Q_B, attribute="workout_count")
 
     def erase_scalar() -> None:
         if not erased["done"]:
@@ -408,7 +411,7 @@ def test_three_erase_routes_leave_one_live_row_and_count(
             return real_retire(*args, **kwargs)
 
         monkeypatch.setattr(rig.adapter, "retire_prior_version_occurrences", retire_after_erase)
-        llm = _CountingLlm(_plan(_obs(_Q_B)))
+        llm = _CountingLlm(_plan(new_reading))
     elif route == "erase_mid_page":
         real_record = rig.adapter.record_typed_assertion
 
@@ -418,13 +421,13 @@ def test_three_erase_routes_leave_one_live_row_and_count(
             return rec
 
         monkeypatch.setattr(rig.adapter, "record_typed_assertion", record_then_erase)
-        llm = _CountingLlm(_plan(_obs(_Q_B), _obs(_Q_C)))
+        llm = _CountingLlm(_plan(new_reading, _obs(_Q_C)))
     else:
         def crash_retire(*args: Any, **kwargs: Any) -> Any:
             raise RuntimeError("injected crash after storing")
 
         monkeypatch.setattr(rig.adapter, "retire_prior_version_occurrences", crash_retire)
-        llm = _CountingLlm(_plan(_obs(_Q_B)))
+        llm = _CountingLlm(_plan(new_reading))
 
     _run(rig, llm, version=_NEW)
     assert erased["done"] or route == "crash_then_erase"  # the route itself must have fired
@@ -437,6 +440,8 @@ def test_three_erase_routes_leave_one_live_row_and_count(
     assert len(new_ids) == 1
     listed = rig.adapter.overlapping_version_occurrences(None)  # the all-namespaces reader
     assert {old_id, new_ids[0]} <= {str(row["assertion_id"]) for row in listed}
+    _rebuild_view(rig, subject)
+    assert _total_count(rig, subject) == 2  # the double count
 
     next_llm = _CountingLlm()
     result = _run(rig, next_llm, version=_NEW)
@@ -449,6 +454,7 @@ def test_three_erase_routes_leave_one_live_row_and_count(
     assert not _is_current(rig, new_ids[0])
     assert _superseded(rig, new_ids[0])
     assert _view_count(rig, subject, "gym_visit_count") == 1
+    assert _total_count(rig, subject) == 1
 
 
 # --------------------------------------------------------------------------- 2. A -> B -> A
@@ -583,6 +589,58 @@ def test_sentence_wide_new_row_over_two_old_rows_retires_only_the_new_row(
     assert _total_count(rig, subject) == 2
 
 
+# --------------------------------------------------------------------------- 4b. newer reading wins
+def _match_rig(rig: _Rig) -> None:
+    rig.adapter = MemoryGraphAdapter(
+        neo4j=rig.repo, counting_enabled=True, counting_match_enabled=True
+    )
+
+
+def _decide(rig: _Rig, assertion_id: str, status: str) -> None:
+    rig.repo.execute(
+        "MATCH (a:TypedAssertion {assertion_id: $a}) "
+        "SET a.count_status = $s, a.count_family = 'gym visit', a.count_attempts = 3",
+        params={"a": assertion_id, "s": status},
+    )
+
+
+def test_a_counted_new_row_beats_an_old_row_left_uncertain(rig: _Rig) -> None:
+    _match_rig(rig)
+    subject = _subject(rig)
+    turn = _turn(rig)
+    old_id = _occurrence(rig, turn, subject, _Q_A, version=_OLD + "+m")
+    new_id = _occurrence(rig, turn, subject, _Q_B, version=_NEW + "+m")
+    scalar_id = _scalar_claim(rig, turn, subject)
+    _age(rig, old_id, "2020-01-01T00:00:00+00:00")
+    _decide(rig, old_id, "uncertain")
+    _decide(rig, new_id, "counted")
+    _erase_mark(rig, scalar_id, turn)
+    _rebuild_view(rig, subject)
+    assert _total_count(rig, subject) == 1
+
+    assert _resolve_direct(rig, match=True) == set()
+
+    assert _live(rig, turn) == [(new_id, _NEW + "+m")]
+    assert _superseded(rig, old_id)
+    assert _total_count(rig, subject) == 1
+
+
+def test_three_new_rows_beat_one_old_sentence_wide_row(rig: _Rig) -> None:
+    _match_rig(rig)
+    subject = _subject(rig)
+    turn = _turn(rig)
+    old_id = _occurrence(rig, turn, subject, _TEXT, version=_OLD)
+    new = [_occurrence(rig, turn, subject, q, version=_NEW + "+m") for q in (_Q_A, _Q_D, _Q_E)]
+    scalar_id = _scalar_claim(rig, turn, subject)
+    _age(rig, old_id, "2020-01-01T00:00:00+00:00")
+    _erase_mark(rig, scalar_id, turn)
+
+    assert _resolve_direct(rig, match=True) == set()
+
+    assert _live(rig, turn) == sorted((aid, _NEW + "+m") for aid in new)
+    assert _superseded(rig, old_id)
+
+
 # --------------------------------------------------------------------------- 5. non-overlapping
 def test_non_overlapping_versions_leave_rows_and_watermark_untouched(rig: _Rig) -> None:
     subject = _subject(rig)
@@ -679,7 +737,7 @@ def test_watermark_taken_over_between_read_and_write_retires_nothing(rig: _Rig) 
     _rebuild_view(rig, subject)
     count_before = _view_count(rig, subject, "gym_visit_count")
     rows = rig.adapter.overlapping_version_occurrences([rig.ns])
-    pairs = counting_consolidation._overlap_losers(rows).get(rig.ns, [])
+    pairs = counting_consolidation._overlap_losers(rows, match=False).get(rig.ns, [])
     assert pairs == [(new_id, old_id)]
 
     # The erase deleted the watermark: run A's claim creates it, and run B's takeover advances the
@@ -729,7 +787,7 @@ def test_winner_erased_between_read_and_write_keeps_the_loser_live(rig: _Rig) ->
 
     _erase_mark(rig, scalar_id, turn)
     rows = rig.adapter.overlapping_version_occurrences([rig.ns])
-    pairs = counting_consolidation._overlap_losers(rows).get(rig.ns, [])
+    pairs = counting_consolidation._overlap_losers(rows, match=False).get(rig.ns, [])
     assert pairs == [(new_id, old_id)]
 
     outcome = rig.coord.erase_memory(old_id)
