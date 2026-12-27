@@ -9,7 +9,7 @@ import ast
 import copy
 import os
 import posixpath
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 
 from menhir.domain.utils import symbol_structure_path
 from menhir.infrastructure.project_scanner_core import (
@@ -172,11 +172,23 @@ def _lies_in(path: str, folder: str) -> bool:
     return folder == "." or path == folder or path.startswith(f"{folder}/")
 
 
+def lies_in_any(path: str, folders: Collection[str]) -> bool:
+    """As `_lies_in` for each of *folders*, a set, whose size does not matter here."""
+    if "." in folders:
+        return True
+    while path:
+        if path in folders:
+            return True
+        path = path.rpartition("/")[0]
+    return False
+
+
 def _extract_within_budget(
     files: list[FileEntry],
     extract: Callable[[FileEntry], tuple[list[SymbolEntry], bool]],
     limit: int,
     folders: Sequence[str] = (),
+    filled: Sequence[str] = (),
 ) -> tuple[list[SymbolEntry], set[str]]:
     """Symbols of *files* up to *limit*, source before tests, plus the paths left out.
 
@@ -187,16 +199,20 @@ def _extract_within_budget(
     every file without its symbols is marked `symbols_truncated`, as one over the per-file cap is.
 
     With *folders*, the files in them keep all their symbols, whatever the *limit*, and no other file does.
+    Files in the *filled* folders keep all their symbols too, and do not count towards the *limit*. So a
+    folder that is filled only ever adds symbols.
     """
+    whole = {*folders, *filled}
     found: dict[str, list[SymbolEntry]] = {}
     left_out: set[str] = set()
     total = 0
     for entry in sorted(files, key=_cap_order):
-        if any(_lies_in(entry.rel_path, folder) for folder in folders) if folders else not left_out:
+        keeps_all = lies_in_any(entry.rel_path, whole)
+        if keeps_all or not (folders or left_out):
             symbols, entry.symbols_truncated = extract(entry)
-            if folders or total + len(symbols) <= limit:
+            if keeps_all or total + len(symbols) <= limit:
                 found[entry.rel_path] = symbols
-                total += len(symbols)
+                total += 0 if keeps_all else len(symbols)
                 continue
         entry.symbols_truncated = True
         left_out.add(entry.rel_path)

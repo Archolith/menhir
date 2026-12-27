@@ -378,3 +378,41 @@ class BackendReadsMixin:
         return fetch_mention_candidates(
             self._store, episode_uuid=episode_uuid, namespace=namespace
         )
+
+    # --- Erased queue nodes and their Graphiti twins (#1158) ------------------------------------
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            erasure_compensation_pending_falkor,
+        )
+
+        return erasure_compensation_pending_falkor(self._store, episode_uuid)
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            clear_erasure_compensation_falkor,
+        )
+
+        return clear_erasure_compensation_falkor(self._store, episode_uuid)
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            find_unlinked_erased_twin_falkor,
+        )
+
+        return find_unlinked_erased_twin_falkor(
+            self._store, episode_uuid=episode_uuid, name=name, since=since, tenant=tenant
+        )
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_unlinked_erased_queue_nodes_falkor,
+        )
+
+        return list_unlinked_erased_queue_nodes_falkor(self._store, limit)

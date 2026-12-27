@@ -78,8 +78,23 @@ class StructureMixin:
         """True when the umbrella's stored CONTAINS_REPO links disagree with its bindings."""
         return self._structure.nested_links_wrong(project_name, root_path, rel_paths, host)
 
-    def get_function_folders(self, project_id: str) -> list[str]:
-        return self._structure.get_function_folders(project_id)
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        return self._structure.get_scan_folders(project_id)
+
+    def list_projects_to_fill(self) -> list[dict[str, Any]]:
+        return self._structure.list_projects_to_fill()
+
+    def get_fill_state(self, project: str) -> dict[str, Any]:
+        return self._structure.get_fill_state(project)
+
+    def files_with_functions_left_out(self, project: str, paths: list[str]) -> list[str]:
+        return self._structure.files_with_functions_left_out(project, paths)
+
+    def get_scan_generation(self, project_id: str) -> int:
+        return self._structure.get_scan_generation(project_id)
+
+    def note_fill(self, project_id: str, values: dict[str, Any]) -> None:
+        self._structure.note_fill(project_id, values)
 
     def get_beacon_evidence_guard_by_id(self, project_id: str) -> dict[str, Any]:
         return self._structure.get_beacon_evidence_guard_by_id(project_id)

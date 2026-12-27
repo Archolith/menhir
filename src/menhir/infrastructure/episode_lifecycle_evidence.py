@@ -14,7 +14,6 @@ from menhir.domain.namespace import (
     tenant_scope_params,
 )
 from menhir.domain.utils import source_confidence_for
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -108,7 +107,7 @@ class EvidenceProjectionMixin:
         warn_if_on_event_loop("create_evidence_projection")
         # G-create: lock the turn's namespace fence in the same statement; refuse while an erase holds
         # it or when the turn or projection uuid is marked. A refusal creates nothing (returns None).
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         marker_lookup = (
             "OPTIONAL MATCH (_em_t:ErasureMarker {subject_uuid: $turn_evidence_uuid})\n"
             "            OPTIONAL MATCH (_em_p:ErasureMarker {subject_uuid: $projection_uuid})\n"
@@ -382,7 +381,7 @@ class EvidenceProjectionMixin:
 
     def fetch_failed_episode_retry_candidates(self, limit: int = 100) -> list[dict[str, Any]]:
         safe_limit = max(1, min(limit, 500))
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             retry_tier = (
                 "CASE WHEN (properties(n)['retry_parked_for'] IS NULL"
                 f" OR properties(n)['retry_parked_for'] <> toString({_FAILED_AT})) THEN 0"
