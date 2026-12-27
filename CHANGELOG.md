@@ -33,6 +33,82 @@ What an erase still leaves behind is listed in `docs/your-data.md`.
 
 - `pyproject.toml`, `uv.lock`, `sbom.json`, `README.md`, `docs/governance.md`, `docs/post-install.md`, `docs/model-governance.md`: version 0.4.0. The version bump changes no dependency; the Neo4j driver limit is in the step above.
 
+## 2026-12-27 - Safer setup updates to dotenv files (#1204)
+
+- Multiline quoted values are updated in place instead of being split or duplicated.
+- Values containing literal `${...}` interpolation are rejected before the file is written.
+- Earlier duplicate entries referenced by an intervening `${KEY}` interpolation are preserved.
+- Bare keys are distinguished from explicit empty values, so `KEY=` is written for an empty value.
+- All updates are validated and planned before anything is written to disk.
+
+## 2026-12-27 - FalkorDB fence writes are all or nothing
+
+- On FalkorDB an error part way through no longer leaves an episode marked READY without its receipt, or a fence claimed or released in some namespaces and not others.
+- A seal, release or epoch bump now updates every affected namespace or none of them.
+- A memory release still skips a namespace that no longer lists the operation.
+
+## 2026-12-27 - Opening and closing the graph store on FalkorDB (#1319, #1496, #1498)
+
+- In FalkorDB mode, opening the graph store with a database, user, password or any extra argument now raises an error naming them instead of ignoring them.
+- Opening the graph store without settings or a full set of connection arguments now raises a clear error naming the missing ones instead of an AttributeError.
+- Commands that will not retry (serve preflight, beacon, artifacts, turn capture, explorer and hooks) release the FalkorDB lock and server even when the final save fails; server startup, hooks and turn capture also release it when setup fails after the store was opened. The save error is still raised or logged.
+- Normal server shutdown releases the FalkorDB lock and server too, even when the final save fails.
+- The saga and erasure-backfill commands release the graph store when they finish.
+- Closing the graph store now really stops the FalkorDB server, which used to keep running when other connections were open.
+
+## 2026-12-27 - Cancelling a FalkorDB publish, and write limits
+
+- In FalkorDB, cancelling a memory publish while Menhir is still waiting to learn whether the
+  write took effect now cancels the caller. It used to be reported as an "outcome unknown"
+  error.
+- In FalkorDB, deleting expired session memories or entities now runs under the same 30
+  second write time limit as other guarded writes. A write stopped by the limit is undone in
+  full and reported as an error. A write waiting behind a long one can use up its limit while
+  it waits.
+- In both FalkorDB and Neo4j, writes that refresh or replace the source history of stored facts
+  now run under the same 30 second write time limit (on Neo4j, only when they are not part of a
+  larger transaction).
+
+## 2026-12-27 - FalkorDB recall scores match Neo4j
+
+- On FalkorDB, recall no longer drops matching saved values because their similarity score was measured on a different scale from Neo4j. The same minimum similarity setting now means the same thing on either database.
+- Similarity scores shown for past messages on FalkorDB now match Neo4j. Their order is unchanged.
+- If you set `MENHIR_PERSONAL_MEMORY_SCALAR_VERDICT_MIN_SIMILARITY` to suit FalkorDB's old scores, convert it: the new value is (1 + old value) / 2.
+
+## 2026-12-27 - FalkorDB writes are all or nothing
+
+- In FalkorDB mode, a new todo, a new or registered work artifact, and the cleanup of a leftover duplicate memory are now saved completely or not at all, even if the write fails or the process stops part way.
+- In FalkorDB mode, a duplicate memory whose processing finished is now treated as finished even when nothing is linked to it or a leftover processing status is still set, so it and the link to it are kept.
+
+## 2026-12-27 - FalkorDB: an ingest no longer brings back a fact that ended or was deleted
+
+- An ingest that loaded a fact before another writer ended or deleted it could save its old copy
+  over the change on FalkorDB: the fact became current again, or came back. FalkorDB now keeps the
+  end of an expired fact and never recreates a deleted one, as Neo4j already did (#258).
+  The rest of the episode is saved as usual.
+- `MENHIR_FACT_ENDED_BY` is documented as Neo4j only; on FalkorDB it logs a warning and records
+  nothing.
+- Updates `archolith-graphiti-core` to the release that has the FalkorDB save rules this needs.
+
+## 2026-12-27 - FalkorDB opens reliably and its saga check stops warning about Neo4j
+
+- On FalkorDB, Menhir no longer fails to start when the graph server is still a moment away from accepting connections. It also waits up to about a minute, instead of about 12 seconds, for a large graph file to load.
+- On FalkorDB, `menhir saga-preflight` and startup no longer warn about a missing Neo4j read deadline.
+
+## 2026-12-27 - FalkorDB startup waits for every index build
+
+- On FalkorDB, startup now waits for Graphiti's index setup to finish instead of giving up after 15 seconds.
+- On FalkorDB, startup also waits until the node and relationship indexes it starts, or finds still being built, are finished before anything can save; Neo4j is unchanged.
+
+## 2026-12-27 - Restart Menhir on Linux without waiting for the port
+
+- Starting Menhir soon after it stopped no longer fails with "already in use; another server owns it" when nothing is running. `menhir serve-watch` also no longer gives up for this reason after the server crashes.
+
+## 2026-12-25 - queue counts, explorer lists and episode maintenance ignore Graphiti episodes (#219)
+
+- The memory overview's `ready_count` and the explorer's queued, failed, recovered and successful episode lists now select only Menhir's own queue `:Episodic` (`valid_at IS NULL`), not Graphiti's stamped episodes that the node-defaults migration marks READY.
+- Zero-extraction reset and SESSION orphan-episode cleanup apply the same discriminator on both the Neo4j and FalkorDBLite backends, so a bootstrap-stamped Graphiti episode is never requeued or deleted.
+
 ## 2026-12-27 - Erasing a memory clears failure text in its namespace
 
 - Erasing a memory now also clears the error text, model reply previews and tracebacks saved in the
