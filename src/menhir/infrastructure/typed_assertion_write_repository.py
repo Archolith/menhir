@@ -152,11 +152,10 @@ class TypedAssertionWriteMixin:
         params = self._to_params(assertion)
         dialect = dialect_for(self._neo4j)
         query = _record_cypher(native=dialect.native)
-        if dialect.native:
-            params.update(dialect.now_params("assertion_now"))
-            for name in ("valid_at", "learned_at"):
-                if params.get(name) is not None:
-                    params[name] = dialect.instant_value(params[name])
+        params.update(dialect.now_params("assertion_now"))
+        for name in ("valid_at", "learned_at"):
+            if params.get(name) is not None:
+                params[name] = dialect.instant_value(params[name])
 
         row = execute_copy_fenced(
             self._neo4j,
