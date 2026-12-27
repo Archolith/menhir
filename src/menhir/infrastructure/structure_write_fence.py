@@ -257,7 +257,9 @@ _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER = """
         MATCH (p:ProjectIdentity {project_id: $project_id})
 """
 
-#: The write lock the publication guard takes on the identity before it checks it.
+#: The write lock the publication guard takes on the identity before it checks it. The FalkorDB
+#: project publication runs it as its first write step instead, after its guards: FalkorDB runs
+#: one write command at a time, so nothing changes the identity between the two.
 _STRUCTURE_PUBLICATION_PROBE_CYPHER = """
         SET p.last_publication_probe = timestamp()
 """

@@ -30,9 +30,14 @@ from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.falkor_atomic import CommandOutcome, FalkorCommandPlan
     from menhir.infrastructure.project_identity_binding import NestedTarget
+    from menhir.infrastructure.project_scanner_core import ProjectScanResult
     from menhir.infrastructure.structure_publication import SaveStep
-    from menhir.infrastructure.structure_write_fence import WriteAttribution
+    from menhir.infrastructure.structure_write_fence import (
+        IdentityClaim,
+        WriteAttribution,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -541,7 +546,10 @@ class FalkorLiteRepository:
             db = self._get_db()
             if self._driver is None:
                 from falkordb.asyncio import FalkorDB
-                from graphiti_core.driver.falkordb_driver import FalkorDriver, FalkorDriverSession
+                from graphiti_core.driver.falkordb_driver import (
+                    FalkorDriver,
+                    FalkorDriverSession,
+                )
                 from redis.asyncio.retry import Retry
                 from redis.backoff import NoBackoff
 
@@ -774,14 +782,21 @@ _PROJECT_PARAMETER_TOKENS = re.compile(
     r"|\$(?P<parameter>[A-Za-z_][A-Za-z0-9_]*)",
     re.DOTALL,
 )
+#: A step's own terminal count, dropped for the plan's count of the step's rows. Only edge
+#: batches report a count (``edges``), and theirs is ``count(r)`` right after the MERGE, which
+#: equals the row count; other steps' counts are not read.
 _PROJECT_TERMINAL_COUNT = re.compile(r"\bRETURN\s+count\([^)]*\)\s+AS\s+(cnt|deleted|updated)\s*$", re.IGNORECASE)
+#: Nested-repo statements hold a CALL { ... UNION ... }; only those opt in to subqueries.
+_PROJECT_SUBQUERY = re.compile(r"\bCALL\s*\{", re.IGNORECASE)
 _PROJECT_READ_RETURN = re.compile(r"\bRETURN\b(?P<columns>[^;]*)$", re.IGNORECASE)
 
 #: Bounds for one project publication command (#1175). The publication had none before it
-#: moved onto the typed command plan, and a small project already composes 40 to 53 write
-#: steps, over the shared plan's 64, so it has its own step limit. FalkorDB#1482: CALL {}
-#: buffers pending writes without a quota, so a bound stays.
-PROJECT_PUBLICATION_MAX_STEPS = 512
+#: moved onto the typed command plan. A small project already composes 40 to 53 write steps,
+#: and the folder planner does not count the one statement each nested repo and each
+#: cross-project reference adds, so an umbrella with hundreds of nested repos publishes as one
+#: command. The step limit is set well above that; the byte limit is the bound that matters,
+#: since FalkorDB#1482: CALL {} buffers pending writes without a quota.
+PROJECT_PUBLICATION_MAX_STEPS = 8192
 PROJECT_PUBLICATION_MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -803,20 +818,20 @@ def _exact_mtime_query(query: str) -> str:
 class _ProjectPublication:
     """One planned project publication: its typed command and what it reports back."""
 
-    plan: Any
+    plan: FalkorCommandPlan
     entities: int
     fixed_edges: int
     edge_steps: tuple[str, ...]
 
-    def edges(self, outcome: Any) -> int:
+    def edges(self, outcome: CommandOutcome) -> int:
         """Edges written: the fixed edges plus each edge batch's MERGEd rows."""
         return self.fixed_edges + sum(outcome.counts[label] for label in self.edge_steps)
 
 
 def _project_publication_plan(
-    repository: Any,
-    claim: Any,
-    scan: Any,
+    repository: FalkorLiteRepository,
+    claim: IdentityClaim,
+    scan: ProjectScanResult,
     session_id: str,
     user_id: str,
     observation_at: int | None = None,
@@ -983,13 +998,14 @@ def _project_publication_plan(
         if "$project_now" in body:
             params = {**params, "project_now": now}
         label = f"step{index}"
+        subqueries = bool(_PROJECT_SUBQUERY.search(body))
         if index == last:
             plan.write(
                 body, params, label=label, exactly=1, failure="project_completion",
-                subqueries=True,
+                subqueries=subqueries,
             )
         else:
-            plan.write(body, params, label=label, subqueries=True)
+            plan.write(body, params, label=label, subqueries=subqueries)
         if edge_batch:
             edge_steps.append(label)
     return _ProjectPublication(
