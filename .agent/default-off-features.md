@@ -150,10 +150,10 @@ Defaults switched on without a section of their own below:
 | Feature | Flag / env | On since | Evidence recorded |
 |---|---|---|---|
 | Scalar history | `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED` | 2026-10-28, `125b6a623` (#399) | o500 A/B 457 vs 448; 3 flips had changed recall (+2/-1), the rest was answer and judge variance |
-| Observation dedup | `MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED` | 2026-10-28, `8c62673a8` (#399) | o500 A/B 457 vs 448; changed-recall flips +4/-0, mostly noise in the headline |
-| Approximate scalar claims | `MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED` | 2026-11-09, `97d93ab7f` ([#519](https://github.com/Archolith/menhir/issues/519), [PR #562](https://github.com/Archolith/menhir/pull/562)) | 26-item o500 hedge subset, 22 to 24 correct, no losses |
-| Change labels in recall | `MENHIR_RECALL_CHANGE_LABELS_ENABLED` | 2026-12-24, `d491c6c8e` (#1672) | No measurement in the commit |
-| Background structure fill | `MENHIR_STRUCTURE_FILL_ENABLED` | 2026-12-26, `e65d3cb3f` (#1487) | No measurement in the commit |
+| Observation dedup | `MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED` | 2026-10-28, `8c62673a8` (#399) | o500 A/B 457 vs 448; changed-recall flips +4/-0, mostly noise in the headline (the commit gives the same headline scores as the row above) |
+| Approximate scalar claims | `MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED` | 2026-11-09, `97d93ab7f` ([#519](https://github.com/Archolith/menhir/issues/519), [PR #562](https://github.com/Archolith/menhir/pull/562)) | 26-item o500 hedge subset, 22 to 24 correct, no losses; one of the two gains is attributed to the feature |
+| Change labels in recall | `MENHIR_RECALL_CHANGE_LABELS_ENABLED` | 2026-12-24, `d491c6c8e` (#1672) | [PR #1682](https://github.com/Archolith/menhir/pull/1682): 66 questions over two graphs, 9 of 10 changed values labelled; answer quality not measured |
+| Background structure fill | `MENHIR_STRUCTURE_FILL_ENABLED` | 2026-12-26, `e65d3cb3f` (#1487) | [PR #1749](https://github.com/Archolith/menhir/pull/1749): Linux kernel filled in 110 minutes, 2,531 MB peak server memory, 4.3 GB graph |
 
 ### Graduated to default-on 2026-11-08: cross-encoder recall rerank (model downloads itself)
 

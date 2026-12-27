@@ -1,10 +1,10 @@
 # Turning off a feature that is on by default
 
 Find the feature in the tables below, set its switch, then restart the backend and the stdio bridge.
-Use an explicit `false` or `off`: a blank value means the default.
+Use the exact value shown: for almost every switch a blank value means the default.
 
-This page covers memory, recall and code-structure features. [Other switches that are on](#other-switches-that-are-on) lists the
-rest, briefly.
+This page covers memory, recall and code-structure features.
+[Other switches that are on](#other-switches-that-are-on) lists the rest, briefly.
 
 These defaults live in the code. A fresh install and an upgraded one get the same ones, and a
 setting you leave out takes the default of the version you are running. See
@@ -25,14 +25,14 @@ value history does not.
 |---|---|---|---|
 | Current values ("scalar state"): keeps the latest value you stated and can put it first in recall | `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED=false` | Stored values stay in the database, but recall no longer shows them or their history. Counting stops too. Turned back on, it reads what was captured in the meantime. | Does nothing without user statements, and only captured messages can put a value first (see [below](#why-a-feature-can-be-on-and-do-nothing)). [Source checks](personal-memory-readiness.md#known-limitation-source-grounding-by-scalar-kind) are English patterns; values stored before 0.3.1 are not rechecked. |
 | Value history: earlier values of the same thing, for "what was it before" | `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED=false` | Stored history stays and is hidden from recall. Current values are not affected. | Advises only: it never replaces the current value. Needs current values on. |
-| Counting: how many times you said something happened | `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED=false` | Totals disappear from recall. The next background pass then rebuilds the affected values without the counted events, so a total is removed or replaced by the last number you stated. The events stay stored, and turning counting back on rebuilds the totals. | Does nothing without user statements. A total is a lower bound and never leads recall. The first time it is on, and after an update to how it reads, it goes through stored statements again, which costs model calls. Some ordinary sentences about an event are still not counted ([#1772](https://github.com/Archolith/menhir/issues/1772)). |
+| Counting: how many times you said something happened | `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED=false` | Totals disappear from recall. While current values are on, background passes then remove the stored totals. Numbers you stated yourself are not affected. The counted events stay stored, and turning counting back on rebuilds the totals. | Does nothing without user statements. A total is a lower bound and never leads recall. The first time it is on, and after an update to how it reads, it goes through stored statements again, which costs model calls. Some ordinary sentences about an event are still not counted ([#1772](https://github.com/Archolith/menhir/issues/1772)). |
 | Approximate values: keeps "about 400,000" as a claim shown beside the current value | `MENHIR_PERSONAL_MEMORY_SCALAR_APPROXIMATE_ENABLED=false` | Only new ones stop. **Approximate values already stored are still shown.** | Never becomes the current value. |
 
 ### Who and when, decided as a memory is stored
 
 | Feature | Turn it off with | What happens to data it already wrote | Known gaps |
 |---|---|---|---|
-| One identity for you ("canonical self"): facts from your captured messages attach to a single user entity | `MENHIR_CANONICAL_SELF_BINDING_MODE=off` | The entity and its facts stay. New memories can create ordinary "user" entities beside it. | Needs captured messages (see [below](#why-a-feature-can-be-on-and-do-nothing)). The model decides who a sentence is about and can be wrong. "user" entities made before this was on are not merged into it. If you ran the migration that merges old "user" entities, do not switch this off afterwards: restore the database and app version from before it instead ([why](../.agent/workflows/canonical-self-migration-runbook.md#rollback-asymmetry)). |
+| One identity for you ("canonical self"): facts from your captured messages attach to a single user entity | `MENHIR_CANONICAL_SELF_BINDING_MODE=off` | The entity and its facts stay. New memories can create ordinary "user" entities beside it. | Needs captured messages that an agent then links to a saved memory (see [below](#why-a-feature-can-be-on-and-do-nothing)). The model decides who a sentence is about and can be wrong. "user" entities made before this was on are not merged into it, and Menhir ships no migration that merges them. |
 | Separate identity for what agents say about you ("inferred self") | `MENHIR_INFERRED_SELF_MODE=off` | The entity and its facts stay, but recall stops treating them as being about you. New agent-written facts go to an ordinary "user" entity ([#343](https://github.com/Archolith/menhir/issues/343)). | Facts here were written or passed on by agents, including your words sent as `user_statement`; recall labels them so. |
 | Dates from wording such as "last Tuesday" ("anchored time") | `MENHIR_ANCHORED_TIME_RESOLVER=false` | Dates already written stay. A fact whose own end date has passed is labelled `expired_world` instead of `ended`. | Runs on user statements that contain a time expression, and calls the chat model as each one is stored. |
 
@@ -43,7 +43,7 @@ These change only how results are ordered or shown. They write nothing to the gr
 | Feature | Turn it off with | What changes | Known gaps |
 |---|---|---|---|
 | Reranking with a small local model | `MENHIR_RECALL_RERANK_ENABLED=false` | Recall goes back to its built-in ordering, and the default limit of 7 results no longer applies. The downloaded model stays in the Hugging Face cache. | The first start downloads about 92 MB; `MENHIR_RECALL_RERANK_AUTO_DOWNLOAD=false` prevents that. Until it finishes, or if it fails, recall uses the built-in ordering. If you set `MENHIR_RECALL_RERANK_MODEL_DIR` and that model cannot load, the backend does not start. |
-| Labels on a value that has changed since | `MENHIR_RECALL_CHANGE_LABELS_ENABLED=false` | Recall no longer says that a stated value was later replaced, and replaced facts are no longer listed after the ones that still hold. | Its effect on answers has not been measured. |
+| Labels on a value that has changed since | `MENHIR_RECALL_CHANGE_LABELS_ENABLED=false` | Recall no longer says that a stated value was later replaced, and replaced facts are left out unless you ask for them with `include_invalidated=true`. | Some changes are missed when the wording is unusual. Its effect on answers has not been measured. |
 | Showing a value you stated several times once | `MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED=false` | Each repeat appears. | Covers stated values only, and only when the text is identical. |
 
 ### Code structure
@@ -63,19 +63,19 @@ startup.
 | Scope and conflict checks on ranked results ("Warden gate", "contradiction interrupt") | Nothing | They cover ranked results only, not `source_memories` or memories still being processed. |
 | Reading time words in a question ("intent lens") and the built-in ordering ("Oracle ranking") | Nothing | With reranking on, the reranker sets the final order; the built-in ordering applies when it is off or unavailable (`MENHIR_RECALL_RANKING_STRATEGY` changes that). Whether they help questions about old versus current facts is not measured ([#345](https://github.com/Archolith/menhir/issues/345)). |
 | Current values leading recall ("scalar authority") | Turn off current values. | Same as current values. |
-| Assistant messages are stored but not turned into facts | Save what matters with `add_memory` | A decision only the assistant stated is found in `source_memories`, not as a fact. |
+| A message saved with `role="assistant"` is kept word for word but not turned into facts | Save the point as an ordinary memory, without that role | Menhir does not record the assistant's replies by itself. |
 | Agreement: by default, 2 of 3 model readings must match before a value is stored | See [agreement settings](agreement-settings.md). | Agreement shows the model is consistent, not that it is right. |
 
 ## Other switches that are on
 
-| Switch | Default | What it does |
+| Turn it off with | Default | What it does |
 |---|---|---|
-| `MENHIR_SECRET_POLICY` | `redact` | Replaces recognised credentials in memory text. See [privacy settings](your-data.md#privacy-settings). |
-| `MENHIR_AUTO_MERGE_MODE` | `propose` | Records a proposal to merge two memories; merges nothing. |
-| `MENHIR_ARTIFACT_RECONCILE_MODE` | `audit` | Reports where tracked documents and their records differ; changes nothing. |
-| `MENHIR_STRUCTURE_WATCHER_ENABLED` | `true` | Keeps the code index current. Off also stops the background fill. |
-| `MENHIR_EXPERIENCE_COUNTER_ENABLED` | `true` | Runs the background experience counters. |
-| `MENHIR_RECORD_DETAILED_REVISIONS` | `true` | Keeps detailed revision history. |
+| `MENHIR_SECRET_POLICY=off` | `redact` | Replaces recognised credentials in memory text. Off stores and returns them as given. See [privacy settings](your-data.md#privacy-settings). |
+| `MENHIR_AUTO_MERGE_MODE=off` | `propose` | Records a proposal to merge two memories; merges nothing. A blank or `false` value is refused at startup. |
+| `MENHIR_ARTIFACT_RECONCILE_MODE=off` | `audit` | Reports where tracked documents and their records differ; changes nothing. `false` does not turn it off. |
+| `MENHIR_STRUCTURE_WATCHER_ENABLED=false` | `true` | Keeps the code index current. Off also stops the background fill. |
+| `MENHIR_EXPERIENCE_COUNTER_ENABLED=false` | `true` | Runs the background experience counters. |
+| `MENHIR_RECORD_DETAILED_REVISIONS=false` | `true` | Records a first revision when a memory is stored. Later revisions are recorded either way. |
 
 ## Why a feature can be on and do nothing
 
@@ -86,7 +86,8 @@ user's own. There are two kinds:
   a client sends it to `POST /api/turn-evidence`. Setup offers the
   [Claude Code hook](post-install.md#recall-and-checkpoint-hooks); it is off unless you accept it. Only these
   can put a value first in recall or attach facts to your one identity. The hook keeps a message only when it
-  contains a number, a date or certain phrases, so some statements are never captured.
+  contains a number, a date or certain phrases, so some statements are never captured. Menhir trusts the
+  client: anything holding the agent key can send a message marked as yours.
 - **Words an agent passes on** as `user_statement` when it saves a memory. Values from these are shown as
   advice next to ordinary results and never lead.
 

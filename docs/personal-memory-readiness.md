@@ -96,8 +96,8 @@ authority stops too. For the other features that are on by default, see
 
 What happens (E2E-18):
 - **The lane stops.** A pass makes no model calls for it, and its stored assertions stay as they were.
-  Turning a lane off is not a rollback. With scalar off, stored Views stay too. With only counting off, the
-  next pass rebuilds the affected Views without the counted events, and turning it on rebuilds them again.
+  Turning a lane off is not a rollback. With scalar off, stored Views stay too. With only counting off,
+  later passes remove the counted Views, and turning it on rebuilds them (E2E-18 does not cover counting).
 - **Authority stops with its lane.** Authority is applied only while its lane flag is on
   (`config/authority_gates.py`). The stored Views no longer update, so serving them as current
   would give a changed value its old number. Recall serves ordinary memories instead.

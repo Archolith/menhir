@@ -8,8 +8,9 @@ decisions themselves are in the [activation ledger](../.agent/default-off-featur
 were not part of it; see [Not run](#not-run).
 
 Terms used below: a **strict** end-to-end run refuses to start from a checkout with uncommitted changes. A
-**deterministic provider** is a scripted stand-in for the chat model. The **retrieval gate** checks whether
-recall finds the right messages, without asking a model to answer. **E2E-6**, **E2E-19** and **E2E-20** are
+**deterministic provider** is a scripted stand-in for the chat and embedding models. The **retrieval gate**
+checks that recall ranks the evidence messages better than plain vector search, without asking a model to
+answer. **E2E-6**, **E2E-19** and **E2E-20** are
 numbered tests under `tests/e2e/`. **`ship`** is the benchmark profile that uses the shipped defaults.
 
 ## Commits
@@ -29,7 +30,7 @@ numbered tests under `tests/e2e/`. **`ship`** is the benchmark profile that uses
 | CI | `76f096f9` | pass | [run 41212532539](https://github.com/Archolith/menhir/actions/runs/41212532539) | same |
 | CI | `dcf17cb2` | **fail**: 2 guard tests, fixed by `44933985` | [run 41216684621](https://github.com/Archolith/menhir/actions/runs/41216684621) | same |
 | Strict end-to-end campaign, all tests | `76f096f9` | 35 pass, 1 pending (E2E-6, release container) | the documented command, `MENHIR_E2E=1 MENHIR_E2E_STRICT=1 pytest tests/e2e -v` ([E2E guide](../tests/e2e/README.md)) | [#168](https://github.com/Archolith/menhir/issues/168#issuecomment-6553437132) |
-| Strict E2E-19 and E2E-20 | `44933985` | pass (13 of 13 and 4 of 4 criteria) | `MENHIR_E2E_STRICT=1`, those two tests, clean worktree, deterministic provider | [#168](https://github.com/Archolith/menhir/issues/168#issuecomment-6553437132) |
+| Strict E2E-19 and E2E-20 | `44933985` | pass (13 of 13 and 4 of 4 criteria) | `MENHIR_E2E=1 MENHIR_E2E_STRICT=1`, those two tests, clean worktree, deterministic provider | [#168](https://github.com/Archolith/menhir/issues/168#issuecomment-6553437132) |
 | Strict E2E-6, release container | `44933985` | pass (2 of 2 criteria) | image from [run 41330536687](https://github.com/Archolith/menhir/actions/runs/41330536687), not published | [#123](https://github.com/Archolith/menhir/issues/123#issuecomment-6561277872) |
 | Retrieval gate on the 500-question LongMemEval Oracle corpus | `44933985` | pass | `archolith-bench` at `f6be257` | [#123](https://github.com/Archolith/menhir/issues/123#issuecomment-6560634422) |
 | Answer quality on the same corpus | graph built with `dcf17cb2` | recorded, no pass mark | `archolith-bench` at `2c93a23`, profile `ship`, `gpt-6-luna` and `text-embedding-3-small`; graph built 2026-10-31 15:50 to 2026-11-01 02:46 UTC | [#168](https://github.com/Archolith/menhir/issues/168#issuecomment-6553355852) |

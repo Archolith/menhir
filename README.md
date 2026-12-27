@@ -291,7 +291,7 @@ opt-out.
 These lanes learn only from what the user said, never from an agent's own notes. That evidence
 comes from the turn-capture hook, which `menhir setup --install-claude-hooks` offers (or
 `--capture-turns`), or from `add_memory` calls that pass the user's exact words as
-`user_statement`. Only captured turns can make a value lead recall; values from `user_statement` are
+`user_statement`. Codex and OpenCode have their own capture hook and plugin. Only captured turns can make a value lead recall; values from `user_statement` are
 shown as advice. Without either, counts and current values stay empty. The lanes run every
 5 minutes, so a count shows up a few minutes after the statements it counts; until then a count
 question returns the individual mentions with a note that no total came back. Recall without a
