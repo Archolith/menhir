@@ -33,23 +33,18 @@ _AUDIT_PROPOSALS_PER_SAMPLE = 64
 
 
 def _proposal_audit_summary(proposal: Any) -> dict[str, Any]:
-    """Bounded, quote-free proposal detail for diagnosing extraction/gate loss.
+    """Bounded, value-free proposal identity for diagnosing extraction/gate loss.
 
     Offsets let an authorized inspector join back to the source episode without duplicating raw
-    transcript text in telemetry.
+    transcript text, or any memory value, slot name or interpretation, in telemetry.
     """
     return {
         "source_key": proposal.source_key,
         "episode_uuid": proposal.episode_uuid,
         "span_start": proposal.span_start,
         "span_end": proposal.span_end,
-        "attribute": proposal.attribute,
-        "scope": proposal.scope,
         "value_kind": proposal.value_kind,
-        "unit": proposal.unit,
         "operation": proposal.operation,
-        "value": proposal.normalized_value,
-        "when": proposal.when,
     }
 
 

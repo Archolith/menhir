@@ -16,8 +16,9 @@ from menhir.services.typed_scalar_rules import (
     ResolveSelfSubject,
     TypedScalarDecision,
     _ADVISORY_UUID_PREFIX,
+    _VOTE_ABSENT,
+    _VOTE_CONFLICTED,
     _assertion_from_proposal,
-    _readable_vote,
     _resolve_subject,
     _resolve_valid_time,
     _utc_now_iso,
@@ -90,6 +91,25 @@ def _observation_embedding(
         return None
 
 
+def _vote_summary(distribution: dict[str, int] | None) -> tuple[list[int], int, int]:
+    """(vote counts descending, absent votes, conflicted votes) from a gate distribution.
+
+    Only the interpretation-vote counts are returned, largest first; the absent and conflicted
+    sentinels are reduced to plain totals, so no interpretation label (which carries the memory's
+    value and text) ever reaches the audit details.
+    """
+    counts: list[int] = []
+    absent = conflicted = 0
+    for label, count in (distribution or {}).items():
+        if label == _VOTE_ABSENT:
+            absent += int(count)
+        elif label == _VOTE_CONFLICTED:
+            conflicted += int(count)
+        else:
+            counts.append(int(count))
+    return sorted(counts, reverse=True), absent, conflicted
+
+
 def bind_and_persist_typed_scalars(
     decisions: list[TypedScalarDecision], *,
     linked_entities_for_episode: Callable[[str], list[dict[str, Any]]],
@@ -137,10 +157,12 @@ def bind_and_persist_typed_scalars(
         # fires only AFTER record_assertion, so it explains claims that already WON. Everything
         # needed is already computed on the decision; nothing here re-derives anything.
         #
-        # `distribution` is the load-bearing field: it says WHY the k samples disagreed, which is
-        # otherwise recoverable only by re-running extraction. Its keys are separator-joined
-        # interpretation labels plus control-prefixed sentinels, rendered readable here (raw
-        # control characters would be hostile in a JSON details blob).
+        # `vote_counts` is the load-bearing field: it says HOW FAR the k samples agreed, which is
+        # otherwise recoverable only by re-running extraction. The distribution's keys are
+        # separator-joined interpretation labels plus control-prefixed sentinels, and a label
+        # carries the memory's value and text -- so only the counts are logged (descending), and
+        # the absent / conflicted sentinels become plain totals, never labels.
+        vote_counts, absent_votes, conflicted_votes = _vote_summary(d.distribution)
         _audit.audit(
             "gate", d.veto or ("commit" if d.committed else "vetoed"),
             namespace=namespace,
@@ -148,8 +170,9 @@ def bind_and_persist_typed_scalars(
                 "source_key": d.source_key,
                 "agreement": d.agreement,
                 "k": d.k,
-                "reason": d.reason,
-                "distribution": {_readable_vote(k): v for k, v in (d.distribution or {}).items()},
+                "vote_counts": vote_counts,
+                "absent_votes": absent_votes,
+                "conflicted_votes": conflicted_votes,
                 # a committed decision with no proposal is a defect, not an abstention; flag it
                 # rather than silently filing it as a veto.
                 "no_proposal": bool(d.committed and d.proposal is None),
@@ -211,11 +234,9 @@ def bind_and_persist_typed_scalars(
             namespace=namespace, subject_uuid=subject_uuid, episode_uuid=getattr(p, "episode_uuid", None),
             details={
                 "source_key": d.source_key,
-                "attribute": getattr(assertion, "attribute", None),
-                "value": getattr(assertion, "value", None),
                 "value_kind": getattr(assertion, "value_kind", None),
                 "operation": getattr(assertion, "operation", None),
-                "valid_at": valid_at, "time_basis": time_basis,
+                "time_basis": time_basis,
                 "assertion_id": rec.get("assertion_id"),
             },
         )

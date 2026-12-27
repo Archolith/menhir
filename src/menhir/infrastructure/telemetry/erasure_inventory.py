@@ -305,7 +305,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         shape=ErasureShape.DERIVABLE_SUBJECT,
         key_columns=("episode_uuid",),
         note=(
-            "Diagnostic payload that can embed episode content; subject derived from episode_uuid."
+            "Diagnostic payload that can embed episode content; subject derived from episode_uuid. "
+            "The consolidation_audit and recall_audit rows hold only ids, counts, outcomes and "
+            "fixed reason codes, and older saved details were cleared once."
         ),
     ),
     ContentColumn(
@@ -638,6 +640,8 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("extraction_lab_runs", "recorded_at"),
         ("extraction_lab_runs", "namespace"),
         ("lab_runs_cleared", "done_at"),
+        # audit_details_cleared -- the audit-details clear's marker row: a timestamp only.
+        ("audit_details_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),

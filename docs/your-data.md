@@ -393,6 +393,18 @@ erasure journal and the erased-id suppression record.
 - Logs and the recall audit trail never hold query text. They show a reference,
   `sha256:<12 hex> len=<n>`, which is the start of `recall_query_log.query_sha256`. Errors that could
   echo the query keep their type and stack, and their message is withheld.
+- The two optional audit logs (consolidation audit and recall audit, phases `consolidation_audit`
+  and `recall_audit` in `lifecycle_events`) no longer store memory values or text from memories: no
+  values, attribute names, scopes, units, source-derived times, vote labels, view keys or exception
+  messages. They keep ids (assertion ids, View uuids), counts, outcomes, fixed reason codes and
+  exception class names. They also keep the namespace and a hashed query reference.
+  Entries written outside a consolidation pass or a tracked recall show most ids, the namespace
+  and the reason as `[redacted]`.
+- So the logs no longer show which value was accepted or rejected. On the first open with this
+  version, details already saved in both logs are cleared once, and Menhir cannot show them again.
+  Their bytes normally leave the database file straight away. If another process is reading the file
+  at that moment, they stay until a later SQLite checkpoint. Copies in backups made earlier are not
+  touched.
 - To stop prompt capture, set `MENHIR_TURN_EVIDENCE_ENABLED=0` or remove the hooks.
 
 ## Source references
