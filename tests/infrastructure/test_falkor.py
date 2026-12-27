@@ -247,12 +247,16 @@ def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(
         if close_fails:
             raise OSError("close failed")
 
-    fake = SimpleNamespace(client=SimpleNamespace(execute_command=refuse), close=close)
+    fake = SimpleNamespace(
+        client=SimpleNamespace(execute_command=refuse, set_retry=lambda _retry: None), close=close
+    )
     monkeypatch.setitem(
         sys.modules, "redislite.falkordb_client", SimpleNamespace(FalkorDB=lambda *a, **k: fake)
     )
     monkeypatch.setitem(sys.modules, "redislite", SimpleNamespace())
-    monkeypatch.setitem(sys.modules, "redis.backoff", SimpleNamespace(NoBackoff=lambda: None))
+    monkeypatch.setitem(sys.modules, "redis.backoff", SimpleNamespace(
+        NoBackoff=lambda: None, ConstantBackoff=lambda _seconds: None,
+    ))
     monkeypatch.setitem(sys.modules, "redis.retry", SimpleNamespace(Retry=lambda *a: None))
     monkeypatch.setitem(sys.modules, "redis", SimpleNamespace())
     repo = FalkorLiteRepository(tmp_path / "graph.rdb")
@@ -260,6 +264,40 @@ def test_failure_to_set_the_time_limit_closes_the_server_and_frees_the_file(
         repo.execute("RETURN 1")
     assert calls == [("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", 2**31 - 1), "close"]
     assert repo._db is None and repo._lock_fd is None
+
+
+@pytest.mark.online
+def test_opening_waits_for_a_server_that_is_not_accepting_connections_yet(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    from redis.connection import UnixDomainSocketConnection
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    connect = UnixDomainSocketConnection._connect
+    refusals = [3]
+
+    def refuse_then_connect(self):
+        if refusals[0]:
+            refusals[0] -= 1
+            raise ConnectionRefusedError(111, "Connection refused")
+        return connect(self)
+
+    monkeypatch.setattr(UnixDomainSocketConnection, "_connect", refuse_then_connect)
+    repo = FalkorLiteRepository(tmp_path / "memory.rdb", database="menhir_test")
+    try:
+        assert repo.execute("RETURN 1 AS one") == [{"one": 1}]
+        assert refusals == [0]
+
+        # Once open, a lost connection must surface at once: a retry could repeat a write.
+        repo._get_db().client.connection_pool.disconnect()
+        refusals[0] = 1
+        with pytest.raises(RedisConnectionError):
+            repo.execute("CREATE (:Once)")
+        assert refusals == [0]
+        assert repo.execute("MATCH (n:Once) RETURN count(n) AS n") == [{"n": 0}]
+    finally:
+        repo.close()
 
 
 @pytest.mark.online
