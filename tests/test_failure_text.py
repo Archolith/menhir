@@ -17,9 +17,10 @@ from menhir.infrastructure.telemetry import failure_text
 from menhir.infrastructure.telemetry.recorders import record_failure_event
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.services import ingest_worker
+from menhir.services import enrichment_steps_failure, ingest_worker
 from menhir.services.enrichment_failures import CLEARED_ERROR_LABEL
-from menhir.services.failure_text import with_failure_text_epoch
+from menhir.services.failure_text import plan_failure_text_clear, with_failure_text_epoch
+from tests.test_fence_chain_and_reason_classification import _claimed, _FakeAdapter, _FakeSvc
 
 SECRET = "quoted from the erased message"
 
@@ -52,19 +53,20 @@ def _texts(conn: sqlite3.Connection) -> dict[str, tuple[str, str | None]]:
     return {row[0]: (row[1], row[2]) for row in rows}
 
 
-def test_only_text_read_at_the_epoch_after_the_erase_is_kept(store, conn) -> None:
-    for uuid, epoch in (("older", 1), ("current", 4), ("reset-graph", 9), ("unread", None)):
+def test_an_erase_clears_every_failure_text_of_its_namespace(store, conn) -> None:
+    """Also at the erase's own epoch: a restored graph repeats epochs (review F1)."""
+    for uuid, epoch in (("older", 1), ("same", 4), ("reset-graph", 9), ("unread", None)):
         _fail(store, uuid, "ns", epoch)
     _fail(store, "other", "elsewhere", 1)
 
-    assert failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=()) == 3
+    assert failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=()) == 4
     conn.commit()
 
     texts = _texts(conn)
     assert {uuid for uuid, text in texts.items() if text == (ERASED_MARKER, None)} == {
-        "older", "reset-graph", "unread"
+        "older", "same", "reset-graph", "unread"
     }
-    assert SECRET in texts["current"][0] and SECRET in texts["other"][0]
+    assert SECRET in texts["other"][0]
     assert failure_text.clear_failure_text(conn, {"ns": 4}, unplaced=()) == 0
 
 
@@ -175,3 +177,52 @@ def test_a_failed_epoch_read_does_not_fail_the_enrichment() -> None:
         graph_adapter=SimpleNamespace(backend=SimpleNamespace(read_gate_fence=unreachable)),
     )
     assert asyncio.run(with_failure_text_epoch(ctx)) is ctx
+
+
+def test_the_worker_reads_the_epoch_before_any_step_and_records_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[object] = []
+    records: list[dict[str, object]] = []
+    adapter = _FakeAdapter(_claimed())
+
+    def read(key: str) -> SimpleNamespace:
+        order.append(key)
+        return SimpleNamespace(erasing_ops=[], epoch=7)
+
+    async def first_step(ctx: object) -> bool:
+        order.append(ctx.failure_text_epoch)
+        raise ValueError(SECRET)
+
+    adapter.backend.read_gate_fence = read
+    monkeypatch.setattr(ingest_worker, "finalize_from_link", first_step)
+    for name in ("record_lifecycle_event", "record_mcp_event"):
+        monkeypatch.setattr(enrichment_steps_failure, name, lambda **_kwargs: True)
+    monkeypatch.setattr(
+        enrichment_steps_failure, "record_failure_event", lambda **kwargs: records.append(kwargs)
+    )
+    asyncio.run(_FakeSvc(adapter)._process_pending_episode("ep-1"))
+
+    assert order == ["ns-key", 7]
+    assert [(row["namespace"], row["gate_epoch"]) for row in records] == [("ns-key", 7)]
+
+
+def test_a_departed_target_is_cleared_beside_a_sealed_one(
+    store, conn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(failure_text, "departed_namespaces", lambda *_args: {"left", "sealed"})
+    bumped: list[set[str]] = []
+    fence = SimpleNamespace(
+        bump_epochs=lambda keys: bumped.append(set(keys)) or dict.fromkeys(keys, 1),
+        clear_error_text=lambda *_args: 0,
+    )
+
+    def plan(caller: str | None) -> dict[str, int]:
+        return dict(plan_failure_text_clear(
+            lambda: sqlite3.connect(store.db_path), fence, "op",
+            sealed={"sealed": 2}, caller_namespace=caller,
+        ).key_epochs)
+
+    assert plan(None) == {"sealed": 2, "left": 1}
+    assert plan("sealed") == {"sealed": 2}
+    assert bumped == [{"left"}]
