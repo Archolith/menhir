@@ -777,20 +777,10 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
 )
 
 #: Subject types the denylist (and the closure row-delete) treats as erased closure items.
-#: FLAGGED_UUID and CONTEXT_HOLDER_UUID are live shared items: they are column-purged but never
-#: denylisted and never row-deleted.
+#: FLAGGED_UUID is a live shared item: it is column-purged but never denylisted and never
+#: row-deleted.
 CLOSURE_SUBJECT_TYPES: tuple[str, ...] = (
     "NODE_UUID", "EPISODE_UUID", "DERIVED_UUID", "DEPARTED_UUID",
-)
-
-#: Columns a CONTEXT_HOLDER_UUID purge may blank (plan 3.5): prompt/provider text that can embed
-#: closure text. Keyed by the holder's episode_uuid; no other column of that row is touched.
-CONTEXT_HOLDER_COLUMNS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("failure_events", "error"),
-        ("llm_usage_events", "provider_usage_json"),
-        ("llm_usage_events", "error"),
-    }
 )
 
 _NS_REASON = (
