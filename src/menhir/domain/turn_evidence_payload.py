@@ -60,8 +60,8 @@ def _scrub(value: object, key: str | None = None) -> object:
     if isinstance(value, str):
         clean = str(ensure_scrubbed(value))
         # Keyword detection also needs the containing key (e.g. a password field).
-        if key and clean == value:
-            pair = json.dumps({key: value}, ensure_ascii=False)
+        if key and clean:
+            pair = json.dumps({key: clean}, ensure_ascii=False)
             if ensure_scrubbed(pair) != pair:
                 return "[REDACTED:Secret Keyword]"
         return clean

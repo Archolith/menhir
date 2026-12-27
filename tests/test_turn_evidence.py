@@ -654,7 +654,7 @@ def test_redaction_preserves_structure_and_siblings(capture_writer):
     repo, db = capture_writer
     token = "ghp_" + "x" * 36
     meta = {"nested": [token, {"partial": "-----BEGIN PRIVATE KEY-----\nunfinished",
-                               "password": "synthetic-value"}], "other": [True, 42, None, 3.5]}
+                               "password": "synthetic-value " + token}], "other": [True, 42, None, 3.5]}
     repo.record_turn_evidence(
         text="example", triage_reason=[token], cwd=token, transcript_path=token, source_id=token,
         source_client=token, hook_version=token, triage_version=token, metadata=meta,
