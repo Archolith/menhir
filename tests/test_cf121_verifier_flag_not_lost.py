@@ -189,3 +189,114 @@ def test_the_happy_path_still_records_links_stamps_and_flags() -> None:
     assert len(graph.records) == 1 and graph.records[0]["value"] == 1.0
     assert repo.edges == [("reg-uuid", "v1")]
     assert repo.stamps and repo.stamps[0]["value"] == 1.0
+
+
+@pytest.mark.unit
+def test_first_change_after_verifier_attached_to_existing_counter_flags_beliefs() -> None:
+    """#1451: a counter register already existed and was referenced by a belief before its
+    verifier was created. The first sync observing a new value must link `prev` before
+    flagging so referencing beliefs are flagged; a second sync with the same value does not."""
+    verified_edges: set[tuple[str, str]] = set()
+    belief_refs: dict[str, list[str]] = {"reg-prev": ["belief-1", "belief-2"]}
+    flagged_beliefs: list[str] = []
+
+    class _StatefulGraph:
+        def __init__(self) -> None:
+            self.current = {"uuid": "reg-prev", "subject": "menhir-config",
+                            "counter": "experience_counter_enabled", "value": 0.0}
+            self._next = 1
+
+        def fetch_counter(self, *, subject, counter, namespace=None):
+            return dict(self.current)
+
+        def record_counter(self, **kwargs):
+            new_uuid = f"reg-new-{self._next}"
+            self._next += 1
+            self.current = {
+                "uuid": new_uuid,
+                "subject": kwargs["subject"],
+                "counter": kwargs["counter"],
+                "value": kwargs["value"],
+            }
+            return {"uuid": new_uuid, "view_key": "k", "created": True}
+
+    class _StatefulRepo:
+        def list_verifiers(self):
+            return [_verifier()]
+
+        def ensure_verified_edge(self, *, register_uuid, verifier_uuid):
+            verified_edges.add((register_uuid, verifier_uuid))
+            return True
+
+        def stamp_verifier(self, *, verifier_uuid, value, display, at):
+            pass
+
+        def flag_referencing_beliefs(self, *, verifier_uuid, new_value, display, at):
+            hits: list[str] = []
+            for reg_uuid, v_uuid in verified_edges:
+                if v_uuid == verifier_uuid:
+                    hits.extend(belief_refs.get(reg_uuid, []))
+            flagged_beliefs.extend(hits)
+            return len(hits)
+
+    graph = _StatefulGraph()
+    repo = _StatefulRepo()
+
+    first = sync_verifiers(repo=repo, graph_adapter=graph, context=VerifierContext())
+    assert first[0]["status"] == "refreshed"
+    assert first[0]["changed"] is True
+    assert first[0]["beliefs_flagged"] == 2
+    assert flagged_beliefs == ["belief-1", "belief-2"]
+    assert ("reg-prev", "v1") in verified_edges
+    assert ("reg-new-1", "v1") in verified_edges
+
+    # Second sync with the same value: unchanged -> does not re-flag.
+    flagged_beliefs.clear()
+    second = sync_verifiers(repo=repo, graph_adapter=graph, context=VerifierContext())
+    assert second[0]["status"] == "refreshed"
+    assert second[0]["changed"] is False
+    assert second[0]["beliefs_flagged"] == 0
+    assert flagged_beliefs == []
+
+
+@pytest.mark.unit
+def test_prev_link_refusal_aborts_before_supersession() -> None:
+    """If linking `prev` fails closed (returns False), `record_counter` must not supersede `prev`."""
+    recorded: list[dict[str, Any]] = []
+
+    class _PrevGraph:
+        def fetch_counter(self, *, subject, counter, namespace=None):
+            return {"uuid": "reg-prev", "subject": subject, "counter": counter, "value": 0.0}
+
+        def record_counter(self, **kwargs):
+            recorded.append(kwargs)
+            return {"uuid": "reg-new", "view_key": "k", "created": True}
+
+    class _RefusingRepo:
+        def __init__(self) -> None:
+            self.flag_calls = 0
+            self.probes: list[str] = []
+
+        def list_verifiers(self):
+            return [_verifier()]
+
+        def ensure_verified_edge(self, *, register_uuid, verifier_uuid):
+            return False
+
+        def stamp_probe(self, *, verifier_uuid, status, at):
+            self.probes.append(status)
+
+        def stamp_verifier(self, *, verifier_uuid, value, display, at):
+            pass
+
+        def flag_referencing_beliefs(self, *, verifier_uuid, new_value, display, at):
+            self.flag_calls += 1
+            return 0
+
+    repo = _RefusingRepo()
+    out = sync_verifiers(repo=repo, graph_adapter=_PrevGraph(), context=VerifierContext())
+    assert out[0]["status"] == "error"
+    assert out[0]["error"] == "register link unconfirmed"
+    assert recorded == []
+    assert repo.flag_calls == 0
+    assert repo.probes[-1] == "error"
