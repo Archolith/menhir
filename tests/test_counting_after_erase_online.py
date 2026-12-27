@@ -794,6 +794,43 @@ def test_loser_erased_between_read_and_write_retires_nothing(rig: _Rig) -> None:
     assert _is_current(rig, old_id) and not _superseded(rig, old_id)
 
 
+# --------------------------------------------------------------------------- 8c. decision writes
+@pytest.mark.parametrize("case", ["lost_fence", "rows_gone"])
+def test_decision_and_swap_writes_refuse_a_lost_fence_or_a_missing_row(
+    rig: _Rig, case: str
+) -> None:
+    subject = _subject(rig)
+    turn = _turn(rig)
+    first = _occurrence(rig, turn, subject, _Q_A, version=_NEW)
+    second = _occurrence(rig, turn, subject, _Q_B, version=_NEW)
+    if case == "rows_gone":
+        first, second = "gone-1", "gone-2"
+    claim = rig.adapter.claim_counting_namespace(
+        rig.ns, run_id="run-dec", lease_seconds=600, now=datetime.now(UTC).isoformat()
+    )
+    assert claim is not None
+    base = {"family": "gym visit", "vote": "3/3", "reason": "test"}
+    out = rig.adapter.record_count_decisions(
+        rig.ns,
+        [{"assertion_id": first, "status": "counted", **base}],
+        perceiver_version=_NEW,
+        run_id="run-dec",
+        incarnation=claim["incarnation"],
+        epoch=int(claim["epoch"]) - (1 if case == "lost_fence" else 0),
+        swaps=[{"candidate_id": first, "target_id": second, "status": "repeat", **base}],
+    )
+    rig.adapter.release_counting_claim(
+        rig.ns, run_id="run-dec", incarnation=str(claim["incarnation"])
+    )
+
+    assert out == {"fence_ok": case == "rows_gone", "written": 0, "swapped": 0}
+    rows = rig.repo.execute(
+        "MATCH (a:TypedAssertion) WHERE a.episode_uuid = $t RETURN a.count_status AS status",
+        params={"t": turn},
+    )
+    assert [r["status"] for r in rows] == [None, None]
+
+
 # --------------------------------------------------------------------------- 9a. second pass
 def test_second_resolve_pass_writes_nothing(rig: _Rig) -> None:
     subject = _subject(rig)
