@@ -156,7 +156,9 @@ def test_text_an_operator_accepted_with_a_waiver_is_cleared_too(tmp_path: Path) 
     path = tmp_path / "t.db"
     _older_sidecar(path)
     with closing(sqlite3.connect(path)) as conn:
-        record_residue_waiver(conn, note="accepted")
+        record_residue_waiver(
+            conn, note="accepted", columns=["mcp_events.payload_preview", "mcp_events.error"]
+        )
         conn.commit()
 
     _open(path)

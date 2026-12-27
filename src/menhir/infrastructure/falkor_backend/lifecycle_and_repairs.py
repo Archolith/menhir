@@ -22,8 +22,11 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.erased_keys import CANDIDATE_KEY, candidate_stored_key
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.domain.preference import Preference, preference_key
 from menhir.domain.structured_candidate import StructuredCandidate
-from menhir.infrastructure.candidate_repository import normalize_candidate_inputs, _with_structured
+from menhir.infrastructure.candidate_repository import (
+    normalize_candidate_inputs, pending_candidate_refresh, _with_structured, review_params, preference_result,
+)
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     RETRY_STATE_RESET_SET,
@@ -75,6 +78,10 @@ class FalkorCandidateRepository:
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: StructuredCandidate | None = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]:
         now = falkor_now()
         normalized = normalize_candidate_inputs(
@@ -121,6 +128,10 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen = $last_seen,
                 n.candidate_notes = $notes,
                 n.candidate_structured = $structured_json,
+                n.preference_json = $preference_json,
+                n.preference_key = $preference_key,
+                n.preference_explicit = $preference_explicit,
+                n.candidate_projects = $candidate_projects,
                 n.approval_state = CASE WHEN $structured_json IS NULL THEN null ELSE 'pending' END,
                 n.source_confidence = $source_confidence,
                 n.user_flagged = false,
@@ -131,19 +142,27 @@ class FalkorCandidateRepository:
                 n.sharpness = 0.0
             ON MATCH SET
                 n.candidate_source = coalesce(n.candidate_source, $source),
+                n.candidate_projects = CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL
+                    AND $preference_json IS NULL THEN coalesce($candidate_projects, n.candidate_projects)
+                    ELSE n.candidate_projects END,
                 n.candidate_evidence_strength =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $evidence_strength
                          ELSE n.candidate_evidence_strength END,
                 n.candidate_distinct_sessions =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $distinct_sessions
                          ELSE n.candidate_distinct_sessions END,
                 n.candidate_last_seen =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $last_seen
                          ELSE n.candidate_last_seen END,
                 n.candidate_notes =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $notes ELSE n.candidate_notes END,
                 n.last_accessed =
-                    CASE WHEN n.scope = 'CANDIDATE' AND coalesce(n.approval_state, '') <> 'done' THEN $now ELSE n.last_accessed END
+                    CASE WHEN n.scope = 'CANDIDATE' AND n.preference_json IS NULL AND $preference_json IS NULL
+                         AND coalesce(n.approval_state, '') <> 'done' THEN $now ELSE n.last_accessed END
             RETURN
                 n.uuid AS uuid,
                 n.scope AS scope,
@@ -153,6 +172,9 @@ class FalkorCandidateRepository:
                 n.created_at AS created_at,
                 n.candidate_last_seen AS last_seen,
                 n.candidate_structured AS stored_structured,
+                n.candidate_revision AS candidate_revision,
+                n.content = $content AS content_matches,
+                n.preference_json AS stored_preference,
                 n.approval_state AS approval_state
             """
         write_params = {
@@ -161,9 +183,10 @@ class FalkorCandidateRepository:
             "stamped_namespace": normalized.stamped_namespace,
             "group_id": normalized.group_id,
             "uuid": node_uuid,
+            "expected_revision": expected_revision,
             "name": normalized.name,
             "content": normalized.content,
-            "type": normalized.type,
+            "type": "PREFERENCE" if preference is not None else normalized.type,
             "kind": normalized.kind,
             "candidate_type": normalized.candidate_type,
             "label": normalized.label,
@@ -173,9 +196,19 @@ class FalkorCandidateRepository:
             "last_seen": normalized.last_seen,
             "notes": normalized.notes,
             "structured_json": structured_json,
+            "preference_json": preference.to_json() if preference is not None else None,
+            "preference_key": preference_key(normalized.content) if preference is not None else None,
+            "preference_explicit": preference.explicit if preference is not None else None,
+            "candidate_projects": (
+                json.dumps(preference.source_projects) if preference and preference.source_projects is not None
+                else json.dumps(source_projects) if source_projects is not None else None
+            ),
             "source_confidence": normalized.source_confidence,
             "now": now,
         }
+
+        if update_only:
+            query = pending_candidate_refresh(falkor=True)
 
         def work(tx: FenceExecutor) -> list[dict[str, Any]]:
             return list(tx.execute(query, params=write_params))
@@ -192,8 +225,11 @@ class FalkorCandidateRepository:
                 work,
                 retry_keys=[(CANDIDATE_KEY, retry_key)],
             )
+        if update_only and not rows:
+            return {"skipped": True, "created": False, "cluster_id": cluster_id}
         row = dict(rows[0]) if rows else {"uuid": node_uuid, "scope": "CANDIDATE"}
         row["created"] = row.get("uuid") == node_uuid
+        preference_result(row, preference)
         stored_structured = row.pop("stored_structured", None)
         row["structured_conflict"] = bool(
             not row["created"] and stored_structured != structured_json
@@ -218,6 +254,7 @@ class FalkorCandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND n.candidate_structured IS NULL
               AND {tenant_scope_cypher("n")}
             SET n.scope = 'PERSISTENT',
@@ -231,7 +268,7 @@ class FalkorCandidateRepository:
             RETURN count(n) AS promoted
             """,
             {
-                "uuid": uuid,
+                **review_params(uuid),
                 "now": now,
                 "emb": name_embedding,
                 **tenant_scope_params(ns or None),
@@ -260,20 +297,22 @@ class FalkorCandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE {tenant_scope_cypher("n")}
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
             RETURN {fence_key_cypher("n")} AS fence_key
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
         fence_key = str(fence_rows[0].get("fence_key") or "").strip() if fence_rows else ""
         if not fence_key:
             return False
-        record_departures([Departure(str(uuid), fence_key, KIND_NODE)])
+        record_departures([Departure(uuid.partition("@")[0], fence_key, KIND_NODE)])
         # Falkor writes are serialized per process (embedded store + exclusive file lock), so no
         # Neo4j-style _REVIEW_LOCK is needed here.
         rows = self._repo.execute(
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND (n.candidate_structured IS NULL
                    OR (coalesce(n.approval_state, 'pending') IN ['pending', 'failed']
                        AND n.approval_episode_uuid IS NULL
@@ -286,7 +325,7 @@ class FalkorCandidateRepository:
             DETACH DELETE n
             RETURN count(removed) AS rejected
             """,
-            {"uuid": uuid, "reject_token": reject_token, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), "reject_token": reject_token, **tenant_scope_params(ns or None)},
         )
         return bool(rows and int(rows[0].get("rejected", 0)) > 0)
 
@@ -319,6 +358,9 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.candidate_revision AS candidate_revision,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at
@@ -335,6 +377,7 @@ class FalkorCandidateRepository:
             f"""
             MATCH (n:Entity {{uuid: $uuid}})
             WHERE n.scope = 'CANDIDATE'
+              AND coalesce(n.candidate_revision, n.uuid) = $review_revision
               AND {tenant_scope_cypher("n")}
             RETURN
                 n.uuid AS uuid,
@@ -353,11 +396,14 @@ class FalkorCandidateRepository:
                 n.candidate_last_seen AS last_seen,
                 n.candidate_notes AS notes,
                 n.candidate_structured AS structured_json,
+                n.candidate_revision AS candidate_revision,
+                n.preference_json AS preference_json,
+                n.candidate_projects AS candidate_projects,
                 n.approval_state AS approval_state,
                 n.approval_error AS approval_error,
                 n.created_at AS created_at
             """,
-            {"uuid": uuid, **tenant_scope_params(ns or None)},
+            {**review_params(uuid), **tenant_scope_params(ns or None)},
         )
         return _with_structured(dict(rows[0])) if rows else None
 

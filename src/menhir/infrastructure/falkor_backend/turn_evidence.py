@@ -49,6 +49,10 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     retire_prior_version_occurrences_falkor,
     sanitize_silo_params_falkor,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import (
+    overlapping_version_occurrences_falkor,
+    retire_overlapping_version_occurrences_falkor,
+)
 
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 _TE_CURSOR_KEY = "coalesce(t.namespace, $null_key)"
@@ -375,6 +379,38 @@ class FalkorTurnEvidenceRepository:
         if not rows or not rows[0]["fence_ok"]:
             raise CountingFenceLost(
                 f"counting fence lost for namespace {namespace!r} during retire_prior_version_occurrences"
+            )
+        return [str(s) for s in (rows[0]["subjects"] or []) if s]
+
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None
+    ) -> list[dict[str, Any]]:
+        # An erase can mark the turn or retire a row while this reads; the retire below re-checks.
+        return overlapping_version_occurrences_falkor(self._repo, namespaces=namespaces)
+
+    def retire_overlapping_version_occurrences(
+        self,
+        namespace: str,
+        pairs: list[tuple[str, str]],
+        *,
+        run_id: str,
+        incarnation: str,
+        epoch: int,
+    ) -> list[str]:
+        if not pairs:
+            return []
+        rows = retire_overlapping_version_occurrences_falkor(
+            self._repo,
+            namespace=namespace,
+            pairs=pairs,
+            run_id=run_id,
+            incarnation=incarnation,
+            epoch=epoch,
+        )
+        if not rows or not rows[0]["fence_ok"]:
+            raise CountingFenceLost(
+                f"counting fence lost for namespace {namespace!r} during "
+                "retire_overlapping_version_occurrences"
             )
         return [str(s) for s in (rows[0]["subjects"] or []) if s]
 

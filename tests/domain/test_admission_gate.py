@@ -402,18 +402,25 @@ class TestAdmissionGate:
         assert verdict.effective_source == expected
 
     @pytest.mark.parametrize(
-        "ev_session,ing_session,ev_ns,ing_ns",
+        "ev_session,ing_session,ev_ns,ing_ns,allowed",
         [
-            ("sess1", None, "ns1", "ns1"),
-            (None, "sess1", "ns1", "ns1"),
-            ("sess1", "sess1", "ns1", None),
-            ("sess1", "sess1", None, "ns1"),
+            ("sess1", None, "ns1", "ns1", True),
+            (None, "sess1", "ns1", "ns1", True),
+            ("sess1", "sess1", "ns1", None, False),
+            ("sess1", "sess1", None, "ns1", False),
+            (None, None, "  ", "default", False),
+            (None, None, "ns1 ", "ns1", False),
+            (None, None, "ns1", " ns1", False),
+            (None, None, "ns1 ", "ns1 ", False),
+            (None, None, 42, "42", False),
+            (None, None, "ns1", "  ", False),
+            (None, None, "ns1", "NS1", False),
         ],
     )
-    def test_one_sided_session_or_namespace_tolerated(
-        self, ev_session, ing_session, ev_ns, ing_ns
+    def test_missing_session_is_optional_but_missing_namespace_means_default(
+        self, ev_session, ing_session, ev_ns, ing_ns, allowed
     ):
-        """S4.1.4 F06: one-sided session_id or namespace does not trigger mismatch."""
+        """S4.1.4 F06 and #1273: only sessions allow a one-sided match."""
         verdict = evaluate_user_tier_claim(
             requested_source="user",
             turn_evidence={
@@ -428,8 +435,10 @@ class TestAdmissionGate:
             session_id=ing_session,
             namespace=ing_ns,
         )
-        assert verdict.granted is True
-        assert verdict.effective_source == "user"
+        assert verdict.granted is allowed
+        assert verdict.effective_source == ("user" if allowed else "agent_inference")
+        if not allowed:
+            assert verdict.reason == "namespace mismatch"
 
 
 if __name__ == "__main__":

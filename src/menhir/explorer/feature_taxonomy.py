@@ -38,6 +38,7 @@ PARENTS: dict[str, list[str]] = {
     ],
     "write": [
         "add_memory",
+        "add_preference",
         "add_memory_and_track",
         "ingest_document",
         "ingest_project",

@@ -198,7 +198,8 @@ class RecallMemoriesTool(BaseJsonTool):
         accepted ranking presets, not dedicated search modes.
 
         file_context adds file-linked context; supply file_context_project to
-        disambiguate the structural project. namespace scopes the operation,
+        identify the current project even without a file. Treat a preference with
+        preference_scope.applies_here=false as context only. namespace scopes the operation,
         subject to the client's configured pin.
 
         Returns ranked memory summaries, UUIDs, available temporal facts and

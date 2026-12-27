@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from menhir.domain.preference import Preference
     from collections.abc import Callable, Collection, Mapping, Sequence
     from datetime import datetime
     from menhir.infrastructure.graph_tx_types import GraphExecutor
@@ -90,6 +91,10 @@ class CandidateRepositoryContract(Protocol):
         source_confidence: float = 0.5,
         namespace: str | None = None,
         structured: StructuredCandidate | None = None,
+        preference: Preference | None = None,
+        source_projects: list[dict[str, Any]] | None = None,
+        update_only: bool = False,
+        expected_revision: str | None = None,
     ) -> dict[str, Any]: ...
 
     def promote_candidate(
@@ -701,6 +706,9 @@ class TurnEvidenceRepositoryContract(Protocol):
         create_only: bool = False,
         match: bool = False,
     ) -> None: ...
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None
+    ) -> list[dict[str, Any]]: ...
     def prior_version_occurrences(
         self, namespace: str, turn_ids: list[str], *, perceiver_version: str
     ) -> list[dict[str, Any]]: ...
@@ -744,6 +752,15 @@ class TurnEvidenceRepositoryContract(Protocol):
         lease_seconds: int,
         now: str,
     ) -> bool: ...
+    def retire_overlapping_version_occurrences(
+        self,
+        namespace: str,
+        pairs: list[tuple[str, str]],
+        *,
+        run_id: str,
+        incarnation: str,
+        epoch: int,
+    ) -> list[str]: ...
     def retire_prior_version_occurrences(
         self,
         namespace: str,

@@ -16,6 +16,7 @@ fail every time, so it is neither requeued unbounded nor parked.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Literal
 
 __all__ = [
@@ -23,7 +24,9 @@ __all__ = [
     "TRANSIENT_FENCE_REASONS",
     "REASON_EVIDENCE",
     "fence_reason_class",
+    "SEVERAL_NAMESPACES",
     "resolve_refusal_detail",
+    "several_namespaces_detail",
 ]
 
 #: Reasons that clear on their own: requeue the claim and let a later attempt re-read state.
@@ -89,6 +92,21 @@ def fence_reason_class(reason: str) -> Literal["permanent", "transient", "unknow
     if reason in TRANSIENT_FENCE_REASONS:
         return "transient"
     return "unknown"
+
+
+#: A conflict resolve that named no namespace found members in more than one.
+SEVERAL_NAMESPACES = "several_namespaces"
+
+
+def several_namespaces_detail(fence_keys: Iterable[object]) -> str | None:
+    """Why a conflict resolve over members with these keys is refused; None when they share one."""
+    keys = sorted({str(key or "default") for key in fence_keys})
+    if len(keys) < 2:
+        return None
+    return (
+        f"the group has members in {len(keys)} namespaces ({', '.join(keys)}); "
+        "name one namespace to resolve its members only"
+    )
 
 
 def resolve_refusal_detail(reason: str) -> str:

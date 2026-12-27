@@ -440,7 +440,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/correlation_queries_edges.py": {
-    "query": 1
+    "construction": 1
   },
   "src/menhir/infrastructure/correlation_queries_eligibility.py": {
     "query": 2
@@ -581,7 +581,7 @@
     "query": 14
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py": {
-    "query": 9
+    "query": 11
   },
   "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py": {
     "query": 1
@@ -810,7 +810,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 19,
+    "query": 20,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {
@@ -838,6 +838,10 @@
   },
   "src/menhir/infrastructure/personal_memory_queries.py": {
     "query": 2
+  },
+  "src/menhir/infrastructure/preference_scopes.py": {
+    "driver": 5,
+    "query": 4
   },
   "src/menhir/infrastructure/project_identity_binding.py": {
     "query": 14
@@ -970,7 +974,7 @@
     "query": 9
   },
   "src/menhir/infrastructure/turn_evidence_repository_occurrences.py": {
-    "query": 8
+    "query": 10
   },
   "src/menhir/infrastructure/turn_evidence_repository_purge.py": {
     "query": 9

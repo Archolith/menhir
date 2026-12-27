@@ -97,10 +97,11 @@ For normal startup, process/service environment wins over the selected `.env`, t
 settings use the installed version's code defaults. `ENV_FILE` selects the file; otherwise
 `./.env`, then the state directory's `.env` (`MENHIR_STATE_DIR`, default `~/.menhir`) is read.
 `menhir up` otherwise selects its checkout/state `.env`. Removing a setting restores the current code
-default, not the previous release's behavior. Current code has no separate feature-default
-policy for fresh versus existing installs. Before any future new-install-only promotion, its
-owner must choose an implementation that distinguishes those paths or explicitly preserve the
-upgrade configuration. No promotion is authorized by this audit.
+default, not the previous release's behavior. Fresh and existing installs get the same defaults,
+because Menhir has [no separate upgrade policy](https://github.com/Archolith/menhir/issues/168#issuecomment-6509528230),
+so an upgrade can turn a feature on. To keep one off, set it to `false` explicitly.
+[Turning off a default](default-features.md) lists each switch, what happens to the data the feature
+already wrote, and its known gaps.
 
 An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
 algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
@@ -121,7 +122,7 @@ undo earlier writes. Retired settings (`feature_flags.RETIRED`, for example
 and the feature it named stays on or stays removed. Boolean switches accept `true`, `1`, or
 `yes` (case-insensitive); `false`, `0`, `no` and unrecognized strings all load as false. A blank
 value takes the default, so use explicit `false`, not a blank, to opt out. Commented template lines do not
-set values; the evidence-anchor example is a code-corpus choice, not its code default.
+set values.
 
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,

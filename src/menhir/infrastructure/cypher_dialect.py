@@ -17,12 +17,14 @@ construct               Neo4j                           FalkorDB 4.22
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
 bound instant           ``datetime($<param>)``          ``$<param>`` bound to the encoded instant
+bound instant value     the value as given              the encoded instant (``instant_value``)
 now plus or minus secs  ``datetime() + duration(..)``   ``$<param>`` bound to the encoded instant
 stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string (validate shape separately)
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
 anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
+stored vector           ``x`` (a list of floats)        ``vecf32(x)``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -149,6 +151,20 @@ class CypherDialect:
         placeholder = f"${_param(param)}"
         return placeholder if self.native else f"datetime({placeholder})"
 
+    def instant_value(self, value: object) -> object:
+        """A caller's instant (``datetime`` or ISO string) as ``instant_parameter`` expects it bound.
+
+        Neo4j takes the value as given. FalkorDB stores the encoded UTC spelling. ``None`` stays
+        ``None`` on both.
+        """
+        if not self.native or value is None:
+            return value
+        from menhir.infrastructure.falkor_instant import encode_instant
+
+        if not isinstance(value, (datetime, str)):
+            raise TypeError("an instant must be a datetime or an ISO timestamp")
+        return encode_instant(value)
+
     def instant_expression(self, expr: str) -> str:
         """Read an already-bound UTC ISO timestamp expression (e.g. ``row.valid_at``) as the stored instant."""
         return expr if self.native else f"datetime({expr})"
@@ -191,6 +207,14 @@ class CypherDialect:
         if self.native:
             return f"size(string.matchRegEx({expr}, {placeholder})) > 0"
         return f"{expr} =~ {placeholder}"
+
+    def vector(self, expr: str) -> str:
+        """A list of floats as the engine stores an embedding.
+
+        FalkorDB needs ``vecf32`` for a property its vector functions and indexes read; Neo4j stores
+        the list. ``vecf32(NULL)`` is an error, so guard a nullable value with ``CASE``.
+        """
+        return f"vecf32({expr})" if self.native else expr
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

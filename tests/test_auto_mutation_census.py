@@ -198,6 +198,8 @@ CLASSIFIED = {
         ("derived", "code index rebuild"),
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         ("derived", "evidence version retirement"),
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_overlapping_version_occurrences":
+        ("derived", "evidence version retirement"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.purge_scalar_state_nodes":
         ("operator", "explicit scalar-state migration; no caller in src"),
     _I + "typed_assertion_reconciliation.py::TypedAssertionReconciliationMixin.rebind_split_assertions":
@@ -224,6 +226,8 @@ CLASSIFIED = {
     _I + "falkor_backend/_turn_evidence_cypher_purge.py::_delete_selected":
         ("operator", "explicit namespace purge, member-list variant: deletes only the checked nodes"),
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
+        ("derived", "retires superseded evidence projections"),
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_overlapping_version_occurrences_falkor":
         ("derived", "retires superseded evidence projections"),
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorCandidateRepository.reject_candidate":
         ("operator", "explicit candidate rejection"),
@@ -350,6 +354,10 @@ EXEMPT: dict[str, str] = {
     _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_prior_version_occurrences":
         _REBUILD,
     _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_prior_version_occurrences_falkor":
+        _REBUILD,
+    _I + "turn_evidence_repository_occurrences.py::TurnEvidenceOccurrencesMixin.retire_overlapping_version_occurrences":
+        _REBUILD,
+    _I + "falkor_backend/_turn_evidence_cypher_counting.py::retire_overlapping_version_occurrences_falkor":
         _REBUILD,
     _I + "falkor_backend/lifecycle_and_repairs.py::FalkorReversionRepository.retire_scalar_prior_version":
         _REBUILD,
