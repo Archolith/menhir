@@ -126,7 +126,9 @@ to `NEEDS_REVIEW`, logs one warning, and an operator finishes it with `complete-
 Writes stay blocked until then if the fence still lists the op. The job retries only an attempt that
 said it ended, or whose owner is proven gone: after a crash with an owner that cannot be proven dead,
 attest its claim token and the job picks the row up. It does nothing while recovery holds the write
-gate. A namespace erase can also be sent again (below), and live replay at start
+gate. Its last result lists the erases it completed under `finished`, and those that ended with
+a recorded reason for being incomplete under `finished_incomplete`; `erase_status` names the reasons.
+A namespace erase can also be sent again (below), and live replay at start
 (`MENHIR_SAGA_RECONCILE_STARTUP_MODE=live`) still replays abandoned erasures. A memory erase has no
 re-send.
 
