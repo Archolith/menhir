@@ -231,15 +231,10 @@ class CorrelationSplitMixin:
         )
 
         dialect = dialect_for(self._neo4j)
-        native = dialect.native
         picks = sorted({str(ep) for ep in episode_uuids if ep})
         label_text, label_params = dialect.labels("split_labels", list(labels))
         how = dialect.now("split_now")
-        embedding = (
-            "CASE WHEN $name_embedding IS NULL THEN null ELSE vecf32($name_embedding) END"
-            if native
-            else "$name_embedding"
-        )
+        embedding = dialect.vector_or_null("$name_embedding")
         picked_live = live_mentions_where(
             same_tenant_cypher("pe", "o"), dialect=dialect, episode="pe"
         )

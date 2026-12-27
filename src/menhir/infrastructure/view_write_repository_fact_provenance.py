@@ -50,7 +50,7 @@ class ViewWriteFactProvenanceMixin:
 
         epoch = read_epoch_param(read_epoch)
         namespace_key = normalize_namespace(namespace)
-        rows = self._execute(
+        rows = self._execute_view_mutation(
             f"""
             MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
@@ -251,7 +251,7 @@ class ViewWriteFactProvenanceMixin:
 
         epoch = read_epoch_param(read_epoch)
         namespace_key = normalize_namespace(namespace)
-        rows = self._execute(
+        rows = self._execute_view_mutation(
             f"""
             MERGE (f:EvidenceNamespaceFence {{namespace_key: $namespace_key}})
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}

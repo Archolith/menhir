@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,10 +20,13 @@ from menhir.infrastructure.graph_backend import (
     GraphOperationNotImplemented,
     build_graph_backend,
     open_graph_store,
+    release_graph_store,
     runtime_graph_backend,
 )
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+
+logger = logging.getLogger(__name__)
 
 
 class UnavailableGraphitiClient:
@@ -361,9 +365,9 @@ def build_memory_services(
             close_store = getattr(graph_store, "close", None)
             if callable(close_store):
                 try:
-                    close_store()
+                    release_graph_store(graph_store)
                 except Exception:
-                    pass
+                    logger.warning("Failed to release graph store after startup failure", exc_info=True)
         raise
 
 
@@ -393,6 +397,8 @@ def _clear_old_repair_receipts(backend: GraphBackend) -> None:
     log = logging.getLogger(__name__)
     try:
         cleared = backend.clear_old_repair_receipts()
+    except GraphOperationNotImplemented:
+        raise
     except Exception as exc:  # noqa: BLE001 - old leftovers must not keep the server down
         log.warning("Clearing old View repair receipts failed, continuing: %s", type(exc).__name__)
         return
@@ -429,6 +435,11 @@ async def prepare_memory_runtime(
     graphiti_in_play = bool(graphiti_ready and graphiti_client_available)
     if graphiti_in_play:
         await artifacts.graphiti_client.build_indices_and_constraints(force=force_graphiti)
+    else:
+        # A client that failed to build can leave its FalkorDB driver still sending index commands.
+        backend = runtime_graph_backend(artifacts)
+        if backend is not None:
+            await backend.graphiti_schema_settled()
     # Every start, not inside the bootstrap below: that is skipped on any install whose required
     # set is online, so a drop placed there never reaches an existing graph.
     retired_index_failures = await asyncio.to_thread(artifacts.graph_adapter.retire_obsolete_indexes)

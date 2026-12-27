@@ -9,6 +9,7 @@ from typing import Any
 from menhir.domain.retention import canonical_tenant_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
+from menhir.infrastructure.saga_timeout import SAGA_MUTATION_TIMEOUT_S
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
 from menhir.infrastructure.falkor_backend._consolidation_cypher_helpers import (
     _reTAINING_view_optional, _harmful_allowed_scalar, _lifecycle_mutation_protection_scalar,
@@ -89,6 +90,7 @@ def delete_session_nodes_falkor(repo: Any, node_uuids: list[str]) -> int:
         RETURN count(n) AS deleted
         """,
         params={"uuids": node_uuids},
+        timeout_s=SAGA_MUTATION_TIMEOUT_S,
     )
     return int(rows[0].get("deleted", 0)) if rows else 0
 
@@ -126,6 +128,7 @@ def delete_entities_returning_uuids_falkor(
         RETURN deleted_uuids
         """,
         params=params,
+        timeout_s=SAGA_MUTATION_TIMEOUT_S,
     )
     return [str(u) for u in (rows[0].get("deleted_uuids") or [])] if rows else []
 

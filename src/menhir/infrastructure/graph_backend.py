@@ -124,6 +124,10 @@ class GraphBackend(ABC):
     def build_graphiti_driver(self) -> Any:
         raise GraphOperationNotImplemented(self.name, "connection.graphiti_driver")
 
+    async def graphiti_schema_settled(self) -> None:
+        """Wait until the Graphiti driver has stopped sending index commands."""
+        raise GraphOperationNotImplemented(self.name, "graphiti_schema_settled")
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
         raise GraphOperationNotImplemented(self.name, "prepare_runtime")
@@ -167,6 +171,11 @@ class GraphBackend(ABC):
     def reembed_scope_state(self, namespaces: list[str]) -> dict[str, dict[str, int]]:
         """Per namespace: active erasure ops and queue episodes a worker may still embed."""
         raise GraphOperationNotImplemented(self.name, "episodes.reembed_scope_state")
+
+    @property
+    def embedded(self) -> bool:
+        """Whether Menhir runs the graph server itself, on this machine."""
+        raise GraphOperationNotImplemented(self.name, "connection.embedded")
 
     def client_read_timeout_seconds(self) -> float | None:
         raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
@@ -1080,12 +1089,39 @@ def resolve_falkor_db_path(settings: object) -> Path:
     return path
 
 
-def resolve_falkor_database(settings: object, database: str | None = None) -> str:
+def resolve_falkor_database(settings: object) -> str:
     """Resolve the canonical FalkorDBLite graph name (default 'menhir', independent of Neo4j)."""
-    if database is not None and database.strip():
-        return database.strip()
     configured = str(getattr(settings, "falkor_database", "") or "").strip()
     return configured or "menhir"
+
+
+def _ignored_falkor_arguments(
+    database: str | None,
+    user: str | None,
+    password: str | None,
+    kwargs: Mapping[str, Any],
+) -> list[str]:
+    """Names of connection arguments the embedded Falkor backend cannot accept."""
+    ignored: list[str] = []
+    if database is not None:
+        ignored.append("database")
+    if user is not None:
+        ignored.append("user")
+    if password is not None:
+        ignored.append("password")
+    ignored.extend(sorted(kwargs))
+    return ignored
+
+
+def _missing_neo4j_connection_arguments(
+    uri: str | None,
+    database: str | None,
+    user: str | None,
+    password: str | None,
+) -> list[str]:
+    """Names of the connection arguments Neo4j needs that the caller left unset."""
+    candidates = (("uri", uri), ("database", database), ("user", user), ("password", password))
+    return [name for name, value in candidates if value is None]
 
 
 def open_graph_store(
@@ -1099,6 +1135,12 @@ def open_graph_store(
 ) -> Any:
     """Open the configured graph repository behind the backend boundary."""
     if uri is None and settings is not None and selected_graph_backend(settings) == "falkor":
+        ignored = _ignored_falkor_arguments(database, user, password, kwargs)
+        if ignored:
+            raise ValueError(
+                "the embedded Falkor backend accepts no connection arguments: "
+                + ", ".join(ignored)
+            )
         try:
             import redislite.falkordb_client  # noqa: F401
         except ImportError as exc:
@@ -1111,7 +1153,15 @@ def open_graph_store(
         from menhir.infrastructure.falkor import FalkorLiteRepository
 
         path = resolve_falkor_db_path(settings)
-        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings, database))
+        return FalkorLiteRepository(path=path, database=resolve_falkor_database(settings))
+
+    if settings is None:
+        missing = _missing_neo4j_connection_arguments(uri, database, user, password)
+        if missing:
+            raise ValueError(
+                "open_graph_store requires settings or explicit connection arguments; "
+                "missing: " + ", ".join(missing)
+            )
 
     from menhir.infrastructure.neo4j import Neo4jRepository
 
@@ -1119,6 +1169,21 @@ def open_graph_store(
         **neo4j_connection_options(settings, uri=uri, database=database, user=user, password=password),
         **kwargs,
     )
+
+
+def release_graph_store(store: object) -> None:
+    """Close a store whose owner will not retry."""
+    if getattr(type(store), "__exit__", None) is not None:
+        store.__exit__(None, None, None)  # type: ignore[attr-defined]
+    else:
+        store.close()  # type: ignore[attr-defined]
+
+
+def release_runtime_graph_store(artifacts: object) -> None:
+    """Release the graph store of a partly built runtime."""
+    store = getattr(artifacts, "neo4j", None)
+    if store is not None:
+        release_graph_store(store)
 
 
 @contextmanager

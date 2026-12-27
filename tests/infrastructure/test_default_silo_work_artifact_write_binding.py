@@ -11,6 +11,8 @@ from menhir.domain.artifact_reconciliation import SourceObservation
 from menhir.domain.work_artifact import ArtifactSourceSpec, ArtifactType
 from menhir.infrastructure.base import work_artifact_base_register as register
 from menhir.infrastructure.base import work_artifact_base_write as writer
+from menhir.infrastructure.falkor_atomic import AtomicWriteStep
+from menhir.infrastructure.falkor_backend import todos_and_artifacts_work as falkor_work
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_work import FalkorWorkArtifactRepository
 from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
 from tests._erasure_fence_fakes import admit_copies
@@ -42,8 +44,21 @@ class _Recorder:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.created_ids: set[str] = set()
         self.claimed_keys: set[str] = set()
+        #: Steps of every composed Falkor command, in composition order.
+        self.composed_steps: list[list[AtomicWriteStep]] = []
+        #: How many composed Falkor commands were dispatched.
+        self.commands = 0
 
     def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        if "AS stage_initial" not in query:
+            return self._statement(query, params)
+        self.commands += 1
+        rows: list[dict[str, Any]] = []
+        for step in self.composed_steps.pop(0):
+            rows = self._statement(step.query, step.params)
+        return rows
+
+    def _statement(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
         self.calls.append((query, dict(params)))
         if "CREATE (a:WorkArtifact {" in query:
             self.created_ids.add(params["uuid"])
@@ -73,6 +88,21 @@ class _FixedClock:
         return datetime.fromisoformat(NOW).astimezone(tz)
 
 
+def _remember_composed_steps(
+    monkeypatch: pytest.MonkeyPatch, recorder: _Recorder,
+) -> None:
+    """Let ``recorder`` replay each step of a composed Falkor command as its own statement."""
+    compose = falkor_work.compose_atomic_write
+
+    def remembering(
+        steps: list[AtomicWriteStep], *args: Any, **kwargs: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        recorder.composed_steps.append(list(steps))
+        return compose(steps, *args, **kwargs)
+
+    monkeypatch.setattr(falkor_work, "compose_atomic_write", remembering)
+
+
 def _repository(
     monkeypatch: pytest.MonkeyPatch, engine: str,
 ) -> tuple[WorkArtifactRepository | FalkorWorkArtifactRepository, _Recorder]:
@@ -81,13 +111,15 @@ def _repository(
     monkeypatch.setattr(writer, "uuid4", lambda: GENERATED_ARTIFACT_ID)
     monkeypatch.setattr(writer, "default_workspace_marker", lambda: "fixture-workspace")
     monkeypatch.setattr(register, "uuid4", lambda: SOURCE_ID)
+    if engine == "falkor":
+        _remember_composed_steps(monkeypatch, recorder)
     repo_type = WorkArtifactRepository if engine == "neo4j" else FalkorWorkArtifactRepository
     return repo_type(recorder), recorder
 
 
 def _record_create(
     monkeypatch: pytest.MonkeyPatch, engine: str, scope_input: dict[str, str | None],
-) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
+) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]], int]:
     repo, recorder = _repository(monkeypatch, engine)
     result = repo.create_artifact(
         artifact_type=ArtifactType.PLAN, title=TITLE,
@@ -95,7 +127,7 @@ def _record_create(
         code_refs="src/demo.py:12", structure_project=REPOSITORY, **scope_input,
     )
     assert repo.relocate_source(GENERATED_ARTIFACT_ID, "markdown", {"path": MOVED_DOCUMENT}, version="fixture-v2")
-    return result, recorder.calls
+    return result, recorder.calls, recorder.commands
 
 
 @pytest.mark.parametrize("engine", ["neo4j", "falkor"])
@@ -103,7 +135,7 @@ def _record_create(
 def test_work_artifact_create_keeps_current_namespace_and_namespace_only_shape(
     monkeypatch: pytest.MonkeyPatch, engine: str, scope_input: dict[str, str | None], logical: str,
 ) -> None:
-    result, calls = _record_create(monkeypatch, engine, scope_input)
+    result, calls, commands = _record_create(monkeypatch, engine, scope_input)
     # The known-projects read runs during preparation, before the admitted write, so it
     # is calls[0] and the create statement is calls[1].
     (
@@ -131,11 +163,13 @@ def test_work_artifact_create_keeps_current_namespace_and_namespace_only_shape(
         assert not {"namespace", "group_id"} & params.keys()
     for props in (source["props"], *location["rows"], move["props"]):
         assert not {"namespace", "group_id"} & props.keys()
+    # FalkorDB commits the create's four writes as one composed command; Neo4j does not.
+    assert commands == (1 if engine == "falkor" else 0)
 
 
 def _record_registration(
     monkeypatch: pytest.MonkeyPatch, engine: str, *, declared: bool,
-) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, dict[str, Any]]]]:
+) -> tuple[dict[str, Any], dict[str, Any], list[tuple[str, dict[str, Any]]], int]:
     repo, recorder = _repository(monkeypatch, engine)
     args = {
         "artifact_type": ArtifactType.PLAN, "title": TITLE, "namespace": " default ",
@@ -144,7 +178,10 @@ def _record_registration(
     }
     if declared:
         args["artifact_uuid"] = DECLARED_ARTIFACT_ID
-    return repo.register_work_artifact(**args), repo.register_work_artifact(**args), recorder.calls
+    return (
+        repo.register_work_artifact(**args), repo.register_work_artifact(**args),
+        recorder.calls, recorder.commands,
+    )
 
 
 @pytest.mark.parametrize("engine", ["neo4j", "falkor"])
@@ -152,7 +189,7 @@ def _record_registration(
 def test_work_artifact_registration_retry_keeps_artifact_id_and_owned_source(
     monkeypatch: pytest.MonkeyPatch, engine: str, declared: bool,
 ) -> None:
-    created, retry, calls = _record_registration(monkeypatch, engine, declared=declared)
+    created, retry, calls, commands = _record_registration(monkeypatch, engine, declared=declared)
     expected_id = DECLARED_ARTIFACT_ID if declared else GENERATED_ARTIFACT_ID
     assert created["applied"] is True and created["artifact_uuid"] == expected_id
     assert created["source_uuid"] == SOURCE_ID and created["namespace"] == "default"
@@ -174,6 +211,8 @@ def test_work_artifact_registration_retry_keeps_artifact_id_and_owned_source(
     assert source_binding["props"]["current_locator_key"] == locator["key"]
     assert not {"namespace", "group_id"} & source_binding["props"].keys()
     assert calls[-1] == calls[0]
+    # FalkorDB commits the registration's three writes as one composed command; Neo4j does not.
+    assert commands == (1 if engine == "falkor" else 0)
 
 
 @pytest.mark.parametrize("engine", ["neo4j", "falkor"])
@@ -188,7 +227,7 @@ def test_only_work_artifact_storage_uses_the_stamp_encoder(
         return physical_stamp
 
     monkeypatch.setattr(writer, "stamped_namespace", synthetic_stamp)
-    result, calls = _record_create(monkeypatch, engine, {"namespace": " default "})
+    result, calls, _ = _record_create(monkeypatch, engine, {"namespace": " default "})
     # The known-projects read precedes the admitted write now: it is calls[0], the create calls[1].
     others = calls[:1] + calls[2:]
     assert inputs == ["default"]

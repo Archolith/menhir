@@ -150,6 +150,54 @@ def test_vector_stores_the_list_and_reads_it_back(store: Any, tag: str) -> None:
     assert [float(x) for x in rows[0]["v"]] == [0.5, -0.25]
 
 
+def test_vector_or_null_stores_a_vector_and_clears_on_null(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    write = (
+        "MERGE (n:DialectProbe {dialect_tag: $t}) "
+        f"SET n.v = {d.vector_or_null('$v')}, n.w = {d.vector_or_null('row.v')} "
+        "RETURN n.v AS v, n.w AS w"
+    )
+    for value in ([0.5, -0.25], None):
+        row = store.execute(
+            f"UNWIND $rows AS row {write}", params={"t": tag, "v": value, "rows": [{"v": value}]}
+        )[0]
+        for stored in (row["v"], row["w"]):
+            assert (stored if stored is None else [float(x) for x in stored]) == value
+        if value is not None:
+            # A plain list would fail or score differently here on FalkorDB.
+            score = store.execute(
+                "MATCH (n:DialectProbe {dialect_tag: $t}) "
+                f"RETURN {d.cosine_similarity('n.v', '$q')} AS cosine",
+                params={"t": tag, "q": value},
+            )[0]["cosine"]
+            assert score == pytest.approx(1.0, abs=1e-6)
+
+
+def test_cosine_similarity_is_on_the_one_plus_cos_scale(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    cases = {
+        "identical": ([1.0, 0.0], 1.0),
+        "orthogonal": ([0.0, 1.0], 0.5),
+        "opposite": ([-1.0, 0.0], 0.0),
+    }
+    forms = {
+        "stored_vector": (d.vector("$v"), "n.v"),
+        "plain_list": ("$v", d.vector("n.v")),
+    }
+    for form, (write, stored) in forms.items():
+        for name, (vector, expected) in cases.items():
+            store.execute(
+                f"CREATE (:DialectProbe {{dialect_tag: $t, form: $form, k: $k, v: {write}}})",
+                params={"t": tag, "form": form, "k": name, "v": vector},
+            )
+            rows = store.execute(
+                f"MATCH (n:DialectProbe {{dialect_tag: $t, form: $form, k: $k}}) "
+                f"RETURN {d.cosine_similarity(stored, '$q')} AS cosine",
+                params={"t": tag, "form": form, "k": name, "q": [1.0, 0.0]},
+            )
+            assert rows[0]["cosine"] == pytest.approx(expected, abs=1e-6), (form, name)
+
+
 def test_instant_value_binds_what_instant_parameter_reads(store: Any, tag: str) -> None:
     d = dialect_for(store)
     when = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC).isoformat()

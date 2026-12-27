@@ -31,7 +31,7 @@ than experiments and are not listed.
 | Scalar evaluation receipts | `personal_memory_scalar_evaluation_receipts_enabled` / `MENHIR_PERSONAL_MEMORY_SCALAR_EVALUATION_RECEIPTS_ENABLED` | off since 2026-11-30; stamps turns the scalar lane has read, no extra model calls | #469, #1104 |
 | Typed entity extraction | `entity_types_mode` / `MENHIR_ENTITY_TYPES` | `off` since 2026-12-09 | #1472 |
 | Mention surfaces | `entity_mention_surfaces_mode` / `MENHIR_ENTITY_MENTION_SURFACES` | `off` since 2026-12-10 | #1472 |
-| Fact ended-by | `fact_ended_by_mode` / `MENHIR_FACT_ENDED_BY` | `off` since 2026-12-10 | #1472 |
+| Fact ended-by (Neo4j only) | `fact_ended_by_mode` / `MENHIR_FACT_ENDED_BY` | `off` since 2026-12-10 | #1472 |
 | Subject relation binding | `subject_relation_binding_mode` / `MENHIR_SUBJECT_RELATION_BINDING` | `off` since 2026-12-19; needs mention surfaces | #1472 |
 | Identity match | `identity_match_mode` / `MENHIR_IDENTITY_MATCH` | `off` since 2026-12-20; needs typed entities and mention surfaces | #1472 |
 | Entity profile recall | `entity_profile_recall_enabled` / `MENHIR_ENTITY_PROFILE_RECALL` | off since 2026-12-21; needs typed entities | #1472 |

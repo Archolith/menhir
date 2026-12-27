@@ -17,7 +17,7 @@
     "expression": "namespace_key",
     "origin": "normalize_namespace(namespace)",
     "expected": "reviewed fence binding (coordinated cutover deferred)",
-    "context": "call self._execute arg 1; map sha256:3fe5690726b9e637cebb643bb3d4dc8f6fa19d74d785542fc154121fa61ecb47",
+    "context": "call self._execute_view_mutation arg 1; map sha256:3fe5690726b9e637cebb643bb3d4dc8f6fa19d74d785542fc154121fa61ecb47",
     "occurrences": 1,
     "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
   },
@@ -28,7 +28,7 @@
     "expression": "namespace_key",
     "origin": "normalize_namespace(namespace)",
     "expected": "reviewed fence binding (coordinated cutover deferred)",
-    "context": "call self._execute arg 1; map sha256:7f6af38937ffe69e64f2034ff7ea475e79e153ffe64d911750b1b16fa0613be8",
+    "context": "call self._execute_view_mutation arg 1; map sha256:7f6af38937ffe69e64f2034ff7ea475e79e153ffe64d911750b1b16fa0613be8",
     "occurrences": 1,
     "removal_gate": "Legacy normalized fence key uses the shared lock identity; keep its current parameters until the drained coordinated fence change."
   },

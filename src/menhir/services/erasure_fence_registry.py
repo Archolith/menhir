@@ -171,10 +171,10 @@ COPIERS: tuple[CopierEntry, ...] = (
         "todo, its TEMPORAL reminder, CREATED_FROM and the location writes",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin._write_locations",
+        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin._location_clause",
         "TodoLocation rows derived from the caller's code_ref", Gate.G_COPY,
-        "runs inside create_todo's execute_copy_fenced admission; its statement text lives in "
-        "this helper, which takes the admitted tx as executor",
+        "runs inside create_todo's execute_copy_fenced admission as the location part of its ONE "
+        "statement; this helper only builds that statement's clause text",
         gate_at=(_I + "falkor_backend.todos_and_artifacts_todo_create",
                  "FalkorTodoCreateMixin.create_todo"),
     ),
@@ -182,28 +182,28 @@ COPIERS: tuple[CopierEntry, ...] = (
         _I + "base.work_artifact_base_write", "WriteMixin._create_artifact_body",
         "WorkArtifact title and status text from the caller", Gate.G_COPY,
         "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
-        "statement text lives in this helper, which takes the admitted tx as executor",
+        "statement text lives in this helper, run on the admitted tx (Neo4j) or write plan (FalkorDB)",
         gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
     ),
     CopierEntry(
         _I + "base.work_artifact_base_write", "WriteMixin._write_source",
         "ArtifactSource locator properties supplied by the caller", Gate.G_COPY,
         "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
-        "statement text lives in this helper, which takes the admitted tx as executor",
+        "statement text lives in this helper, run on the admitted tx (Neo4j) or write plan (FalkorDB)",
         gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
     ),
     CopierEntry(
         _I + "base.work_artifact_base_write", "WriteMixin._write_locations",
         "ArtifactLocation rows derived from the caller's code_refs", Gate.G_COPY,
         "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
-        "statement text lives in this helper, which takes the admitted tx as executor",
+        "statement text lives in this helper, run on the admitted tx (Neo4j) or write plan (FalkorDB)",
         gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
     ),
     CopierEntry(
         _I + "base.work_artifact_base_write", "WriteMixin._write_shape",
         "shape verdict codes of the caller's document", Gate.G_COPY,
         "runs inside WriteMixin.create_artifact's execute_copy_fenced admission (NEW_TEXT); the "
-        "statement text lives in this helper, which takes the admitted tx as executor",
+        "statement text lives in this helper, run on the admitted tx (Neo4j) or write plan (FalkorDB)",
         gate_at=(_I + "base.work_artifact_base_write", "WriteMixin.create_artifact"),
     ),
     CopierEntry(

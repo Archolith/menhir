@@ -672,23 +672,16 @@ class DerivedErasureMixin(MemoryQueryBase):
 
     # Re-derive repair (#423 follow-up): rewrite or delete items flagged `rederive_pending` by an
     # erasure. Text-bearing values are only ever passed as parameters; nothing here logs them.
-    _REDERIVE_EDGE_MATCH = (
-        "MATCH ()-[r:RELATES_TO]->() "
-        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND elementId(r) = $item_uuid))"
-    )
-    _REDERIVE_EDGE_MATCH_NATIVE = (
-        "MATCH ()-[r:RELATES_TO]->() "
-        "WHERE (r.uuid = $item_uuid OR (r.uuid IS NULL AND toString(id(r)) = $item_uuid))"
-    )
     _REDERIVE_CLEAR = (
         "{v}.rederive_pending = null, {v}.rederive_reason = null, {v}.rederive_flagged_at = null"
     )
 
-    def _rederive_edge_match(self) -> str:
+    @staticmethod
+    def _rederive_edge_match(dialect: CypherDialect) -> str:
         return (
-            self._REDERIVE_EDGE_MATCH_NATIVE
-            if self._dialect.native
-            else self._REDERIVE_EDGE_MATCH
+            "MATCH ()-[r:RELATES_TO]->() "
+            "WHERE (r.uuid = $item_uuid OR "
+            f"(r.uuid IS NULL AND {dialect.element_id('r')} = $item_uuid))"
         )
 
 #: Erasure's derived-data classification, public for the in-place re-extraction detach (#469,

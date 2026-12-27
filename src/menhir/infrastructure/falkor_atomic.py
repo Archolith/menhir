@@ -3,7 +3,7 @@
 FalkorDBLite has no multi-statement rollback transaction, so a Neo4j-shaped callback that
 issues several statements cannot be replayed statement-by-statement: a failure halfway would
 leave the earlier writes committed. The backend's established answer (see
-``_project_publication_statement``) is to capture the statements and issue them as ONE native
+``project_publication_statement``) is to capture the statements and issue them as ONE native
 command, where a failed postcondition is a native execution error and rolls the whole command
 back. This module makes that composition reusable for callbacks whose statements are *blind
 writes* -- writes whose returned rows the caller never inspects.

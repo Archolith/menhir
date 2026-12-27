@@ -127,13 +127,18 @@ def serve(
 
     # Preflight: if the bind port is already owned by another server, exit with a
     # distinct code so the serve-watch watchdog treats this as a redundant start
-    # (stop) rather than a crash (retry forever). Best-effort — a plain exclusive
-    # bind probe; if it passes, uvicorn binds for real just below.
+    # (stop) rather than a crash (retry forever). Best-effort: if the bind probe
+    # passes, uvicorn binds for real just below.
     import errno
     import socket
 
     _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if sys.platform == "linux":
+            # As asyncio's own bind does: without it, closed connections of a server that just
+            # stopped (TIME_WAIT) fail the probe. Linux only: on macOS it would miss a live
+            # server on an overlapping address, such as 0.0.0.0 when this one is 127.0.0.1.
+            _probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         _probe.bind((final_host, final_port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) == 10048:
@@ -159,7 +164,10 @@ def serve(
         from menhir.infrastructure.embedding_dimensions import (
             evaluate_embedding_compatibility,
         )
-        from menhir.infrastructure.graph_backend import open_graph_store
+        from menhir.infrastructure.graph_backend import (
+            open_graph_store,
+            release_graph_store,
+        )
 
         _repo = open_graph_store(settings)
         try:
@@ -167,7 +175,12 @@ def serve(
             # moments later against the same graph -- does not pay for it a second time.
             _compat = evaluate_embedding_compatibility(_repo, settings, use_cache=True)
         finally:
-            _repo.close()
+            try:
+                release_graph_store(_repo)
+            except Exception:
+                logger.warning(
+                    "failed to close graph store after embedding preflight", exc_info=True
+                )
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 — best-effort; never false-block on infra errors

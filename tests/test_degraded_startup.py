@@ -756,7 +756,7 @@ async def test_failing_receipt_clearing_does_not_abort_startup(caplog) -> None:
     from menhir.core.bootstrap import prepare_memory_runtime
 
     artifacts = _artifacts_with_edge_sync(value=42)
-    backend = Mock()
+    backend = Mock(graphiti_schema_settled=AsyncMock())
     backend.clear_old_repair_receipts.side_effect = RuntimeError("private words")
     artifacts.graph_adapter.backend = backend
 
@@ -769,13 +769,32 @@ async def test_failing_receipt_clearing_does_not_abort_startup(caplog) -> None:
 
 
 @pytest.mark.asyncio
+async def test_receipt_clearing_a_backend_lacks_stops_startup() -> None:
+    """#1158: a missing backend operation is surfaced, not logged as a passing failure."""
+    from unittest.mock import Mock
+
+    from menhir.core.bootstrap import prepare_memory_runtime
+    from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+
+    artifacts = _artifacts_with_edge_sync(value=42)
+    backend = Mock(graphiti_schema_settled=AsyncMock())
+    backend.clear_old_repair_receipts.side_effect = GraphOperationNotImplemented(
+        "synthetic", "clear_old_repair_receipts"
+    )
+    artifacts.graph_adapter.backend = backend
+
+    with pytest.raises(GraphOperationNotImplemented, match="synthetic.*clear_old_repair_receipts"):
+        await prepare_memory_runtime(artifacts)
+
+
+@pytest.mark.asyncio
 async def test_replay_schema_only_omits_backend_maintenance_and_recount() -> None:
     from unittest.mock import Mock
 
     from menhir.core.bootstrap import prepare_memory_runtime
 
     artifacts = _artifacts_with_edge_sync()
-    artifacts.graph_adapter.backend = Mock()
+    artifacts.graph_adapter.backend = Mock(graphiti_schema_settled=AsyncMock())
     artifacts.graph_adapter.sync_edge_counts = Mock()
     result = await prepare_memory_runtime(artifacts, schema_only=True)
 
@@ -793,3 +812,42 @@ def test_the_replay_cli_bootstraps_in_schema_only_mode():
     assert "prepare_memory_runtime(artifacts, schema_only=True)" in inspect.getsource(
         ingest_replay._run
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_available", [True, False])
+async def test_startup_settles_graphiti_indexes_before_checking_and_writing(
+    client_available: bool,
+) -> None:
+    from menhir.core.bootstrap import prepare_memory_runtime
+
+    events: list[str] = []
+    artifacts = _artifacts_with_edge_sync()
+
+    async def graphiti_indexes(**_kwargs: object) -> None:
+        events.append("graphiti")
+
+    def ready(**_kwargs: object) -> bool:
+        events.append("check")
+        return True
+
+    def sync() -> int:
+        events.append("write")
+        return 7
+
+    artifacts.graphiti_client = SimpleNamespace(
+        available=client_available, build_indices_and_constraints=graphiti_indexes
+    )
+    # Without a usable client only the backend can say when the driver has stopped sending.
+    artifacts.graph_adapter.backend = SimpleNamespace(
+        graphiti_schema_settled=graphiti_indexes,
+        prepare_runtime=lambda: None,
+        clear_old_repair_receipts=lambda: 0,
+    )
+    artifacts.graph_adapter.phase_one_schema_ready = ready
+    artifacts.graph_adapter.sync_edge_counts = sync
+
+    await prepare_memory_runtime(artifacts)
+
+    assert events == ["graphiti", "check", "write"]

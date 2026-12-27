@@ -85,13 +85,9 @@ def _record_create(
     return result, recorder.calls
 
 
-@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
-@pytest.mark.parametrize(("scope_input", "logical", "group_id"), CASES)
-def test_todo_create_keeps_current_scope_bindings(
-    monkeypatch: pytest.MonkeyPatch, engine: str, scope_input: dict[str, str | None],
-    logical: str, group_id: str,
+def _assert_neo4j_bindings(
+    result: dict[str, Any], calls: list[tuple[str, dict[str, Any]]], logical: str, group_id: str,
 ) -> None:
-    result, calls = _record_create(monkeypatch, engine, scope_input)
     (projects_query, projects), (todo_query, todo), (reminder_query, reminder), (location_query, location) = calls
     assert "MERGE (n:Todo {uuid: $uuid})" in todo_query
     assert "n.namespace" in todo_query and "$namespace" in todo_query
@@ -116,6 +112,41 @@ def test_todo_create_keeps_current_scope_bindings(
     assert result["namespace"] == logical and result["linked_file_path"] == PATH
 
 
+def _assert_falkor_bindings(
+    result: dict[str, Any], calls: list[tuple[str, dict[str, Any]]], logical: str, group_id: str,
+) -> None:
+    (projects_query, projects), (statement_query, statement) = calls
+    assert "MERGE (n:Todo {uuid: $uuid})" in statement_query
+    assert "n.namespace" in statement_query and "$namespace" in statement_query
+    assert "n.group_id" not in statement_query
+    assert "MERGE (r:Entity {uuid: $r_uuid})" in statement_query
+    assert "RETURN DISTINCT e.structure_project AS p" in projects_query
+    assert "CREATE (t)-[:HAS_LOCATION]->(l:TodoLocation)" in statement_query
+    assert {key: value for key, value in statement.items() if key != "rows"} == {
+        "uuid": TODO_ID, "content": CONTENT, "code_ref": f"{PATH}:12", "priority": "normal",
+        "source": "claude-code", "namespace": logical, "due_date": DUE, "now": NOW,
+        "r_uuid": REMINDER_ID, "r_name": CONTENT, "r_group_id": group_id,
+        "location_namespace": logical, "default_namespace": "default",
+    }
+    assert [row["path"] for row in statement["rows"]] == [PATH]
+    assert projects == {"namespace": logical, "default_namespace": "default"}
+    assert result["uuid"] == TODO_ID and result["reminder_uuid"] == REMINDER_ID
+    assert result["namespace"] == logical and result["linked_file_path"] == PATH
+
+
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+@pytest.mark.parametrize(("scope_input", "logical", "group_id"), CASES)
+def test_todo_create_keeps_current_scope_bindings(
+    monkeypatch: pytest.MonkeyPatch, engine: str, scope_input: dict[str, str | None],
+    logical: str, group_id: str,
+) -> None:
+    result, calls = _record_create(monkeypatch, engine, scope_input)
+    if engine == "neo4j":
+        _assert_neo4j_bindings(result, calls, logical, group_id)
+    else:
+        _assert_falkor_bindings(result, calls, logical, group_id)
+
+
 @pytest.mark.parametrize("engine", ["neo4j", "falkor"])
 def test_only_persisted_todo_and_reminder_properties_use_the_stamp_encoder(
     monkeypatch: pytest.MonkeyPatch, engine: str,
@@ -129,8 +160,17 @@ def test_only_persisted_todo_and_reminder_properties_use_the_stamp_encoder(
 
     monkeypatch.setattr(writer, "stamped_namespace", synthetic_stamp)
     result, calls = _record_create(monkeypatch, engine, {"namespace": " default "})
-    (_, projects), (_, todo), (_, reminder), (_, locations) = calls
     assert inputs == ["default", "default"]
-    assert todo["namespace"] == reminder["r_namespace"] == "fixture-physical-stamp"
-    assert reminder["r_group_id"] == ""
-    assert result["namespace"] == projects["namespace"] == locations["namespace"] == "default"
+    if engine == "neo4j":
+        (_, projects), (_, todo), (_, reminder), (_, locations) = calls
+        assert todo["namespace"] == reminder["r_namespace"] == "fixture-physical-stamp"
+        assert reminder["r_group_id"] == ""
+        assert result["namespace"] == projects["namespace"] == locations["namespace"] == "default"
+    else:
+        (_, projects), (_, statement) = calls
+        assert statement["namespace"] == "fixture-physical-stamp"
+        assert statement["r_group_id"] == ""
+        assert (
+            result["namespace"] == projects["namespace"] == statement["location_namespace"]
+            == "default"
+        )

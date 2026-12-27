@@ -9,6 +9,7 @@ import pytest
 
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, dialect_for, literal_identifier
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
+from menhir.infrastructure.memory_queries import MemoryQueryRepository
 
 
 def test_dialect_for_picks_falkor_only_for_a_falkor_repository(tmp_path: Path) -> None:
@@ -110,6 +111,11 @@ def test_to_string_or_null() -> None:
 def test_vector() -> None:
     assert NEO4J.vector("row.emb") == "row.emb"
     assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
+
+
+def test_vector_or_null() -> None:
+    assert NEO4J.vector_or_null("$v") == "$v"
+    assert FALKOR.vector_or_null("$v") == "CASE WHEN $v IS NULL THEN null ELSE vecf32($v) END"
 
 
 def test_instant_value_encodes_only_on_falkor() -> None:
@@ -228,3 +234,58 @@ def test_shared_repositories_follow_cypher_engine_marker_not_isinstance() -> Non
     assert neo4j_views._view_evidence_lookup == ""
     assert "n, view_evidence" in falkor_views._view_visibility_filter
     assert "view_evidence" not in neo4j_views._view_visibility_filter
+
+
+def test_cosine_similarity() -> None:
+    assert NEO4J.cosine_similarity("n.v", "$q") == "vector.similarity.cosine(n.v, $q)"
+    assert FALKOR.cosine_similarity("n.v", "$q") == (
+        "(2 - vec.cosineDistance(n.v, vecf32($q))) / 2"
+    )
+
+
+def test_assertion_search_uses_dialect_cosine_similarity() -> None:
+    falkor = _StubFalkorStore()
+    repo = MemoryQueryRepository(falkor)
+    assert repo._search_assertion_embeddings_impl([1.0, 0.0], native=True) == []
+    query, params = falkor.calls[-1]
+    assert (
+        "(2 - vec.cosineDistance(a.name_embedding, vecf32($query_vector))) / 2"
+        in query
+    )
+    assert "vecf32(a.name_embedding)" not in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+    neo4j = _StubNeo4jStore()
+    repo = MemoryQueryRepository(neo4j)
+    assert repo._search_assertion_embeddings_impl([1.0, 0.0]) == []
+    query, params = neo4j.calls[-1]
+    assert "vector.similarity.cosine(a.name_embedding, $query_vector)" in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+
+def test_episode_search_uses_dialect_cosine_similarity() -> None:
+    falkor = _StubFalkorStore()
+    repo = MemoryQueryRepository(falkor)
+    assert repo._search_episode_embeddings_impl([1.0, 0.0], native=True) == []
+    query, params = falkor.calls[-1]
+    assert (
+        "(2 - vec.cosineDistance(vecf32(n.content_embedding), vecf32($query_vector))) / 2"
+        in query
+    )
+    assert params["query_vector"] == [1.0, 0.0]
+
+    neo4j = _StubNeo4jStore()
+    repo = MemoryQueryRepository(neo4j)
+    assert repo._search_episode_embeddings_impl([1.0, 0.0]) == []
+    query, params = neo4j.calls[-1]
+    assert "vector.similarity.cosine(n.content_embedding, $query_vector)" in query
+    assert params["query_vector"] == [1.0, 0.0]
+
+
+def test_cosine_similarity_py_uses_neo4j_scale() -> None:
+    py = MemoryQueryRepository._cosine_similarity_py
+    assert py([1.0, 0.0], [1.0, 0.0]) == 1.0
+    assert py([1.0, 0.0], [0.0, 1.0]) == 0.5
+    assert py([1.0, 0.0], [-1.0, 0.0]) == 0.0
+    assert py([0.0, 0.0], [1.0, 0.0]) is None
+    assert py([1.0], [1.0, 0.0]) is None

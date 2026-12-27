@@ -169,6 +169,9 @@ class TimelineReplayMixin:
     def close(self) -> None:
         self._store.close()
 
+    async def graphiti_schema_settled(self) -> None:
+        """Nothing to wait for: Neo4j builds indexes safely alongside other writes."""
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
 
@@ -188,6 +191,10 @@ class TimelineReplayMixin:
         )
 
         return embedding_dimension_health(self._store, expected_dim=expected_dim, use_cache=True)
+
+    @property
+    def embedded(self) -> bool:
+        return False
 
     def client_read_timeout_seconds(self) -> float | None:
         probe = getattr(self._store, "client_read_timeout_seconds", None)

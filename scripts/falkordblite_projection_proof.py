@@ -104,7 +104,7 @@ def project_publication_statement(
     capture = WriteCapture()
 
     class Planner(StructureGraphWriter):
-        _rows_per_statement = None  # one composed command, as in falkor.py
+        _rows_per_statement = None  # one composed command, as in falkor_structure_publication.py
 
         def get_file_mtimes(self, project_name: str, project_id: str | None = None) -> dict[str, float]:
             if project_name != scan.name or project_id != scan.project_id:

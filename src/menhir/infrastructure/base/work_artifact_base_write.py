@@ -6,12 +6,13 @@ Part of BaseWorkArtifactRepository; composed by menhir.infrastructure.base.work_
 from __future__ import annotations
 
 from abc import ABC
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import (
     datetime,
     timezone,
 )
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
 from menhir.domain.artifact_shape import ShapeReport, validate_shape
@@ -28,6 +29,8 @@ from menhir.domain.work_artifact import (
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,7 @@ class WriteMixin(ABC):
         )
 
         def work(tx: FenceExecutor) -> dict[str, Any]:
-            return self._create_artifact_body(tx, prepared)
+            return self._write_together(tx, lambda ex: self._create_artifact_body(ex, prepared))
 
         # ADR 0028: one erase write admission around the artifact, its embodiment,
         # its locations and its shape verdict. The fence key is the artifact's
@@ -117,6 +120,15 @@ class WriteMixin(ABC):
                 (),
                 work,
             )
+
+    def _write_together(
+        self, executor: FenceExecutor, writes: Callable[[FenceExecutor], _T]
+    ) -> _T:
+        """Run ``writes`` on ``executor``; ``writes`` must not use any statement's result.
+
+        A backend without rollback overrides this to send the writes as one command.
+        """
+        return writes(executor)
 
     def _prepare_artifact_create(
         self,

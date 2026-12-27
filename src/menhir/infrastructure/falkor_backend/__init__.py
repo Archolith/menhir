@@ -78,6 +78,9 @@ class FalkorBackend(
     def snapshot_store_identity(self) -> tuple[str, str]:
         return self._store.snapshot_store_identity()
 
+    async def graphiti_schema_settled(self) -> None:
+        await self._store.graphiti_schema_settled()
+
     def prepare_runtime(self) -> None:
         from menhir.infrastructure.falkor import sweep_unlinked_reserved_twins
 
