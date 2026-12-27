@@ -161,7 +161,7 @@ class FalkorTodoCreateMixin:
                 )
             ]
 
-        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        def work(tx: FenceExecutor) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
             tx.execute(
                 """
                 MERGE (n:Todo {uuid: $uuid})
@@ -223,22 +223,24 @@ class FalkorTodoCreateMixin:
                         "r_namespace": stamped_namespace(ns),
                     },
                 )
+            episode_linked = False
             if episode_uuid:
-                tx.execute(
+                episode_linked = bool(tx.execute(
                     f"""
                     MATCH (n:Todo {{uuid: $u}}), (ep:Episodic {{uuid: $ep}})
                     WHERE {tenant_scope_cypher("ep")}
                     MERGE (n)-[:CREATED_FROM]->(ep)
+                    RETURN ep.uuid AS uuid
                     """,
                     params={"u": uid, "ep": episode_uuid, **tenant_scope_params(ns)},
-                )
-            return self._write_locations(tx, uid, location_rows, ns)
+                ))
+            return *self._write_locations(tx, uid, location_rows, ns), episode_linked
 
         # ADR 0028: one erase write admission for the todo, its reminder, CREATED_FROM and the
         # location writes. The anchor is the episode the todo is created from.
         anchors = [episode_uuid] if episode_uuid else []
         with refusing_erased_writes():
-            locations, linked_files = execute_copy_fenced(
+            locations, linked_files, episode_linked = execute_copy_fenced(
                 self._repo,
                 ns,
                 NEW_TEXT,
@@ -259,6 +261,7 @@ class FalkorTodoCreateMixin:
             "namespace": ns,
             "reminder_uuid": reminder_uuid,
             "episode_uuid": episode_uuid,
+            "episode_linked": episode_linked,
             "structure_project": structure_project,
             "linked_file_path": linked_files[0]["path"] if linked_files else None,
             "linked_files": linked_files,
