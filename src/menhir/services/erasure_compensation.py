@@ -99,6 +99,8 @@ def _erase_leftover_copies(
         counts["errors"] += 1
     for row in leftovers:
         try:
+            # Counted before the erase, so an attempt that kills the process counts too.
+            getattr(graph_adapter, "count_erasure_leftover_try")(str(row["uuid"]))
             _erase(graph_adapter, str(row["uuid"]), coordinator_factory)
             counts["retried"] += 1
         except Exception as exc:
@@ -108,6 +110,18 @@ def _erase_leftover_copies(
                 row.get("queue_uuid"),
                 type(exc).__name__,
             )
+
+
+def _mark_old_copies(graph_adapter: object, limit: int, counts: dict[str, int]) -> None:
+    """Mark copies an earlier erase missed; the next sweep erases them (#883)."""
+    try:
+        marked = getattr(graph_adapter, "mark_old_erasure_copies")(limit)
+    except Exception as exc:
+        logger.warning("Marking old erased copies failed: %s", type(exc).__name__)
+        counts["errors"] += 1
+        return
+    if marked:
+        logger.info("Marked %s old copies of erased memories; the next sweep erases them", marked)
 
 
 def sweep_erased_twin_compensations(
@@ -180,4 +194,6 @@ def sweep_erased_twin_compensations(
             logger.warning(
                 "Unlinked twin backstop failed episode_id=%s error=%s", uuid, type(exc).__name__
             )
+
+    _mark_old_copies(graph_adapter, limit, counts)
     return counts

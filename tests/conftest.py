@@ -156,6 +156,19 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_ignore_collect(collection_path: Path) -> bool | None:
+    from tests._selection_plugin import is_left_out
+
+    return True if is_left_out(collection_path) else None
+
+
+@pytest.hookimpl(trylast=True)  # after pytest set the exit status
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    from tests._selection_plugin import allow_empty_selection
+
+    allow_empty_selection(session)
+
+
 @pytest.hookimpl(trylast=True)  # after the -m deselection, so shard weights count selected tests
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     _skip_online_unless_requested(config, items)

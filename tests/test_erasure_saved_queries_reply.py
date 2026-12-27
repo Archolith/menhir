@@ -162,6 +162,9 @@ class _SweepAdapter(FakeAdapter):
     def list_unlinked_erased_queue_nodes(self, limit: int = 50) -> list[str]:
         return []
 
+    def mark_old_erasure_copies(self, limit: int = 50) -> int:
+        return 0
+
     def clear_erasure_compensation(self, node_uuid: str) -> None:
         self.cleared.append(node_uuid)
 

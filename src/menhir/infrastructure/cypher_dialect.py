@@ -17,10 +17,12 @@ construct               Neo4j                           FalkorDB 4.22
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
 bound instant           ``datetime($<param>)``          ``$<param>`` bound to the encoded instant
+now plus or minus secs  ``datetime() + duration(..)``   ``$<param>`` bound to the encoded instant
 stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string (validate shape separately)
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
+anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -131,6 +133,17 @@ class CypherDialect:
         """The parameters ``now(param)`` needs: empty on Neo4j, the encoded instant on FalkorDB."""
         return {_param(param): _falkor_now()} if self.native else {}
 
+    def now_shifted(self, seconds_param: str, *, param: str, later: bool) -> str:
+        """The current instant moved later or earlier by ``$seconds_param`` seconds.
+
+        On FalkorDB the caller works the instant out once in Python and binds it, already
+        encoded, as ``$param``; ``seconds_param`` is then not read by the query.
+        """
+        if self.native:
+            return f"${_param(param)}"
+        sign = "+" if later else "-"
+        return f"datetime() {sign} duration({{seconds: ${_param(seconds_param)}}})"
+
     def instant_parameter(self, param: str) -> str:
         """Read a caller-bound UTC ISO timestamp as the engine's stored instant type."""
         placeholder = f"${_param(param)}"
@@ -167,6 +180,17 @@ class CypherDialect:
     def to_string_or_null(self, expr: str) -> str:
         """``expr`` as a string, or NULL when it has no string form (a list, NULL, ...)."""
         return f"toString({expr})" if self.native else f"toStringOrNull({expr})"
+
+    def regex_matches(self, expr: str, param: str) -> str:
+        """True when ``expr`` matches the regex bound to ``param``.
+
+        Neo4j's ``=~`` matches the whole string; FalkorDB's ``string.matchRegEx`` finds a match
+        anywhere. Anchor the pattern with ``^...$`` so both read it the same way.
+        """
+        placeholder = f"${_param(param)}"
+        if self.native:
+            return f"size(string.matchRegEx({expr}, {placeholder})) > 0"
+        return f"{expr} =~ {placeholder}"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

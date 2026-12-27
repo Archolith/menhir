@@ -46,7 +46,7 @@ def test_client_and_server_releases_never_start_on_each_others_tags() -> None:
 
 
 def test_the_client_uses_the_same_exact_commit_test_gate_as_the_server() -> None:
-    name = "Require every tests.yml run for this exact SHA to be completed and green"
+    name = "Require the whole test suite to have passed on this exact SHA"
     client = _step(CLIENT["jobs"]["test-gate"], name)
     server = _step(SERVER["jobs"]["test-gate"], name)
     assert _code(client["run"]) == _code(server["run"])

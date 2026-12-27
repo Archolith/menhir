@@ -67,19 +67,21 @@ def view_anchored_on_erased_assertion(predicate: str, *, events: bool = False) -
     return f"any(anchor IN [(v)-[:{edges}]->({target}) | anchor] WHERE {predicate})"
 
 
-def erased_assertion_slot_reads(carry: str) -> str:
-    """Reads binding the assertion whose own id is ``$node_uuid``, for ``view_on_erased_slot``.
+def erased_assertion_slot_reads(carry: str, claim_list: str = "claim_assertions") -> str:
+    """Reads for ``view_on_erased_slot``: the erased claim's direct matches and their siblings.
 
-    Binds ``erased_slots`` (that assertion, or empty) and ``slot_evidence`` (its evidence id in
-    both forms a View can store: the turn, or the episode admitted on it). ``carry`` names the
-    variables the statement carries along.
+    ``claim_list`` names the list of the direct matches and their siblings (an older version can
+    sit in a different attribute/unit slot; an episode erase has none). Binds ``erased_slots``
+    (those assertions, or empty) and ``slot_evidence`` (their evidence id in both forms a View can
+    store: the turn, or the episode admitted on it). ``carry`` names the variables the statement
+    carries along.
 
-    Each later read filters on a collected list, never on ``slot_source`` itself: with an index on
-    the looked-up property, FalkorDB fails the statement when that optional node is absent, which
-    is every erase of a memory that is not an assertion.
+    Each later read filters on a collected list, never on a possibly-null optional variable
+    itself: with an index on the looked-up property, FalkorDB fails the statement when that
+    optional node is absent, which is every erase of a memory that is not an assertion.
     """
-    return f"""OPTIONAL MATCH (slot_source:TypedAssertion {{assertion_id: $node_uuid}})
-                WITH {carry}, collect(DISTINCT slot_source) AS erased_slots
+    return f"""WITH {carry}, {claim_list} AS erased_claims
+                WITH {carry}, [slot IN erased_claims WHERE slot IS NOT NULL] AS erased_slots
                 WITH {carry}, erased_slots,
                      [slot IN erased_slots WHERE slot.episode_uuid IS NOT NULL
                       | slot.episode_uuid] AS slot_ids

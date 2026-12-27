@@ -19,8 +19,8 @@ Catalog 5: ``host_repository`` and ``unhost_repository`` added to curate,
 Catalog 6: ``get_entity_profile`` and ``list_entities`` added to core (entity registry E2d).
 Catalog 7: ``review_merge`` added to curate (identity merge proposals).
 Catalog 8: ``review_split`` added to curate (split suggestions).
-Catalog 10: ``add_preference`` added to core for scoped standing instructions.
 Catalog 9: ``erase_status`` added to curate (whoever can erase can check).
+Catalog 10: ``add_preference`` added to core for scoped standing instructions.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
+# Removing a tool does not grow the catalog; it only bumps when a tool is added or moved.
 CATALOG_VERSION = 10
 
 CORE = "core"
@@ -79,7 +80,6 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "review_merge": (CURATE, 7),
     "review_split": (CURATE, 8),
     "add_memory_and_track": (CURATE, 1),
-    "rate_recall": (CURATE, 1),
     "review_inbox": (CURATE, 1),
     "acknowledge_warning": (CURATE, 1),
     "list_conflicts": (CURATE, 1),

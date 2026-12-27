@@ -9,7 +9,8 @@ name: Publish client to PyPI
 # environment already exists for the server release.
 #
 # Like publish-pypi.yml, this does not re-run the tests: `test-gate` refuses to build unless
-# every tests.yml run on the EXACT tagged commit is completed and green. tests.yml runs the
+# every tests.yml run on the EXACT tagged commit is completed and green, and one of them ran the
+# whole suite (scripts/release_test_gate.py). tests.yml runs the
 # client's own tests and tests/test_menhir_client_contract.py, which checks every client
 # operation against the server at that commit. What this workflow adds is the check tests.yml
 # cannot make: the built wheel installs on its own, has the tagged version, and pulls in none of
@@ -47,7 +48,12 @@ jobs:
       actions: read
     steps:
       # Same gate as publish-pypi.yml's test-gate; keep the two in step.
-      - name: Require every tests.yml run for this exact SHA to be completed and green
+      - name: Check out the release test gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the whole test suite to have passed on this exact SHA
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
@@ -63,30 +69,7 @@ jobs:
             exit 1
           fi
           echo "Tagged commit: $SHA"
-          for attempt in $(seq 1 60); do
-            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests --json status,conclusion)
-            pending=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
-            total=$(jq 'length' <<< "$runs")
-            if [ "$total" -eq 0 ]; then
-              echo "::error::No tests.yml run exists for commit $SHA. The tag must point at a commit whose tests workflow has run and passed."
-              exit 1
-            fi
-            if [ "$pending" -gt 0 ]; then
-              echo "tests.yml still running on $SHA ($pending of $total pending), waiting (attempt $attempt/60)..."
-              sleep 30
-              continue
-            fi
-            failed=$(jq '[.[] | select(.conclusion != "success")] | length' <<< "$runs")
-            if [ "$failed" -gt 0 ]; then
-              echo "::error::tests.yml is not green on $SHA ($failed of $total run(s) failed). Refusing to publish."
-              gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow tests
-              exit 1
-            fi
-            echo "tests.yml green on $SHA."
-            exit 0
-          done
-          echo "::error::Timed out waiting for tests.yml to complete on $SHA"
-          exit 1
+          python3 scripts/release_test_gate.py --repo "$GITHUB_REPOSITORY" --sha "$SHA"
 
   build:
     name: verify client artifacts

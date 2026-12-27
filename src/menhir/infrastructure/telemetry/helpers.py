@@ -217,7 +217,6 @@ _SAFE_TELEMETRY_STRING_KEYS = frozenset(
         "project",
         "query_type",
         "reader_id",
-        "recall_id",
         "relation",
         "remove_uuid",
         "repository",

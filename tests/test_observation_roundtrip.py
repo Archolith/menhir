@@ -58,6 +58,8 @@ def _assert_parity(scan: ProjectScanResult) -> ProjectScanResult:
         expected[field] = None
     assert back.capped_files is None  # not sent, so the server knows only that some may be missing
     expected["capped_files"] = None
+    # Not sent, since the server cannot fill in an uploaded project. It is known when no file misses functions.
+    expected["folders_without_functions"] = None if scan.truncated_symbol_files else []
     assert _normalised(back) == expected
     return back
 
@@ -169,6 +171,7 @@ def test_hand_built_scan_with_every_field_is_lossless() -> None:
         indexed_dirty=True,
         omitted_files=6,
         function_folders=[],
+        filled_folders=[],
         project_id="server",
         identity_generation=1,
         scan_generation=2,

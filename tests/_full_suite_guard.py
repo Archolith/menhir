@@ -14,8 +14,8 @@ BYPASS = "MENHIR_FULL_SUITE_LOCAL"
 
 MESSAGE = (
     "This would run the FULL Menhir test suite locally. Should you be running all of it here, or "
-    "letting CI do it? CI runs the full suite on every push; locally, run only the tests for what "
-    "you changed (e.g. pytest tests/test_<area>.py). If you really need everything here, rerun "
+    "letting CI do it? The merge queue runs the full suite before anything reaches main; locally, "
+    "run only the tests for what you changed (python scripts/select_tests.py --base origin/main). If you really need everything here, rerun "
     f"with {BYPASS}=1."
 )
 

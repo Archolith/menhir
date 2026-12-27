@@ -6,15 +6,14 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 from __future__ import annotations
 
 import uuid as uuidlib
+from typing import TYPE_CHECKING
 
 from menhir.domain.candidate_write import TURN_ID_NAMESPACE
 
-from menhir.domain.namespace import (
-    normalize_namespace,
-    tenant_scope_cypher,
-    tenant_scope_params,
-)
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.domain.namespace import normalize_namespace
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 
 def _add_approval_episodes(episodes: object, node_uuid: str, into: list[str]) -> None:
@@ -164,7 +163,10 @@ class EpisodeTwinMixin:
         return bool(rows) and int(rows[0].get("c") or 0) > 0
 
     def list_erasure_leftovers(self, limit: int) -> list[dict]:
-        """Marked copies no queue node links; a linked one belongs to that node, which may be live."""
+        """Marked copies no queue node links; a linked one belongs to that node, which may be live.
+
+        Least-tried first, so copies whose erase keeps failing cannot hold back the others.
+        """
         rows = self.neo4j.execute(
             """
             MATCH (e:Episodic)
@@ -174,11 +176,23 @@ class EpisodeTwinMixin:
             WITH e, count(q) AS links
             WHERE links = 0
             RETURN e.uuid AS uuid, e.erasure_leftover_of AS queue_uuid
+            ORDER BY coalesce(e.erasure_leftover_tries, 0), e.uuid
             LIMIT $limit
             """,
             params={"limit": int(limit)},
         )
         return [dict(row) for row in rows]
+
+    def count_erasure_leftover_try(self, copy_uuid: str) -> None:
+        """Count an erase attempt on a marked copy; ``list_erasure_leftovers`` orders by it."""
+        self.neo4j.execute(
+            """
+            MATCH (e:Episodic {uuid: $copy_uuid})
+            WHERE e.erasure_leftover_of IS NOT NULL
+            SET e.erasure_leftover_tries = coalesce(e.erasure_leftover_tries, 0) + 1
+            """,
+            params={"copy_uuid": copy_uuid},
+        )
 
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         """Erased queue nodes whose linked twin still needs erasing."""
@@ -195,43 +209,18 @@ class EpisodeTwinMixin:
         )
         return [dict(row) for row in rows]
 
+    def _graph_backend(self) -> GraphBackend:
+        from menhir.infrastructure.graph_backend import build_graph_backend
+
+        return getattr(self, "_backend", None) or build_graph_backend(self.neo4j)
+
     def erasure_compensation_pending(self, episode_uuid: str) -> bool:
         """True when an erased queue node still links a twin that needs erasing."""
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            erasure_compensation_pending_falkor,
-        )
-
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            return erasure_compensation_pending_falkor(self.neo4j, episode_uuid)
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic {uuid: $episode_uuid})
-            WHERE n.erasure_compensation_pending = true
-              AND EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
-            RETURN count(n) AS c
-            """,
-            params={"episode_uuid": episode_uuid},
-        )
-        return bool(rows) and int(rows[0].get("c") or 0) > 0
+        return self._graph_backend().erasure_compensation_pending(episode_uuid)
 
     def clear_erasure_compensation(self, episode_uuid: str) -> bool:
         """Clear the pending flag once the twin no longer exists."""
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            clear_erasure_compensation_falkor,
-        )
-
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            return clear_erasure_compensation_falkor(self.neo4j, episode_uuid)
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic {uuid: $episode_uuid})
-            WHERE NOT EXISTS { MATCH (t:Episodic {uuid: n.resolved_episode_uuid}) }
-            REMOVE n.erasure_compensation_pending
-            RETURN count(n) AS c
-            """,
-            params={"episode_uuid": episode_uuid},
-        )
-        return bool(rows) and int(rows[0].get("c") or 0) > 0
+        return self._graph_backend().clear_erasure_compensation(episode_uuid)
 
     def find_unlinked_erased_twin(self, episode_uuid: str) -> dict:
         """Find the unlinked Graphiti twin of an erased queue node (crash backstop).
@@ -256,38 +245,9 @@ class EpisodeTwinMixin:
         # Never None: an unscoped tenant fragment would match twins in every namespace. '' and
         # 'default' are one silo, so the default namespace must still be searched.
         tenant = str(node.get("namespace") or node.get("group_id") or "").strip() or "default"
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            find_unlinked_erased_twin_falkor,
+        rows = self._graph_backend().unlinked_erased_twin_candidates(
+            episode_uuid=episode_uuid, name=node.get("name"), since=node.get("since"), tenant=tenant
         )
-
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            rows = find_unlinked_erased_twin_falkor(
-                self.neo4j,
-                episode_uuid=episode_uuid,
-                name=node.get("name"),
-                since=node.get("since"),
-                tenant=tenant,
-            )
-        else:
-            rows = self.neo4j.execute(
-                f"""
-                MATCH (e:Episodic)
-                WHERE e.uuid <> $episode_uuid
-                  AND {tenant_scope_cypher("e")}
-                  AND e.name = $name
-                  AND e.created_at >= $since
-                  // Graphiti twins only: Menhir queue nodes always carry processing_state.
-                  AND e.processing_state IS NULL
-                  AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
-                RETURN e.uuid AS uuid
-                """,
-                params={
-                    "episode_uuid": episode_uuid,
-                    "name": node.get("name"),
-                    "since": node.get("since"),
-                    **tenant_scope_params(tenant),
-                },
-            )
         uuids = sorted({str(row["uuid"]) for row in rows if row.get("uuid")})
         if len(uuids) == 1:
             return {"match": uuids[0]}
@@ -297,27 +257,7 @@ class EpisodeTwinMixin:
 
     def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
         """Erased queue nodes with no twin link that the backstop has not yet examined."""
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            list_unlinked_erased_queue_nodes_falkor,
-        )
-
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            return list_unlinked_erased_queue_nodes_falkor(self.neo4j, limit)
-        rows = self.neo4j.execute(
-            """
-            MATCH (n:Episodic)
-            WHERE (n['erased_at'] IS NOT NULL OR n.processing_substage = 'deleted_by_user')
-              AND n.resolved_episode_uuid IS NULL
-              AND n.erasure_compensation_checked IS NULL
-              // A worker may still be inside add_episode; wait out any enrichment lease.
-              AND coalesce(n.erased_at, datetime('1970-01-01T00:00:00Z'))
-                  < datetime() - duration('PT1H')
-            RETURN n.uuid AS uuid
-            LIMIT $limit
-            """,
-            params={"limit": int(limit)},
-        )
-        return [str(row["uuid"]) for row in rows if row.get("uuid")]
+        return self._graph_backend().list_unlinked_erased_queue_nodes(limit)
 
     def mark_compensation_checked(self, episode_uuid: str, outcome: str) -> None:
         """Record that the backstop examined this erased queue node."""

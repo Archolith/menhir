@@ -12,13 +12,11 @@ from typing import Any
 
 import pytest
 
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.falkor import NamespaceFenceLocks
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_purge import (
     purge_namespace_falkor,
 )
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
-from menhir.infrastructure.memory_queries_erasure import _erased_assertion_condition
 from menhir.infrastructure.publish_fence import NEW_TEXT
 from menhir.infrastructure.turn_evidence_repository import TurnEvidenceRepository
 from menhir.infrastructure.view_erase_blank import (
@@ -227,9 +225,7 @@ def test_single_memory_erase_selects_views_by_edge_subject_and_slot(store: type[
 
     query = next(q for q, _ in neo4j.calls if "AS dependent_views" in q)
     selection = query[: query.index("AS dependent_views")]
-    assert view_anchored_on_erased_assertion(
-        _erased_assertion_condition("anchor", dialect=dialect_for(neo4j))
-    ) in selection
+    assert view_anchored_on_erased_assertion("anchor IN erased_assertions") in selection
     assert "OR v.view_subject_uuid = $node_uuid" in selection
     assert f"OR {view_on_erased_slot()}" in selection
 

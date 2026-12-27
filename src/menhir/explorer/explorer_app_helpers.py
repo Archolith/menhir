@@ -108,23 +108,11 @@ def _feature_report(window: str) -> dict[str, Any]:
     """
     since_hours = FEATURE_WINDOWS.get(window, None)
     rows = telemetry_store.fetch_feature_stats(since_hours=since_hours)
-    usefulness = telemetry_store.fetch_usefulness_stats(since_hours=since_hours)
 
     functions: list[dict[str, Any]] = []
     for row in rows:
         parent = classify(row["operation"], row["kind"])
-        use = usefulness.get(row["operation"], {})
-        functions.append(
-            {
-                **row,
-                "parent": parent,
-                "receipts": use.get("receipts", 0),
-                "rated": use.get("rated", 0),
-                "scored": use.get("scored", 0),
-                "rated_pct": use.get("rated_pct", 0.0),
-                "avg_score": use.get("avg_score"),
-            }
-        )
+        functions.append({**row, "parent": parent})
 
     # Roll up by parent. Latency percentiles do not aggregate cleanly across
     # operations, so the parent card reports a call-weighted typical p50 only.
@@ -144,12 +132,6 @@ def _feature_report(window: str) -> dict[str, Any]:
             f["p50_ms"] * f["total_calls"] for f in members if f["p50_ms"] is not None
         ]
         p50_calls = sum(f["total_calls"] for f in members if f["p50_ms"] is not None)
-        receipts = sum(f["receipts"] for f in members)
-        rated = sum(f["rated"] for f in members)
-        scored = sum(f["scored"] for f in members)
-        score_weight = sum(
-            f["avg_score"] * f["scored"] for f in members if f["avg_score"] is not None
-        )
         parents.append(
             {
                 "name": name,
@@ -159,10 +141,6 @@ def _feature_report(window: str) -> dict[str, Any]:
                 "errors": sum(f["errors"] for f in members),
                 "success_rate_pct": round(successes / calls * 100, 1) if calls else 0.0,
                 "typical_p50_ms": round(sum(weighted_p50) / p50_calls) if p50_calls else None,
-                "receipts": receipts,
-                "rated": rated,
-                "rated_pct": round(rated / receipts * 100, 1) if receipts else 0.0,
-                "avg_score": round(score_weight / scored, 2) if scored else None,
             }
         )
 

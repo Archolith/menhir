@@ -211,6 +211,7 @@ class _GraphOperationsTransitionsMixin:
                     base=stored.result.base,
                     codes=tuple(sorted(codes)),
                     resumed=stored.result.resumed,
+                    reread_blocked_sources=stored.result.reread_blocked_sources,
                 ),
                 stored.token,
             )

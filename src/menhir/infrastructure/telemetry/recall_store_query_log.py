@@ -1,4 +1,7 @@
-"""Opt-in recall query log: query text and ordered result ids, linked to the recall receipt token."""
+"""Opt-in recall query log: query text and ordered result ids.
+
+``token`` is a legacy column linking old rows to recall_receipts; new rows leave it NULL.
+"""
 
 from __future__ import annotations
 
@@ -58,7 +61,6 @@ class TelemetryRecallQueryLogMixin:
         self,
         *,
         query: str,
-        token: str | None = None,
         operation: str = "",
         client_id: str = "",
         session_id: str = "",
@@ -83,13 +85,12 @@ class TelemetryRecallQueryLogMixin:
                 conn.execute(
                     """
                     INSERT INTO recall_query_log
-                        (token, operation, created_at, client_id, session_id, namespace,
+                        (operation, created_at, client_id, session_id, namespace,
                          preset, result_limit, query, query_sha256, result_ids_json,
                          result_scores_json, source_memory_ids_json)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        token,
                         operation,
                         created_at or _utc_now_iso(),
                         client_id or "",

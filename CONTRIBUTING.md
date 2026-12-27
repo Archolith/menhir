@@ -27,15 +27,17 @@ running a local Neo4j.
 ## Tests
 
 CI runs these jobs on pull requests (`.github/workflows/tests.yml`); stdio E2E runs only on
-`release/*` pull requests, nightly and by hand, and docs-only pull requests skip the online and
-other-platform test steps (see [README.md](README.md#ci-and-merging)). Run the jobs that cover
-your change before you push. Before pushing, run `bash scripts/preflight.sh` (about a minute; `PYTHON=...` to pick an interpreter) to run the lint, quality-ratchet, and guard-test steps locally.
+`release/*` pull requests, nightly and by hand. A push to a pull request runs only the tests your
+change can affect, on Ubuntu with Python 3.12; the merge queue runs all of them on every platform
+before the change reaches `main` (see [README.md](README.md#ci-and-merging)). Run the tests that
+cover your change before you push: `python scripts/select_tests.py --base origin/main` lists what CI
+will pick. Before pushing, run `bash scripts/preflight.sh` (about a minute; `PYTHON=...` to pick an interpreter) to run the lint, quality-ratchet, and guard-test steps locally.
 
 | Job | Command |
 |---|---|
 | lint | `pip install ruff`, then `ruff check --select F811 .` and `ruff check --select F821,ASYNC src` |
 | offline | `pytest` (online tests skip themselves without `--run-online`). The two Beacon test files fail unless `MENHIR_TEST_BEACON_PYTHON` points at a Python with Beacon installed; without one, add `--deselect tests/test_beacon_e2e6.py --deselect tests/test_beacon_generation.py` |
-| offline, other platforms | the same suite on Windows with Python 3.12 and on Ubuntu with Python 3.13 |
+| offline, other platforms (merge queue) | the same suite on Windows with Python 3.12 and on Ubuntu with Python 3.13 |
 | online | `docker compose -f docker-compose.test.yml up -d` (a throwaway Neo4j on port 7688, the tests' default), then `pytest -m "online and not needs_llm" --run-online` |
 | stdio E2E | `MENHIR_E2E=1 pytest tests/e2e`; it needs Docker and its own disposable Neo4j on port 7689 (or `MENHIR_E2E_NEO4J_URI`). See [tests/e2e/README.md](tests/e2e/README.md) |
 
@@ -66,7 +68,9 @@ as they are; they are the proof that behaviour did not change.
   instructions, setup, defaults or docs), check it against [docs/usability/](docs/usability/README.md).
 - Never commit secrets. Configuration for LLM providers, embeddings, Neo4j and auth lives in
   environment variables.
-- All required CI checks must pass before a merge.
+- All required CI checks must pass before a merge, on the pull request and again in the merge queue. If
+  the queue finds a failure that the pull request run left out, it takes the pull request out of the
+  queue; push the fix and queue it again.
 
 [AGENTS.md](AGENTS.md) has the full repository rules, written for coding agents. The rules
 apply to everyone; the steps that use the maintainer's Menhir MCP server are optional for human

@@ -31,7 +31,6 @@ def _log_api_recall_query(body: Any, result: dict[str, Any], resolved_namespace:
         rows = [m for m in (result.get("results") or []) if isinstance(m, dict)]
         telemetry_store.record_recall_query(
             query=body.query,
-            token=None,
             operation="api_recall",
             client_id=session.client_id if session else "",
             session_id=session.session_id if session else "",

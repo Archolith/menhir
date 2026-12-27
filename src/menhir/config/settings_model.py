@@ -161,6 +161,8 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     # Structure watcher
     structure_watcher_interval_s: float = 1800.0
     structure_watcher_enabled: bool = True
+    # Fill in the functions that a scan of a large project left out, some folders at a time.
+    structure_fill_enabled: bool = True
 
     # Artifact corpus reconciliation at startup: off | audit | safe_apply.
     # Defaults to `audit` -- drift is reported, nothing is mutated. `safe_apply`

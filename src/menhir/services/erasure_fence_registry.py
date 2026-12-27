@@ -294,7 +294,7 @@ COPIERS: tuple[CopierEntry, ...] = (
         "content of the kept and removed entities, read in earlier statements", Gate.G_COPY,
         "R2 CF-332: epoch read before keep/removed content; absorption write under "
         "execute_copy_fenced with the kept and removed uuids as sources and the other group "
-        "members as anchors; records absorbed_from for the erase",
+        "members as anchors; records absorbed_from and absorbed_via for the erase",
     ),
     CopierEntry(
         _I + "correlation_queries_split", "CorrelationSplitMixin.split_entity",
@@ -479,6 +479,12 @@ COPIERS: tuple[CopierEntry, ...] = (
         "merge_audit entries naming erased episodes", Gate.EXEMPT,
         "erase path itself: rewrites merge_audit with the erased marker",
     ),
+    CopierEntry(
+        _I + "memory_queries_namespace_erase",
+        "NamespaceEraseMixin._compare_and_set_merge_audit",
+        "merge_audit entries naming erased targets or episodes", Gate.EXEMPT,
+        "erase path itself: the pre-erase scrub's rewrite of merge_audit with the erased marker",
+    ),
     # ------------------------------------------------- exempt: repair receipts and intents
     CopierEntry(
         _I + "memory_queries_erasure",
@@ -649,8 +655,17 @@ COPIERS: tuple[CopierEntry, ...] = (
         "hash of a folder's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
     ),
     CopierEntry(
+        _I + "structure_queries_folders", "FolderSaveMixin.set_folder_digests",
+        "hashes of folders' code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
         _I + "structure_queries_folders", "FolderSaveMixin.set_project_rows_digest",
         "hash of the project's code-structure rows", Gate.EXEMPT, "structure graph from files, not memory",
+    ),
+    CopierEntry(
+        _I + "structure_queries_index", "IndexMixin.note_fill",
+        "paths and states of the background folder fill, on the project node", Gate.EXEMPT,
+        "structure graph from files, not memory: a path is stored only when it is an indexed file or folder",
     ),
     CopierEntry(
         _I + "structure_queries_writes", "StructureWritesMixin._merge_entity",

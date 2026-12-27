@@ -85,6 +85,7 @@ def test_compensation_keeps_only_the_exception_type(caplog) -> None:
             "list_unlinked_erased_queue_nodes",
             "Listing unlinked erased queue nodes failed: RuntimeError",
         ),
+        ("mark_old_erasure_copies", "Marking old erased copies failed: RuntimeError"),
         (None, "retry failed episode_id=queue-2 error=RuntimeError"),
         ("find_unlinked_erased_twin", "backstop failed episode_id=queue-3 error=RuntimeError"),
     ],

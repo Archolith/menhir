@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
 from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
+from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
 from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -78,6 +79,7 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
         WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND t.text <> ''
               AND coalesce(t.origin, '') <> 'candidate_approval'
+              AND {claim_reread_allowed_cypher('t')}
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -105,6 +107,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         WHERE __IN_KEYS__
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
               AND coalesce(t.origin, '') <> 'candidate_approval'
+              AND {claim_reread_allowed_cypher('t')}
         WITH t, __CKEY__ AS ck
         {gate}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
@@ -422,6 +425,7 @@ class FalkorTurnEvidenceRepository:
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
                   AND coalesce(t.origin, '') <> 'candidate_approval'
+                  AND """ + claim_reread_allowed_cypher("t") + """
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})

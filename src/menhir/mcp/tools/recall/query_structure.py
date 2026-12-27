@@ -498,7 +498,9 @@ class QueryStructureTool(BaseTextTool):
                         return _empty_prefix(f"No indexed symbols in {project} under '{path}'", neg)
                     indexed = await _path_indexed(backend, project, path)
                     if indexed is False:
-                        raise McpToolRefusal(_not_indexed(project, path, "symbols"), code="not_indexed")
+                        raise McpToolRefusal(
+                            _not_indexed(project, path, "symbols") + _name_may_be_left_out(result), code="not_indexed"
+                        )
                     neg = _probed_qualifier(neg, indexed)
                 return _format_symbols(result, path, project, neg=neg)
 
@@ -639,6 +641,17 @@ def _not_indexed(project: str, path: str, what: str) -> str:
         "reassuring. Check the spelling (repo-relative, e.g. src/pkg/mod.py) and pass a file "
         "path, or re-scan with "
         "ingest_project(path=..., force=True), then retry."
+    )
+
+
+def _name_may_be_left_out(data: dict) -> str:
+    """For a *path* that is no file: it may be the name of a function, which the index would not know either."""
+    left = (data.get("fill") or {}).get("left")
+    if not left:
+        return ""
+    return (
+        f" Menhir has not indexed all functions of this project yet: some are missing in {_folder_names(left)}. If "
+        "this is the name of a function, search the code for it and ask for its file."
     )
 
 
@@ -836,17 +849,75 @@ _FOLDERS_SHOWN = 10
 def _chosen_folders(coverage: dict | None) -> str:
     """The folders whose functions are kept, or "" when all of them are or nobody chose."""
     folders = (coverage or {}).get("function_folders") or []
-    if not folders or folders == ["."]:
+    if not folders or folders == ["."] or (coverage or {}).get("folders_without_functions") == []:
         return ""
+    return _folder_names(folders)
+
+
+def _folder_names(folders: list[str], what: str = "folders") -> str:
     hidden = len(folders) - _FOLDERS_SHOWN
-    return ", ".join(folders[:_FOLDERS_SHOWN]) + (f" and {hidden} more folders" if hidden > 0 else "")
+    return ", ".join(folders[:_FOLDERS_SHOWN]) + (f" and {hidden} more {what}" if hidden > 0 else "")
+
+
+def _still_to_fill(coverage: dict | None, fill: dict | None = None) -> str:
+    """Which folders the background fill has left, or "" when it is done or will not run.
+
+    Without *fill*, what the server says of it, only a fill that has begun is known to run.
+    """
+    coverage = coverage or {}
+    left, stopped = coverage.get("folders_without_functions"), coverage.get("fill_stopped")
+    if not left or not (fill["happens"] in ("next", "paused") if fill else coverage.get("filled_folders") or stopped):
+        return ""
+    names = _folder_names(["the top folder" if folder == "." else folder for folder in left])
+    return (
+        f"Menhir is still filling in functions, and some are missing in {names}. "
+        + ("It has paused, because this computer is short of memory. " if stopped else "")
+        + "To get a folder first, run ingest_project(path=..., function_folders=[...]) with it."
+    )
+
+
+#: What becomes of the part that a query asked for and that has no functions in the index yet.
+_FILL_HAPPENS = {
+    "next": "Menhir fills this in next, so ask again in a few minutes.",
+    "paused": "Menhir fills this in first once this computer has enough free memory.",
+    "later": "They are all listed once Menhir has filled in the whole project.",
+    "uploaded": "This project was sent from another computer, with a limited number of functions: search the code.",
+    "off": "To index it, run ingest_project(path=..., function_folders=[...]) with its folder, then ask again.",
+}
+
+
+def _fill_lines(fill: dict | None, what: str = "functions") -> list[str]:
+    """Which of the files a query asked about have no functions in the index yet, and what happens now.
+
+    *what* the answer would list if they had: without this line its absence reads as "there are none".
+    """
+    if not fill:
+        return []
+    lines = []
+    if asked := fill["asked"]:
+        lines.append(
+            f"NOT INDEXED YET: the functions of {_folder_names(asked, 'paths')}. This is not evidence that "
+            f"there are no {what}. {_FILL_HAPPENS[fill['happens']]}"
+        )
+    if users := fill["users"]:
+        folders = sorted({path.rpartition("/")[0] or "the top folder" for path in users})
+        lines.append(
+            f"NOT INDEXED YET: the functions of {len(users)} directly affected {'files' if len(users) > 1 else 'file'} "
+            f"in {_folder_names(folders)}, so calls from there are missing above." + (
+                f" {_FILL_HAPPENS[fill['users_happens']]}" if not asked or fill["users_happens"] == "later" else ""
+            )
+        )
+    return lines
 
 
 def _gap_lines(data: dict) -> list[str]:
     """What the index of a fully scanned project still leaves out of a blast radius."""
     lines = []
     left_out = (data.get("coverage") or {}).get("files_symbols_truncated") or 0
-    if folders := _chosen_folders(data.get("coverage")):
+    lines.extend(f"\n{line}" for line in _fill_lines(data.get("fill"), "callers"))
+    if to_fill := _still_to_fill(data.get("coverage"), data.get("fill")):
+        lines.append(f"\n{to_fill} Until then calls from there may not be listed. The file and test lists do include them.")
+    elif folders := _chosen_folders(data.get("coverage")):
         lines.append(
             f"\nFunctions are kept only for {folders}, so calls from the other folders are not listed. The "
             f"file and test lists do include them. {_ADD_FOLDER}"
@@ -1158,8 +1229,8 @@ def _append_selector_fallbacks_and_commands(data: dict, lines: list[str]) -> Non
 
 #: An empty symbol list from a capped file must not read as a file that defines nothing.
 _SYMBOLS_LEFT_OUT = (
-    "not indexed, because a symbol cap was reached or functions are kept only for other folders "
-    "(ingest_project function_folders). Read the code for them."
+    "not indexed, because a symbol cap was reached, Menhir has not filled in this folder yet, or "
+    "functions are kept only for other folders (ingest_project function_folders). Read the code for them."
 )
 
 
@@ -1167,6 +1238,9 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
     symbols = data.get("symbols", [])
     truncated = data.get("truncated", False)
     scope = path if path else project
+    not_yet = _fill_lines(data.get("fill"))
+    if not symbols and not_yet:
+        return f"Symbols in {scope}: {not_yet[0]}"
     if not symbols and truncated:
         return f"Symbols in {scope}: {_SYMBOLS_LEFT_OUT}"
     if not symbols:
@@ -1187,6 +1261,7 @@ def _format_symbols(data: dict, path: str, project: str, *, neg: str = "") -> st
         lines.append(
             f"{prefix}{s['sig']}{kind_tag}{dec}{doc}  (line {s.get('line', '?')})"
         )
+    lines.extend(f"\n{line}" for line in not_yet)
     return "\n".join(lines)
 
 
@@ -1212,7 +1287,9 @@ def _format_context(data: dict) -> str:
             doc = f"  # {s['doc']}" if s.get("doc") else ""
             lines.append(f"{prefix}{s['sig']}{dec}{doc}  (line {s.get('line', '?')})")
     else:
-        if truncated:
+        if not_yet := _fill_lines(data.get("fill")):
+            lines.append(f"  {not_yet[0]}")
+        elif truncated:
             lines.append(f"  {_SYMBOLS_LEFT_OUT}")
         elif gap := symbol_read_gap(str(data.get("path", ""))):
             lines.append(f"  {gap}.")
@@ -1281,7 +1358,9 @@ def _format_overview(data: dict) -> str:
             )
         else:
             lines.append("  complete (every eligible file indexed)")
-        if folders := _chosen_folders(cov):
+        if to_fill := _still_to_fill(cov):
+            lines.append(f"  functions: {to_fill}")
+        elif folders := _chosen_folders(cov):
             lines.append(f"  functions: only those in {folders}. {_ADD_FOLDER}")
     return "\n".join(lines)
 

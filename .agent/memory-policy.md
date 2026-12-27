@@ -254,30 +254,21 @@ Detail notes:
 - a current FACT View's `MENTIONS` links retain its `:Episodic`/`:TurnEvidence` contributors from automatic orphan cleanup; a durable contributor UUID without a live evidence node is an audit receipt, not recall authority
 - explicit erasure still wins: it retires dependent current Views, scrubs erased contributor UUIDs from retained versions, and resets projection watermarks atomically before deleting evidence
 
-### `memory.policy.recall_usefulness`
-- source: `rate_recall` tool + `domain/self_reinforcement.py` (R8 rails)
-- use for:
-  - what "useful" means when an agent rates a recall
-  - why self-rated usefulness is an operational signal only
+### `memory.policy.productive_outcomes`
+- source: `domain/self_reinforcement.py` (R8 rails)
 
 Key points:
 - usefulness is judged by OUTCOME, not by how plausible the result looked
-- self-rated usefulness is `agent_inference` grade — the weakest evidence kind
-- it feeds the usage dashboard only; it never raises memory heat, promotion, or rank
+- Guard 1 (ProductiveTouchGate) gates durable heat on a real productive outcome, never on an agent's own opinion
 
 Detail notes:
 - the canonical definition of a valuable retrieval is `PRODUCTIVE_OUTCOMES` in
   `domain/self_reinforcement.py` (`user_confirmed`, `test_passed`, `code_compiled`,
   `external_supported`, `answer_accepted`, `contradiction_resolved`, `manual_approved`) —
   all externally grounded, never "it felt helpful"
-- the `rate_recall` rubric mirrors that stance behaviorally: `useful` = you used specific
-  content from the result; `partial` = it confirmed/narrowed but you needed other sources;
-  `noise` = irrelevant/stale/wrong; `unused` = you did not consult it
-- Guard 1 (ProductiveTouchGate) still gates durable heat on a real productive outcome, NOT on
-  a self-rating — this keeps the RetrievalGravityWell failure mode closed. A self-rating may
-  later be cross-checked against a productive outcome, but only as a separate, reviewed change
-- the rubric's job is consistency (comparable ratings over time), not ground truth; watch the
-  dashboard's Rated % coverage to see whether ratings are being applied at all
+- retrieval alone never raises durable heat: the outcome must match one of those values, so
+  an opinion about a recall has no path into memory heat, promotion, or rank — this keeps
+  the RetrievalGravityWell failure mode closed
 
 ## Read Next
 

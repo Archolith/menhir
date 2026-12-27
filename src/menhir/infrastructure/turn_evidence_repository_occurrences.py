@@ -10,6 +10,10 @@ from menhir.domain.assertion_operations import (
     COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER,
 )
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.claim_reread_block import (
+    claim_reread_blocked_turn_filter,
+    claim_reread_blocked_turns_block,
+)
 from menhir.infrastructure.turn_evidence_repository_core import CountingFenceLost
 
 class TurnEvidenceOccurrencesMixin:
@@ -89,12 +93,14 @@ class TurnEvidenceOccurrencesMixin:
             WHERE w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch
             SET w.last_retire_at = datetime()
             WITH w, w IS NOT NULL AS fence_ok
+            """ + claim_reread_blocked_turns_block("w, fence_ok") + """
             OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion)
             WHERE fence_ok AND """ + tenant_scope_cypher("a") + """
                   AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
                   AND coalesce(a.claim_ordinal, 0) = 1
                   AND a.episode_uuid IN $turn_ids
                   AND coalesce(a.perceiver_version, '') <> $pv
+                  AND """ + claim_reread_blocked_turn_filter("a") + """
                   AND NOT a.assertion_id IN $keep
             SET a.superseded = true, a.expired_at = datetime(),
                 a.retired_reason = 'counting_reversion'

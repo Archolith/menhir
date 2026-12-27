@@ -6,7 +6,6 @@ import asyncio
 import functools
 import json
 import sqlite3
-import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -19,7 +18,7 @@ from menhir.infrastructure.telemetry.async_writer import TELEMETRY_WRITER
 from menhir.infrastructure.telemetry.erasure_purge import ErasureSubjects, purge_content
 from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
-from menhir.mcp import feedback
+from menhir.mcp.recall_query_log import log_recall_query
 from menhir.services import recall_pipeline_history
 
 pytestmark = pytest.mark.unit
@@ -67,7 +66,7 @@ def _purge(store: McpTelemetryStore, **subjects: frozenset[str]) -> None:
 
 @pytest.mark.parametrize("namespace", [None, "", "  "])
 def test_unscoped_query_is_owned_by_default_and_purged_with_it(store, namespace) -> None:
-    feedback.attach_recall_receipt(
+    log_recall_query(
         "recall_memories", {"query": "sky"}, log_context={"namespace": namespace})
     assert [(r["namespace"], r["query"]) for r in _rows(store)] == [("default", "sky")]
     _purge(store, namespaces=frozenset({"default"}))
@@ -93,7 +92,7 @@ async def test_recall_history_query_is_owned_by_the_namespace_it_ran_in(store) -
 
 
 def test_session_erasure_reaches_the_query(store) -> None:
-    feedback.attach_recall_receipt("recall_memories", {"query": "sky"}, log_context={"namespace": "n"})
+    log_recall_query("recall_memories", {"query": "sky"}, log_context={"namespace": "n"})
     _purge(store, session_ids=frozenset({"other"}))
     assert _rows(store)[0]["query"] == "sky"
     _purge(store, session_ids=frozenset({"sess-1"}))
@@ -103,7 +102,7 @@ def test_session_erasure_reaches_the_query(store) -> None:
 def test_credentials_are_redacted_on_the_mcp_and_api_paths(store) -> None:
     from menhir.api.routes_recall import _log_api_recall_query
 
-    feedback.attach_recall_receipt("recall_memories", {"query": QUERY}, log_context=None)
+    log_recall_query("recall_memories", {"query": QUERY}, log_context=None)
     _log_api_recall_query(SimpleNamespace(query=QUERY, preset="p", limit=3), {"results": []}, None)
     rows = _rows(store)
     assert len(rows) == 2
@@ -173,28 +172,6 @@ def test_old_recall_audit_rows_lose_the_raw_query(store) -> None:
     assert got[2:] == ["{not json", json.dumps({"query": "kept"}), None]
 
 
-@pytest.mark.asyncio
-async def test_receipt_is_written_off_the_loop_and_ratable_at_once(store) -> None:
-    from menhir.infrastructure.telemetry.recall_store_receipts import (
-        TelemetryRecallReceiptsMixin,
-    )
-
-    threads: list[int] = []
-    real = TelemetryRecallReceiptsMixin.record_recall_receipt
-
-    def spy(self, **kwargs):
-        threads.append(threading.get_ident())
-        return real(self, **kwargs)
-
-    with patch.object(TelemetryRecallReceiptsMixin, "record_recall_receipt", spy):
-        token = feedback.mint_recall_receipt("recall_memories")
-        rated = store.record_recall_feedback(
-            score_label="useful", score_value=1.0, token=token, session_id="sess-1"
-        )
-    assert rated is not None and rated["token"] == token
-    assert threads and threading.get_ident() not in threads
-
-
 def test_failed_scan_withholds_every_section(monkeypatch) -> None:
     def boom(_text: str):
         raise RuntimeError("down")
@@ -243,33 +220,3 @@ def test_padded_namespaces_are_canonicalized_and_erasable(store) -> None:
     ]
     _purge(store, namespaces=frozenset({"Alpha"}))
     assert [r["query"] for r in _rows(store)] == [None, None, "q"]
-
-
-def test_rating_fails_closed_while_a_receipt_is_still_queued(store, monkeypatch) -> None:
-    """A queued receipt is not in the table yet, so an implicit rating must not pick an older one."""
-    from menhir.infrastructure.telemetry.async_writer import TelemetryDrainTimeout
-
-    older = feedback.mint_recall_receipt("recall_memories")
-    assert older is not None
-    newer = feedback.mint_recall_receipt("recall_history")
-    assert newer is not None
-    TELEMETRY_WRITER.drain_strict(_WRITER_DRAIN_TIMEOUT_S)
-
-    monkeypatch.setattr(TELEMETRY_WRITER, "drain", lambda _timeout: False)
-    with pytest.raises(TelemetryDrainTimeout):
-        store.record_recall_feedback(score_label="useful", score_value=1.0, session_id="sess-1")
-    with pytest.raises(TelemetryDrainTimeout):
-        store.record_recall_feedback(
-            score_label="useful", score_value=1.0, token=newer, session_id="sess-1"
-        )
-    monkeypatch.undo()
-    assert [r["rated_at"] for r in _sql(store, "SELECT rated_at FROM recall_receipts ORDER BY id")] == [
-        None, None,
-    ]
-
-    rated = store.record_recall_feedback(
-        score_label="useful", score_value=1.0, token=newer, session_id="sess-1"
-    )
-    assert rated is not None and rated["token"] == newer
-    assert [r["rated_at"] is not None for r in _sql(
-        store, "SELECT rated_at FROM recall_receipts ORDER BY id")] == [False, True]

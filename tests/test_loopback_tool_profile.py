@@ -67,7 +67,7 @@ def test_lean_profile_is_compact_coding_subset_of_core() -> None:
     assert len(lean) == 10
     assert lean < PROFILES[CORE]
     assert lean.isdisjoint(PROFILES[CURATE] | PROFILES[OPERATE] | PROFILES[ADMIN])
-    for excluded in ("rate_recall", "get_enrichment_status", "delete_memory", "pause_scheduler"):
+    for excluded in ("get_enrichment_status", "delete_memory", "pause_scheduler"):
         assert excluded not in lean
 
 

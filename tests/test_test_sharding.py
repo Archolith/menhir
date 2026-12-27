@@ -143,6 +143,7 @@ def test_select_shard_files_invalid_index_or_total(index: int, total: int) -> No
 
 def _collect_nodeids(shard: str | None) -> set[str]:
     env = os.environ.copy()
+    env.pop("MENHIR_TEST_SELECTION", None)  # a partial CI run may not list COLLECT_FILES
     if shard is None:
         env.pop("MENHIR_TEST_SHARD", None)
     else:
