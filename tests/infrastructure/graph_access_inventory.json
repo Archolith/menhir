@@ -440,7 +440,7 @@
     "query": 8
   },
   "src/menhir/infrastructure/correlation_queries_edges.py": {
-    "query": 1
+    "construction": 1
   },
   "src/menhir/infrastructure/correlation_queries_eligibility.py": {
     "query": 2
@@ -810,7 +810,7 @@
     "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
-    "query": 19,
+    "query": 20,
     "schema": 1
   },
   "src/menhir/infrastructure/neo4j_backend/entity_reads.py": {

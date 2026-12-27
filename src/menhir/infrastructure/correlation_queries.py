@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from menhir.domain.merge_eligibility import MergeEligibility
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
@@ -74,8 +75,9 @@ class CorrelationRepository(
 ):
     """Neo4j operations for semantic correlation between entities."""
 
-    def __init__(self, neo4j: Any) -> None:
+    def __init__(self, neo4j: Any, *, _backend: GraphBackend | None = None) -> None:
         self._neo4j = neo4j
+        self._backend = _backend
 
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
