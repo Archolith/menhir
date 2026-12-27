@@ -218,9 +218,12 @@ def _fence(g: _Graph, store: Any, extras: tuple[Any, ...], *, capture: bool) -> 
 async def _publish(
     store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True,
     rome_labels: list[str] | None = None, new_fact_invalid_at: datetime | None = None,
-    new_fact_expired_at: datetime | None = None,
+    new_fact_expired_at: datetime | None = None, loaded_fact: Any = None, save_paris: bool = False,
 ) -> None:
-    """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris."""
+    """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris.
+
+    ``loaded_fact`` is saved instead of the expired Paris fact; ``save_paris`` also saves that entity.
+    """
     from graphiti_core.edges import EntityEdge, EpisodicEdge
     from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
     from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
@@ -233,6 +236,10 @@ async def _publish(
                      name_embedding=_NEW_VEC, created_at=_T0, labels=["Entity", "Person"])
     rome = EntityNode(uuid=g.rome, name="Rome", group_id=g.ns, summary="A city.",
                       name_embedding=[0.5, 0.5, 0.0], created_at=_T1, labels=rome_labels or ["Entity"])
+    entities = [ada, rome]
+    if save_paris:
+        entities.append(EntityNode(uuid=g.paris, name="Paris", group_id=g.ns, summary="A city.",
+                                   name_embedding=[0.0, 0.0, 1.0], created_at=_T0, labels=["Entity"]))
     new_fact = EntityEdge(
         uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
         created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
@@ -249,7 +256,7 @@ async def _publish(
         for uuid in (g.ada, g.rome)
     ]
     await add_nodes_and_edges_bulk(
-        driver, [twin], mentions, [ada, rome], [new_fact, expired], embedder=None,
+        driver, [twin], mentions, entities, [new_fact, loaded_fact or expired], embedder=None,
         publish_fence=_fence(g, store, extras, capture=capture), fence_episode_uuid=g.twin,
         previous_episode_uuids=[g.ep0],
     )
@@ -343,13 +350,10 @@ def _break(point: str, store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     import graphiti_core.utils.bulk_utils as bulk
 
     if point == "graphiti_save":
-        if _native(store):
-            monkeypatch.setattr(bulk, "get_entity_edge_save_bulk_query", lambda *_a, **_k: _RUNTIME_FAILURE)
-        else:
-            async def broken(run: Any, *_a: Any, **_k: Any) -> None:
-                await run(_RUNTIME_FAILURE, entity_edges=[{"uuid": "x"}])
+        async def broken(run: Any, *_a: Any, **_k: Any) -> None:
+            await run(_RUNTIME_FAILURE, entity_edges=[{"uuid": "x"}])
 
-            monkeypatch.setattr(bulk, "save_entity_edge_rows_neo4j", broken)
+        monkeypatch.setattr(bulk, "save_entity_edge_rows", broken)
     elif point == "commit":
         monkeypatch.setattr(pf, "_PUBLISH_COMMIT_CYPHER_NATIVE", _COMMIT_FAILURE)
         monkeypatch.setattr(pf, "LINK_CYPHER", _COMMIT_FAILURE)
@@ -1027,3 +1031,76 @@ def test_falkor_publish_guard_matches_failed_check(tmp_path: Path, case: str) ->
         [row] = store.execute(pf.PUBLISH_GUARD_CYPHER_NATIVE, pf.publish_guard_params(claim, gate, episode_uuid))
         assert row["veto"] == expected
         assert (expected is None) == (case in {"accepted", "no_gate_ignores_erasing_ops"})
+
+
+async def _load_old_fact(driver: Any, g: _Graph) -> Any:
+    """The Paris fact as an ingest loads it: live, before another writer changes it."""
+    from graphiti_core.edges import EntityEdge
+
+    fact = await EntityEdge.get_by_uuid(driver, g.old_fact)
+    assert fact.expired_at is None
+    fact.fact_embedding = _OLD_VEC
+    return fact
+
+
+def _old_fact_rows(store: Any, g: _Graph) -> list[dict[str, Any]]:
+    return store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() "
+        "RETURN toString(r.expired_at) AS expired_at, toString(r.invalid_at) AS invalid_at",
+        {"u": g.old_fact},
+    )
+
+
+@pytest.mark.timeout(120)
+async def test_a_stale_loaded_fact_does_not_undo_an_expiry(backend: tuple[Any, Any]) -> None:
+    """#258: the fact was expired after this publish loaded it; saving the live copy keeps the end."""
+    store, driver = backend
+    g = _Graph("stale-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    stale = await _load_old_fact(driver, g)
+    ended = encode_instant(_T1) if _native(store) else _T1
+    store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() SET r.expired_at = $at, r.invalid_at = $at",
+        {"u": g.old_fact, "at": ended},
+    )
+    before = _old_fact_rows(store, g)
+    assert before[0]["expired_at"] and before[0]["invalid_at"]
+
+    await _publish(store, driver, g, loaded_fact=stale)
+
+    _committed(store, g, capture=True)
+    assert _old_fact_rows(store, g) == before
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("save_paris", [False, True], ids=["endpoint-unsaved", "endpoints-saved"])
+async def test_a_stale_loaded_fact_is_not_recreated(backend: tuple[Any, Any], save_paris: bool) -> None:
+    """The fact was deleted after this publish loaded it. It never comes back.
+
+    Neo4j skips it. FalkorDB does too, unless the publish also saves both its entities: then the
+    missing row fails the link count and the whole publish rolls back to be retried.
+    """
+    store, driver = backend
+    g = _Graph("gone-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    stale = await _load_old_fact(driver, g)
+    store.execute("MATCH ()-[r:RELATES_TO {uuid: $u}]->() DELETE r", {"u": g.old_fact})
+    before = _dump(store, g.ns)
+
+    if _native(store) and save_paris:
+        with pytest.raises(pf.PublishFenced) as refused:
+            await _publish(store, driver, g, loaded_fact=stale, save_paris=True)
+        assert refused.value.reason == "links_not_written"
+        assert classify_enrichment_failure(refused.value) == "retryable"
+        assert _dump(store, g.ns) == before
+        return
+
+    await _publish(store, driver, g, loaded_fact=stale, save_paris=save_paris)
+
+    assert _old_fact_rows(store, g) == []
+    [row] = store.execute(
+        "MATCH (q:Episodic {uuid: $q}) MATCH ()-[new:RELATES_TO {uuid: $new}]->() "
+        "RETURN q.resolved_episode_uuid AS linked, new.fact AS fact",
+        {"q": g.q, "new": g.new_fact},
+    )
+    assert row == {"linked": g.twin, "fact": "Ada lives in Rome"}

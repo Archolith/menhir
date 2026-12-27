@@ -69,8 +69,7 @@ async def test_capture_records_writes_and_folds_graphiti_entity_saves() -> None:
     assert [step.params for step in capture.plan.steps] == [
         {"nodes": [{"uuid": "a"}, {"uuid": "c"}]}, {"nodes": [{"uuid": "b"}]},
     ]
-    with pytest.raises(FalkorAtomicWriteUnsupported):
-        list(result.data())  # Graphiti never reads these rows; anything that does fails closed
+    assert result is None  # nothing has run yet, so there are no rows to read
     with pytest.raises(FalkorAtomicWriteUnsupported):
         await capture.run("MATCH (n) RETURN n.uuid AS uuid")  # a read cannot be answered
 
@@ -319,6 +318,33 @@ async def test_link_steps_check_their_rows_and_split_entity_facts() -> None:
     assert fact_steps[1].retryable is False
 
 
+async def test_a_save_of_new_and_loaded_facts_keeps_its_checks_and_its_loaded_uuids() -> None:
+    capture = fp.PublishCapture(object(), dict)
+    await capture.run(
+        "UNWIND $nodes AS node MERGE (n:Entity {uuid: node.uuid}) SET n = node",
+        nodes=[{"uuid": "a"}, {"uuid": "b"}],
+    )
+    rows = [
+        {"uuid": "new", "source_node_uuid": "a", "target_node_uuid": "b"},
+        {"uuid": "loaded", "source_node_uuid": "b", "target_node_uuid": "a"},
+        {"uuid": "loaded-elsewhere", "source_node_uuid": "a", "target_node_uuid": "unsaved"},
+    ]
+    loaded = ["loaded", "loaded-elsewhere"]
+    result = await capture.run(
+        "UNWIND $entity_edges AS edge MERGE (a)-[r:RELATES_TO {uuid: edge.uuid}]->(b) "
+        "SET r.loaded = edge.uuid IN $loaded_uuids",
+        entity_edges=rows,
+        loaded_uuids=loaded,
+    )
+
+    assert result is None  # the fork must not read "no rows yet" as "every loaded fact was deleted"
+    checked, unchecked = [step for step in capture.plan.steps if "entity_edges" in step.params]
+    assert checked.params == {"entity_edges": rows[:2], "loaded_uuids": loaded}
+    assert (checked.at_least, checked.failure, checked.retryable) == (2, "links_not_written", True)
+    assert unchecked.params == {"entity_edges": rows[2:], "loaded_uuids": loaded}
+    assert (unchecked.at_least, unchecked.failure, unchecked.retryable) == (None, None, False)
+
+
 async def test_empty_link_lists_keep_todays_unchecked_step() -> None:
     capture = fp.PublishCapture(object(), dict)
     await capture.run("UNWIND $episodic_edges AS edge MERGE (a)-[:MENTIONS]->(b)", episodic_edges=[])
@@ -410,4 +436,3 @@ async def test_graphiti_bulk_tx_installs_the_link_postconditions() -> None:
         assert step.at_least == 1
         assert step.failure == "links_not_written"
         assert step.retryable is True
-

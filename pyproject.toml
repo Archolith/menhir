@@ -14,7 +14,7 @@ requires-python = ">=3.12"
 dependencies = [
     # Archolith fork of Graphiti, synced to upstream v0.32.1, with native Menhir extension hooks.
     # Its distribution name differs from the graphiti_core import package.
-    "archolith-graphiti-core==0.32.1.post5",
+    "archolith-graphiti-core==0.32.1.post6",
     # credential detection on memory writes (domain/secret_scrub.py)
     "detect-secrets==1.5.0",
     # finish_in_thread.py shields a write from a cancelled scope; already locked via starlette

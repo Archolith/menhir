@@ -17,8 +17,8 @@ uncertain commit. Claim checks live in ``publish_fence``; the namespace lock tha
 publish against an erase is taken by the Falkor session in ``falkor``. It imports neither, so it
 stays outside their import cycle.
 
-Graphiti never reads the rows of its saves on Falkor, so capturing them needs no fork change.
-A statement whose rows a caller does inspect fails closed through ``DeferredRows``.
+A captured statement has no result yet, so ``run`` returns ``None``. The fork's edge save reads
+that as "rows not available" and skips its report of edges another writer deleted.
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ from menhir.infrastructure.falkor_atomic import (
     MAX_ATOMIC_WRITE_STEPS,
     CommandLimits,
     CommandOutcome,
-    DeferredRows,
     FalkorCommandAborted,
     FalkorCommandPlan,
     FalkorCommandTooLarge,
@@ -115,13 +114,6 @@ class FalkorPublishNotComposed(RuntimeError):
     """A fenced Falkor publish hook ran outside the one-command publish."""
 
 
-class _CapturedResult:
-    """Graphiti awaits ``tx.run`` and ignores the result; reading it is a hard error."""
-
-    def data(self) -> DeferredRows:
-        return DeferredRows()
-
-
 def _merged_entity_saves(
     statements: Sequence[tuple[str, dict[str, object]]],
 ) -> list[tuple[str, dict[str, object]]]:
@@ -150,9 +142,13 @@ def _merged_entity_saves(
     return [(query, {"nodes": nodes}) for wave in waves for query, nodes in wave.items()]
 
 
+#: The other parameter of the fork's save of new and loaded edges in one statement.
+_LOADED_UUIDS = "loaded_uuids"
+
+
 def _link_rows(params: dict[str, object], key: str) -> list[object] | None:
     """The rows of one Graphiti link save statement, or None for another statement."""
-    if set(params) != {key}:
+    if set(params) - {_LOADED_UUIDS} != {key}:
         return None
     rows = params[key]
     return rows if isinstance(rows, list) else None
@@ -190,13 +186,12 @@ class PublishCapture:
     _captured: int = 0
     _saved_entity_uuids: set[str] = field(default_factory=set)
 
-    async def run(self, query: str | list[tuple[str, dict[str, object]]], **params: object) -> _CapturedResult:
+    async def run(self, query: str | list[tuple[str, dict[str, object]]], **params: object) -> None:
         statements = _merged_entity_saves(list(query)) if isinstance(query, list) else [(query, params)]
         for _cypher, statement_params in statements:
             self._remember_entity_uuids(statement_params)
         for cypher, statement_params in statements:
             self._capture_statement(str(cypher), statement_params)
-        return _CapturedResult()
 
     def _remember_entity_uuids(self, params: dict[str, object]) -> None:
         nodes = params.get("nodes")
@@ -209,7 +204,7 @@ class PublishCapture:
     def _capture_statement(self, query: str, params: dict[str, object]) -> None:
         episodic = _link_rows(params, "episodic_edges")
         if episodic is not None:
-            self._capture_link_steps(query, "episodic_edges", episodic, [])
+            self._capture_link_steps(query, params, "episodic_edges", episodic, [])
             return
         entity = _link_rows(params, "entity_edges")
         if entity is not None:
@@ -217,26 +212,36 @@ class PublishCapture:
             rest = [
                 row for row in entity if not _link_endpoints_saved(row, self._saved_entity_uuids)
             ]
-            self._capture_link_steps(query, "entity_edges", checked, rest)
+            self._capture_link_steps(query, params, "entity_edges", checked, rest)
             return
         self.capture(query, params)
 
     def _capture_link_steps(
-        self, query: str, key: str, checked: list[object], unchecked: list[object]
+        self,
+        query: str,
+        params: dict[str, object],
+        key: str,
+        checked: list[object],
+        unchecked: list[object],
     ) -> None:
+        """Record a link save, counting the rows whose endpoints this command saves.
+
+        A loaded edge that was deleted meanwhile saves no row, so the count is short and the
+        publish rolls back and retries against the current graph.
+        """
         if not checked and not unchecked:
-            self.capture(query, {key: []})
+            self.capture(query, {**params, key: []})
             return
         if checked:
             self.capture(
                 query,
-                {key: checked},
+                {**params, key: checked},
                 at_least=len(checked),
                 failure="links_not_written",
                 retryable=True,
             )
         if unchecked:
-            self.capture(query, {key: unchecked})
+            self.capture(query, {**params, key: unchecked})
 
     def capture(
         self,
