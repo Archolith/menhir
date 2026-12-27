@@ -475,19 +475,51 @@ def _blank_tokens(query: str) -> str:
     return _PARAMETER_TOKENS.sub(lambda match: " " * len(match.group(0)), query)
 
 
-def command_body(query: str) -> str:
+_SUBQUERY_OPEN = re.compile(r"\bCALL\s*\{", re.IGNORECASE)
+
+
+def _blank_subqueries(plain: str) -> str:
+    """``plain`` with each ``CALL { ... }`` block blanked, same length; refuses unbalanced braces.
+
+    ``plain`` has its literals and comments blanked already, so every brace left is syntax.
+    """
+    out = list(plain)
+    position = 0
+    while (match := _SUBQUERY_OPEN.search(plain, position)) is not None:
+        depth = 0
+        end = None
+        for index in range(match.end() - 1, len(plain)):
+            if plain[index] == "{":
+                depth += 1
+            elif plain[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        if end is None:
+            raise FalkorAtomicWriteUnsupported("a composed Falkor command step has an unclosed CALL")
+        for index in range(match.start(), end + 1):
+            out[index] = " "
+        position = end + 1
+    return "".join(out)
+
+
+def command_body(query: str, *, subqueries: bool = False) -> str:
     """The write part of a statement, without its final ``RETURN`` projection.
 
     The composed command counts rows itself, so a statement's own projection is dropped. A
     projection that changes which rows exist (``DISTINCT``, ``ORDER``/``SKIP``/``LIMIT``) or a
     statement that cannot nest (``CALL``, ``UNION``, ``;``) is refused before any dispatch.
+    With ``subqueries``, a whole ``CALL { ... }`` block (a ``UNION`` inside it included) is
+    allowed, because it nests as one clause; the rest of the statement is checked as before.
     """
-    plain = _blank_tokens(query)
+    tokens = _blank_tokens(query)
+    plain = _blank_subqueries(tokens) if subqueries else tokens
     if _COMMAND_UNCOMPOSABLE.search(plain):
         raise FalkorAtomicWriteUnsupported(
             "a composed Falkor command accepts no CALL, UNION or second statement"
         )
-    if not _WRITE_CLAUSE.search(plain):
+    if not _WRITE_CLAUSE.search(tokens):
         raise FalkorAtomicWriteUnsupported("a composed Falkor command step must write")
     returns = list(_RETURN_CLAUSE.finditer(plain))
     if not returns:
@@ -559,6 +591,7 @@ class FalkorCommandPlan:
         failure: str | None = None,
         outputs: dict[str, str] | None = None,
         retryable: bool = False,
+        subqueries: bool = False,
     ) -> None:
         if not _LABEL.match(label) or any(step.label == label for step in self.steps):
             raise ValueError(f"command step labels must be unique plain names, got {label!r}")
@@ -574,7 +607,7 @@ class FalkorCommandPlan:
         self.steps.append(
             CommandStep(
                 label=label,
-                query=command_body(query),
+                query=command_body(query, subqueries=subqueries),
                 params=dict(params or {}),
                 at_least=at_least,
                 exactly=exactly,

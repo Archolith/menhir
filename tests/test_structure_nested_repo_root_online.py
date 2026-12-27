@@ -24,7 +24,7 @@ from menhir.infrastructure.project_identity_binding import (
     root_key_for,
 )
 from menhir.infrastructure.project_scanner import ProjectScanner
-from menhir.infrastructure.structure_write_fence import IdentityClaim
+from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
 pytestmark = [pytest.mark.online]
 
@@ -617,3 +617,30 @@ def test_a_bound_child_without_a_row_qualifies_instead_of_the_unrelated_holder(
     assert _project_props(engine_repo, base, unrelated_id) == before
     assert _links_wrong(engine_repo, umbrella, umbrella_root, rel) is False
 
+
+
+def test_a_refused_nested_repo_publish_writes_nothing_and_leaves_the_engine_up(
+    engine_repo, tmp_path
+) -> None:
+    """FalkorDB used to crash on a vetoed command whose steps hold a nested CALL with UNION."""
+    suffix = uuid.uuid4().hex[:8]
+    umbrella = f"umbrella-{suffix}"
+    umbrella_id = f"umbrella-id-{suffix}"
+    umbrella_root = (tmp_path / f"umbrella-{suffix}").resolve()
+    rel = f"apps/child-{suffix}"
+    _write_file(umbrella_root, "pyproject.toml", "[project]\nname='umbrella'\n")
+    _nested_repo(umbrella_root, rel)
+    _bind(engine_repo, umbrella_id, umbrella_root)
+    claim = _claim(umbrella_id, umbrella_root)
+    adapter = MemoryGraphAdapter(engine_repo)
+    scan = ProjectScanner().scan(umbrella_root, name=umbrella)
+    scan.project_id = claim.project_id
+    scan.identity_generation = claim.generation
+    scan.scan_generation = adapter.begin_structure_scan(claim)
+    adapter.begin_structure_scan(claim)  # a newer scan makes this one stale
+
+    with pytest.raises(StaleStructureScan):
+        adapter.write_project_structure(scan, "s", "u", host=claim.host)
+
+    assert engine_repo.execute("RETURN 1 AS up") == [{"up": 1}]
+    assert _contains_repo_edges(engine_repo, umbrella) == []

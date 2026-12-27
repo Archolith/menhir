@@ -253,9 +253,19 @@ def issue_structure_scan_generation(neo4j: Any, claim: IdentityClaim) -> int:
         release_structure_writer(neo4j, handle)
 
 
-_STRUCTURE_PUBLICATION_GUARD_CYPHER = """
+_STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER = """
         MATCH (p:ProjectIdentity {project_id: $project_id})
+"""
+
+#: The write lock the publication guard takes on the identity before it checks it. The FalkorDB
+#: project publication runs it as its first write step instead, after its guards: FalkorDB runs
+#: one write command at a time, so nothing changes the identity between the two.
+_STRUCTURE_PUBLICATION_PROBE_CYPHER = """
         SET p.last_publication_probe = timestamp()
+"""
+
+#: The identity checks. Starts the guard's WHERE, which the observation order continues.
+_STRUCTURE_PUBLICATION_IDENTITY_CHECK_CYPHER = """
         WITH p
         WHERE coalesce(p.state, 'bound') = 'bound'
           AND p.bound_host = $host AND p.root_key = $root_key
@@ -263,6 +273,12 @@ _STRUCTURE_PUBLICATION_GUARD_CYPHER = """
           AND ($scan_generation IS NULL OR
                p.structure_scan_generation = $scan_generation)
 """
+
+_STRUCTURE_PUBLICATION_GUARD_CYPHER = (
+    _STRUCTURE_PUBLICATION_IDENTITY_MATCH_CYPHER
+    + _STRUCTURE_PUBLICATION_PROBE_CYPHER.lstrip("\n")
+    + _STRUCTURE_PUBLICATION_IDENTITY_CHECK_CYPHER.lstrip("\n")
+)
 
 #: Observation ordering ("never backwards"). Appended directly after the publication guard,
 #: which ends inside a WHERE, so this continues that WHERE. ``$observation_at`` is the

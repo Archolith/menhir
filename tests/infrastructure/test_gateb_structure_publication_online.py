@@ -589,7 +589,8 @@ def test_native_project_revalidates_planning_inputs(graph, monkeypatch, change):
     original = repo.execute
 
     def changed(query, params=None, **kwargs):
-        if "WITH 0 AS stage_initial" in query:
+        # The composed publication command: a change now lands after planning, before dispatch.
+        if query.startswith("WITH 1 AS mx_seed") and "last_publication_probe" in query:
             if change == "mtime":
                 original(
                     "MATCH (n:Entity {structure_project:$name, structure_path:'a.py'}) SET n.file_mtime=99",
