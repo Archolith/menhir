@@ -18,6 +18,7 @@ from menhir.domain.namespace import normalize_namespace, tenant_scope_params
 from tests._erasure_fence_fakes import admit_copies
 from menhir.infrastructure.falkor_backend.todos_and_artifacts import FalkorTodoRepository
 from menhir.infrastructure.todo_repository import TodoRepository
+
 pytestmark = pytest.mark.unit
 
 
@@ -256,33 +257,33 @@ def _created_from_call(store: _FalkorWriteStore) -> tuple[str, dict[str, Any]]:
     return next((query, params) for query, params in store.calls if "CREATED_FROM" in query)
 
 
-def test_create_todo_episode_uuid_is_linked_uuid_when_row_returned() -> None:
-    repo, store = _write_repo([[{"episode_uuid": "episode-1"}]])
+def test_create_todo_reports_linked_when_row_returned() -> None:
+    repo, store = _write_repo([[{"uuid": "episode-1"}]])
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
     )
 
-    assert result["episode_uuid"] == "episode-1"
+    assert result["episode_linked"] is True
     query, _ = _created_from_call(store)
-    assert query.rstrip().endswith("RETURN ep.uuid AS episode_uuid")
+    assert query.rstrip().endswith("RETURN ep.uuid AS uuid")
 
 
-def test_create_todo_episode_uuid_none_when_no_row_and_todo_merged() -> None:
+def test_create_todo_reports_unlinked_when_no_row_and_todo_merged() -> None:
     repo, store = _write_repo([[]])
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
     )
 
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     todo_query, todo_params = store.calls[0]
     assert "MERGE (n:Todo" in todo_query
     assert todo_params["uuid"] == result["uuid"]
 
 
 def test_create_todo_link_statement_params_scope_to_todo_namespace() -> None:
-    repo, store = _write_repo([[{"episode_uuid": "episode-1"}]])
+    repo, store = _write_repo([[{"uuid": "episode-1"}]])
 
     result = repo.create_todo(
         "link me", episode_uuid="episode-1", namespace="team"
@@ -312,8 +313,8 @@ class _RerunStore(_FalkorWriteStore):
     cypher_engine = "neo4j"
 
 
-def test_create_todo_rerun_finding_no_episode_returns_none() -> None:
-    store = _RerunStore([[{"episode_uuid": "episode-1"}], []], runs=2)
+def test_create_todo_rerun_finding_no_episode_reports_unlinked() -> None:
+    store = _RerunStore([[{"uuid": "episode-1"}], []], runs=2)
     write_twice = store.execute_write
     admit_copies(store)
     store.execute_write = write_twice
@@ -323,19 +324,19 @@ def test_create_todo_rerun_finding_no_episode_returns_none() -> None:
         "link me", episode_uuid="episode-1", namespace="team"
     )
 
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     assert store.execute_write_calls == 1
     assert len([query for query, _ in store.calls if "CREATED_FROM" in query]) == 2
 
 
-def test_neo4j_create_todo_rerun_finding_no_episode_returns_none() -> None:
-    store = _RerunStore([[{"episode_uuid": "episode-1"}], []], runs=2)
+def test_neo4j_create_todo_rerun_finding_no_episode_reports_unlinked() -> None:
+    store = _RerunStore([[{"uuid": "episode-1"}], []], runs=2)
     repo = TodoRepository(store)
 
     result = repo.create_todo(
         content="link me", episode_uuid="episode-1", namespace="team"
     )
 
-    assert result["episode_uuid"] is None
+    assert result["episode_linked"] is False
     assert store.execute_write_calls == 1
     assert len([query for query, _ in store.calls if "CREATED_FROM" in query]) == 2

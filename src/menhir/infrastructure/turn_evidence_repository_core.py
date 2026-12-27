@@ -166,8 +166,8 @@ def _normalize_occurred_at(value: str | None) -> str | None:
     raw = str(value).strip()
     try:
         parsed = datetime.fromisoformat(raw[:-1] + "+00:00" if raw.endswith("Z") else raw)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"occurred_at must be ISO-8601, got {value!r}") from exc
+    except (TypeError, ValueError):
+        raise ValueError("occurred_at must be ISO-8601") from None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.isoformat()

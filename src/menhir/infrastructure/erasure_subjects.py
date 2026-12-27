@@ -33,8 +33,6 @@ from menhir.domain.self_identity import self_uuids_for_namespace
 # DERIVED_UUID: a derived entity/fact an erasure removed (#423); purged, never replayed as a delete.
 # FLAGGED_UUID: a live shared item (e.g. memory_revisions) whose content columns are purged; the
 # row is never deleted and the uuid is never denylisted.
-# CONTEXT_HOLDER_UUID: a live publish that read closure text; only prompt-bearing telemetry
-# columns are purged (erasure_inventory.CONTEXT_HOLDER_COLUMNS); never denylisted.
 # GRAPH_MEMBER: `<label>|<sha256>` of a graph node a namespace erase may delete (ADR 0028 decision
 # 6). It has no sidecar text to purge, so ``record_subjects`` stores it with ``purged_at`` already
 # set: every "unpurged" reader ignores it, also in an older version. It never enters
@@ -51,7 +49,7 @@ HELD_ENTITY = "HELD_ENTITY"
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
+        "FLAGGED_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
         INVENTORY_RESTORED, HELD_ENTITY,
     }
 )

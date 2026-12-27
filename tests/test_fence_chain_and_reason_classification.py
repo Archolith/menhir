@@ -277,7 +277,7 @@ def _install_steps(monkeypatch: pytest.MonkeyPatch, extraction: Any) -> None:
     async def _run_preflight_rejection(ctx: Any) -> bool:
         return False
 
-    monkeypatch.setattr(iw, "EnrichmentContext", lambda **kw: SimpleNamespace(**kw))
+    monkeypatch.setattr(iw, "EnrichmentContext", lambda **kw: SimpleNamespace(failure_text_epoch=None, **kw))
     monkeypatch.setattr(iw, "embed_episode_content", _embed)
     monkeypatch.setattr(iw, "finalize_from_link", _finalize_from_link)
     monkeypatch.setattr(iw, "run_preflight_rejection", _run_preflight_rejection)
