@@ -92,6 +92,7 @@ def _startup_scalar_indexes() -> list[tuple[str, tuple[str, ...], str]]:
 
 
 def _indexes_ready(rows: list[dict[str, Any]], required: list[tuple[str, tuple[str, ...], str]]) -> bool:
+    # Range indexes are created without names, so label, property and kind identify one.
     return all(
         any(
             row.get("entitytype") == "NODE"
@@ -146,7 +147,10 @@ def phase_one_schema_ready(
 
 def _schema_ready(repo: FalkorLiteRepository, *, require_graphiti: bool) -> bool:
     required = _requirements(require_graphiti) + _startup_scalar_indexes()
-    return _indexes_ready(repo.execute("CALL db.indexes()", timeout_s=3), required) and _constraints_ready(
+    rows = repo.execute("CALL db.indexes()", timeout_s=3)
+    if any("UNDER CONSTRUCTION" in str(row.get("status") or "") for row in rows):
+        return False
+    return _indexes_ready(rows, required) and _constraints_ready(
         repo.execute("CALL db.constraints()", timeout_s=3)
     )
 
@@ -155,10 +159,11 @@ def _wait_for_schema(repo: FalkorLiteRepository, *, require_graphiti: bool) -> N
     """Wait as long as the native builds advance; fail on a refused constraint or a stalled build.
 
     One new property makes FalkorDB rebuild every index of its label, full text included, so the wait
-    grows with the store and has no fixed limit. Writers must not start earlier: a publish that
-    overlaps an index build can crash the embedded server.
+    grows with the store and has no fixed limit; the reported count moves all through it. Writers must not start earlier: a publish that
+    overlaps an index build can crash the embedded server. Relationship and full-text index builds
+    are waited for too, not only the required node indexes.
     """
-    progress: list[tuple[Any, Any]] | None = None
+    progress: list[tuple[Any, Any, Any]] | None = None
     deadline = time.monotonic() + _SCHEMA_STALL_S
     while not _schema_ready(repo, require_graphiti=require_graphiti):
         constraints = repo.execute("CALL db.constraints()", timeout_s=3)
@@ -166,7 +171,7 @@ def _wait_for_schema(repo: FalkorLiteRepository, *, require_graphiti: bool) -> N
             raise RuntimeError("Falkor constraint validation failed; existing data requires repair")
         # An index under construction reports its count ("[Indexing] 64778/80000: UNDER CONSTRUCTION").
         rows = repo.execute("CALL db.indexes()", timeout_s=3) + constraints
-        current = [(row.get("label"), row.get("status")) for row in rows]
+        current = [(row.get("label"), row.get("entitytype"), row.get("status")) for row in rows]
         if current != progress:
             if progress is None:
                 logger.info("Waiting for FalkorDB to build its indexes; a large store can take minutes")

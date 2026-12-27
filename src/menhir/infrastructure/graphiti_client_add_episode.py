@@ -132,17 +132,28 @@ class AddEpisodeMixin:
     ) -> None:
         """Initialize Graphiti storage prerequisites once per client instance.
 
-        Graphiti's Neo4j driver constructor schedules build_indices_and_constraints()
-        as a background task. Calling it again can deadlock or stall on connection
-        pool contention. We apply a short timeout — if it hangs, the background task
-        from the constructor is likely handling it already.
+        Graphiti's driver constructor schedules build_indices_and_constraints() in the
+        background. Neo4j waits at most ``timeout`` and then assumes that background task is
+        handling it; FalkorDB waits until the setup has really finished, so no save starts
+        while its index commands are still being sent.
         """
+        from graphiti_core.driver.driver import GraphProvider
 
         if self._indices_ready and not force:
             return
 
         pre_count = await self._count_existing_indices()
         logger.info("build_indices_and_constraints starting (existing indices: %s)", pre_count)
+
+        driver = getattr(self.client, "driver", None)
+        if getattr(driver, "provider", None) == GraphProvider.FALKORDB:
+            self._indices_ready = False  # a failed forced rerun must not leave the old answer
+            with _quiet_equivalent_index_errors():
+                await self._await_falkor_index_setup(driver, timeout=timeout)
+            post_count = await self._count_existing_indices()
+            logger.info("build_indices_and_constraints completed (indices now: %s)", post_count)
+            self._indices_ready = True
+            return
 
         try:
             with _quiet_equivalent_index_errors():
@@ -158,6 +169,49 @@ class AddEpisodeMixin:
                 post_count,
             )
         self._indices_ready = True
+
+    async def _await_falkor_index_setup(self, driver: object, *, timeout: float) -> None:  # noqa: ASYNC109 -- warning interval
+        """Wait for FalkorDB index setup to finish; an unfinished build never gets abandoned.
+
+        The FalkorDB driver sends its index commands from a background ``_init_task`` that
+        ``driver.close()`` owns, and an abandoned ``build_indices_and_constraints()`` would let
+        a save start while the schema is still being written. So wait for the driver's task
+        first, then for an explicit call of our own; errors of the explicit call propagate.
+        """
+        loop = asyncio.get_running_loop()
+        init_task = getattr(driver, "_init_task", None)
+        if init_task is not None and not init_task.done() and init_task.get_loop() is loop:
+            await self._wait_while_pending(
+                init_task, timeout=timeout, what="Graphiti driver index init"
+            )
+            if not init_task.cancelled():
+                # The driver owns that task's errors; read the exception so asyncio does not
+                # report it as never retrieved.
+                init_task.exception()
+
+        pending = asyncio.create_task(self.client.build_indices_and_constraints())
+        try:
+            await self._wait_while_pending(
+                pending, timeout=timeout, what="build_indices_and_constraints"
+            )
+        except asyncio.CancelledError:
+            pending.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await pending
+            raise
+        pending.result()
+
+    async def _wait_while_pending(
+        self, task: asyncio.Task[Any], *, timeout: float, what: str  # noqa: ASYNC109 -- warning interval
+    ) -> None:
+        """Wait for ``task`` in ``timeout`` slices, warning after each slice that it still runs."""
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=timeout)
+            if task in done:
+                return
+            logger.warning(
+                "%s has not finished after %ss — startup is still waiting", what, timeout
+            )
 
     async def add_episode(
         self,

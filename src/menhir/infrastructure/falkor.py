@@ -611,6 +611,8 @@ class FalkorLiteRepository:
 
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
+        # A write queued behind a long one can use up its limit while waiting; accepted
+        # because a stopped write is undone in full and its caller retries.
         try:
             result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
             rows = _rows_from_falkor_result(result)
@@ -714,6 +716,8 @@ class FalkorLiteRepository:
             if self._closed:
                 return
             if self._db is not None:
+                # The final save and shutdown have no time limit on purpose; stopping the save
+                # would lose data.
                 if force:
                     try:
                         self._db.client.save()

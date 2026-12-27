@@ -1,5 +1,7 @@
 """Native schema shape and startup refusal contracts."""
 
+import sys
+
 import pytest
 
 from menhir.infrastructure import falkor_schema as schema
@@ -377,3 +379,109 @@ def test_startup_refuses_an_index_build_that_stalls(tmp_path, monkeypatch):
     assert not result.success
     assert "startup deadline" in result.failures[0]
     assert clock.now == 20 + schema._SCHEMA_STALL_S
+
+
+def _building_extra_row_store(tmp_path, monkeypatch, status_at, extra_row):
+    """A ready node schema plus one extra row reporting ``status_at(seconds waited)``."""
+    from types import SimpleNamespace
+
+    repo = FalkorLiteRepository(tmp_path / "extra-building.rdb")
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(schema, "time", SimpleNamespace(
+        monotonic=lambda: clock.now, sleep=lambda _s: setattr(clock, "now", clock.now + 1)))
+    monkeypatch.setattr(repo, "_get_db", lambda: SimpleNamespace(select_graph=lambda _name: None))
+
+    def execute(query, *args, **kwargs):
+        if query == "CALL db.constraints()":
+            return _constraints()
+        rows = _indexes()
+        for label, props in schema.UNIQUE_NODES:
+            rows.append({"label": label, "entitytype": "NODE", "status": "OPERATIONAL",
+                         "types": {prop: ["RANGE"] for prop in props}})
+        rows.append({**extra_row, "status": status_at(clock.now)})
+        return rows
+
+    monkeypatch.setattr(repo, "execute", execute)
+    return repo, clock
+
+
+RELATIONSHIP_ROW = {"label": "RELATES_TO", "entitytype": "RELATIONSHIP", "types": {}}
+FULLTEXT_ROW = {"label": "Entity", "entitytype": "NODE", "types": {"name": ["FULLTEXT"]}}
+
+
+def test_relationship_index_under_construction_is_not_ready(tmp_path, monkeypatch):
+    repo, _clock = _building_extra_row_store(
+        tmp_path, monkeypatch,
+        lambda _now: "[Indexing] 1/80: UNDER CONSTRUCTION", RELATIONSHIP_ROW)
+    assert not schema._schema_ready(repo, require_graphiti=False)
+
+
+def test_fulltext_index_under_construction_is_not_ready(tmp_path, monkeypatch):
+    repo, _clock = _building_extra_row_store(
+        tmp_path, monkeypatch, lambda _now: "UNDER CONSTRUCTION", FULLTEXT_ROW)
+    assert not schema._schema_ready(repo, require_graphiti=False)
+
+
+def test_operational_relationship_and_fulltext_rows_are_ready(tmp_path, monkeypatch):
+    for name, extra_row in (("relationship", RELATIONSHIP_ROW), ("fulltext", FULLTEXT_ROW)):
+        path = tmp_path / name
+        path.mkdir()
+        repo, _clock = _building_extra_row_store(path, monkeypatch, lambda _now: "OPERATIONAL", extra_row)
+        assert schema._schema_ready(repo, require_graphiti=False)
+
+
+def test_startup_waits_while_a_relationship_index_build_advances(tmp_path, monkeypatch):
+    repo, clock = _building_extra_row_store(
+        tmp_path, monkeypatch,
+        lambda now: "OPERATIONAL" if now >= 60 else f"[Indexing] {int(now // 5)}/12: UNDER CONSTRUCTION",
+        RELATIONSHIP_ROW)
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert result.success, result.failures
+    assert clock.now == 60
+
+
+def test_startup_refuses_a_relationship_index_build_that_stalls(tmp_path, monkeypatch):
+    repo, clock = _building_extra_row_store(
+        tmp_path, monkeypatch,
+        lambda now: f"[Indexing] {min(int(now), 20)}/80: UNDER CONSTRUCTION", RELATIONSHIP_ROW)
+    result = schema.bootstrap_phase_one(repo, schema_only=True)
+    assert "startup deadline" in result.failures[0]
+    assert clock.now == 20 + schema._SCHEMA_STALL_S
+
+
+@pytest.mark.online
+@pytest.mark.skipif(sys.platform == "win32", reason="embedded FalkorDBLite runs on Linux only")
+def test_real_startup_waits_for_a_relationship_index_build(tmp_path):
+    """Startup must not return while FalkorDB still builds an index on existing edges."""
+    pytest.importorskip("redislite.falkordb_client")
+
+    def building(rows):
+        return [row for row in rows if "UNDER CONSTRUCTION" in str(row.get("status") or "")]
+
+    repo = FalkorLiteRepository(tmp_path / "index-build.rdb")
+    try:
+        # Long facts make the full-text build last seconds, well past the rest of startup.
+        words = " ".join(f"w{i}" for i in range(200))
+        repo.execute("CREATE (:Entity {uuid: \"a\"}), (:Entity {uuid: \"b\"})")
+        for start in range(0, 100_000, 10_000):
+            repo.execute(
+                "MATCH (a:Entity {uuid: \"a\"}), (b:Entity {uuid: \"b\"}) "
+                "UNWIND range($start, $start + 9999) AS i "
+                "CREATE (a)-[:RELATES_TO {uuid: toString(i), fact: $words + i}]->(b)",
+                {"start": start, "words": words},
+            )
+        # Graphiti gives the label a range index first, so the full-text one is a second build.
+        repo.execute("CREATE INDEX FOR ()-[e:RELATES_TO]-() ON (e.uuid)")
+        # A store that already has the required indexes. On a new one, startup queues its own
+        # builds behind this one and so waits for it anyway.
+        assert schema.bootstrap_phase_one(repo, schema_only=True).success
+        repo.execute("CREATE FULLTEXT INDEX FOR ()-[e:RELATES_TO]-() ON (e.fact)")
+        before = building(repo.execute("CALL db.indexes()"))
+        assert [row["label"] for row in before] == ["RELATES_TO"], "the build ended too soon to test"
+
+        result = schema.bootstrap_phase_one(repo, schema_only=True)
+
+        assert result.success, result.failures
+        assert building(repo.execute("CALL db.indexes()")) == []
+    finally:
+        repo.close(force=True)

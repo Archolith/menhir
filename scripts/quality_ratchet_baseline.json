@@ -101,11 +101,7 @@
     "menhir.infrastructure.graphiti_extraction_policy",
     "menhir.infrastructure.graphiti_extraction_policy_anchored_time",
     "menhir.infrastructure.graphiti_resolution_policy",
-    "menhir.infrastructure.graphiti_vector_search",
     "menhir.infrastructure.ingest_receipt_inventory",
-    "menhir.infrastructure.memory_graph_adapter",
-    "menhir.infrastructure.memory_graph_adapter_episode_links",
-    "menhir.infrastructure.memory_graph_adapter_episode_pending",
     "menhir.infrastructure.memory_queries",
     "menhir.infrastructure.memory_queries_candidate",
     "menhir.infrastructure.memory_queries_core",
@@ -154,7 +150,6 @@
     "menhir.infrastructure.typed_assertion_reconciliation",
     "menhir.infrastructure.typed_assertion_repository",
     "menhir.infrastructure.typed_assertion_write_repository",
-    "menhir.infrastructure.vector_indexes",
     "menhir.infrastructure.view_projection_repair",
     "menhir.infrastructure.view_repository",
     "menhir.infrastructure.view_write_repository",
@@ -170,8 +165,7 @@
     "menhir.services.scalar_consolidation",
     "menhir.services.typed_scalar_perception",
     "menhir.services.typed_scalar_persistence",
-    "menhir.services.typed_scalar_service",
-    "menhir.services.view_projection_repair"
+    "menhir.services.typed_scalar_service"
   ],
   "ruff": {
     "ANN401": {

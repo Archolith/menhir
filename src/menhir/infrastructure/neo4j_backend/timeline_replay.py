@@ -169,6 +169,9 @@ class TimelineReplayMixin:
     def close(self) -> None:
         self._store.close()
 
+    async def graphiti_schema_settled(self) -> None:
+        """Nothing to wait for: Neo4j builds indexes safely alongside other writes."""
+
     def prepare_runtime(self) -> None:
         """Run backend-specific recovery before starting graph writers."""
 

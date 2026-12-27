@@ -699,7 +699,7 @@
   },
   "src/menhir/infrastructure/graphiti_client_add_episode.py": {
     "driver": 5,
-    "graphiti": 2,
+    "graphiti": 3,
     "query": 2
   },
   "src/menhir/infrastructure/graphiti_client_construction.py": {
