@@ -174,7 +174,7 @@ class E2EConfig:
 
         On Linux the accepted HTTP sockets from the previous backend sit in TIME_WAIT for
         60s after it stops, and any bind without ``SO_REUSEADDR`` then fails with EADDRINUSE
-        even though nothing is listening. `menhir serve` sets the option, so it can restart
+        even though nothing is listening. `menhir serve` sets it on Linux, so it can restart
         on the same port (tests/test_cli_serve_port.py), but a fresh port keeps the lanes
         independent of that residue, including E2E-7's in-lane restart after a kill.
 

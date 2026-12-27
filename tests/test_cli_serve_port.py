@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +51,7 @@ def _listener() -> socket.socket:
     return listener
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="the port check stays strict on macOS")
 def test_serve_starts_on_a_port_a_stopped_server_just_left(started: list[int]) -> None:
     listener = _listener()
     port = listener.getsockname()[1]

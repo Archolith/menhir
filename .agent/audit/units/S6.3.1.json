@@ -52,7 +52,7 @@
     },
     {
       "id": "I4",
-      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (136-155), the embedding preflight (163-208), then uvicorn.run with workers=1 (212-219)."
+      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (135-155), the embedding preflight (163-208), then uvicorn.run with workers=1 (212-219)."
     },
     {
       "id": "I5",

@@ -130,14 +130,14 @@ def serve(
     # (stop) rather than a crash (retry forever). Best-effort: if the bind probe
     # passes, uvicorn binds for real just below.
     import errno
-    import os
     import socket
 
     _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        if os.name == "posix":
-            # As uvicorn's own bind does: without it, closed connections of a server that just
-            # stopped (TIME_WAIT) fail the probe. On Windows it would allow a port in use.
+        if sys.platform == "linux":
+            # As asyncio's own bind does: without it, closed connections of a server that just
+            # stopped (TIME_WAIT) fail the probe. Linux only: on macOS it would miss a live
+            # server on an overlapping address, such as 0.0.0.0 when this one is 127.0.0.1.
             _probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         _probe.bind((final_host, final_port))
     except OSError as exc:
