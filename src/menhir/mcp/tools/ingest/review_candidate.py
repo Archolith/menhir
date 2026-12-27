@@ -134,6 +134,7 @@ async def _approve(backend: MemoryBackend, uuid: str, scope: dict[str, Any]) -> 
         )
     # The contradiction check can merge the new memory into a near-duplicate, which deletes
     # it; say so rather than report a memory that no longer exists.
+    uuid = uuid.partition("@")[0]
     if await backend.fetch_memory_by_uuid(uuid, **scope) is None:
         return (
             f"Approved candidate {uuid}, then the contradiction check merged it into an "

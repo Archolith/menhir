@@ -110,6 +110,7 @@ class RecallMemory(BaseModel):
     provenance: dict[str, object] | None = None
     # Values this memory's text states that have changed since; omitted when there are none.
     changed_values: list[ValueChangeResponse] | None = None
+    preference_scope: dict[str, Any] | None = None
 
 
 class ScalarAuthorityContributorResponse(BaseModel):
@@ -179,6 +180,7 @@ class SourceMemoryResponse(BaseModel):
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
     changed_values: list[ValueChangeResponse] | None = None
+    preference_scope: dict[str, Any] | None = None
 
 
 class CompactProfileRelationResponse(BaseModel):

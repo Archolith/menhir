@@ -263,8 +263,9 @@ def test_reject_candidate_records_the_candidates_namespace(isolated_telemetry_db
 
 
 @pytest.mark.parametrize("backend", ["neo4j", "falkor"])
+@pytest.mark.parametrize(("handle", "revision"), [("cand-1", "cand-1"), ("cand-1@v2", "v2")])
 def test_reject_candidate_reads_the_namespace_under_the_callers_scope(
-    isolated_telemetry_db: Path, backend: str
+    isolated_telemetry_db: Path, backend: str, handle: str, revision: str
 ) -> None:
     from menhir.infrastructure.candidate_repository import CandidateRepository
     from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
@@ -274,10 +275,11 @@ def test_reject_candidate_reads_the_namespace_under_the_callers_scope(
     repository = CandidateRepository if backend == "neo4j" else FalkorCandidateRepository
     # The scoped read finds nothing: the candidate is not in the caller's namespace.
     fake = _DispatchFakeNeo4j({"DETACH DELETE": [{"rejected": 1}]})
-    assert repository(fake).reject_candidate("cand-1", namespace="ns-b") is False
+    assert repository(fake).reject_candidate(handle, namespace="ns-b") is False
     assert len(fake.calls) == 1
     assert tenant_scope_cypher("n") in fake.calls[0]
-    assert fake.params[0] == {"uuid": "cand-1", **tenant_scope_params("ns-b")}
+    assert "coalesce(n.candidate_revision, n.uuid) = $review_revision" in fake.calls[0]
+    assert fake.params[0] == {"uuid": "cand-1", "review_revision": revision, **tenant_scope_params("ns-b")}
     assert fetch_departures(db_path=isolated_telemetry_db) == []
 
 
