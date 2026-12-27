@@ -47,6 +47,13 @@ def test_format_at_target_is_ok():
     assert format_p95(120_000, 120.0) == "120.0s  (target 120s: ok)"
 
 
+def test_format_grades_the_displayed_value_near_target():
+    # 120049 ms rounds to 120.0s; grading the unrounded value would print
+    # "120.0s (target 120s: MISS)", a visible contradiction.
+    assert format_p95(120_049, 120.0) == "120.0s  (target 120s: ok)"
+    assert format_p95(120_051, 120.0) == "120.1s  (target 120s: MISS)"
+
+
 def test_format_over_target():
     assert format_p95(130_000, 120.0) == "130.0s  (target 120s: MISS)"
 
