@@ -210,7 +210,8 @@ override that refusal.
 If a memory changed namespace during an erase that was limited to its old namespace, every retry is
 refused (`PermissionError`), the row ends in `NEEDS_REVIEW` and the old namespace's writes stay
 blocked. Finish it with `--memory UUID`, the memory the erase was for: naming it lets the erase follow
-the memory and delete it in the namespace it is in now. A dry run with the name warns about this.
+its own parts (the memory, its twin and its source messages) and delete each in the namespace it is in
+now. Everything else stays limited to the old namespace. A dry run with the name lists what moved where.
 
 If the row's stored request cannot be read, replay deletes nothing and leaves it `NEEDS_REVIEW`.
 Finish it by naming what it must remove: `--memory UUID` for a memory erase, `--namespace NAME` for a

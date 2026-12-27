@@ -55,7 +55,7 @@ def _drop(rig: _Rig, uuid: str) -> None:  # noqa: F811
 
 def _move(rig: _Rig, uuid: str) -> None:  # noqa: F811
     rig.repo.execute(
-        "MATCH (n:Episodic {uuid: $u}) SET n.namespace = $ns, n.group_id = $ns",
+        "MATCH (n) WHERE n.uuid = $u OR n.turn_id = $u SET n.namespace = $ns, n.group_id = $ns",
         params={"u": uuid, "ns": rig.other},
     )
 
@@ -135,7 +135,7 @@ def test_an_operator_finishes_a_scoped_erase_by_naming_the_moved_memory(rig, mon
     assert rig.row()["state"] == "NEEDS_REVIEW"
     assert _held_fences(rig) == [rig.ns]
 
-    assert "not limited to one namespace" in finish(memory=target)["warning"]
+    assert f"{target} in {rig.other}" in finish(memory=target)["warning"]
     assert _props(rig, target) is not None
 
     done = finish(apply=True, memory=target)
@@ -143,6 +143,51 @@ def test_an_operator_finishes_a_scoped_erase_by_naming_the_moved_memory(rig, mon
     assert _props(rig, target) is None
     assert _props(rig, bystander) is not None
     assert rig.row()["state"] == "COMMITTED"
+    assert _held_fences(rig) == []
+
+
+@pytest.mark.parametrize("moved", ["episode", "turn"])
+def test_a_named_finish_leaves_a_third_namespace_alone(rig, monkeypatch, moved) -> None:  # noqa: F811
+    """One target moved and the other is gone: only the moved one is followed."""
+    episode = rig.episode("episode", ns=rig.ns)
+    turn = rig.turn("turn", ns=rig.ns)
+    rig.repo.execute(
+        "MATCH (e:Episodic {uuid: $e}), (t:TurnEvidence {turn_id: $t}) CREATE (e)-[:ADMITTED_ON]->(t)",
+        params={"e": episode, "t": turn},
+    )
+    mover, gone = (episode, turn) if moved == "episode" else (turn, episode)
+    by = "turn_evidence_uuid" if gone == turn else "episode_uuids"
+    own = _view(rig, gone, ns=rig.ns, by=by)
+    foreign = _view(rig, gone, ns=f"{rig.ns}-third", by=by)
+    untouched = _props(rig, foreign)
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            rig.adapter, "delete_memory_detailed", lambda *_a, **_k: pytest.fail("stopped here")
+        )
+        with pytest.raises(pytest.fail.Exception):
+            rig.coord.erase_memory(episode, caller_namespace=rig.ns)
+    _move(rig, mover)
+    _drop(rig, gone)
+    row = rig.row()
+    rig.journal.mark_needs_review(row["op_id"], owner_token=row["owner_token"], observed_error="x")
+
+    def finish(**options: Any) -> dict[str, Any]:
+        return saga_operator.complete_erasure(
+            rig.journal, {"EXPLICIT_ERASURE": rig.coord}, row["op_id"], by="alice", **options
+        )
+
+    assert finish(apply=True)["refused"]
+    warning = finish(memory=episode)["warning"]
+    assert f"{mover} in {rig.other}" in warning and gone not in warning
+
+    done = finish(apply=True, memory=episode)
+    assert done["ok"], done
+    left = rig.repo.execute(
+        "MATCH (n) WHERE n.uuid = $u OR n.turn_id = $u RETURN count(n) AS c", params={"u": mover}
+    )
+    assert left[0]["c"] == 0
+    assert (_props(rig, own) or {}).get("summary") == ""
+    assert _props(rig, foreign) == untouched
     assert _held_fences(rig) == []
 
 
