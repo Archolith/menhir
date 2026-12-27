@@ -11,6 +11,8 @@ Design rules (plan 2.2 G-sidecar, 3.5):
   in ``DENYLIST_EXCLUDED`` with a reason.
 * The trigger matches the row's OWN uuid subject column (``node_uuid``, ``episode_uuid``, ...).
   Namespace and session keys are never matched.
+* ``KEEP_ROW_TABLES`` keep the row and lose its text: the call log must still show that the
+  erase itself ran (#892), and its row names the erased uuid.
 * NEVER on ``graph_operations`` or ``graph_operation_subjects``: the saga's own journal row
   indexes its target as a subject.
 * The UPDATE trigger lets a *blanking* write through (NULL, '' or the erasure marker), so the
@@ -33,6 +35,8 @@ DENYLIST_TABLE = "erased_subject_denylist"
 RELEASE_TABLE = "erased_subject_release"
 TRIGGER_PREFIX = "trg_erased_deny_"
 JOURNAL_TABLES = frozenset({"graph_operations", "graph_operation_subjects"})
+#: Tables whose late rows are kept without their content instead of being dropped.
+KEEP_ROW_TABLES = frozenset({"mcp_events"})
 
 _DENYLIST_DDL = (
     f"CREATE TABLE IF NOT EXISTS {DENYLIST_TABLE} ("
@@ -83,13 +87,24 @@ def trigger_statements(
 ) -> list[tuple[str, str]]:
     """``(trigger name, CREATE TRIGGER sql)`` pairs for one content table. Pure: no connection."""
     marker = ERASED_MARKER.replace("'", "''")
-    out = [
-        (
-            f"{TRIGGER_PREFIX}ins_{table}",
-            f"CREATE TRIGGER IF NOT EXISTS {TRIGGER_PREFIX}ins_{table} BEFORE INSERT ON {table} "
-            f"WHEN {_denied(subject_columns)} BEGIN SELECT RAISE(IGNORE); END",
+    insert_name = f"{TRIGGER_PREFIX}ins_{table}"
+    if table in KEEP_ROW_TABLES:
+        # AFTER, because a BEFORE trigger cannot change NEW. The namespace is set here too: for a
+        # row without one, the UPDATE trigger below ignores trg_cf165_mcp_missing_lineage's whole
+        # update, namespace included.
+        blanked = ", ".join(f"{column} = NULL" for column in content_columns)
+        insert_sql = (
+            f"CREATE TRIGGER IF NOT EXISTS {insert_name} AFTER INSERT ON {table} "
+            f"WHEN {_denied(subject_columns)} BEGIN UPDATE {table} SET {blanked}, "
+            "namespace = coalesce(nullif(trim(NEW.namespace), ''), 'default') "
+            "WHERE id = NEW.id; END"
         )
-    ]
+    else:
+        insert_sql = (
+            f"CREATE TRIGGER IF NOT EXISTS {insert_name} BEFORE INSERT ON {table} "
+            f"WHEN {_denied(subject_columns)} BEGIN SELECT RAISE(IGNORE); END"
+        )
+    out = [(insert_name, insert_sql)]
     for column in content_columns:
         name = f"{TRIGGER_PREFIX}upd_{table}_{column}"
         out.append(
@@ -162,6 +177,37 @@ def release_epoch_trigger_statement() -> tuple[str, str]:
     )
 
 
+def _drops_the_row(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?", (name,)
+    ).fetchone()
+    return row is not None and "RAISE(IGNORE)" in str(row[0])
+
+
+def _replace_row_dropping_trigger(conn: sqlite3.Connection, name: str, sql: str) -> None:
+    """Swap an older version's insert trigger for *sql*, in one transaction.
+
+    The name stays the same, so an older process that is still running finds the trigger present
+    and does not add its own back. sqlite3 opens no transaction for DDL, and a gap between the
+    drop and the create would let a late writer's text through.
+    """
+    if not _drops_the_row(conn, name):
+        return
+    own_transaction = not conn.in_transaction
+    if own_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        if _drops_the_row(conn, name):
+            conn.execute(f"DROP TRIGGER {name}")
+            conn.execute(sql)
+        if own_transaction:
+            conn.commit()
+    except sqlite3.Error:
+        if own_transaction:
+            conn.rollback()
+        raise
+
+
 def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
     """Create the denylist and release tables, then triggers for every content table that exists.
 
@@ -179,7 +225,11 @@ def ensure_erasure_denylist(conn: sqlite3.Connection) -> None:
         contents = tuple(c for c in content_cols if c in existing)
         if not subjects or not contents:
             continue
-        for _name, sql in trigger_statements(table, subjects, contents):
+        if table in KEEP_ROW_TABLES and not {"id", "namespace"} <= existing:
+            continue
+        for name, sql in trigger_statements(table, subjects, contents):
+            if table in KEEP_ROW_TABLES and name == f"{TRIGGER_PREFIX}ins_{table}":
+                _replace_row_dropping_trigger(conn, name, sql)
             conn.execute(sql)
     if all(_table_columns(conn, t) for t in _REPLAY_TABLES):
         for _name, sql in (*replay_trigger_statements(), release_epoch_trigger_statement()):
@@ -209,6 +259,7 @@ def drop_erasure_denylist_triggers(conn: sqlite3.Connection, *, drop_table: bool
 
 __all__ = [
     "DENYLIST_TABLE",
+    "KEEP_ROW_TABLES",
     "RELEASE_TABLE",
     "TRIGGER_PREFIX",
     "denylist_plan",

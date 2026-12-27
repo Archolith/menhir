@@ -125,7 +125,13 @@ namespace delete and unmerge do not depend on either switch.
   `transition_artifact`, `supersede_artifact`, `revoke_client`. `resolve_conflict` marks the removed
   node GONE and absorbs its content into the survivor.
 - **`menhir erasure-backfill [--apply] [--redact-unaddressable]`** redacts legacy telemetry rows
-  that erasure could not address.
+  that erasure could not address. Old MCP call log rows (`mcp_events`) with no memory id, namespace
+  or session don't need it: the first start of this version clears their text once and keeps their
+  times and outcomes. If that fails, erases report `erased_incomplete` until a later start
+  finishes it.
+- **The MCP call log keeps a row for each erase call**, and for later calls that name an erased
+  memory. The row holds the memory's id, the time and the outcome, but no text, and stays until
+  normal log cleanup removes it.
 - **`menhir erasure-blank-views [--apply] [--json]`** blanks the Views that erases done before this
   change retired but left with their text: the Views retired with reason
   `contributing_evidence_erased` or `contributing_namespace_erased`, plus every older version

@@ -21,6 +21,11 @@ from pathlib import Path
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.telemetry.erasure_denylist import ensure_erasure_denylist
+from menhir.infrastructure.telemetry.erasure_inventory import (
+    CONTENT_COLUMNS,
+    PRE_CF29_SENTINEL as _PRE_CF29_SENTINEL,
+    unreachable_row_sql,
+)
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 
 logger = logging.getLogger(__name__)
@@ -350,11 +355,6 @@ def _ensure_forward_lineage_guards(conn: sqlite3.Connection) -> None:
         )
 
 
-#: Stamped onto `mcp_events` rows that predate CF-29's identity columns. Deliberately not a
-#: plausible value: no client is named `pre-cf29`, so it can never be mistaken for a real caller.
-_PRE_CF29_SENTINEL = "pre-cf29"
-
-
 def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
     """Ensure current sidecar content has a sound erasure key where one is derivable (CF-165).
 
@@ -474,6 +474,7 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
 
     conn.execute("CREATE TABLE IF NOT EXISTS lab_runs_cleared (done_at TEXT NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS audit_details_cleared (done_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS unreachable_call_text_cleared (done_at TEXT NOT NULL)")
 
 
 def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
@@ -644,10 +645,70 @@ def clear_saved_audit_details_or_warn(conn: sqlite3.Connection, db_path: Path) -
         )
 
 
+#: Rows one transaction of the old call text clear rewrites, so other writers get the lock between.
+_CLEAR_BATCH = 500
+
+
+def clear_unreachable_call_text_once(conn: sqlite3.Connection) -> None:
+    """Null the ``mcp_events`` text no erase can reach, once per sidecar (#894).
+
+    Rows older versions wrote with no node, namespace or session can quote a memory. Ids, times and
+    outcomes stay. Current writers always store a namespace, so no new row matches; that is why the
+    ids can be found without the write lock, and why a second process doing the same is harmless.
+    The marker is written last: a clear that stops half way runs again on the next open. Residue an
+    operator accepted with a waiver is cleared too.
+    """
+    if conn.execute("SELECT 1 FROM unreachable_call_text_cleared LIMIT 1").fetchone():
+        return
+    entries = [entry for entry in CONTENT_COLUMNS if entry.table == "mcp_events"]
+    unreachable = " AND ".join(sorted({f"({unreachable_row_sql(entry)})" for entry in entries}))
+    has_text = " OR ".join(f"({e.column} IS NOT NULL AND {e.column} != '')" for e in entries)
+    blanked = ", ".join(f"{entry.column} = NULL" for entry in entries)
+    last_id = 0
+    while ids := [
+        int(row[0])
+        for row in conn.execute(
+            f"SELECT id FROM mcp_events WHERE id > ? AND {unreachable} AND ({has_text}) "
+            "ORDER BY id LIMIT ?",
+            (last_id, _CLEAR_BATCH),
+        )
+    ]:
+        marks = ",".join("?" for _ in ids)
+        conn.execute(
+            f"UPDATE mcp_events SET {blanked} WHERE id IN ({marks}) AND {unreachable}", ids
+        )
+        conn.commit()
+        last_id = ids[-1]
+    conn.execute(
+        "INSERT INTO unreachable_call_text_cleared (done_at) "
+        "VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+    )
+    conn.commit()
+    _try_checkpoint(conn)
+
+
+def clear_unreachable_call_text_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Run :func:`clear_unreachable_call_text_once`, warning instead of failing the open.
+
+    Until it succeeds the census counts what is left, so an erase reports itself incomplete. Only
+    the exception class is logged: the sqlite message can quote the text being cleared.
+    """
+    try:
+        clear_unreachable_call_text_once(conn)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        logger.warning(
+            "Could not clear old call log text in %s (%s); the next start tries again",
+            db_path, type(exc).__name__,
+        )
+
+
 __all__ = [
     "clear_saved_audit_details_once",
     "clear_saved_audit_details_or_warn",
     "clear_saved_lab_runs_once",
+    "clear_unreachable_call_text_once",
+    "clear_unreachable_call_text_or_warn",
     "ensure_lineage_columns",
     "ensure_replay_observation_schema",
 ]

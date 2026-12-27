@@ -85,6 +85,27 @@ class ContentColumn:
     residual_exempt: str | None = None
 
 
+#: Stamped onto `mcp_events` rows that predate CF-29's identity columns. Deliberately not a
+#: plausible value: no client is named `pre-cf29`, so it can never be mistaken for a real caller.
+PRE_CF29_SENTINEL = "pre-cf29"
+
+
+def unreachable_row_sql(entry: ContentColumn) -> str:
+    """SQL predicate: no key column of the row holds a subject an erase could name.
+
+    The pre-CF-29 stamp in ``session_id`` is not a session, so it counts as empty (#894). Shared by
+    the census and the one-time clear: a row one calls stranded and the other skips would leave
+    every later erase incomplete.
+    """
+    parts = []
+    for col in entry.key_columns:
+        empty = f"{col} IS NULL OR {col} = ''"
+        if col == "session_id":
+            empty += f" OR {col} = '{PRE_CF29_SENTINEL}'"
+        parts.append(f"({empty})")
+    return " AND ".join(parts)
+
+
 #: Journal states an operation never leaves: a row in one of these will not resume, so its
 #: snapshot is no longer undo data for a pending saga. Public so a reader that classifies the
 #: same states (the unmatched-history clear) shares this one declaration.
@@ -177,7 +198,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         note=(
             "Legacy rows can contain memory text; current writers privacy-minimize the preview. "
             "Rows are addressable by a specific node UUID when one exists or by the effective "
-            "namespace for namespace erasure. Pre-lineage NULL/NULL rows remain explicit residue. "
+            "namespace for namespace erasure. The text of pre-lineage rows with no key is cleared "
+            "once on upgrade (clear_unreachable_call_text_once). A row naming an erased uuid "
+            "keeps its metadata and loses its text (erasure_denylist.KEEP_ROW_TABLES). "
             "CF-29 added session_id as a third key. Not for rows lacking a namespace -- the CF-165 "
             "insert trigger stamps 'default' on any row without one -- but so a single "
             "session's calls can be erased WITHOUT erasing the whole silo they landed in. "
@@ -642,6 +665,8 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("lab_runs_cleared", "done_at"),
         # audit_details_cleared -- the audit-details clear's marker row: a timestamp only.
         ("audit_details_cleared", "done_at"),
+        # unreachable_call_text_cleared -- the old call text clear's marker row: a timestamp only.
+        ("unreachable_call_text_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),
