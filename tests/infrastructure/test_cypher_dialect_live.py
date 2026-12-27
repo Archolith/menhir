@@ -140,6 +140,30 @@ def test_is_string_not_null_matches_only_non_null_strings(store: Any, tag: str) 
     }
 
 
+def test_vector_stores_the_list_and_reads_it_back(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    store.execute(
+        f"CREATE (:DialectProbe {{dialect_tag: $t, v: {d.vector('$v')}}})",
+        params={"t": tag, "v": [0.5, -0.25]},
+    )
+    rows = store.execute("MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.v AS v", params={"t": tag})
+    assert [float(x) for x in rows[0]["v"]] == [0.5, -0.25]
+
+
+def test_instant_value_binds_what_instant_parameter_reads(store: Any, tag: str) -> None:
+    d = dialect_for(store)
+    when = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
+    store.execute(
+        f"CREATE (:DialectProbe {{dialect_tag: $t, at: {d.instant_parameter('at')}}})",
+        params={"t": tag, "at": d.instant_value(when)},
+    )
+    rows = store.execute(
+        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) RETURN n.at = {d.instant_parameter('at')} AS same",
+        params={"t": tag, "at": d.instant_value(when)},
+    )
+    assert rows[0]["same"] is True
+
+
 def test_regex_matches_an_anchored_pattern_against_the_whole_string(store: Any, tag: str) -> None:
     d = dialect_for(store)
     store.execute(
