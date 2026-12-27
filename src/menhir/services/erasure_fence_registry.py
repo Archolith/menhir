@@ -171,10 +171,10 @@ COPIERS: tuple[CopierEntry, ...] = (
         "todo, its TEMPORAL reminder, CREATED_FROM and the location writes",
     ),
     CopierEntry(
-        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin._write_locations",
+        _I + "falkor_backend.todos_and_artifacts_todo_create", "FalkorTodoCreateMixin._location_clause",
         "TodoLocation rows derived from the caller's code_ref", Gate.G_COPY,
-        "runs inside create_todo's execute_copy_fenced admission; its statement text lives in "
-        "this helper, which takes the admitted tx as executor",
+        "runs inside create_todo's execute_copy_fenced admission as the location part of its ONE "
+        "statement; this helper only builds that statement's clause text",
         gate_at=(_I + "falkor_backend.todos_and_artifacts_todo_create",
                  "FalkorTodoCreateMixin.create_todo"),
     ),

@@ -17,7 +17,9 @@ from menhir.domain.retention import same_tenant_cypher
 from menhir.domain.secret_scrub import SOURCE_EMBEDDING_INPUT_VERSION
 from menhir.infrastructure.cypher import non_derived_view_cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
+from menhir.infrastructure.falkor_atomic import FalkorCommandPlan
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_future, falkor_now
+from menhir.infrastructure.publish_fence import LINK_COMPLETION_OUTCOMES
 
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -318,34 +320,46 @@ def reembed_scope_state_falkor(
     }
 
 
+_CLEAR_TWIN_LINK_GUARD = """
+OPTIONAL MATCH (n:Episodic {uuid: $episode_uuid}) WHERE n.resolved_episode_uuid = $resolved
+OPTIONAL MATCH (em:ErasureMarker {subject_uuid: $episode_uuid})
+WITH n, count(em) AS em_cnt
+OPTIONAL MATCH (g:Episodic {uuid: $resolved})
+OPTIONAL MATCH (g)-[:MENTIONS]->(ge:Entity)
+WITH n, em_cnt, g, count(ge) AS ge_cnt
+RETURN CASE
+    WHEN n IS NULL OR em_cnt > 0 THEN 'not_linked'
+    WHEN g IS NOT NULL AND (
+        coalesce(n.resolved_extraction_outcome, '') IN $completion_outcomes OR ge_cnt > 0
+    ) THEN 'completed'
+END AS veto
+"""
+
+
 def clear_uncompleted_twin_link_falkor(
     executor: Any, episode_uuid: str, resolved_episode_uuid: str
 ) -> bool:
-    check = executor.execute(
+    # One command: FalkorDB has no rollback, so the unlink and the twin delete commit together.
+    plan = FalkorCommandPlan()
+    plan.guard(
+        _CLEAR_TWIN_LINK_GUARD,
+        {
+            "episode_uuid": episode_uuid,
+            "resolved": resolved_episode_uuid,
+            "completion_outcomes": list(LINK_COMPLETION_OUTCOMES),
+        },
+    )
+    plan.write(
         """
         MATCH (n:Episodic {uuid: $episode_uuid})
-        WHERE n.resolved_episode_uuid = $resolved
-        OPTIONAL MATCH (em:ErasureMarker {subject_uuid: n.uuid})
-        WITH n, count(em) AS em_cnt
-        WHERE em_cnt = 0
-        OPTIONAL MATCH (g:Episodic {uuid: $resolved})
-        WHERE g.processing_state IS NULL
-        OPTIONAL MATCH (g)-[:MENTIONS]->(ge:Entity)
-        WITH n, g, count(ge) AS ge_cnt
-        WHERE g IS NULL OR NOT (
-            coalesce(n.resolved_extraction_outcome, '') IN ['empty_by_policy', 'empty_by_llm']
-            OR ge_cnt > 0
-        )
         REMOVE n.resolved_episode_uuid, n.resolved_extraction_outcome,
                n.resolved_policy_empty_reason, n.resolved_self_bound
-        RETURN count(n) AS cleared
         """,
-        params={"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        {"episode_uuid": episode_uuid},
+        label="unlink",
     )
-    if not check or int(check[0].get("cleared") or 0) == 0:
-        return False
-    # Delete the twin only if it is empty and unreferenced
-    can_del = executor.execute(
+    # Delete the twin only if it is empty and unreferenced.
+    plan.write(
         """
         MATCH (d:Episodic {uuid: $resolved})
         WHERE d.processing_state IS NULL
@@ -363,12 +377,14 @@ def clear_uncompleted_twin_link_falkor(
         WITH d, collect(rc) AS rcs
         FOREACH (r IN rcs | DELETE r)
         DELETE d
-        RETURN 1 AS deleted
         """,
-        params={"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        {"episode_uuid": episode_uuid, "resolved": resolved_episode_uuid},
+        label="twin",
     )
-    _ = can_del
-    return True
+    query, params = plan.compose()
+    rows = executor.execute(query, params=params)
+    outcome = plan.interpret(rows)
+    return outcome.committed
 
 
 def mark_episode_pending_retry_after_falkor(retry_after_s: int) -> str:

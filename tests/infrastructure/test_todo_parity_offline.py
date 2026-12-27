@@ -265,7 +265,8 @@ def test_create_todo_episode_uuid_is_linked_uuid_when_row_returned() -> None:
 
     assert result["episode_uuid"] == "episode-1"
     query, _ = _created_from_call(store)
-    assert query.rstrip().endswith("RETURN ep.uuid AS episode_uuid")
+    assert "ep.uuid AS linked_episode_uuid" in query
+    assert query.rstrip().endswith("linked_episode_uuid AS episode_uuid")
 
 
 def test_create_todo_episode_uuid_none_when_no_row_and_todo_merged() -> None:
@@ -289,11 +290,9 @@ def test_create_todo_link_statement_params_scope_to_todo_namespace() -> None:
     )
 
     _, params = _created_from_call(store)
-    assert params == {
-        "u": result["uuid"],
-        "ep": "episode-1",
-        **tenant_scope_params(normalize_namespace("team")),
-    }
+    scope = tenant_scope_params(normalize_namespace("team"))
+    expected = {"uuid": result["uuid"], "ep": "episode-1", **scope}
+    assert {key: params[key] for key in expected} == expected
 
 
 def test_create_todo_blank_content_refuses_with_no_statement_run() -> None:

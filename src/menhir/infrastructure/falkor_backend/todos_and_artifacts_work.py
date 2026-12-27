@@ -6,7 +6,8 @@ Part of menhir.infrastructure.falkor_backend.todos_and_artifacts; re-exported by
 from __future__ import annotations
 
 import time
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 from uuid import uuid4
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.artifact_reconciliation import (
@@ -18,10 +19,15 @@ from menhir.domain.artifact_reconciliation import (
 )
 from menhir.domain.work_artifact import ArtifactMedium
 from menhir.infrastructure.base.work_artifact_base import BaseWorkArtifactRepository
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
+from menhir.infrastructure.falkor_atomic import FalkorWritePlan, compose_atomic_write
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend.todos_and_artifacts_core import (
     RESOLUTION_RESOLVED, RESOLUTION_UNRESOLVED, _ARTIFACT_RECONCILIATION_CONSTRAINTS,
 )
+
+_T = TypeVar("_T")
+
 
 @graph_operations("work_artifacts")
 class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
@@ -30,6 +36,22 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
     def __init__(self, repo: Any) -> None:
         super().__init__(repo)
         self._repo = repo
+
+    def _write_together(
+        self, executor: FenceExecutor, writes: Callable[[FenceExecutor], _T]
+    ) -> _T:
+        """Send the callback's blind writes as ONE native command: FalkorDB cannot roll back.
+
+        Each ``execute`` on the plan only stages a step. Nothing is dispatched when nothing
+        is staged, and the callback's own value is returned, never the command's rows.
+        """
+        plan = FalkorWritePlan()
+        result = writes(plan)
+        if not plan.steps:
+            return result
+        query, params = compose_atomic_write(plan.steps)
+        executor.execute(query, params)
+        return result
 
     def _is_constraint_error(self, exc: BaseException) -> bool:
         if type(exc).__name__ != "ResponseError":

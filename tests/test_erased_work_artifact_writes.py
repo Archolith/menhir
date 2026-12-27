@@ -260,6 +260,13 @@ def _add_open_questions(repo: Any) -> list[dict[str, Any]]:
 def _recheck_params(store: _Store) -> list[dict[str, Any]]:
     """The params of every G-copy recheck the admission ran."""
     return [params for query, params in store.queries if "AS marked" in query]
+
+
+def _step_names(params: dict[str, Any]) -> list[str]:
+    """The plan step names of one composed Falkor command's params, in statement order."""
+    return [name for name in params if name.startswith("step")]
+
+
 def test_create_artifact_with_an_erase_listed_refuses(engine: str) -> None:
     store = _store(engine, erasing_ops=1)
 
@@ -339,6 +346,14 @@ def test_create_artifact_with_no_erase_writes_its_parts(engine: str) -> None:
 
     assert result["namespace"] == NORMALIZED_NAMESPACE
     assert result["shape"] is not None
+    if engine == "falkor":
+        # The four writes are one composed command, one plan step each.
+        assert len(store.writes) == 1
+        query, params = store.writes[0]
+        assert _step_names(params) == ["step0", "step1", "step2", "step3"]
+        assert params["step0"]["namespace"] == STAMPED_NAMESPACE
+        assert "CREATE (a:WorkArtifact" in query
+        return
     assert len(store.writes) == 4
     assert store.writes[0][1]["namespace"] == STAMPED_NAMESPACE
 
@@ -351,8 +366,11 @@ def test_register_succeeds_on_a_non_reentrant_falkor_write_lock() -> None:
     assert result["applied"] is True
     assert result["namespace"] == NORMALIZED_NAMESPACE
     assert store.admissions == 1
-    assert len(store.writes) == 3
-    assert "CREATE (a:WorkArtifact" in store.writes[0][0]
+    # The three writes are one composed command, one plan step each.
+    assert len(store.writes) == 1
+    query, params = store.writes[0]
+    assert _step_names(params) == ["step0", "step1", "step2"]
+    assert "CREATE (a:WorkArtifact" in query
 
 
 def test_attach_source_refuses_an_erasing_artifact_instead_of_claiming_it(
