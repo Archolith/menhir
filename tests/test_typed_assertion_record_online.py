@@ -1,9 +1,9 @@
 """The typed assertion record statement, executed on both engines (#1507).
 
-The other tests of ``_record_cypher`` look for substrings, which a wrong clause order or a wrong
-FOREACH scope survives. The erase tests go through ``record_assertion``, whose write admission
-refuses a marked source before the statement runs, so they cannot see the statement's own gates.
-The gate tests here switch the admission off to reach them.
+The offline tests of ``_record_cypher`` look for substrings, which a wrong clause order or a wrong
+FOREACH scope survives. The live erase tests go through a write admission that refuses an erased
+source before the statement runs, so they cannot see the statement's own erase gate. The gate
+tests here switch the admission off to reach it.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from menhir.infrastructure import typed_assertion_write_repository as write_repo
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.publish_fence import CopyFenced
 from menhir.infrastructure.typed_assertion_repository import TypedAssertionRepository
+from tests._falkor_indexes import build_installed_indexes
 
 pytestmark = pytest.mark.online
 
@@ -38,6 +39,7 @@ def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
 
     repo = FalkorLiteRepository(tmp_path / "typed-assertion-record.rdb")
     try:
+        build_installed_indexes(repo)
         yield repo
     finally:
         repo.close()
@@ -66,13 +68,17 @@ def case(store: Any) -> SimpleNamespace:
 
 
 @pytest.fixture
-def statement_only(monkeypatch: pytest.MonkeyPatch) -> None:
+def statement_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Run the record statement without the admission checks around it."""
+    calls: list[Any] = []
 
-    def unchecked(store: Any, _key: Any, _epoch: Any, _sources: Any, work: Any) -> Any:
+    def unchecked(store: Any, key: Any, _epoch: Any, _sources: Any, work: Any) -> Any:
+        calls.append(key)
         return work(store)
 
     monkeypatch.setattr(write_repository, "execute_copy_fenced", unchecked)
+    yield
+    assert calls, "the write no longer goes through the replaced admission"
 
 
 def _entity(store: Any, uuid: str, ns: str) -> None:
@@ -137,7 +143,16 @@ def _block_reread(case: SimpleNamespace) -> None:
         params={"u": case.turn})
 
 
-@pytest.mark.parametrize("block", [_mark_erased, _block_reread])
+def _block_reread_of_an_episode(case: SimpleNamespace) -> None:
+    """The claim's source is an episode rather than a turn."""
+    case.store.execute(
+        "MATCH (t:TurnEvidence {turn_id: $u}) DETACH DELETE t", params={"u": case.turn})
+    case.store.execute(
+        "CREATE (:Episodic {uuid: $u, namespace: $ns, group_id: $ns, claim_reread_blocked: true})",
+        params={"u": case.turn, "ns": case.ns})
+
+
+@pytest.mark.parametrize("block", [_mark_erased, _block_reread, _block_reread_of_an_episode])
 def test_the_statement_writes_nothing_for_a_blocked_source(
     case: SimpleNamespace, statement_only: None, block: Any
 ) -> None:
@@ -152,7 +167,7 @@ def test_the_statement_writes_for_an_open_source(
     case: SimpleNamespace, statement_only: None
 ) -> None:
     # The control: without a mark the same call stores the claim, so the refusals are the gates'.
-    # The marker of another source must not matter.
+    # A marker that names something other than the source must not matter.
     case.store.execute("CREATE (:ErasureMarker {subject_uuid: $u})", params={"u": case.subject})
     written = _record(case, case.claim)
     assert written["created"] and not written["binding_pending"]
@@ -184,6 +199,7 @@ def test_a_blocked_reread_still_accepts_the_stored_claim(
     _block_reread(case)
     again = _record(case, replace(case.claim, evidence_tier="user"))
     assert again["assertion_id"] == first and not again["created"]
+    assert _versions(case)[first]["tier"] == "user"
     with pytest.raises(CopyFenced):
         _record(case, replace(case.claim, value=40, perceiver_version="v2"))
     assert list(_versions(case)) == [first]
@@ -221,14 +237,15 @@ def test_another_value_from_no_newer_version_is_kept_but_not_current(
 
 def test_writing_a_claim_again_only_raises_its_evidence_tier(case: SimpleNamespace) -> None:
     first = _record(case, case.claim)["assertion_id"]
-    for tier, stored in (("user", "user"), ("agent", "user")):
+    # "manual" ranks above the first tier and below "user", so it also proves the rank was stored.
+    for tier in ("user", "manual", "agent"):
         again = _record(case, replace(case.claim, evidence_tier=tier))
         assert again["assertion_id"] == first
         assert not again["created"] and not again["superseded_prior"]
         assert _current(case) == [first]
         versions = _versions(case)
         assert list(versions) == [first]
-        assert versions[first]["tier"] == stored
+        assert versions[first]["tier"] == "user"
         assert versions[first]["superseded"] is False
 
 
@@ -243,6 +260,8 @@ def test_a_newer_version_for_another_subject_does_not_take_the_claim(
     assert written["binding_mismatch"] and not written["superseded_prior"]
     assert _current(case) == [first]
     assert _replacements(case) == []
-    assert _versions(case)[first]["superseded"] is False
+    versions = _versions(case)
+    assert set(versions) == {first, written["assertion_id"]}
+    assert versions[first]["superseded"] is False
     assert _owners(case, first) == [case.subject]
     assert _owners(case, written["assertion_id"]) == []
