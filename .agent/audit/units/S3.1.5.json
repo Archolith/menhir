@@ -10,6 +10,7 @@
   ],
   "watches": [
     "src/menhir/domain/namespace.py",
+    "src/menhir/domain/query_privacy.py",
     "src/menhir/domain/recall_visibility.py",
     "src/menhir/domain/retrieval_tuning.py",
     "src/menhir/infrastructure/episode_lifecycle_self.py",

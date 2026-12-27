@@ -21,6 +21,7 @@ from menhir.domain.work_artifact import (
     QuestionStatus,
     question_statuses_allowing,
 )
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 
 
 class QuestionMixin(ABC):
@@ -58,15 +59,21 @@ class QuestionMixin(ABC):
         if not rows:
             return []
 
-        self.neo4j.execute(
-            """
-            MATCH (a:WorkArtifact {artifact_uuid: $uuid})
-            UNWIND $rows AS row
-            CREATE (a)-[:HAS_OPEN_QUESTION]->(q:OpenQuestion)
-            SET q += row
-            """,
-            {"uuid": artifact_uuid, "rows": rows},
-        )
+        def work(tx: FenceExecutor) -> None:
+            tx.execute(
+                """
+                MATCH (a:WorkArtifact {artifact_uuid: $uuid})
+                UNWIND $rows AS row
+                CREATE (a)-[:HAS_OPEN_QUESTION]->(q:OpenQuestion)
+                SET q += row
+                """,
+                {"uuid": artifact_uuid, "rows": rows},
+            )
+
+        # ADR 0028: the question write is one admission for the artifact's own silo. A
+        # missing artifact keeps today's answer -- the rows it was handed -- and is written
+        # nothing against.
+        self._admit_artifact_write(artifact_uuid, work)
         return rows
 
     def answer_question(

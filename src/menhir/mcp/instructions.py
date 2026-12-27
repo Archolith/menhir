@@ -23,7 +23,7 @@ identifiers.
 
 Start with one focused recall naming the component and decision. For code-linked questions, pass \
 file_context and file_context_project. Rephrase only if evidence is missing. \
-include_invalidated=true adds superseded facts attached to returned memories; it is not \
+include_invalidated=true adds more superseded facts attached to returned memories; it is not \
 exhaustive history search.
 
 Recall returns summaries and facts, plus a separate section of raw source \
@@ -45,4 +45,5 @@ or degraded results; continue from local evidence only when sufficient. Use auth
 Store durable, verified lessons when permitted; never secrets. Write a decision together with its \
 reason and the alternative rejected, so a later "why" can be recalled. Use add_memory_and_track \
 when the write must be recallable in this session; keep its episode id and observe that id with \
-get_enrichment_status, never by writing again. Otherwise use add_memory."""
+get_enrichment_status, never by writing again. For standing instructions use add_preference with general, project, situation or unknown. \
+Only mark scope explicit when the user states it. Otherwise use add_memory."""

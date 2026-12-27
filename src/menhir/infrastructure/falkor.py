@@ -8,12 +8,13 @@ This backend is not yet selectable by production configuration.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 import os
 import re
 import shutil
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -24,16 +25,22 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
-from menhir.domain.temporal import parse_iso8601
+from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_identity_binding import NestedTarget
+    from menhir.infrastructure.structure_publication import SaveStep
     from menhir.infrastructure.structure_write_fence import WriteAttribution
 
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+#: FalkorDB applies a write's own timeout only when a server maximum is set, but that maximum also
+#: stops statements that pass no timeout (a large erase). So it is about 24 days: no real limit.
+SERVER_TIMEOUT_MAX_MS = 2**31 - 1
 
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
@@ -44,26 +51,6 @@ try:  # Windows exclusive file locking
     import msvcrt as _msvcrt
 except ImportError:  # pragma: no cover - POSIX
     _msvcrt = None  # type: ignore[assignment]
-
-
-def decode_instant(value: datetime | str) -> datetime:
-    """Decode an instant without discarding offset or sub-microsecond precision."""
-    if not isinstance(value, (datetime, str)):
-        raise TypeError("Falkor instant must be a datetime or ISO timestamp")
-    if isinstance(value, str) and re.search(r"\.\d{7,}", value):
-        raise ValueError("Falkor instant exceeds the shared microsecond precision")
-    parsed = value if isinstance(value, datetime) else parse_iso8601(value)
-    if parsed is None:
-        raise ValueError("invalid Falkor instant")
-    # Matches Graphiti ensure_utc and Menhir's existing naive-time convention.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
-def encode_instant(value: datetime | str) -> str:
-    """Canonical UTC spelling shared with the pinned Graphiti Falkor driver."""
-    return decode_instant(value).isoformat()
 
 
 def repair_key(
@@ -207,10 +194,6 @@ def _extract_fence_episode_uuid(fence: Any, kwargs: dict[str, Any]) -> str | Non
     return str(reserved) if reserved else None
 
 
-def _is_fence_veto(exc: BaseException) -> bool:
-    return type(exc).__name__ in {"PublishFenced", "CopyFenced", "FenceLost"}
-
-
 def _strip_nul_bytes(value: Any) -> Any:
     if isinstance(value, str):
         return value.replace("\x00", "")
@@ -245,31 +228,64 @@ def _build_shared_falkor_session_class(base_cls: type, repo: FalkorLiteRepositor
             fence = _extract_publish_fence(args, kwargs)
             if fence is None:
                 return await func(self, *args, **kwargs)
-            claim = fence.claim
-            episode_uuid = _extract_fence_episode_uuid(fence, kwargs)
-            from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
-
-            namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
-            async with repo.fence_locks.hold_async([namespace_key]):
-                try:
-                    return await func(self, *args, **kwargs)
-                except BaseException as exc:
-                    if not _is_fence_veto(exc) and episode_uuid:
-                        try:
-                            cleanup_unlinked_twin(
-                                repo,
-                                q_uuid=claim.q_uuid,
-                                episode_uuid=episode_uuid,
-                            )
-                        except Exception:
-                            logger.exception(
-                                "Falkor unlinked-twin cleanup failed for q_uuid=%s episode_uuid=%s",
-                                claim.q_uuid,
-                                episode_uuid,
-                            )
-                    raise
+            return await _run_composed_publish(self, repo, fence, func, args, kwargs)
 
     return _SharedFalkorSession
+
+
+def _clean_params(params: dict[str, object]) -> dict[str, object]:
+    """What ``run`` sends for these params: Graphiti's instant strings, no NUL bytes."""
+    from graphiti_core.utils.datetime_utils import convert_datetimes_to_strings
+
+    return _strip_nul_bytes(convert_datetimes_to_strings(dict(params)))
+
+
+async def _run_composed_publish(
+    session: object,
+    repo: FalkorLiteRepository,
+    fence: object,
+    func: Callable[..., Awaitable[_T]],
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+) -> _T:
+    """A fenced publish as ONE native command (#1483): nothing is written unless all of it is.
+
+    Graphiti's bulk write and the fence hooks run against a ``PublishCapture``; the composed
+    command is then dispatched under the namespace lock, which still orders the publish against
+    an erase. ``falkor_publish.dispatch_publish`` maps the reply and settles an interrupted
+    dispatch. A failed command leaves nothing behind, so no twin cleanup is needed; the startup
+    sweep still removes twins that older versions left.
+    """
+    from menhir.infrastructure.falkor_publish import (
+        PublishCapture,
+        PublishDispatch,
+        dispatch_publish,
+    )
+    from menhir.infrastructure.publish_fence import PublishFenced, claim_lock_key
+
+    claim = getattr(fence, "claim")
+    episode_uuid = _extract_fence_episode_uuid(fence, kwargs) or ""
+    namespace_key = await asyncio.to_thread(claim_lock_key, repo, claim, error=PublishFenced)
+
+    async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
+        return (await session.run(query, **params)).data()  # type: ignore[attr-defined]
+
+    await repo.graphiti_schema_settled()
+    async with repo.fence_locks.hold_async([namespace_key]):
+        capture = PublishCapture(repo, _clean_params)
+        result = await func(capture, *args, **kwargs)
+        await dispatch_publish(
+            capture,
+            PublishDispatch(
+                q_uuid=str(claim.q_uuid),
+                episode_uuid=episode_uuid,
+                dispatch_id=uuid4().hex,
+                send=send,
+                settle=repo.execute,
+                veto=PublishFenced,
+            ),
+        )
+        return result
 
 
 _CLEANUP_UNLINKED_TWIN_CYPHER = """
@@ -440,14 +456,30 @@ class FalkorLiteRepository:
             if self._closed:
                 raise RuntimeError("Falkor repository is closed")
             if self._db is None:
-                from redis.backoff import NoBackoff
+                from redis.backoff import ConstantBackoff, NoBackoff
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
                 self._acquire_file_lock()
                 try:
-                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
-                except Exception:
+                    # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    # The new server's socket file can exist just before it accepts connections, so
+                    # opening retries. Opening writes nothing; every later command must not retry.
+                    # The retries also apply while a large file loads: up to about a minute.
+                    db = FalkorDB(
+                        str(self.path), retry=Retry(ConstantBackoff(0.05), 10), socket_timeout=None
+                    )
+                    try:
+                        db.client.set_retry(Retry(NoBackoff(), 0))
+                        db.client.execute_command(
+                            "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
+                        )
+                    except BaseException:
+                        with contextlib.suppress(Exception):  # keep the first error
+                            db.close()
+                        raise
+                    self._db = db
+                except BaseException:
                     self._release_file_lock()
                     raise
             return self._db
@@ -513,7 +545,10 @@ class FalkorLiteRepository:
             db = self._get_db()
             if self._driver is None:
                 from falkordb.asyncio import FalkorDB
-                from graphiti_core.driver.falkordb_driver import FalkorDriver, FalkorDriverSession
+                from graphiti_core.driver.falkordb_driver import (
+                    FalkorDriver,
+                    FalkorDriverSession,
+                )
                 from redis.asyncio.retry import Retry
                 from redis.backoff import NoBackoff
 
@@ -538,6 +573,20 @@ class FalkorLiteRepository:
                 self._driver = SharedGraphDriver(falkor_db=client, database=self.database)
             return self._driver
 
+    async def graphiti_schema_settled(self) -> None:
+        """Wait for the index build Graphiti's driver starts when it is created.
+
+        A composed publish that overlaps that first build is not safe on falkordblite 0.11.0:
+        in a local probe 5 of 20 such commands crashed the server and 3 more missed nodes they
+        had just written, while 20 of 20 passed once the build had finished. Its errors are
+        Graphiti's to report; this only orders the publish after it.
+        """
+        task = getattr(self._driver, "_init_task", None)
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            return
+        with contextlib.suppress(Exception):
+            await asyncio.shield(task)
+
     def execute(
         self,
         query: str,
@@ -561,6 +610,8 @@ class FalkorLiteRepository:
 
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
+        # A write queued behind a long one can use up its limit while waiting; accepted
+        # because a stopped write is undone in full and its caller retries.
         try:
             result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
             rows = _rows_from_falkor_result(result)
@@ -618,8 +669,11 @@ class FalkorLiteRepository:
         self, claim: Any, scan: Any, session_id: str, user_id: str,
         observation_at: int | None = None,
         attribution: WriteAttribution | None = None,
+        step: SaveStep | None = None,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> dict[str, int]:
-        """Publish this specific structure operation in one guarded native command."""
+        """Publish a scan, or one *step* of a folder-by-folder save, in one guarded native command."""
+        from menhir.infrastructure.falkor_structure_publication import project_publication_plan
         from menhir.infrastructure.structure_write_fence import (
             StaleStructureScan,
             StructureNameOwned,
@@ -629,12 +683,13 @@ class FalkorLiteRepository:
             structure_name_owners,
         )
 
-        query, params = _project_publication_statement(
+        publication = project_publication_plan(
             self, claim, scan, session_id, user_id, observation_at=observation_at,
-            attribution=attribution,
+            attribution=attribution, step=step, nested_targets=nested_targets,
         )
-        rows = self.execute(query, params)
-        if not rows:
+        query, params = publication.plan.compose()
+        outcome = publication.plan.interpret(self.execute(query, params))
+        if not outcome.committed:
             owners = structure_name_owners(self, str(scan.name), claim.project_id)
             if owners:
                 raise StructureNameOwned(
@@ -644,18 +699,31 @@ class FalkorLiteRepository:
             if observation_at is not None:
                 raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
-        return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
+        return {"entities": publication.entities, "edges": publication.edges(outcome)}
+
+    def _disconnect_other_clients(self) -> None:
+        """Drop every other connection so redislite really stops the server on close.
+
+        The file lock means every other connection is this process's own.
+        """
+        try:
+            self._db.client.client_kill_filter(_type="normal", skipme=True)
+        except Exception:
+            logger.warning("could not disconnect other Falkor clients before close", exc_info=True)
 
     def close(self, *, force: bool = False) -> None:
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
+                # The final save and shutdown have no time limit on purpose; stopping the save
+                # would lose data.
                 if force:
                     try:
                         self._db.client.save()
                     finally:
                         try:
+                            self._disconnect_other_clients()
                             self._db.close()
                         finally:
                             self._release_file_lock()
@@ -663,6 +731,7 @@ class FalkorLiteRepository:
                     return
                 self._db.client.save()
                 try:
+                    self._disconnect_other_clients()
                     self._db.close()
                 finally:
                     self._release_file_lock()
@@ -722,180 +791,3 @@ def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> t
         except FileExistsError:
             raise ValueError("the destination RDB already exists") from None
     return identity
-
-
-_PROJECT_PARAMETER_TOKENS = re.compile(
-    r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`(?:``|[^`])*`|//[^\n]*|/\*.*?\*/"
-    r"|\$(?P<parameter>[A-Za-z_][A-Za-z0-9_]*)",
-    re.DOTALL,
-)
-_PROJECT_TERMINAL_COUNT = re.compile(r"\bRETURN\s+count\([^)]*\)\s+AS\s+(cnt|deleted|updated)\s*$", re.IGNORECASE)
-
-
-def _bind_project_parameters(query: str, parameters: dict[str, Any], name: str) -> str:
-    """Namespace parameters for the fixed project operation, preserving literals/comments."""
-
-    def replace(match: re.Match[str]) -> str:
-        parameter = match.group("parameter")
-        if parameter is not None:
-            if parameter == "project_now":
-                return match.group(0)
-            if parameter not in parameters:
-                raise ValueError(f"missing structure parameter {parameter}")
-            return f"${name}.{parameter}"
-        return match.group(0)
-
-    return _PROJECT_PARAMETER_TOKENS.sub(replace, query)
-
-
-def _project_publication_statement(
-    repository: Any,
-    claim: Any,
-    scan: Any,
-    session_id: str,
-    user_id: str,
-    observation_at: int | None = None,
-    attribution: WriteAttribution | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Prepare only StructureGraphWriter's project operation, never arbitrary callbacks.
-
-    Mtime reads determine the shared Python incremental/partial policy. Recheck the exact
-    inputs in the atomic command. Write results used only for diagnostic counters are
-    deferred; batch-edge counts and the exact-one completion assertion execute server-side.
-    """
-    from menhir.infrastructure.project_identity_binding import root_key_for
-    from menhir.infrastructure.structure_queries import StructureGraphWriter
-    from menhir.infrastructure.structure_write_fence import (
-        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
-        record_cypher_for,
-    )
-
-    if (
-        scan.project_id != claim.project_id
-        or scan.identity_generation != claim.generation
-        or root_key_for(scan.root_path) != claim.root_key
-    ):
-        raise ValueError("scan identity disagrees with publication claim")
-    if type(scan.scan_generation) is not int or scan.scan_generation < 1:
-        raise ValueError("project publication requires a positive scan generation")
-    reads: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = []
-    paths: set[str] = set()
-
-    class ReadCapture:
-        def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-            rows = repository.execute(query, params)
-            for row in rows:
-                if not row.get("path") or row["path"] in paths:
-                    raise ValueError("ambiguous structural mtime identity")
-                paths.add(row["path"])
-            reads.append((query, dict(params), sorted(rows, key=lambda row: (row["path"], row["mtime"]))))
-            return rows
-
-    mtimes = StructureGraphWriter(ReadCapture()).get_file_mtimes(scan.name, scan.project_id)
-    steps: list[tuple[str, dict[str, Any], str, bool]] = []
-
-    class WriteCapture:
-        edge_batch = False
-
-        def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-            # Unexpected reads must not be answered with fabricated application state.
-            plain = _PROJECT_PARAMETER_TOKENS.sub("", query)
-            if not re.search(r"\b(MERGE|CREATE|SET|DELETE|REMOVE)\b", plain):
-                raise ValueError("unrecognized project read during write planning")
-            match = _PROJECT_TERMINAL_COUNT.search(query.strip())
-            alias = match.group(1).lower() if match else "project_rows"
-            steps.append((query, dict(params), alias, self.edge_batch))
-            return [{"cnt": 0, "deleted": 0, "updated": 1}]
-
-    capture = WriteCapture()
-
-    class Planner(StructureGraphWriter):
-        @property
-        def _edge_clock_expression(self) -> str:
-            return "$project_now"
-
-        def get_file_mtimes(self, project_name: str, project_id: str | None = None) -> dict[str, float]:
-            if project_name != scan.name or project_id != scan.project_id:
-                raise ValueError("unrecognized project mtime read")
-            return dict(mtimes)
-
-        def _stored_scanner_schema(self, project_name: str, project_id: str | None) -> int | None:
-            if project_name != scan.name or project_id != scan.project_id:
-                raise ValueError("unrecognized project scanner schema read")
-            return StructureGraphWriter(repository)._stored_scanner_schema(project_name, project_id)
-
-        def _write_edges_batch(self, *args: Any, **kwargs: Any) -> int:
-            capture.edge_batch = True
-            try:
-                return super()._write_edges_batch(*args, **kwargs)
-            finally:
-                capture.edge_batch = False
-
-    counts = Planner(capture).write_project(scan, session_id, user_id)
-    if not steps or steps[-1][2] != "updated" or any(step[2] == "updated" for step in steps[:-1]):
-        raise ValueError("unrecognized project completion contract")
-    parameters: dict[str, Any] = {
-        "project_id": claim.project_id,
-        "project_entities": counts["entities"],
-        "project_fixed_edges": counts["edges"],
-    }
-    parameters["project_now"] = encode_instant(datetime.now(UTC))
-    parameters.update({
-        "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
-        "identity_generation": claim.generation, "scan_generation": scan.scan_generation,
-        "observation_at": observation_at,
-    })
-    parameters["structure_name"] = str(scan.name)
-    if attribution is not None:
-        parameters.update(attribution.params())
-    parts = [
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
-        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        "WITH p AS identity, true AS gate",
-    ]
-    for i, (query, params, rows) in enumerate(reads):
-        name = f"read{i}"
-        parameters[name], parameters[f"snapshot{i}"] = params, rows
-        body = _bind_project_parameters(query, params, name)
-        parts.append(f"""
-CALL {{ WITH gate
-    CALL {{ WITH gate WITH gate WHERE gate {body} }}
-    WITH path, mtime ORDER BY path, mtime
-    RETURN collect({{path:path,mtime:mtime}}) AS actual{i}
-}}
-WITH identity, gate, actual{i}
-WHERE coalesce(actual{i}=$snapshot{i},false)
-""")
-    # Record the observation only after the mtime snapshot gates: a gate that filters the row
-    # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
-    # keeps its row or raises, and a raise rolls this SET back with the writes.
-    # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
-    parts.append("WITH identity AS p" + record_cypher_for(attribution))
-    parts.append("WITH 0 AS stage_initial")
-    previous = "stage_initial"
-    edge_counts = ["$project_fixed_edges"]
-    for i, (query, params, alias, edge_batch) in enumerate(steps):
-        name, result = f"step{i}", f"stage{i}"
-        parameters[name] = params
-        body = _bind_project_parameters(query, params, name)
-        if alias == "project_rows":
-            body += " RETURN count(*) AS project_rows"
-        parts.append(f"""
-CALL {{ WITH {previous}
-    CALL {{ WITH {previous} WITH {previous} WHERE {previous}>=0 {body} }}
-    RETURN sum({alias}) AS {result}
-}}
-""")
-        if edge_batch:
-            edge_counts.append(result)
-        previous = result
-    parts.append(
-        # A zero range step is a native execution error: failed postconditions roll back
-        # all preceding writes. The step depends on the actual completion count.
-        f"RETURN size(range(0,0,CASE WHEN {previous}=1 THEN 1 ELSE 0 END)) AS committed, "
-        f"$project_entities AS entities, toInteger({'+'.join(edge_counts)}) AS edges"
-    )
-    return "\n".join(parts), parameters

@@ -147,6 +147,7 @@ def test_create_raw_capture_entity_scrubs_content_and_name() -> None:
     repo.neo4j = _neo4j()
     repo.create_raw_capture_entity(
         "e1", f"name {GITHUB}", f"content {AWS}", "default", "s", "u", "claude-code",
+        read_epoch=0,
     )
     _assert_scrubbed(repo.neo4j)
 

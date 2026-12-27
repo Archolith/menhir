@@ -21,38 +21,58 @@ from `mcp` or `api`, so a guard placed here cannot be bypassed by choosing a dif
 REST handlers, the internal backend dispatch, and MCP tools all funnel into the same backend
 methods, and the check runs there.
 
-**Two lookups, and the second one is the point.** Refusing whenever an object is not found IN
-the caller's namespace would also refuse when it is not in the graph AT ALL -- and absent is not
-an ownership violation. `delete_memory` proves it has to work that way: `graph_already_absent`
-is how a merge leaves the node it absorbed, whose stored content must still be erasable. So
-absent-everywhere proceeds, and only an object that demonstrably belongs to another silo is
-refused.
+**Two guards: one for reads, one for writes.** `foreign_object_refusal` asks whether the caller
+may SEE an object, and is what the next two paragraphs describe. `foreign_object_write_refusal`
+asks whether the caller may CHANGE it: one unscoped lookup, and the stored namespace must be
+exactly the caller's, so it also refuses shared default-silo objects (#941). Artifact and todo
+reads widen to the shared silo, so the read guard admits every shared object; a write must not.
+
+**Two lookups, and the second one is the point** (the read guard). Refusing whenever an object
+is not found IN the caller's namespace would also refuse when it is not in the graph AT ALL --
+and absent is not an ownership violation. `delete_memory` proves it has to work that way:
+`graph_already_absent` is how a merge leaves the node it absorbed, whose stored content must
+still be erasable. So absent-everywhere proceeds, and only an object that demonstrably belongs
+to another silo is refused.
 
 **What this does not claim.** `group_id` remains the load-bearing isolation boundary at the
 engine layer; this is defense-in-depth at the service boundary, the same standing as the
 `namespace` node property it reads. It is also two round trips, leaving a narrow window where an
-object's namespace could change between them.
+object's namespace could change between them (the read guard; the write guard has one lookup).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Awaitable, Callable
 
 from menhir.config import MemorySettings
+from menhir.domain.namespace import DEFAULT_NAMESPACE, normalize_namespace
 
 from .request_context import get_request_session
 
 
-def pinned_namespace_for(client_name: str | None, settings: MemorySettings) -> str:
-    """The namespace `client_name` is pinned to by `MENHIR_CLIENT_NAMESPACES`, or "" when none.
+def _active_namespace_pin_for(client_name: str | None, settings: MemorySettings) -> str | None:
+    """Resolve the active configured pin, keeping absence outside the namespace value.
 
-    For callers with no request session, such as the Claude Code hooks, which act for the client
-    named by `MENHIR_CLIENT_NAME`. `pinned_namespace` resolves request callers through this too.
+    This is a policy lookup, not request-input or storage normalization. An empty
+    setting remains inactive under the existing config contract. The literal
+    default pin and named pins are returned unchanged.
     """
     key = (client_name or "").strip().lower()
     if not key:
-        return ""
-    return (settings.client_namespaces or {}).get(key, "")
+        return None
+    configured = (settings.client_namespaces or {}).get(key)
+    return None if configured == "" else configured
+
+
+def pinned_namespace_for(client_name: str | None, settings: MemorySettings) -> str:
+    """Return the client's pin, or the legacy empty-string marker when unpinned.
+
+    This also serves callers without a request session, such as the Claude Code
+    hooks acting for the client named by MENHIR_CLIENT_NAME.
+    """
+    pin = _active_namespace_pin_for(client_name, settings)
+    return "" if pin is None else pin
 
 
 def pinned_namespace(settings: MemorySettings | None = None) -> str:
@@ -104,12 +124,112 @@ async def foreign_object_refusal(
     return f"Refused: {label} {uuid} exists but is outside namespace {ns}."
 
 
+async def foreign_object_write_refusal(
+    *,
+    uuid: str,
+    namespace: str,
+    lookup: Callable[..., Awaitable[Any]],
+    label: str,
+) -> str | None:
+    """The MUTATION form of :func:`foreign_object_refusal`: the object must be exactly the caller's.
+
+    `foreign_object_refusal` asks "may this caller see it", and for families whose reads widen to
+    the shared default silo (artifacts and todos: ``lookup(uuid, namespace=ns)`` matches ``ns``
+    OR ``default``) the answer includes every shared object. That is right for a read and wrong
+    for a write: a client pinned to ``a`` that supersedes a shared artifact moves its status for
+    every client (#941). The repositories already state the write rule, in artifact
+    ``transition_status`` and todo ``close_stale_todos``: scoped exactly, not
+    requested-plus-default.
+
+    So this does one UNSCOPED lookup and compares the stored namespace itself, rather than trusting
+    a scoped lookup whose widening it cannot see. One round trip removes the gap between
+    `foreign_object_refusal`'s two lookups, but not the gap between this check and the write it
+    guards: the artifact writes do not re-check the namespace in their own query, so a namespace
+    change between the two is not caught (``transition_status`` does match it in the query).
+
+    The lookup should return the object's ``namespace``. A missing, NULL or blank value reads as
+    the default silo, through ``normalize_namespace``: ``''`` is a spelling of the default silo
+    (``namespace_spellings``), and todo readers already treat an absent property as default. So
+    such an object is refused for every caller scoped elsewhere, and is the own object of a
+    caller scoped to ``default``, never admitted to anyone else. The scoped reads and
+    ``transition_status`` compare the raw value instead, so they miss such a row; that only
+    matters for rows no current writer makes (artifact and todo writes stamp
+    ``normalize_namespace``'s value, and the 2026-08 migration rewrote NULL to ``default``).
+
+    A shared object's refusal uses the same ``outside_namespace`` code as another silo's: for a
+    write, both mean "not yours to change". Its message names the shared namespace, so a caller
+    can tell the two apart.
+
+    **Where the lookup is not unscoped.** In remote mode `BackendClient.get_artifact` goes through
+    `/api/internal/backend`, which forces a pinned caller's namespace onto it, so the lookup comes
+    back as the widened read. A shared object is still found and refused; another silo's object
+    reads as absent and passes this guard. It does not reach the write: the same route refuses a
+    pinned caller every operation without a ``namespace`` parameter, which includes each write
+    this guard protects, and the backend methods behind those writes check again with a lookup
+    that no route re-pins (``require_own_object(exact=True)``).
+
+    ``None`` means proceed: the caller is unscoped, the object is exactly theirs, or it does not
+    exist anywhere (absent is not an ownership violation, as above).
+    """
+    ns = (namespace or "").strip()
+    if not ns:
+        return None
+    found = await lookup(uuid)
+    if found is None:
+        return None
+    stored = (
+        found.get("namespace") if isinstance(found, Mapping)
+        else getattr(found, "namespace", None)
+    )
+    mine = normalize_namespace(ns)
+    owner = normalize_namespace(stored)
+    if owner == mine:
+        return None
+    if owner == DEFAULT_NAMESPACE:
+        return (
+            f"Refused: {label} {uuid} is in the shared default namespace, and a caller scoped "
+            f"to namespace {mine} cannot change it. Nothing was changed. {_UNSCOPED_NEXT_STEP}"
+        )
+    # The owner is deliberately not named: a pinned client must not learn another silo's name
+    # by probing uuids, and the read guard's refusal never named it either.
+    return (
+        f"Refused: {label} {uuid} exists but is outside namespace {mine}. Nothing was changed. "
+        "Change it from a client in the namespace that owns it, or ask an operator."
+    )
+
+
+#: The next step for a write refused only because the caller is scoped (docs/usability Must).
+_UNSCOPED_NEXT_STEP = (
+    "To change it, call without a namespace from a client that is not pinned to one, or ask an "
+    "operator."
+)
+
+
+def read_only_for_scope(stored_namespace: object, scope: str | None) -> bool:
+    """Whether a caller scoped to *scope* can see this object but not change it (#941).
+
+    True only for a scoped caller and an object stored in another namespace: in a scoped read
+    that is a shared default-silo object, which :func:`foreign_object_write_refusal` refuses to
+    change. Listings use it to mark such rows, so an agent is not offered a write it will be
+    refused. The same normalization as that guard, so the two cannot disagree.
+    """
+    target = (scope or "").strip()
+    if not target:
+        return False
+    return normalize_namespace(stored_namespace) != normalize_namespace(target)
+
+
+#: The mark a listing puts on a row :func:`read_only_for_scope` is true for.
+SHARED_READ_ONLY_MARK = "[shared: read-only here]"
+
+
 async def require_own_object(
     *,
     uuid: str,
     lookup: Callable[..., Awaitable[Any]],
     label: str = "object",
     settings: MemorySettings | None = None,
+    exact: bool = False,
 ) -> None:
     """Raise ``PermissionError`` when the PINNED caller named another silo's object.
 
@@ -122,15 +242,47 @@ async def require_own_object(
 
     An unpinned deployment resolves to "" and this returns immediately, so behaviour is
     unchanged for anyone not using per-client namespaces.
+
+    ``exact`` selects :func:`foreign_object_write_refusal`, the rule for a write: the object must
+    be in the pinned namespace itself, not the shared default silo the family's reads widen to
+    (#941). Artifact and todo writes use it.
     """
     ns = pinned_namespace(settings)
     if not ns:
         return
-    refusal = await foreign_object_refusal(
+    guard = foreign_object_write_refusal if exact else foreign_object_refusal
+    refusal = await guard(
         uuid=uuid, namespace=ns, lookup=lookup, label=label
     )
     if refusal:
         raise PermissionError(refusal)
+
+
+#: Operations whose `namespace` is the TARGET of a whole-silo mutation, with the verb each uses
+#: in its refusal. Every surface that injects the pin -- the MCP tool contract and the internal
+#: backend dispatch -- must refuse a foreign value for these instead of forcing the pin onto it
+#: (#1380, #1642). The backend methods refuse too, but only the caller's ORIGINAL value can be
+#: checked, and a surface that rewrites it first hands the backend the caller's own silo.
+NAMESPACE_TARGET_OPERATIONS: dict[str, str] = {
+    "delete_namespace": "delete",
+    "reset_namespace": "reset",
+    "promote_namespace_scope": "promote",
+}
+
+
+def namespace_target_refusal(requested: str | None, *, pin: str, action: str) -> str | None:
+    """The refusal for a pinned caller that named another namespace as a mutation target.
+
+    Returns None when the target is allowed: unpinned, unnamed, or the caller's own silo. Takes
+    the pin as an argument so each surface can resolve it the way the rest of that surface does.
+    """
+    target = (requested or "").strip()
+    if pin and target and target != pin:
+        return (
+            f"Refused: this client is pinned to namespace {pin!r} and cannot {action} "
+            f"namespace {target!r}."
+        )
+    return None
 
 
 def require_namespace_target(requested: str | None, *, action: str,
@@ -151,11 +303,9 @@ def require_namespace_target(requested: str | None, *, action: str,
     """
     target = (requested or "").strip()
     pin = pinned_namespace(settings)
-    if pin and target and target != pin:
-        raise PermissionError(
-            f"Refused: this client is pinned to namespace {pin!r} and cannot {action} "
-            f"namespace {target!r}."
-        )
+    refusal = namespace_target_refusal(target, pin=pin, action=action)
+    if refusal:
+        raise PermissionError(refusal)
     # A pinned caller that named nothing gets its own silo rather than a server-wide default.
     return target or pin
 

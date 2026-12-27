@@ -196,3 +196,51 @@ def test_belief_scorer_saturates_instead_of_overflowing_on_extreme_evidence() ->
         ],
     )
     assert supported.probability >= 1 - 1e-12
+
+
+def test_belief_evidence_rejects_nan_inf_and_negative_strength() -> None:
+    """S4.1.7 F02: NaN/Inf/negative strength must raise instead of saturating to SAFE_TO_ASSERT."""
+    import pytest
+
+    for bad in (float("nan"), float("inf"), float("-inf"), -0.1):
+        with pytest.raises(ValueError, match="strength"):
+            BeliefEvidence(EvidenceSignal.TEST_PASSED, strength=bad)
+
+
+def test_belief_scorer_empty_weights_and_defensive_copy() -> None:
+    """S4.1.7 F04/F07: empty signal_weights stays empty and caller dict mutations do not leak."""
+    candidate = BeliefCandidate(id="c1", statement="s", candidate_type=BeliefCandidateType.FIX)
+    empty_scorer = BeliefScorer(signal_weights={})
+    res = empty_scorer.score(candidate, [BeliefEvidence(EvidenceSignal.LATER_CONFIRMED)])
+    assert res.probability == 0.5
+    assert res.support == 0.0
+
+    weights = {EvidenceSignal.TEST_PASSED: 1.0}
+    scorer = BeliefScorer(signal_weights=weights)
+    weights[EvidenceSignal.TEST_PASSED] = 10.0
+    after = scorer.score(candidate, [BeliefEvidence(EvidenceSignal.TEST_PASSED)])
+    assert after.support == 1.0
+
+
+def test_superseded_head_mid_probability_is_do_not_assert() -> None:
+    """S4.1.7 F05: SUPERSEDED head at p=0.60 must return DO_NOT_ASSERT, not MENTION_WITH_UNCERTAINTY."""
+    bucket = BeliefScorer.classify(
+        head=BeliefHead.SUPERSEDED, probability=0.60, support=0.4, contradiction=0.0
+    )
+    assert bucket is RecallBucket.DO_NOT_ASSERT
+
+
+def test_build_recall_packet_preserves_r3_buckets() -> None:
+    """S4.1.7 F03: build_recall_packet must not drop HISTORICAL_ONLY/ANERGIC_CURRENT/BLOCKED."""
+    from menhir.domain.belief import BeliefScore
+
+    c = BeliefCandidate(id="c1", statement="s", candidate_type=BeliefCandidateType.FIX)
+    scores = [
+        BeliefScore(c, BeliefHead.CURRENT, 0.7, 0.7, 0.0, 1, RecallBucket.HISTORICAL_ONLY),
+        BeliefScore(c, BeliefHead.CURRENT, 0.8, 0.8, 0.0, 1, RecallBucket.ANERGIC_CURRENT),
+        BeliefScore(c, BeliefHead.CURRENT, 0.2, 0.0, 0.5, 1, RecallBucket.BLOCKED),
+    ]
+    packet = BeliefScorer().build_recall_packet(scores)
+    assert len(packet.historical_only) == 1
+    assert len(packet.anergic_current) == 1
+    assert len(packet.blocked) == 1

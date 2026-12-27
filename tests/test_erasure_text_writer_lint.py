@@ -12,6 +12,10 @@ Run ``python -m tests.test_erasure_text_writer_lint`` to print the census as mar
 Known blind spots (the scanner is static): Cypher assembled from runtime data (``str.join`` over
 variables, dict-driven clause lists), queries read from files, and writers reached only through
 ``getattr``. Writers whose variable cannot be bound to a label are reported with label ``?``.
+
+No ``menhir.*`` entry may be UNFENCED: every module writer is gated or an argued EXEMPT. The
+remaining UNFENCED entries are owner-accepted operator scripts and their note must start with
+``owner-accepted:``. ``UNFENCED_ALLOWLIST_MAX`` is a ratchet; it never rises.
 """
 
 from __future__ import annotations
@@ -21,12 +25,14 @@ import re
 import sqlite3
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 
 from menhir.infrastructure.graph_text_inventory import (
+    NO_TEXT_RECORD_TYPES,
     inventoried_labels,
     inventoried_pairs,
     is_text_property,
@@ -40,7 +46,7 @@ REPO = Path(__file__).resolve().parents[1]
 DEFAULT_ROOTS = (REPO / "src" / "menhir", REPO / "scripts")
 
 #: Recorded ceiling for UNFENCED registry entries (ratchet: lower it when R2 closes entries).
-UNFENCED_ALLOWLIST_MAX = 11  # seeded at 15 by the R1 census; R2 closed CF-332, CF-327, CF-338
+UNFENCED_ALLOWLIST_MAX = 2  # seeded at 15; R2 closed CF-332/327/338, ADR 0028 merge, undo, assertions
 
 _PH = "__X__"
 
@@ -576,7 +582,53 @@ def _units(stmts: list[ast.stmt], mod: _Mod, res: _Resolver, cls: str) -> list[t
     return units
 
 
-def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
+_STMT_FENCE_PARTS = ("__CALL_fence_idle_cypher__", "erasure_epoch", "$read_epoch")
+_STMT_FENCE_LOCK = "MERGE (f:EvidenceNamespaceFence"
+# Statements of a G_STMT writer that write no memory text, matched whole (whitespace collapsed).
+_TOUCH = "MATCH (n:__X__ {uuid:$u}) SET n.last_accessed=__X__, n += $refresh"
+_STMT_FENCE_EXEMPT: dict[str, frozenset[str]] = {
+    "ViewWriteVersionMixin._write_version": frozenset({
+        _TOUCH,  # FalkorDB; the unchanged-value METRIC touch: lifecycle stamps and a receipt id
+        _TOUCH + " RETURN n.uuid",  # Neo4j; the same touch
+        # A clause of the checked create statement, resolved again as its own unit. It stores an id.
+        "FOREACH (_ IN CASE WHEN turn_ref_live THEN [1] ELSE [] END | "
+        "SET n.turn_evidence_uuid = $guarded_turn)",
+    }),
+}
+
+
+def _text_writes(
+    text: str, func_bind: dict[str, set[str]],
+) -> list[tuple[str, str, int]]:
+    """``(label, prop, char_offset)`` for every write of inventoried text in one statement."""
+    local = _bindings(text)
+    return [
+        (lab, prop, off)
+        for var, label, prop, off in _writes(text)
+        for lab in sorted({label} if label else (local.get(var) or func_bind.get(var) or {"?"}))
+        if _is_text(lab, prop)
+    ]
+
+
+def _stmt_fenced(
+    qualname: str, units: list[tuple[str, int]], func_bind: dict[str, set[str]],
+) -> bool:
+    """Every statement that writes text locks the fence and checks it before its first text write."""
+    exempt = _STMT_FENCE_EXEMPT.get(qualname, frozenset())
+    checked = False
+    for text, _line in units:
+        writes = _text_writes(text, func_bind)
+        if not writes or " ".join(text.split()) in exempt:
+            continue
+        before = _blank_strings(text)[:min(off for _lab, _prop, off in writes)]
+        lock = before.find(_STMT_FENCE_LOCK)
+        if lock < 0 or not all(part in before[lock:] for part in _STMT_FENCE_PARTS):
+            return False
+        checked = True
+    return checked
+
+
+def _evidence(stmts: list[ast.stmt], text: str, *, stmt_fenced: bool = False) -> tuple[str, ...]:
     # Python identifiers plus resolved query units. Raw source includes comments
     # and docstrings, which can describe a missing gate as easily as a real one.
     names = set()
@@ -603,6 +655,8 @@ def _evidence(stmts: list[ast.stmt], text: str) -> tuple[str, ...]:
         ev.append("g_q")
     if ("fence_lock_cypher" in both or "EvidenceNamespaceFence" in both) and "created_epoch" in both:
         ev.append("g_create")
+    if stmt_fenced:  # per statement, not pooled: a checked one must not cover an unchecked one
+        ev.append("stmt_fence")
     return tuple(ev)
 
 
@@ -616,22 +670,18 @@ def _scan_unit_set(
         for var, labs in _bindings(text).items():
             func_bind[var] |= labs
     all_text = "\n".join(t for t, _ in units)
-    evidence = _evidence(stmts, all_text)
+    evidence = _evidence(
+        stmts, all_text, stmt_fenced=_stmt_fenced(qualname, units, func_bind))
     sites: list[Site] = []
     seen: set[tuple[str, str, int]] = set()
     for text, line in units:
-        local = _bindings(text)
-        for var, label, prop, off in _writes(text):
-            labels = {label} if label else (local.get(var) or func_bind.get(var) or {"?"})
-            for lab in sorted(labels):
-                if not _is_text(lab, prop):
-                    continue
-                ln = line + text.count("\n", 0, off)
-                key = (lab, prop, ln)
-                if key in seen:
-                    continue
-                seen.add(key)
-                sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
+        for lab, prop, off in _text_writes(text, func_bind):
+            ln = line + text.count("\n", 0, off)
+            key = (lab, prop, ln)
+            if key in seen:
+                continue
+            seen.add(key)
+            sites.append(Site(mod.rel, qualname, lab, prop, ln, evidence))
     return sites
 
 
@@ -724,6 +774,26 @@ def test_unfenced_entries_are_tagged() -> None:
     assert not bad, "UNFENCED entries without an R2/P5/owner-accepted/UNTRIAGED tag: " + "; ".join(bad)
 
 
+def test_no_menhir_entry_is_unfenced() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and c.module.startswith("menhir.")
+    ]
+    assert not bad, "a menhir.* writer must be gated, not UNFENCED: " + "; ".join(bad)
+
+
+def test_unfenced_entries_are_owner_accepted() -> None:
+    copiers, _entry, gate = _registry()
+    bad = [
+        f"{c.module}:{c.function}: {c.note!r}"
+        for c in copiers
+        if c.gate is gate.UNFENCED and not c.note.startswith("owner-accepted:")
+    ]
+    assert not bad, "UNFENCED entries are owner-accepted and must say so: " + "; ".join(bad)
+
+
 def test_exempt_entries_carry_a_reason() -> None:
     copiers, _entry, gate = _registry()
     bad = [f"{c.module}:{c.function}" for c in copiers if c.gate is gate.EXEMPT and len(c.note) < 12]
@@ -741,6 +811,7 @@ def test_unfenced_allowlist_only_shrinks() -> None:
 
 _EVIDENCE_FOR_GATE = {
     "G_COPY": {"copy_fenced"},
+    "G_STMT": {"stmt_fence"},
     "G_FENCED": {"run_fenced", "check_fence", "copy_fenced"},
     "G_Q": {"g_q"},
     "G_CREATE": {"g_create"},
@@ -755,9 +826,67 @@ def test_claimed_gates_have_evidence() -> None:
     bad = []
     for c in copiers:
         need = _EVIDENCE_FOR_GATE.get(c.gate.name)
-        if need and not (by_key.get((c.module, c.function), set()) & need):
+        have = _function_evidence(*c.gate_at) if c.gate_at else by_key.get((c.module, c.function), set())
+        if need and not (have & need):
             bad.append(f"{c.module}:{c.function} claims {c.gate.name} but shows none of {sorted(need)}")
     assert not bad, "registry gate claims without evidence in the function: " + "; ".join(bad)
+
+
+@lru_cache(maxsize=1)
+def _default_index() -> dict[str, _Mod]:
+    """The repo's index, built once: parsing the tree per registry entry took most of a minute."""
+    return _build_index(DEFAULT_ROOTS)
+
+
+def _function_evidence(module: str, qualname: str) -> set[str]:
+    """Gate evidence of a function that writes no text itself (``CopierEntry.gate_at``)."""
+    mod = _default_index()[module]
+    return {
+        item
+        for scope in _scopes(mod)
+        if scope.node is not None and scope.qualname == qualname
+        for item in _evidence(scope.stmts, "")
+    }
+
+
+_RECORD_TEXT_NAMES = frozenset({"_record_cypher", "_RECORD_CYPHER"})
+
+
+def _record_text_uses(roots) -> list[tuple[str, str, int]]:
+    """(module, enclosing qualname, line) of every use of the record statement's builder or constant.
+
+    Imports and ``__all__`` strings are not uses."""
+    uses: list[tuple[str, str, int]] = []
+
+    def walk(node: ast.AST, module: str, qualname: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = qualname
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = f"{qualname}.{child.name}" if qualname else child.name
+            name = (
+                child.id if isinstance(child, ast.Name)
+                else child.attr if isinstance(child, ast.Attribute) else None
+            )
+            if name in _RECORD_TEXT_NAMES:
+                uses.append((module, qualname or "<module>", child.lineno))
+            walk(child, module, inner)
+
+    for name, mod in _build_index(roots).items():
+        walk(mod.tree, name, "")
+    return uses
+
+
+def test_record_statement_runs_only_in_its_gate() -> None:
+    """``gate_at`` points the lint at one caller; a second caller would be unprotected."""
+    copiers, _entry, _gate = _registry()
+    entry = next(c for c in copiers if c.function == "_record_cypher")
+    assert entry.gate_at is not None
+    stray = [
+        f"{module}:{function}:{line}"
+        for module, function, line in _record_text_uses(DEFAULT_ROOTS)
+        if module != entry.module and (module, function) != entry.gate_at
+    ]
+    assert not stray, "the typed-assertion record statement is used outside its gate: " + "; ".join(stray)
 
 
 # --------------------------------------------------------------------------- T14 extras
@@ -982,3 +1111,289 @@ def guarded(neo):
     assert {site.function: site.gate_evidence for site in sites} == {
         "w": (), "guarded": ("run_fenced",),
     }
+
+
+@pytest.mark.parametrize(
+    "missing", ["", "idle", "epoch", "param", "second", "unlocked", "late"])
+def test_statement_fence_evidence_needs_every_part_in_every_text_statement(
+    tmp_path, missing,
+) -> None:
+    where = " AND ".join(part for name, part in (
+        ("idle", "{fence_idle_cypher('f')}"),
+        ("epoch", "coalesce(f.erasure_epoch, 0) = 0"),
+        ("param", "$read_epoch IS NULL"),
+    ) if name != missing)
+    lock = "MERGE (f:EvidenceNamespaceFence {{namespace_key: $k}}) WITH f "
+    write = "MATCH (n:Entity) SET n.content = $c "
+    if missing == "late":  # the check follows the write it should guard
+        statement = f'f"{lock}{write}WITH f WHERE {where} RETURN f"'
+    else:
+        statement = f'f"{lock}WHERE {where} {write}"'
+    body = f"def w(neo):\n    neo.execute({statement})\n"
+    if missing == "second":
+        body += (
+            "    neo.execute('MERGE (f:EvidenceNamespaceFence {namespace_key: $k}) "
+            "WITH f MATCH (n:Entity) SET n.content = $c')\n"
+        )
+    if missing == "unlocked":
+        body += "    neo.execute('MATCH (n:Entity) SET n.content = $c')\n"
+    sites = collect_text_writers([_write_tree(tmp_path, body)])
+    assert sites
+    assert all(("stmt_fence" in s.gate_evidence) is (missing == "") for s in sites)
+
+
+# --- Unit 6: offline check B, every created record type is classified -------------------------
+
+#: Record types graphiti_core itself creates. Community and Saga are never caused by Menhir:
+#: Menhir never calls build_communities/update_communities (no reference in src/menhir; the one
+#: add_episode call at graphiti_client_add_episode.py:726-733 passes no update_communities, which
+#: defaults to False at graphiti_core/graphiti.py:1999, and build_communities is only reached from
+#: that flag at graphiti_core/graphiti.py:2386 or the explicit method at graphiti_core/graphiti.py:2764),
+#: and it never passes saga to add_episode (graphiti_client_add_episode.py:726-733 omits it; the
+#: default is saga=None at graphiti_core/graphiti.py:2006, and SagaNode is created only by
+#: _get_or_create_saga at graphiti_core/graphiti.py:778-779 from the isinstance(saga, str) branch
+#: at graphiti_core/graphiti.py:1531-1538).
+_GRAPHITI_CORE_RECORD_TYPES: frozenset[str] = frozenset(
+    {
+        "Community",
+        "Entity",
+        "Episodic",
+        "Saga",
+        "HAS_EPISODE",
+        "HAS_MEMBER",
+        "MENTIONS",
+        "NEXT_EPISODE",
+        "RELATES_TO",
+    }
+)
+
+#: Create sites whose type the static scanner cannot resolve: (path, function) -> why the site is
+#: still safe. Every unresolved CREATE/MERGE/SET-label site must be listed here or the check fails.
+_UNRESOLVED_CREATE_SITES: dict[tuple[str, str], str] = {
+    (
+        "src/menhir/infrastructure/base/work_artifact_base_relationships.py",
+        "RelationshipMixin.link_artifacts",
+    ): "relationship type comes from the fixed ARTIFACT_RELATIONS whitelist",
+    (
+        "src/menhir/infrastructure/correlation_queries_core.py",
+        "<module>",
+    ): "FalkorDB snapshot restore substitutes a saved relationship type parameter",
+    (
+        "src/menhir/infrastructure/correlation_queries_snapshots.py",
+        "CorrelationSnapshotMixin.restore_merge_snapshot",
+    ): "native restore emits one literal pattern per validated saved relationship type",
+    (
+        "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_lifecycle.py",
+        "FalkorTodoLifecycleMixin._lifecycle_transition",
+    ): "relationship type comes from the fixed todo link/supersession whitelist",
+    (
+        "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_read.py",
+        "FalkorTodoReadMixin.link_memory_to_todo",
+    ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
+    (
+        "src/menhir/infrastructure/structure_queries_adopt.py",
+        "AdoptMixin._adopt_statements",
+    ): "relationship type comes from the fixed ANCHORED_TO/REFERENCES_FILE/CALLS/CONTAINS_REPO set",
+    (
+        "src/menhir/infrastructure/structure_queries_writes.py",
+        "StructureWritesMixin._write_edges_batch",
+    ): "relationship type is one of the compile-time structure edge kinds",
+    (
+        "src/menhir/infrastructure/todo_repository_lifecycle.py",
+        "TodoLifecycleMixin._lifecycle_transition",
+    ): "relationship type comes from the fixed todo link/supersession whitelist",
+    (
+        "src/menhir/infrastructure/todo_repository_links.py",
+        "TodoLinksMixin.link_memory_to_todo",
+    ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
+    (
+        "src/menhir/snapshot/snapshot_structure.py",
+        "write_snapshot_structure",
+    ): "relationship type comes from the structure scan's fixed relation set",
+    (
+        "src/menhir/infrastructure/view_write_repository_write.py",
+        "ViewWriteVersionMixin._write_version",
+    ): "node label is the View label passed into the write plan",
+}
+
+_IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
+_LABEL_TOKEN = r"(?:`[^`]+`|" + _IDENT + r"|\$\([^)]*\))"
+_CREATED_NODE_RE = re.compile(
+    r"(?<![A-Za-z0-9_$])\(\s*(?:" + _IDENT + r"\s*)?"
+    r"((?::\s*" + _LABEL_TOKEN + r")+)"
+)
+_CREATED_REL_RE = re.compile(
+    r"\[\s*(?:" + _IDENT + r"\s*)?:\s*([^\]]+)\]"
+)
+_SET_LABEL_RE = re.compile(
+    r"^\s*(" + _IDENT + r")\s*(:\s*" + _LABEL_TOKEN + r"(?:\s*:\s*" + _LABEL_TOKEN + r")*)"
+)
+_LABEL_IN_SPEC_RE = re.compile(r":\s*(`[^`]+`|" + _IDENT + r"|\$\([^)]*\))")
+
+
+class CreatedRecordType(NamedTuple):
+    kind: str  # "node" or "relationship"
+    label: str  # record type, or "?" when the scanner could not resolve it
+    raw: str  # unnormalized token from the Cypher text
+    path: str
+    function: str
+    line: int
+
+
+def _normalized_record_type(token: str) -> str | None:
+    token = token.strip().strip("`")
+    if not token:
+        return None
+    if token.startswith("$") or _PH in token or token.startswith("__"):
+        return "?"
+    if not token[0].isupper():
+        return None
+    return token
+
+
+def _created_from_text(text: str) -> list[tuple[str, str, int]]:
+    """Every (kind, raw type, char offset) created by CREATE/MERGE/SET-label in *text*."""
+    blank = _blank_strings(text)
+    depth = _depths(blank)
+    found: list[tuple[str, str, int]] = []
+    for kw, start, end, reg_depth in _regions(blank, depth):
+        segment = blank[start:end]
+        if kw in ("CREATE", "MERGE"):
+            if kw == "CREATE" and re.match(
+                r"\s*(INDEX|CONSTRAINT|DATABASE|USER|ROLE)\b", segment
+            ):
+                continue
+            for match in _CREATED_NODE_RE.finditer(segment):
+                for token in _LABEL_IN_SPEC_RE.findall(match.group(1)):
+                    found.append(("node", token, start + match.start(1)))
+            for match in _CREATED_REL_RE.finditer(segment):
+                spec = match.group(1).split("{")[0].split("*")[0]
+                for part in re.split(r"[|:]", spec):
+                    if part.strip():
+                        found.append(
+                            ("relationship", part.strip(), start + match.start(1))
+                        )
+        elif "SET" in kw:
+            for offset, item in _split_top(segment, reg_depth, depth, start):
+                match = _SET_LABEL_RE.match(item)
+                if match:
+                    for token in _LABEL_IN_SPEC_RE.findall(match.group(2)):
+                        found.append(
+                            ("node", token, start + offset + match.start(2))
+                        )
+    return found
+
+
+def collect_created_record_types(roots: object) -> list[CreatedRecordType]:
+    """Collect every node label and relationship type created by the given source roots."""
+    index = _build_index(roots)
+    resolver = _Resolver(index)
+    created: list[CreatedRecordType] = []
+
+    def scan(mod: object, function: str, units: list[tuple[str, int]]) -> None:
+        for text, base_line in units:
+            for kind, raw, offset in _created_from_text(text):
+                label = _normalized_record_type(raw)
+                if label is None:
+                    continue
+                line = base_line + text.count("\n", 0, offset)
+                created.append(
+                    CreatedRecordType(
+                        kind, label, raw, mod.rel, function, line
+                    )
+                )
+
+    for mod in index.values():
+        for scope in _scopes(mod):
+            if scope.node is None:
+                continue
+            scan(mod, scope.qualname, _units(scope.stmts, mod, resolver, scope.cls))
+        module_scope = next(s for s in _scopes(mod) if s.node is None)
+        units = _units(module_scope.stmts, mod, resolver, "")
+        for name, node in mod.consts.items():
+            if (mod.name, name) in resolver.used:
+                continue
+            text = resolver.eval(node, mod, "")
+            if text is not None:
+                units.append((text, getattr(node, "lineno", 0)))
+        for (class_name, name), node in mod.class_consts.items():
+            if (mod.name, f"{class_name}.{name}") in resolver.used:
+                continue
+            text = resolver.eval(node, mod, class_name)
+            if text is not None:
+                units.append((text, getattr(node, "lineno", 0)))
+        scan(mod, "<module>", units)
+    return created
+
+
+def _record_type_problems(roots: object) -> list[str]:
+    created = collect_created_record_types(roots)
+    inventory = set(inventoried_labels())
+    no_text = set(NO_TEXT_RECORD_TYPES)
+    problems: list[str] = []
+    for name in sorted(inventory & no_text):
+        problems.append(f"record type listed in both inventory and NO_TEXT: {name}")
+    for entry in created:
+        if entry.label == "?":
+            site = (entry.path, entry.function)
+            if site not in _UNRESOLVED_CREATE_SITES:
+                problems.append(
+                    f"unresolved created {entry.kind} label {entry.raw!r} at "
+                    f"{entry.path}:{entry.line} ({entry.function})"
+                )
+        elif entry.label not in inventory and entry.label not in no_text:
+            problems.append(
+                f"unclassified created {entry.kind} {entry.label} at "
+                f"{entry.path}:{entry.line} ({entry.function})"
+            )
+    created_labels = {entry.label for entry in created if entry.label != "?"}
+    for name in sorted((inventory | no_text) - created_labels):
+        if name not in _GRAPHITI_CORE_RECORD_TYPES:
+            problems.append(
+                f"stale classified record type {name}: not created by src/menhir "
+                "and not a graphiti_core type"
+            )
+    return problems
+
+
+def test_every_created_record_type_is_classified():
+    """Every label and relationship type created by src/menhir is classified.
+
+    Limit: this check catches a NEW created label/relationship type (or a new SET n:Label), but it
+    does not catch a new text PROPERTY on an already classified non-Entity type.
+    """
+    problems = _record_type_problems([REPO / "src" / "menhir"])
+    assert problems == [], "\n".join(problems)
+
+
+def test_created_record_check_reports_a_new_label(tmp_path: Path) -> None:
+    body = "def w(neo):\n    neo.execute('CREATE (n:NewRecordLabel {uuid: $u})')\n"
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NewRecordLabel" in report
+
+
+def test_created_record_check_reports_a_new_relationship_type(tmp_path: Path) -> None:
+    body = (
+        "def w(neo):\n"
+        "    neo.execute('CREATE (a:Entity)-[:NEW_REL_TYPE]->(b:Entity)')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NEW_REL_TYPE" in report
+
+
+def test_created_record_check_reports_a_set_label(tmp_path: Path) -> None:
+    body = (
+        "def w(neo):\n"
+        "    neo.execute('MATCH (n:Entity {uuid: $u}) SET n:NewSetLabel')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "NewSetLabel" in report
+
+
+def test_created_record_check_reports_an_unresolvable_label(tmp_path: Path) -> None:
+    body = (
+        "def w(neo, label):\n"
+        "    neo.execute(f'CREATE (n:{label} {{uuid: $u}})')\n"
+    )
+    report = "\n".join(_record_type_problems([_write_tree(tmp_path, body)]))
+    assert "unresolved created" in report

@@ -18,7 +18,8 @@
     "src/menhir/domain/query_intent.py",
     "src/menhir/domain/intent_affinity.py",
     "src/menhir/domain/artifact_role.py",
-    "src/menhir/domain/self_reinforcement.py"
+    "src/menhir/domain/self_reinforcement.py",
+    "src/menhir/domain/metadata_strings.py"
   ],
   "entry_points": [
     "src/menhir/services/retrieval_oracles.py#default_oracles",

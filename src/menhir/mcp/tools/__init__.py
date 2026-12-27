@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from menhir.mcp.contracts import assert_tool_scopes_declared, validate_tool_metadata
+from menhir.mcp.contracts_query_auth import register_query_auth_tools
 
 from typing import TYPE_CHECKING
 
@@ -15,8 +16,11 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 ALL_TOOLS = INGEST_TOOLS + RECALL_TOOLS + CONFLICT_TOOLS + OPS_TOOLS
-__all__ = ["ALL_TOOLS", "register_all_tools", "registered_tools"]
+# The query-auth allowlist is derived from ALL_TOOLS, but contracts_query_auth must not import
+# this package (that closed an import cycle), so the tool classes are pushed to it instead.
+register_query_auth_tools(ALL_TOOLS)
 
+__all__ = ["ALL_TOOLS", "register_all_tools", "registered_tools"]
 
 def registered_tools() -> list[type]:
     """The tools this process will actually expose.

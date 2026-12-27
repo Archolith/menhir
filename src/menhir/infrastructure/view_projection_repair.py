@@ -14,10 +14,14 @@ identity captured by the claim.
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erasure_fence import fence_lock_cypher
+from menhir.infrastructure.erasure_fence_cypher import fence_idle_cypher
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import silo_key_cypher
 
@@ -80,6 +84,22 @@ class ViewProjectionRepairClaim:
 #: a resume would then count as done at the approved ``as_of``.
 INGEST_APPLY_SCALAR_REBUILD = "INGEST_APPLY_SCALAR_REBUILD"
 OPERATION_SCOPED_KINDS = (INGEST_APPLY_SCALAR_REBUILD,)
+
+
+class ScalarReceiptsFenced(RuntimeError):
+    """A receipt was not created because a target namespace is being erased.
+
+    Nothing was written by the refused statement. Run the same call again once the erase has
+    finished. The message names no namespace: a key can describe erased content.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("a target namespace is being erased; receipt not created")
+
+
+def target_fence_keys(namespaces: Iterable[str]) -> list[str]:
+    """Distinct fence keys of target namespaces, sorted (the lock order); blank is ``default``."""
+    return sorted({str(ns).strip() or "default" for ns in namespaces})
 
 
 @graph_operations("view_projection_repairs")
@@ -165,8 +185,6 @@ class ViewProjectionRepairRepository:
             MERGE (f:EvidenceNamespaceFence {namespace_key: namespace_key})
             ON CREATE SET f.generation = 0, f.created_at = datetime()
             SET r.subject_uuid = coalesce(r.subject_uuid, source.view_subject_uuid),
-                r.predicate = coalesce(r.predicate, source.view_predicate),
-                r.domain = coalesce(r.domain, source.view_domain),
                 r.view_subtype = coalesce(r.view_subtype, source.view_subtype)
             WITH r, f, namespace_key
             SET r.status = 'claimed',
@@ -248,36 +266,54 @@ class ViewProjectionRepairRepository:
         The key embeds ``operation_id``, so a resumed run never re-opens a completed receipt and
         never touches another producer's. ``view_key`` is synthetic: no real View carries it, so
         ``complete`` checks only lease, token and fence generation for these receipts.
+
+        Fence rule (P): the statement locks the fence of every namespace in the batch (sorted key
+        order) and creates nothing if any of them lists an erase. The check and the MERGE are one
+        statement, after the locks. It always returns one row with ``closed``; a closed batch
+        raises ``ScalarReceiptsFenced`` and a re-run once the erase is over is idempotent.
         """
         if not operation_id:
             raise ValueError("operation_id must be non-blank")
         created = 0
         for start in range(0, len(targets), 500):
+            batch = targets[start:start + 500]
+            fence_keys = target_fence_keys(t["namespace"] for t in batch)
             rows = self._neo4j.execute(
-                """
+                f"""
                 // view_projection_repair:produce_ingest_apply
-                UNWIND $rows AS row
-                MERGE (rr:ViewProjectionRepair {repair_key: row.repair_key})
-                ON CREATE SET rr.operation_id = $operation_id,
-                              rr.operation_kind = $operation_kind,
-                              rr.view_key = row.view_key,
-                              rr.view_kind = row.kind,
-                              rr.view_subtype = '',
-                              rr.namespace = row.namespace,
-                              rr.namespace_key = row.namespace,
-                              rr.subject_uuid = row.subject_uuid,
-                              rr.predicate = '',
-                              rr.domain = '',
-                              rr.source_family = 'ingest_apply',
-                              rr.reconstructible = true,
-                              rr.status = 'pending',
-                              rr.started_at = datetime(),
-                              rr.created_now = true
-                WITH rr, coalesce(rr.created_now, false) AS created
-                REMOVE rr.created_now
-                RETURN sum(CASE WHEN created THEN 1 ELSE 0 END) AS created
+                UNWIND $fence_keys AS fence_key
+                {fence_lock_cypher("fence_key")}
+                WITH collect(f) AS locked_fences
+                WITH any(g IN locked_fences WHERE NOT ({fence_idle_cypher("g")})) AS closed
+                UNWIND range(0, size($rows)) AS idx
+                WITH closed, CASE WHEN idx < size($rows) THEN $rows[idx] END AS row
+                FOREACH (_ IN CASE WHEN NOT closed AND row IS NOT NULL THEN [1] ELSE [] END |
+                    MERGE (rr:ViewProjectionRepair {{repair_key: row.repair_key}})
+                    ON CREATE SET rr.operation_id = $operation_id,
+                                  rr.operation_kind = $operation_kind,
+                                  rr.view_key = row.view_key,
+                                  rr.view_kind = row.kind,
+                                  rr.view_subtype = '',
+                                  rr.namespace = row.namespace,
+                                  rr.namespace_key = row.namespace,
+                                  rr.subject_uuid = row.subject_uuid,
+                                  rr.predicate = '',
+                                  rr.domain = '',
+                                  rr.source_family = 'ingest_apply',
+                                  rr.reconstructible = true,
+                                  rr.status = 'pending',
+                                  rr.started_at = datetime(),
+                                  rr.created_now = true)
+                WITH closed, row
+                OPTIONAL MATCH (rr:ViewProjectionRepair {{repair_key: row.repair_key}})
+                WITH closed, rr, rr.repair_key AS made_key, coalesce(rr.created_now, false) AS created
+                FOREACH (r IN CASE WHEN rr IS NULL THEN [] ELSE [rr] END | REMOVE r.created_now)
+                RETURN closed AS closed,
+                       count(DISTINCT CASE WHEN created THEN made_key END) AS created
                 """,
                 params={
+                    "fence_nonce": uuid.uuid4().hex,
+                    "fence_keys": fence_keys,
                     "operation_id": operation_id,
                     "operation_kind": INGEST_APPLY_SCALAR_REBUILD,
                     "rows": [
@@ -288,10 +324,12 @@ class ViewProjectionRepairRepository:
                             "namespace": t["namespace"],
                             "subject_uuid": t["subject_uuid"],
                         }
-                        for t in targets[start:start + 500]
+                        for t in batch
                     ],
                 },
             )
+            if rows and rows[0].get("closed"):
+                raise ScalarReceiptsFenced
             created += int(rows[0]["created"]) if rows else 0
         return created
 

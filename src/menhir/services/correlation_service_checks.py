@@ -9,6 +9,7 @@ judge-gated merge decision stay on the facade (SSOT-03).
 
 from __future__ import annotations
 
+from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -148,6 +149,7 @@ class CorrelationChecksMixin:
         exclude_uuids: set[str] | None = None,
         num_results: int = 10,
         namespace: str | None = None,
+        write_namespace: str | None = None,
     ) -> CorrelationBatchResult:
         """Check a single node for correlation with existing entities (enrichment).
 
@@ -160,13 +162,19 @@ class CorrelationChecksMixin:
             exclude_uuids: Set of UUIDs to exclude from results.
             num_results: Maximum number of similar entities to return.
             namespace: Optional namespace to scope the search.
+            write_namespace: Independently known namespace of the ingest operation (not a search
+                default); stamps only new correlation edges with verified participants.
         """
         group_ids: list[str] | None = None
         if namespace:
             from menhir.domain.namespace import namespace_to_group_ids
             group_ids = namespace_to_group_ids(namespace)
+        classify = (
+            self.classify_pair if write_namespace is None
+            else partial(self.classify_pair, write_namespace=write_namespace)
+        )
         return await scan_node(
-            self.classify_pair, self._graphiti, node_uuid, query,
+            classify, self._graphiti, node_uuid, query,
             group_ids=group_ids, num_results=num_results, stop_on_drop=False,
             exclude_uuids=exclude_uuids,
         )

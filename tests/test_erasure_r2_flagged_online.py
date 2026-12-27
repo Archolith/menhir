@@ -22,6 +22,7 @@ from tests.test_erasure_rebuild_p0_scrub_online import (
     _seed_memory,
     _u,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = pytest.mark.online
 
@@ -99,6 +100,7 @@ def test_cf335_flagged_items_are_recovered_when_the_erase_crashes_before_recordi
         journal=GraphOperationsJournal(db_path=db),
         subjects=ErasureSubjectStore(db_path=db),
     )
+    claim_for_retry(resumed.journal)
     prepared = list(resumed.journal.list_by_state("PREPARED", limit=50))
     assert prepared
     outcomes = [resumed.replay_prepared_row(row, owner_token=row["owner_token"])[0] for row in prepared]

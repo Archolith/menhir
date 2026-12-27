@@ -112,8 +112,14 @@ class TestWardenLabel:
         assert WardenLabel.POSSIBLE_CONFLICT == "possible_conflict"
         assert WardenLabel.UNSETTLED_CONFLICT == "unsettled_conflict"
 
-    def test_has_four_labels(self) -> None:
-        assert len(WardenLabel) == 4
+    def test_public_label_values(self) -> None:
+        assert {label.value for label in WardenLabel} == {
+            "conflict",
+            "future",
+            "historical",
+            "possible_conflict",
+            "unsettled_conflict",
+        }
 
     def test_isinstance_check(self) -> None:
         # A bare string does NOT satisfy the enum; a WardenLabel value does.
@@ -172,6 +178,37 @@ class TestTruthAttestation:
 
     def test_not_admitted_for_refuse(self) -> None:
         assert self._base(warden_decision=WardenDecision.REFUSE).is_admitted is False
+
+    @pytest.mark.parametrize("bad_conf", [float("nan"), float("inf"), -0.1, 1.5])
+    def test_direct_construction_rejects_invalid_confidence(self, bad_conf: float) -> None:
+        with pytest.raises(ValueError, match="source_confidence"):
+            self._base(source_confidence=bad_conf)
+
+    def test_direct_construction_rejects_invalid_enum_types(self) -> None:
+        with pytest.raises(TypeError, match="review_state"):
+            self._base(review_state="human_reviewed")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="assertion_policy"):
+            self._base(assertion_policy="safe_to_assert")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="warden_decision"):
+            self._base(warden_decision="admit")  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="label"):
+            self._base(label="conflict")  # type: ignore[arg-type]
+
+    def test_factories_clamp_and_sanitize_confidence(self) -> None:
+        assert review_state_from_confidence(float("nan")) is ReviewState.UNREVIEWED
+        assert review_state_from_confidence(float("inf")) is ReviewState.UNREVIEWED
+        ta_nan = TruthAttestation.unscored("x", source="agent", source_confidence=float("nan"))
+        assert ta_nan.source_confidence == SOURCE_CONFIDENCE_AGENT
+        ta_hi = TruthAttestation.from_source_confidence(
+            "x",
+            source="user",
+            source_confidence=1.5,
+            assertion_policy=RecallBucket.SAFE_TO_ASSERT,
+            warden_decision=WardenDecision.ADMIT,
+        )
+        assert ta_hi.source_confidence == 1.0
+        ta_lo = TruthAttestation.unscored("x", source="agent", source_confidence=-0.5)
+        assert ta_lo.source_confidence == 0.0
 
     def test_not_admitted_for_flag(self) -> None:
         assert self._base(warden_decision=WardenDecision.FLAG).is_admitted is False

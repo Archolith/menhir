@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests._erasure_fence_fakes import EPOCH, admit_copies
 from menhir.services.correlation_service import (
     CORRELATION_CONFLICT_THRESHOLD,
     CORRELATION_MERGE_THRESHOLD,
@@ -774,6 +775,7 @@ class TestCorrelationRepository:
     def test_create_related_to_edge_success(self) -> None:
         neo4j = MagicMock()
         neo4j.execute.return_value = [{"edge_type": "correlation"}]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         result = repo.create_related_to_edge("uuid-1", "uuid-2", similarity=0.75)
@@ -788,6 +790,7 @@ class TestCorrelationRepository:
     def test_create_related_to_edge_no_match(self) -> None:
         neo4j = MagicMock()
         neo4j.execute.return_value = []
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         result = repo.create_related_to_edge("uuid-1", "uuid-2", similarity=0.75)
@@ -812,9 +815,10 @@ class TestCorrelationRepository:
             [{"uuid": "absorbed-2", "relationships": []}],  # Phase 1: absorbed snapshot
             [{"edges_bridged": 2, "deleted": 1}],  # Phase 2: mutate + delete
         ]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
-        result = repo.merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        result = repo.merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
         assert result["merged"] == 1
         assert result["edges_bridged"] == 2
         assert result["deleted"] == 1
@@ -857,9 +861,10 @@ class TestCorrelationRepository:
             # Phase 2: mutate result
             [{"edges_bridged": 1, "deleted": 1}],
         ]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
-        repo.merge_entity("survivor-1", "absorbed-2", similarity=0.97)
+        repo.merge_entity("survivor-1", "absorbed-2", similarity=0.97, read_epoch=EPOCH)
 
         mutate_params = neo4j.execute.call_args_list[2][1]["params"]
         entry = _json.loads(mutate_params["audit_entry"])
@@ -873,15 +878,17 @@ class TestCorrelationRepository:
     def test_merge_entity_no_match(self) -> None:
         neo4j = MagicMock()
         neo4j.execute.return_value = []
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
-        result = repo.merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        result = repo.merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
         assert result["merged"] == 0
         assert result["edges_bridged"] == 0
 
     def test_correlation_exists_true(self) -> None:
         neo4j = MagicMock()
         neo4j.execute.return_value = [{"cnt": 1}]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         assert repo.correlation_exists("uuid-1", "uuid-2") is True
@@ -889,12 +896,14 @@ class TestCorrelationRepository:
     def test_correlation_exists_false(self) -> None:
         neo4j = MagicMock()
         neo4j.execute.return_value = [{"cnt": 0}]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         assert repo.correlation_exists("uuid-1", "uuid-2") is False
 
     def test_fetch_entity_merge_metadata_empty(self) -> None:
         neo4j = MagicMock()
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         result = repo.fetch_entity_merge_metadata([])
@@ -908,6 +917,7 @@ class TestCorrelationRepository:
              "source": "claude-code", "source_confidence": 0.9, "scope": "PERSISTENT",
              "created_at": "2026-01-01", "structure_role": None},
         ]
+        admit_copies(neo4j)
         repo = CorrelationRepository(neo4j)
 
         result = repo.fetch_entity_merge_metadata(["uuid-1"])
@@ -945,6 +955,7 @@ class _GuardEnforcingNeo4j:
             "survivor": concurrent_write, "absorbed": absorbed_concurrent_write,
         }
         self.mutate_params: dict | None = None
+        admit_copies(self)
 
     def execute(self, query: str, params: dict | None = None, **_kwargs):
         # **_kwargs absorbs execution OPTIONS the production client accepts (timeout_s,
@@ -957,7 +968,7 @@ class _GuardEnforcingNeo4j:
                 {"uuid": uuid, "ineligible_role": False, "namespace": "default",
                  "freshness": "ACTIVE", "scope": "PERSISTENT", "user_flagged": False,
                  "conflict_status": None}
-                for uuid in (params.get("s"), params.get("a"))
+                for uuid in params["uuids"]
             ]
         if "mentioned_by_episodes" in query:                 # Phase 1: read
             s, a = self.state["survivor"], self.state["absorbed"]
@@ -1020,7 +1031,7 @@ class TestMergeProvenanceContract:
 
         neo4j.execute = _spy  # type: ignore[method-assign]
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 1
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 1
 
         read = next(q for q in captured if "mentioned_by_episodes" in q)
         for expr in (
@@ -1042,7 +1053,7 @@ class TestMergeProvenanceContract:
             {"source": "claude-code", "sources": ["claude-code", "project-scan"],
              "source_confidence": 0.7},
         )
-        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         assert neo4j.mutate_params["sources"] == ["codex", "claude-code", "project-scan"]
         assert neo4j.mutate_params["corroboration"] == 3
@@ -1053,7 +1064,7 @@ class TestMergeProvenanceContract:
             {"source": "project-scan", "sources": ["project-scan"], "source_confidence": 0.5},
             {"source": "project-scan", "sources": ["project-scan"], "source_confidence": 0.5},
         )
-        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         assert neo4j.mutate_params["authority"] == 0.5
         assert neo4j.mutate_params["primary_source"] == "project-scan"
@@ -1068,7 +1079,7 @@ class TestMergeProvenanceContract:
         absorbed = {"source": "claude-code", "sources": ["claude-code", "project-scan"],
                     "source_confidence": 0.7}
         neo4j = _GuardEnforcingNeo4j(survivor, absorbed)
-        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         replayed = md.replay_survivor_merge(survivor, absorbed)
         assert neo4j.mutate_params["sources"] == replayed["sources"]
@@ -1086,7 +1097,7 @@ class TestMergeProvenanceContract:
             {"source": "claude-code", "sources": ["claude-code", "project-scan"],
              "source_confidence": 0.7, "corroboration": 2},
         )
-        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         properties = _json.loads(neo4j.mutate_params["audit_entry"])["properties"]
         assert properties["sources"] == ["claude-code", "project-scan"]
@@ -1103,7 +1114,7 @@ class TestMergeProvenanceContract:
             concurrent_write={"source": "codex", "sources": ["codex", "claude-code"]},
         )
         result = CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         assert result["merged"] == 0
         assert result["reason"] == "ELIGIBILITY_CHANGED_AT_MUTATION"
@@ -1128,7 +1139,7 @@ class TestMergeProvenanceContract:
             concurrent_write=concurrent_write,
         )
         result = CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
         assert result["merged"] == 0
 
     def test_an_unchanged_graph_still_merges(self) -> None:
@@ -1138,7 +1149,7 @@ class TestMergeProvenanceContract:
             {"source": "codex", "sources": ["codex"], "source_confidence": 0.5},
         )
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 1
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 1
 
     def test_absent_provenance_is_guarded_null_safely(self) -> None:
         """A node with no provenance at all must still be mergeable -- `null = null` is null in
@@ -1146,7 +1157,7 @@ class TestMergeProvenanceContract:
         instead of inventing a sentinel, and the parameters stay RAW."""
         neo4j = _GuardEnforcingNeo4j({}, {})
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 1
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 1
         for _, _, key in GUARDED_PROVENANCE:
             assert neo4j.mutate_params[key] is None, (
                 f"{key} was normalized; the guard would then compare a tidied parameter against the "
@@ -1168,7 +1179,7 @@ class TestMergeProvenanceContract:
         state = {"source": "codex", "sources": ["codex"], "source_confidence": confidence}
         neo4j = _GuardEnforcingNeo4j(dict(state), dict(state))
         result = CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         assert result["merged"] == 1
         # ...and the malformed value never becomes the merged node's authority.
@@ -1199,13 +1210,13 @@ class TestMergeProvenanceContract:
         writes = {f"{'absorbed_' if node == 'absorbed' else ''}concurrent_write": concurrent_write}
         neo4j = _GuardEnforcingNeo4j(dict(state), dict(state), **writes)
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 0
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 0
 
     def test_setting_a_previously_absent_value_is_detected_as_a_change(self) -> None:
         neo4j = _GuardEnforcingNeo4j(
             {}, {}, concurrent_write={"source_confidence": 0.5})
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 0
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 0
 
     def test_a_concurrent_corroboration_change_alone_makes_the_merge_abstain(self) -> None:
         """`absorbed.corroboration` is not a derivation input, but it IS snapshotted into the audit
@@ -1220,7 +1231,7 @@ class TestMergeProvenanceContract:
             absorbed_concurrent_write={"corroboration": 4},
         )
         result = CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         assert result["merged"] == 0
         assert result["reason"] == "ELIGIBILITY_CHANGED_AT_MUTATION"
@@ -1234,7 +1245,7 @@ class TestMergeProvenanceContract:
         state = {"source": "codex", "sources": ["codex"], "source_confidence": float("nan")}
         neo4j = _GuardEnforcingNeo4j(dict(state), dict(state))
         assert CorrelationRepository(neo4j).merge_entity(
-            "survivor-1", "absorbed-2", similarity=0.96)["merged"] == 0
+            "survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)["merged"] == 0
 
     def test_the_guard_covers_every_value_phase_one_reads(self) -> None:
         """The table and the query are generated from one source, so this pins the CONTENT of the
@@ -1271,7 +1282,7 @@ class TestDegradedRestoreReadsTheAuditEntry:
             {"source": "claude-code", "sources": ["claude-code", "project-scan"],
              "source_confidence": 0.7, "corroboration": 2},
         )
-        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96)
+        CorrelationRepository(neo4j).merge_entity("survivor-1", "absorbed-2", similarity=0.96, read_epoch=EPOCH)
 
         entry = ls.parse(neo4j.mutate_params["audit_entry"])
         restored = ls.absorbed_properties(entry)

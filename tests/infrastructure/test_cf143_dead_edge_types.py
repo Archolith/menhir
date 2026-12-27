@@ -27,6 +27,7 @@ import pytest
 from menhir.infrastructure.todo_repository import TodoRepository
 from menhir.infrastructure.work_artifact_repository import WorkArtifactRepository
 from menhir.domain.work_artifact import ArtifactType
+from tests._erasure_fence_fakes import admit_copies
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "menhir"
 
@@ -35,6 +36,9 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "menhir"
 class _StubNeo4j:
     responses: list[list[dict]] = field(default_factory=list)
     calls: list[dict] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        admit_copies(self)
 
     def execute(self, query: str, params: dict | None = None) -> list[dict]:
         self.calls.append({"query": query, "params": params or {}})

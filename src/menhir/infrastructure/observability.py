@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 import logging
@@ -17,7 +18,12 @@ from openai import AsyncOpenAI
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.dns_cache import CachingDNSTransport
-from menhir.infrastructure.graphiti_replay_serving import replay_context_bound, trip_network
+from menhir.infrastructure.finish_in_thread import finish_in_thread
+from menhir.infrastructure.graphiti_replay_serving import (
+    attach_received_answer,
+    replay_context_bound,
+    trip_network,
+)
 from menhir.infrastructure.openai_rate_limit import (
     acall_with_rate_limit_backoff,
     find_quota_exhaustion,
@@ -500,7 +506,8 @@ def record_provider_quota_exhaustion(handle: LLMCallHandle, status: int | None =
 def clear_provider_quota_exhaustion(kind: str | None = None) -> None:
     """Clear the standing quota flag; a given ``kind`` clears it only if that kind recorded it."""
     global _provider_quota_exhaustion
-    if kind is None or (_provider_quota_exhaustion is not None and _provider_quota_exhaustion.kind == kind):
+    standing = _provider_quota_exhaustion  # one read: calls finish on several threads
+    if kind is None or (standing is not None and standing.kind == kind):
         _provider_quota_exhaustion = None
 
 
@@ -528,6 +535,57 @@ def fail_llm_usage_call(handle: LLMCallHandle, error: BaseException) -> None:
     )
 
 
+async def astart_llm_usage_call(
+    *,
+    kind: str,
+    model: str | None,
+    endpoint: str | None,
+    operation: str | None = None,
+    report_only: bool = False,
+) -> LLMCallHandle:
+    """``start_llm_usage_call`` for async callers: the usage callback writes on a worker thread.
+
+    A refusal still raises before the call is made. A cancel that arrives during the write is
+    raised after it, with a failed event for the call that was announced but never sent.
+    """
+    handle, cancelled = await finish_in_thread(
+        start_llm_usage_call,
+        kind=kind,
+        model=model,
+        endpoint=endpoint,
+        operation=operation,
+        report_only=report_only,
+    )
+    if cancelled is not None:
+        await afail_llm_usage_call(handle, cancelled)
+        raise cancelled
+    return handle
+
+
+async def acomplete_llm_usage_call(handle: LLMCallHandle, *, result: object = None) -> None:
+    """``complete_llm_usage_call`` for async callers, finished even when the caller is cancelled.
+
+    A cancel that arrives during the write carries ``result``, so a paid answer can still be kept.
+    """
+    _, cancelled = await finish_in_thread(complete_llm_usage_call, handle, result=result)
+    if cancelled is not None:
+        attach_received_answer(cancelled, result)
+        raise cancelled
+
+
+async def afail_llm_usage_call(handle: LLMCallHandle, error: BaseException) -> None:
+    """``fail_llm_usage_call`` for async callers, which re-raise ``error`` afterwards.
+
+    A cancel during the write is raised only when ``error`` is not already one.
+    """
+    if isinstance(error, GeneratorExit):  # a coroutine being closed may not await
+        fail_llm_usage_call(handle, error)
+        return
+    _, cancelled = await finish_in_thread(fail_llm_usage_call, handle, error)
+    if cancelled is not None and not isinstance(error, asyncio.CancelledError):
+        raise cancelled
+
+
 class _InstrumentedEndpoint:
     """Generic instrumented wrapper for any OpenAI-compatible async endpoint."""
 
@@ -547,7 +605,7 @@ class _InstrumentedEndpoint:
             if self._event_type == "chat"
             else self._endpoint
         )
-        handle = start_llm_usage_call(
+        handle = await astart_llm_usage_call(
             kind=self._event_type,
             model=model,
             endpoint=self._endpoint,
@@ -565,9 +623,9 @@ class _InstrumentedEndpoint:
             # (siblings of an aborting episode) otherwise emits no terminal event, so the
             # per-job reservation taken at "started" has no matching usage row. Safe during
             # cancellation: the budget callback reserves only on "started", and we re-raise.
-            fail_llm_usage_call(handle, exc)
+            await afail_llm_usage_call(handle, exc)
             raise
-        complete_llm_usage_call(handle, result=result)
+        await acomplete_llm_usage_call(handle, result=result)
         return result
 
     def __getattr__(self, name: str) -> Any:

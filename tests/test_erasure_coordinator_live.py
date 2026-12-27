@@ -178,6 +178,8 @@ def test_crashed_erasure_resumes_from_the_inventory_against_a_real_graph(
     try:
         _seed_revision(sidecar, member, "survived a crash")
         op_id = uuidlib.uuid4().hex
+        # A real PREPARE also stores the graph member list a replay is held to.
+        listed = MemoryGraphAdapter(neo4j=live_repo).capture_namespace_members(group)
         with sqlite3.connect(sidecar) as conn:
             coord.journal.prepare(
                 operation_kind="EXPLICIT_ERASURE",
@@ -187,7 +189,10 @@ def test_crashed_erasure_resumes_from_the_inventory_against_a_real_graph(
                 conn=conn,
             )
             coord.subjects.record_subjects(
-                op_id, [("NAMESPACE", group), ("NODE_UUID", member)], conn=conn
+                op_id,
+                [("NAMESPACE", group), ("NODE_UUID", member)]
+                + [("GRAPH_MEMBER", h) for h in sorted(listed.graph_members)],
+                conn=conn,
             )
             conn.commit()
 

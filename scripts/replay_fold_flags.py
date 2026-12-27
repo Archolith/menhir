@@ -213,6 +213,8 @@ def main() -> int:
                     reconcile_scope=scope, reconcile_subject=subject,
                     canonical_self=self_canon) if d.committed]
                 namespace = f"pr-fold-{args.run_id}-{name}-{suffix}-t{trial:02d}"
+                # ADR 0028: read before this namespace's rows are written or read back.
+                gate = adapter.read_gate_fence(namespace)
 
                 episode_times: dict[str, str | None] = {}
                 remapped = []
@@ -239,7 +241,8 @@ def main() -> int:
                 bind_and_persist_typed_scalars(
                     remapped,
                     linked_entities_for_episode=adapter.fetch_linked_entities_for_episode,
-                    record_assertion=adapter.record_typed_assertion,
+                    record_assertion=lambda a, epoch=gate.epoch: adapter.record_typed_assertion(
+                        a, read_epoch=epoch),
                     rebuild_scalar_state=lambda u: service.rebuild_scalar_state(
                         u, namespace=namespace),
                     episode_reference_time=episode_times.get,

@@ -16,6 +16,7 @@
     "src/menhir/config/oauth.py"
   ],
   "watches": [
+    "src/menhir/api/__init__.py",
     "src/menhir/api/auth_core.py",
     "src/menhir/api/oauth_authorize.py",
     "src/menhir/api/oauth_token.py",

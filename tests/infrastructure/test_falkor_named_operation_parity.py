@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -216,8 +217,8 @@ def test_facet_reads_keep_unanchored_inputs_and_deduplicate_symbols(
         """
         CREATE (anchored:Entity {uuid: $id + 'anchored', content: 'body', summary: 'fallback',
                                  namespace: 'named', conflict_status: 'SuPeRsEdEd',
-                                 created_at: $instant})
-        CREATE (:Entity {uuid: $id + 'unanchored', summary: 'fallback', name: 'unused'})
+                                 created_at: $instant, valid_at: $instant})
+        CREATE (:Entity {uuid: $id + 'unanchored', summary: 'fallback', name: 'unused', group_id: ''})
         CREATE (first:Entity {structure_path: 'src/a.py', structure_project: $id})
         CREATE (second:Entity {structure_path: 'src/b.py', structure_project: $id})
         CREATE (function:Entity {name: 'run', symbol_kind: 'function'})
@@ -306,3 +307,58 @@ def test_phase_one_constraint_duplicates_counts_complete_key_groups(
     finally:
         for label in (artifact_label, identity_label):
             named_operation_store.execute(f"MATCH (n:`{label}`) DELETE n")
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_scheduler_start_publishes_an_extension_projection(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.config import MemorySettings
+    from menhir.core import runtime as runtime_mod
+    from menhir.core.bootstrap import build_memory_services
+    from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+    from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
+
+    definition = replace(SCALAR_STATE_PROJECTION, definition_id=f"parity-{uuid4().hex}")
+    monkeypatch.setattr(runtime_mod._state, "scheduler", None)
+    monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "start", AsyncMock())
+    monkeypatch.setattr(
+        runtime_mod.MaintenanceScheduler, "status_snapshot", lambda _self: {"running": True}
+    )
+    built = build_memory_services(
+        MemorySettings(
+            local_llm_embed_model="test-embedding",
+            artifact_reconcile_mode="off", structure_watcher_enabled=False,
+        ),
+        graph_repository=named_operation_store,
+        projection_registrations=(
+            ProjectionWorkerRegistration(definition, lambda _tx, _token: "hash", semantic_hash="h1"),
+        ),
+    )
+
+    scheduler = await runtime_mod._start_scheduler(built)
+
+    (lane,) = scheduler._projection_lanes
+    assert list(lane._jobs) == [f"reconcile_projection:{definition.definition_id}"]
+    queue = build_graph_backend(named_operation_store).projection_lifecycle()
+    (report,) = queue.preparation_reports(definition_id=definition.definition_id)
+    assert (report["definition_id"], report["state"]) == (definition.definition_id, "done")
+
+
+@pytest.mark.online
+def test_the_explorer_pages_read_the_selected_graph(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository,
+) -> None:
+    from menhir.explorer.explorer_app_helpers import _recent_episodes
+
+    uuid = uuid4().hex
+    now = "datetime()" if isinstance(named_operation_store, Neo4jRepository) else "$now"
+    named_operation_store.execute(
+        f"CREATE (:Episodic {{uuid: $uuid, name: 'seen', content: 'text', created_at: {now}}})",
+        {"uuid": uuid, "now": "2099-01-01T00:00:00.000000+00:00"},
+    )
+
+    rows = _recent_episodes(named_operation_store, limit=100)
+
+    assert [(row["name"], row["preview"]) for row in rows if row["uuid"] == uuid] == [("seen", "text")]

@@ -19,6 +19,7 @@ import pytest
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.view_models import CounterKind, ScalarHistoryKind, ScalarStateKind
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 # Graphiti's own DDL for the node full-text index (graphiti_core graph_queries).
 _GRAPHITI_NODE_FULLTEXT = (
@@ -92,9 +93,9 @@ def test_scalar_view_writes_leave_ordinary_bm25_scores_unchanged(live):
     subj = f"ent-{uuidlib.uuid4().hex[:8]}"
     slot = dict(attribute="model_kit_count", scope="", value_kind="count", unit="")
     first = views.record_scalar_state(subject="user", subject_uuid=subj, value=2, namespace=ns,
-                                      valid_at="2026-07-01T00:00:00+00:00", **slot)
+                                      valid_at="2026-07-01T00:00:00+00:00", **slot, read_epoch=NEW_TEXT)
     second = views.record_scalar_state(subject="user", subject_uuid=subj, value=4, namespace=ns,
-                                       valid_at="2026-07-02T00:00:00+00:00", **slot)
+                                       valid_at="2026-07-02T00:00:00+00:00", **slot, read_epoch=NEW_TEXT)
     assert first.get("created") is True, first
     assert second.get("superseded") is True, second
 

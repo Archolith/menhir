@@ -32,7 +32,7 @@ def _turn_assertion(raw, repo, ns, ent, *, attribute="owned", prompt=""):
         value_kind="count", unit="", operation="absolute", value=20, stated_span=SPAN,
         span_start=0, span_end=len(SPAN), episode_uuid=turn_id,
         valid_at="2026-07-01T00:00:00+00:00", learned_at="2026-07-01T00:00:00+00:00",
-        evidence_tier="agent", perceiver_version="v1", namespace=ns))
+        evidence_tier="agent", perceiver_version="v1", namespace=ns), read_epoch=0)
     return turn_id
 
 

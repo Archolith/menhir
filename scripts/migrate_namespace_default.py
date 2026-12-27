@@ -4,8 +4,9 @@ Background: the memory namespace feature maps a menhir namespace onto graphiti's
 ``group_id``. ``DEFAULT_NAMESPACE`` ("default") maps to graphiti group "". Most legacy
 data already has ``group_id = ""``, but some nodes have ``group_id = NULL`` (and no
 ``namespace`` property). A scoped ``recall(namespace="default")`` filters on group "" and
-would miss the NULL-group nodes. This migration fills both properties so all legacy data
-is uniformly addressable as the default silo. It is additive and idempotent (no deletes).
+would miss the NULL-group nodes. This migration fills both properties: a node with a group
+gets that group as its namespace, and a node with none joins the default silo. It is additive
+and idempotent (no deletes).
 
 Dry-run by default; pass ``--apply`` to write.
 
@@ -23,6 +24,15 @@ from dotenv import load_dotenv
 
 from menhir.config import MemorySettings
 from menhir.infrastructure.neo4j import Neo4jRepository
+
+
+#: A node that names a group belongs to that namespace, never to the default one (#1324).
+FILL_NAMESPACE_CYPHER = """
+MATCH (n) WHERE n.namespace IS NULL
+SET n.namespace = CASE WHEN trim(toString(coalesce(n.group_id, ''))) = '' THEN 'default'
+                       ELSE trim(toString(n.group_id)) END
+RETURN count(n) AS c
+"""
 
 
 def _load_settings() -> MemorySettings:
@@ -61,11 +71,9 @@ def main() -> int:
     g = neo4j.execute(
         "MATCH (n) WHERE n.group_id IS NULL SET n.group_id = '' RETURN count(n) AS c"
     )
-    ns = neo4j.execute(
-        "MATCH (n) WHERE n.namespace IS NULL SET n.namespace = 'default' RETURN count(n) AS c"
-    )
+    ns = neo4j.execute(FILL_NAMESPACE_CYPHER)
     print(f"[apply] set group_id='' on {int(g[0]['c']) if g else 0} nodes")
-    print(f"[apply] set namespace='default' on {int(ns[0]['c']) if ns else 0} nodes")
+    print(f"[apply] set namespace from group_id (else 'default') on {int(ns[0]['c']) if ns else 0} nodes")
 
     after_group = _count(neo4j, "n.group_id IS NULL")
     after_namespace = _count(neo4j, "n.namespace IS NULL")

@@ -15,6 +15,7 @@ from typing import Any
 
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 from menhir.infrastructure.cypher import EPISODE_NOT_ERASED, EPISODE_NOT_MARKED
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_fence import fence_key_cypher
 from menhir.infrastructure.erasure_receipts import Store
 from menhir.infrastructure.falkor import encode_instant
@@ -81,7 +82,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
     def _load_derived_rederive_item_impl(
         self, item_kind: str, item_uuid: str, namespace: str | None = None, *, native: bool = False
     ) -> dict[str, Any] | None:
-        edge_match = self._REDERIVE_EDGE_MATCH_NATIVE if native else self._REDERIVE_EDGE_MATCH
+        edge_match = self._rederive_edge_match(FALKOR if native else NEO4J)
         item_params: dict[str, Any] = {"item_uuid": item_uuid, **tenant_scope_params(namespace)}
         if item_kind == "fact":
             rows = self.neo4j.execute(
@@ -239,7 +240,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
         reembed: bool = False,
         namespace: str | None = None,
         fence_key: str | None = None,
-        read_epoch: int | None = None,
+        read_epoch: int,
     ) -> bool:
         """CAS write of a re-derive result; True only when it applied.
 
@@ -261,7 +262,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
         """
         dialect = self._dialect
         clock = dialect.now("now")
-        edge_match = self._rederive_edge_match() + f" AND {tenant_scope_cypher('r')}"
+        edge_match = self._rederive_edge_match(dialect) + f" AND {tenant_scope_cypher('r')}"
         params: dict[str, Any] = {
             "repair_key": repair_key,
             "item_uuid": item_uuid,
@@ -278,6 +279,9 @@ class DerivedRederiveMixin(MemoryQueryBase):
             "AND coalesce(toString(r['rederive_flagged_at']), '') = coalesce($flagged_at, '') "
             "AND coalesce(r.episodes, []) = $episodes"
         )
+        # Falkor's cosine search needs a native Vectorf32 property, not a list (#1466).
+        # Keep a missing embedding as null, so a failed rewrite clears the previous vector.
+        fact_embedding = dialect.vector("$embedding") if embedding is not None else "$embedding"
         if item_kind == "fact" and reembed:
             if embedding is None:
                 return False
@@ -286,7 +290,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "WHERE rr.status = 'embed_pending' "
                 + edge_match
                 + " AND NOT coalesce(r['rederive_pending'], false) AND r.fact = $new_text "
-                f"SET r.fact_embedding = $embedding, rr.status = 'done', rr.finished_at = {clock} "
+                f"SET r.fact_embedding = {fact_embedding}, rr.status = 'done', rr.finished_at = {clock} "
                 "RETURN count(r) AS c"
             )
         elif item_kind == "fact" and delete:
@@ -302,7 +306,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 "MATCH (rr:DerivedRederiveRepair {repair_key: $repair_key}) "
                 + edge_match
                 + f" AND {edge_guard} "
-                "SET r.fact = $new_text, r.fact_embedding = $embedding, "
+                f"SET r.fact = $new_text, r.fact_embedding = {fact_embedding}, "
                 + self._REDERIVE_CLEAR.format(v="r")
                 + ", rr.status = CASE WHEN $embedding_missing THEN 'embed_pending' ELSE 'done' END, "
                 f"rr.finished_at = CASE WHEN $embedding_missing THEN null ELSE {clock} END "
@@ -346,6 +350,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 list(episodes),
                 work,
                 key_from_uuid=item_uuid if item_kind != "fact" else None,
+                repairs_flagged=True,
             )
         )
 
@@ -412,16 +417,16 @@ class DerivedRederiveMixin(MemoryQueryBase):
 
         Only the repair node changes; the repair key (erasure replay reads it by prefix) is kept.
         """
-        native = self._dialect.native
+        dialect = self._dialect
         cooldown_s = int(float(cooldown_days) * 86400)
-        clock = self._dialect.now("now")
-        cutoff_expr = "$cutoff" if native else "datetime() - duration({seconds: $cooldown_s})"
+        clock = dialect.now("now")
+        cutoff_expr = dialect.now_shifted("cooldown_s", param="cutoff", later=False)
         params: dict[str, Any] = {
             "cooldown_s": cooldown_s,
             "limit": int(limit),
             "max_requeues": int(max_requeues),
         }
-        if native:
+        if dialect.native:
             now = datetime.now(UTC)
             params["now"] = encode_instant(now)
             params["cutoff"] = encode_instant(now - timedelta(seconds=cooldown_s))

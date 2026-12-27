@@ -222,7 +222,7 @@ async def test_e2e_10_counting_extract_v2(
             versions = sorted({str(r["perceiver_version"]) for r in occ})
             lane_evidence.record(
                 "occurrences_carry_the_v2_perceiver_version",
-                passed=len(occ) == 2 and versions == ["v1+x2+m"],
+                passed=len(occ) == 2 and versions == ["v1+x3+m"],
                 detail={"versions": versions, "stored": result.get("counting_occurrences_stored")},
             )
             views = [v for v in scalar_views(e2e_config, namespace)

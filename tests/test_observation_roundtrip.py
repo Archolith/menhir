@@ -17,6 +17,7 @@ from menhir.infrastructure.project_scanner_core import (
     EndpointEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     NestedRepo,
     ProjectScanResult,
     SymbolEntry,
@@ -55,6 +56,10 @@ def _assert_parity(scan: ProjectScanResult) -> ProjectScanResult:
     expected = _normalised(scan)
     for field in _SERVER_ASSIGNED:
         expected[field] = None
+    assert back.capped_files is None  # not sent, so the server knows only that some may be missing
+    expected["capped_files"] = None
+    # Not sent, since the server cannot fill in an uploaded project. It is known when no file misses functions.
+    expected["folders_without_functions"] = None if scan.truncated_symbol_files else []
     assert _normalised(back) == expected
     return back
 
@@ -155,6 +160,7 @@ def test_hand_built_scan_with_every_field_is_lossless() -> None:
         ],
         truncated_symbol_files=["pkg/a.py"],
         call_edges=[CallEdge("pkg/a.py::f", "pkg/a.py::C.m"), CallEdge("pkg/a.py::f", "elsewhere::g")],
+        name_uses=[NameUse("f", 3, 1), NameUse("m", 1, 0)],
         import_sources_unread=["pkg/a.py"],
         files_discovered=10,
         files_eligible=4,
@@ -164,6 +170,8 @@ def test_hand_built_scan_with_every_field_is_lossless() -> None:
         indexed_repository="https://example.test/org/repo",
         indexed_dirty=True,
         omitted_files=6,
+        function_folders=[],
+        filled_folders=[],
         project_id="server",
         identity_generation=1,
         scan_generation=2,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
+from menhir.services.erasure_ended_mark import EraseRefusedError
 
 
 async def delete_namespace(
@@ -69,4 +70,9 @@ class DeleteNamespaceTool(BaseJsonTool):
             )
         except ValueError as exc:
             raise McpToolRefusal(f"{exc} (namespace: {namespace})", code="refused") from exc
+        except EraseRefusedError as exc:
+            op = f", op_id: {exc.op_id}" if exc.op_id else ""
+            raise McpToolRefusal(
+                f"{exc} (namespace: {namespace}, reason: {exc.reason}{op})", code="erase_refused"
+            ) from exc
         return self.render_json(result)

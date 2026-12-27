@@ -204,14 +204,17 @@ def _observation_dedup_skip_ids(obs_hits: list[dict[str, Any]]) -> set[str]:
         groups.setdefault((*slot, span), []).append(
             (cos, _valid_at_sort_key(hit.get("valid_at")), aid))
     skip: set[str] = set()
+    winners: set[str] = set()
     for members in groups.values():
         if len(members) < 2:
+            winners.add(members[0][2])
             continue
         # Best first: cosine desc, valid_at desc (missing lowest), assertion_id asc.
         ranked = sorted(members, key=lambda m: m[2])
         ranked.sort(key=lambda m: (m[0], m[1]), reverse=True)
+        winners.add(ranked[0][2])
         skip.update(m[2] for m in ranked[1:])
-    return skip
+    return skip - winners
 
 
 def _projection_is_recall_eligible(view: dict[str, Any]) -> bool:

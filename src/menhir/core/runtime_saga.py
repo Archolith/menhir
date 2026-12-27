@@ -216,12 +216,26 @@ async def _run_startup_saga_recovery_inner(adapter: object) -> None:
         getattr(run, "counts_by_kind", {}), getattr(run, "aborted", False),
         getattr(run, "write_ready", True),
     )
+    _warn_incomplete_replays(run)
     if not getattr(run, "write_ready", True):
         raise SagaRecoveryNotWriteReady(
             "saga recovery finished NOT write-ready (run "
             f"{getattr(run, 'run_id', '?')}): "
             + "; ".join(getattr(run, "blocking_reasons", []) or [])
         )
+
+
+def _warn_incomplete_replays(run: object) -> None:
+    """Name the replayed operations that stayed incomplete: op ids and reason codes only."""
+    rows = [row for row in getattr(run, "rows", None) or [] if row.get("incomplete_reasons")]
+    if not rows:
+        return
+    logger.warning(
+        "Saga recovery (run %s): %d replayed operation(s) with incomplete_reasons: %s",
+        getattr(run, "run_id", "?"),
+        len(rows),
+        "; ".join(f"{r.get('op_id')}={','.join(r['incomplete_reasons'])}" for r in rows[:20]),
+    )
 
 
 def _record_projection_report(queue: Any, host: str, report: Any) -> None:

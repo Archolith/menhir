@@ -55,7 +55,9 @@ async def get_memory_stats(since_hours: int = 24, namespace: str = "") -> str:
 
 # Operations that are user-facing (not scheduler background noise)
 _USER_OPS = frozenset({
-    "add_memory", "recall_memories", "recall_history", "recall_timeline", "recall_context_memories", "build_context",
+    "add_memory", "recall_memories", "recall_history", "recall_timeline", "get_entity_profile",
+    "list_entities",
+    "recall_context_memories", "build_context",
     "read_flagged_memories", "flag_memory", "delete_memory", "resolve_conflict",
     "list_conflicts", "get_enrichment_status", "force_release_enrichment_lease",
     "ingest_project", "query_structure", "get_memory_stats",

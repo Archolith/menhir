@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,10 @@ import pytest
 from menhir.infrastructure.project_scanner import (
     ProjectScanner,
     SCANNER_SCHEMA_VERSION,
+    _MAX_KEY_FILES,
     _cap_files,
     _classify_file_role,
+    _detect_endpoints,
     _detect_test_edges,
     _first_paragraph,
     _parse_imports,
@@ -185,6 +188,30 @@ class TestProjectScanner:
         r2 = scanner.scan(root)
         assert r1.scan_fingerprint != r2.scan_fingerprint
 
+    def test_unreadable_source_file_changes_scan_fingerprint(self, tmp_path, monkeypatch):
+        """An unread file changes the fingerprint so the scan that can read it again is not skipped."""
+        from menhir.infrastructure import project_scanner
+
+        _write(tmp_path, "src/app.ts", "export function hello(): number { return 1 }\n")
+        target = tmp_path / "src" / "app.ts"
+        real_read = project_scanner._read_text_for_scan
+
+        def unreadable(path):
+            if Path(path) == target:
+                raise OSError("unreadable")
+            return real_read(path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(project_scanner, "_read_text_for_scan", unreadable)
+            unread = ProjectScanner().scan(tmp_path)
+            again = ProjectScanner().scan(tmp_path)
+        readable = ProjectScanner().scan(tmp_path)
+
+        assert unread.scan_fingerprint == again.scan_fingerprint
+        assert unread.scan_fingerprint != readable.scan_fingerprint
+        assert "src/app.ts" in {s.file_path for s in readable.symbols}
+        assert readable.scan_fingerprint == ProjectScanner().scan(tmp_path).scan_fingerprint
+
     def test_beacon_generated_and_scratch_files_do_not_change_scan(self, tmp_path):
         root = _make_python_project(tmp_path)
         scanner = ProjectScanner()
@@ -261,6 +288,61 @@ class TestProjectScanner:
 # Import parsing
 # ---------------------------------------------------------------------------
 
+class TestPythonDependencies:
+    def _deps(self, tmp_path: Path, pyproject: str) -> list[str]:
+        _write(tmp_path, "pyproject.toml", pyproject)
+        return ProjectScanner().scan(tmp_path).dependencies
+
+    def test_extras_do_not_end_a_multi_line_list(self, tmp_path):
+        deps = self._deps(tmp_path, textwrap.dedent("""\
+            [project]
+            name = "shop-api"
+            dependencies = [
+              "fastapi>=0.110",
+              "uvicorn[standard]>=0.29",
+              'psycopg[binary,pool]~=3.1',
+              # "celery[redis]",
+              "ruamel.yaml>=0.18",
+              "tomli>=2.0; python_version < '3.11'",
+              "internal-auth @ git+https://example.com/auth.git",
+            ]
+
+            [project.optional-dependencies]
+            dev = ["pytest"]
+        """))
+        assert deps == ["fastapi", "uvicorn", "psycopg", "ruamel.yaml", "tomli", "internal-auth"]
+
+    def test_poetry_table_is_still_read(self, tmp_path):
+        deps = self._deps(tmp_path, textwrap.dedent("""\
+            [tool.poetry]
+            name = "shop-api"
+
+            [tool.poetry.dependencies]
+            python = "^3.12"
+            httpx = {version = "^0.27", extras = ["http2"]}
+        """))
+        assert deps == ["python", "httpx"]
+
+    def test_invalid_toml_falls_back_to_requirements(self, tmp_path):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        assert self._deps(tmp_path, '[project]\ndependencies = ["httpx"\n') == ["requests"]
+
+    @pytest.mark.parametrize("project", [
+        '[project]\nname = "a"\nname = "b"\n',  # duplicate key: not valid TOML
+        '[project]\nname = "a"\ndynamic = ["dependencies"]\n',
+    ], ids=["invalid-toml", "dynamic"])
+    def test_optional_groups_do_not_hide_requirements(self, tmp_path, project):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        pyproject = project + '\n[project.optional-dependencies]\ndev = ["pytest"]\n'
+        assert self._deps(tmp_path, pyproject) == ["requests"]
+
+    @pytest.mark.parametrize("value", ["[" * 5000 + "]" * 5000, "9" * 5000], ids=["deep-nesting", "huge-integer"])
+    def test_unparseable_values_do_not_abort_the_scan(self, tmp_path, value):
+        _write(tmp_path, "requirements.txt", "requests>=2.31\n")
+        assert self._deps(tmp_path, f"[tool.x]\ny = {value}\n") == ["requests"]
+
+
+@pytest.mark.unit
 class TestImportParsing:
     def test_python_from_import(self, tmp_path):
         root = _make_python_project(tmp_path)
@@ -308,6 +390,13 @@ class TestTestEdgeDetection:
 # ---------------------------------------------------------------------------
 # Endpoint detection
 # ---------------------------------------------------------------------------
+def _scan_java(tmp_path: Path, source: str):
+    root = tmp_path / "javaproj"
+    root.mkdir()
+    _write(root, "pom.xml", "<project/>")
+    _write(root, "src/Controller.java", source)
+    return ProjectScanner().scan(root)
+
 
 class TestEndpointDetection:
     def test_fastapi_routes(self, tmp_path):
@@ -335,6 +424,129 @@ class TestEndpointDetection:
         result = ProjectScanner().scan(root)
         http_eps = [ep for ep in result.endpoints if ep.kind == "http_route"]
         assert len(http_eps) >= 2
+
+    def test_spring_get_and_post_on_one_path_are_two_endpoints(self, tmp_path):
+        result = _scan_java(tmp_path, textwrap.dedent("""\
+            @RestController
+            public class C {
+                @GetMapping("/x")
+                public String get() { return ""; }
+
+                @PostMapping("/x")
+                public String post() { return ""; }
+            }
+        """))
+        names = [ep.name for ep in result.endpoints if ep.kind == "http_route"]
+        assert sorted(names) == ["GET /x", "POST /x"]
+
+    def test_spring_value_and_path_attributes(self, tmp_path):
+        source = textwrap.dedent("""\
+            @GetMapping(value = "/v")
+            public String a() { return ""; }
+
+            @GetMapping(path = "/p")
+            public String b() { return ""; }
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /v", "GET /p"}
+
+    def test_spring_request_mapping_method_before_and_after_path(self, tmp_path):
+        source = textwrap.dedent("""\
+            @RequestMapping(method = RequestMethod.GET, value = "/before")
+            public String a() { return ""; }
+
+            @RequestMapping(value = "/after", method = RequestMethod.POST)
+            public String b() { return ""; }
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /before", "POST /after"}
+
+    def test_spring_request_mapping_mixed_method_list(self, tmp_path):
+        source = '@RequestMapping(path = "/m", method = {RequestMethod.GET, POST})\n'
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"GET /m", "POST /m"}
+
+    def test_spring_request_mapping_without_method_keeps_bare_path(self, tmp_path):
+        source = '@RequestMapping("/api")\npublic class C {}\n'
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"/api"}
+
+    def test_spring_multiline_annotation(self, tmp_path):
+        source = textwrap.dedent("""\
+            @RequestMapping(
+                value = "/multi",
+                method = RequestMethod.PUT
+            )
+            public void f() {}
+        """)
+        names = {ep.name for ep in _scan_java(tmp_path, source).endpoints}
+        assert names == {"PUT /multi"}
+
+    def test_spring_produces_and_name_are_not_taken_as_path(self, tmp_path):
+        source = textwrap.dedent("""\
+            @GetMapping(produces = "application/json")
+            public String none() { return ""; }
+
+            @GetMapping(produces = "application/json", path = "/json")
+            public String ok() { return ""; }
+
+            @RequestMapping(name = "n", path = "/x")
+            public String named() { return ""; }
+        """)
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /json", "/x"]
+
+    def test_spring_path_containing_parentheses_is_not_truncated(self, tmp_path):
+        source = '@GetMapping("/{id:(a|b)}")\npublic class C {}\n'
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /{id:(a|b)}"]
+
+    def test_spring_request_mapping_path_containing_parentheses(self, tmp_path):
+        source = (
+            '@RequestMapping(value = "/{id:(a|b)}", method = RequestMethod.POST)\n'
+            'public class C {}\n'
+        )
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["POST /{id:(a|b)}"]
+
+    def test_spring_path_with_escaped_backslash_is_read_unchanged(self, tmp_path):
+        # Java source text: @GetMapping("/{n:\\d+}") — two backslashes in the literal.
+        source = r'@GetMapping("/{n:\\d+}")' + "\npublic class C {}\n"
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == [r"GET /{n:\\d+}"]
+
+    def test_spring_annotation_text_inside_another_mapping_adds_no_endpoint(self, tmp_path):
+        source = '@GetMapping(value = "/a", name = "@PostMapping(x)")\npublic class C {}\n'
+        names = [ep.name for ep in _scan_java(tmp_path, source).endpoints]
+        assert names == ["GET /a"]
+
+    def test_unclosed_spring_annotation_scans_in_linear_time(self, tmp_path):
+        root = tmp_path / "javaproj"
+        root.mkdir()
+        # One long unclosed annotation, then many unclosed starts (quadratic without a cap).
+        source = '@RequestMapping(' + 'value = "/x", ' * 1500 + "@GetMapping(" * 30_000
+        assert len(source) > 20_000
+        _write(root, "src/Controller.java", source)
+        files = [FileEntry(rel_path="src/Controller.java", role="file", description="")]
+        start = time.perf_counter()
+        endpoints = _detect_endpoints(root, files, "java")
+        assert time.perf_counter() - start < 5.0
+        assert endpoints == []
+
+    @pytest.mark.parametrize("source", [
+        '@GetMapping("' * 100_000,
+        '@GetMapping("a"' * 100_000,
+        '@GetMapping(' + '"a"' * 200_000,
+    ], ids=["unterminated-string", "unterminated-argument", "quoted-arguments"])
+    def test_hostile_spring_annotation_input_scans_in_linear_time(self, tmp_path, source):
+        root = tmp_path / "javaproj"
+        root.mkdir()
+        _write(root, "src/Controller.java", source)
+        files = [FileEntry(rel_path="src/Controller.java", role="file", description="")]
+        start = time.perf_counter()
+        endpoints = _detect_endpoints(root, files, "java")
+        assert time.perf_counter() - start < 5.0
+        assert endpoints == []
 
 
 # ---------------------------------------------------------------------------
@@ -525,6 +737,32 @@ class TestCapPriority:
         assert kept[0].rel_path == "db/schema.sql"
 
 
+    def test_data_files_are_dropped_before_tests(self):
+        """#1487: 328 JSON records under `.agent/` kept their place while 1,193 tests lost theirs."""
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in (
+                ".agent/audit/units/a.json", "tests/data/fixture.jsonl", "a/b/c/rows.csv",
+                "tests/deep/er/test_a.py", "src/pkg/mod.py",
+            )
+        ]
+        kept = _cap_files(files, 2)
+        assert {f.rel_path for f in kept} == {"tests/deep/er/test_a.py", "src/pkg/mod.py"}
+
+    @pytest.mark.parametrize("rel_path", [
+        "apps/web/ui/package.json", "apps/web/ui/package-lock.json", "config.json",
+    ])
+    def test_manifests_and_root_config_are_not_data(self, rel_path):
+        files = [
+            FileEntry(rel_path=rel, role=_classify_file_role(rel), description="")
+            for rel in ("tests/test_a.py", rel_path)
+        ]
+        assert _cap_files(files, 1)[0].rel_path == rel_path
+
+    def test_the_cap_leaves_a_menhir_sized_project_whole(self):
+        assert _MAX_KEY_FILES >= 5000
+
+
 @pytest.mark.unit
 class TestCoverageAccounting:
     def test_counts_and_partial_flag_on_full_scan(self, tmp_path):
@@ -550,6 +788,67 @@ class TestCoverageAccounting:
         assert result.files_indexed == 5
         assert result.files_eligible > 5
         assert result.partial_index is True
+
+    def test_the_environment_lowers_the_cap(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "5")
+
+        result = ProjectScanner().scan(root)
+
+        assert result.files_indexed == 5
+        assert result.partial_index is True
+
+    def test_the_environment_cannot_raise_the_cap(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._MAX_KEY_FILES", 5)
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "1000")
+
+        assert ProjectScanner().scan(root).files_indexed == 5
+        # Nor raise a caller's lower limit.
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "4")
+        assert ProjectScanner().scan(root, max_files=3).files_indexed == 3
+
+    @pytest.mark.parametrize("raw", ["", "  ", "0", "-3", "ten", "2.5", "1_000", "+5", "\u0665"])
+    def test_an_empty_or_bad_value_keeps_the_cap(self, raw, tmp_path, monkeypatch, caplog):
+        root = _make_python_project(tmp_path)
+        for i in range(20):
+            _write(root, f"src/myproject/gen{i}.py", "x = 1\n")
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._warned_values", set())
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", raw)
+
+        with caplog.at_level("WARNING", logger="menhir.infrastructure.project_scanner"):
+            result = ProjectScanner().scan(root)
+
+        assert result.partial_index is False
+        warned = any("MENHIR_STRUCTURE_MAX_FILES" in r.getMessage() for r in caplog.records)
+        assert warned is bool(raw.strip())
+
+    def test_a_bad_value_warns_once(self, tmp_path, monkeypatch, caplog):
+        root = _make_python_project(tmp_path)
+        monkeypatch.setattr("menhir.infrastructure.project_scanner._warned_values", set())
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "ten")
+
+        with caplog.at_level("WARNING", logger="menhir.infrastructure.project_scanner"):
+            ProjectScanner().scan(root)
+            ProjectScanner().scan(root)
+
+        assert sum("MENHIR_STRUCTURE_MAX_FILES" in r.getMessage() for r in caplog.records) == 1
+
+    def test_changing_the_lowered_cap_changes_the_fingerprint(self, tmp_path, monkeypatch):
+        root = _make_python_project(tmp_path)
+        full = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "5000")
+        lowered = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "4000")
+        lower_still = ProjectScanner().scan(root).scan_fingerprint
+        monkeypatch.delenv("MENHIR_STRUCTURE_MAX_FILES")
+
+        assert len({full, lowered, lower_still}) == 3
+        assert ProjectScanner().scan(root).scan_fingerprint == full
 
     def test_documentation_excluded_from_eligible_count(self, tmp_path):
         root = _make_python_project(tmp_path)
@@ -715,3 +1014,25 @@ class TestRootOnlyArtifactDirs:
 
         assert "src/myproject/logs/writer.py" in indexed
         assert "src/myproject/results/model.py" in indexed
+
+
+def test_the_symbol_cap_keeps_every_test_link(tmp_path: Path, monkeypatch) -> None:
+    """#1487: tests lose their functions first, never their node, imports or test links."""
+    for name in ("alpha", "beta", "gamma"):
+        (tmp_path / f"{name}.py").write_text(f"def {name}_one(): pass\ndef {name}_two(): pass\n")
+        (tmp_path / f"test_{name}.py").write_text(
+            f"from {name} import {name}_one\ndef test_{name}(): {name}_one()\n"
+        )
+    monkeypatch.setattr("menhir.infrastructure.project_scanner._MAX_SYMBOLS", 7)
+
+    scan = ProjectScanner().scan(tmp_path)
+
+    assert len(scan.files) == 6 and not scan.partial_index
+    assert {(e.test_path, e.source_path) for e in scan.test_edges} == {
+        (f"test_{name}.py", f"{name}.py") for name in ("alpha", "beta", "gamma")
+    }
+    assert len(scan.imports) == 3
+    # 6 source symbols, then the first test by path; the choice must not follow walk order.
+    assert {s.file_path for s in scan.symbols} == {"alpha.py", "beta.py", "gamma.py", "test_alpha.py"}
+    assert scan.truncated_symbol_files == ["test_beta.py", "test_gamma.py"]
+    assert {c.caller_path.split("::")[0] for c in scan.call_edges} == {"test_alpha.py"}

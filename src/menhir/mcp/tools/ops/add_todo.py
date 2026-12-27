@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
+from menhir.mcp.tools.ingest.add_memory import erase_write_refusal
 from menhir.mcp.contracts import ToolScope
 
 #: The priorities todo_repository stores; a test pins the two sets equal.
 TODO_PRIORITIES = ("low", "normal", "high")
+
+
+def _provenance_lines(todo: dict[str, Any]) -> list[str]:
+    """Name the source memory, and say so when no link to it was made (#1519)."""
+    episode_uuid = todo.get("episode_uuid")
+    if not episode_uuid:
+        return []
+    if todo.get("episode_linked", True):
+        return [f"  → provenance: episode {episode_uuid}"]
+    return [f"  → provenance not linked: no episode {episode_uuid} in this todo's namespace"]
 
 
 async def add_todo(
@@ -26,7 +40,7 @@ async def add_todo(
 
     Graph edges are created automatically:
       - REFERENCES_FILE → one structural file for each unambiguous code_ref location
-      - CREATED_FROM    → episodic memory node if episode_uuid is provided
+      - CREATED_FROM    → episodic memory node, if episode_uuid names one in the same namespace
       - HAS_REMINDER    → TEMPORAL :Entity node (created when due_date is set)
 
     Args:
@@ -74,20 +88,28 @@ class AddTodoTool(BaseTextTool):
                 f"Cannot add todo: invalid priority {priority!r}. "
                 f"Use one of: {', '.join(TODO_PRIORITIES)}."
             )
+        if not text.strip():
+            raise McpToolRefusal("Cannot add todo: the text is empty.")
         backend = self.get_backend()
-        todo = await backend.create_todo(
-            content=text,
-            code_ref=code_ref,
-            priority=priority,
-            episode_uuid=episode_uuid,
-            structure_project=structure_project,
-            due_date=due_date,
-            namespace=namespace or None,
-        )
+        try:
+            todo = await backend.create_todo(
+                content=text,
+                code_ref=code_ref,
+                priority=priority,
+                episode_uuid=episode_uuid,
+                structure_project=structure_project,
+                due_date=due_date,
+                namespace=namespace or None,
+            )
+        except ErasedWriteRefusedError as exc:
+            raise erase_write_refusal("Cannot add todo", exc) from exc
         uuid = todo.get("uuid", "?")
         ref = f"  {todo['code_ref']}" if todo.get("code_ref") else ""
         tag = (todo.get("priority") or "normal").upper()
-        snippet = (text[:80] + "...") if len(text) > 80 else text
+        from menhir.domain.secret_scrub import ensure_scrubbed
+
+        display_text = str(todo.get("content") or ensure_scrubbed(text) or "")
+        snippet = (display_text[:80] + "...") if len(display_text) > 80 else display_text
 
         parts = [f"Created TODO uuid={uuid} [{tag}]{ref} — {snippet}"]
 
@@ -97,13 +119,16 @@ class AddTodoTool(BaseTextTool):
                 label = f"{project}/{linked['path']}" if project else linked["path"]
                 parts.append(f"  → linked file: {label}")
         for location in todo.get("locations") or []:
-            if location.get("resolution_status") != "unresolved":
-                continue
+            status = location.get("resolution_status")
             reason = location.get("unresolved_reason") or "unknown"
             declared = location.get("raw_segment") or location.get("path") or "?"
-            parts.append(f"  → file link unresolved for {declared}: {reason}")
-        if todo.get("episode_uuid"):
-            parts.append(f"  → provenance: episode {todo['episode_uuid']}")
+            if status == "unresolved":
+                parts.append(f"  → file link unresolved for {declared}: {reason}")
+            elif status == "resolved" and reason == "invalid_line_range":
+                parts.append(
+                    f"  → file link kept for {declared}: line numbers were invalid and ignored"
+                )
+        parts.extend(_provenance_lines(todo))
         if todo.get("reminder_uuid"):
             parts.append(f"  → reminder: TEMPORAL {todo['reminder_uuid']} due {due_date}")
 

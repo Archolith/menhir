@@ -1,0 +1,298 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "e737a3d45d2c0d8bed42a28ea671e09191271214",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "3c69de18734bb1089b17fdc36ebf59f61aaf6297",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "76b139c4b13dc21f652219687718ccf835e821cb",
+        "path": "src/menhir/infrastructure/embedding_cache.py"
+      },
+      {
+        "blob": "ac611ebc1b9650a8f63d9542f7f3c9e2bc43228c",
+        "path": "src/menhir/infrastructure/graphiti_client.py"
+      },
+      {
+        "blob": "32340350c4db7047efe5834003f042101ce0994b",
+        "path": "src/menhir/infrastructure/graphiti_client_breakers.py"
+      },
+      {
+        "blob": "571945d774338fe0b88e35a066378b96f92cbe51",
+        "path": "src/menhir/infrastructure/graphiti_client_core.py"
+      },
+      {
+        "blob": "11bc70fe8aef5c6c83228c5942057399a3b77071",
+        "path": "src/menhir/infrastructure/graphiti_client_search.py"
+      },
+      {
+        "blob": "54111ecad50e2f3ebb6a7b3cad63bd99bd60c76c",
+        "path": "src/menhir/infrastructure/graphiti_vector_search.py"
+      },
+      {
+        "blob": "508e1366606d5b3b5df640a0e55557cae4faa39d",
+        "path": "src/menhir/infrastructure/memory_queries_candidate.py"
+      },
+      {
+        "blob": "c8e6d843028fee7c9859425a9014b2e9a20a3290",
+        "path": "src/menhir/services/correlation_service_checks.py"
+      },
+      {
+        "blob": "7e8ad2b1b712d40a7288aead1c3e9506f98f17f0",
+        "path": "src/menhir/services/lifecycle_consolidation.py"
+      },
+      {
+        "blob": "dd372e6cc6866407894df0e676ad86a43557111f",
+        "path": "src/menhir/services/recall_pipeline_history.py"
+      },
+      {
+        "blob": "d301196fa0d6e81d5a37af7d6b9d29fc26340882",
+        "path": "src/menhir/services/recall_pipeline_notes.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "3ffa293c010b440984553f24bc7f4bc8c62856cb",
+        "path": "tests/infrastructure/test_breaker_gaps_639_642.py"
+      },
+      {
+        "blob": "8087eb36e83536956770f628b5f804b7bb9da2fa",
+        "path": "tests/test_graphiti_client.py"
+      },
+      {
+        "blob": "1d3a05dbbe2cef6a804873b067fbf0d0157f1302",
+        "path": "tests/test_recall_breaker_note.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/infrastructure/test_breaker_gaps_639_642.py tests/test_graphiti_client.py tests/test_recall_breaker_note.py [61 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "200eca9ff404cdc9a11a64056a53ec25044895af039e3b2490b1702647b9ad19"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X02",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F01",
+      "status": "open",
+      "summary": "search_ranked_by_method converts group_ids=[''] (default silo) and group_ids=[] to effective_group_ids=None, dropping namespace fencing across BM25/cosine lanes and exposing recall/consolidation scan_node to cross-silo entities (graphiti_client_search.py:288; duplicate of #1281)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F02",
+      "status": "open",
+      "summary": "count_similar_by_cosine runs node loop outside try/except, crashes with TypeError when node.labels is None (and drops valid nodes in search_scored/search_ranked_by_method), counts blank/None UUIDs, and can return limit+1 (graphiti_client_search.py:178,229,249-257,355)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F03",
+      "status": "open",
+      "summary": "_is_vector_dimension_mismatch_error only matches Neo4j wording and returns False for FalkorDB 'Vector dimension mismatch' (reproduced offline), triggering ERROR logs, double-embedding, and #1281 cross-silo fallback (graphiti_client_core.py:108-115, graphiti_client_search.py:118,333)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F04",
+      "status": "open",
+      "summary": "BM25-only degradation in search_scored is invisible to recall_pipeline_run: hits are labeled CandidateSource.VECTOR (ranks 7+ cut by 0.15 floor) and no RecallResult.note is emitted on dimension mismatch or non-trip embed error (graphiti_client_search.py:118-142, recall_pipeline_run.py:206-216)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F05",
+      "status": "open",
+      "summary": "_embed_unavailable ignores breaker name on CircuitOpenError, misses implicit __context__ chaining (causing double-embedding), and silently degrades non-trip embedder programming bugs (graphiti_client_search.py:65-77, circuit_breaker.py:41-59,85-94,383-385)."
+    },
+    {
+      "audit": "A04",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F06",
+      "status": "open",
+      "summary": "search_ranked_by_method does not deduplicate methods: duplicate entries break all-lanes-failed RuntimeError check (len(failures) != len(methods)) and race concurrently on shared ranked/failures dicts (graphiti_client_search.py:301-383)."
+    },
+    {
+      "audit": "A08",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F07",
+      "status": "open",
+      "summary": "search_ranked_by_method fetches 2*num_results and never truncates returned lanes to num_results; search_scored zip(nodes, scores) silently truncates length mismatches, accepts NaN/inf scores, and double-scores duplicate UUIDs in RRF (graphiti_client_search.py:165-184,316-371)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F08",
+      "status": "open",
+      "summary": "Entity search (search_scored, search_ranked_by_method, count_similar_by_cosine) lacks erasure fences (erasing_ops/ErasureMarker), and count_similar_by_cosine counts retired/GONE/CANDIDATE/structural/superseded nodes, depressing sharpness (graphiti_client_search.py:111-115,232-257)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F09",
+      "status": "open",
+      "summary": "Entity search and _memory_admitted apply no effective-time upper bound (valid_at <= now / activation_pending) on :Entity nodes (graphiti_client_search.py:100-115,223-236,311-326)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F10",
+      "status": "open",
+      "summary": "Unredacted full user query is logged at ERROR level on fused/lane search failures (graphiti_client_search.py:145-146,341-343, recall_pipeline_run.py:242-244); asyncio.gather in search_ranked_by_method leaks sibling lane tasks on BaseException (line 375)."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F11",
+      "status": "open",
+      "summary": "embed_query fallback branch bypasses embedding_cache and replay/migrate serving; embedding_cache_stats ignores instance self.embedding_cache; SearchMixin.search() bypasses all invariants and _note_embedder_bypass() is uncalled (graphiti_client_search.py:33-63,394-397)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F12",
+      "status": "open",
+      "summary": "recall_pipeline_run drops rank_shadow_warning and trace on empty-candidates early return (lines 1433-1488); count_similar_by_cosine mislabels all exceptions as 'cosine index unavailable' (line 242)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "66ab5232-ee29-4559-b6eb-cf3e57663100/F13",
+      "status": "open",
+      "summary": "Zero unit tests for count_similar_by_cosine, search_scored embed-breaker/Episodic/Falkor-dim-mismatch degradation, search_ranked_by_method all-failed/duplicate-methods/num_results/group_ids=[''], or embed_query/embedding_cache_stats."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "66ab5232-ee29-4559-b6eb-cf3e57663100",
+  "reviewed_at": "2026-12-15T16:48:42Z",
+  "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.1.1 at 3fa38201. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.1.1",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F04, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F09.",
+      "verdict": "fail"
+    }
+  ]
+}

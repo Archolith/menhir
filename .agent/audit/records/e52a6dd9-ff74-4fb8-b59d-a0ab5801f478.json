@@ -1,0 +1,409 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "562b917bd898e440aa951ebc95e8f8f5cf7850ec",
+        "path": "src/menhir/domain/assertion_operations.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "f573ddec8c63e5b7d794c0de371e2a6d0dd2260f",
+        "path": "src/menhir/domain/typed_assertion.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "d3eddc8e4e20345113819247fd632ee077bc6c17",
+        "path": "src/menhir/infrastructure/falkor_backend/reads_provenance.py"
+      },
+      {
+        "blob": "1ccbef9dd471d34fbb32c1fa781fcf27e6007726",
+        "path": "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"
+      },
+      {
+        "blob": "2208582a5bbc7c49055f49a5fd1f41ad5d09ca78",
+        "path": "src/menhir/infrastructure/typed_assertion_models.py"
+      },
+      {
+        "blob": "18bcebe3c0dad40ae50bb5b794b36f39afce9797",
+        "path": "src/menhir/infrastructure/typed_assertion_reconciliation.py"
+      },
+      {
+        "blob": "7319ec6c076593f1895c0c21882d666108abb6c5",
+        "path": "src/menhir/infrastructure/typed_assertion_repair_repository.py"
+      },
+      {
+        "blob": "bd04b0d0bc55e070598b50442d73dd057c55b096",
+        "path": "src/menhir/infrastructure/typed_assertion_repository.py"
+      },
+      {
+        "blob": "a1bd757bde5e984703db24300847914649189f3a",
+        "path": "src/menhir/infrastructure/typed_assertion_write_repository.py"
+      },
+      {
+        "blob": "2177529c05d5070bc797f762a5f8862269479eb8",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "c9d4b497071e5c57f6b0dfc770d93012e35d17ea",
+        "path": "src/menhir/services/typed_scalar_persistence.py"
+      },
+      {
+        "blob": "e955247dc9788b129913688ef918060d114d5092",
+        "path": "src/menhir/services/typed_scalar_service.py"
+      },
+      {
+        "blob": "da38430e4e99a9401bca52cc344497bc5c2c17d4",
+        "path": "tests/test_assertion_operations.py"
+      },
+      {
+        "blob": "4b65cc99443e189330f7e7a8b83b4727d4cfc1f0",
+        "path": "tests/test_assertion_operations_fail_closed.py"
+      },
+      {
+        "blob": "17bcdc0d0bdd72361c4a3adcbc2a096c3edceaa0",
+        "path": "tests/test_cf56_scalar_value_identity.py"
+      },
+      {
+        "blob": "d002c4afe89ec3780e47e1cc93c3fe2cedee124e",
+        "path": "tests/test_typed_assertion_repository.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/projection_coverage_parity.py",
+      "src/menhir/domain/scalar_history.py",
+      "src/menhir/domain/scalar_identity.py",
+      "src/menhir/domain/scalar_state_fold.py",
+      "src/menhir/domain/scalar_view_authority.py",
+      "src/menhir/domain/scalar_view_freshness.py",
+      "src/menhir/explorer/bench_runs.py",
+      "src/menhir/explorer/bench_runs_audit.py",
+      "src/menhir/explorer/recall_lab.py",
+      "src/menhir/infrastructure/count_decision_repository.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/infrastructure/view_models.py",
+      "src/menhir/infrastructure/view_models_scalar.py",
+      "src/menhir/services/compositional_scalar_identity.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/counting_consolidation.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/projection_coverage_service.py",
+      "src/menhir/services/recall_pipeline_core.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/research_scalar_dependency_bridge.py",
+      "src/menhir/services/research_scalar_dependency_rules.py",
+      "src/menhir/services/research_scalar_isolated_adapter_cues.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scalar_projection_hash.py",
+      "src/menhir/services/scalar_state_service.py",
+      "src/menhir/services/scalar_state_service_rebuild.py",
+      "src/menhir/services/structural_scalar_composer.py",
+      "src/menhir/services/structural_scalar_composer_rules.py",
+      "src/menhir/services/typed_scalar_persistence.py",
+      "src/menhir/services/typed_scalar_rules_binding.py",
+      "src/menhir/services/typed_scalar_rules_commit.py",
+      "src/menhir/services/typed_scalar_rules_grounding.py",
+      "src/menhir/services/typed_scalar_rules_parse.py",
+      "src/menhir/services/typed_scalar_rules_proposal.py",
+      "src/menhir/services/typed_scalar_rules_semantics.py",
+      "src/menhir/services/typed_scalar_rules_temporal.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_assertion_operations.py tests/test_assertion_operations_fail_closed.py tests/test_cf56_scalar_value_identity.py tests/test_typed_assertion_repository.py [117 passed, 1 skipped, 1 warning in 7.26s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "5cbcd4f52dd71ded9410bc42f9d3255277ffab9f120c6efab96b4f65e33a2b45"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A11",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F01",
+      "status": "open",
+      "summary": "tests substring-only for _record_cypher, no erasure-gate assertion (tests/test_typed_assertion_repository.py:381-505) [P2]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F02",
+      "status": "open",
+      "summary": "pending_advisory_assertions (repair_repository.py:90-92) and orphaned_assertions (:255-257) filter raw `a.namespace IN $namespaces` (src/menhir/infrastructure/typed_assertion_repair_repository.py:90-92, 255-257) [P2]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F03",
+      "status": "open",
+      "summary": "fetch_assertion_contributors returns `t.text` with raw `t.namespace = a.namespace` and no erase-marker predicate (write_repository.py:340-351) (src/menhir/infrastructure/typed_assertion_write_repository.py:340-351); related #884 [P2]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F04",
+      "status": "open",
+      "summary": "typed_assertion.py:10-26,312 docstring says claim_key-anchored identity / one current per claim_key; code is source_key-anchored (models:81,111; asser (src/menhir/domain/typed_assertion.py:10-26, 312) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F05",
+      "status": "open",
+      "summary": "models:81,91,95,184-186 head/read-marker/Episodic/Entity joins carry no namespace predicate (src/menhir/infrastructure/typed_assertion_models.py:81, 91, 95, 184-186) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F06",
+      "status": "open",
+      "summary": "reconciliation.py:40,90,210-211 raw namespace equality / receipt key (src/menhir/infrastructure/typed_assertion_reconciliation.py:40, 90, 167-169, 198-200, 210-211, 227-229) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F07",
+      "status": "open",
+      "summary": "reconciliation.py:266-281 empty rows -> counts 0 -> activatable (src/menhir/infrastructure/typed_assertion_reconciliation.py:266-281) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F08",
+      "status": "open",
+      "summary": "reconciliation.py:93-95,112-124 restore MATCHes assertion then deletes only collected records; rebind records whose assertion is gone survive (if all  (src/menhir/infrastructure/typed_assertion_reconciliation.py:93-95, 112-124) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F09",
+      "status": "open",
+      "summary": "typed_assertion.py:316-317,338-381 (src/menhir/domain/typed_assertion.py:316-317, 338-381) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F10",
+      "status": "open",
+      "summary": "unused imports models:29-35, reconciliation:5-18 (src/menhir/infrastructure/typed_assertion_models.py:29-35) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F11",
+      "status": "open",
+      "summary": "normalize_scalar. EXECUTED: normalize_scalar('7:30')==normalize_scalar('07:30') -> False; 'Saturday' vs 'saturday' -> False (src/menhir/domain/typed_assertion.py:205-225, 258-266) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F12",
+      "status": "open",
+      "summary": "assertion_operations.py:101-122 (src/menhir/domain/assertion_operations.py:101-122) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F13",
+      "status": "open",
+      "summary": "(carried) validate_value('count','absolute',-5) accepted (src/menhir/domain/typed_assertion.py (validate_value)) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F14",
+      "status": "open",
+      "summary": "backfill_assertion_embeddings (write_repository.py:108-111,116,142) uses raw `a.namespace = $ns` (src/menhir/infrastructure/typed_assertion_write_repository.py:108-111, 116, 142) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F15",
+      "status": "open",
+      "summary": "assertions_for_entity TurnEvidence join has no namespace predicate; `admitted_episode_uuids[0]` unordered (write_repository.py:176-191) (src/menhir/infrastructure/typed_assertion_write_repository.py:176-191) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F16",
+      "status": "open",
+      "summary": "_hydrate swallows decode failure (repair_repository.py:353-365) (src/menhir/infrastructure/typed_assertion_repair_repository.py:353-365) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F17",
+      "status": "open",
+      "summary": "orphaned_assertions `min(a.orphan_repair_attempted_at)` ignores NULLs (repair_repository.py:262-268) (src/menhir/infrastructure/typed_assertion_repair_repository.py:262-268) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F18",
+      "status": "open",
+      "summary": "current_for_claim `LIMIT 1` with no ORDER BY (repair_repository.py:302-314) (src/menhir/infrastructure/typed_assertion_repair_repository.py:302-314) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F19",
+      "status": "open",
+      "summary": "record_assertion docstring omits `binding_mismatch` (write_repository.py:59-61 vs :84-87) (src/menhir/infrastructure/typed_assertion_write_repository.py:59-61, 84-87) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F20",
+      "status": "open",
+      "summary": "unused imports in repair_repository.py:7,11,14 (src/menhir/infrastructure/typed_assertion_repair_repository.py:7, 11, 14) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F21",
+      "status": "open",
+      "summary": "claim_due_scalar_activations fallback `coalesce(a.activation_pending, a.valid_at > a.recorded_at)` is NULL when recorded_at NULL (write_repository.py: (src/menhir/infrastructure/typed_assertion_write_repository.py:303) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478/F22",
+      "status": "open",
+      "summary": "suppressible_provenance latest-value subquery has no `valid_at <= now` bound / tiebreak (write_repository.py:434-452) (src/menhir/infrastructure/typed_assertion_write_repository.py:434-452); duplicate of #1251"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "e52a6dd9-ff74-4fb8-b59d-a0ab5801f478",
+  "reviewed_at": "2026-12-16T06:37:32Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.1 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Cypher in typed_assertion_*_repository.py was inspected and its text executed through FakeNeo4j only; no live Neo4j/Falkor run.",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points present in lane files; consumers are other lanes' files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F09, F11, F13, F15, F17, F21, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "Single-statement writes delegated to `_RECORD_CYPHER`; claim/complete transitions are status-guarded (write_repository.py:297-324, 371-382); lane claims dropped on verification: S2.2.1-L1/L12. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F08, F16, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F03, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F06, F07, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`_RECORD_CYPHER`/`ScalarStateActivationError` defined in lane file; facade wiring is another lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F01, F02, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F10, F20.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F19.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F15, F22.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F12, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F02, F03, F05, F06, F14, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F21, F22.",
+      "verdict": "fail"
+    }
+  ]
+}

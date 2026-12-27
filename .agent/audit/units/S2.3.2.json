@@ -23,10 +23,12 @@
     "src/menhir/config/settings_model.py",
     "src/menhir/config/settings_model_env.py",
     "src/menhir/config/settings_model_validation.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
     "src/menhir/infrastructure/graphiti_client_construction.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
     "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
-    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
     "src/menhir/services/graphiti_replay.py"
   ],
   "entry_points": [

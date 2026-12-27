@@ -16,6 +16,7 @@ recovery and silently did not get it is running with a backlog it believes was c
 from __future__ import annotations
 
 import asyncio
+import functools
 import types
 
 import pytest
@@ -144,6 +145,39 @@ def test_preflight_uses_the_dispatcher_it_was_given(monkeypatch):
 
     assert calls == ["observe"], "preflight must observe, exactly once, and never replay"
     assert isinstance(report, PreflightReport)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_only_a_separate_graph_server_is_warned_about_its_read_deadline(
+    monkeypatch, tmp_path, engine
+):
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.infrastructure.metric_receipts import MetricReceiptStore
+    from menhir.services.saga_preflight import build_default_dispatcher, run_preflight
+
+    monkeypatch.setenv(oo.HOST_PID_NAMESPACE_ENV, "1")
+    monkeypatch.setenv(oo.SAGA_WRITERS_GATE_AWARE_ENV, "1")
+    for store_class in (GraphOperationsJournal, MetricReceiptStore):
+        monkeypatch.setattr(
+            f"{store_class.__module__}.{store_class.__name__}",
+            functools.partial(store_class, db_path=tmp_path / "telemetry.db"),
+        )
+    store = (
+        FalkorLiteRepository(tmp_path / "graph.rdb") if engine == "falkor"
+        else types.SimpleNamespace(client_read_timeout_seconds=lambda: None)
+    )
+    adapter = types.SimpleNamespace(backend=build_graph_backend(store))
+    dispatcher = build_default_dispatcher(adapter)
+    monkeypatch.setattr(dispatcher, "observe", _Run)
+
+    report = run_preflight(dispatcher)
+
+    assert report.clean is True
+    assert any("Neo4j connection" in w for w in report.warnings) is (engine == "neo4j")
+    assert report.client_read_timeout_measured is (engine == "neo4j")
+    assert ("not measured" in report.render()) is (engine == "falkor")
 
 
 # --------------------------------------------------------------------------- the startup barrier
@@ -319,6 +353,43 @@ def test_a_not_write_ready_recovery_refuses_to_finish_booting(monkeypatch):
 
     with pytest.raises(rt.SagaRecoveryNotWriteReady, match="unprovable ownership"):
         asyncio.run(rt._run_startup_saga_recovery(object()))
+
+
+def _recovered(monkeypatch, caplog, run):
+    monkeypatch.setattr("menhir.core.runtime_saga._saga_admission_refusal", None)
+    monkeypatch.setattr("menhir.core.runtime_saga._recover_saga_backlog", lambda a: run)
+    with caplog.at_level("WARNING", logger="menhir.core.runtime_saga"):
+        try:
+            asyncio.run(rt._run_startup_saga_recovery(object()))
+        except rt.SagaRecoveryNotWriteReady:
+            assert not run.write_ready
+    return [r.getMessage() for r in caplog.records if "incomplete_reasons" in r.getMessage()]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("write_ready", [True, False])
+def test_recovery_warns_once_with_at_most_twenty_incomplete_ops(monkeypatch, caplog, write_ready):
+    run = _Run(write_ready=write_ready)
+    run.rows = [{"op_id": "clean", "outcome": "REPLAYED"}] + [
+        {
+            "op_id": f"op-{i:02d}",
+            "outcome": "SKIPPED",
+            "observed_error": "MARKER-ERASED-CONTENT",
+            "incomplete_reasons": ["twin_missing", "bounds_incomplete"],
+        }
+        for i in range(25)
+    ]
+
+    (message,) = _recovered(monkeypatch, caplog, run)
+
+    assert "25 replayed operation(s)" in message
+    assert "op-00=twin_missing,bounds_incomplete" in message and "op-19=" in message
+    assert "op-20" not in message and "clean" not in message and "MARKER" not in message
+
+
+@pytest.mark.unit
+def test_recovery_of_a_run_without_rows_logs_no_incomplete_warning(monkeypatch, caplog):
+    assert _recovered(monkeypatch, caplog, _Run()) == []
 
 
 @pytest.mark.unit

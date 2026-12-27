@@ -304,6 +304,17 @@ def test_a_relative_beacon_path_is_refused(monkeypatch) -> None:
         release.check_preflight(_ctx({"offline"}))
 
 
+def test_changelog_check_refuses_unfolded_fragments(monkeypatch, tmp_path) -> None:
+    (tmp_path / "changelog.d").mkdir()
+    (tmp_path / "changelog.d" / "2026-12-17-x.md").write_text("## 2026-12-17 - x\n\n- y\n", encoding="utf-8")
+    monkeypatch.setattr(release, "REPO", tmp_path)
+    monkeypatch.setattr(release, "changelog_heading", lambda v: "## v9.9.9")
+    with pytest.raises(release.CheckFailed, match="changelog_fold.py"):
+        release.check_changelog(_ctx(set()))
+    (tmp_path / "changelog.d" / "2026-12-17-x.md").unlink()
+    assert release.check_changelog(_ctx(set())) == "## v9.9.9"
+
+
 def test_the_tag_names_the_checked_commit(monkeypatch) -> None:
     commands = []
     monkeypatch.setattr(release, "run", lambda cmd, **k: commands.append(cmd))

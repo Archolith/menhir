@@ -62,7 +62,7 @@
     },
     {
       "id": "I4",
-      "text": "A REST route with no tool mapping is refused to an allowlisted client, except for routes in EXEMPT_ROUTES and the internal dispatch path (api/route_tools.py:83-84)."
+      "text": "A REST route with no tool mapping is refused to an allowlisted client, except for routes in EXEMPT_ROUTES and the internal dispatch path (api/route_tools.py:92-93)."
     },
     {
       "id": "I5",

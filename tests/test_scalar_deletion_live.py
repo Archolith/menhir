@@ -49,7 +49,7 @@ def _seed_scalar(repo, *, namespace: str) -> dict[str, str]:
         stated_span="I own 37 coins", span_start=0, span_end=len("I own 37 coins"), episode_uuid=turn_id,
         valid_at="2026-07-20T00:00:00+00:00", learned_at="2026-07-20T00:00:00+00:00",
         evidence_tier="user", perceiver_version="v1", namespace=namespace,
-    ))
+    ), read_epoch=0)
     assert rec["binding_pending"] is False
     ids["assertion"] = rec["assertion_id"]
     ids["turn"] = turn_id

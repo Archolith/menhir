@@ -18,7 +18,7 @@ import contextlib
 import logging
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,20 +26,36 @@ from typing import Any
 from menhir.infrastructure.telemetry import connect_telemetry_db, default_telemetry_db_path
 from menhir.infrastructure.telemetry.erasure_inventory import CLOSURE_SUBJECT_TYPES
 from menhir.clock import utc_now_iso as _utc_now_iso
+from menhir.domain.self_identity import self_uuids_for_namespace
 
 # Closed enum of subject kinds a read-suppression check can ask about. Kept as a plain
 # frozenset so callers pass validated strings.
 # DERIVED_UUID: a derived entity/fact an erasure removed (#423); purged, never replayed as a delete.
 # FLAGGED_UUID: a live shared item (e.g. memory_revisions) whose content columns are purged; the
 # row is never deleted and the uuid is never denylisted.
-# CONTEXT_HOLDER_UUID: a live publish that read closure text; only prompt-bearing telemetry
-# columns are purged (erasure_inventory.CONTEXT_HOLDER_COLUMNS); never denylisted.
+# GRAPH_MEMBER: `<label>|<sha256>` of a graph node a namespace erase may delete (ADR 0028 decision
+# 6). It has no sidecar text to purge, so ``record_subjects`` stores it with ``purged_at`` already
+# set: every "unpurged" reader ignores it, also in an older version. It never enters
+# CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+# DEPARTED_UUID: a node that already left the graph before a namespace erase; its sidecar
+# history is purged and denylisted, but it is never a graph delete target.
+# INVENTORY_RESTORED: marker recorded in the same call that restores an operator-named subject
+# when a row's recorded subjects were missing. Value is the fixed text ``memory`` or ``namespace``.
+# Born purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+# HELD_ENTITY: an entity uuid this op found late but could not lock; value is that uuid. Born
+# purged, never in CLOSURE_SUBJECT_TYPES, the denylist or a purge bucket.
+INVENTORY_RESTORED = "INVENTORY_RESTORED"
+HELD_ENTITY = "HELD_ENTITY"
 SUBJECT_TYPES = frozenset(
     {
         "NODE_UUID", "NAMESPACE", "EPISODE_UUID", "SESSION_ID", "DERIVED_UUID",
-        "FLAGGED_UUID", "CONTEXT_HOLDER_UUID",
+        "FLAGGED_UUID", "GRAPH_MEMBER", "DEPARTED_UUID",
+        INVENTORY_RESTORED, HELD_ENTITY,
     }
 )
+
+#: Subject types with no sidecar text to purge: stored already purged.
+_BORN_PURGED_SUBJECT_TYPES = frozenset({"GRAPH_MEMBER", INVENTORY_RESTORED, HELD_ENTITY})
 
 _EXPLICIT_ERASURE_KIND = "EXPLICIT_ERASURE"
 
@@ -96,7 +112,7 @@ def suppressed_node_uuids(db_path, candidates) -> frozenset[str]:
                             "SELECT DISTINCT subject_value FROM erasure_subjects "
                             # CF-335: a flagged live item's node-keyed rows quote the
                             # erased text until its column purge finishes.
-                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID', 'EPISODE_UUID') "
+                            "WHERE subject_type IN ('NODE_UUID', 'DERIVED_UUID', 'FLAGGED_UUID', 'DEPARTED_UUID', 'EPISODE_UUID') "
                             f"AND purged_at IS NULL AND subject_value IN ({placeholders})",
                             chunk,
                         ).fetchall()
@@ -138,6 +154,13 @@ class ErasureSubjectStore:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     # ------------------------------------------------------------------ schema
+    def ensure_ready(self) -> None:
+        """Ready the tables now, for a caller about to open its own write transaction.
+
+        The first call writes on its own connection, which that transaction would block.
+        """
+        self._ensure_ready()
+
     def _ensure_ready(self) -> None:
         if self._initialized:
             return
@@ -178,6 +201,12 @@ class ErasureSubjectStore:
                     "CREATE TABLE IF NOT EXISTS erased_subject_denylist ("
                     "subject_value TEXT PRIMARY KEY, op_id TEXT)"
                 )
+                # Release epochs (#883): a subject key and the erase epoch that may be reopened,
+                # for a namespace's self ids and an erase's survivors. Same literal DDL as the trigger side.
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS erased_subject_release ("
+                    "subject_value TEXT PRIMARY KEY, epoch INTEGER NOT NULL)"
+                )
                 conn.commit()
             self._initialized = True
 
@@ -201,14 +230,15 @@ class ErasureSubjectStore:
         """
         self._ensure_ready()
         now = _utc_now_iso()
-        rows: list[tuple[str, str, str, str]] = []
+        rows: list[tuple[str, str, str, str, str | None]] = []
         for subject_type, subject_value in subjects:
             if subject_type not in SUBJECT_TYPES:
                 raise ErasureSubjectError(f"unknown subject_type {subject_type!r}")
             subject_value = str(subject_value or "").strip()
             if not subject_value:
                 continue
-            rows.append((op_id, subject_type, subject_value, now))
+            purged = now if subject_type in _BORN_PURGED_SUBJECT_TYPES else None
+            rows.append((op_id, subject_type, subject_value, now, purged))
         if not rows:
             return 0
         owns = conn is None
@@ -216,7 +246,8 @@ class ErasureSubjectStore:
         try:
             cursor = connection.executemany(
                 "INSERT OR IGNORE INTO erasure_subjects "
-                "(op_id, subject_type, subject_value, recorded_at) VALUES (?, ?, ?, ?)",
+                "(op_id, subject_type, subject_value, recorded_at, purged_at) "
+                "VALUES (?, ?, ?, ?, ?)",
                 rows,
             )
             inserted = cursor.rowcount
@@ -364,3 +395,129 @@ class ErasureSubjectStore:
                 (op_id,),
             ).fetchone()
             return int(row[0])
+
+
+def _known_erasure_subject(conn: sqlite3.Connection, subject_value: str) -> bool:
+    """Whether the erasure record already knows *subject_value*.
+
+    A denylist row (the id is fenced) or any inventory row -- purged or not, any subject type --
+    means an erasure named this id. An id no erasure ever named has no history to reopen and
+    nothing to clear, so it is left alone.
+    """
+    if _has_table(conn, "erased_subject_denylist") and conn.execute(
+        "SELECT 1 FROM erased_subject_denylist WHERE subject_value = ?", (subject_value,)
+    ).fetchone() is not None:
+        return True
+    if not _has_table(conn, "erasure_subjects"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM erasure_subjects WHERE subject_value = ?", (subject_value,)
+    ).fetchone() is not None
+
+
+def _release_blocked(conn: sqlite3.Connection, subject_value: str) -> bool:
+    """Whether an unpurged closure row still covers *subject_value*.
+
+    A second op naming the same id may not have destroyed its sidecar text yet: releasing on the
+    first op's purge would let history for the id back in before the second purge runs.
+    """
+    if not _has_table(conn, "erasure_subjects"):
+        return False
+    return conn.execute(
+        "SELECT 1 FROM erasure_subjects WHERE subject_value = ? AND purged_at IS NULL "
+        "AND subject_type IN ('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID', 'DEPARTED_UUID')",
+        (subject_value,),
+    ).fetchone() is not None
+
+
+def _record_release_epoch(conn: sqlite3.Connection, subject_value: str, epoch: int) -> None:
+    """Store *epoch* for *subject_value*, never lowering an epoch already recorded."""
+    conn.execute(
+        "INSERT INTO erased_subject_release (subject_value, epoch) VALUES (?, ?) "
+        "ON CONFLICT(subject_value) DO UPDATE SET epoch = MAX(epoch, excluded.epoch)",
+        (subject_value, epoch),
+    )
+
+
+def release_self_subjects(
+    conn: sqlite3.Connection, *, namespaces: Iterable[str], epoch: int
+) -> int:
+    """Release each namespace's self ids from the denylist at erase *epoch* (#883).
+
+    The release row says history for the id may be written again by a writer that read at or
+    after *epoch*; the epoch is recorded even while the id stays denylisted, so a writer cannot
+    race a purge that has not finished. The id leaves the denylist only once no unpurged closure
+    row for it remains. Only the self ids of a namespace (anchored and inferred) are written.
+
+    Caller owns the transaction: this never commits. Returns the number of ids released AND not
+    blocked. ``epoch`` below 1 is not an erase epoch and writes nothing.
+    """
+    if epoch < 1:
+        return 0
+    released = 0
+    seen: set[str] = set()
+    for namespace in namespaces:
+        for subject_value in self_uuids_for_namespace(namespace):
+            if subject_value in seen:
+                continue
+            seen.add(subject_value)
+            if not _known_erasure_subject(conn, subject_value):
+                continue
+            _record_release_epoch(conn, subject_value, epoch)
+            if _release_blocked(conn, subject_value):
+                continue
+            if _has_table(conn, "erased_subject_denylist"):
+                conn.execute(
+                    "DELETE FROM erased_subject_denylist WHERE subject_value = ?",
+                    (subject_value,),
+                )
+            released += 1
+    return released
+
+
+def release_flagged_survivors(
+    conn: sqlite3.Connection,
+    *,
+    op_id: str,
+    epoch: int,
+    subject_epochs: Mapping[str, int] | None = None,
+) -> int:
+    """Release flagged uuids that survived *op_id* at *epoch*.
+
+    A flagged uuid is skipped if any op holds a closure row for it or a denylist row fences
+    it; denylist rows are never deleted or changed. One with no epoch (below 1) loses the release
+    an earlier erase gave it, which would accept text read before this erase. Caller owns the
+    transaction.
+    """
+    if not _has_table(conn, "erasure_subjects"):
+        return 0
+    epochs = subject_epochs or {}
+    for (subject_value,) in conn.execute(
+        "SELECT DISTINCT subject_value FROM erasure_subjects "
+        "WHERE op_id = ? AND subject_type = 'FLAGGED_UUID'",
+        (op_id,),
+    ).fetchall():
+        if epochs.get(subject_value, epoch) < 1:
+            conn.execute(
+                "DELETE FROM erased_subject_release WHERE subject_value = ?", (subject_value,)
+            )
+    sql = (
+        "SELECT DISTINCT f.subject_value FROM erasure_subjects AS f "
+        "WHERE f.op_id = ? AND f.subject_type = 'FLAGGED_UUID' "
+        "AND NOT EXISTS (SELECT 1 FROM erasure_subjects AS s "
+        "WHERE s.subject_value = f.subject_value AND s.subject_type IN "
+        "('NODE_UUID', 'EPISODE_UUID', 'DERIVED_UUID', 'DEPARTED_UUID'))"
+    )
+    if _has_table(conn, "erased_subject_denylist"):
+        sql += (
+            " AND NOT EXISTS (SELECT 1 FROM erased_subject_denylist AS d "
+            "WHERE d.subject_value = f.subject_value)"
+        )
+    released = 0
+    for (subject_value,) in conn.execute(sql, (op_id,)).fetchall():
+        e = epochs.get(subject_value, epoch)
+        if e < 1:
+            continue
+        _record_release_epoch(conn, subject_value, int(e))
+        released += 1
+    return released

@@ -9,6 +9,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol
 
+from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.services.reingest_after_erase import (
+    queue_under_reingest_key,
+    reingest_refusal_detail,
+)
+
 if TYPE_CHECKING:
     from menhir.infrastructure.project_scanner import ProjectScanResult
 
@@ -30,6 +36,7 @@ class ProjectIngestBackend(Protocol):
         session_id: str,
         user_id: str,
         force_identity: bool = False,
+        function_folders: list[str] | None = None,
     ) -> dict[str, Any]: ...
 
     async def queue_episode(
@@ -55,6 +62,7 @@ class ProjectEpisodeStatus(str, Enum):
     FAILED = "failed"
     ERROR = "error"
     OUTCOME_UNKNOWN = "outcome_unknown"
+    REFUSED = "refused"
     NO_NARRATIVE = "no_narrative"
 
 
@@ -63,6 +71,8 @@ class ProjectEpisodeOutcome:
     status: ProjectEpisodeStatus
     episode_id: str | None = None
     error: str | None = None
+    #: The refusal code when ``status`` is REFUSED.
+    code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +169,7 @@ async def execute_project_ingest(
     force_identity: bool = False,
     identity_action: str | None = None,
     adopt_project_id: str | None = None,
+    function_folders: list[str] | None = None,
 ) -> ProjectIngestOutcome:
     """Run project scan/write and best-effort semantic queueing outside transport code.
 
@@ -188,6 +199,7 @@ async def execute_project_ingest(
         **({"force_identity": True} if force_identity else {}),
         **({"identity_action": identity_action} if identity_action else {}),
         **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
+        **({} if function_folders is None else {"function_folders": function_folders}),
     )
     if result.get("status") == "needs_decision":
         return ProjectIngestOutcome(project_name=project_name, needs_decision=result)
@@ -205,17 +217,21 @@ async def execute_project_ingest(
             # Forwarded only when set, so an unpinned caller produces a byte-identical
             # `queue_episode` call to the one made before this parameter existed.
             scope = {"namespace": namespace} if namespace else {}
-            queued = await asyncio.wait_for(
-                backend.queue_episode(
+
+            def queue(key: str):
+                return backend.queue_episode(
                     narrative,
                     user_id=user_id,
                     session_id=session_id,
                     source="project-scan",
-                    # Scan-derived: a re-run of the same scan after a timeout whose durable
-                    # write did land replays the existing episode instead of adding a second.
-                    idempotency_key=_scan_idempotency_key(narrative),
+                    idempotency_key=key,
                     **scope,
-                ),
+                )
+
+            queued = await asyncio.wait_for(
+                # Scan-derived: a re-run of the same scan after a timeout whose durable
+                # write did land replays the existing episode instead of adding a second.
+                queue_under_reingest_key(queue, _scan_idempotency_key(narrative)),
                 timeout=queue_timeout_s,
             )
             episode_id = queued.get("episode_id")
@@ -243,6 +259,13 @@ async def execute_project_ingest(
             # The durable write runs in a thread that cancellation does not stop, so the
             # episode may already be saved: not "deferred".
             episode = ProjectEpisodeOutcome(ProjectEpisodeStatus.OUTCOME_UNKNOWN)
+        except ErasedWriteRefusedError as exc:
+            # force=True: the scan is written, so an unchanged project is skipped before queueing.
+            episode = ProjectEpisodeOutcome(
+                ProjectEpisodeStatus.REFUSED,
+                error=reingest_refusal_detail(exc, rerun=" with force=True"),
+                code=exc.code,
+            )
         except Exception as exc:
             episode = ProjectEpisodeOutcome(
                 ProjectEpisodeStatus.ERROR,

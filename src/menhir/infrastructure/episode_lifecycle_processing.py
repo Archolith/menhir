@@ -5,17 +5,28 @@ Part of EpisodeLifecycleRepository; composed by menhir.infrastructure.episode_li
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
 )
-from menhir.domain.episode_nodes import menhir_queue_episode_cypher
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD, menhir_queue_episode_cypher
+from menhir.domain.namespace import (
+    EPISODE_RECALL_NAMESPACE_FIELD,
+    effective_memory_namespace_cypher,
+    optional_recall_namespace,
+    tenant_scope_cypher,
+    tenant_scope_params,
+    tenant_scope_prefilter_cypher,
+)
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository
+from menhir.infrastructure.erasure_fence_cypher import (
+    EPISODE_ERASURE_CLEAR,
+    episode_erasure_filter_cypher,
+    episode_erasure_lookup_cypher,
+)
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -29,7 +40,32 @@ from menhir.domain.graphiti_coverage_receipt import (
     coverage_params,
     coverage_set_clauses,
 )
+from menhir.infrastructure.episode_failure_text import (
+    GUARDED_ERROR_CYPHER,
+    FailureTextGuard,
+    guard_error_text,
+    guard_params,
+)
 from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_PATTERN
+
+
+# Separate ownership evidence from the historical status-display fallback.
+_RECALL_EPISODE_OWNER = f"{effective_memory_namespace_cypher('n')} AS {EPISODE_RECALL_NAMESPACE_FIELD}"
+
+
+# An erased/marked episode's text and error never leave a processing read: only state
+# fields, resolved_episode_uuid and erased_or_marked stay. skip_projection's own
+# processing_error is cleared too, since effective_processing_row copies it over the row's.
+def _hide_erased_row_details(row: dict[str, Any]) -> dict[str, Any]:
+    if not row.get("erased_or_marked"):
+        return row
+    hidden = dict(row)
+    for field in ("name", "content", "summary", "processing_error"):
+        hidden[field] = None
+    projection = hidden.get("skip_projection")
+    if isinstance(projection, Mapping):
+        hidden["skip_projection"] = {**projection, "processing_error": None}
+    return hidden
 
 
 class EpisodeProcessingMixin:
@@ -44,7 +80,9 @@ class EpisodeProcessingMixin:
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
         coverage: GraphitiCoverageReceipt | None = None,
+        text_guard: FailureTextGuard | None = None,
     ) -> bool:
+        """``text_guard`` is required when *error* can quote a message (#895)."""
         # Neo4j temporal equality includes timezone identity: a stored `Z` value round-trips
         # through the Python driver as `[UTC]` and compares unequal despite naming one instant.
         # Epoch seconds + nanoseconds preserve full instant precision for the claim fence.
@@ -58,7 +96,7 @@ class EpisodeProcessingMixin:
             owner_instant = (
                 f' AND (NOT $transient_requeue OR ($claim_started_at IS NOT NULL AND n.processing_started_at IS NOT NULL AND {self._claim_instant_expression}))))'
             )
-        query = (
+        claimed = (
             Cypher()
             .match("(n:Episodic)")
             .where(
@@ -69,6 +107,9 @@ class EpisodeProcessingMixin:
                 " OR (n.processing_state = 'ENRICHING' AND n.processing_owner = $worker_id"
                 + owner_instant,
             )
+        )
+        query = (
+            (guard_error_text(claimed) if text_guard is not None else claimed)
             .set(
                 (
                     "n.transient_retries = CASE WHEN $transient_requeue"
@@ -89,7 +130,8 @@ class EpisodeProcessingMixin:
                     "n.processing_owner = null",
                     "n.processing_lease_expires_at = null",
                     f"n.processing_heartbeat_at = {self._clock_expression}",
-                    "n.processing_error = $error",
+                    "n.processing_error = "
+                    + (GUARDED_ERROR_CYPHER if text_guard is not None else "$error"),
                     "n.processing_llm_active_task = null",
                     "n.processing_llm_active_kind = null",
                     "n.processing_llm_active_model = null",
@@ -109,6 +151,7 @@ class EpisodeProcessingMixin:
                 "transient_requeue": transient_requeue,
                 "claim_started_at": claim_started_at,
                 **coverage_params(coverage),
+                **(guard_params(text_guard) if text_guard is not None else {}),
             },
         )
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
@@ -127,7 +170,7 @@ class EpisodeProcessingMixin:
             if retry_after_s > 0
             else "n.retry_after = null"
         )
-        native_retry = isinstance(self.neo4j, FalkorLiteRepository) and retry_after_s > 0
+        native_retry = dialect_for(self.neo4j).native and retry_after_s > 0
         if native_retry:
             retry_clause = "n.retry_after = $episode_retry_at"
         query = (
@@ -183,6 +226,18 @@ class EpisodeProcessingMixin:
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
+        rows = self._fetch_episode_processing_rows({"episode_uuid": episode_uuid}, single=True)
+        return rows[0] if rows else None
+
+    def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
+        """Read processing snapshots from the same projection in one database call."""
+        if not episode_uuids:
+            return []
+        return self._fetch_episode_processing_rows({"episode_uuids": episode_uuids}, single=False)
+
+    def _fetch_episode_processing_rows(
+        self, params: dict[str, Any], *, single: bool,
+    ) -> list[dict[str, Any]]:
         # MEMORY_RETURN_FIELDS already includes processing_substage/
         # processing_substage_started_at and the active LLM task/kind/model/endpoint
         # fields (SSOT-11, see cypher.py's _PROCESSING_DETAIL_FIELDS docstring). This
@@ -197,36 +252,48 @@ class EpisodeProcessingMixin:
         # The raw row is what work fences read. `extraction_skipped_for` and `skip_projection`
         # let status readers compute a verbatim-skipped client's effective state
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
-        native = isinstance(self.neo4j, FalkorLiteRepository)
-        source_eligible = " AND ".join((
+        native = dialect_for(self.neo4j).native
+        # Same as the source-memory read: FAILED stays searchable (#662). A
+        # hidden status row is still available to workers, never to pending recall.
+        recall_visible = " AND ".join((
             menhir_queue_episode_cypher("n"),
-            "n.processing_state IS NOT NULL",
-            # Same as the source-memory read: FAILED stays searchable (#662).
             EPISODE_NOT_ERASED,
-            EPISODE_NOT_MARKED,
+            EPISODE_ERASURE_CLEAR,
             non_structural_memory_cypher("n"),
             default_recall_visibility_cypher("n", native=native),
         ))
-        query = (
+        source_eligible = f"n.processing_state IS NOT NULL AND {recall_visible}"
+        builder = (
             Cypher()
             .match("(n:Episodic)")
             # The status row is served even for an erased/marked episode (#662): the gates above
             # make source_search_eligible false for it, which is how readers learn it is hidden.
-            .where("n.uuid = $episode_uuid")
+            .where("n.uuid = $episode_uuid" if single else "n.uuid IN $episode_uuids")
+            .raw(episode_erasure_lookup_cypher("n"))
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
                 MEMORY_RETURN_FIELDS,
+                _RECALL_EPISODE_OWNER,
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
                 f"coalesce(({source_eligible}), false) AS source_search_eligible",
+                f"coalesce(({recall_visible}), false) AS {EPISODE_RECALL_VISIBLE_FIELD}",
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
+                # Candidate approval (spec E3c-2 step 3) needs to tell a terminally parked
+                # failure of the CURRENT failure and an erased/marked episode from a retryable one.
+                "properties(n)['retry_parked_reason'] AS retry_parked_reason",
+                "properties(n)['retry_parked_for'] AS retry_parked_for",
+                "toString(coalesce(n.processing_completed_at, n.processing_started_at, "
+                "n.queued_at, n.created_at)) AS failed_at",
+                f"NOT coalesce(({EPISODE_NOT_ERASED} AND {EPISODE_ERASURE_CLEAR}), false) "
+                "AS erased_or_marked",
             )
-            .limit("1")
-            .build()
         )
-        rows = self._execute(query, params={"episode_uuid": episode_uuid})
-        return rows[0] if rows else None
+        if single:
+            builder.limit("1")
+        rows = self._execute(builder.build(), params=params)
+        return [_hide_erased_row_details(row) for row in rows]
 
     def fetch_relevant_pending_episodes(
         self, query: str, limit: int = 3, *, namespace: str | None = None,
@@ -241,6 +308,11 @@ class EpisodeProcessingMixin:
             return []
 
         safe_limit = max(1, min(limit, 10))
+        scope = optional_recall_namespace(namespace)
+        # The index-friendly prefilter also requires a real ownership field. In
+        # particular, the shared final predicate alone defaults a double-NULL row.
+        # Run both before LIMIT; an unscoped caller retains its existing selection.
+        scope_prefilter = [tenant_scope_prefilter_cypher("n")] if scope is not None else []
         native = dialect_for(self.neo4j).native
         # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
         # WHERE, so it is projected first and filtered on the result.
@@ -249,12 +321,15 @@ class EpisodeProcessingMixin:
             Cypher()
             .match("(n:Episodic)")
             .where(
+                *scope_prefilter,
                 "n.processing_state IN ['PENDING', 'ENRICHING']",
                 # S3.1.5/F02: only Menhir's own queue node, never an evidence-projection node.
                 menhir_queue_episode_cypher("n"),
                 *retired_where,
                 EPISODE_NOT_ERASED,
-                EPISODE_NOT_MARKED,
+                "coalesce(n.scope, 'PERSISTENT') <> 'CANDIDATE'",
+                "coalesce(n.freshness, 'ACTIVE') <> 'GONE'",
+                non_structural_memory_cypher("n"),
                 tenant_scope_cypher("n"),
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
@@ -263,6 +338,7 @@ class EpisodeProcessingMixin:
                 " OR toLower(coalesce(n.name, '')) CONTAINS token)",
             )
         )
+        builder.raw(episode_erasure_filter_cypher("n"))
         if native:
             builder.with_clause(f"n, ({memory_retired_cypher('n', native=True)}) AS _retired").where(
                 "NOT _retired"
@@ -271,6 +347,7 @@ class EpisodeProcessingMixin:
             builder
             .return_fields(
                 EPISODE_PROCESSING_FIELDS,
+                _RECALL_EPISODE_OWNER,
                 "labels(n) AS labels",
                 "n.type AS type",
                 "n.scope AS scope",
@@ -286,7 +363,8 @@ class EpisodeProcessingMixin:
         return self._execute(
             cypher,
             params={
-                "tokens": tokens, "limit": safe_limit, **tenant_scope_params(namespace),
+                "tokens": tokens, "limit": safe_limit,
+                **tenant_scope_params(scope),
                 "include_session": include_session, "session_id": session_id,
             },
         )

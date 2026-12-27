@@ -13,7 +13,10 @@
   "watches": [
     "src/menhir/cli/ingest_apply.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",
+    "src/menhir/infrastructure/ingest_apply_runs.py",
     "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/services/ingest_apply.py",
+    "src/menhir/services/ingest_stage_contracts.py",
     "src/menhir/services/scheduler_tasks_consolidate.py"
   ],
   "entry_points": [

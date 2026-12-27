@@ -39,7 +39,7 @@ from menhir.explorer.extraction_lab import (
 )
 from menhir.explorer.bench_runs import BenchRunCatalog, BenchRunTaskReader, CONTRACT_VERSION, _outcome_counts, _filtered_task_ids, _nav_neighbors, _normalize_outcome, _outcome_from_primary
 from menhir.privacy import redact_mapping, redact_rows
-from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend, open_graph_store
+from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend, open_graph_store, release_graph_store
 from menhir.infrastructure.pending_actions import PendingActionStore
 from menhir.mcp.telemetry import telemetry_store
 
@@ -204,7 +204,7 @@ def create_app(
             yield
         finally:
             if owned_repo:
-                store.close()
+                release_graph_store(store)
 
     app = FastAPI(title="menhir explorer", version=menhir.__version__, lifespan=lifespan)
     app.mount("/explorer/static", StaticFiles(directory=str(STATIC_DIR)), name="explorer-static")

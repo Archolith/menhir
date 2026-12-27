@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from menhir.domain.recall import RECALL_HISTORY_EMPTY_NOTE
 from menhir.infrastructure import todo_repository
 from menhir.mcp.tools.ingest.add_memory import AddMemoryTool
 from menhir.mcp.tools.ops.add_todo import TODO_PRIORITIES, AddTodoTool
@@ -125,11 +126,25 @@ def test_query_structure_documents_the_documents_query_type() -> None:
 @pytest.mark.parametrize("namespace", ["PFCC", "pfcc "])
 async def test_recall_history_on_an_unknown_spelling_carries_a_note(namespace) -> None:
     backend = _history_backend(status={"known": False, "similar": ["pfcc"]})
+    backend.recall_history.return_value["note"] = RECALL_HISTORY_EMPTY_NOTE
     payload = json.loads(
         await _tool(RecallHistoryTool, backend).endpoint("q", namespace=namespace)
     )
     assert payload["memories"] == []
     assert "Did you mean 'pfcc'?" in payload["namespace_note"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("note", [None, "History unavailable.", "No embedded memories matched."])
+async def test_recall_history_does_not_probe_an_unconfirmed_empty_result(note: str | None) -> None:
+    backend = _history_backend(status={"known": False, "similar": ["pfcc"]})
+    if note is not None:
+        backend.recall_history.return_value["note"] = note
+    payload = json.loads(await _tool(RecallHistoryTool, backend).endpoint("q", namespace="PFCC"))
+    assert payload["memories"] == []
+    assert payload.get("note") == note
+    assert "namespace_note" not in payload
+    backend.get_namespace_status.assert_not_awaited()
 
 
 @pytest.mark.asyncio

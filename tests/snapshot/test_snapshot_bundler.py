@@ -167,6 +167,7 @@ def test_executable_bit_comes_from_the_index_not_the_filesystem(tmp_path: Path) 
     """os.access(X_OK) is meaningless on Windows; git's mode is the same everywhere."""
     _write(tmp_path, "run.sh", b"#!/bin/sh\n")
     _write(tmp_path, "plain.txt")
+    _write(tmp_path, ".menhir-sync", b"*.sh\n*.txt\n")
     plan = _plan(tmp_path, [("100755", "run.sh"), ("100644", "plain.txt")])
     by_path = {r.path: r for r in plan.manifest.files}
     assert by_path["run.sh"].executable is True
@@ -245,9 +246,23 @@ def test_gitignore_files_are_bundled_so_the_server_scan_matches(tmp_path: Path) 
 # --- refusals ----------------------------------------------------------------------------------
 
 
-def test_real_dotenv_blocks_the_sync_and_example_does_not(tmp_path: Path) -> None:
+def test_a_real_dotenv_stays_local_unless_listed(tmp_path: Path) -> None:
+    """#814: outside the sync scope a real .env is left out and declared, not sent or refused."""
     _write(tmp_path, ".env", b"TOKEN=live\n")
     _write(tmp_path, ".env.example", b"TOKEN=\n")
+    plan = _plan(tmp_path, [("100644", ".env"), ("100644", ".env.example")])
+    assert not plan.blocked
+    assert plan.manifest.files == ()
+    assert {(o.path, o.reason) for o in plan.manifest.omissions} == {
+        (".env", "not_selected"),
+        (".env.example", "not_selected"),
+    }
+
+
+def test_a_listed_real_dotenv_blocks_the_sync_and_example_does_not(tmp_path: Path) -> None:
+    _write(tmp_path, ".env", b"TOKEN=live\n")
+    _write(tmp_path, ".env.example", b"TOKEN=\n")
+    _write(tmp_path, ".menhir-sync", b".env*\n")
     plan = _plan(tmp_path, [("100644", ".env"), ("100644", ".env.example")])
     assert plan.blocked
     assert [r.path for r in plan.refusals] == [".env"]
@@ -257,6 +272,7 @@ def test_real_dotenv_blocks_the_sync_and_example_does_not(tmp_path: Path) -> Non
 def test_explicit_override_admits_one_path_only(tmp_path: Path) -> None:
     _write(tmp_path, ".env", b"TOKEN=live\n")
     _write(tmp_path, "server.pem", b"KEY\n")
+    _write(tmp_path, ".menhir-sync", b"*.pem\n")
     policy = SelectionPolicy(
         max_file_bytes=PROVISIONAL_LIMITS.max_file_bytes,
         allowed_secret_paths=frozenset({".env"}),
@@ -264,10 +280,12 @@ def test_explicit_override_admits_one_path_only(tmp_path: Path) -> None:
     plan = _plan(tmp_path, [("100644", ".env"), ("100644", "server.pem")], policy=policy)
     assert [r.path for r in plan.manifest.files] == [".env"]
     assert [r.path for r in plan.refusals] == ["server.pem"]
+    assert plan.manifest.allowed_secret_paths == (".env",)
 
 
 def test_a_blocked_plan_cannot_be_written(tmp_path: Path) -> None:
     _write(tmp_path, ".env", b"TOKEN=live\n")
+    _write(tmp_path, ".menhir-sync", b".env\n")
     plan = _plan(tmp_path, [("100644", ".env")])
     with pytest.raises(BundlerError):
         write_bundle(plan, io.BytesIO())

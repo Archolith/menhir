@@ -13,6 +13,7 @@ different state than the one it was approved against.
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Annotated, Any
@@ -41,7 +42,11 @@ def _service(ctx: typer.Context) -> Any:
     from menhir.env_file import load_menhir_env
 
     from menhir.config.settings_model import MemorySettings
-    from menhir.infrastructure.graph_backend import build_graph_backend, open_graph_store
+    from menhir.infrastructure.graph_backend import (
+        build_graph_backend,
+        open_graph_store,
+        release_graph_store,
+    )
     from menhir.services.artifact_reconciliation_service import (
         ArtifactReconciliationService,
     )
@@ -49,7 +54,7 @@ def _service(ctx: typer.Context) -> Any:
     load_menhir_env()
     settings = MemorySettings.from_env()
     store = open_graph_store(settings)
-    ctx.call_on_close(store.close)
+    ctx.call_on_close(functools.partial(release_graph_store, store))
     return ArtifactReconciliationService(build_graph_backend(store).work_artifacts())
 
 
@@ -333,6 +338,11 @@ def reconcile(
                 )
     if not result.ok:
         raise typer.Exit(EXIT_DIGEST_MISMATCH)
+    if any(
+        str((record.get("outcome") or {}).get("reason") or "").startswith("apply_error:")
+        for record in result.skipped
+    ):
+        raise typer.Exit(EXIT_UNAVAILABLE)
 
 
 @artifacts_app.command("relocate")

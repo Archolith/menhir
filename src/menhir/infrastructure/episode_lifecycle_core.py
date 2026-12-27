@@ -22,10 +22,7 @@ from typing import Any
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.infrastructure.falkor import (
-    FalkorLiteRepository,
-    encode_instant,
-)
+from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
@@ -118,31 +115,33 @@ def _ready_twin_cypher() -> str:
 _SELF_ENTITY_NAME = "user"
 
 #: An episode the source-embedding repair stopped listing (#921) is listed again after this long.
-SOURCE_EMBEDDING_FAILURE_COOLDOWN = "P7D"
+SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS = 7
+SOURCE_EMBEDDING_FAILURE_COOLDOWN = f"P{SOURCE_EMBEDDING_FAILURE_COOLDOWN_DAYS}D"
 
 #: Version of the scrubbed queue episode as a source artifact (ADR 0011).
 QUEUE_SOURCE_CAPTURE_VERSION = 1
 
 
-def source_embedding_population_cypher() -> tuple[str, ...]:
-    """Predicates over ``n`` for the episodes that should carry a source-memory vector.
-
-    Shared by the embedding listing and the snapshot coverage read, so coverage counts exactly the
-    population the repair would ever embed. Tenancy is left to the caller.
-    """
+def source_embedding_base_cypher() -> tuple[str, ...]:
+    """Common candidate predicates. Both engines must also check erasure markers and visibility."""
     return (
         "(n:Episodic)",
         "trim(coalesce(n.content, '')) <> ''",
         menhir_queue_episode_cypher("n"),
         "n.processing_state IS NOT NULL",
         EPISODE_NOT_ERASED,
+        non_structural_memory_cypher("n"),
+    )
+
+
+def source_embedding_population_cypher() -> tuple[str, ...]:
+    """Neo4j repair and snapshot coverage population. Tenancy is left to the caller."""
+    return (
+        *source_embedding_base_cypher(),
         # Never send erase-sealed text to the embedder (the write would be refused anyway).
         EPISODE_NOT_MARKED,
-        non_structural_memory_cypher("n"),
         # A retired episode still needs its embedding, because recall_history and timeline
         # query anchoring are vector searches over it.
-        # Neo4j rendering: the FalkorDB callers (turn_evidence, the *_falkor listings) drop the
-        # clauses carrying ``EXISTS {`` and apply their own visibility terms.
         default_recall_visibility_cypher("n", include_retired=True, native=False),
     )
 
@@ -183,6 +182,9 @@ _PROVIDER_CONTEXT_LIMIT_MARKERS = (
     "context_length_exceeded",
     "reduce the length of the messages",
 )
+
+#: Everything ``is_context_window_error_text`` looks for in lowercased text.
+CONTEXT_WINDOW_MARKERS = _RECOVERABLE_CONTEXT_WINDOW_MARKERS + _PROVIDER_CONTEXT_LIMIT_MARKERS
 
 #: Retries for TRANSIENT conditions (provider outage, circuit-open, backpressure) do not consume
 #: the genuine-failure budget (#79/#70): `processing_attempts` is refunded when the requeue is
@@ -295,14 +297,11 @@ class _EpisodeGraphTime:
 
     @property
     def _lease_deadline_expression(self) -> str:
-        return (
-            "$episode_deadline" if isinstance(self.neo4j, FalkorLiteRepository)
-            else "datetime() + duration({seconds: $lease_seconds})"
-        )
+        return self._dialect.now_shifted("lease_seconds", param="episode_deadline", later=True)
 
     @property
     def _claim_instant_expression(self) -> str:
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             return "n.processing_started_at = $claim_started_at"
         return (
             "n.processing_started_at.epochSeconds = datetime($claim_started_at).epochSeconds"
@@ -312,19 +311,18 @@ class _EpisodeGraphTime:
     @property
     def _within_enrichment_window_expression(self) -> str:
         return (
-            "n.processing_started_at > $episode_oldest_start" if isinstance(self.neo4j, FalkorLiteRepository)
+            "n.processing_started_at > $episode_oldest_start" if self._dialect.native
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 
     @property
     def _park_recheck_cutoff_expression(self) -> str:
-        return (
-            "$episode_park_recheck_cutoff" if isinstance(self.neo4j, FalkorLiteRepository)
-            else "datetime() - duration({seconds: $park_recheck_s})"
+        return self._dialect.now_shifted(
+            "park_recheck_s", param="episode_park_recheck_cutoff", later=False
         )
 
     def _native_params(self, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
-        if not isinstance(self.neo4j, FalkorLiteRepository):
+        if not self._dialect.native:
             return params
         now = datetime.now(UTC)
         out = dict(params or {})
@@ -367,6 +365,6 @@ class _EpisodeGraphTime:
         **kwargs: Any,
     ) -> list[dict[str, Any]]:
         target = executor or self.neo4j
-        if isinstance(self.neo4j, FalkorLiteRepository):
+        if self._dialect.native:
             query = self._native_not_marked_query(query)
         return target.execute(query, params=self._native_params(params), **kwargs)

@@ -204,6 +204,21 @@ def test_missing_view_is_reported_without_attempting_repair() -> None:
     ]
 
 
+@pytest.mark.parametrize("requested", ["", "  ", "default"])
+def test_every_spelling_of_the_default_silo_audits_the_same_rows(requested: str) -> None:
+    current = {**_row("current"), "namespace": "default"}
+    view = {**_matching_view([current]), "namespace": "default"}
+    source = FakeSource([current], [view])
+
+    report = ProjectionCoverageService(source, counting_enabled=True, count_match=True).audit_entity(
+        SUBJECT, namespace=requested
+    )
+
+    assert report.namespace == "default"
+    assert report.clean is True
+    assert [record.assertion_id for record in report.accounting] == ["current"]
+
+
 def test_batch_is_bounded_and_preserves_entity_failures() -> None:
     good = _row("good")
     source = FakeSource([good], [_matching_view([good])], fail_subject="broken")

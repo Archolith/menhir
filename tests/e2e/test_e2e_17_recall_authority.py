@@ -3,7 +3,7 @@
 A View in the graph or a debug endpoint is not enough: this lane asks the questions an agent
 asks, through the stdio ``recall_memories`` and ``build_context`` tools, and check the
 structured verdict and the text the agent would read. It covers current, as-of and
-history queries, stale-fact suppression, additive leads, provenance and the advisory fallback.
+history queries, expired values, additive leads, provenance and the advisory fallback.
 It then restarts the backend with the authority flag off to show recall falls back to ordinary
 memories.
 

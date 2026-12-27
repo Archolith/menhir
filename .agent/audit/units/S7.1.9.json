@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "id": "S7.1.9",
+  "title": "Composed backend mixins",
+  "responsibility": "The read, schema, fence and delegate mixins that FalkorBackend and Neo4jBackend compose where one module serves several sections, and their parity between engines.",
+  "parent": "S7.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+    "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+    "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/falkor_backend/timeline.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/entity_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/projections.py",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py"
+  ],
+  "watches": [],
+  "entry_points": [
+    "src/menhir/infrastructure/falkor_backend/backend_reads.py#BackendReadsMixin.query_symbols",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py#ReadsProvenanceMixin.fetch_candidate_provenance",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py#SchemaNamespaceMixin.count_namespace_by_label",
+    "src/menhir/infrastructure/neo4j_backend/schema_structure.py#SchemaStructureMixin.write_project_structure",
+    "src/menhir/infrastructure/neo4j_backend/projections.py#ProjectionMixin.mark_structure_files_dirty",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py#TimelineReplayMixin.carry_verbatim_replay"
+  ],
+  "tests": [
+    "tests/infrastructure/test_cf257_structure_write_fence.py",
+    "tests/infrastructure/test_falkor_schema.py",
+    "tests/infrastructure/test_falkor.py",
+    "tests/test_s3_r3_read_contracts.py",
+    "tests/test_namespace_erase_subordinates.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/infrastructure/falkor_backend/backend_reads.py: query_symbols branches on an empty path (51-70), a trailing-slash directory prefix (71-92) and a file path that matches structure_path STARTS WITH path + '::' (93-113), and returns {'symbols': ..., 'truncated': ...} with any_truncated defaulting to False when the truncation query returns no rows (127-130)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py: _namespace_doomed_prefix builds the shared doomed-set Cypher from namespace_erase_predicate and silo_key_cypher (34-66), and count_namespace (68-76), count_namespace_by_label (78-95) and capture_namespace_uuids (97-109) all execute that prefix with the same group_id/namespace/namespace_key params."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/infrastructure/falkor_backend/fences_factories.py: erasure_fence raises GraphOperationNotImplemented(self.name, 'erasure_fence') when the store has no callable execute_write (64-70), and typed_assertions wraps FalkorTypedAssertionRepairRepository in a @graph_operations('typed_assertions') TypedAssertionRepository subclass (135-153)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/infrastructure/neo4j_backend/schema_structure.py: phase_one_schema_ready drops GRAPHITI_OWNED_INDEXES unless require_graphiti is set (21-25), returns False when any required index is not ONLINE (34-36), and compares each SHOW CONSTRAINTS row's type/entityType/labelsOrTypes/properties tuple against PHASE_ONE_REQUIRED_CONSTRAINTS (52-64)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/infrastructure/neo4j_backend/schema_structure.py: write_project_structure raises ValueError when the scan has no project_id (145-152) and StaleStructureScan when it has no scan_generation (159-164), then admits, locks and releases the structure writer around the execute_write publish (167-182)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -40,6 +40,28 @@ def _current(v: str) -> str:
     return _live(v) + f" AND {v}.perceiver_version = $pv "
 
 
+def _decidable(v: str, *carried: str) -> str:
+    """The clauses that keep a row the decision reads and the decision write accept: a live
+    occurrence of the counting version in effect ($pv), or an older one carrying a decision whose
+    turn is re-read blocked (never re-read again, so it keeps its old version). An undecided
+    pre-match row already counts as counted (see `_counted`), so the `NOT(...)` excludes it: it is
+    never returned or decided.
+
+    Written as `OPTIONAL MATCH ... WITH ... WHERE` rather than as an `EXISTS` subquery, which
+    FalkorDB has not: this module is shared. The WHERE holds the condition parenthesised as a whole,
+    so a caller appends its own conditions with AND; the WITH carries `v`, the blocked-turn count
+    and every name in `carried`."""
+    grouping = ", ".join((v, "count(blocked_turn) AS blocked", *carried))
+    return (
+        f"OPTIONAL MATCH (blocked_turn:TurnEvidence {{turn_id: {v}.episode_uuid}})"
+        " WHERE blocked_turn.claim_reread_blocked = true\n"
+        f"WITH {grouping}\n"
+        f"WHERE ( {v}.perceiver_version = $pv"
+        f" OR (blocked > 0 AND NOT ({v}.count_status IS NULL"
+        f" AND NOT coalesce({v}.perceiver_version, '+m') ENDS WITH '+m')) ) "
+    )
+
+
 _LIVE_OCCURRENCE = _live("a")
 _CURRENT_OCCURRENCE = _current("a")
 
@@ -224,11 +246,12 @@ class CountDecisionRepository:
     def undecided_occurrences(
         self, namespace: str, *, perceiver_version: str, limit: int,
     ) -> list[dict[str, Any]]:
-        """Current, bound occurrences with no decision yet (a crash between persist and decide, or a
+        """Decidable, bound occurrences with no decision yet (a crash between persist and decide, or a
         binding repaired later), oldest first."""
         rows = self._neo4j.execute(
             "MATCH (a:TypedAssertion) WHERE " + tenant_scope_cypher("a") + " AND "
-            + _CURRENT_OCCURRENCE + " AND " + _UNDECIDED + " RETURN " + _OCCURRENCE_FIELDS
+            + _LIVE_OCCURRENCE + "\n" + _decidable("a") + "AND " + _UNDECIDED
+            + " RETURN " + _OCCURRENCE_FIELDS
             + " ORDER BY a.valid_at ASC, a.assertion_id ASC LIMIT $limit",
             params={"pv": str(perceiver_version), "limit": int(limit),
                     **tenant_scope_params(namespace)},
@@ -239,16 +262,18 @@ class CountDecisionRepository:
         self, namespace: str, *, perceiver_version: str, max_attempts: int, limit: int,
         exclude_run_id: str = "", cooldown_s: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Current occurrences to decide again, oldest first: `uncertain` rows, and repeat or
-        same_event rows whose target is no longer a current counted row of the same subject in this
-        namespace (deleted, superseded, swapped). Rows already decided `max_attempts` times are left
-        as they are (they fold as uncertain), and rows decided by `exclude_run_id` (this run) wait
-        for a later pass, so one pass cannot spend every attempt. With `cooldown_s`, only rows last
-        decided at least that long ago (the quiet-namespace sweep)."""
+        """Decidable occurrences to decide again, oldest first (this counting version, plus
+        old-version rows on a re-read-blocked turn, which is never re-read): `uncertain` rows, and
+        repeat or same_event rows whose target is no longer a current counted row of the same
+        subject in this namespace (deleted, superseded, swapped). Rows already decided
+        `max_attempts` times are left as they are (they fold as uncertain), and rows decided by
+        `exclude_run_id` (this run) wait for a later pass, so one pass cannot spend every attempt.
+        With `cooldown_s`, only rows last decided at least that long ago (the quiet-namespace
+        sweep)."""
         cooled = cooldown_s is not None
         rows = self._neo4j.execute(
             "MATCH (a:TypedAssertion) WHERE " + tenant_scope_cypher("a") + " AND "
-            + _CURRENT_OCCURRENCE + """
+            + _LIVE_OCCURRENCE + "\n" + _decidable("a") + """
               AND coalesce(a.count_run_id, '') <> $exclude_run_id
               AND """ + (_REDECIDE_COOLED if cooled else _REDECIDE) + """
             RETURN """ + _OCCURRENCE_FIELDS
@@ -263,12 +288,12 @@ class CountDecisionRepository:
     def pending_decision_namespaces(
         self, *, perceiver_version: str, max_attempts: int, limit: int, cooldown_s: int,
     ) -> list[str]:
-        """Namespaces holding a current occurrence of this counting version that the undecided
-        sweep or the cooled re-decide pass would pick up. Unscoped on purpose: it lists
-        namespaces."""
+        """Namespaces holding a decidable occurrence (of this counting version, or an old-version
+        one on a re-read-blocked turn) that the undecided sweep or the cooled re-decide pass would
+        pick up. Unscoped on purpose: it lists namespaces."""
         rows = self._neo4j.execute(
-            "MATCH (a:TypedAssertion) WHERE " + _CURRENT_OCCURRENCE
-            + " AND (" + _UNDECIDED + " OR (" + _REDECIDE_ANY_NAMESPACE + "))"
+            "MATCH (a:TypedAssertion) WHERE " + _LIVE_OCCURRENCE + "\n" + _decidable("a")
+            + "AND (" + _UNDECIDED + " OR (" + _REDECIDE_ANY_NAMESPACE + "))"
             + " RETURN DISTINCT a.namespace AS namespace ORDER BY namespace LIMIT $limit",
             params={"pv": str(perceiver_version), "max": int(max_attempts), "limit": int(limit),
                     "cooldown": int(cooldown_s)},
@@ -281,8 +306,9 @@ class CountDecisionRepository:
         swaps: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Write decisions onto their occurrences, only while this run holds the counting fence
-        (checked in the same statement). A decision applies only to a current occurrence of this
-        namespace and version, and never replaces an existing decision unless it says `redecide`.
+        (checked in the same statement). A decision applies only to a decidable occurrence of this
+        namespace (this counting version, or an old-version one on a re-read-blocked turn), and
+        never replaces an existing decision unless it says `redecide`.
 
         `swaps` (earlier-dated retelling found later, R3-19): each sets the candidate `counted` AND
         demotes its target to a repeat/same_event of the candidate, both or neither: the target must
@@ -304,7 +330,8 @@ class CountDecisionRepository:
                 WITH fence_ok
                 UNWIND CASE WHEN fence_ok THEN $decisions ELSE [] END AS d
                 MATCH (a:TypedAssertion {assertion_id: d.assertion_id})
-                WHERE """ + tenant_scope_cypher("a") + " AND " + _CURRENT_OCCURRENCE + """
+                WHERE """ + tenant_scope_cypher("a") + " AND " + _LIVE_OCCURRENCE + "\n"
+                + _decidable("a", "fence_ok", "d") + """
                       AND (a.count_status IS NULL OR d.redecide)
                       AND (d.subject IS NULL OR a.subject_uuid = d.subject)
                 SET """ + _SET_DECISION + """
@@ -314,7 +341,8 @@ class CountDecisionRepository:
                 WITH fence_ok
                 UNWIND CASE WHEN fence_ok THEN $swaps ELSE [] END AS d
                 MATCH (a:TypedAssertion {assertion_id: d.candidate_id})
-                WHERE """ + tenant_scope_cypher("a") + " AND " + _CURRENT_OCCURRENCE + """
+                WHERE """ + tenant_scope_cypher("a") + " AND " + _LIVE_OCCURRENCE + "\n"
+                + _decidable("a", "fence_ok", "d") + """
                       AND (a.count_status IS NULL OR d.redecide)
                       AND (d.subject IS NULL OR a.subject_uuid = d.subject)
                 MATCH (t:TypedAssertion {assertion_id: d.target_id})

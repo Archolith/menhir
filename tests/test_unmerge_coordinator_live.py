@@ -37,6 +37,7 @@ from menhir.infrastructure.consolidation_queries import ConsolidationRepository
 from menhir.infrastructure.correlation_queries import CorrelationRepository
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.publish_fence import read_copy_epoch
 from menhir.services.merge_coordinator import MergeCoordinator
 from menhir.services import unmerge_coordinator as uc
 from menhir.services.unmerge_coordinator import UnmergeCoordinator
@@ -234,7 +235,7 @@ def test_unmerge_keeps_retention_recorded_on_survivor_after_merge(
     assert adapter.flag_memory(pair["ep_a"]) is True
     live_repo.execute("MATCH (n:Entity {uuid:$s}) SET n.created_at = datetime('2020-01-01')", params={"s": pair["s"]})
     content = live_repo.execute("MATCH (n:Entity {uuid:$s}) RETURN n.content AS c", params={"s": pair["s"]})[0]["c"]
-    assert ConsolidationRepository(live_repo).compress_node(pair["s"], "summary", read_content=content, min_days_since_accessed=0) is False
+    assert ConsolidationRepository(live_repo).compress_node(pair["s"], "summary", read_content=content, min_days_since_accessed=0, read_epoch=read_copy_epoch(live_repo, "default")) is False
 
 
 @pytest.fixture

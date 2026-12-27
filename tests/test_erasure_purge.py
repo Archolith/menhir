@@ -13,6 +13,7 @@ import sqlite3
 
 import pytest
 
+from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.telemetry.erasure_inventory import (
     ContentColumn,
     CONTENT_COLUMNS,
@@ -78,6 +79,22 @@ def _insert_recall_lab_run(conn, namespace, query):
     )
 
 
+def _insert_failure_event(conn, episode_uuid, error):
+    conn.execute(
+        "INSERT INTO failure_events "
+        "(recorded_at, operation, episode_uuid, error, details_json) "
+        "VALUES (?,?,?,?,?)",
+        ("t", "op", episode_uuid, error, '{"detail":1}'),
+    )
+
+
+def _insert_lifecycle_action(conn, node_uuid, notes):
+    conn.execute(
+        "INSERT INTO lifecycle_actions "
+        "(recorded_at, action, node_uuid, trigger, notes) "
+        "VALUES (?,?,?,?,?)",
+        ("t", "action", node_uuid, "manual", notes),
+    )
 def _erased(value) -> bool:
     """Content is gone. NULL where the column allows it, the erasure marker where it does not.
 
@@ -264,3 +281,114 @@ class TestErasurePurge:
 
         after = conn.execute("SELECT COUNT(*) FROM memory_revisions").fetchone()[0]
         assert after == before
+
+    def test_op_departed_uuid_purges_node_and_episode_keyed_content(self, tmp_path):
+        """DEPARTED_UUID feeds the node and episode buckets, as DERIVED_UUID does (#895)."""
+        store, conn = _sidecar(tmp_path)
+        with conn:
+            _insert_memory_revision(conn, "t", "departed-1", "old", "new")
+            _insert_memory_revision(conn, "t", "untargeted", "keep-old", "keep-new")
+            _insert_failure_event(conn, "departed-1", "boom")
+            _insert_failure_event(conn, "untargeted", "keep-boom")
+            _insert_lifecycle_action(conn, "departed-1", "note")
+            _insert_lifecycle_action(conn, "untargeted", "keep-note")
+        ErasureSubjectStore(db_path=store.db_path).record_subjects(
+            "op-departed", [("DEPARTED_UUID", "departed-1")]
+        )
+
+        result = purge_content(conn, ErasureSubjects(op_id="op-departed"))
+
+        assert result.rows_affected["memory_revisions.old_value"] == 1
+        assert result.rows_affected["memory_revisions.new_value"] == 1
+        assert result.rows_affected["failure_events.error"] == 1
+        assert result.rows_affected["failure_events.details_json"] == 1
+        assert result.rows_affected["lifecycle_actions.notes"] == 1
+
+        row = conn.execute(
+            "SELECT old_value, new_value FROM memory_revisions WHERE node_uuid=?",
+            ("departed-1",),
+        ).fetchone()
+        assert row == (None, None)
+        row = conn.execute(
+            "SELECT old_value, new_value FROM memory_revisions WHERE node_uuid=?",
+            ("untargeted",),
+        ).fetchone()
+        assert row == ("keep-old", "keep-new")
+
+        # failure_events is keyed by episode_uuid: the episode bucket must carry the uuid too.
+        row = conn.execute(
+            "SELECT error, details_json FROM failure_events WHERE episode_uuid=?",
+            ("departed-1",),
+        ).fetchone()
+        assert all(_erased(val) for val in row)
+        row = conn.execute(
+            "SELECT error, details_json FROM failure_events WHERE episode_uuid=?",
+            ("untargeted",),
+        ).fetchone()
+        assert row == ("keep-boom", '{"detail":1}')
+
+        row = conn.execute(
+            "SELECT notes FROM lifecycle_actions WHERE node_uuid=?", ("departed-1",)
+        ).fetchone()
+        assert row == (None,)
+        row = conn.execute(
+            "SELECT notes FROM lifecycle_actions WHERE node_uuid=?", ("untargeted",)
+        ).fetchone()
+        assert row == ("keep-note",)
+
+    def test_in_memory_40k_subjects_bind_one_json_array(self, tmp_path):
+        """40k uuids per bucket in memory mode: one bound JSON array, never one ? per uuid.
+
+        Without the JSON binding a statement would carry 40k bound variables, over SQLite's
+        default cap (#1576); the limit is lowered when this build's is high enough to mask that.
+        """
+        _store, conn = _sidecar(tmp_path)
+        if conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) >= 40_000:
+            conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+        subjects = ErasureSubjects(
+            node_uuids=frozenset(f"node-{i}" for i in range(40_000)),
+            episode_uuids=frozenset(f"episode-{i}" for i in range(40_000)),
+        )
+        with conn:
+            _insert_memory_revision(conn, "t", "node-0", "old", "new")
+            _insert_memory_revision(conn, "t", "node-untargeted", "keep-old", "keep-new")
+            _insert_failure_event(conn, "episode-0", "boom")
+            _insert_failure_event(conn, "episode-untargeted", "keep-boom")
+
+        dry = purge_content(conn, subjects, dry_run=True)
+        assert dry.rows_affected["memory_revisions.old_value"] == 1
+        assert dry.rows_affected["memory_revisions.new_value"] == 1
+        assert dry.rows_affected["failure_events.error"] == 1
+        assert dry.rows_affected["failure_events.details_json"] == 1
+        row = conn.execute(
+            "SELECT old_value, new_value FROM memory_revisions WHERE node_uuid=?", ("node-0",)
+        ).fetchone()
+        assert row == ("old", "new")
+        row = conn.execute(
+            "SELECT error, details_json FROM failure_events WHERE episode_uuid=?",
+            ("episode-0",),
+        ).fetchone()
+        assert row == ("boom", '{"detail":1}')
+
+        real = purge_content(conn, subjects)
+        assert real.rows_affected == dry.rows_affected
+
+        row = conn.execute(
+            "SELECT old_value, new_value FROM memory_revisions WHERE node_uuid=?", ("node-0",)
+        ).fetchone()
+        assert row == (None, None)
+        row = conn.execute(
+            "SELECT old_value, new_value FROM memory_revisions WHERE node_uuid=?",
+            ("node-untargeted",),
+        ).fetchone()
+        assert row == ("keep-old", "keep-new")
+        row = conn.execute(
+            "SELECT error, details_json FROM failure_events WHERE episode_uuid=?",
+            ("episode-0",),
+        ).fetchone()
+        assert all(_erased(val) for val in row)
+        row = conn.execute(
+            "SELECT error, details_json FROM failure_events WHERE episode_uuid=?",
+            ("episode-untargeted",),
+        ).fetchone()
+        assert row == ("keep-boom", '{"detail":1}')

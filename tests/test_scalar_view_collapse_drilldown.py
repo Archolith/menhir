@@ -125,7 +125,8 @@ async def _context(verdict):
 async def test_context_renders_drill_down_line_for_collapsed_verdict():
     text = await _context(_verdict(
         contributors=(), contributors_total=5, contributors_truncated=True, next_offset=0))
-    assert "  - built from 5 items; drill down: get_scalar_view_items(view_uuid=view-5)" in text
+    assert "  - built from 5 items; if available, drill down: " in text
+    assert "get_scalar_view_items(view_uuid=view-5)" in text
     assert "provenance truncated" not in text
 
 

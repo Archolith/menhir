@@ -1,0 +1,350 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "6ad21b0ea13df71b30e36de9a9a6df1c13eba241",
+        "path": "src/menhir/infrastructure/graph_operations.py"
+      },
+      {
+        "blob": "a971fde5546597700dd6be825fda86ddea0c0c2a",
+        "path": "src/menhir/infrastructure/graph_operations_model.py"
+      },
+      {
+        "blob": "72f665d7d7664fccb8d34b199881954e83a8a48d",
+        "path": "src/menhir/infrastructure/graph_operations_ownership.py"
+      },
+      {
+        "blob": "c497fdb82a6b4dcafdd2b2fa746a7b573e5cf9ee",
+        "path": "src/menhir/infrastructure/graph_operations_prepare.py"
+      },
+      {
+        "blob": "78e1e8e75259a8f7816fd89f057f632a91ef0586",
+        "path": "src/menhir/infrastructure/graph_operations_reads.py"
+      },
+      {
+        "blob": "e80f17b1286ca57bc965133437feaeabe75ec9d3",
+        "path": "src/menhir/infrastructure/graph_operations_transitions.py"
+      },
+      {
+        "blob": "c4178d1a6f4b964a9d86c00d771b1caca8ed3bf7",
+        "path": "src/menhir/infrastructure/operation_owner.py"
+      },
+      {
+        "blob": "560b956ded299576ca387c9d9c3797c60591bcf0",
+        "path": "src/menhir/infrastructure/telemetry/__init__.py"
+      },
+      {
+        "blob": "c68ed0428619dd389f47c2463cba143ea07f398c",
+        "path": "src/menhir/infrastructure/telemetry/recorders.py"
+      },
+      {
+        "blob": "cac388e1cf786b2511e4fdf6f57aa0a875db8e1c",
+        "path": "src/menhir/services/delete_coordinator.py"
+      },
+      {
+        "blob": "3df5cc09c147b0d6b95c806c173e7025a3705a73",
+        "path": "src/menhir/services/erasure_coordinator.py"
+      },
+      {
+        "blob": "24980b16ec55a7a3b568040b1e04a91a1551a6a5",
+        "path": "src/menhir/services/legacy_unmerge_coordinator.py"
+      },
+      {
+        "blob": "e86a4992d1ee3056ecd3a629b6f5694c353b3cd6",
+        "path": "src/menhir/services/merge_coordinator.py"
+      },
+      {
+        "blob": "c2f5faf5cedd1908d06deec13ced372c1e7fae77",
+        "path": "src/menhir/services/metric_write_coordinator.py"
+      },
+      {
+        "blob": "03b7e48aaa20c0bd98f20fff8ad31faae7079128",
+        "path": "src/menhir/services/metric_write_coordinator_saga.py"
+      },
+      {
+        "blob": "b0ca7eea179d86780e397472b9c0cf27b1b5ceb9",
+        "path": "src/menhir/services/unmerge_coordinator.py"
+      },
+      {
+        "blob": "35f8a5561ce46199034a1ae7757a5e3233d06245",
+        "path": "tests/test_cf271_f2_commit_refused_record.py"
+      },
+      {
+        "blob": "7743cfd99055203cc6ea4d1bb5ea83e4fd6e7bc5",
+        "path": "tests/test_cf271_stale_commit_after_takeover.py"
+      },
+      {
+        "blob": "507bcf46f5789d83468ac5b9836661b6fa87be64",
+        "path": "tests/test_cf275_committed_pairs_keyset.py"
+      },
+      {
+        "blob": "ff600636aff71d87d9e96ea26429725050882556",
+        "path": "tests/test_claim_abandoned_operation.py"
+      },
+      {
+        "blob": "f631029327946e15b4d8a4c711f2a40590d443f9",
+        "path": "tests/test_graph_operations_cas_transition.py"
+      },
+      {
+        "blob": "97466ef04934af9210344b60ec7de92c97d08055",
+        "path": "tests/test_graph_operations_cf271_owner_wiring.py"
+      },
+      {
+        "blob": "adfb2aebccf9cd989613b66d56e28dd17807f368",
+        "path": "tests/test_graph_operations_merges.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/saga_ops.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/correlation_service_checks.py",
+      "src/menhir/services/delete_coordinator.py",
+      "src/menhir/services/erasure_coordinator.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/metric_write_coordinator.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/saga_reconcile_dispatcher.py",
+      "src/menhir/services/saga_reconcile_gate.py",
+      "src/menhir/services/saga_writer_outcomes.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scheduler_tasks_counters.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_claim_abandoned_operation.py tests/test_graph_operations_cas_transition.py tests/test_graph_operations_cf271_owner_wiring.py tests/test_cf271_stale_commit_after_takeover.py tests/test_cf271_f2_commit_refused_record.py tests/test_cf275_committed_pairs_keyset.py tests/test_graph_operations_merges.py [69 passed, 1 warning in 11.38s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "250bdb583d553d7b13b0835945c3e8a1ae6d5b0b2cd247e82769d67986986599"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F01",
+      "status": "open",
+      "summary": "`_snapshot_subject_uuids` omits `fence_uuids` (graph_operations_prepare.py:47-60; model.py:84) (src/menhir/infrastructure/graph_operations_prepare.py:47-87; src/menhir/infrastructure/graph_operations_model.py:81-87) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F02",
+      "status": "open",
+      "summary": "prepare leaves a caller deferred transaction alone (prepare.py:369-371) (src/menhir/infrastructure/graph_operations_prepare.py:369-371, 426-432) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F03",
+      "status": "open",
+      "summary": "caller-owned conn left inside prepare's BEGIN IMMEDIATE on refusal (:356-424) (src/menhir/infrastructure/graph_operations_prepare.py:356-424) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F04",
+      "status": "open",
+      "summary": "`clear_needs_review(to_state=\"NEEDS_REVIEW\")` returns before operator/existence checks (transitions.py:230-233) (src/menhir/infrastructure/graph_operations_transitions.py:230-233, 239-241) [P3]; see also S6.4.8 F05 (same defect (clear-review --to NEEDS_REVIEW reports ok and does nothing)); S6.3.5 F02 (same defect (clear-review --to NEEDS_REVIEW reports ok and does nothing))"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F05",
+      "status": "open",
+      "summary": "escalate_after_refused_commit lets any historical claimant re-quarantine a COMMITTED row (transitions.py:326-337) (src/menhir/infrastructure/graph_operations_transitions.py:326-337, 387-397) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F06",
+      "status": "open",
+      "summary": "malformed request_json yields zero participant locks (prepare.py:337-344, model.py:99-105) (src/menhir/infrastructure/graph_operations_prepare.py:337-344, 400-403; src/menhir/infrastructure/graph_operations_model.py:91-105) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F07",
+      "status": "open",
+      "summary": "observed_error stored/logged verbatim; event shows pre-escalation state (:354-360,347-348) (src/menhir/infrastructure/graph_operations_transitions.py:354-360, 400-415, 452-454) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F08",
+      "status": "open",
+      "summary": "dead imports in facade and docstring scope drift (graph_operations.py:18,29-43) (src/menhir/infrastructure/graph_operations.py:18, 29-43, 56) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F09",
+      "status": "open",
+      "summary": "blank owner token replaced by process token in ownership.py:36,90 vs fail-closed in transitions (src/menhir/infrastructure/graph_operations_ownership.py:36, 90; src/menhir/infrastructure/graph_operations_transitions.py:57-64) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F10",
+      "status": "open",
+      "summary": "non-object committed request_json aborts `_committed_pairs` (graph_operations_reads.py:177-184) (src/menhir/infrastructure/graph_operations_reads.py:177-184) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F11",
+      "status": "open",
+      "summary": "skipped malformed rows are unlogged (:179-191) (src/menhir/infrastructure/graph_operations_reads.py:179-191) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F12",
+      "status": "open",
+      "summary": "`list_by_state` ORDER BY created_at has no op_id tie-break (:88-98) (src/menhir/infrastructure/graph_operations_reads.py:88-98) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F13",
+      "status": "open",
+      "summary": "`iter_by_state` validates lazily (src/menhir/infrastructure/graph_operations_reads.py:36-60) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe/F14",
+      "status": "open",
+      "summary": "\"read-only\" docstring vs `_ensure_ready()` creating tables (:136,150) (src/menhir/infrastructure/graph_operations_reads.py:136, 150 (and 28, 59, 91, 101, 118)) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "5f1cc14c-1615-4fb0-912f-b0f541ef50fe",
+  "reviewed_at": "2026-12-16T14:27:53Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.4.5 at c49df407. Lanes (S6.4.5-L1, S6.4.5-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.4.5",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.4.5-L1] Facade composes all four mixins (graph_operations.py:59-65) and entry points exist in-lane. [S6.4.5-L2] `iter_by_state` consumed by `saga_reconcile_dispatcher.py:92,230`; `list_committed_merges/unmerges` by `scalar_consolidation.py:388-389`; `pair_unmerge_op_ids` by `merge_coordinator.py:169`; `get/list_by_state` by coordinators and `saga_operator.py:54`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F04, F09, F10, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02, F05, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "[S6.4.5-L2] SQLite-only journal reads; no Neo4j/FalkorDB adapter surface in this file, and result shapes (`{op_id, absorbed_uuid, survivor_uuid[, merge_op_id]}`) match the documented consumer shape. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.4.5-L1] `GraphOperationsJournal` wiring at graph_operations.py:59-80 reaches all mixin methods via `self.db_path`. [S6.4.5-L2] Mixin methods are reached via `GraphOperationsJournal` composition (I2, other lane) and the callers listed under A01; `page_size`/`batch_size` flow through to SQL `LIMIT ?` as parameters. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.4.5-L1] Finding #6: `_backfill_participant_locks` fetchall()s every unresolved row on every start (prepare.py:294-299). [S6.4.5-L2] `_committed_pairs` accumulates the entire committed history in one list with no bound (finding 6); `iter_by_state` itself is properly lazy/batched.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.4.5-L1] Finding #8: listed tests miss findings #1, #2, #4. [S6.4.5-L2] Existing tests cover keyset ties, behind-cursor commits, malformed-JSON skip, and no-cutoff paging, but miss non-dict JSON, NULL `created_at`, and `list_by_state` tie truncation (findings 1, 3, 5).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F08, F13, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "[S6.4.5-L1] No memory-subject/confidence logic in lane files. [S6.4.5-L2] This file extracts lineage pairs from the journal; it does not judge memory evidence quality, time, or confidence.",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.4.5-L2] The journal has no namespace column; isolation is by `db_path` (one telemetry DB per deployment), and all queries are fenced by `op_id`/`state`/`target_key`/`batch_id` parameters — no cross-namespace join exists in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "[S6.4.5-L1] Gate fails closed on unexpired/unparseable lease (prepare.py:466-480); claim/attest require expiry `<= now` (ownership.py:146-147, 201-202). [S6.4.5-L2] Ordering is lexicographic on stored `created_at` text in both `ORDER BY` and the keyset predicate, so the cursor is self-consistent; no \"current value\" is derived from these rows in this file. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

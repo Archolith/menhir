@@ -448,7 +448,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
     scanned: list[str] = []
 
     class _Scanner:
-        def scan(self, root, name):
+        def scan(self, root, name, **_):
             scanned.append(root)
             return SimpleNamespace(symbols=[], root_path=root, name=name)
 
@@ -469,6 +469,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
             begin_structure_scan=lambda claim: 1,
+            get_scan_folders=lambda project_id: {},
             write_project_structure=lambda scan, session_id, user_id, **kw: {},
             remote_structure_project_names=set,
             neo4j=SimpleNamespace(
@@ -578,6 +579,8 @@ def _transient_failure_ctx(adapter, episode_uuid: str = "ep-79"):
         },
         started=perf_counter(),
         processing_attempts=1,
+        claim_fence=None,
+        failure_text_epoch=None,
         get_queue_depth=lambda: 0,
     )
 

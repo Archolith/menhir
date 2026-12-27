@@ -1,0 +1,347 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "9a4039d4de44fdeba19f33512f0e89316a3e06c9",
+        "path": "src/menhir/core/runtime.py"
+      },
+      {
+        "blob": "58e3c1dbed2be1ae629ee5e29eafedc9d045ac65",
+        "path": "src/menhir/core/runtime_scheduler.py"
+      },
+      {
+        "blob": "9937e5c61d10fe7f39ee499e28ddd6cca869f3aa",
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py"
+      },
+      {
+        "blob": "85662b12ed08e50667eeb2fd03f4d1c72d844c1d",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_views.py"
+      },
+      {
+        "blob": "fe6fc5cbcad5d4622f9d5a6b14bd8218ee6e8255",
+        "path": "src/menhir/infrastructure/view_embedder.py"
+      },
+      {
+        "blob": "ade0cbea588fbe2bf3ba999caf6257ab435a5163",
+        "path": "src/menhir/infrastructure/view_kind_registry.py"
+      },
+      {
+        "blob": "ef022cab050d1201468e52d02f4a871a4926350d",
+        "path": "src/menhir/infrastructure/view_models.py"
+      },
+      {
+        "blob": "f1689e617ca16f451827b059f0f325c507991b91",
+        "path": "src/menhir/infrastructure/view_models_basic.py"
+      },
+      {
+        "blob": "eae73ec4e2e237b10a65649dfe6adf4478e90de6",
+        "path": "src/menhir/infrastructure/view_models_core.py"
+      },
+      {
+        "blob": "848469ef8571ee113ce30716c1628ceab4f19899",
+        "path": "src/menhir/infrastructure/view_repository.py"
+      },
+      {
+        "blob": "df1aeb3aaa60c6e6f1f6d721f65d6497e25dc9df",
+        "path": "src/menhir/infrastructure/view_write_repository.py"
+      },
+      {
+        "blob": "5fe5a5ce718bfcf7f2c1397dfaeabd3ef02545e9",
+        "path": "src/menhir/infrastructure/view_write_repository_anchors.py"
+      },
+      {
+        "blob": "df8355239c2d4763fe0149c4958e6b6bd1179664",
+        "path": "src/menhir/infrastructure/view_write_repository_core.py"
+      },
+      {
+        "blob": "417a09ae5458d9df168703f4be901831bbad595d",
+        "path": "src/menhir/infrastructure/view_write_repository_fact_provenance.py"
+      },
+      {
+        "blob": "6c3f84afc9235234bb3bad22092cae5490abb27a",
+        "path": "src/menhir/infrastructure/view_write_repository_provenance.py"
+      },
+      {
+        "blob": "8634bde147dbb78d95cba87637a99584b9306dde",
+        "path": "src/menhir/infrastructure/view_write_repository_write.py"
+      },
+      {
+        "blob": "894fc2c093e668f9c9df46b2dc97aaccccf3b1f2",
+        "path": "tests/test_timeline_kind.py"
+      },
+      {
+        "blob": "be8d6b68aa5e42968fa3576b029acbbbb24cda93",
+        "path": "tests/test_view_class_metric.py"
+      },
+      {
+        "blob": "f74bf91e8ac0aab0c9f0c757bb66039beae56e1c",
+        "path": "tests/test_view_counter_embedding.py"
+      },
+      {
+        "blob": "f79111a78210e814b8af3cdb3fb54c330cb5aec7",
+        "path": "tests/test_view_evidence_lifecycle.py"
+      },
+      {
+        "blob": "54977531d8b9159947cfe78d10b93854667eab2a",
+        "path": "tests/test_view_namespace_fence.py"
+      },
+      {
+        "blob": "1d6a266bb2a1ae2a0346d607edfac08577482983",
+        "path": "tests/test_view_repository_lww.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/core/runtime.py",
+      "src/menhir/core/runtime_scheduler.py",
+      "src/menhir/extensions.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/quantstate_repository.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/view_models_scalar.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/services/event_fold.py",
+      "src/menhir/services/verifier_sync.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_timeline_kind.py tests/test_view_class_metric.py tests/test_view_counter_embedding.py tests/test_view_evidence_lifecycle.py tests/test_view_namespace_fence.py tests/test_view_repository_lww.py [36 passed, 3 skipped, 1 warning in 2.43s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "3fb476fa9db3d4d91ec4ea1c89743d588b6fa1a241c7f9ea47aa4e24002d1e49"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F01",
+      "status": "open",
+      "summary": "final MENTIONS merge in _refresh_fact_provenance/_replace_fact_provenance is unscoped (view_write_repository_fact_provenance.py:99-109, 283-293) (src/menhir/infrastructure/view_write_repository_fact_provenance.py:99-109, 283-293) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F02",
+      "status": "open",
+      "summary": "_key does not normalize namespace spelling (None vs 'default') (view_write_repository.py:155-174) (src/menhir/infrastructure/view_write_repository.py:155-174, 181-182) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F03",
+      "status": "open",
+      "summary": "generic record(\"timeline\", ...) never calls _normalize_entries (anchors.py:110-182) (src/menhir/infrastructure/view_write_repository_anchors.py:110-182) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F04",
+      "status": "open",
+      "summary": "_resolve_client unsynchronized lazy init (view_embedder.py:63-84) (src/menhir/infrastructure/view_embedder.py:63-84) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F05",
+      "status": "open",
+      "summary": "embed only reads breaker.refusal_snapshot, no probe slot (view_embedder.py:86-89) (src/menhir/infrastructure/view_embedder.py:86-89) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F06",
+      "status": "open",
+      "summary": "refusal ValueError embeds contributor ids (fact_provenance.py:118-126, 190-197) (src/menhir/infrastructure/view_write_repository_fact_provenance.py:118-126, 190-197) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F07",
+      "status": "open",
+      "summary": "duplicated gate/merge Cypher in refresh and replace (src/menhir/infrastructure/view_write_repository_fact_provenance.py:15-133, 207-311) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F08",
+      "status": "open",
+      "summary": "docstring says SET n.last_accessed locks the node before episode_uuids is read, but reads precede it (fact_provenance.py:33-40,86) (src/menhir/infrastructure/view_write_repository_fact_provenance.py:33-40, 86-87, 220-221, 264) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F09",
+      "status": "open",
+      "summary": "replace path refusal message lacks gate diagnosis (:302-306) (src/menhir/infrastructure/view_write_repository_fact_provenance.py:302-306) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F10",
+      "status": "open",
+      "summary": "_link_episodes OPTIONAL MATCH is unscoped (view_write_repository_provenance.py:141-175) (src/menhir/infrastructure/view_write_repository_provenance.py:141-175) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F11",
+      "status": "open",
+      "summary": "METRIC unchanged-signature touch has no view_current/retired predicate and discards rows (view_write_repository_write.py:190-198) (src/menhir/infrastructure/view_write_repository_write.py:190-198 (and Falkor branch 129-138)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F12",
+      "status": "open",
+      "summary": "guarded_turn_evidence_uuid dropped on the Neo4j unchanged path (write.py:102-198) (src/menhir/infrastructure/view_write_repository_write.py:102-198, 81-85) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F13",
+      "status": "open",
+      "summary": "scalar_state ConstraintError dedup with sig mismatch returns deduped=True (write.py:408-424) (src/menhir/infrastructure/view_write_repository_write.py:408-424); related #928 [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F14",
+      "status": "open",
+      "summary": "duplicate-current state resolved arbitrarily by CAS (src/menhir/infrastructure/view_write_repository_write.py:343-347) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea/F15",
+      "status": "open",
+      "summary": "_diagnose_refusal discloses cross-tenant existence (provenance.py:96-127) (src/menhir/infrastructure/view_write_repository_provenance.py:96-127) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "10b8ccf4-cbf4-403e-8d3e-90abccf82eea",
+  "reviewed_at": "2026-12-16T06:37:41Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.6 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.6",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points present: `record` (anchors:110), `resolve_view_kinds`, `make_view_embedder`, `build_view_repository` wiring built-ins/extensions (view_repository.py:28-35). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03, F11, F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F02, F04, F05, F11, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Embedder degrades to None on provider error (view_embedder.py:104-110); provenance refresh/replace are single statements. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F10, F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F06, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F12, F13.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "`build_view_repository` resolves extensions with `bind=True` and passes `registry.view_kinds` or None (view_repository.py:34-35); embedder built from same Graphiti provider config. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Embedder client has `timeout=DEFAULT_REQUEST_TIMEOUT_S`, `max_retries=0` (view_embedder.py:77-82); breaker-open short-circuits without a provider call (87-89). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.6-L1/L9, S2.2.6-L2/L8. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F07, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "FACT provenance gates require exactly one finalized, unquarantined, in-tenant contributor at fence generation (fact_provenance.py:63-85, 244-263). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F06, F09, F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "In-lane gates check `evidence_generation`/`publication_generation` against the namespace fence (fact_provenance.py:84-85, 262-263); guarded-turn handling itself is in the other lane's `_write_version`; lane claims dropped on verification: S2.2.6-L2/L5. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F01, F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "LWW guard at 202-204 uses `_is_older` on `valid_at`; no future-dated current promotion in lane files. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

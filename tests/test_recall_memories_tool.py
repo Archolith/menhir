@@ -55,14 +55,16 @@ async def test_generic_lifecycle_state_survives_public_recall(
 @pytest.mark.unit
 @pytest.mark.asyncio
 @pytest.mark.parametrize("compact", [False, True])
-async def test_mcp_recall_retains_bounded_authority_layer_in_all_modes(compact: bool) -> None:
+@pytest.mark.parametrize(("kind", "total"), [("current", 1), ("as_of", None)])
+async def test_mcp_recall_retains_bounded_authority_layer_in_all_modes(compact: bool, kind, total) -> None:
     backend = MagicMock()
     backend.recall = AsyncMock(return_value={
         "preset": "knowledge", "results": [], "candidates_evaluated": 0,
         "authority_layer": [{
-            "kind": "current", "status": "leads", "subject_uuid": "ent-self",
+            "kind": kind, "status": "leads", "subject_uuid": "ent-self",
             "attribute": "owned", "scope": "", "value_kind": "count", "unit": "",
-            "value": 37, "valid_at": "2026-07-22T00:00:00Z", "view_uuid": "view-37",
+            "value": 37, "valid_at": "2026-07-22T00:00:00Z",
+            "view_uuid": "view-37" if kind == "current" else None,
             "has_foundation": True,
             "contributors": [{
                 "assertion_id": "a37", "relation": "CURRENT_ANCHOR",
@@ -71,7 +73,7 @@ async def test_mcp_recall_retains_bounded_authority_layer_in_all_modes(compact: 
                 "valid_at": "2026-07-22T00:00:00Z", "evidence_tier": "user",
                 "episode_uuid": "ep37",
             }],
-            "contributors_total": 1, "contributors_truncated": False,
+            "contributors_total": total, "contributors_truncated": total is None,
             "next_offset": None,
         }],
     })
@@ -83,6 +85,7 @@ async def test_mcp_recall_retains_bounded_authority_layer_in_all_modes(compact: 
 
     assert payload["authority_layer"][0]["status"] == "leads"
     assert payload["authority_layer"][0]["contributors"][0]["relation"] == "CURRENT_ANCHOR"
+    assert payload["authority_layer"][0]["contributors_total"] == total
 
 
 @pytest.mark.unit

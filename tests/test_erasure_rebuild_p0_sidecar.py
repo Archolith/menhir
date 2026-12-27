@@ -29,6 +29,7 @@ from menhir.services.erasure_coordinator import (
     DELETION_SUCCEEDED_REASONS,
     ErasureCoordinator,
 )
+from tests.erasure_retry_claim import claim_for_retry
 
 pytestmark = [pytest.mark.unit]
 
@@ -67,6 +68,12 @@ class FakeAdapter:
 
     def capture_namespace_uuids(self, group_id, namespace=None):
         return list(self.members)
+
+    def live_node_uuids(self, uuids):
+        return set()
+
+    def namespace_reserved_episode_uuids(self, group_id, namespace=None):
+        return []
 
     def delete_namespace(self, group_id, namespace=None):
         return 1
@@ -141,6 +148,7 @@ def test_t7_replay_purges_derived_item_deleted_before_second_delete_raised(tmp_p
     assert coord.subjects.has_live_erasure(subject_type="DERIVED_UUID", subject_value=derived_x)
     adapter.fail_on.clear()  # the replay's graph delete succeeds; X is already gone, so
     # the real graph reports no derived uuids for it any more.
+    claim_for_retry(coord.journal)
     coord.replay_prepared_row(
         {"op_id": op_id, "operation_kind": "EXPLICIT_ERASURE"},
         owner_token=coord.journal.get(op_id)["owner_token"],

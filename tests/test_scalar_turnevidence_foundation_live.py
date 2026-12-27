@@ -46,7 +46,7 @@ def test_turnevidence_anchor_grounds_and_founds(test_neo4j_repo):
     turn_id = rec_te["turn_id"]
     assert turn_id
 
-    rec = repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=turn_id, ns=ns, span=span))
+    rec = repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=turn_id, ns=ns, span=span), read_epoch=0)
     aid = rec["assertion_id"]
     assert rec["binding_pending"] is False           # a TurnEvidence anchor + entity fully binds
     assert rec["binding_mismatch"] is False
@@ -81,7 +81,7 @@ def test_episodic_anchor_unchanged_no_founds(test_neo4j_repo):
     )
 
     rec = repo.record_assertion(
-        _assertion(subject_uuid=ent, episode_uuid=ep, ns=ns, span="I own 20 rare coins"))
+        _assertion(subject_uuid=ent, episode_uuid=ep, ns=ns, span="I own 20 rare coins"), read_epoch=0)
     aid = rec["assertion_id"]
     assert rec["binding_pending"] is False
     assert test_neo4j_repo.execute(
@@ -122,13 +122,13 @@ def test_scalar_history_preserves_turn_and_admitted_episode_provenance(test_neo4
         "MERGE (e)-[:ADMITTED_ON]->(t)", {"ep": ep_turn, "tid": turn_id})
 
     repo.record_assertion(_assertion(
-        subject_uuid=ent, episode_uuid=turn_id, ns=ns, span="I own 20 rare coins"))
+        subject_uuid=ent, episode_uuid=turn_id, ns=ns, span="I own 20 rare coins"), read_epoch=0)
     repo.record_assertion(TypedAssertion(
         subject_uuid=ent, subject_display="user", attribute="owned", scope="", value_kind="count",
         unit="", operation="delta", value=5, stated_span="I found 5 more rare coins", span_start=0,
         span_end=24, episode_uuid=ep_legacy, valid_at="2026-07-02T00:00:00+00:00",
         learned_at="2026-07-02T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
-        namespace=ns))
+        namespace=ns), read_epoch=0)
 
     views = ViewRepository(test_neo4j_repo)
     result = ScalarStateService(repo, views).rebuild_scalar_history(ent, namespace=ns)
@@ -224,7 +224,7 @@ def test_exact_lme_postcard_history_replay_and_provenance(test_neo4j_repo):
             value=value, stated_span=span, span_start=0, span_end=len(span), episode_uuid=turn,
             valid_at=valid_at, learned_at=valid_at, evidence_tier="user", perceiver_version="v1",
             namespace=namespace,
-        ))
+        ), read_epoch=0)
         assert rec["binding_pending"] is False
         assertion_ids.append(rec["assertion_id"])
 
@@ -301,7 +301,7 @@ def test_turnevidence_anchor_without_entity_stays_pending(test_neo4j_repo):
         source_kind="claude_code_hook", session_id="s2", prompt_id="p-live-2")["turn_id"]
 
     rec = repo.record_assertion(
-        _assertion(subject_uuid=f"unbound:{uuidlib.uuid4().hex}", episode_uuid=turn_id, ns=ns, span=span))
+        _assertion(subject_uuid=f"unbound:{uuidlib.uuid4().hex}", episode_uuid=turn_id, ns=ns, span=span), read_epoch=0)
     assert rec["binding_pending"] is True
 
 
@@ -329,7 +329,7 @@ def test_scalar_view_has_user_foundation_true_for_turnevidence(test_neo4j_repo):
     turn_id = te_repo.record_turn_evidence(
         text=span, role="user", declarant="user", namespace=ns,
         source_kind="claude_code_hook", session_id="s3", prompt_id="p-live-3")["turn_id"]
-    repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=turn_id, ns=ns, span=span))
+    repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=turn_id, ns=ns, span=span), read_epoch=0)
 
     views, view = _rebuilt_view(test_neo4j_repo, ns=ns, ent=ent)
     assert view is not None                                   # the View materialized
@@ -352,7 +352,7 @@ def test_scalar_view_has_no_foundation_for_episodic(test_neo4j_repo):
         "SET e.evidence_finalized = true, e.evidence_generation = 0",
         {"u": ep, "ns": ns},
     )
-    repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=ep, ns=ns, span="I own 20 rare coins"))
+    repo.record_assertion(_assertion(subject_uuid=ent, episode_uuid=ep, ns=ns, span="I own 20 rare coins"), read_epoch=0)
 
     views, view = _rebuilt_view(test_neo4j_repo, ns=ns, ent=ent)
     assert view is not None
@@ -383,7 +383,7 @@ def test_current_expiries_and_expiry_user_foundation(test_neo4j_repo):
         unit="", operation="absolute", value=37, stated_span="I own 37 rare coins", span_start=0,
         span_end=19, episode_uuid=ep, valid_at="2026-06-01T00:00:00+00:00",
         learned_at="2026-06-01T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
-        namespace=ns))
+        namespace=ns), read_epoch=0)
     span = "I used to own rare coins"
     turn_id = te_repo.record_turn_evidence(
         text=span, role="user", declarant="user", namespace=ns,
@@ -393,7 +393,7 @@ def test_current_expiries_and_expiry_user_foundation(test_neo4j_repo):
         unit="", operation="expire", value=37, stated_span=span, span_start=0, span_end=len(span),
         episode_uuid=turn_id, valid_at="2026-07-01T00:00:00+00:00",
         learned_at="2026-07-01T00:00:00+00:00", evidence_tier="agent", perceiver_version="v1",
-        namespace=ns))
+        namespace=ns), read_epoch=0)
 
     views = ViewRepository(test_neo4j_repo)
     svc = ScalarStateService(repo, views)

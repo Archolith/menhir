@@ -10,6 +10,9 @@ from __future__ import annotations
 #: Label of the permanent per-uuid erase marker.
 ERASURE_MARKER_LABEL = "ErasureMarker"
 
+#: Label of the permanent record of an erased turn or episode retry key.
+ERASED_RETRY_KEY_LABEL = "ErasedRetryKey"
+
 FENCE_LABEL = "EvidenceNamespaceFence"
 
 
@@ -43,6 +46,58 @@ def fence_idle_match_cypher(var: str, *, fence_var: str = "_ef") -> str:
     )
 
 
+def episode_erasure_lookup_cypher(var: str) -> str:
+    """Bind only markers and active silo erases for a positively matched episode.
+
+    Use a scalar comparison on the marker rather than a data-dependent pattern
+    map, which can fail when Falkor uses an index. Missing marker/fence stays
+    nullable. Filtering only active fences also fails closed if a silo has
+    both an idle and an active fence row.
+    """
+    return f"""
+OPTIONAL MATCH (_episode_marker:{ERASURE_MARKER_LABEL})
+WHERE _episode_marker.subject_uuid = {var}.uuid
+{fence_idle_match_cypher(var, fence_var="_episode_fence")}
+  AND NOT ({fence_idle_cypher("_episode_fence")})
+"""
+
+
+EPISODE_ERASURE_CLEAR = "_episode_marker IS NULL AND _episode_fence IS NULL"
+
+
+def episode_erasure_filter_cypher(var: str) -> str:
+    """Apply erase guards before row projection, ordering or a page limit."""
+    return f"{episode_erasure_lookup_cypher(var)}WITH {var}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}"
+
+
+def row_erasure_gate_cypher(var: str, bindings: str) -> str:
+    """The episode erase guards for any node or edge ``var`` in a multi-variable read.
+
+    Keeps ``bindings`` (which must name ``var``) and drops the lookup variables, so gates for
+    several variables can follow one another. Apply before ordering, aggregation or a limit.
+    """
+    return (
+        f"{episode_erasure_lookup_cypher(var)}"
+        f"WITH {bindings}, _episode_marker, _episode_fence WHERE {EPISODE_ERASURE_CLEAR}\n"
+        f"WITH {bindings}\n"
+    )
+
+
 def fence_idle_cypher(fence_var: str = "_ef") -> str:
     """True when no erase holds the fence matched by :func:`fence_idle_match_cypher`."""
     return f"coalesce(size({fence_var}.erasing_ops), 0) = 0"
+
+
+def marker_absent_cypher(var: str, *, id_prop: str = "uuid") -> str:
+    """G-q: true when no erase marker exists for ``var.<id_prop>`` (``turn_id`` for :TurnEvidence)."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: {var}.{id_prop}}}) }}"
+
+
+def turn_marker_absent_cypher(var: str) -> str:
+    """G-q for a :TurnEvidence node ``var``: its erase marker is keyed on ``turn_id``, not ``uuid``."""
+    return marker_absent_cypher(var, id_prop="turn_id")
+
+
+def marker_absent_for_param_cypher(param: str) -> str:
+    """G-q for a uuid passed as query parameter ``$param``."""
+    return f"NOT EXISTS {{ MATCH (:{ERASURE_MARKER_LABEL} {{subject_uuid: ${param}}}) }}"

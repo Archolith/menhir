@@ -214,7 +214,7 @@ class _Adapter:
 
 
 def _ctx(llm: object | None, adapter: _Adapter) -> SimpleNamespace:
-    return SimpleNamespace(episode_uuid="ep-1", llm=llm, graph_adapter=adapter)
+    return SimpleNamespace(episode_uuid="ep-1", llm=llm, graph_adapter=adapter, claim_fence=None)
 
 
 def _synthetic(uuid: str, *, name: object = "rel") -> SimpleNamespace:

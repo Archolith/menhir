@@ -80,14 +80,6 @@ def test_structure_row_descriptions_are_scrubbed() -> None:
     assert AWS not in repr(rows) and rows[0]["name"] == "n"
 
 
-def test_lab_run_payloads_are_scrubbed_before_storage() -> None:
-    from menhir.infrastructure.telemetry.event_store_lab_runs import _scrub_lab_payloads
-
-    scrubbed = _scrub_lab_payloads({"query": f"q {AWS}"}, {"arms": [{"results": [GITHUB]}]})
-    assert scrubbed is not None
-    assert AWS not in repr(scrubbed) and GITHUB not in repr(scrubbed)
-
-
 # --- Entry-point counterexamples: each drives a function that exists on the base commit. ---
 
 
@@ -147,38 +139,25 @@ def test_falkor_todo_create_scrubs_code_ref() -> None:
     assert seen and GITHUB not in seen
 
 
-def _lab_rows(db_path, table: str) -> str:
-    import sqlite3
-
-    with sqlite3.connect(db_path) as conn:
-        return repr(conn.execute(f"SELECT * FROM {table}").fetchall())  # noqa: S608 - fixed names
-
-
-def test_recall_lab_run_is_stored_redacted_even_when_revealed(tmp_path) -> None:
+def test_unverified_recall_lab_run_never_opens_storage_even_when_revealed(tmp_path, monkeypatch) -> None:
     from menhir.infrastructure.telemetry.store import McpTelemetryStore
 
     db = tmp_path / "t.db"
-    run_id = McpTelemetryStore(db_path=db).record_recall_lab_run(
-        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True},
-        result_payload={"query": f"find {AWS}", "arms": [{"id": "a", "results": [{"c": GITHUB}]}]},
+    store = McpTelemetryStore(db_path=db)
+
+    def storage_not_allowed() -> None:
+        pytest.fail("Unverified Recall Lab run touched storage")
+
+    monkeypatch.setattr(store, "_ensure_ready", storage_not_allowed)
+    monkeypatch.setattr(store, "_connect", storage_not_allowed)
+    run_id = store.record_recall_lab_run(
+        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True, "namespace": "FixtureTeam"},
+        result_payload={
+            "query": f"find {AWS}", "namespace": "FixtureTeam", "arms": [{"id": "a", "results": [{"c": GITHUB}]}],
+        },
     )
-    assert run_id is not None
-    stored = _lab_rows(db, "recall_lab_runs")
-    assert AWS not in stored and GITHUB not in stored
-
-
-def test_extraction_lab_run_is_stored_redacted(tmp_path) -> None:
-    from menhir.infrastructure.telemetry.store import McpTelemetryStore
-
-    db = tmp_path / "t.db"
-    run_id = McpTelemetryStore(db_path=db).record_extraction_lab_run(
-        request_payload={"current_message": f"msg {AWS}"},
-        result_payload={"current_message": f"msg {AWS}", "arms": [{"id": "a", "error": GITHUB}]},
-        namespace="ns",
-    )
-    assert run_id is not None
-    stored = _lab_rows(db, "extraction_lab_runs")
-    assert AWS not in stored and GITHUB not in stored
+    assert run_id is None
+    assert not db.exists()
 
 
 def test_ingest_document_excerpt_scrubs_a_credential_cut_by_the_2000_char_boundary(

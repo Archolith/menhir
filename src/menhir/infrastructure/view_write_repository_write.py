@@ -14,8 +14,11 @@ from menhir.infrastructure.view_models import (
     _SHARED_STAMPS, ViewClass, _is_older, _label_for, _normalize_episode_uuids,
 )
 from menhir.infrastructure.view_write_repository_core import (
-    logger, _LOST_UPDATE_PREFIX, _Neo4jConstraintError, ViewWriteConflict,
+    VIEW_COPY_FENCE_WHERE, logger, _LOST_UPDATE_PREFIX, _Neo4jConstraintError, ViewWriteConflict,
+    raise_if_copy_fenced, read_epoch_param,
 )
+from menhir.infrastructure.view_write_repository_provenance import FACT_REFUSED_GENERIC
+from menhir.infrastructure.publish_fence import NewText
 
 class ViewWriteVersionMixin:
     """Version writing: stamp, supersede, and link provenance."""
@@ -24,6 +27,7 @@ class ViewWriteVersionMixin:
         self, *, kind: str, key: str, subject: str, name: str, summary: str, sig: str,
         extra_props: dict[str, Any], namespace: str | None, valid_at: str, source: str,
         source_confidence: float, episode_uuids: list[str], name_embedding: list[float] | None,
+        read_epoch: int | NewText,
         require_newer: bool = False, audit_props: dict[str, Any] | None = None,
         view_class: ViewClass = ViewClass.FACT, node_uuid: str | None = None,
         refresh_props: dict[str, Any] | None = None, summary_template: str | None = None,
@@ -48,7 +52,12 @@ class ViewWriteVersionMixin:
         `require_newer` (LWW registers, e.g. counter): a value CHANGE only supersedes when the
         incoming world-time `valid_at` is >= the current version's. A temporally-older event is
         stale and must NOT overwrite current (fold-algebra Law 1); it is skipped, current stays
-        authoritative. Without this the reconcile is arrival-ordered and installs stale totals."""
+        authoritative. Without this the reconcile is arrival-ordered and installs stale totals.
+
+        `read_epoch` (ADR 0028) is the namespace epoch read before the text was read, or
+        `NEW_TEXT` for text that was not read from memory. A statement that takes the fence lock
+        writes nothing while an erase is listed or once the epoch has moved; that refusal raises
+        `CopyFenced`."""
         from menhir.domain.namespace import (
             silo_key_cypher,
             stamped_namespace,
@@ -56,6 +65,7 @@ class ViewWriteVersionMixin:
             tenant_scope_params,
         )
 
+        epoch = read_epoch_param(read_epoch)
         label = _label_for(view_class)
         eps = _normalize_episode_uuids(episode_uuids)
         lifecycle = lifecycle_props or {
@@ -109,6 +119,7 @@ class ViewWriteVersionMixin:
                         ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
                         SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
                         WITH f
+                        {VIEW_COPY_FENCE_WHERE}
                         MATCH (n:Entity {{uuid: $u}})
                         WHERE coalesce(n.view_current, n.qs_current, true)
                           AND NOT coalesce(n.retired, false)
@@ -120,6 +131,7 @@ class ViewWriteVersionMixin:
                             "namespace_key": namespace_key,
                             "operation_id": f"touch:{current['uuid']}:{encoded_now}",
                             "u": current["uuid"],
+                            "read_epoch": epoch,
                             "now": encoded_now,
                             "refresh": dict(refresh_props or {}),
                         },
@@ -149,12 +161,12 @@ class ViewWriteVersionMixin:
                 # eps so a shrunk contributor set prunes stale MENTIONS.
                 prov = self._replace_fact_provenance(
                     current["uuid"], eps, now, summary_template=summary_template,
-                    refresh_props=refresh_props, namespace=namespace,
+                    refresh_props=refresh_props, namespace=namespace, read_epoch=read_epoch,
                 )
             elif view_class is ViewClass.FACT and eps:
                 prov = self._refresh_fact_provenance(
                     current["uuid"], eps, now, summary_template=summary_template,
-                    refresh_props=refresh_props, namespace=namespace,
+                    refresh_props=refresh_props, namespace=namespace, read_epoch=read_epoch,
                 )
             elif view_class is ViewClass.FACT:
                 namespace_key = normalize_namespace(namespace)
@@ -164,6 +176,7 @@ class ViewWriteVersionMixin:
                     ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
                     SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
                     WITH f
+                    {VIEW_COPY_FENCE_WHERE}
                     MATCH (n:Entity {{uuid: $u}})
                     WHERE coalesce(n.view_current, n.qs_current, true)
                       AND NOT coalesce(n.retired, false)
@@ -176,11 +189,13 @@ class ViewWriteVersionMixin:
                         "namespace_key": namespace_key,
                         "operation_id": f"touch:{current['uuid']}:{now}",
                         "u": current["uuid"],
+                        "read_epoch": epoch,
                         "now": now,
                         "refresh": dict(refresh_props or {}),
                     },
                 )
                 if not touched:
+                    raise_if_copy_fenced(self.neo4j, namespace_key, epoch)
                     # The version we read was superseded or retired after the read: the same
                     # lost race as the create path below, so the same typed conflict (#604).
                     raise ViewWriteConflict(
@@ -239,6 +254,7 @@ class ViewWriteVersionMixin:
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
             SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f
+            {VIEW_COPY_FENCE_WHERE}
             OPTIONAL MATCH (actual:{label})
             WHERE (actual.view_key = $key OR actual.qs_key = $key)
               AND coalesce(actual.view_current, actual.qs_current, true)
@@ -270,7 +286,7 @@ class ViewWriteVersionMixin:
                 "namespace_key": namespace_key, "operation_id": new_uuid, "key": key,
                 "source": source, "sc": float(source_confidence),
                 "valid_at": encode_instant(valid_at), "now": encode_instant(now),
-                "extra": extra, "emb": name_embedding, "old": old_uuid,
+                "extra": extra, "emb": name_embedding, "old": old_uuid, "read_epoch": epoch,
             }
             self.neo4j.add_step(plan_query, plan_params, count_expression="1", required=1)
             return {"uuid": new_uuid, "view_key": key, "kind": kind,
@@ -340,6 +356,7 @@ class ViewWriteVersionMixin:
             ON CREATE SET f.generation = 0, f.created_at = {self._instant_expression('now')}
             SET f.lock_nonce = $operation_id, f.locked_at = {self._instant_expression('now')}
             WITH f{carry}
+            {VIEW_COPY_FENCE_WHERE}
             OPTIONAL MATCH (actual:{label})
             WHERE (actual.view_key = $key OR actual.qs_key = $key)
               AND coalesce(actual.view_current, actual.qs_current, true)
@@ -394,7 +411,7 @@ class ViewWriteVersionMixin:
                   "operation_id": new_uuid, "key": key, "eps": eps,
                   "source": source, "sc": float(source_confidence),
                   "valid_at": valid_at, "now": now, "extra": extra, "emb": name_embedding,
-                  "old": old_uuid, **guard_params}
+                  "old": old_uuid, "read_epoch": epoch, **guard_params}
         if kind == "scalar_state":
             try:
                 write_rows = self._execute_view_mutation(create_and_supersede, params)
@@ -405,6 +422,8 @@ class ViewWriteVersionMixin:
                 # (see above), single-writer supersession never reaches here, so this is the real
                 # concurrent case: the winner was written by a peer folding the SAME committed log, so
                 # it carries the value we intended -> a safe deduped no-op.
+                # A write the fence now refuses is not done, whatever the winner holds.
+                raise_if_copy_fenced(self.neo4j, namespace_key, epoch)
                 winner = self._current_by_key(key, view_class=view_class)
                 if winner is not None:
                     winner_sig = winner.get("sig")
@@ -426,13 +445,18 @@ class ViewWriteVersionMixin:
         else:
             write_rows = self._execute_view_mutation(create_and_supersede, params)
         if not write_rows:
+            # The fence first: the other reasons describe a graph the erase may have changed.
+            raise_if_copy_fenced(self.neo4j, namespace_key, epoch)
             reason = self._diagnose_refusal(
                 label=label, key=key, old_uuid=old_uuid, eps=eps,
                 namespace_key=namespace_key, evidence_scope=evidence_scope,
             )
             # With no declared contributors the evidence gates pass trivially, so the
             # compare-and-set is the only way to lose the row, even if the diagnosis read failed.
-            if not eps or reason.startswith(_LOST_UPDATE_PREFIX):
+            # New text has no epoch: an erase released before the diagnosis read leaves no
+            # reason behind, and the write is good to repeat.
+            unexplained = epoch is None and reason == FACT_REFUSED_GENERIC
+            if not eps or unexplained or reason.startswith(_LOST_UPDATE_PREFIX):
                 raise ViewWriteConflict(reason)
             raise ValueError(reason)
         result = {"uuid": new_uuid, "view_key": key, "kind": kind,

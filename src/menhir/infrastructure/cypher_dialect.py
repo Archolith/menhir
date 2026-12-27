@@ -1,4 +1,4 @@
-"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1220, #1158).
+"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1216, #1158).
 
 Write a query once and render each construct below through the dialect of the repository that
 runs it (``dialect_for(repo)``). Every renderer here returns an expression or a label list, except
@@ -7,7 +7,7 @@ copier registry); a write stays inside the function the registry names.
 
 Each construct is checked on both engines by ``tests/infrastructure/test_cypher_dialect_live.py``
 (FalkorDB 4.22.1 via FalkorDBLite 0.11.0; Neo4j 5.26). The upstream FalkorDB reports for each gap
-are tracked in #1221.
+are tracked in #1217.
 
 Constructs with a renderer:
 
@@ -16,9 +16,17 @@ construct               Neo4j                           FalkorDB 4.22
 ======================  ==============================  ======================================
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
+bound instant           ``datetime($<param>)``          ``$<param>`` bound to the encoded instant
+bound instant value     the value as given              the encoded instant (``instant_value``)
+now plus or minus secs  ``datetime() + duration(..)``   ``$<param>`` bound to the encoded instant
+stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string (validate shape separately)
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
 string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
+anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
+stored vector           ``x`` (a list of floats)        ``vecf32(x)``
+vector or NULL          ``x`` (a list or NULL)          ``CASE`` around ``vecf32(x)``
+cosine similarity       ``vector.similarity.cosine(x, y)``  ``(2 - vec.cosineDistance(x, vecf32(y))) / 2``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -39,6 +47,8 @@ Differences with no renderer, because the query's shape has to change, not one e
   Read the keys first, then use ``remove_keys`` or ``keep_only_keys``.
 * plain ``DELETE n`` on a node that still has relationships: Neo4j refuses, FalkorDB detaches.
   Do not rely on the refusal as a guard.
+* ``x IN a + b``: FalkorDB reads it as ``(x IN a) + b``, a list that ``WHERE`` takes as true, so
+  the filter matches every row. Write ``x IN (a + b)``.
 
 Not differences (checked live, do not adapt): a ``;`` inside a ``//`` comment, and
 ``NOT x IN list`` precedence and NULL handling, behave the same on both engines.
@@ -127,6 +137,46 @@ class CypherDialect:
         """The parameters ``now(param)`` needs: empty on Neo4j, the encoded instant on FalkorDB."""
         return {_param(param): _falkor_now()} if self.native else {}
 
+    def now_shifted(self, seconds_param: str, *, param: str, later: bool) -> str:
+        """The current instant moved later or earlier by ``$seconds_param`` seconds.
+
+        On FalkorDB the caller works the instant out once in Python and binds it, already
+        encoded, as ``$param``; ``seconds_param`` is then not read by the query.
+        """
+        if self.native:
+            return f"${_param(param)}"
+        sign = "+" if later else "-"
+        return f"datetime() {sign} duration({{seconds: ${_param(seconds_param)}}})"
+
+    def instant_parameter(self, param: str) -> str:
+        """Read a caller-bound UTC ISO timestamp as the engine's stored instant type."""
+        placeholder = f"${_param(param)}"
+        return placeholder if self.native else f"datetime({placeholder})"
+
+    def instant_value(self, value: object) -> object:
+        """A caller's instant (``datetime`` or ISO string) as ``instant_parameter`` expects it bound.
+
+        Neo4j takes the value as given. FalkorDB stores the encoded UTC spelling. ``None`` stays
+        ``None`` on both.
+        """
+        if not self.native or value is None:
+            return value
+        from menhir.infrastructure.falkor_instant import encode_instant
+
+        if not isinstance(value, (datetime, str)):
+            raise TypeError("an instant must be a datetime or an ISO timestamp")
+        return encode_instant(value)
+
+    def instant_expression(self, expr: str) -> str:
+        """Read an already-bound UTC ISO timestamp expression (e.g. ``row.valid_at``) as the stored instant."""
+        return expr if self.native else f"datetime({expr})"
+
+    def is_stored_instant_type(self, expr: str) -> str:
+        """Test the storage type, not the format of an ISO string on FalkorDB."""
+        if self.native:
+            return self.is_string_not_null(expr)
+        return f"{expr} IS :: ZONED DATETIME NOT NULL"
+
     def is_string_not_null(self, expr: str) -> str:
         """True when ``expr`` is a non-null string. Both forms are false for NULL."""
         if self.native:
@@ -148,6 +198,43 @@ class CypherDialect:
     def to_string_or_null(self, expr: str) -> str:
         """``expr`` as a string, or NULL when it has no string form (a list, NULL, ...)."""
         return f"toString({expr})" if self.native else f"toStringOrNull({expr})"
+
+    def regex_matches(self, expr: str, param: str) -> str:
+        """True when ``expr`` matches the regex bound to ``param``.
+
+        Neo4j's ``=~`` matches the whole string; FalkorDB's ``string.matchRegEx`` finds a match
+        anywhere. Anchor the pattern with ``^...$`` so both read it the same way.
+        """
+        placeholder = f"${_param(param)}"
+        if self.native:
+            return f"size(string.matchRegEx({expr}, {placeholder})) > 0"
+        return f"{expr} =~ {placeholder}"
+
+    def vector(self, expr: str) -> str:
+        """A list of floats as the engine stores an embedding.
+
+        FalkorDB needs ``vecf32`` for a property its vector functions and indexes read; Neo4j stores
+        the list. ``vecf32(NULL)`` is an error, so use ``vector_or_null`` for a nullable value.
+        """
+        return f"vecf32({expr})" if self.native else expr
+
+    def vector_or_null(self, expr: str) -> str:
+        """``vector(expr)``, or NULL when ``expr`` is NULL."""
+        if self.native:
+            return f"CASE WHEN {expr} IS NULL THEN null ELSE {self.vector(expr)} END"
+        return expr
+
+    def cosine_similarity(self, stored: str, query: str) -> str:
+        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale.
+
+        Neo4j reports that scale directly. FalkorDB's ``vec.cosineDistance`` is ``1 - cos``, so
+        convert it; ``stored`` must already be a vector expression on that engine, so wrap a
+        plain-list property with ``vector()`` first.
+        """
+        if self.native:
+            right = self.vector(query)
+            return f"(2 - vec.cosineDistance({stored}, {right})) / 2"
+        return f"vector.similarity.cosine({stored}, {query})"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

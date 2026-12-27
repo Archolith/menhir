@@ -20,6 +20,7 @@ class WardenLabel(str, Enum):
     (when the warden gate is active) on :class:`~menhir.domain.recall.ScoredMemory`.
     """
 
+    FUTURE            = "future"            # future as-of result, never current truth
     HISTORICAL        = "historical"         # former belief, not current
     CONFLICT          = "conflict"           # contradicted, under active conflict
     POSSIBLE_CONFLICT = "possible_conflict"  # similarity-flagged, not yet LLM-reviewed (#651)

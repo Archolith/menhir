@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "S1.3.6",
+  "title": "Erase retry, re-send and damaged requests",
+  "responsibility": "Get an unfinished erase to an end: mark an attempt ended so another process may claim it, retry claimable rows on a schedule until the failure limit sends them to an operator, let the same request continue its own unfinished erase, read stored erase requests strictly, recover what can be recovered of a lost inventory, order memory erases behind an unfinished namespace erase, and keep the journal's record of the finished graph step.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graph_operations_graph_step.py",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py",
+    "src/menhir/services/erasure_ended_mark.py",
+    "src/menhir/services/erasure_lost_inventory.py",
+    "src/menhir/services/erasure_request.py",
+    "src/menhir/services/erasure_resend.py",
+    "src/menhir/services/erasure_retry.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_model.py",
+    "src/menhir/infrastructure/graph_operations_ownership.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/maintenance_scheduler_jobs.py",
+    "src/menhir/services/saga_operator.py",
+    "src/menhir/services/saga_reconcile_outcomes.py",
+    "src/menhir/services/saga_writer_heartbeat.py",
+    "src/menhir/services/scheduler_protocols.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/erasure_retry.py#run_erasure_retries",
+    "src/menhir/services/erasure_resend.py#resend_unfinished",
+    "src/menhir/services/erasure_ended_mark.py#marking_ended",
+    "src/menhir/services/erasure_ended_mark.py#claim_route",
+    "src/menhir/services/erasure_request.py#read_request",
+    "src/menhir/services/erasure_lost_inventory.py#effective_subjects",
+    "src/menhir/infrastructure/graph_operations_graph_step.py#merge_graph_step_record",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py#refuse_memory_claim"
+  ],
+  "tests": [
+    "tests/test_api_routes.py",
+    "tests/test_erased_key_records.py",
+    "tests/test_erasure_damaged_replay.py",
+    "tests/test_erasure_damaged_requests_online.py",
+    "tests/test_erasure_damaged_scope.py",
+    "tests/test_erasure_ended_mark.py",
+    "tests/test_erasure_explicit_scope.py",
+    "tests/test_erasure_gaps_survive_crash.py",
+    "tests/test_erasure_graph_step_record.py",
+    "tests/test_erasure_lost_inventory.py",
+    "tests/test_erasure_named_finish.py",
+    "tests/test_erasure_namespace_block.py",
+    "tests/test_erasure_operator_finish.py",
+    "tests/test_erasure_reporting.py",
+    "tests/test_erasure_request.py",
+    "tests/test_erasure_resend.py",
+    "tests/test_erasure_resend_online.py",
+    "tests/test_erasure_reset_mode.py",
+    "tests/test_erasure_retry_job.py",
+    "tests/test_erasure_retry_job_online.py",
+    "tests/test_erasure_undecodable_request.py",
+    "tests/test_graph_step_record_utf8.py",
+    "tests/test_saga_complete_erasure_named.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A retry or re-send claims a row only when its owner marked the attempt ended or ownership classifies as ABANDONED; every other classification is counted or refused. (src/menhir/services/erasure_ended_mark.py:42-50; src/menhir/services/erasure_retry.py:102-121; src/menhir/services/erasure_resend.py:211-224)"
+    },
+    {
+      "id": "I2",
+      "text": "The ended mark is written after the owned mutation and never raises: a mark whose write fails is kept in memory and flushed by a later run, and a failed attempt's own exception propagates unchanged. (src/menhir/services/erasure_ended_mark.py:89-112; src/menhir/services/erasure_ended_mark.py:125-141; src/menhir/services/erasure_ended_mark.py:151-171)"
+    },
+    {
+      "id": "I3",
+      "text": "Automatic retries stop at 8 ended attempts: the next claim sends the row to NEEDS_REVIEW instead of replaying it. The stop signal and time budget are checked between rows only, so a running replay is never interrupted. (src/menhir/services/erasure_retry.py:40; src/menhir/services/erasure_retry.py:80-86; src/menhir/services/erasure_retry.py:143-151)"
+    },
+    {
+      "id": "I4",
+      "text": "A retry run never raises a row's exception and reports only exception type names, because an older row's stored error can quote erased content. (src/menhir/services/erasure_retry.py:87-89; src/menhir/services/erasure_retry.py:128-131; src/menhir/services/erasure_retry.py:170-177)"
+    },
+    {
+      "id": "I5",
+      "text": "A re-send continues an unfinished erase only for the same scope and mode; an unreadable stored request needs an operator, and a claim lost to another attempt is reported as in progress and never followed by a new erase. (src/menhir/services/erasure_resend.py:138-160; src/menhir/services/erasure_resend.py:163-178; src/menhir/services/erasure_resend.py:193-208)"
+    },
+    {
+      "id": "I6",
+      "text": "A memory erase cannot be prepared or claimed while a namespace erase covering its namespace has not finished its graph delete; a namespace erase whose scope cannot be read counts as covering every namespace. (src/menhir/infrastructure/graph_operations_namespace_block.py:38-50; src/menhir/infrastructure/graph_operations_namespace_block.py:53-77; src/menhir/infrastructure/graph_operations_namespace_block.py:80-121)"
+    },
+    {
+      "id": "I7",
+      "text": "The graph-step record is strict on read (only NULL means absent; a damaged record raises) and monotone on merge: the first finished time is kept, the highest deleted count wins and incomplete reasons are unioned. (src/menhir/infrastructure/graph_operations_graph_step.py:127-149; src/menhir/infrastructure/graph_operations_graph_step.py:236-270)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.3.3",
+    "S1.3.4",
+    "S1.3.7",
+    "S1.3.8",
+    "S6.4.5"
+  ],
+  "exclusions": []
+}

@@ -80,11 +80,11 @@ def test_edges_match_fold_algebra_and_are_idempotent(live, test_neo4j_repo):
     # 20 (absolute) -> 37 (absolute) -> gave 17 (delta -17). Head = 20; anchor 37, live delta -17,
     # the old 20 absolute is an EXCLUDED prior anchor.
     repo.record_assertion(_obs(entity=ent, episode=e0, operation="absolute", value=20,
-                               stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"))
+                               stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"), read_epoch=0)
     repo.record_assertion(_obs(entity=ent, episode=e1, operation="absolute", value=37,
-                               stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"))
+                               stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"), read_epoch=0)
     repo.record_assertion(_obs(entity=ent, episode=e2, operation="delta", value=-17,
-                               stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"))
+                               stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"), read_epoch=0)
 
     svc.rebuild_scalar_state(ent)
     anchor, contributed, superseded = _edges(test_neo4j_repo, ent)
@@ -112,7 +112,7 @@ def test_edges_drawn_through_production_adapter_wiring(test_neo4j_repo):
     ep = f"ep-{uuidlib.uuid4().hex[:8]}"
     _entity_and_episode(test_neo4j_repo, entity=ent, episode=ep)
     repo.record_assertion(_obs(entity=ent, episode=ep, operation="absolute", value=37,
-                               stated_span="I own 37 rare coins", when="2026-07-01T00:00:00+00:00"))
+                               stated_span="I own 37 rare coins", when="2026-07-01T00:00:00+00:00"), read_epoch=0)
 
     adapter.scalar_state_service().rebuild_scalar_state(ent, namespace=None)
 
@@ -129,18 +129,18 @@ def test_new_absolute_reclassifies_a_live_delta_to_superseded(live, test_neo4j_r
         _entity_and_episode(test_neo4j_repo, entity=ent, episode=ep)
 
     repo.record_assertion(_obs(entity=ent, episode=e0, operation="absolute", value=20,
-                               stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"))
+                               stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"), read_epoch=0)
     repo.record_assertion(_obs(entity=ent, episode=e1, operation="absolute", value=37,
-                               stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"))
+                               stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"), read_epoch=0)
     repo.record_assertion(_obs(entity=ent, episode=e2, operation="delta", value=-17,
-                               stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"))
+                               stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"), read_epoch=0)
     svc.rebuild_scalar_state(ent)
     assert _edges(test_neo4j_repo, ent) == (["37"], ["-17"], ["20"])
 
     # A newer stated absolute (50 @ t4) becomes the anchor; the -17 delta now PRECEDES it -> unapplied ->
     # SUPERSEDED, and there are NO live contributors. Proves the atomic rewrite reclassifies edges.
     repo.record_assertion(_obs(entity=ent, episode=e3, operation="absolute", value=50,
-                               stated_span="I now have 50 rare coins", when="2026-07-04T00:00:00+00:00"))
+                               stated_span="I now have 50 rare coins", when="2026-07-04T00:00:00+00:00"), read_epoch=0)
     svc.rebuild_scalar_state(ent)
     anchor, contributed, superseded = _edges(test_neo4j_repo, ent)
     assert anchor == ["50"], anchor

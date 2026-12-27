@@ -104,6 +104,9 @@ class AuditArtifactCorpusTool(BaseTextTool):
                 lines.append(
                     f"    {item.get('reason')}  {item.get('status')}  {item.get('path')}"
                 )
+            c_truncated = int(result.get("contradictions_truncated") or 0)
+            if c_truncated:
+                lines.append(f"    ... {c_truncated} more (use the CLI for the full ledger)")
 
         if not conflicts and not contradictions:
             lines.append("  no conflicts or contradictions")

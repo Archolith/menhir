@@ -1,0 +1,295 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "1060adea429a264b3bc4cf7c4e567b6e6c6c5fb4",
+        "path": "src/menhir/services/counting_consolidation_run.py"
+      },
+      {
+        "blob": "2e4e4a101fc45a992a3dbb14c80f6def373cec9f",
+        "path": "src/menhir/services/perception.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "f3e90175596edb25bbebfa7254627ace88b40d10",
+        "path": "src/menhir/services/scalar_consolidation.py"
+      },
+      {
+        "blob": "6f7f23d6b2ae224d277c3014eb8234cbd1c350cc",
+        "path": "src/menhir/services/scheduler_tasks_consolidate.py"
+      },
+      {
+        "blob": "641208712b93158603346d654a87c5c5a0b60ae5",
+        "path": "src/menhir/services/seam_types.py"
+      },
+      {
+        "blob": "8f17f914ec80de8813ba73a6a687e69d6d83812b",
+        "path": "src/menhir/services/typed_scalar_perception.py"
+      },
+      {
+        "blob": "c9d4b497071e5c57f6b0dfc770d93012e35d17ea",
+        "path": "src/menhir/services/typed_scalar_persistence.py"
+      },
+      {
+        "blob": "0d0830d8e7ea3908a4e28068afbfa5819ac79fa9",
+        "path": "src/menhir/services/typed_scalar_rules.py"
+      },
+      {
+        "blob": "e955247dc9788b129913688ef918060d114d5092",
+        "path": "src/menhir/services/typed_scalar_service.py"
+      },
+      {
+        "blob": "c35fc2bd44407efb924d5c8abe4e2bf3c36a17dc",
+        "path": "tests/services/test_cf77_seam_types_single_source.py"
+      },
+      {
+        "blob": "792b782cdacfe8ce2784261aa99179eb20c290e7",
+        "path": "tests/test_counting_extract_v2.py"
+      },
+      {
+        "blob": "46a96c358e11a900134d6a4ec0a61442e13741a2",
+        "path": "tests/test_counting_extraction.py"
+      },
+      {
+        "blob": "1d47c8b26bc08a1aae92e19b217da7d2b1f24828",
+        "path": "tests/test_counting_occurrence_fields.py"
+      },
+      {
+        "blob": "8e735f44a700c10418de480d86bf90c07b2ec3d4",
+        "path": "tests/test_large_module_boundaries.py"
+      },
+      {
+        "blob": "2ad91edc3d0cc711f517af16ec702069ca5e8f93",
+        "path": "tests/test_phase3_run_lane_failure.py"
+      },
+      {
+        "blob": "f717664e80d66755ee53bf50db6770a67d1a4307",
+        "path": "tests/test_scalar_evaluation_receipt.py"
+      },
+      {
+        "blob": "c9c982702d9dfe2f7ad9bad07d75cc5de761c6d5",
+        "path": "tests/test_typed_scalar_bind_persist.py"
+      },
+      {
+        "blob": "5da567c0b11d9202c799ffe6135eee82de4e217e",
+        "path": "tests/test_typed_scalar_perception.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/compositional_scalar_identity.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/grounded_event_time.py",
+      "src/menhir/services/occurrence_event_time.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/research_scalar_adapter.py",
+      "src/menhir/services/research_scalar_dependency_bridge.py",
+      "src/menhir/services/research_scalar_dependency_rules.py",
+      "src/menhir/services/research_scalar_isolated_adapter.py",
+      "src/menhir/services/research_scalar_isolated_adapter_cues.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/structural_scalar_composer.py",
+      "src/menhir/services/structural_scalar_composer_rules.py",
+      "src/menhir/services/structural_scalar_composer_safety.py",
+      "src/menhir/services/typed_scalar_persistence.py",
+      "src/menhir/services/typed_scalar_proposer_reviewer.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/services/test_cf77_seam_types_single_source.py tests/test_counting_extract_v2.py tests/test_counting_extraction.py tests/test_counting_occurrence_fields.py tests/test_large_module_boundaries.py tests/test_phase3_run_lane_failure.py tests/test_scalar_evaluation_receipt.py tests/test_typed_scalar_bind_persist.py tests/test_typed_scalar_perception.py [246 passed, 1 skipped, 2 warnings in 9.33s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "6c727ac8997242f8d2b4c3d7f4f1a6e3be569c676f87963deaf60ae0c5b51f9c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A13",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F01",
+      "status": "open",
+      "summary": "self-seam docstring (service.py:108-113) says a failed ensure falls through to ordinary binding; binding.py:306-311 now refuses (None, None) when name (src/menhir/services/typed_scalar_service.py:111-113) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F02",
+      "status": "open",
+      "summary": "write_guard comment (service.py:269-270) says a lost lease \"stores nothing\"; rows written before the guard trips stay (test_counting_review_fixes_3a p (src/menhir/services/typed_scalar_service.py:269-274 (comment) and 275-287) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F03",
+      "status": "open",
+      "summary": "k has no upper bound (service.py:186-187), k sequential LLM calls per call (src/menhir/services/typed_scalar_service.py:186-187, 222, 225-237) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F04",
+      "status": "open",
+      "summary": "audit summary persists normalized personal value (service.py:47) into lifecycle-event details (src/menhir/services/typed_scalar_service.py:31-49, 225-249) [P3]"
+    },
+    {
+      "audit": "X02",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F05",
+      "status": "open",
+      "summary": "namespace=None default writes default-silo rows, repair namespaces=None pulls cross-tenant queue; production callers pass explicit namespaces (src/menhir/services/typed_scalar_service.py:135, 281, 284-285, 309, 327) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F06",
+      "status": "open",
+      "summary": "test_invalid_threshold_fails_closed asserts only recorded == [] (not calls == [] like the k test at 690) (tests/test_typed_scalar_bind_persist.py:693-700, 886-900) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F07",
+      "status": "open",
+      "summary": "class docstring: \"ONLY entry that records\" and \"perception.py never touched\" (service.py:76-80); repair also records, perception.py has no counter pat (src/menhir/services/typed_scalar_service.py:78-81) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "53f16d18-50fc-4c0c-97e8-d27814287e70/F08",
+      "status": "open",
+      "summary": "scalar lane passes no write_guard; only guard is the per-anchor ErasureMarker predicate in typed_assertion_models.py:58-79 (both backends); seal_names (src/menhir/services/typed_scalar_service.py:145, 268-274, 339); duplicate of #927"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "53f16d18-50fc-4c0c-97e8-d27814287e70",
+  "reviewed_at": "2026-12-16T06:37:27Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.1.4 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.1.4",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Both lanes wired: scalar_consolidation.py:197,253 and counting_consolidation_run.py:113,233 construct/call the service; repair called at scalar_consolidation.py:364. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A03",
+      "notes": "Activation gate (60-74, 99-105, 186-189, 319-321) and single-as_of threading (193, 262-267, 329-335) verified in code. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.4/L6. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "Idempotent source_key identity is downstream; within this lane defer stub `{\"complete\": False}` (261) correctly retains projection_pending via `_rebuild_succeeded`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "Optional lookup seam read via getattr (284-285, 345-346); activation always calls adapter then verifies (68-73). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "scalar_history_enabled forwarded consistently by scalar_consolidation.py:195-204; counting lane passes write_guard/defer_rebuild at counting_consolidation_run.py:248-249. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.4/L9. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Coordinator adds no judgement of its own; it forwards threshold/reconciles to the gate (250-254) and forces no tier change (tier forced downstream in persistence). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "One extract audit event per pass with by_reason counts (238-249) distinguishes dropped rows from clean absence; self-seam failure logged with exc_info (124-126). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "One as_of captured post-activation (193) and threaded to every rebuild (263-267); repair likewise (329-335), so future-dated rows do not go live in-run. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

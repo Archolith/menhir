@@ -1,0 +1,287 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "3c69de18734bb1089b17fdc36ebf59f61aaf6297",
+        "path": "src/menhir/infrastructure/circuit_breaker.py"
+      },
+      {
+        "blob": "82e2b258f52e40ab05b910598b72689eb0d003a7",
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py"
+      },
+      {
+        "blob": "6a5ef27c215e819cfd9a206916c1eeff658ce3a8",
+        "path": "src/menhir/infrastructure/observability.py"
+      },
+      {
+        "blob": "cabe3d2b4f518ae3a73367e2e999d9ebb0bfa885",
+        "path": "src/menhir/infrastructure/openai_rate_limit.py"
+      },
+      {
+        "blob": "560b956ded299576ca387c9d9c3797c60591bcf0",
+        "path": "src/menhir/infrastructure/telemetry/__init__.py"
+      },
+      {
+        "blob": "3cf3900225fdb14a78a2d9db536e354886db6bb6",
+        "path": "tests/infrastructure/test_billing_breakers.py"
+      },
+      {
+        "blob": "3ffa293c010b440984553f24bc7f4bc8c62856cb",
+        "path": "tests/infrastructure/test_breaker_gaps_639_642.py"
+      },
+      {
+        "blob": "9c88be965c2b85616237cfb23e9fee240bb25032",
+        "path": "tests/infrastructure/test_nested_backoff_deadline.py"
+      },
+      {
+        "blob": "88d32c3578d44272c07022c7467dec6b6b69584a",
+        "path": "tests/infrastructure/test_openai_rate_limit.py"
+      },
+      {
+        "blob": "46415b62e7c7cd22a362d61962dcbfcdc6fdbb49",
+        "path": "tests/infrastructure/test_provider_402_billing.py"
+      },
+      {
+        "blob": "0af42626caddd6d6abd1e893a744453928d92797",
+        "path": "tests/test_circuit_breaker.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/production_routes.py",
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/infrastructure/graphiti_client.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_breakers.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/infrastructure/graphiti_llm_adapter.py",
+      "src/menhir/infrastructure/llm.py",
+      "src/menhir/infrastructure/observability.py",
+      "src/menhir/infrastructure/openai_calls.py",
+      "src/menhir/infrastructure/sync_llm.py",
+      "src/menhir/infrastructure/view_embedder.py",
+      "src/menhir/mcp/telemetry/tracker.py",
+      "src/menhir/mcp/tools/ops/review_inbox.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/correlation_service.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_repair.py",
+      "src/menhir/services/ingest_apply.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/maintenance_scheduler.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/oracle_executor.py",
+      "src/menhir/services/recall_pipeline_notes.py",
+      "src/menhir/services/source_embedding_repair.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_circuit_breaker.py tests/infrastructure/test_billing_breakers.py tests/infrastructure/test_breaker_gaps_639_642.py tests/infrastructure/test_openai_rate_limit.py tests/infrastructure/test_nested_backoff_deadline.py tests/infrastructure/test_provider_402_billing.py [111 passed, 1 warning in 11.84s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "152e3ae513d4170d3e9b1521bc3cfc087175dbedd6937f2a372dedb65003ca06"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F01",
+      "status": "open",
+      "summary": "stale half-open probe resets a newer billing hold's _opened_at on foreign/trip outcomes (circuit_breaker.py:484-489, 503-513) (src/menhir/infrastructure/circuit_breaker.py:484-489, 503-513) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F02",
+      "status": "open",
+      "summary": "raw exception text logged on hard-open (circuit_breaker.py:226-229, 263-264) (src/menhir/infrastructure/circuit_breaker.py:226-229, 263-264) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F03",
+      "status": "open",
+      "summary": "should_trip_circuit ignores httpx.ReadError/WriteError/RemoteProtocolError (circuit_breaker.py:114-138) (src/menhir/infrastructure/circuit_breaker.py:114-138) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F04",
+      "status": "open",
+      "summary": "find_quota_exhaustion walks implicit __context__ while breaker_origin refuses to (src/menhir/infrastructure/openai_rate_limit.py:241, 252; src/menhir/infrastructure/circuit_breaker.py:44-46) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F05",
+      "status": "open",
+      "summary": "RateLimitBackoffClock.enter leaves _sleepers incremented if on_change raises (src/menhir/infrastructure/openai_rate_limit.py:124-145, 450-455, 471-476) [P3]"
+    },
+    {
+      "audit": "A05",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F06",
+      "status": "open",
+      "summary": "BaseException between _start_probe and fn() wedges HALF_OPEN (circuit_breaker.py:421-439) (src/menhir/infrastructure/circuit_breaker.py:421-439) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F07",
+      "status": "open",
+      "summary": "direct hard-open path emits no lifecycle event and increments seq unlocked (circuit_breaker.py:261-265) (src/menhir/infrastructure/circuit_breaker.py:261-265) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F08",
+      "status": "open",
+      "summary": "no test raises ReplayMiss/ReplayDiverged through breaker.call; stale-probe trip/foreign outcomes untested (tests/test_circuit_breaker.py, tests/infrastructure/test_billing_breakers.py, tests/infrastructure/test_breaker_gaps_639_642.py (listed tests)) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5/F09",
+      "status": "open",
+      "summary": "retry_after_seconds is case-sensitive on plain dict headers (openai_rate_limit.py:381-393) (src/menhir/infrastructure/openai_rate_limit.py:381-393) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "a570dbe7-3a10-4c46-9117-ca1f7b27f3c5",
+  "reviewed_at": "2026-12-16T14:50:20Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S7.2.1 at c49df407. Lanes (S7.2.1; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S7.2.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "call/record_quota_refusal_threadsafe/acall_with_rate_limit_backoff are wired into listed callers and exercised by the listed tests No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F04, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. finding #1: newer billing hold's opened_at can be overwritten by a stale probe",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "no record persistence in owned files beyond telemetry events with breaker name/reason only No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "classification is provider-agnostic (openai/httpx status and type-name checks); no Neo4j/FalkorDB surface in owned files No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "env vars MENHIR_OPENAI_RATE_LIMIT_MAX_ATTEMPTS/MAX_WAIT_S read in _retry_kwargs and honoured (I9) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "attempts/wait capped (I9, I10); synchronous telemetry in _admit is the documented rare exception (finding #6) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "quota classification centralised in openai_rate_limit.py; context-following inconsistency is finding #4 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "owned files make no memory-quality claims; no subject/time/value assertions No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "owned files contain no memory reads feeding a model/rewrite/export No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "owned files contain no namespace-scoped reads or writes No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "owned files contain no effective-time values used as current No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

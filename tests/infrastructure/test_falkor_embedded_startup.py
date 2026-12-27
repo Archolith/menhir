@@ -27,6 +27,7 @@ from menhir.infrastructure.graph_backend import (
     resolve_falkor_db_path,
     selected_graph_backend,
 )
+from menhir.infrastructure.neo4j import Neo4jRepository
 
 
 def test_settings_from_env_loads_graph_backend_and_defaults_to_neo4j(
@@ -84,13 +85,140 @@ def test_open_graph_store_falkor_raises_actionable_error_when_runtime_missing(
         open_graph_store(settings)
 
 
-def test_runtime_preflight_routes_falkor_without_probing_neo4j(
+def _forbid_redislite_import(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail loudly on any redislite import, proving refusal precedes it."""
+    real_import = builtins.__import__
+
+    def _blocked(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "redislite" or name.startswith("redislite."):
+            raise AssertionError("redislite imported before ignored arguments were refused")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _blocked)
+
+
+def _falkor_settings(tmp_path: Path) -> MemorySettings:
+    return MemorySettings(
+        graph_backend="falkor", falkor_db_path=str(tmp_path / "refuse.rdb")
+    )
+
+
+@pytest.mark.parametrize("argument", ["database", "user", "password"])
+def test_open_graph_store_falkor_refuses_ignored_connection_argument(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argument: str
+) -> None:
+    _forbid_redislite_import(monkeypatch)
+    with pytest.raises(ValueError, match=argument):
+        open_graph_store(_falkor_settings(tmp_path), **{argument: "ignored-value"})
+
+
+def test_open_graph_store_falkor_refuses_extra_kwarg(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    db_file = tmp_path / "preflight.rdb"
+    _forbid_redislite_import(monkeypatch)
+    with pytest.raises(ValueError, match="connect_timeout"):
+        open_graph_store(_falkor_settings(tmp_path), connect_timeout=5)
+
+
+def test_open_graph_store_falkor_refusal_omits_password_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _forbid_redislite_import(monkeypatch)
+    secret = "do-not-echo-this-secret"
+    with pytest.raises(ValueError) as excinfo:
+        open_graph_store(_falkor_settings(tmp_path), password=secret)
+    message = str(excinfo.value)
+    assert "password" in message
+    assert secret not in message
+
+
+def test_open_graph_store_falkor_refusal_names_arguments_in_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _forbid_redislite_import(monkeypatch)
+    with pytest.raises(ValueError) as excinfo:
+        open_graph_store(
+            _falkor_settings(tmp_path), password="pw", database="db", zeta=1, alpha=2
+        )
+    message = str(excinfo.value)
+    positions = [message.index(name) for name in ("database", "password", "alpha", "zeta")]
+    assert positions == sorted(positions)
+
+
+def test_open_graph_store_falkor_mode_builds_neo4j_repository_when_uri_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _forbid_redislite_import(monkeypatch)
     settings = MemorySettings(
         graph_backend="falkor",
-        falkor_db_path=str(db_file),
+        falkor_db_path=str(tmp_path / "unused.rdb"),
+        neo4j_user="neo4j-user",
+        neo4j_password="neo4j-secret",
+    )
+    repository = open_graph_store(
+        settings, uri="bolt://127.0.0.1:7687", database="instance-db"
+    )
+    try:
+        assert isinstance(repository, Neo4jRepository)
+        assert repository.uri == "bolt://127.0.0.1:7687"
+        assert repository.database == "instance-db"
+    finally:
+        repository.close()
+
+
+def test_open_graph_store_without_settings_or_arguments_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="settings or explicit connection arguments") as excinfo:
+        open_graph_store()
+    message = str(excinfo.value)
+    for name in ("uri", "database", "user", "password"):
+        assert name in message
+
+
+def test_open_graph_store_partial_arguments_raise_value_error_hiding_password() -> None:
+    secret = "secret-value"
+    with pytest.raises(ValueError, match="settings or explicit connection arguments") as excinfo:
+        open_graph_store(uri="bolt://127.0.0.1:7687", password=secret)
+    message = str(excinfo.value)
+    assert secret not in message
+    for name in ("database", "user"):
+        assert name in message
+
+
+def test_open_graph_store_explicit_arguments_without_settings_build_neo4j_repository(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def _fake_repository(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return "neo4j-repository"
+
+    monkeypatch.setattr("menhir.infrastructure.neo4j.Neo4jRepository", _fake_repository)
+    repository = open_graph_store(
+        None,
+        uri="bolt://127.0.0.1:7687",
+        database="instance-db",
+        user="neo4j-user",
+        password="neo4j-secret",
+    )
+    assert repository == "neo4j-repository"
+    assert captured == {
+        "uri": "bolt://127.0.0.1:7687",
+        "database": "instance-db",
+        "user": "neo4j-user",
+        "password": "neo4j-secret",
+    }
+
+
+@pytest.mark.parametrize("explicit_path", [False, True])
+def test_runtime_preflight_routes_falkor_without_probing_neo4j(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, explicit_path: bool
+) -> None:
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path))
+    db_file = tmp_path / ("preflight.rdb" if explicit_path else "menhir.rdb")
+    settings = MemorySettings(
+        graph_backend="falkor",
+        falkor_db_path=str(db_file) if explicit_path else "",
         neo4j_uri="bolt://127.0.0.1:1",
     )
 
@@ -391,7 +519,7 @@ def test_menhir_up_rejects_compose_neo4j_in_falkor_mode(
     )
     monkeypatch.setenv("MENHIR_GRAPH_BACKEND", "falkor")
     monkeypatch.setenv("MENHIR_FALKOR_PATH", str(tmp_path / "up.rdb"))
-    monkeypatch.setattr(cli_up, "find_home", lambda _start=None, explicit=False: tmp_path)
+    monkeypatch.setattr(cli_up, "find_home", lambda _start=None, explicit=False, create=True: tmp_path)
     monkeypatch.setattr(cli_up, "apply_setup", lambda *_a, **_kw: [])
     monkeypatch.setattr(
         cli_up,

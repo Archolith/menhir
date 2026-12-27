@@ -16,6 +16,11 @@ Catalog 3: ``delete_memories`` and ``list_namespace_memories`` added to curate (
 Catalog 4: ``list_candidates`` and ``review_candidate`` added to curate (#431).
 Catalog 5: ``host_repository`` and ``unhost_repository`` added to curate,
 ``list_hosted_repositories`` added to core (P3a hosted-repository registry).
+Catalog 6: ``get_entity_profile`` and ``list_entities`` added to core (entity registry E2d).
+Catalog 7: ``review_merge`` added to curate (identity merge proposals).
+Catalog 8: ``review_split`` added to curate (split suggestions).
+Catalog 9: ``erase_status`` added to curate (whoever can erase can check).
+Catalog 10: ``add_preference`` added to core for scoped standing instructions.
 """
 
 from __future__ import annotations
@@ -25,7 +30,8 @@ from dataclasses import dataclass
 
 from menhir.tiers import TIER_RANK, tier_allows
 
-CATALOG_VERSION = 5
+# Removing a tool does not grow the catalog; it only bumps when a tool is added or moved.
+CATALOG_VERSION = 10
 
 CORE = "core"
 CURATE = "curate"
@@ -40,6 +46,8 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "recall_context_memories": (CORE, 1),
     "recall_history": (CORE, 1),
     "recall_timeline": (CORE, 1),
+    "get_entity_profile": (CORE, 6),
+    "list_entities": (CORE, 6),
     "read_flagged_memories": (CORE, 1),
     "build_context": (CORE, 1),
     "get_client_context": (CORE, 2),
@@ -48,6 +56,7 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "get_beacon_evidence": (CORE, 1),
     "get_scalar_view_items": (CORE, 1),
     "add_memory": (CORE, 1),
+    "add_preference": (CORE, 10),
     "list_todos": (CORE, 1),
     "get_todo": (CORE, 1),
     "add_todo": (CORE, 1),
@@ -62,13 +71,15 @@ TOOL_PROFILE: dict[str, tuple[str, int]] = {
     "restore_memory": (CURATE, 1),
     "close_memory": (CURATE, 1),
     "delete_memory": (CURATE, 1),
+    "erase_status": (CURATE, 9),
     "delete_memories": (CURATE, 3),
     "list_namespace_memories": (CURATE, 3),
     "add_candidate": (CURATE, 1),
     "list_candidates": (CURATE, 4),
     "review_candidate": (CURATE, 4),
+    "review_merge": (CURATE, 7),
+    "review_split": (CURATE, 8),
     "add_memory_and_track": (CURATE, 1),
-    "rate_recall": (CURATE, 1),
     "review_inbox": (CURATE, 1),
     "acknowledge_warning": (CURATE, 1),
     "list_conflicts": (CURATE, 1),

@@ -93,19 +93,24 @@ On a `file_changed` event, menhir:
    the match by `structure_project`. An event naming an indexed project never marks another
    project's files, even if that project has the same path. Only when the scoped match finds nothing
    AND the project is unknown to the graph (no entity carries that `structure_project`) does menhir
-   retry path-only, in one statement, and it marks the files only when every match belongs to ONE
-   project. This keeps worktree and renamed-directory aliases working without marking `README.md`
+   retry path-only, in one atomic statement, and it marks the files only when every match belongs to
+   ONE project. This keeps worktree and renamed-directory aliases working without marking `README.md`
    in every project. A rename judges the union of both paths together. With no `project`, matching
-   is path-only across projects.
+   is path-only and uses the same single-project unambiguity guard: an ambiguous path present in
+   more than one project marks nothing.
    **Residual:** an unknown project whose path exists in exactly one indexed project still marks
-   that file.
-3. **Returns diagnostic info** — `{accepted, matched, marked_dirty, paths}`. `matched` = how many
-   existing file nodes were found and marked. `project_fallback_used` is `true` whenever the fallback
-   was eligible (project unknown), including when it matched nothing.
+   that file, and the response discloses both `project_fallback_used: true` and `matched_project`.
+3. **Returns diagnostic info** — `{accepted, matched, marked_dirty, project_fallback_used, matched_project}`.
+   `matched` = how many existing file nodes were found and marked. `project_fallback_used` is `true`
+   whenever the fallback was eligible (project unknown), including when it matched nothing.
+   `matched_project` names the resolved `structure_project` when at least one file was marked, or
+   `null` when nothing was marked.
 
 A file not yet in the structure graph is accepted but marks nothing (there is no node to mark). This
-is a documented v0 limit. Symbol-level invalidation is not attempted — a changed file dirties the
-file anchor, not individual symbols.
+is a documented v0 limit; `scripts/hooks/menhir_file_event.py` records a `tool_event_missed_mark`
+entry in `MENHIR_TURN_HOOK_LOG` when an accepted response reports `matched=0, marked_dirty=false`
+(while remaining quiet on marked events and failing open with exit 0). Symbol-level invalidation is
+not attempted — a changed file dirties the file anchor, not individual symbols.
 
 ### Accepted-but-unmarked cases
 

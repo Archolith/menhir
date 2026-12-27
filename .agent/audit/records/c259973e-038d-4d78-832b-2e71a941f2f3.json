@@ -1,0 +1,278 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "718094a51d301ea8875d9a7c089857cdbde01f7f",
+        "path": "src/menhir/domain/models.py"
+      },
+      {
+        "blob": "6605ac676ff45e019ca048c3edf358956e9d53a8",
+        "path": "src/menhir/domain/namespace.py"
+      },
+      {
+        "blob": "ecb10882db751aac286462760b3db173e5c1e2b0",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "3393ccde10298459e5cdc5e624dc6f5cfc517ad5",
+        "path": "src/menhir/infrastructure/consolidation_queries_maintenance.py"
+      },
+      {
+        "blob": "d69bd954953b80e38616b14016a7ffa1f7ddaaf5",
+        "path": "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py"
+      },
+      {
+        "blob": "67613f7cdf4afe3f966143d06b83b4a5569df0d5",
+        "path": "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py"
+      },
+      {
+        "blob": "6c3b49652a85dae45d86b94487101873b0a1c512",
+        "path": "src/menhir/infrastructure/memory_queries_provenance.py"
+      },
+      {
+        "blob": "16f6a9709d6e8094ec7bd9d81d97f562a5dffee4",
+        "path": "src/menhir/infrastructure/memory_queries_retention.py"
+      },
+      {
+        "blob": "237d6340d470058bbdbf5f554a7d6917f29fe478",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "b2dd5e7e9e7b6269e614c8ecf8a26d04e2c86d66",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "f57dad797c8679f9fd475ad475fc51d770c48584",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "2377bc8e8fbd5728cafa03ce0ccea98b2421f824",
+        "path": "src/menhir/services/recall_support_adjacency.py"
+      },
+      {
+        "blob": "74d69f9849054eb261c25ae9caf7d66852c5b7b7",
+        "path": "src/menhir/services/recall_support_rehydration.py"
+      },
+      {
+        "blob": "1e76c4321b3abd4b9d1c4f55b4f1f71e60352320",
+        "path": "tests/infrastructure/test_cf75_batched_recall_round_trips.py"
+      },
+      {
+        "blob": "0a2e175b48c88e3472906bb6218ab67454379422",
+        "path": "tests/test_cf247_adjacency_edge_types.py"
+      },
+      {
+        "blob": "f0ff18eab679130be48f70e210e3ab842d3a2dff",
+        "path": "tests/test_issue_923_922_recall_degradation.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/recall_support.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "pytest -q tests/infrastructure/test_cf75_batched_recall_round_trips.py tests/test_cf247_adjacency_edge_types.py tests/test_issue_923_922_recall_degradation.py [44 passed, 8 skipped]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "d1510665baf11ddf01f8b28b85d9a40c2314622a39daec05a73404d3b24ad920"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F01",
+      "status": "open",
+      "summary": "_compute_adjacency malformed-row except handler calls row.get(...) unconditionally, raising uncaught AttributeError on non-mapping rows (and TypeError if adjacency_rows is None) and crashing run_recall (recall_support_adjacency.py:61-87, recall_pipeline_run.py:1363-1367)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F02",
+      "status": "open",
+      "summary": "_compute_adjacency accepts negative weights and truthy string '0'/'0.0' without >0 validation, producing <=0 or unnormalized entries in adjacency_map (violating I2/I3) (recall_support_adjacency.py:67-74,89-91)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F03",
+      "status": "open",
+      "summary": "Python 3.12 str(FreshnessState.COMPRESSED) evaluates to 'FreshnessState.COMPRESSED' != 'COMPRESSED' (reproduced offline), silently skipping _schedule_rehydration when meta['freshness'] is an enum instance (recall_support_adjacency.py:132, models.py:28-31)."
+    },
+    {
+      "audit": "X03",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F04",
+      "status": "open",
+      "summary": "fetch_adjacency_pairs ignores bi-temporal r.expired_at/valid_at/invalid_at, letting superseded/invalidated and future-dated RELATES_TO edges boost adjacency ranking and accumulate reinforcement weight (memory_queries_provenance.py:300-314, recall_support_adjacency.py:44-77,116-125)."
+    },
+    {
+      "audit": "X01",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F05",
+      "status": "open",
+      "summary": "fetch_adjacency_pairs omits FACT_NOT_REDERIVE_PENDING and erasure/retirement guards for context_node_ids; touch_retrieved_nodes and increment_edge_weights lack erased_at/ErasureMarker fences (memory_queries_provenance.py:300-314, memory_queries_retention.py:25-42, consolidation_queries_maintenance.py:74-99)."
+    },
+    {
+      "audit": "X02",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F06",
+      "status": "open",
+      "summary": "fetch_adjacency_pairs omits tenant_scope_cypher('r') on relationship r (contradicting docstring), and touch_retrieved_nodes/increment_edge_weights accept no namespace parameter (memory_queries_provenance.py:300-314, recall_support_adjacency.py:34-37,95-125)."
+    },
+    {
+      "audit": "A10",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F07",
+      "status": "open",
+      "summary": "Undirected MATCH (a)-[r:RELATES_TO|MENTIONS]-(b) returns every edge twice (doubling payload and duplicating edge_uuids in edge_index) and unlabelled (a)/(b) prevents index use (memory_queries_provenance.py:300-314, recall_support_adjacency.py:71-77)."
+    },
+    {
+      "audit": "A05",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F08",
+      "status": "open",
+      "summary": "_post_recall_updates lacks per-step error isolation: failure in increment_edge_weights aborts rehydration scheduling and misreports nodes_touched=0 after nodes were mutated (recall_support_adjacency.py:105-135, recall_pipeline_run.py:1818-1829)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F09",
+      "status": "open",
+      "summary": "Whitespace-only edge_uuid passes if edge_uuid: into edge_index and self-loops double-credit a node (recall_support_adjacency.py:70-77); concurrent recalls lack per-UUID rehydration dedup and suffer READ_COMMITTED weight lost updates."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F10",
+      "status": "open",
+      "summary": "context_node_ids is unwired across all production callers (#1286); _post_recall_updates dispatches to_thread even on empty result_uuids and sends non-:Entity UUIDs to touch_retrieved_nodes; _run_assertion_shadow (S3.4) lives inside RecallAdjacencyMixin and calls private _resolve_intent."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "c259973e-038d-4d78-832b-2e71a941f2f3/F11",
+      "status": "open",
+      "summary": "Zero tests for _compute_adjacency malformed rows/weights/normalization/context_node_ids, _post_recall_updates rehydration/partial-failure, namespace/temporal/erasure filtering on fetch_adjacency_pairs, or FalkorDB parity; stale CF-247 comment in test_cf75_batched_recall_round_trips.py:28-37."
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "c259973e-038d-4d78-832b-2e71a941f2f3",
+  "reviewed_at": "2026-12-15T16:48:42Z",
+  "reviewed_commit": "3fa38201e5f20ddd66ef0ddd4b3be5b4fe4bc4e3",
+  "reviewer": "Antigravity (code-reviewer + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.2.3 at 3fa38201. Finding detail and evidence are in the linked review.",
+  "supersedes_review_uuid": null,
+  "unit": "S3.2.3",
+  "unknowns": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F03, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A13",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F04.",
+      "verdict": "fail"
+    }
+  ]
+}

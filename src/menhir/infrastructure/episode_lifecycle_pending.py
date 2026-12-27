@@ -10,12 +10,15 @@ from datetime import datetime
 from typing import Any
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.erased_keys import INGEST_KEY
+from menhir.domain.ingest import CopySource
+from menhir.domain.preference import Preference, preference_key
+from menhir.domain.namespace import normalize_namespace
 from menhir.domain.secret_scrub import (
     SOURCE_EMBEDDING_INPUT_VERSION,
     ensure_scrubbed,
 )
 from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
-from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
@@ -52,7 +55,15 @@ class PendingEpisodeMixin:
         ingest_key: str | None = None,
         ingest_request_sha256: str | None = None,
         extraction_mode: str | None = None,
+        copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> str:
+        """Create the PENDING episode under the erasure write admission (ADR 0028 decision 1).
+
+        Raises ``CopyFenced``, having written nothing, while an erase holds the namespace or when an
+        erase recorded ``ingest_key``. ``copy_source`` is set when the text was copied from another
+        row: the write is then also refused if that row or its namespace was erased since.
+        """
         name = str(ensure_scrubbed(name))
         content = ensure_scrubbed(content)
         diff = ensure_scrubbed(diff)
@@ -79,10 +90,15 @@ class PendingEpisodeMixin:
             "extraction_mode": extraction_mode,
             "source_capture_version": QUEUE_SOURCE_CAPTURE_VERSION,
         }
+        params["episode_type"] = "PREFERENCE" if preference else "EPISODIC"
+        if preference is not None:
+            params["preference_key"] = preference_key(content)
+            params["preference_json"] = preference.to_json()
+            ingest_key_set += ", n.preference_key = $preference_key, n.preference_json = $preference_json"
         if ingest_key is not None:
             params["ingest_key"] = ingest_key
             params["ingest_request_sha256"] = ingest_request_sha256
-        self._execute(
+        query = (
             f"""
             // CF-158 criterion 1, sibling label. `:Episodic.uuid` has no uniqueness constraint
             // either -- the duplicate census in that finding counted BOTH labels -- so this
@@ -91,7 +107,7 @@ class PendingEpisodeMixin:
             MERGE (n:Episodic {{uuid: $episode_uuid}})
             ON CREATE SET
                 n.name = $name,
-                n.type = 'EPISODIC',
+                n.type = $episode_type,
                 n.scope = 'SESSION',
                 n.content = $content,
                 n.diff = $diff,
@@ -129,16 +145,37 @@ class PendingEpisodeMixin:
                 n.ingest_source_capture_version = $source_capture_version,
                 n.extraction_mode = $extraction_mode
             """
-            + ingest_key_set,
-            params=params,
+            + ingest_key_set
+        )
+        from menhir.infrastructure.publish_fence import (
+            NEW_TEXT,
+            _TxExecutor,
+            execute_copy_fenced,
+        )
+
+        execute_copy_fenced(
+            self.neo4j,
+            normalize_namespace(namespace),
+            NEW_TEXT if copy_source is None else copy_source.erasure_epoch,
+            () if copy_source is None else copy_source.source_uuids,
+            # _execute reads the FalkorDB clock when it is called, so it is read under the lock.
+            lambda tx: self._execute(query, params=params, executor=_TxExecutor(tx)),
+            retry_keys=[(INGEST_KEY, ingest_key)] if ingest_key is not None else (),
         )
         return episode_uuid
 
-    def find_episode_by_ingest_key(self, ingest_key: str) -> dict | None:
-        """The anchor `:Episodic` stamped with this ingest key, or None (unique by constraint)."""
+    def find_episode_by_ingest_key(
+        self, ingest_key: str, *, admitted_namespace: str | None = None
+    ) -> dict | None:
+        """The anchor `:Episodic` stamped with this ingest key, or None (unique by constraint).
+
+        With ``admitted_namespace`` the read runs under that namespace's write admission and raises
+        ``CopyFenced`` while an erase holds it, so a node that erase may still delete is never
+        reported as stored.
+        """
         # The replay REPORTS the anchor's status, so it carries what effective_processing_row
         # needs to project a verbatim-skipped client onto its evidence projection.
-        rows = self._execute(
+        query = (
             f"""
             MATCH (n:Episodic {{ingest_key: $ingest_key}})
             OPTIONAL MATCH (p:Episodic {{uuid: n.extraction_skipped_for}})
@@ -150,9 +187,25 @@ class PendingEpisodeMixin:
                    n.namespace AS namespace,
                    n.ingest_request_sha256 AS ingest_request_sha256
             LIMIT 1
-            """,
-            params={"ingest_key": ingest_key},
+            """
         )
+        params = {"ingest_key": ingest_key}
+        if admitted_namespace is None:
+            rows = self._execute(query, params=params)
+        else:
+            from menhir.infrastructure.publish_fence import (
+                NEW_TEXT,
+                _TxExecutor,
+                execute_copy_fenced,
+            )
+
+            rows = execute_copy_fenced(
+                self.neo4j,
+                admitted_namespace,
+                NEW_TEXT,
+                (),
+                lambda tx: self._execute(query, params=params, executor=_TxExecutor(tx)),
+            )
         if not rows:
             return None
         row = rows[0]
@@ -217,7 +270,7 @@ class PendingEpisodeMixin:
         vector's write time, so a pre-receipt writer that replaces the vector without
         touching the receipt leaves a receipt that no longer matches ``content_embedding_at``.
         """
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
         marker_lookup = (
             "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: n.uuid})\n"
             "            WITH n, f, _em"
@@ -284,28 +337,16 @@ class PendingEpisodeMixin:
         """
         if not episode_uuids:
             return {}
-        if isinstance(self.neo4j, FalkorLiteRepository):
-            rows = self._execute(
-                f"""
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = {self._clock_expression}
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
-        else:
-            rows = self.neo4j.execute(
-                """
-                MATCH (n:Episodic)
-                WHERE n.uuid IN $uuids
-                SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
-                    n.source_embedding_last_failed_at = datetime()
-                RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
-                """,
-                params={"uuids": list(episode_uuids)},
-            )
+        rows = self._execute(
+            f"""
+            MATCH (n:Episodic)
+            WHERE n.uuid IN $uuids
+            SET n.source_embedding_failures = coalesce(n.source_embedding_failures, 0) + 1,
+                n.source_embedding_last_failed_at = {self._clock_expression}
+            RETURN n.uuid AS uuid, n.source_embedding_failures AS failures
+            """,
+            params={"uuids": list(episode_uuids)},
+        )
         if limit is None:
             return {}
         return {str(r["uuid"]): int(r["failures"]) for r in rows

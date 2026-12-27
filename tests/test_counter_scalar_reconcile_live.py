@@ -21,6 +21,7 @@ import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.view_repository import ViewRepository
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.fixture
@@ -91,10 +92,10 @@ def test_stale_stated_counter_retired_typed_view_survives(live_views, test_neo4j
                               attribute="owned", value=37, episode=e2)
     # the authoritative current typed View at the head value 37
     live_views.record_scalar_state(subject="me", subject_uuid=subj, value=37,
-                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns, **slot)
+                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns, **slot, read_epoch=NEW_TEXT)
     # the competing stale stated counter (value 20, sharing E1 with the typed absolute)
     live_views.record_counter(subject="me", counter="rare coins", value=20, namespace=ns,
-                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00")
+                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00", read_epoch=NEW_TEXT)
 
     retired = live_views.retire_counters_superseded_by_scalar(namespace=ns)
 
@@ -119,10 +120,10 @@ def test_aggregate_counter_not_retired_when_no_value_match(live_views, test_neo4
     _plant_absolute_assertion(test_neo4j_repo, ns=ns, subj=subj, disp="me",
                               attribute="owned", value=37, episode=e1)
     live_views.record_scalar_state(subject="me", subject_uuid=subj, value=37,
-                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns, **slot)
+                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns, **slot, read_epoch=NEW_TEXT)
     # counter value 55 (a summed spend, say) shares E1 but matches no typed absolute value there
     live_views.record_counter(subject="me", counter="biking spend", value=55, namespace=ns,
-                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00")
+                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00", read_epoch=NEW_TEXT)
 
     assert live_views.retire_counters_superseded_by_scalar(namespace=ns) == 0
     c = _counter_current(test_neo4j_repo, ns=ns, subject="me", counter="biking spend")
@@ -142,9 +143,9 @@ def test_abstain_on_ambiguous_multi_slot_value_match(live_views, test_neo4j_repo
                                   attribute=attr, value=20, episode=e1)
         live_views.record_scalar_state(subject="me", subject_uuid=subj, value=20,
                                        valid_at="2026-07-02T00:00:00+00:00", namespace=ns,
-                                       attribute=attr, scope="", value_kind="count", unit="")
+                                       attribute=attr, scope="", value_kind="count", unit="", read_epoch=NEW_TEXT)
     live_views.record_counter(subject="me", counter="rare coins", value=20, namespace=ns,
-                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00")
+                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00", read_epoch=NEW_TEXT)
 
     assert live_views.retire_counters_superseded_by_scalar(namespace=ns) == 0
     c = _counter_current(test_neo4j_repo, ns=ns, subject="me", counter="rare coins")
@@ -163,7 +164,7 @@ def test_other_namespace_counter_untouched(live_views, test_neo4j_repo):
     _plant_absolute_assertion(test_neo4j_repo, ns=ns_a, subj=subj, disp="me",
                               attribute="owned", value=20, episode=e1)
     live_views.record_scalar_state(subject="me", subject_uuid=subj, value=37,
-                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns_a, **slot)
+                                   valid_at="2026-07-02T00:00:00+00:00", namespace=ns_a, **slot, read_epoch=NEW_TEXT)
     # a matching-looking counter but in ns B (no typed slot there)
     test_neo4j_repo.execute(
         "MERGE (e:Episodic {uuid:$epi, namespace:$ns, group_id:$ns}) "
@@ -171,7 +172,7 @@ def test_other_namespace_counter_untouched(live_views, test_neo4j_repo):
         {"epi": e1, "ns": ns_b},
     )
     live_views.record_counter(subject="me", counter="rare coins", value=20, namespace=ns_b,
-                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00")
+                              episode_uuids=[e1], valid_at="2026-07-01T00:00:00+00:00", read_epoch=NEW_TEXT)
 
     assert live_views.retire_counters_superseded_by_scalar(namespace=ns_a) == 0
     c = _counter_current(test_neo4j_repo, ns=ns_b, subject="me", counter="rare coins")

@@ -68,7 +68,7 @@ def test_eligible_pair_merges(live_repo, make_pair):
         absorbed_props={"freshness": "ACTIVE", "scope": "PERSISTENT"},
     )
     repo = CorrelationRepository(live_repo)
-    result = repo.merge_entity(s, a, similarity=0.97)
+    result = repo.merge_entity(s, a, similarity=0.97, read_epoch=repo.read_merge_copy_epoch(s) or 0)
     assert result["merged"] == 1
     assert not _absorbed_exists(live_repo, a), "an eligible merge must absorb (delete) the node"
 
@@ -111,7 +111,7 @@ def test_ineligible_pair_abstains_and_preserves_node(
     s, a = make_pair(survivor_props=survivor_props, absorbed_props=absorbed_props)
     repo = CorrelationRepository(live_repo)
 
-    result = repo.merge_entity(s, a, similarity=0.99)
+    result = repo.merge_entity(s, a, similarity=0.99, read_epoch=repo.read_merge_copy_epoch(s) or 0)
 
     assert result["merged"] == 0
     assert result.get("reason") == expected_reason
@@ -124,7 +124,7 @@ def test_missing_node_abstains(live_repo, make_pair):
     s, _a = make_pair()
     repo = CorrelationRepository(live_repo)
     # Absorbed uuid that was never created -> stale discovery.
-    result = repo.merge_entity(s, "does-not-exist-uuid", similarity=0.99)
+    result = repo.merge_entity(s, "does-not-exist-uuid", similarity=0.99, read_epoch=repo.read_merge_copy_epoch(s) or 0)
     assert result["merged"] == 0
     assert result.get("reason") == me.NODE_MISSING
 

@@ -186,6 +186,18 @@ def _open_remote_recorder(
     return record_remote, lambda: None
 
 
+def _release_unowned_store(store: object) -> None:
+    """Release a store whose owner was never built; no-op when there is none."""
+    if store is None:
+        return
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    try:
+        release_graph_store(store)
+    except Exception:
+        logger.debug("menhir capture: graph store release failed", exc_info=True)
+
+
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     """Open only the graph fast path; return ``(record, close)``.
 
@@ -200,6 +212,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         acquire_graph_store_ownership,
         is_store_busy_error,
         open_graph_store,
+        release_graph_store,
         selected_graph_backend,
     )
 
@@ -212,11 +225,15 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     if backend_kind == "falkor" and backend_url:
         return _open_remote_recorder(backend_url, settings.api_key, pin)
 
+    store: Any = None
     try:
         store = open_graph_store(settings)
         if backend_kind == "falkor":
             acquire_graph_store_ownership(store)
+        adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
     except Exception as exc:
+        # An opened store without a built owner would leak the db (and its file lock).
+        _release_unowned_store(store)
         if backend_kind == "falkor" and is_store_busy_error(exc):
             raise RuntimeError(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
@@ -225,8 +242,6 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
             ) from exc
         raise
 
-    adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
-
     def record(**kwargs: object) -> object:
         if pin:
             kwargs["namespace"] = pin
@@ -234,11 +249,10 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
 
     def close() -> None:
         try:
-            closer = getattr(store, "close", None)
-            if callable(closer):
-                closer()
+            if callable(getattr(store, "close", None)):
+                release_graph_store(store)
         except Exception:
-            logger.debug("menhir capture: graph store close failed", exc_info=True)
+            logger.warning("menhir capture: graph store close failed", exc_info=True)
 
     return record, close
 

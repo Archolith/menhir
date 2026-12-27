@@ -25,7 +25,10 @@ from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure import process_liveness
-from menhir.infrastructure.graph_backend import GraphOperationNotImplemented
+from menhir.infrastructure.graph_backend import (
+    GraphBackend,
+    GraphOperationNotImplemented,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,7 @@ def build_default_dispatcher(adapter: Any) -> Any:
         SagaReconcileDispatcher,
         build_handlers,
     )
+    from menhir.services.split_coordinator import SplitCoordinator
     from menhir.services.unmerge_coordinator import UnmergeCoordinator
 
     journal = GraphOperationsJournal()
@@ -65,6 +69,7 @@ def build_default_dispatcher(adapter: Any) -> Any:
         # would otherwise report UNKNOWN_KIND and block write-readiness, which on a
         # deployment running live recovery means refusing to boot.
         erasure=ErasureCoordinator(graph_adapter=adapter, journal=journal),
+        split=SplitCoordinator(graph_adapter=adapter, journal=journal),
     )
     return SagaReconcileDispatcher(journal=journal, handlers=handlers)
 
@@ -114,6 +119,7 @@ class PreflightReport:
 
     def render(self) -> str:
         """A human-readable summary. This is what an operator actually reads before deciding."""
+        timeout = self.client_read_timeout_s if self.client_read_timeout_measured else "not measured"
         lines = [
             f"saga recovery preflight (run {self.run_id})",
             f"  host                   : {self.hostname}",
@@ -121,7 +127,7 @@ class PreflightReport:
             f"  oldest PREPARED age    : {self.oldest_prepared_age_seconds}",
             f"  PID namespace asserted : {self.pid_namespace_asserted}",
             f"  writers gate-aware     : {self.writers_gate_aware}",
-            f"  client read timeout    : {self.client_read_timeout_s}",
+            f"  client read timeout    : {timeout}",
             f"  by kind                : {self.counts_by_kind or '{}'}",
             f"  by outcome             : {self.counts or '{}'}",
         ]
@@ -208,17 +214,19 @@ def preflight_from_run(
     return report
 
 
+def _graph_backends(dispatcher: object) -> list[GraphBackend]:
+    adapters = (getattr(h, "graph_adapter", None) for h in getattr(dispatcher, "handlers", {}).values())
+    return [backend for a in adapters if (backend := getattr(a, "backend", None)) is not None]
+
+
 def _probe_client_read_timeout(dispatcher: Any) -> float | None:
     """Measure the connection's read deadline via whatever repository the handlers hold."""
     missing = None
-    for handler in getattr(dispatcher, "handlers", {}).values():
-        adapter = getattr(handler, "graph_adapter", None)
-        backend = getattr(adapter, "backend", None)
-        if backend is not None:
-            try:
-                return backend.client_read_timeout_seconds()
-            except GraphOperationNotImplemented as exc:
-                missing = exc
+    for backend in _graph_backends(dispatcher):
+        try:
+            return backend.client_read_timeout_seconds()
+        except GraphOperationNotImplemented as exc:
+            missing = exc
     if missing is not None:
         raise missing
     return None
@@ -232,10 +240,12 @@ def run_preflight(dispatcher: Any) -> PreflightReport:
     answering a question about a system that is not the one about to run.
     """
     run = dispatcher.observe()
+    # The deadline guards a network link to a separate server; an embedded graph has none.
+    remote = not any(backend.embedded for backend in _graph_backends(dispatcher))
     report = preflight_from_run(
         run,
-        client_read_timeout_s=_probe_client_read_timeout(dispatcher),
-        client_read_timeout_measured=True,
+        client_read_timeout_s=_probe_client_read_timeout(dispatcher) if remote else None,
+        client_read_timeout_measured=remote,
     )
     logger.info("Saga recovery preflight:\n%s", report.render())
     return report

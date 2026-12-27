@@ -308,7 +308,7 @@ def test_scope_changed_after_preflight_is_refused_in_the_mutation(live_repo, mak
         return verdict
 
     repo.evaluate_merge_eligibility = eval_then_change  # type: ignore[method-assign]
-    res = repo.merge_entity(ids["s"], ids["a"], similarity=0.97)
+    res = repo.merge_entity(ids["s"], ids["a"], similarity=0.97, read_epoch=repo.read_merge_copy_epoch(ids["s"]) or 0)
 
     assert res["merged"] == 0
     assert res["reason"] == "ELIGIBILITY_CHANGED_AT_MUTATION"
@@ -340,7 +340,7 @@ def test_scope_committed_while_the_merge_waits_is_not_overwritten(
 
     def run_merge():
         try:
-            result.update(repo.merge_entity(ids["s"], ids["a"], similarity=0.97))
+            result.update(repo.merge_entity(ids["s"], ids["a"], similarity=0.97, read_epoch=repo.read_merge_copy_epoch(ids["s"]) or 0))
         except Exception as exc:  # noqa: BLE001 -- reported by the assertion below
             result["error"] = repr(exc)
 

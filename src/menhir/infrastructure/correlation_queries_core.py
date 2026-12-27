@@ -12,6 +12,16 @@ from menhir.infrastructure.cypher_dialect import CypherDialect, literal_identifi
 logger = logging.getLogger("menhir.infrastructure.correlation_queries")
 
 
+def merge_copy_sources(survivor_uuid: str, absorbed_uuid: str) -> list[str]:
+    """The items whose text a merge copies: the sources of its write and of its forecast."""
+    return [survivor_uuid, absorbed_uuid]
+
+
+def undo_copy_sources(survivor_uuid: str) -> list[str]:
+    """The items whose text a merge undo copies: the sources of its write and of its forecast."""
+    return [survivor_uuid]
+
+
 def _unchanged_since_phase_one(node: str, prop: str, param: str) -> str:
     """Null-safe `node.prop` is still exactly what Phase 1 read -- the Phase 2 race guard.
 

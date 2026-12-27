@@ -27,10 +27,15 @@ _BACKEND_METHODS = {
     "delete_namespace",
     "list_namespace_records",
     "get_namespace_status",
+    "erase_status",
     "enqueue_pending_episode",
     "recall",
     "recall_history",
     "recall_timeline",
+    "get_entity_profile",
+    "list_entities",
+    "list_merge_proposals",
+    "list_split_suggestions",
     "get_scalar_view_items",
     "build_context",
     "view_entropy",
@@ -112,6 +117,10 @@ _BACKEND_METHODS = {
     "promote_candidate",
     "reject_candidate",
     "approve_candidate",
+    "decide_merge_proposal",
+    "decide_split_suggestion",
+    "request_entity_split",
+    "request_entity_split_undo",
     "host_repository",
     "unhost_repository",
     "list_hosted_repositories",
@@ -126,6 +135,8 @@ _OP_TIER_OPERATOR = {
     "reset_namespace", "promote_namespace_scope",
     # Read-only, but previews every record in a silo: operator, like the deletes it feeds.
     "list_namespace_records",
+    # Read-only, but describes erasure progress and outcomes: operator, like the erases it follows.
+    "erase_status",
     # Read-only, but the dry run of resolve_conflict_group, which is operator: same audience.
     "estimate_bridges_for_nodes",
     "resolve_conflict_group", "requeue_conflicts_for_llm_review", "scan_for_conflicts",
@@ -134,6 +145,8 @@ _OP_TIER_OPERATOR = {
     "recover_stale_enrichment_leases", "recover_orphans",
     "scheduler_force_takeover", "scheduler_pause", "scheduler_resume",
     "promote_candidate", "reject_candidate", "approve_candidate",
+    "decide_merge_proposal", "decide_split_suggestion",
+    "request_entity_split", "request_entity_split_undo",
     "host_repository", "unhost_repository",
     "promote_memory",
     "retire_memory", "restore_memory",
@@ -178,9 +191,81 @@ _OP_TIER_AGENT = {
 }
 
 
-assert _OP_TIER_OPERATOR <= _BACKEND_METHODS and _OP_TIER_AGENT <= _BACKEND_METHODS, (
-    "op tier map references unknown backend operations"
-)
+# Keep the dispatch allowlist independent of permission assignments. Adding a
+# backend method alone must never grant access, even for a read-shaped name.
+_OP_TIER_READONLY = {
+    "build_context",
+    "circuit_breaker_snapshots",
+    "embedding_cache_stats",
+    "fetch_candidate",
+    "fetch_enrichment_rate",
+    "fetch_episode_processing",
+    "fetch_episode_task_events",
+    "fetch_failure_summary",
+    "fetch_flagged_memories",
+    "fetch_flagged_memory_bootstrap_version",
+    "fetch_flagged_pin_counts",
+    "fetch_lifecycle_summary",
+    "fetch_memories_by_scope",
+    "fetch_memories_by_type",
+    "fetch_memory_by_uuid",
+    "fetch_memory_overview",
+    "fetch_namespace_build_counts",
+    "fetch_node_receipts",
+    "fetch_operation_stats",
+    "fetch_recent_failures",
+    "fetch_recent_lifecycle_events",
+    "fetch_recent_memories",
+    "fetch_session_entities",
+    "fetch_stale_enriching_episodes",
+    "get_artifact",
+    "get_artifact_relationships",
+    "get_entity_profile",
+    "get_failed_enrichment_count",
+    "get_max_enrichment_attempts",
+    "get_namespace_status",
+    "get_operator_warnings",
+    "get_provider_config",
+    "get_queue_depth",
+    "get_scalar_view_items",
+    "get_scan_fingerprint",
+    "get_todo",
+    "list_artifact_questions",
+    "list_artifacts",
+    "list_candidates",
+    "list_conflict_groups",
+    "list_entities",
+    "list_episode_processing",
+    "list_failed_evidence_projections",
+    "list_hosted_repositories",
+    "list_merge_proposals",
+    "list_split_suggestions",
+    "list_temporal_in_window",
+    "list_todos",
+    "query_structure",
+    "recall",
+    "recall_history",
+    "recall_timeline",
+    "scheduler_status_snapshot",
+    "view_entropy",
+}
+
+
+def _validate_operation_tiers() -> None:
+    assigned = _OP_TIER_READONLY | _OP_TIER_AGENT | _OP_TIER_OPERATOR
+    overlapping = (
+        (_OP_TIER_READONLY & _OP_TIER_AGENT)
+        | (_OP_TIER_READONLY & _OP_TIER_OPERATOR)
+        | (_OP_TIER_AGENT & _OP_TIER_OPERATOR)
+    )
+    if assigned != _BACKEND_METHODS or overlapping:
+        raise RuntimeError(
+            f"Invalid backend tier map: missing={sorted(_BACKEND_METHODS - assigned)}, "
+            f"unknown={sorted(assigned - _BACKEND_METHODS)}, overlapping={sorted(overlapping)}"
+        )
+
+
+_validate_operation_tiers()
 
 
 DEPRECATED_OPERATIONS: dict[str, str] = {
@@ -229,7 +314,9 @@ def _required_tier_for_operation(operation: str) -> str:
         return "operator"
     if operation in _OP_TIER_AGENT:
         return "agent"
-    return "readonly"  # recall/context/fetch_*/list_*/get_*/snapshots — the explicit remainder
+    if operation in _OP_TIER_READONLY:
+        return "readonly"
+    raise RuntimeError(f"Unclassified backend operation: {operation}")
 
 
 _VALID_CLIENT_TIERS = frozenset({"operator", "agent", "readonly"})

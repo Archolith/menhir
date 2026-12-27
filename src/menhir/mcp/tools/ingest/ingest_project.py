@@ -21,6 +21,7 @@ async def ingest_project(
     force_identity: bool = False,
     identity_action: str | None = None,
     adopt_project_id: str | None = None,
+    function_folders: list[str] | None = None,
 ) -> str:
     """Scan a project directory and ingest its structure into the memory graph.
 
@@ -40,6 +41,11 @@ async def ingest_project(
             or a directory whose basename is already claimed by another project.
             Deliberately writes across an identity boundary; the second scan prunes the first
             project's files.
+        function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
+            limit on their number. The server fills in the other folders of a large project later, in the
+            background; until then their files keep imports and test links only. Remembered for later
+            scans: leave it out to keep the stored choice. ["."] means every folder at once, and [] goes
+            back to the default, the functions of the whole project up to a limit.
 
     Returns:
         Summary of entities and edges written plus episode queue status.
@@ -49,6 +55,7 @@ async def ingest_project(
         **({"force_identity": True} if force_identity else {}),
         **({"identity_action": identity_action} if identity_action else {}),
         **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
+        **({} if function_folders is None else {"function_folders": function_folders}),
     )
 
 
@@ -84,6 +91,7 @@ class IngestProjectTool(BaseTextTool):
         force_identity: bool = False,
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
+        function_folders: list[str] | None = None,
     ) -> str:
         """Scan a project directory and ingest its structure into the memory graph.
 
@@ -91,13 +99,21 @@ class IngestProjectTool(BaseTextTool):
             path: Absolute path to the project root directory.
             name: Project name override (default: directory basename).
             force: Re-scan even if the project fingerprint has not changed.
+            function_folders: Folders whose functions and calls to keep, such as ["kernel", "mm"], with no
+                limit on their number. The server fills in the other folders of a large project later, in the
+                background; until then their files keep imports and test links only. Remembered for later
+                scans: leave it out to keep the stored choice. ["."] means every folder at once, and [] goes
+                back to the default, the functions of the whole project up to a limit.
 
         Returns:
             Summary of entities and edges written plus episode queue status.
         """
         backend = self.get_backend()
         session = get_mcp_session()
-        from menhir.infrastructure.structure_write_fence import StructureNameConflict
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            StructureNameOwned,
+        )
 
         try:
             outcome = await execute_project_ingest(
@@ -112,10 +128,12 @@ class IngestProjectTool(BaseTextTool):
                 **({"identity_action": identity_action} if identity_action else {}),
                 **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
                 **({"namespace": namespace} if namespace else {}),
+                **({} if function_folders is None else {"function_folders": function_folders}),
             )
-        except StructureNameConflict as exc:
-            # This checkout is already indexed under another name: a refusal with a stable code,
-            # not an internal error and not a "Scanned ..." success that writes nothing.
+        except (StructureNameConflict, StructureNameOwned) as exc:
+            # This checkout is already indexed under another name, or the name is owned by
+            # another bound project: a refusal with a stable code, not an internal error and
+            # not a "Scanned ..." success that writes nothing.
             raise McpToolRefusal(str(exc), code="name_conflict") from exc
         return _format_project_ingest_outcome(outcome)
 
@@ -150,6 +168,17 @@ def _format_project_ingest_outcome(outcome: ProjectIngestOutcome) -> str:
         return (
             f"Skipped {outcome.project_name}{identity}: fingerprint unchanged. "
             f"Use force=True to re-scan."
+        )
+    if outcome.episode.status is ProjectEpisodeStatus.REFUSED:
+        # A refusal is never a success: the structural scan itself was still written.
+        written = (
+            "the structure write is running in background"
+            if outcome.background
+            else "the project structure was written"
+        )
+        raise McpToolRefusal(
+            f"Scanned {outcome.project_name}{identity}: {written}, but {outcome.episode.error}.",
+            code=outcome.episode.code,
         )
 
     episode_status = {

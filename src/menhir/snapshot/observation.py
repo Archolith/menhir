@@ -4,7 +4,9 @@ An observation carries every field of a local ``ProjectScanResult`` except the h
 ``name`` and ``root_path`` and the server-assigned identity and generation fields, so a
 server can rebuild the exact scan with ``observation_to_scan``. Rows have fixed columns and
 are sorted. No file contents or source bodies are sent: only paths, names, signatures,
-first docstring lines and edges, as the scanner emits them. Validation checks safety bounds
+first docstring lines and edges, as the scanner emits them. Credentials the text patterns in
+``snapshot.policy`` recognise are replaced in that free text before encoding (#814), and an
+observation that still holds one is refused on decode. Validation checks safety bounds
 and refuses the whole observation on any violation; it never drops or rewrites a row.
 The digest covers every field except itself and establishes integrity only.
 """
@@ -30,6 +32,7 @@ from menhir.infrastructure.project_scanner_core import (
     EndpointEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     NestedRepo,
     ProjectScanResult,
     SymbolEntry,
@@ -41,7 +44,13 @@ from menhir.infrastructure.project_scanner_dependencies import (
     _SIGNAL_TEST_RUNNERS,
     GRADLE_RUNNER_PATTERN,
 )
-from menhir.snapshot.policy import excluded_dir_reason, is_local_receipt, secret_risk_label
+from menhir.snapshot.policy import (
+    excluded_dir_reason,
+    is_local_receipt,
+    redact_secret_text,
+    secret_risk_label,
+    secret_text_found,
+)
 from menhir.snapshot.protocol import BUNDLE_POLICY_VERSION, collision_key, normalize_bundle_path
 
 OBSERVATION_VERSION = 1
@@ -61,7 +70,7 @@ CAP_HASH = 256  # scan fingerprint
 _PARSERS = ("tree-sitter", "tree-sitter-language-pack")
 # Release, pre-release, post-release and local version suffixes (for example 3.13.0rc1, 0.8.1.post1).
 _VERSION = r"[0-9]+(?:\.[0-9]+){1,3}[0-9A-Za-z.+-]{0,32}"
-_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files"}
+_COVERAGE = {"discovered", "eligible", "indexed", "omitted_files", "unfollowed_imports"}
 _FLAT = {"dependencies": CAP_NAME, "truncated": CAP_PATH, "unread": CAP_PATH}
 # Column kinds: a string cap, "b" bool, "i" bounded non-negative int, "f" finite float.
 _ROWS: dict[str, tuple[Any, ...]] = {
@@ -72,6 +81,7 @@ _ROWS: dict[str, tuple[Any, ...]] = {
     "imports": (CAP_PATH, CAP_PATH),
     "tests": (CAP_PATH, CAP_PATH),
     "calls": (CAP_SYMBOL_PATH, CAP_SYMBOL_PATH),
+    "names": (CAP_NAME, "i", "i"),
     "references": (CAP_NAME, CAP_LABEL, CAP_TEXT),
     "nested": (CAP_PATH, CAP_NAME),
 }
@@ -131,6 +141,14 @@ class ObservationError(ValueError):
     """Safe for reporting. Do not include input values or scanner paths."""
 
 
+class ObservationTooLarge(ObservationError):
+    """A valid observation over ``MAX_OBSERVATION_BYTES``; ``fit`` is the share that would fit."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__(f"observation.too_large: {size} bytes, limit {MAX_OBSERVATION_BYTES}")
+        self.fit = MAX_OBSERVATION_BYTES / size
+
+
 def _require(condition: bool) -> None:
     if not condition:
         raise ObservationError("observation.invalid")
@@ -186,8 +204,13 @@ def _parser_versions(paths: set[str]) -> dict[str, str]:
 
 
 def _project(scan: ProjectScanResult) -> dict[str, Any]:
-    """Project every scan field except host-local and server-assigned ones. Rows are sorted."""
+    """Project every scan field except host-local and server-assigned ones. Rows are sorted.
+
+    Free text is redacted before sorting (#814), so the order checked on decode is the order of
+    what is actually sent.
+    """
     paths = {f.rel_path for f in scan.files}
+    r = redact_secret_text
     return {
         "schema": OBSERVATION_VERSION,
         "scanner": SCANNER_SCHEMA_VERSION,
@@ -197,14 +220,14 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
         "dirty": scan.indexed_dirty,
         "repository": scan.indexed_repository,
         "stack": scan.stack,
-        "description": scan.description,
+        "description": r(scan.description),
         "fingerprint": scan.scan_fingerprint,
-        "directories": sorted([d.rel_path, d.purpose] for d in scan.directories),
+        "directories": sorted([d.rel_path, r(d.purpose)] for d in scan.directories),
         "files": sorted(
             [
                 f.rel_path,
                 f.role,
-                f.description,
+                r(f.description),
                 f.symbols_truncated,
                 float(f.file_mtime),
                 f.stack_root,
@@ -213,15 +236,21 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
             for f in scan.files
         ),
         "symbols": sorted(
-            [s.file_path, s.name, s.parent, s.kind, s.line_no, s.signature, s.docstring, s.decorator]
+            [
+                s.file_path, s.name, s.parent, s.kind, s.line_no,
+                r(s.signature), r(s.docstring), r(s.decorator),
+            ]
             for s in scan.symbols
         ),
-        "endpoints": sorted([e.file_path, e.kind, e.name] for e in scan.endpoints),
-        "dependencies": sorted(scan.dependencies),
+        "endpoints": sorted([e.file_path, e.kind, r(e.name)] for e in scan.endpoints),
+        "dependencies": sorted(r(d) for d in scan.dependencies),
         "imports": sorted([i.source_path, i.target_path] for i in scan.imports),
         "tests": sorted([t.test_path, t.source_path] for t in scan.test_edges),
         "calls": sorted([c.caller_path, c.callee_path] for c in scan.call_edges),
-        "references": sorted([r.target_project, r.mechanism, r.evidence] for r in scan.cross_project_refs),
+        "names": sorted([n.name, n.uses, n.unmatched] for n in scan.name_uses or []),
+        "references": sorted(
+            [ref.target_project, ref.mechanism, r(ref.evidence)] for ref in scan.cross_project_refs
+        ),
         "truncated": sorted(scan.truncated_symbol_files),
         "unread": sorted(scan.import_sources_unread),
         "nested": sorted([n.rel_path, n.name] for n in scan.nested_repos),
@@ -230,6 +259,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
             "eligible": scan.files_eligible,
             "indexed": scan.files_indexed,
             "omitted_files": scan.omitted_files,
+            "unfollowed_imports": scan.files_unfollowed_imports,
         },
     }
 
@@ -243,8 +273,11 @@ def _validate_paths(data: dict[str, Any]) -> set[str]:
         normalize_bundle_path(path)
         key = collision_key(path)
         _require(key not in seen and ":" not in path)
-        # File-name secret rules do not apply to directory names (a venv named .env is not a key).
-        _require(not ((not directory and secret_risk_label(path)) or excluded_dir_reason(path) or is_local_receipt(path)))
+        # File-name secret rules do not apply to directory names (a venv named .env is not a key),
+        # but the secret-directory rule does: a directory is checked as `<dir>/.`, as the scanner
+        # asks, so an observation listing `.ssh` or anything inside it is refused.
+        secret_path = path + "/." if directory else path
+        _require(not (secret_risk_label(secret_path) or excluded_dir_reason(path) or is_local_receipt(path)))
         _require("/" not in path or path.rpartition("/")[0] in directories)
         seen.add(key)
 
@@ -256,6 +289,26 @@ def _validate_paths(data: dict[str, Any]) -> set[str]:
         check(row[0])
         files.add(row[0])
     return files
+
+
+#: (table, column) of every free-text cell an observation carries.
+_TEXT_CELLS = (
+    ("directories", 1),
+    ("files", 2),
+    ("symbols", 5),
+    ("symbols", 6),
+    ("symbols", 7),
+    ("endpoints", 2),
+    ("references", 2),
+)
+
+
+def _refuse_secret_text(data: dict[str, Any]) -> None:
+    """The server's check (#814): an encoder redacts these, so a hit means the sender did not."""
+    texts = [data["description"], *data["dependencies"]]
+    texts.extend(row[column] for table, column in _TEXT_CELLS for row in data[table])
+    if any(secret_text_found(text) for text in texts):
+        raise ObservationError("observation.secret")
 
 
 def _validate(data: dict[str, Any]) -> None:
@@ -289,6 +342,7 @@ def _validate(data: dict[str, Any]) -> None:
         for column, allowed in _LABELS.get(key, {}).items():
             _require(all(row[column] in allowed for row in rows))
     _require(data["stack"] in _STACKS)
+    _refuse_secret_text(data)
     _require(all(_runner_ok(row[6]) and _stack_root_ok(row[5]) for row in data["files"]))
 
     files = _validate_paths(data)
@@ -308,6 +362,7 @@ def _validate(data: dict[str, Any]) -> None:
     _require(isinstance(counts, dict) and counts.keys() == _COVERAGE)
     _require(all(type(v) is int and 0 <= v < MAX_INT for v in counts.values()))
     _require(counts["discovered"] >= counts["eligible"] >= counts["indexed"] == len(files))
+    _require(counts["unfollowed_imports"] <= len(files))
 
 
 def encode_observation(scan: ProjectScanResult) -> bytes:
@@ -317,8 +372,11 @@ def encode_observation(scan: ProjectScanResult) -> bytes:
         _validate(data)
         data["digest"] = hashlib.sha256(_canonical(data)).hexdigest()
         payload = _canonical(data)
-        _require(len(payload) <= MAX_OBSERVATION_BYTES)
+        if len(payload) > MAX_OBSERVATION_BYTES:
+            raise ObservationTooLarge(len(payload))
         return payload
+    except ObservationError:
+        raise
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None
 
@@ -334,6 +392,8 @@ def decode_observation(payload: bytes) -> dict[str, Any]:
         _validate(data)
         data["digest"] = digest
         return data
+    except ObservationError:
+        raise
     except (AttributeError, KeyError, RecursionError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None
 
@@ -376,6 +436,7 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             ],
             truncated_symbol_files=list(body["truncated"]),
             call_edges=[CallEdge(*row) for row in body["calls"]],
+            name_uses=[NameUse(*row) for row in body["names"]],
             import_sources_unread=list(body["unread"]),
             files_discovered=coverage["discovered"],
             files_eligible=coverage["eligible"],
@@ -385,6 +446,10 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
             indexed_repository=body["repository"],
             indexed_dirty=body["dirty"],
             omitted_files=coverage["omitted_files"],
+            files_unfollowed_imports=coverage["unfollowed_imports"],
+            function_folders=[],  # an upload holds what its size allows
+            filled_folders=[],
+            folders_without_functions=None if body["truncated"] else [],
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         raise ObservationError("observation.invalid") from None

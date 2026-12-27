@@ -15,6 +15,28 @@ _NOTE_LIMIT = 160
 _NOTES_SHOWN = 3
 
 
+def _preference_lines(row: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    pref = row.get("preference") or {}
+    if pref:
+        origin = "explicit" if pref.get("explicit") else "inferred"
+        lines.append(
+            f"  preference={_field(pref.get('applies_to'))} ({origin}) "
+            f"project={_field(pref.get('project'))} situation={_field(pref.get('situation'))}"
+        )
+        if pref.get("user_statement"):
+            lines.append(f"  reported quote: {_field(pref['user_statement'], _CONTENT_LIMIT)}")
+    projects = pref.get("source_projects") or row.get("source_projects") or []
+    for item in projects[:8]:
+        lines.append(
+            f"  project={_field(item.get('project'), 80, 'unknown')} "
+            f"sessions={_field(item.get('sessions'))} inferred={_field(item.get('inferred'))}"
+        )
+    if len(projects) > 8:
+        lines.append(f"  {len(projects) - 8} more projects not shown.")
+    return lines
+
+
 async def list_candidates(namespace: str = "", limit: int = 20, source: str = "") -> str:
     """List candidates staged with add_candidate that are waiting for review.
 
@@ -93,7 +115,7 @@ class ListCandidatesTool(BaseTextTool):
         for row in rows[:cap]:
             silo = "" if namespace else f" namespace={_field(_silo(row), 80)}"
             label = _field(row.get("label") or row.get("name"), 120, "(no label)")
-            lines.append(f"- uuid={_field(row.get('uuid'), 80)}{silo} - {label}")
+            lines.append(f"- uuid={_field(row.get('review_id') or row.get('uuid'), 80)}{silo} - {label}")
             lines.append(
                 f"  kind={_field(row.get('kind'))} candidate_type={_field(row.get('type'))} "
                 f"memory_type={_field(row.get('memory_type'))} "
@@ -101,7 +123,18 @@ class ListCandidatesTool(BaseTextTool):
                 f"evidence={_field(row.get('evidence_strength'))} "
                 f"sessions={_field(row.get('distinct_sessions'), 20, '0')} "
                 f"last_seen={_field(row.get('last_seen') or row.get('created_at'))}"
+                + (
+                    f" structured=yes approval_state={_field(row.get('approval_state') or 'pending')}"
+                    if row.get("structured")
+                    else ""
+                )
+                + (
+                    f" approval_error={_field(row.get('approval_error'))}"
+                    if row.get("approval_error")
+                    else ""
+                )
             )
+            lines.extend(_preference_lines(row))
             content = excerpt(row.get("content"), limit=_CONTENT_LIMIT)
             if content:
                 lines.append(f"  content: {content}")

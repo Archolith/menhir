@@ -1,0 +1,291 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "7a5f6740dfa2bc225c281d78940750a70202bfe1",
+        "path": "src/menhir/domain/fold_algebra.py"
+      },
+      {
+        "blob": "91ec853f0f1808968519a5dc95d251cd900345d5",
+        "path": "src/menhir/domain/projection_coverage_report.py"
+      },
+      {
+        "blob": "f5605c739cb95066310ad83ffdb42d750ccc7ff6",
+        "path": "src/menhir/domain/projection_coverage_types.py"
+      },
+      {
+        "blob": "237bbbb6a76eec85dcb8be60b9228febebda94a6",
+        "path": "src/menhir/domain/scalar_history.py"
+      },
+      {
+        "blob": "f9bb6fc252ff7ba6a095e283586072acfeb482f7",
+        "path": "src/menhir/domain/scalar_state_fold.py"
+      },
+      {
+        "blob": "dfacceae6ccdf562ead12757ce907ffb4baa0075",
+        "path": "src/menhir/services/event_fold.py"
+      },
+      {
+        "blob": "54b443a86aa6517e099ff03d3ad6613917b7de66",
+        "path": "src/menhir/services/projection_coverage_service.py"
+      },
+      {
+        "blob": "98143772eaee40f355a434716f472e580a93397b",
+        "path": "src/menhir/services/scalar_projection_definition.py"
+      },
+      {
+        "blob": "c7d6fe729f5a668fddf3ab2b0598d950d74681c1",
+        "path": "src/menhir/services/scalar_state_service.py"
+      },
+      {
+        "blob": "0dc6c331c8126b3ce53779762e6252e3b56dab04",
+        "path": "src/menhir/services/scalar_state_service_core.py"
+      },
+      {
+        "blob": "969ded9055881604842f64ea5bb1c5f8094518df",
+        "path": "src/menhir/services/scalar_state_service_rebuild.py"
+      },
+      {
+        "blob": "968970912d7cbd5f39ccea456a12c44789b4ccd7",
+        "path": "src/menhir/services/scalar_state_service_reconcile.py"
+      },
+      {
+        "blob": "ee5d8a908e33174aaff2b0fce0c93705fa670fea",
+        "path": "src/menhir/services/scalar_state_service_repair.py"
+      },
+      {
+        "blob": "468eb0e92051252a4f060783e445163e1aa78281",
+        "path": "src/menhir/services/windowed_fold.py"
+      },
+      {
+        "blob": "24565510512c9352fc9b64e9695b7224a5efc77b",
+        "path": "tests/test_fold_algebra.py"
+      },
+      {
+        "blob": "589b9f33326839098be3f05228f9116a6a282324",
+        "path": "tests/test_scalar_ended_state.py"
+      },
+      {
+        "blob": "7e52114f5790f1bc46fa77b2f9bb19fd99f748dd",
+        "path": "tests/test_scalar_history.py"
+      },
+      {
+        "blob": "afa2e5f65cf8342ee02273d8341264cd9bb13cc3",
+        "path": "tests/test_scalar_occurrence_fold.py"
+      },
+      {
+        "blob": "6bc6438084185231700436c8f13f1aa710dfca80",
+        "path": "tests/test_scalar_state_fold.py"
+      },
+      {
+        "blob": "0c153dd5ebee496af85552cfe978cda09ce70c7d",
+        "path": "tests/test_scalar_temporal_matrix.py"
+      },
+      {
+        "blob": "536271a2a0e5e2c55c702fdf201846f18fde6d62",
+        "path": "tests/test_windowed_fold.py"
+      },
+      {
+        "blob": "b69136f752c59dea87a53a999501e133664542b4",
+        "path": "tests/view_baselines/test_fold_baselines.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/domain/projection_coverage_report.py",
+      "src/menhir/domain/projection_coverage_types.py",
+      "src/menhir/services/projection_coverage_service.py",
+      "src/menhir/services/scalar_projection_definition.py",
+      "src/menhir/services/scalar_state_service.py",
+      "src/menhir/services/scalar_state_service_core.py",
+      "src/menhir/services/scalar_state_service_rebuild.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_fold_algebra.py tests/test_scalar_ended_state.py tests/test_scalar_history.py tests/test_scalar_occurrence_fold.py tests/test_scalar_state_fold.py tests/test_scalar_temporal_matrix.py tests/test_windowed_fold.py tests/view_baselines/test_fold_baselines.py [187 passed, 1 warning in 3.78s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "1512e5e5c61ea41f1cc998228a2d7e5e5dee1f9fc1bbccb1aa3c027b806d8717"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F01",
+      "status": "open",
+      "summary": "string-valued money delta (\"abc\"/\"5\") silently excluded, anchor emitted, no DELTA_ON_RANGE (scalar_state_fold.py:341-361) (src/menhir/domain/scalar_state_fold.py:341-344, 356-361) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F02",
+      "status": "open",
+      "summary": "non-finite delta crashes the fold (scalar_state_fold.py:366-368,463,493) (src/menhir/domain/scalar_state_fold.py:366-368, 463-464, 493-494) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F03",
+      "status": "open",
+      "summary": "SCALAR_STATE_PROJECTION._fold uses fold defaults, not the writer's count_match (src/menhir/services/scalar_projection_definition.py:61-67 (watches)); related #1278 [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F04",
+      "status": "open",
+      "summary": "history imports private _dedup_occurrences_per_turn; event_fold calls ViewRepository._timeline_surface (src/menhir/domain/scalar_history.py:35) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F05",
+      "status": "open",
+      "summary": "expiry contributor_ids/superseded ids keep input order (src/menhir/domain/scalar_state_fold.py:288-297, 355, 377-383) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F06",
+      "status": "open",
+      "summary": "fold_algebra window() drops unparseable `when`, timeline dedups on raw str (src/menhir/domain/fold_algebra.py:56-72, 221-228) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "2b397cbe-6f19-499e-a020-9a31e6bdb756/F07",
+      "status": "open",
+      "summary": "(a) duplicated dict reference is double counted (src/menhir/domain/scalar_state_fold.py:200-217) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "2b397cbe-6f19-499e-a020-9a31e6bdb756",
+  "reviewed_at": "2026-12-16T06:37:35Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.2.2 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.2.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "fold_assertions/build_history wired via ScalarStateService, rebuild and SCALAR_STATE_PROJECTION; fold_algebra/event_fold/windowed_fold unwired per I6 (verified by search). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "owned modules are pure/no-IO (except unwired event_fold write), no durable steps to interrupt. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "no secrets/raw text logged in owned files; event_fold warning logs only subject/namespace/exception (event_fold.py:48-52). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "history payload bounded (scalar_history.py:294-299), count_items capped at 20 (scalar_state_fold.py:568); repeated _parse_dt calls are trivial. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F01, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.2.2/L3, S2.2.2/L9. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "stable abstention reason codes throughout; no sensitive log content in owned files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "owned fold/history modules do no reads; erasure fencing is upstream at materializable_assertions_for_entity, no erasure bypass in this lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "pure modules are namespace-agnostic over caller-supplied rows; inspected callers scope by namespace (materializer target includes namespace, service passes namespace to the repository query). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "as_of threading verified in service, coverage service and materializer (evaluation_time = now when unset); future rows excluded pre-activation. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

@@ -99,6 +99,23 @@ class CoverageStructureMixin:
             max_edges=max_edges,
         )
 
+    def mark_structure_files_dirty_detail(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[int, str | None]:
+        from menhir.infrastructure.falkor_backend.queries import (
+            mark_structure_files_dirty_falkor_detail,
+        )
+
+        return mark_structure_files_dirty_falkor_detail(
+            self._store, paths, project, op, after_hash, mtime, source_client
+        )
+
     def mark_structure_files_dirty(
         self,
         paths: list[str],
@@ -108,9 +125,24 @@ class CoverageStructureMixin:
         mtime: str | None,
         source_client: str | None,
     ) -> int:
-        from menhir.infrastructure.falkor_backend.queries import mark_structure_files_dirty_falkor
+        return self.mark_structure_files_dirty_detail(
+            paths, project, op, after_hash, mtime, source_client
+        )[0]
 
-        return mark_structure_files_dirty_falkor(
+    def mark_structure_files_dirty_unknown_project_detail(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int, str | None]:
+        from menhir.infrastructure.falkor_backend.queries import (
+            mark_structure_files_dirty_unknown_project_falkor_detail,
+        )
+
+        return mark_structure_files_dirty_unknown_project_falkor_detail(
             self._store, paths, project, op, after_hash, mtime, source_client
         )
 
@@ -123,13 +155,10 @@ class CoverageStructureMixin:
         mtime: str | None,
         source_client: str | None,
     ) -> tuple[bool, int]:
-        from menhir.infrastructure.falkor_backend.queries import (
-            mark_structure_files_dirty_unknown_project_falkor,
+        known, matched, _ = self.mark_structure_files_dirty_unknown_project_detail(
+            paths, project, op, after_hash, mtime, source_client
         )
-
-        return mark_structure_files_dirty_unknown_project_falkor(
-            self._store, paths, project, op, after_hash, mtime, source_client
-        )
+        return known, matched
 
     def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
         from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (

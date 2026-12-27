@@ -51,6 +51,12 @@ class ViewMixin:
         """True if the View's head traces to a declarant='user' :TurnEvidence foundation (G14/10.G)."""
         return self._views.scalar_view_has_user_foundation(**kwargs)
 
+    def verify_scalar_observation_sources(
+        self, observations: list[dict[str, object]], *, namespace: str,
+    ) -> set[str]:
+        """Same-slot freshness proof without modifying ordinary observation retrieval."""
+        return self._views.verify_scalar_observation_sources(observations, namespace=namespace)
+
     def newer_subject_assertions(self, **kwargs: Any) -> list[dict[str, Any]]:
         """Newer materializable assertions for one subject and value kind (stale-lead check)."""
         return self._views.newer_subject_assertions(**kwargs)

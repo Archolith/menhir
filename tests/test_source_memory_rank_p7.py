@@ -137,12 +137,12 @@ def _src(uuid: str, when: str, chars: int, rank: int | None, cosine: float = 0.5
 
 def test_pack_all_fit_matches_previous_whole_block() -> None:
     sources = (_src("a", "2026-01-01", 40, 2), _src("b", "2026-02-01", 40, 1))
-    block, tokens, cut = _pack_source_memories(sources, 10_000, _tokens)
+    block, tokens, admitted = _pack_source_memories(sources, 10_000, _tokens)
     expected = "\n".join(
         [SOURCE_MEMORY_HEADER]
         + [f"  - {s.reference_time} | {s.content}" for s in sources]
     )
-    assert block == expected and tokens == _tokens(expected) and cut is False
+    assert block == expected and tokens == _tokens(expected) and admitted == [0, 1]
 
 
 def test_pack_first_ranked_source_alone_exceeds_budget() -> None:
@@ -154,9 +154,9 @@ def test_pack_first_ranked_source_alone_exceeds_budget() -> None:
         [SOURCE_MEMORY_HEADER]
         + [f"  - {s.reference_time} | {s.content}" for s in (small2, small1)]
     )) + 5
-    block, tokens, cut = _pack_source_memories((big, small2, small1), budget, _tokens)
+    block, tokens, admitted = _pack_source_memories((big, small2, small1), budget, _tokens)
 
-    assert block is not None and cut is True and tokens <= budget
+    assert block is not None and admitted == [1, 2] and tokens <= budget
     assert "big:" not in block
     assert block.index("s2:") < block.index("s1:")  # admitted ones shown oldest first
 
@@ -170,9 +170,9 @@ def test_pack_budget_fits_k_of_n_keeps_best_ranks() -> None:
         [SOURCE_MEMORY_HEADER] + [f"  - {s.reference_time} | {s.content}" for s in sources[3:]]
     )
     budget = _tokens(two) + 5  # room for two, not three
-    block, tokens, cut = _pack_source_memories(sources, budget, _tokens)
+    block, tokens, admitted = _pack_source_memories(sources, budget, _tokens)
 
-    assert cut is True and tokens <= budget
+    assert admitted == [3, 4] and tokens <= budget
     present = [s.uuid for s in sources if f"{s.uuid}:" in block]
     assert present == ["e3", "e4"]  # ranks 2 and 1
 
@@ -185,13 +185,13 @@ def test_pack_without_rank_falls_back_to_cosine() -> None:
     one = "\n".join(
         [SOURCE_MEMORY_HEADER, f"  - {sources[1].reference_time} | {sources[1].content}"]
     )
-    block, _, cut = _pack_source_memories(sources, _tokens(one) + 5, _tokens)
-    assert cut is True and "hi:" in block and "lo:" not in block
+    block, _, admitted = _pack_source_memories(sources, _tokens(one) + 5, _tokens)
+    assert admitted == [1] and "hi:" in block and "lo:" not in block
 
 
 def test_pack_nothing_fits_returns_none() -> None:
-    block, tokens, cut = _pack_source_memories((_src("a", "t", 400, 1),), 3, _tokens)
-    assert (block, tokens, cut) == (None, 0, True)
+    block, tokens, admitted = _pack_source_memories((_src("a", "t", 400, 1),), 3, _tokens)
+    assert (block, tokens, admitted) == (None, 0, [])
 
 
 def _item(uuid: str, content: str) -> ScoredMemory:

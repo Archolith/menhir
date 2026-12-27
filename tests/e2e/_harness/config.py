@@ -172,17 +172,11 @@ class E2EConfig:
 
         WHY A NEW PORT EVERY TIME, rather than reusing one.
 
-        `menhir serve` probes with a plain ``bind()`` and no ``SO_REUSEADDR``
-        (cli/__init__.py:520). On Linux the accepted HTTP sockets from the previous
-        backend sit in TIME_WAIT after it stops, and that is enough to make the probe
-        fail with EADDRINUSE even though nothing is listening -- so the next backend
-        exits 3, "already in use; another server owns it". Windows rebinds happily, which
-        is why every local run passed and every CI run failed.
-
-        Waiting it out is not an option: TIME_WAIT is 60s by default, per lane, and a
-        connect-probe cannot even observe the state. A fresh port sidesteps it entirely,
-        and also covers E2E-7's in-lane restart, where the killed backend leaves the same
-        residue.
+        On Linux the accepted HTTP sockets from the previous backend sit in TIME_WAIT for
+        60s after it stops, and any bind without ``SO_REUSEADDR`` then fails with EADDRINUSE
+        even though nothing is listening. `menhir serve` sets it on Linux, so it can restart
+        on the same port (tests/test_cli_serve_port.py), but a fresh port keeps the lanes
+        independent of that residue, including E2E-7's in-lane restart after a kill.
 
         The port is written back through ``object.__setattr__`` because this dataclass is
         frozen -- deliberately, so nothing else mutates configuration mid-run. This is the

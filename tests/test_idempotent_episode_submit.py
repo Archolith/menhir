@@ -18,6 +18,7 @@ from menhir.core.backend_client_ops import BackendClientOpsMixin
 from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
 from menhir.domain import IngestStatus, MemorySession
 from menhir.domain.ingest import (
+    CopySource,
     IdempotencyKeyConflict,
     episode_ingest_key,
     episode_request_digest,
@@ -154,6 +155,9 @@ class _RecordingNeo4j:
         self.calls.append((query, dict(params or {})))
         return []
 
+    def execute_write(self, work):
+        return work(self)
+
 
 def _create(repo: EpisodeLifecycleRepository, **extra) -> tuple[str, dict]:
     repo.neo4j = _RecordingNeo4j()
@@ -161,7 +165,7 @@ def _create(repo: EpisodeLifecycleRepository, **extra) -> tuple[str, dict]:
         episode_uuid="u1", name="n", content="c", session_id="s", user_id="u",
         source="agent_inference", source_confidence=0.5, **extra,
     )
-    return repo.neo4j.calls[0]
+    return repo.neo4j.calls[-1]  # after the admission's own statements
 
 
 def test_repo_query_identical_with_and_without_explicit_none_ingest_kwargs() -> None:
@@ -183,6 +187,51 @@ def test_repo_query_stamps_key_and_digest_only_when_key_given() -> None:
     assert "n.ingest_request_sha256 = $ingest_request_sha256" in query
     assert params["ingest_key"] == "K"
     assert params["ingest_request_sha256"] == "D"
+
+
+def test_every_episode_is_written_under_the_write_admission(monkeypatch) -> None:
+    from menhir.infrastructure import publish_fence
+
+    fenced: list[tuple] = []
+
+    def fake_fence(neo4j, key, epoch, sources, work, *, retry_keys=()):
+        fenced.append((key, epoch, tuple(sources), tuple(retry_keys)))
+        raise publish_fence.CopyFenced("epoch_moved")
+
+    monkeypatch.setattr(publish_fence, "execute_copy_fenced", fake_fence)
+    for extra in ({}, {"ingest_key": "K"}):
+        with pytest.raises(publish_fence.CopyFenced):
+            _create(EpisodeLifecycleRepository(), **extra)
+    assert fenced == [
+        ("default", publish_fence.NEW_TEXT, (), ()),
+        ("default", publish_fence.NEW_TEXT, (), (("ingest", "K"),)),
+    ]
+    fenced.clear()
+
+    repo = EpisodeLifecycleRepository()
+    repo.neo4j = _RecordingNeo4j()
+    with pytest.raises(publish_fence.CopyFenced):
+        repo.create_pending_episode(
+            episode_uuid="u1", name="n", content="c", session_id="s", user_id="u",
+            source="x", source_confidence=0.5, namespace="ns-b",
+            copy_source=CopySource(erasure_epoch=5, source_uuids=("cand",)),
+        )
+    assert fenced == [("ns-b", 5, ("cand",), ())]
+    assert repo.neo4j.calls == []
+
+
+async def test_a_fenced_copy_propagates_from_intake() -> None:
+    from menhir.infrastructure.publish_fence import CopyFenced
+
+    adapter = MagicMock()
+    adapter.find_episode_by_ingest_key.return_value = None
+    adapter.create_pending_episode.side_effect = CopyFenced("epoch_moved")
+    source = CopySource(erasure_epoch=5, source_uuids=("cand",))
+    with pytest.raises(CopyFenced):
+        await _Intake(adapter).queue_episode_for_enrichment(
+            "body", _session(), "claude-code", idempotency_key="k", copy_source=source
+        )
+    assert adapter.create_pending_episode.call_args.kwargs["copy_source"] == source
 
 
 def test_adapter_forwards_ingest_kwargs_only_when_key_set() -> None:

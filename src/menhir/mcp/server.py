@@ -7,6 +7,9 @@ import os
 
 from menhir.env_file import load_menhir_env
 
+# Before the imports below: they create the telemetry store, which fixes its file path then.
+load_menhir_env()
+
 import anyio
 
 from archolith_mcp_framework import create_gateway_server, run_server
@@ -27,7 +30,6 @@ __all__ = [
     "register_memory_resources",
 ]
 
-load_menhir_env()
 logger = logging.getLogger(__name__)
 
 # Core tools pinned visible for LLM discovery; others found via search_tools/call_tool

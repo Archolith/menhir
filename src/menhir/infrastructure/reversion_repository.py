@@ -25,6 +25,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from menhir.infrastructure.claim_reread_block import (
+    claim_reread_blocked_turn_filter,
+    claim_reread_blocked_turns_block,
+)
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
@@ -131,8 +135,10 @@ class PerceptionReversionRepository:
             return {"retired": 0, "subjects": []}
         rows = self._neo4j.execute(
             _MARK_TURNS.replace("__PREFIX__", SCALAR_MARKER_PREFIX)
-            + "MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion) WHERE "
-            + _SCALAR_SCOPE + _RETIRABLE + _RETIRE_TAIL,
+            + claim_reread_blocked_turns_block("marked")
+            + "OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion) WHERE "
+            + _SCALAR_SCOPE + _RETIRABLE
+            + " AND " + claim_reread_blocked_turn_filter("a") + _RETIRE_TAIL,
             params={"turn_ids": ids, "rank": int(perceiver_rank), "pv": str(perceiver_version),
                     "keep": _ids(keep_ids), "reason": SCALAR_RETIRED_REASON,
                     **tenant_scope_params(namespace)},
@@ -160,7 +166,7 @@ WITH m, coalesce(m.rank, -1) AS old
 SET m.rank = CASE WHEN old < $rank THEN $rank ELSE old END,
     m.perceiver_version = CASE WHEN old <= $rank THEN $pv ELSE m.perceiver_version END
 WITH count(m) AS marked
-OPTIONAL """
+"""
 
 _RETIRE_SET = """
   AND NOT a.assertion_id IN $keep

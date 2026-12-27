@@ -23,6 +23,9 @@ class _RecNeo4j:
         self.calls.append((query, params or {}))
         return self.rows
 
+    def execute_write(self, work):
+        return work(self)
+
 
 @pytest.mark.unit
 @pytest.mark.parametrize("ns", [None, "", "default"])

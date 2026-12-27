@@ -172,6 +172,15 @@ class CallEdge:
 
 
 @dataclass
+class NameUse:
+    """Uses of a Python function's name that no call link shows, see `project_scanner_name_uses`."""
+
+    name: str
+    uses: int                   # every use of the name, calls included
+    unmatched: int              # calls whose target is not certain, and uses that are not calls
+
+
+@dataclass
 class ProjectScanResult:
     name: str
     root_path: str
@@ -199,9 +208,12 @@ class ProjectScanResult:
     symbols: list[SymbolEntry] = field(default_factory=list)
     truncated_symbol_files: list[str] = field(default_factory=list)
     call_edges: list[CallEdge] = field(default_factory=list)
-    # .py files listed in `files` whose imports this scan could not read (vanished mid-scan,
+    name_uses: list[NameUse] | None = None  # None: made by a scanner that did not count them
+    # Files listed in `files` whose imports, calls or project references this scan could not read (vanished mid-scan,
     # refused as an out-of-root link). Their stored edges are not evidence-free to prune (#680).
     import_sources_unread: list[str] = field(default_factory=list)
+    # Files that import project code in a way the scanner cannot follow to a file, so what they use is unknown.
+    files_unfollowed_imports: int = 0
     # Coverage accounting. Three counts, not one ratio: `files_indexed / files_discovered`
     # would mark every project permanently partial once documentation is intentionally
     # excluded. Truncation is `files_indexed < files_eligible`.
@@ -218,6 +230,17 @@ class ProjectScanResult:
     indexed_dirty: bool = False
     # Policy omissions precede the scanner's discovery / eligibility / cap counts.
     omitted_files: int = 0
+    # Eligible files the file cap left out of `files`: still on disk, so nothing may delete them. None
+    # when the scan does not say (an uploaded observation), which proves no file gone either.
+    capped_files: list[str] | None = None
+    # The folders whose functions are kept, when someone chose them. Empty: as many as the symbol cap allows.
+    # None when the scan does not say, which leaves the stored choice alone.
+    function_folders: list[str] | None = None
+    # The folders that Menhir filled in by itself, which keep all their functions too (services/structure_fill.py).
+    filled_folders: list[str] | None = None
+    # The folders at the top of the project in which the files left out for their number of functions lie,
+    # "." for files in none. None when the scan does not say.
+    folders_without_functions: list[str] | None = None
 
     @property
     def partial_index(self) -> bool:
@@ -255,21 +278,43 @@ _CONFIG_NAMES = {
 
 _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", "manage.py", "cli.py"}
 
-# Runaway guard, not a routine constraint. Sized to sit well above a large real project's
-# eligible-file count (menhir: 845) so it does not bind in normal operation. When it DOES bind,
-# `partial_index` is set and consumers refuse to answer completeness-sensitive queries rather
-# than reporting absence as fact.
-_MAX_KEY_FILES = 2000
+# Runaway guard, not a routine constraint. Sized to sit above a large real project's
+# eligible-file count (menhir: 3,281 in December 2026; all of Linux: 78,040).
+# When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
+# answers rather than reporting absence as fact.
+_MAX_KEY_FILES = 100_000
+# Functions and classes cost far more than files. Past this a file keeps its node, imports and test
+# links but not its symbols, tests first (`_extract_within_budget`). Saving is no longer what bounds
+# it (`structure_publication` keeps a transaction small at any size): the scan holds everything in
+# memory at once.
+_MAX_SYMBOLS = 100_000
+# What a remote client scans, so that it fits the 32 MB observation limit: menhir encodes to about
+# 3 KB per file (`encode_project` sends fewer symbols when a denser project is still too large).
+REMOTE_MAX_KEY_FILES = 5000
+REMOTE_MAX_SYMBOLS = 20_000
 _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avoid memory bloat
 
 # Bumped whenever eligibility, priority, or cap semantics change. Folded into the scan
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v24 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
+# v23 (#909): Spring endpoints are named "<METHOD> /x", so two methods on one path are two.
+# v22: C calls reach the one definition another file links in, and very deeply nested files scan.
+# v21 (#1487): outside Python, 200 functions per file, functions held in objects, and calls that follow
+# constructors, JSX, objects and types.
+# v20 (#1523, #1524): Rust `use` trees resolve to files, and a call whose name matches
+# several files gets no guessed edge.
+# v19 (#1487): TypeScript and JavaScript imports follow path aliases, packages in the repository and re-exports.
+# v18: how often a function's name is used where no call link shows it.
+# v17 (#908, #1353): Python call links follow types, constructors, re-exports and nested functions.
+# v16 (#1487): the file cap is 5,000 and drops data files before tests; 20,000 symbols per project.
+# v15 (#814): more credential names and secret directories (`.ssh/`, `.aws/`,
+# `.config/gcloud/` and others) are omitted, also from local ingest.
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 14
+SCANNER_SCHEMA_VERSION = 24
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 
@@ -306,6 +351,8 @@ _BINARY_EXTENSIONS = {
     ".whl", ".so", ".dll", ".dylib", ".pyc", ".pyo", ".bin",
     ".db", ".sqlite", ".sqlite3", ".pma",
 }  # NOTE: `.lock` is deliberately absent -- lockfiles are preserved as manifests above.
+# Data carries no symbols, imports or tests, so a binding cap drops it first (`_cap_files`).
+_DATA_EXTENSIONS = {".json", ".jsonl", ".ndjson", ".geojson", ".csv", ".tsv", ".snap"}
 
 # Windows reserved device names — cause os.path.relpath / Path() to fail
 _WINDOWS_RESERVED = {

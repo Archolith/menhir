@@ -129,11 +129,13 @@ def test_scope_selector_namespace_is_enforced_in_cypher() -> None:
 
     adapter.fetch_memories_by_scope("PERSISTENT", limit=10, namespace="tenant-a")
 
-    assert "coalesce(n.namespace, 'default') = $namespace" in neo4j.calls[0]["query"]
+    from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+    assert tenant_scope_cypher("n") in neo4j.calls[0]["query"]
     assert neo4j.calls[0]["params"] == {
         "scope": "PERSISTENT",
         "limit": 10,
-        "namespace": "tenant-a",
+        **tenant_scope_params("tenant-a"),
     }
 
 
@@ -144,9 +146,11 @@ def test_type_selector_namespace_is_enforced_in_cypher() -> None:
 
     adapter.fetch_memories_by_type("SEMANTIC", limit=10, namespace="tenant-a")
 
-    assert "coalesce(n.namespace, 'default') = $namespace" in neo4j.calls[0]["query"]
+    from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+
+    assert tenant_scope_cypher("n") in neo4j.calls[0]["query"]
     assert neo4j.calls[0]["params"] == {
         "memory_type": "SEMANTIC",
         "limit": 10,
-        "namespace": "tenant-a",
+        **tenant_scope_params("tenant-a"),
     }

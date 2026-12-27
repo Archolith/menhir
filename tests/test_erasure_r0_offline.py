@@ -20,6 +20,8 @@ from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services import MaintenanceScheduler
 from menhir.services.erasure_coordinator import ErasureCoordinator
 from menhir.services.scheduler_lease import SchedulerLeaseStore, enrichment_allowed
+from menhir.services.scheduler_protocols import JOB_FAILED_KEY
+from menhir.services.scheduler_tasks_telemetry import erasure_fence_orphans
 
 pytestmark = [pytest.mark.unit]
 
@@ -124,7 +126,7 @@ def test_incomplete_late_twin_follow_up_makes_the_outer_reply_incomplete(
     assert "late_twin_erase_failed" in out["incomplete_reasons"], out
     assert "x_residue" in out["incomplete_reasons"], out
     assert out["late_twin_erased"] == "erased_incomplete", out
-    assert adapter.cleared == ["q-1"]
+    assert adapter.cleared == [], "the flag must stay so the sweep tries again"
 
 
 @pytest.mark.parametrize("reason", ["erased", "graph_already_absent"])
@@ -147,6 +149,37 @@ def test_failed_late_twin_follow_up_is_incomplete_even_without_reasons(
     )
     assert out["reason"] == "erased_incomplete", out
     assert out["incomplete_reasons"] == ["late_twin_erase_failed"], out
+
+
+@pytest.mark.parametrize(
+    "outer",
+    [
+        {"reason": "prepare_failed", "diagnostics": {"error": "x"}},
+        {"reason": "residual_content_after_purge", "op_id": "outer", "residual": {"t": 1}},
+    ],
+    ids=["prepare_failed", "residual"],
+)
+def test_an_erase_that_did_not_go_through_keeps_its_own_reply(
+    outer: dict[str, Any], tmp_path, monkeypatch
+) -> None:
+    """#882: no follow-up erase of the late twin, so its result cannot replace the failure.
+
+    The flag is not cleared, so the sweep still erases the twin once this erase holds no locks.
+    """
+    db = tmp_path / "r2.db"
+    McpTelemetryStore(db_path=db)._ensure_ready()
+    adapter = _LateTwinAdapter()
+    coord = ErasureCoordinator(
+        graph_adapter=adapter,
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+    replies = [dict(outer), {"reason": "erased_incomplete", "incomplete_reasons": ["late"]}]
+    monkeypatch.setattr(coord, "_run", lambda **_kw: replies.pop(0))
+
+    assert coord.erase_memory("q-1") == outer
+    assert len(replies) == 1, "the follow-up erase ran"
+    assert adapter.cleared == []
 
 
 # ------------------------------------------------------------------ R0.4 (CF-328)
@@ -234,3 +267,71 @@ async def test_a_lease_renewal_store_error_does_not_kill_the_run_loop(tmp_path) 
         store.fail_renew = False
         await sched.stop()
     assert not sched.is_running()
+
+
+# ------------------------------------------------------------------ the sweep's view rebuild
+class _SweepCoordinator:
+    def __init__(self, **_: object) -> None:
+        pass
+
+    def release_orphaned_erasing_ops(self) -> list[str]:
+        return ["op-x"]
+
+
+async def _sweep(monkeypatch: pytest.MonkeyPatch, adapter: object) -> dict[str, object]:
+    monkeypatch.setattr(
+        "menhir.services.erasure_coordinator.ErasureCoordinator", _SweepCoordinator
+    )
+    return await erasure_fence_orphans(adapter)
+
+
+async def test_fence_orphan_job_rebuilds_the_views_of_every_erase(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _Adapter:
+        def repair_erased_projections(self, **kwargs: object) -> dict[str, int]:
+            calls.append(kwargs)
+            return {"repaired": 2, "failed": 1}
+
+    result = await _sweep(monkeypatch, _Adapter())
+
+    assert result == {"released": ["op-x"], "views_repaired": 2, "views_failed": 1}
+    assert calls == [{}]
+
+
+async def test_fence_orphan_job_keeps_the_released_list_when_the_rebuild_raises(
+    monkeypatch, caplog
+) -> None:
+    class _Adapter:
+        def repair_erased_projections(self) -> dict[str, int]:
+            raise RuntimeError("SECRET-DETAIL")
+
+    result = await _sweep(monkeypatch, _Adapter())
+
+    assert result["released"] == ["op-x"]
+    assert result[JOB_FAILED_KEY] is True and result["error_type"] == "RuntimeError"
+    assert "SECRET-DETAIL" not in caplog.text and "SECRET-DETAIL" not in str(result)
+
+
+async def test_fence_orphan_job_without_the_rebuild_method_reports_zero(monkeypatch) -> None:
+    result = await _sweep(monkeypatch, _Graph())
+
+    assert result == {"released": ["op-x"], "views_repaired": 0, "views_failed": 0}
+
+
+async def test_fence_orphan_job_rebuilds_views_when_the_release_raises(monkeypatch) -> None:
+    """One unreadable journal row must not keep every pending View missing."""
+    calls: list[str] = []
+
+    def unreadable(self: object) -> list[str]:
+        raise RuntimeError("damaged row")
+
+    class _Adapter:
+        def repair_erased_projections(self) -> dict[str, int]:
+            calls.append("repair")
+            return {"repaired": 1, "failed": 0}
+
+    monkeypatch.setattr(_SweepCoordinator, "release_orphaned_erasing_ops", unreadable)
+    with pytest.raises(RuntimeError, match="damaged row"):
+        await _sweep(monkeypatch, _Adapter())
+    assert calls == ["repair"]

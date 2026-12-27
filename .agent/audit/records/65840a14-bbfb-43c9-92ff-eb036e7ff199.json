@@ -1,0 +1,228 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "d4b684cc3b957a4dfa7ea648a3035a888a457463",
+        "path": "src/menhir/infrastructure/tool_event_repository.py"
+      },
+      {
+        "blob": "ed04f380568815871f920107eb359ff341b86f22",
+        "path": "src/menhir/mcp/formatters.py"
+      },
+      {
+        "blob": "ae739b46721a265cbc25a8610dcbee9d5558eab2",
+        "path": "src/menhir/mcp/formatters_memory.py"
+      },
+      {
+        "blob": "7ca4e0e43f8fe4e2404a069ea59636aa10d08d0d",
+        "path": "src/menhir/services/context_builder.py"
+      },
+      {
+        "blob": "7cde5d11933fec57f4eafae98a285dc3874620fb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "6d65692bb1f1520bcc67c546724617e2129ceb48",
+        "path": "src/menhir/services/stale_labeling.py"
+      },
+      {
+        "blob": "f0ff18eab679130be48f70e210e3ab842d3a2dff",
+        "path": "tests/test_issue_923_922_recall_degradation.py"
+      },
+      {
+        "blob": "10a2d0bd74637fa30beeab93901a8f9f637e09f5",
+        "path": "tests/test_recall_stale_labels.py"
+      },
+      {
+        "blob": "cab40276299d15d17fb85a866c1d8cc47443d66a",
+        "path": "tests/test_stale_anchor_verifications.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_recall_stale_labels.py tests/test_stale_anchor_verifications.py tests/test_issue_923_922_recall_degradation.py [119 passed, 3 skipped, 2 warnings in 3.23s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "8f614f82585d9200a90be6923243c023d19aa5c17fd327037f65a4b09e6bda70"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F01",
+      "status": "open",
+      "summary": "lookup does not coerce uuid/name keys that indexing coerces (stale_labeling.py:70-88) (src/menhir/services/stale_labeling.py:70-88) [P3]; related #1286"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F02",
+      "status": "open",
+      "summary": "duplicate memory_uuid rows overwrite, last wins (stale_labeling.py:70-78) (src/menhir/services/stale_labeling.py:70-78; src/menhir/infrastructure/tool_event_repository.py:237-242) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F03",
+      "status": "open",
+      "summary": "re-labelling leaves stale-only fields on an unmatched item (stale_labeling.py:66-68, 95-102) (src/menhir/services/stale_labeling.py:66-68, 95-102) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F04",
+      "status": "open",
+      "summary": "name-only fallback attributes another memory's stale row (stale_labeling.py:76-88) (src/menhir/services/stale_labeling.py:76-88) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F05",
+      "status": "open",
+      "summary": "context_builder paraphrases advisory text instead of importing constants (context_builder.py:575-598) (src/menhir/services/context_builder.py:575-598) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "65840a14-bbfb-43c9-92ff-eb036e7ff199/F06",
+      "status": "open",
+      "summary": "tests miss non-string keys, duplicate rows, retention, name collisions, tuple equality (test_recall_stale_labels.py:22-164; test_stale_anchor_verifications.py:19-32) (tests/test_recall_stale_labels.py:22-164; tests/test_stale_anchor_verifications.py:19-32; tests/test_issue_923_922_recall_degradation.py:41-54) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "65840a14-bbfb-43c9-92ff-eb036e7ff199",
+  "reviewed_at": "2026-12-16T13:53:14Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.3.3 at c49df407. Lanes (S5.3.3; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.3.3",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 3 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Constants reach MCP formatters, but `label_stale_anchors` has no production caller (finding #5).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Helper only sets label fields; no forbidden filtering/deletion state in the helper itself. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "Pure in-memory helper; no durable steps, restart or retry state. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F02, F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Helper copies only `dirty_at`/`anchored_at`/`path` from supplied rows and logs nothing; no secret/raw-text handling in this file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Row keys match `tool_event_repository.py:237-240`, but lookup does not apply the same `str()` coercion used when indexing (finding #1).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Advisory constants are imported by `formatters.py:26-28` and `formatters_memory.py:18-19` and observably change formatter output. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Indexing plus one pass over items is O(items + stale_rows); no repeated I/O in the helper. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Docstring says rows \"must contain `memory_uuid`\" and items must identify the memory, but code silently tolerates absence (findings #4, #5).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A14",
+      "notes": "For string uuids, exact uuid-first matching supports subject identity; name fallback weakness is finding #4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "Helper is pure/silent by design; production recall logs stale-labeling failures at `recall_pipeline_run.py:1765-1768`. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "Helper does not read memory text or feed rewrite/export; it only copies anchor metadata fields. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X03",
+      "notes": "Helper does not treat `dirty_at`/`anchored_at` as current values; it copies them as advisory metadata only. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

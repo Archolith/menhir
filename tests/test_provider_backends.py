@@ -278,8 +278,8 @@ def test_same_key_concurrent_calls_construct_one_client(monkeypatch) -> None:
         ))
 
     with (
-        patch.object(providers, "start_llm_usage_call"),
-        patch.object(providers, "complete_llm_usage_call"),
+        patch.object(providers, "astart_llm_usage_call"),
+        patch.object(providers, "acomplete_llm_usage_call"),
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         jobs = [pool.submit(run_call) for _ in range(2)]

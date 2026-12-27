@@ -11,11 +11,33 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher
 from menhir.infrastructure.consolidation_queries_core import (
     CONFLICT_RESOLVE_LOCK,
     automatic_lifecycle_protection_cypher,
 )
+from menhir.infrastructure.erasure_fence import marker_absent_cypher
+
+
+def _counted_conflict_member_cypher(var: str) -> str:
+    """Exclude retired and erasure-marked nodes from conflict member counts.
+
+    Protected members (derived Views, evidence retained by a live FACT View) are still counted:
+    they are visible to review, so an unreviewed one must still refuse a removal.
+    """
+    return (
+        f"NOT {memory_retired_cypher(var, native=False)}"
+        f" AND {marker_absent_cypher(var)}"
+    )
+
+
+def _active_conflict_member_cypher(var: str) -> str:
+    """Exclude protected, retired, and erasure-marked nodes from conflict-status operations."""
+    return (
+        f"{automatic_lifecycle_protection_cypher(var)}"
+        f" AND {_counted_conflict_member_cypher(var)}"
+    )
 
 
 class ConflictStatusMixin:
@@ -51,8 +73,8 @@ class ConflictStatusMixin:
         decide_query = f"""
             MATCH (a:Entity), (b:Entity)
             WHERE a.uuid = $uuid_a AND b.uuid = $uuid_b
-              AND {automatic_lifecycle_protection_cypher("a")}
-              AND {automatic_lifecycle_protection_cypher("b")}
+              AND {_active_conflict_member_cypher("a")}
+              AND {_active_conflict_member_cypher("b")}
               // A conflict group must not span tenants: resolving it would bridge and retire
               // across them.
               AND {same_tenant_cypher("a", "b")}
@@ -71,7 +93,7 @@ class ConflictStatusMixin:
               END AS retired_group_id
             OPTIONAL MATCH (orphan:Entity)
             WHERE orphan.conflict_group_id = retired_group_id
-              AND {automatic_lifecycle_protection_cypher("orphan")}
+              AND {_active_conflict_member_cypher("orphan")}
             WITH a, b, canonical_group_id, collect(orphan) AS orphans,
               // #654: a confirmed member is never sent back to review by a new pair.
               // Read before the SET below assigns the group id.
@@ -162,7 +184,7 @@ class ConflictStatusMixin:
             f"""
             MATCH (n:Entity)
             WHERE n.conflict_group_id = $group_id
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             SET n.conflict_status = $status
             RETURN count(n) AS updated
             """,
@@ -193,7 +215,7 @@ class ConflictStatusMixin:
               AND n.conflict_group_id = $group_id
               AND n.conflict_status = $from_status
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             SET n.conflict_status = $to_status,
                 n.conflict_confirmed_at = CASE WHEN $to_status = 'unresolved'
                                                THEN datetime() ELSE n.conflict_confirmed_at END
@@ -222,7 +244,8 @@ class ConflictStatusMixin:
         """Take one member out of a group after review cleared all its pairs (#654).
 
         ``reviewed_uuids`` names the partners the verdict covered. The removal is refused when
-        the group now holds any other member, since that pair was never reviewed.
+        the group now holds any other member, since that pair was never reviewed. Retired and
+        erasure-marked members are not counted; every other member still is.
 
         Compare-and-set on ``from_status`` like ``set_conflict_member_status``. When fewer
         than two members remain, the group is dissolved: a group of one is not a conflict.
@@ -243,7 +266,7 @@ class ConflictStatusMixin:
               AND target.conflict_group_id = $group_id
               AND target.conflict_status = $from_status
               AND {tenant_scope_cypher("target")}
-              AND {automatic_lifecycle_protection_cypher("target")}
+              AND {_active_conflict_member_cypher("target")}
             MATCH (lockm:Entity)
             WHERE lockm.conflict_group_id = $group_id
             SET lockm._conflict_group_lock = true
@@ -254,6 +277,7 @@ class ConflictStatusMixin:
               AND target.conflict_status = $from_status
             OPTIONAL MATCH (o:Entity)
             WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
+              AND {_counted_conflict_member_cypher("o")}
             WITH target, collect(o) AS others
             // The verdict covers only the partners that were reviewed. A member that joined
             // since then has not been compared, so the removal waits for the next run.
@@ -261,19 +285,23 @@ class ConflictStatusMixin:
                OR all(x IN others WHERE x.uuid IN $reviewed_uuids)
             SET target.conflict_group_id = null,
                 target.conflict_status = $resolution_status
-            // Dissolve on the true member count, not only the members this caller may write.
-            WITH size(others) < 2 AS dissolved, [x IN others | x.uuid] AS remaining_uuids
+            // Dissolve only when no members remain or the lone remaining member is in-scope and
+            // writable; never mutate a foreign-namespace singleton or falsely report dissolved=true.
+            // Only return in-scope member uuids in remaining_uuids (S4.2.2 F02).
+            WITH size(others) AS other_count,
+                 [x IN others WHERE {tenant_scope_cypher("x")} | x.uuid] AS remaining_uuids
             OPTIONAL MATCH (m:Entity)
-            WHERE dissolved
+            WHERE other_count = 1
               AND m.conflict_group_id = $group_id
               AND {tenant_scope_cypher("m")}
-              AND {automatic_lifecycle_protection_cypher("m")}
-            WITH dissolved, remaining_uuids, collect(m) AS writable
+              AND {_active_conflict_member_cypher("m")}
+            WITH other_count, remaining_uuids, collect(m) AS writable
             FOREACH (r IN writable |
                 SET r.conflict_group_id = null,
                     r.conflict_status = $resolution_status
             )
-            RETURN dissolved, remaining_uuids
+            RETURN (other_count = 0 OR (other_count = 1 AND size(writable) = 1)) AS dissolved,
+                   remaining_uuids
             """,
             params={
                 "uuid": node_uuid,
@@ -286,8 +314,8 @@ class ConflictStatusMixin:
         )
         if not rows:
             # Advisory diagnosis of the refusal, so the caller can log why nothing was removed.
-            # The refusal counts every member, as the removal does; only this namespace's uuids
-            # are named.
+            # The refusal counts what the removal does (all but retired and erasure-marked
+            # members); only this namespace's uuids are named.
             unreviewed: list[str] = []
             any_unreviewed = False
             if reviewed_uuids is not None:
@@ -296,6 +324,7 @@ class ConflictStatusMixin:
                     MATCH (o:Entity)
                     WHERE o.conflict_group_id = $group_id AND o.uuid <> $uuid
                       AND NOT o.uuid IN $reviewed_uuids
+                      AND {_counted_conflict_member_cypher("o")}
                     RETURN o.uuid AS uuid, {tenant_scope_cypher("o")} AS visible
                     ORDER BY o.uuid
                     """,
@@ -329,7 +358,8 @@ class ConflictStatusMixin:
 
         A member still pending review was never compared, so marking it auto-resolved would
         label it a confirmed contradiction and suppress its pairs unreviewed (#654 review F1).
-        Such a group is skipped until review settles it. Members are write-locked first, so a
+        Such a group is skipped until review settles it. Retired and erasure-marked members are
+        not counted, so they cannot block the ageing out. Members are write-locked first, so a
         pair joining concurrently either commits before the check (and blocks the resolve) or
         waits for it. Returns the resolved member uuids, empty when skipped.
         """
@@ -343,12 +373,13 @@ class ConflictStatusMixin:
             WHERE locked > 0
             MATCH (m:Entity)
             WHERE m.conflict_group_id = $group_id
+              AND {_counted_conflict_member_cypher("m")}
             WITH collect(m) AS members
             WHERE size(members) > 0
               AND all(x IN members WHERE x.conflict_status = 'unresolved')
             UNWIND members AS m
             WITH m
-            WHERE {automatic_lifecycle_protection_cypher("m")}
+            WHERE {_active_conflict_member_cypher("m")}
             SET m.conflict_group_id = null,
                 m.conflict_status = 'auto-resolved'
             RETURN collect(m.uuid) AS member_uuids
@@ -386,13 +417,13 @@ class ConflictStatusMixin:
             WHERE n.conflict_group_id IS NOT NULL
               AND n.conflict_status = $from_status
               AND {tenant_scope_cypher("n")}
-              AND {automatic_lifecycle_protection_cypher("n")}
+              AND {_active_conflict_member_cypher("n")}
             WITH DISTINCT n.conflict_group_id AS gid
             LIMIT $limit
             MATCH (m:Entity)
             WHERE m.conflict_group_id = gid
               AND {tenant_scope_cypher("m")}
-              AND {automatic_lifecycle_protection_cypher("m")}
+              AND {_active_conflict_member_cypher("m")}
             SET m.conflict_pending_since = CASE WHEN m.conflict_status = 'pending_llm_review'
                                                 THEN m.conflict_pending_since ELSE datetime() END,
                 m.conflict_status = 'pending_llm_review'

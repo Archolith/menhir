@@ -76,12 +76,12 @@ class Evidence:
     @property
     def is_structural(self) -> bool:
         """Deterministic anchor (git/test) — never LLM-derived (invariant 6)."""
-        return self.kind in STRUCTURAL_EVIDENCE
+        return str(self.kind or "").strip().lower() in STRUCTURAL_EVIDENCE
 
     @property
     def is_promotable(self) -> bool:
-        """Can this evidence justify TRUST? LLM self-inference (agent_inference) cannot."""
-        return self.kind not in NON_PROMOTING_EVIDENCE
+        """Can this evidence justify TRUST? Only known non-LLM kinds (PROMOTABLE_EVIDENCE)."""
+        return str(self.kind or "").strip().lower() in PROMOTABLE_EVIDENCE
 
     def to_dict(self) -> dict:
         return {
@@ -104,8 +104,8 @@ def scope_for_status(status: ArtifactStatus) -> str:
 
 
 def has_promotable_evidence(evidence_kinds: Iterable[str]) -> bool:
-    """True iff at least one evidence kind can justify trust (i.e. is not agent_inference)."""
-    return any(kind not in NON_PROMOTING_EVIDENCE for kind in evidence_kinds)
+    """True iff at least one evidence kind is a known promotable anchor (git/test/user/log)."""
+    return any(str(kind or "").strip().lower() in PROMOTABLE_EVIDENCE for kind in evidence_kinds)
 
 
 def decide_status(*, source: ArtifactSource, has_promotable_evidence: bool) -> ArtifactStatus:

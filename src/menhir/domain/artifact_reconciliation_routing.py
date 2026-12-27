@@ -35,50 +35,55 @@ class CorpusRoute:
     requires_declared_type: bool = False
 
 
-#: Ordered longest-directory-first so ``plans/backlog`` is tested before ``plans``.
-CORPUS_ROUTES: tuple[CorpusRoute, ...] = (
-    CorpusRoute(".agent/plans/backlog", ArtifactType.PLAN, CorpusLane.BACKLOG),
-    CorpusRoute(".agent/plans", ArtifactType.PLAN, CorpusLane.ACTIVE),
-    CorpusRoute(".agent/reviews", ArtifactType.REVIEW, CorpusLane.ACTIVE),
-    CorpusRoute(".agent/handoffs", ArtifactType.HANDOFF, CorpusLane.ACTIVE),
-    CorpusRoute(
-        ".agent/for-review", ArtifactType.IMPLEMENTATION_REPORT, CorpusLane.ACTIVE
-    ),
-    CorpusRoute(
-        ".agent/archive/plans",
-        ArtifactType.PLAN,
-        CorpusLane.ARCHIVE,
-        preserve_existing_type=True,
-    ),
-    CorpusRoute(
-        ".agent/archive/reviews",
-        ArtifactType.REVIEW,
-        CorpusLane.ARCHIVE,
-        preserve_existing_type=True,
-    ),
-    CorpusRoute(
-        ".agent/archive/handoffs",
-        ArtifactType.HANDOFF,
-        CorpusLane.ARCHIVE,
-        preserve_existing_type=True,
-    ),
-    #: Archived wrapups. `.agent/for-review` (the active lane) routes to
-    #: IMPLEMENTATION_REPORT, and archiving does not change what the document is.
-    #: Without this route the gateway's own archive destination falls out of the
-    #: corpus entirely -- `route_for_path` returns no match and `build_entry` None.
-    CorpusRoute(
-        ".agent/archive/wrapups",
-        ArtifactType.IMPLEMENTATION_REPORT,
-        CorpusLane.ARCHIVE,
-        preserve_existing_type=True,
-    ),
-    CorpusRoute(
-        ".agent/reference",
-        None,
-        CorpusLane.REFERENCE,
-        preserve_existing_type=True,
-        requires_declared_type=True,
-    ),
+#: Ordered longest-directory-first so deeper routes always match before shallower ones.
+CORPUS_ROUTES: tuple[CorpusRoute, ...] = tuple(
+    sorted(
+        (
+            CorpusRoute(".agent/plans/backlog", ArtifactType.PLAN, CorpusLane.BACKLOG),
+            CorpusRoute(".agent/plans", ArtifactType.PLAN, CorpusLane.ACTIVE),
+            CorpusRoute(".agent/reviews", ArtifactType.REVIEW, CorpusLane.ACTIVE),
+            CorpusRoute(".agent/handoffs", ArtifactType.HANDOFF, CorpusLane.ACTIVE),
+            CorpusRoute(
+                ".agent/for-review", ArtifactType.IMPLEMENTATION_REPORT, CorpusLane.ACTIVE
+            ),
+            CorpusRoute(
+                ".agent/archive/plans",
+                ArtifactType.PLAN,
+                CorpusLane.ARCHIVE,
+                preserve_existing_type=True,
+            ),
+            CorpusRoute(
+                ".agent/archive/reviews",
+                ArtifactType.REVIEW,
+                CorpusLane.ARCHIVE,
+                preserve_existing_type=True,
+            ),
+            CorpusRoute(
+                ".agent/archive/handoffs",
+                ArtifactType.HANDOFF,
+                CorpusLane.ARCHIVE,
+                preserve_existing_type=True,
+            ),
+            #: Archived wrapups. `.agent/for-review` (the active lane) routes to
+            #: IMPLEMENTATION_REPORT, and archiving does not change what the document is.
+            #: Without this route the gateway's own archive destination falls out of the
+            #: corpus entirely -- `route_for_path` returns no match and `build_entry` None.
+            CorpusRoute(
+                ".agent/archive/wrapups",
+                ArtifactType.IMPLEMENTATION_REPORT,
+                CorpusLane.ARCHIVE,
+                preserve_existing_type=True,
+            ),
+            CorpusRoute(
+                ".agent/reference",
+                None,
+                CorpusLane.REFERENCE,
+                preserve_existing_type=True,
+                requires_declared_type=True,
+            ),
+        ),
+        key=lambda route: -len(route.directory),
+    )
 )
 
 #: Filenames that route documents rather than being work. Excluded from the

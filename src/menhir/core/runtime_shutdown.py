@@ -7,11 +7,26 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from menhir.infrastructure.graph_backend import runtime_graph_backend
+from menhir.infrastructure.graph_backend import release_runtime_graph_store, runtime_graph_backend
 from menhir.infrastructure.telemetry import record_lifecycle_event
 from .runtime_support import _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_scheduler import _stop_scheduler
+from menhir.services.unmatched_history_clear import STOP_WAIT_S, wait_out
+
+
+async def _resolve_backend_or_release_store(built: object) -> object | None:
+    """Resolve the runtime graph backend, releasing the built store when resolution fails."""
+    try:
+        return runtime_graph_backend(built)
+    except Exception:  # noqa: BLE001 - cleanup must still release the store
+        logger.warning("Resolving the graph backend during cleanup failed", exc_info=True)
+        try:
+            await asyncio.to_thread(release_runtime_graph_store, built)
+        except Exception:  # noqa: BLE001 - cleanup must not mask the startup error
+            logger.warning("Releasing the graph store during cleanup failed", exc_info=True)
+    return None
+
 
 def _clear_runtime_state() -> None:
     _state.clear_all()
@@ -67,7 +82,7 @@ async def _cleanup_built_artifacts(built: object) -> None:
                 state="failed",
             )
             logger.exception("Graphiti client close failed")
-    backend = runtime_graph_backend(built)
+    backend = await _resolve_backend_or_release_store(built)
     if backend is not None:
         try:
             await asyncio.to_thread(backend.close)
@@ -85,6 +100,34 @@ async def _cleanup_built_artifacts(built: object) -> None:
             logger.exception("Neo4j driver close failed")
 
 
+async def _stop_unmatched_history_clear_task() -> None:
+    """Cancel the background clear and give it a bounded time to stop.
+
+    Cleanup then runs either way. Closing the graph under a stuck read is safe: the clear writes
+    nothing once it is stopped, and an embedded graph is only saved by its close.
+    """
+    task = _state.unmatched_history_clear_task
+    if isinstance(task, asyncio.Task) and not task.done():
+        task.cancel()
+        # A little longer than the task's own wait for its worker, so that one normally ends it.
+        await wait_out(task, STOP_WAIT_S + 1.0)
+    _state.unmatched_history_clear_task = None
+
+
+async def _stop_self_release_task() -> None:
+    """Cancel the background self release pass and give it a bounded time to stop.
+
+    Cleanup then runs either way. Closing the graph under a stuck read is safe: the pass
+    writes nothing once it is stopped, and an embedded graph is only saved by its close.
+    """
+    task = _state.self_release_task
+    if isinstance(task, asyncio.Task) and not task.done():
+        task.cancel()
+        # A little longer than the task's own wait for its worker, so that one normally ends it.
+        await wait_out(task, STOP_WAIT_S + 1.0)
+    _state.self_release_task = None
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -94,6 +137,7 @@ async def _shutdown_runtime() -> None:
             with suppress(asyncio.CancelledError):
                 await orphan_task
             _state.orphan_recovery_task = None
+        await asyncio.gather(_stop_unmatched_history_clear_task(), _stop_self_release_task())
         await _stop_scheduler()
         await _cleanup_built_artifacts(built)
     finally:

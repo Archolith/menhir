@@ -446,7 +446,7 @@ src/menhir/infrastructure/doc_claim_repository.py
 scripts/maintenance/index_doc_claims.py
 tests/test_doc_claims.py
 docs/change-aware-documentation.md
-CHANGELOG.md
+changelog.d/<date>-<slug>.md
 ```
 
 CLI:

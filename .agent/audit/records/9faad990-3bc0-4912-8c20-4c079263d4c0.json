@@ -1,0 +1,265 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "209915a81ecdac7d167b0544a35fb3f989232e13",
+        "path": "src/menhir/infrastructure/polyglot_treesitter.py"
+      },
+      {
+        "blob": "d83a0f38989246f9cefdc0cc03632a5922c5f28a",
+        "path": "src/menhir/infrastructure/polyglot_treesitter_core.py"
+      },
+      {
+        "blob": "acc1154bb15733dc0524df760fcf89858fa3dbba",
+        "path": "src/menhir/infrastructure/polyglot_treesitter_imports.py"
+      },
+      {
+        "blob": "5d6cd7d910b6c1c5d1974d2dcfe6c376f6edbac0",
+        "path": "src/menhir/infrastructure/polyglot_treesitter_resolve.py"
+      },
+      {
+        "blob": "d37a6c2cf40a021662b403826b13e730ee899e9a",
+        "path": "src/menhir/infrastructure/polyglot_treesitter_symbols.py"
+      },
+      {
+        "blob": "805798401db4d7f9b2be9dc2ad3611ee8aaf62c7",
+        "path": "src/menhir/infrastructure/project_scanner.py"
+      },
+      {
+        "blob": "4a057e54726e6315a800d753b470a70f7a248b02",
+        "path": "src/menhir/infrastructure/structure_queries_writes.py"
+      },
+      {
+        "blob": "43d7463e1dbd52fc7e57b32abc40a166c437894e",
+        "path": "src/menhir/services/project_ingest.py"
+      },
+      {
+        "blob": "719275e53cfefe063f12c52e791874a8964b3d9e",
+        "path": "tests/test_polyglot_treesitter_scanner.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/infrastructure/project_scanner.py",
+      "src/menhir/snapshot/observation.py",
+      "src/menhir/snapshot/observation_scan.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_polyglot_treesitter_scanner.py [19 passed, 1 warning in 1.16s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "65936c8dad89afe0dea6556936d8d498670f42a592c4eeac66d2a9f38967310c"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A06",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F01",
+      "status": "open",
+      "summary": "`nmap[nm] = tgt` last-write-wins for a local name mapped to several targets (polyglot_treesitter_imports.py:217-221,245-247,269-270) (src/menhir/infrastructure/polyglot_treesitter_imports.py:217-221, 245-247, 269-270) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F02",
+      "status": "open",
+      "summary": "Rust `use crate::{a,b}` produces no edges (src/menhir/infrastructure/polyglot_treesitter_resolve.py:27-58; src/menhir/infrastructure/polyglot_treesitter_imports.py:141-162) [P2]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F03",
+      "status": "open",
+      "summary": "whole test file skipped without tree-sitter; no tests for Rust brace/super, Go ambiguity, 60-symbol cap, dynamic import (tests/test_polyglot_treesitter_scanner.py:17-20) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F04",
+      "status": "open",
+      "summary": "Go suffix fallback picks first dict-order directory match (imports.py:262-270) (src/menhir/infrastructure/polyglot_treesitter_imports.py:262-270) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F05",
+      "status": "open",
+      "summary": "facade snapshots _TS_AVAILABLE=None (src/menhir/infrastructure/polyglot_treesitter.py:38-40, 64; src/menhir/infrastructure/polyglot_treesitter_core.py:74-87) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F06",
+      "status": "open",
+      "summary": "resolution falls back to unique method-by-name despite docstring \"never by matching a method name\" (resolve.py:181-184,207-219) (src/menhir/infrastructure/polyglot_treesitter_resolve.py:181-184, 207-219) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F07",
+      "status": "open",
+      "summary": "nested functions not extracted; their calls attributed to enclosing symbol (symbols.py:61-133) (src/menhir/infrastructure/polyglot_treesitter_symbols.py:61-75, 85-89, 98-101, 108-117, 130-133; src/menhir/infrastructure/polyglot_treesitter_resolve.py:321-336) [P3]"
+    },
+    {
+      "audit": "A10",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F08",
+      "status": "open",
+      "summary": "parse trees cached for whole scan; files re-parsed per pass (src/menhir/infrastructure/polyglot_treesitter_imports.py:183, 197-200, 223; src/menhir/infrastructure/polyglot_treesitter_resolve.py:238-249) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F09",
+      "status": "open",
+      "summary": "tree-sitter absence returns empty with no log; failures at debug (src/menhir/infrastructure/polyglot_treesitter_core.py:109-112, 131-133; src/menhir/infrastructure/polyglot_treesitter_imports.py:171-172) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F10",
+      "status": "open",
+      "summary": "I9 signature description stale; facade omits _signature (src/menhir/infrastructure/polyglot_treesitter_core.py:168-179; src/menhir/infrastructure/polyglot_treesitter.py:38-40) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F11",
+      "status": "open",
+      "summary": "Kotlin `as` alias dropped; go.mod read bypasses injected reader (src/menhir/infrastructure/polyglot_treesitter_imports.py:108, 165-169, 208; src/menhir/infrastructure/polyglot_treesitter_symbols.py:213-225) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9faad990-3bc0-4912-8c20-4c079263d4c0/F12",
+      "status": "open",
+      "summary": "dynamic import() not handled (src/menhir/infrastructure/polyglot_treesitter_imports.py:59-68) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9faad990-3bc0-4912-8c20-4c079263d4c0",
+  "reviewed_at": "2026-12-16T13:48:45Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S5.1.2 at c49df407. Lanes (S5.1.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S5.1.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points consumed by ProjectScanner.scan at project_scanner.py:437-521, observed in watched file. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F04, F06, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Degradation/minified/cap guards present as stated in I1/I2/I9 except drift noted. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. Finding #11: unsynchronised global parser/availability caches.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable steps; parse/import failures degrade to empty results in code read. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F01, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "No source text logged; only exception messages at debug level (core:110,132). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "Scanner wiring observed at project_scanner.py:445-521 passes text, lookups and index through. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory subjects/values in this lane; pure structural extraction. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory reads, rewrites, exports or recall in files read. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace reads/writes in files read. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No time/current-value logic in files read. No kept findings.",
+      "verdict": "pass"
+    }
+  ]
+}

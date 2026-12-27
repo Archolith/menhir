@@ -5,6 +5,7 @@ Part of ConsolidationRepository; composed by menhir.infrastructure.consolidation
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import (
     datetime,
     timezone,
@@ -17,7 +18,16 @@ from menhir.domain.namespace import (
 )
 from menhir.infrastructure.cypher import Cypher
 from menhir.infrastructure.erasure_fence import fence_key_cypher
-from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.erasure_fence_cypher import episode_erasure_lookup_cypher
+from menhir.infrastructure.fence_reasons import (
+    SEVERAL_NAMESPACES,
+    resolve_refusal_detail,
+    several_namespaces_detail,
+)
+from menhir.infrastructure.graph_text_inventory import (
+    ABSORBED_BLOCK_SEPARATOR,
+    absorbed_via_links,
+)
 from menhir.infrastructure.publish_fence import (
     CopyFenced,
     execute_copy_fenced,
@@ -30,6 +40,12 @@ from menhir.infrastructure.consolidation_queries_core import (
     logger,
     summary_sha256,
 )
+
+
+def _refuse_several_namespaces(fence_keys: Iterable[object]) -> None:
+    detail = several_namespaces_detail(fence_keys)
+    if detail is not None:
+        raise ConflictResolveRefused(SEVERAL_NAMESPACES, detail)
 
 
 class ConflictResolveMixin:
@@ -63,7 +79,8 @@ class ConflictResolveMixin:
         ``auto_resolve_settled_conflict_group``, not this method.
 
         ``namespace`` is opt-in. When supplied, every read and mutation is
-        restricted to that silo, including mixed legacy groups.
+        restricted to that silo, including mixed legacy groups. Without it, a group whose
+        members are in more than one namespace is refused (#1346), for every action.
 
         Returns a summary dict with action, group_id, resolved count, and
         remove_uuid when applicable.
@@ -93,17 +110,22 @@ class ConflictResolveMixin:
 
             def keep_both_work(tx: Any) -> list[dict[str, Any]]:
                 tx.execute(lock_members_query, group_params)
-                return tx.execute(
+                changed = tx.execute(
                     (Cypher()
                         .match("(n:Entity)")
                         .where("n.conflict_group_id = $group_id",
                                namespace_predicate,
                                automatic_lifecycle_protection_cypher("n"))
                         .set(("n.conflict_status = $resolution_status", "n.conflict_group_id = null"))
-                        .return_raw("count(n) AS resolved, collect(n.uuid) AS member_uuids")
+                        .return_raw("count(n) AS resolved, collect(n.uuid) AS member_uuids, "
+                                    f"collect(DISTINCT {fence_key_cypher('n')}) AS fence_keys")
                         .build()),
                     {**group_params, "resolution_status": resolution_status},
                 )
+                # Checked on the rows the write changed, so a late joiner counts; raising rolls
+                # the write back.
+                _refuse_several_namespaces(changed[0].get("fence_keys") or [] if changed else [])
+                return changed
 
             rows = self.neo4j.execute_write(keep_both_work)
             resolved = int(rows[0].get("resolved", 0)) if rows else 0
@@ -149,7 +171,8 @@ class ConflictResolveMixin:
             if not allow_promoted_removal:
                 promoted = sorted(
                     (
-                        str(row.get("name") or "(unnamed)"),
+                        "(name withheld)" if row.get("erasing")
+                        else str(row.get("name") or "(unnamed)"),
                         str(row.get("uuid") or ""),
                     )
                     for row in rows
@@ -173,15 +196,21 @@ class ConflictResolveMixin:
                 .where("n.conflict_group_id = $group_id",
                        namespace_predicate,
                        automatic_lifecycle_protection_cypher("n"))
+                .raw(episode_erasure_lookup_cypher("n"))
+                .raw("WITH DISTINCT n, (_episode_fence IS NOT NULL) AS erasing")
                 .return_raw("n.uuid AS uuid, n.scope AS scope, n.name AS name, "
                             f"{fence_key_cypher('n')} AS fence_key, "
                             "head(COLLECT { MATCH (f:EvidenceNamespaceFence) WHERE "
                             f"f.namespace_key = {fence_key_cypher('n')} "
-                            "RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch")
+                            "RETURN coalesce(f.erasure_epoch, 0) }) AS fence_epoch, "
+                            "erasing")
                 .build()),
             params=group_params,
         )
-        validated_removals(members)
+        _refuse_several_namespaces(r.get("fence_key") for r in members)
+        # The text the resolve reads and writes is the keep's and the removed members'; the other
+        # members only change their conflict state.
+        text_uuids = [keep_uuid, *validated_removals(members)]
         fence_keys = {
             str(r["uuid"]): str(r.get("fence_key") or "default") for r in members if r.get("uuid")
         }
@@ -198,7 +227,8 @@ class ConflictResolveMixin:
             .return_raw("n.uuid AS uuid, n.scope AS scope, n.name AS name, "
                         f"{fence_key_cypher('n')} AS fence_key, n.freshness AS freshness, "
                         "n.content AS content, n.original_content AS original_content, "
-                        "n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from")
+                        "n.compressed_summary_sha256 AS marker, n.absorbed_from AS absorbed_from, "
+                        "n.absorbed_via AS absorbed_via")
             .build()
         )
 
@@ -215,6 +245,7 @@ class ConflictResolveMixin:
                     "the group's members changed since they were read: "
                     + ", ".join(sorted(set(by_uuid) ^ set(fence_keys))),
                 )
+            _refuse_several_namespaces(r.get("fence_key") for r in locked_rows)
             # Re-check under the lock. The early read passed, so a failure here is a concurrent
             # change (a promotion), reported as a refusal rather than a bad request.
             try:
@@ -234,6 +265,7 @@ class ConflictResolveMixin:
             keep_marker = keep_row.get("marker")
             keep_compressed = keep_row.get("freshness") == "COMPRESSED"
             absorbed_from = [str(u) for u in (keep_row.get("absorbed_from") or [])]
+            absorbed_via = [str(v) for v in (keep_row.get("absorbed_via") or [])]
 
             for target_uuid in remove_uuids:
                 target = by_uuid[target_uuid]
@@ -250,11 +282,6 @@ class ConflictResolveMixin:
                             overlap,
                         )
                         continue
-                if str(target.get("fence_key") or "default") != copy_key:
-                    raise ConflictResolveRefused(
-                        "fence_key_mismatch",
-                        f"{target_uuid} is in another erasure namespace than keep {keep_uuid}",
-                    )
                 absorbed_date = datetime.now(timezone.utc).date().isoformat()
                 block = (
                     f"{ABSORBED_BLOCK_SEPARATOR}{target_uuid}) on {absorbed_date} ---\n"
@@ -272,6 +299,17 @@ class ConflictResolveMixin:
                     "target": target_uuid,
                     **namespace_params,
                 }
+                # Text the target itself had taken in comes along (#902).
+                links = absorbed_via_links(
+                    keep_uuid,
+                    {"content": keep_content, "original_content": keep_original,
+                     "absorbed_from": absorbed_from, "absorbed_via": absorbed_via},
+                    target_uuid,
+                    target,
+                )
+                if links:
+                    assignments.append("n.absorbed_via = coalesce(n.absorbed_via, []) + $links")
+                    absorb_params["links"] = links
                 next_original, next_marker = keep_original, keep_marker
                 if keep_compressed:
                     # A COMPRESSED keep holds its replaced body in original_content: the block goes
@@ -315,6 +353,7 @@ class ConflictResolveMixin:
                 keep_content = merged
                 keep_original, keep_marker = next_original, next_marker
                 absorbed_from.append(target_uuid)
+                absorbed_via.extend(links)
 
             # --- Step 1: GONE selected members, re-checking group and PROMOTED ---
             gone_rows = tx.execute(
@@ -353,11 +392,16 @@ class ConflictResolveMixin:
                            namespace_predicate,
                            automatic_lifecycle_protection_cypher("n"))
                     .set(("n.conflict_status = $resolution_status", "n.conflict_group_id = null"))
-                    .return_raw("count(n) AS resolved")
+                    .return_raw("count(n) AS resolved, "
+                                f"collect(DISTINCT {fence_key_cypher('n')}) AS fence_keys")
                     .build()),
                 {**group_params, "resolution_status": resolution_status},
             )
             resolved = int(rest_rows[0].get("resolved", 0)) if rest_rows else 0
+            # A member that joined after the locked read is changed here too.
+            _refuse_several_namespaces(
+                [copy_key, *(rest_rows[0].get("fence_keys") or [] if rest_rows else [])]
+            )
 
             if action == "discard_new":
                 tx.execute(
@@ -391,7 +435,8 @@ class ConflictResolveMixin:
 
         try:
             return execute_copy_fenced(
-                self.neo4j, copy_key, copy_epoch, sorted(fence_keys), work
+                self.neo4j, copy_key, copy_epoch, text_uuids, work,
+                anchor_uuids=sorted(set(fence_keys) - set(text_uuids)),
             )
         except CopyFenced as fenced:
             # An erase touched the namespace since the reads. Refuse the whole resolve rather
@@ -401,5 +446,5 @@ class ConflictResolveMixin:
                 conflict_group_id, keep_uuid, fenced.reason,
             )
             raise ConflictResolveRefused(
-                "erasure_fence", f"{fenced.reason}; retry after the erasure finishes"
+                "erasure_fence", resolve_refusal_detail(fenced.reason)
             ) from fenced

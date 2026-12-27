@@ -24,7 +24,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from menhir.domain.artifacts import PROMOTABLE_EVIDENCE
+from menhir.domain.namespace import normalize_namespace
+from menhir.infrastructure.erase_refusal import refusing_erased_writes
+from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
 from menhir.infrastructure.base.artifact_create import (
     artifact_create_params,
     artifact_create_result,
@@ -79,8 +84,7 @@ class ArtifactRepository:
             source_confidence=source_confidence,
             now=datetime.now(timezone.utc).isoformat(),
         )
-        rows = self.neo4j.execute(
-            """
+        query = """
             MERGE (a:Entity {artifact_id: $artifact_id})
             ON CREATE SET
                 a.uuid = $uuid,
@@ -124,9 +128,22 @@ class ArtifactRepository:
                 a.artifact_status AS status,
                 a.created_at AS created_at,
                 count(e) AS evidence_count
-            """,
-            params,
-        )
+            """
+
+        def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            # ``work`` may run again after a rollback: it reads nothing the transaction wrote.
+            return tx.execute(query, params=params)
+
+        # ADR 0028: the artifact is written with group_id '' and no namespace, so the fence key
+        # is the default namespace's. No retry keys, no anchors: the write copies no erased text.
+        with refusing_erased_writes():
+            rows = execute_copy_fenced(
+                self.neo4j,
+                normalize_namespace(None),
+                NEW_TEXT,
+                (),
+                work,
+            )
         return artifact_create_result(rows, params)
 
     def promote_artifact(self, artifact_id: str, *, trusted_confidence: float = 0.9) -> bool:
@@ -141,7 +158,8 @@ class ArtifactRepository:
             MATCH (a:Entity {artifact_id: $artifact_id})
             WHERE a.scope = 'CANDIDATE'
               AND a.artifact_status = 'candidate'
-              AND EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence) WHERE e.kind <> 'agent_inference' }
+              AND EXISTS { MATCH (a)-[:SUPPORTED_BY]->(e:Evidence)
+                            WHERE toLower(trim(e.kind)) IN $promotable_kinds }
             SET a.scope = 'PERSISTENT',
                 a.artifact_status = 'trusted',
                 a.freshness = 'ACTIVE',
@@ -150,7 +168,12 @@ class ArtifactRepository:
                 a.last_accessed = datetime($now)
             RETURN count(a) AS promoted
             """,
-            {"artifact_id": artifact_id, "now": now, "trusted_confidence": float(trusted_confidence)},
+            {
+                "artifact_id": artifact_id,
+                "now": now,
+                "trusted_confidence": float(trusted_confidence),
+                "promotable_kinds": sorted(PROMOTABLE_EVIDENCE),
+            },
         )
         return bool(rows and int(rows[0].get("promoted", 0)) > 0)
 

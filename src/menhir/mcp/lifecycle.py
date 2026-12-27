@@ -8,7 +8,9 @@ import logging
 from typing import TYPE_CHECKING
 
 from menhir.core import runtime as _runtime
+from menhir.domain.bootstrap_scope import bootstrap_selection
 from menhir.mcp.service_access import backend_client_mode_enabled, probe_backend_health
+from menhir.mcp.telemetry.tracker import McpToolRefusal
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +25,14 @@ _state = _runtime._state
 
 def _shutdown_runtime_sync() -> None:
     _runtime._shutdown_runtime_sync()
+
+
+def bootstrap_selection_key(workspace: str | None) -> str:
+    """Validate a startup workspace before invoking an MCP backend operation."""
+    try:
+        return bootstrap_selection(workspace)[0]
+    except ValueError as exc:
+        raise McpToolRefusal(str(exc)) from exc
 
 
 def _remember_flagged_bootstrap_read(

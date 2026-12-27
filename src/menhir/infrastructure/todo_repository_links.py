@@ -6,8 +6,11 @@ Part of TodoRepository; composed by menhir.infrastructure.todo_repository.
 from __future__ import annotations
 
 from typing import Any
+from menhir.domain.namespace import graphiti_search_scope_params
 from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
-from menhir.infrastructure.todo_repository_core import _TODO_LINK_RELATIONS, _ALL_TODO_INBOUND_EDGES
+from menhir.infrastructure.todo_repository_core import (
+    TODO_INBOUND_LINKS_CYPHER, _TODO_LINK_RELATIONS, _ALL_TODO_INBOUND_EDGES,
+)
 
 class TodoLinksMixin:
     """Memory-to-todo linking and inbound links."""
@@ -61,17 +64,12 @@ class TodoLinksMixin:
             return {"linked": True, "relation": relation, "edge_type": edge_type}
         return {"linked": False, "reason": "ineligible_or_not_found", "relation": relation}
 
-    def todo_inbound_links(self, todo_uuid: str) -> list[dict[str, Any]]:
+    def todo_inbound_links(
+        self, todo_uuid: str, *, namespaces: list[str] | None = None
+    ) -> list[dict[str, Any]]:
         """Semantic entities referencing this todo, newest first."""
         return self.neo4j.execute(
-            """
-            MATCH (m:Entity)-[r]->(t:Todo {uuid: $uuid})
-            WHERE type(r) IN $edge_types
-            RETURN type(r)  AS relation,
-                   m.uuid   AS memory_uuid,
-                   m.name   AS memory_name,
-                   m.created_at AS created_at
-            ORDER BY m.created_at DESC
-            """,
-            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES},
+            TODO_INBOUND_LINKS_CYPHER,
+            {"uuid": todo_uuid, "edge_types": _ALL_TODO_INBOUND_EDGES,
+             **graphiti_search_scope_params(namespaces)},
         )

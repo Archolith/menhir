@@ -1,0 +1,319 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "50cf8e5e3563840202c7ef883df6b9c4eba4d0e6",
+        "path": "src/menhir/domain/retrieval_trace_models.py"
+      },
+      {
+        "blob": "17987a89dc35b7cd1e6901b3cb6ac6bb1d41b33a",
+        "path": "src/menhir/explorer/explorer_app_router.py"
+      },
+      {
+        "blob": "7d562a33467935016256cbe79ae3a701c2ed4c85",
+        "path": "src/menhir/explorer/recall_lab.py"
+      },
+      {
+        "blob": "c09219f5355114a6d8afa70c4cb3634bb6a12731",
+        "path": "src/menhir/explorer/recall_packet_prototype.py"
+      },
+      {
+        "blob": "d9bbc6906856457a147433fd2be9a6794df5b17b",
+        "path": "src/menhir/explorer/recall_packet_prototype_build.py"
+      },
+      {
+        "blob": "1f7d4dc1cfa6494ce158b6b8bc6babfdfec10fec",
+        "path": "src/menhir/explorer/recall_packet_prototype_query.py"
+      },
+      {
+        "blob": "f607102a89d4094f2f9c8ce32aca201342749aeb",
+        "path": "src/menhir/infrastructure/telemetry/event_store_lab_runs.py"
+      },
+      {
+        "blob": "febbf983743034b71ac4de3d587713f6d4ac7aba",
+        "path": "src/menhir/privacy.py"
+      },
+      {
+        "blob": "d714362c0bdae1f765aff20d48b1335b6ca5611e",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "54dd46a1e440e533a2a23edd22f8dc1943c8bf64",
+        "path": "tests/test_recall_lab.py"
+      },
+      {
+        "blob": "6aeaaeb2cb2337ddc96b0dd15f1ace6002e79f61",
+        "path": "tests/test_recall_lab_redaction_allowlist.py"
+      },
+      {
+        "blob": "8556fe49f2dbc81ec7955be198246b3465e7123b",
+        "path": "tests/test_recall_lab_redaction_http.py"
+      },
+      {
+        "blob": "49ab8f6f68f3c0c389b7adcae295ff5895d8d37b",
+        "path": "tests/test_recall_packet_prototype.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/explorer/app.py",
+      "src/menhir/explorer/bench_runs.py",
+      "src/menhir/explorer/bench_runs_reader.py",
+      "src/menhir/explorer/explorer_app_router.py",
+      "src/menhir/explorer/extraction_lab.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_recall_lab.py tests/test_recall_lab_redaction_allowlist.py tests/test_recall_lab_redaction_http.py tests/test_recall_packet_prototype.py [51 passed, 2 warnings in 5.17s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "fc450e79acc559350188092de399133b8f4c64585e767ce9811db646c126e763"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A07",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F01",
+      "status": "open",
+      "summary": "recall_lab.py:620-633 non-string `error` and safe-key free text pass redaction (src/menhir/explorer/recall_lab.py:620-629, 603-607, 671-681) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F02",
+      "status": "open",
+      "summary": "serialization outside arm try (src/menhir/explorer/recall_lab.py:811-847, 761, 790-799) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F03",
+      "status": "open",
+      "summary": "no timeout or semaphore on arms/judge (src/menhir/explorer/recall_lab.py:859-862, 220-226, 261) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F04",
+      "status": "open",
+      "summary": "duplicate ranking accepted (src/menhir/explorer/recall_lab.py:228-236) [P3]"
+    },
+    {
+      "audit": "A07",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F05",
+      "status": "open",
+      "summary": "judge prompt gets raw memory text when reveal=False (src/menhir/explorer/recall_lab.py:836-845, 158-173, 220-222) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F06",
+      "status": "open",
+      "summary": "completed_events section never populated (src/menhir/explorer/recall_packet_prototype_build.py:15-36, 163-295, 297-305) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F07",
+      "status": "open",
+      "summary": "`_latest` lexicographic (src/menhir/explorer/recall_packet_prototype_build.py:52-54, 81-87, 187, 218) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F08",
+      "status": "open",
+      "summary": "a future valid_at (for example 2999-01-01) is kept and labelled authority current in the recall packet prototype (src/menhir/explorer/recall_packet_prototype_build.py:167-197, 199-201 | src/menhir/explorer/recall_packet_prototype_query.py:289-293, 215-221) [P3]"
+    },
+    {
+      "audit": "X03",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F09",
+      "status": "open",
+      "summary": "ended temporal fact (src/menhir/explorer/recall_packet_prototype_query.py:164-187, 190-212) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F10",
+      "status": "open",
+      "summary": "scalar authority downgraded without full_packet (src/menhir/explorer/recall_packet_prototype_query.py:190-212, 344-351) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F11",
+      "status": "open",
+      "summary": "duplicate uuid (src/menhir/explorer/recall_packet_prototype_query.py:344-351, 380-398) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F12",
+      "status": "open",
+      "summary": "rank-tie order dependence (src/menhir/explorer/recall_packet_prototype_query.py:280-283) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F13",
+      "status": "open",
+      "summary": "scope-only identity match (src/menhir/explorer/recall_packet_prototype_query.py:86-104, 298-306) [P3]"
+    },
+    {
+      "audit": "X01",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F14",
+      "status": "open",
+      "summary": "erasure bypass via identity fallback (src/menhir/explorer/recall_packet_prototype_query.py:298-306, 215-221, 190-191) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F15",
+      "status": "open",
+      "summary": "dead `_relevant/_entry_tokens` (src/menhir/explorer/recall_packet_prototype_query.py:70-83) [P3]"
+    },
+    {
+      "audit": "A08",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F16",
+      "status": "open",
+      "summary": "non-int rank crashes (src/menhir/explorer/recall_packet_prototype_query.py:282) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F17",
+      "status": "open",
+      "summary": "MODE header wording (src/menhir/explorer/recall_packet_prototype_query.py:244, 389-390) [P3]"
+    },
+    {
+      "audit": "A14",
+      "finding_id": "5762781b-08e0-41ad-ba71-602a5b564453/F18",
+      "status": "open",
+      "summary": "timestamps from a different fact (src/menhir/explorer/recall_packet_prototype_query.py:172-187) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "5762781b-08e0-41ad-ba71-602a5b564453",
+  "reviewed_at": "2026-12-16T14:24:18Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.3.8 at c49df407. Lanes (S6.3.8-L1, S6.3.8-L2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.3.8",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "[S6.3.8-L1] Router entry at explorer_app_router.py:103-129 and bench_runs_reader use of build_typed_recall_packet observed; facade re-exports entry points. [S6.3.8-L2] Re-exported via facade and consumed by explorer_app_router bench_task_query_filtered_packet_api (router:583-590), agent-tier gated. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F04, F06, F09, F10, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.8-L1] Findings #1, #2, #4. [S6.3.8-L2] Findings 1, 2 (future/ended rows keep current authority).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F03, F12.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F04, F11.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "See F01, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A08",
+      "notes": "See F02, F16.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A09",
+      "notes": "[S6.3.8-L1] Tuning fields flow via RecallLabTuning.to_domain() at recall_lab.py:68-69 into recall at :821; router wiring checked for I7. [S6.3.8-L2] max_chars/max_general wired from request body to builder (router:588-589); floor/defaults at query:21, 266-277. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F15.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F06, F17.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F07, F08, F10, F13, F18.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings. [S6.3.8-L1] Judge-skip log at :881-885 logs only query_chars and redacted error class; degraded flag at :842 distinguishes failure from empty. [S6.3.8-L2] Finding 10 (selection_mode hides fallback; omitted_count miscounts).",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "See F14.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X02",
+      "notes": "[S6.3.8-L1] Namespace is request-scoped and passed through at recall_lab.py:820; packet builder takes caller-supplied live_graph only, no cross-namespace read in lane files. [S6.3.8-L2] Function joins by UUID only; caller uses one namespace for both task fetch and recall (router:543, 555). No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F08, F09.",
+      "verdict": "fail"
+    }
+  ]
+}

@@ -5,6 +5,8 @@ methods that declare one; neither does, so without the backend guard a client pi
 namespace could close or delete another namespace's todo by uuid. supersede/resolve/reopen/link
 already call `_require_own_todo`; these two did not.
 
+Since #941 that guard is exact: a shared default-silo todo is refused too.
+
 Same minimal-runtime shape as tests/core/test_cf239_corpus_audit_namespace.py.
 """
 
@@ -72,10 +74,32 @@ async def test_pinned_caller_cannot_touch_another_namespaces_todo(op: str) -> No
 @pytest.mark.unit
 @pytest.mark.asyncio
 @pytest.mark.parametrize("op", OPS)
-@pytest.mark.parametrize("owner", ["tenant-a", _DEFAULT])
-async def test_pinned_caller_can_touch_own_or_default_todo(op: str, owner: str) -> None:
-    adapter = _Adapter({"t1": owner})
+async def test_pinned_caller_can_touch_own_todo(op: str) -> None:
+    adapter = _Adapter({"t1": "tenant-a"})
     with _pinned("tenant-a"):
+        assert await getattr(_Runtime(adapter), op)("t1") is True
+    assert adapter.writes == [(op, "t1")]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", OPS)
+async def test_pinned_caller_cannot_close_or_delete_a_shared_todo(op: str) -> None:
+    """#941. This used to be pinned as intended: a scoped read admits a shared default-silo todo,
+    and the guard used that read. Closing or deleting it changes it for every client, so the
+    write rule is exact, as `close_stale_todos` already applies it."""
+    adapter = _Adapter({"t1": _DEFAULT})
+    with _pinned("tenant-a"), pytest.raises(PermissionError, match="shared default namespace"):
+        await getattr(_Runtime(adapter), op)("t1")
+    assert adapter.writes == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", OPS)
+async def test_client_pinned_to_default_still_owns_default_todos(op: str) -> None:
+    adapter = _Adapter({"t1": _DEFAULT})
+    with _pinned(_DEFAULT):
         assert await getattr(_Runtime(adapter), op)("t1") is True
     assert adapter.writes == [(op, "t1")]
 

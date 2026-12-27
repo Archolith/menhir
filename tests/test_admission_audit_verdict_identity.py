@@ -13,6 +13,7 @@ from menhir.infrastructure.view_write_repository import (
     ViewWriteConflict,
     ViewWriteRepositoryMixin,
 )
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 _PAYLOAD = {"requested_source": "user", "effective_source": "agent", "granted": False,
             "turn_evidence_uuid": None, "reason": "no turn_evidence_uuid provided"}
@@ -71,7 +72,7 @@ def _captured_write(monkeypatch, kind_name: str, **payload: Any) -> dict[str, An
         return {"uuid": "u"}
 
     monkeypatch.setattr(repo, "_write_version", fake_write_version)
-    repo.record(kind_name, subject="user-1", namespace="agent-status", **payload)
+    repo.record(kind_name, subject="user-1", namespace="agent-status", **payload, read_epoch=NEW_TEXT)
     return captured
 
 

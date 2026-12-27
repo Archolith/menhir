@@ -17,6 +17,7 @@ from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import ERASED, ErasureCoordinator
+from tests.erasure_retry_claim import claim_for_retry
 
 
 class TwinAdapter:
@@ -126,6 +127,7 @@ def test_crash_between_the_two_deletes_is_replayed_for_both(tmp_path) -> None:
     assert adapter.deleted == ["queue-1"]
 
     adapter.fail_delete.clear()  # the process restarts; the graph is reachable again
+    claim_for_retry(coord.journal)
     outcome, _diagnostics = coord.replay_prepared_row(
         {"op_id": op_id}, owner_token=coord.journal.get(op_id)["owner_token"]
     )

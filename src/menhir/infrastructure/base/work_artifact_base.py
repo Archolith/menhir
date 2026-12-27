@@ -40,6 +40,9 @@ class BaseWorkArtifactRepository(WriteMixin, SnapshotMixin, SourceMixin, Registe
 
     _CONSTRAINT_ERRORS: tuple[type[BaseException], ...] = ()
 
+    def _is_constraint_error(self, exc: BaseException) -> bool:
+        return bool(self._CONSTRAINT_ERRORS) and isinstance(exc, self._CONSTRAINT_ERRORS)
+
     neo4j: Any  # Neo4jRepository
 
     def __init__(self, neo4j: Any) -> None:

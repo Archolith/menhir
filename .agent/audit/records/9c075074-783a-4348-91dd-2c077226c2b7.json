@@ -1,0 +1,351 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "28c6cee1cfac79d4552cf139301715a1bd3b8f47",
+        "path": "src/menhir/access_contract.py"
+      },
+      {
+        "blob": "8f12704055828c7c4dbd4ae5bd27c3a4912482d2",
+        "path": "src/menhir/api/auth_oauth.py"
+      },
+      {
+        "blob": "16834913d52bf082a178aecea60fb12add114ba1",
+        "path": "src/menhir/api/client_policy.py"
+      },
+      {
+        "blob": "3663210b9b858b7ab931fabc92b6321bc37c33c3",
+        "path": "src/menhir/api/mcp_remote.py"
+      },
+      {
+        "blob": "e2f7a66f8263bee2250e084ab85ba5ca14f171b1",
+        "path": "src/menhir/api/oauth_authorize_settings.py"
+      },
+      {
+        "blob": "62d1315d12a98a8aea89f79a748282594039e553",
+        "path": "src/menhir/api/route_tools.py"
+      },
+      {
+        "blob": "df491ac79068a9016529817b13b2adb17a0ad0e9",
+        "path": "src/menhir/api/routes_admin.py"
+      },
+      {
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2",
+        "path": "src/menhir/api/routes_core.py"
+      },
+      {
+        "blob": "a6a382c424dbd0f1befe085b7219f38702e816a4",
+        "path": "src/menhir/api/routes_handlers.py"
+      },
+      {
+        "blob": "ebb98c216bec92bd4ada0a8a562e5e6cdcbca140",
+        "path": "src/menhir/api/routes_support_admin.py"
+      },
+      {
+        "blob": "ae6f2d33d0dc00ef1ce52eb7723f9ebcb0626e50",
+        "path": "src/menhir/api/routes_support_core.py"
+      },
+      {
+        "blob": "f65c64095c4550de5d421c9b60de7a4a2533d859",
+        "path": "src/menhir/api/server_support.py"
+      },
+      {
+        "blob": "53e45c4e1e436906841f380ce75e2149191be8fe",
+        "path": "src/menhir/config/settings_helpers.py"
+      },
+      {
+        "blob": "8d4008eee27b43b41d1eaee739603e164bca7ba6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "d207a5087deea8d4951657cedb95c2ecfba76281",
+        "path": "src/menhir/mcp/contracts_resource.py"
+      },
+      {
+        "blob": "8b6a618d56704c9cc40d1269550b275a85d32239",
+        "path": "src/menhir/mcp/contracts_scope.py"
+      },
+      {
+        "blob": "6c4337fd47e6011c84aece3573c7363a2352c8d3",
+        "path": "src/menhir/mcp/contracts_tool.py"
+      },
+      {
+        "blob": "c6f1c2c993ff22ee70e09955451291a09bfe552e",
+        "path": "src/menhir/mcp/local_profile.py"
+      },
+      {
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6",
+        "path": "src/menhir/mcp/service_access.py"
+      },
+      {
+        "blob": "4c0181b2723b6507311e8c4624660a774e434d7d",
+        "path": "src/menhir/mcp/tool_profiles.py"
+      },
+      {
+        "blob": "35d8bee40201db6bec796a9d29403896dab4e0c2",
+        "path": "src/menhir/tiers.py"
+      },
+      {
+        "blob": "63dd393e8d3635f4cffa72f62300de9d7e137232",
+        "path": "tests/test_client_policy_v3.py"
+      },
+      {
+        "blob": "c2887857545b27174a0d557d9794505d8c7c4796",
+        "path": "tests/test_client_tool_allowlist.py"
+      },
+      {
+        "blob": "a3fb438368631725fa913008c66aeb35928ca007",
+        "path": "tests/test_high_wave11_pin_identity.py"
+      },
+      {
+        "blob": "c394fa76bd9217a108f9bdfe0726612936d5b0e5",
+        "path": "tests/test_loopback_tool_profile.py"
+      },
+      {
+        "blob": "4c5d61a738cbafa4ea576074c98bb59973f07101",
+        "path": "tests/test_mcp_oauth_challenges.py"
+      },
+      {
+        "blob": "c7607e669ca9327bdb11f34538121d88c883a1f1",
+        "path": "tests/test_menhir_client_contract.py"
+      },
+      {
+        "blob": "d426513d20b52a3e33dab01f0269a05111fcfece",
+        "path": "tests/test_production_runtime_surface.py"
+      },
+      {
+        "blob": "4d3c4b5824832fe0b2fcde3110f00e20034a015d",
+        "path": "tests/test_resource_tier_gate.py"
+      },
+      {
+        "blob": "f2f3533ea13edd3cb3b29700c2f33313bb8f33e6",
+        "path": "tests/test_rest_route_tool_allowlist.py"
+      },
+      {
+        "blob": "e6da0c4d6a9d7bbc9ebc1800a8ef4acef902b9b0",
+        "path": "tests/test_update_client_policy.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/api/auth.py",
+      "src/menhir/api/auth_core.py",
+      "src/menhir/api/oauth_as_metadata.py",
+      "src/menhir/api/oauth_authorize_clients.py",
+      "src/menhir/api/oauth_authorize_settings.py",
+      "src/menhir/api/oauth_client_store.py",
+      "src/menhir/api/oauth_token.py",
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_core.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/explorer/explorer_app_helpers.py",
+      "src/menhir/mcp/server.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_client_policy_v3.py tests/test_update_client_policy.py tests/test_production_runtime_surface.py tests/test_client_tool_allowlist.py tests/test_high_wave11_pin_identity.py tests/test_loopback_tool_profile.py tests/test_rest_route_tool_allowlist.py tests/test_mcp_oauth_challenges.py tests/test_resource_tier_gate.py tests/test_menhir_client_contract.py [195 passed, 1 skipped, 40 warnings in 8.49s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "ea97c0cadbdfd1399067e31dbcea53ae3ff065ac039050305a336ae89018045f"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A02",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F01",
+      "status": "open",
+      "summary": "require_client accepts unknown/empty tier (client_policy.py:122) (src/menhir/api/client_policy.py:122) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F02",
+      "status": "open",
+      "summary": "string `scopes` iterated per-character / TypeError (client_policy.py:323,355) (src/menhir/api/client_policy.py:323,355-356; src/menhir/access_contract.py:255-257) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F03",
+      "status": "open",
+      "summary": "canonical primary endpoint accepts userinfo/ports (access_contract.py:129-141) (src/menhir/access_contract.py:129-141) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F04",
+      "status": "open",
+      "summary": "tier classification not total/disjoint in production code, assert vanishes under -O (routes_support_admin.py:181-183,227-232) (src/menhir/api/routes_support_admin.py:181-183,227-232) [P3]; related #1079"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F05",
+      "status": "open",
+      "summary": "imports private _normalize_loopback_profile (local_profile.py:16-18) (src/menhir/mcp/local_profile.py:16-18,80) [P3]"
+    },
+    {
+      "audit": "A03",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F06",
+      "status": "open",
+      "summary": "require_trusted_client_identity returns when no session (service_access.py:392-394) (src/menhir/mcp/service_access.py:392-394) [P3]"
+    },
+    {
+      "audit": "A11",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F07",
+      "status": "open",
+      "summary": "missing tests for L1-L4 (tests/test_client_policy_v3.py:308-340, tests/test_rest_route_tool_allowlist.py:60-171) [P3]"
+    },
+    {
+      "audit": "A04",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F08",
+      "status": "open",
+      "summary": "ClientPolicyAuthority.clients dict mutable under frozen dataclass (client_policy.py:80-85) (src/menhir/api/client_policy.py:80-85) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F09",
+      "status": "open",
+      "summary": "float version 1.0 accepted (client_policy.py:264-272) (src/menhir/api/client_policy.py:264-272) [P3]"
+    },
+    {
+      "audit": "A15",
+      "finding_id": "9c075074-783a-4348-91dd-2c077226c2b7/F10",
+      "status": "open",
+      "summary": "deprecated-op telemetry conflates tier vs allowlist refusal (routes_handlers.py:422-431) (src/menhir/api/routes_handlers.py:422-431 (consumer of routes_support_admin.py:203-224)) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "9c075074-783a-4348-91dd-2c077226c2b7",
+  "reviewed_at": "2026-12-16T14:18:49Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S6.2.2 at c49df407. Lanes (S6.2.2; Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S6.2.2",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; 1 skipped in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "Entry points wired: load_client_policy via server_support production+OAuth, require_client via auth_core, route dependency via routes_core router, loopback via auth/mcp server No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F01, F02, F03, F09.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "See F01, F04, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A04",
+      "notes": "See F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A05",
+      "notes": "No durable multi-step transitions in owned files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A06",
+      "notes": "Duplicate JSON keys, client_ids and labels rejected (client_policy.py:38-44, access_contract.py:219, client_policy.py:359) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "Logs carry label/tool names/tier only (client_policy.py:219-232, routes_support_admin.py:216-224) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No backend adapter in owned files; _BACKEND_METHODS is hand-synced (finding #5)",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A09",
+      "notes": "Settings-to-object wiring verified in server_support.py:89-119 and auth_oauth.py:70-74 No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Per-request route check and per-client profile resolution are bounded by catalog size No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F04, F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No memory-quality subject in this lane",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F10.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No memory-text reads in owned files",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "Namespace pin forced at dispatch (routes_handlers.py:301-371); policy `namespace` field refused if set (client_policy.py:327-333) No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "No effective-time values in owned files",
+      "verdict": "not_run"
+    }
+  ]
+}

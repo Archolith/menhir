@@ -280,7 +280,7 @@ def test_service_forwards_reconcile_attribute_to_the_gate(monkeypatch):
     service._embed_version = None
     service._scalar_history_enabled = False
 
-    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3, reconcile_attribute=True)
+    service.perceive_and_persist([], lambda *a, **kw: "[]", k=3, reconcile_attribute=True, read_epoch=0)
     assert seen.get("reconcile_attribute") is True
     assert seen.get("align_spans") is True
 

@@ -92,7 +92,7 @@ class ProjectionMixin:
             max_edges=max_edges,
         )
 
-    def mark_structure_files_dirty(
+    def mark_structure_files_dirty_detail(
         self,
         paths: list[str],
         project: str | None,
@@ -100,12 +100,30 @@ class ProjectionMixin:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> int:
-        rows = self._store.execute(
+    ) -> tuple[int, str | None]:
+        if project is None:
+            query = """
+            MATCH (f:Entity {structure_role: 'file'})
+            WHERE f.structure_path IN $paths
+            WITH collect(f) AS files,
+                 collect(DISTINCT f.structure_project) AS projects,
+                 count(DISTINCT coalesce(f.structure_project, '')) AS nproj
+            FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
+                SET f.structure_dirty = true,
+                    f.dirty_at = datetime(),
+                    f.last_event_op = $op,
+                    f.last_event_after_hash = $after_hash,
+                    f.last_event_mtime = $mtime,
+                    f.last_event_source_client = $source_client
+            )
+            RETURN CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched,
+                   CASE WHEN nproj = 1 THEN head(projects) ELSE null END AS matched_project
             """
+        else:
+            query = """
             UNWIND $paths AS p
             MATCH (f:Entity {structure_role: 'file', structure_path: p})
-            WHERE $project IS NULL OR f.structure_project = $project
+            WHERE f.structure_project = $project
             SET f.structure_dirty = true,
                 f.dirty_at = datetime(),
                 f.last_event_op = $op,
@@ -113,7 +131,9 @@ class ProjectionMixin:
                 f.last_event_mtime = $mtime,
                 f.last_event_source_client = $source_client
             RETURN count(f) AS matched
-            """,
+            """
+        rows = self._store.execute(
+            query,
             params={
                 "paths": paths,
                 "project": project,
@@ -123,9 +143,29 @@ class ProjectionMixin:
                 "source_client": source_client,
             },
         )
-        return int(rows[0]["matched"]) if rows else 0
+        if not rows:
+            return 0, None
+        row = rows[0]
+        matched = int(row.get("matched") or 0)
+        if matched <= 0:
+            return 0, None
+        matched_project = row.get("matched_project") if project is None else project
+        return matched, (str(matched_project) if matched_project else None)
 
-    def mark_structure_files_dirty_unknown_project(
+    def mark_structure_files_dirty(
+        self,
+        paths: list[str],
+        project: str | None,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> int:
+        return self.mark_structure_files_dirty_detail(
+            paths, project, op, after_hash, mtime, source_client
+        )[0]
+
+    def mark_structure_files_dirty_unknown_project_detail(
         self,
         paths: list[str],
         project: str,
@@ -133,7 +173,7 @@ class ProjectionMixin:
         after_hash: str | None,
         mtime: str | None,
         source_client: str | None,
-    ) -> tuple[bool, int]:
+    ) -> tuple[bool, int, str | None]:
         rows = self._store.execute(
             """
             // structure_path IS NOT NULL lets the (project, path) index serve this; without it: label scan
@@ -145,6 +185,7 @@ class ProjectionMixin:
                 MATCH (f:Entity {structure_role: 'file'})
                 WHERE NOT known AND f.structure_path IN $paths
                 RETURN collect(f) AS files,
+                       collect(DISTINCT f.structure_project) AS projects,
                        count(DISTINCT coalesce(f.structure_project, '')) AS nproj
             }
             FOREACH (f IN CASE WHEN nproj = 1 THEN files ELSE [] END |
@@ -155,7 +196,9 @@ class ProjectionMixin:
                     f.last_event_mtime = $mtime,
                     f.last_event_source_client = $source_client
             )
-            RETURN known, CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched
+            RETURN known,
+                   CASE WHEN nproj = 1 THEN size(files) ELSE 0 END AS matched,
+                   CASE WHEN nproj = 1 THEN head(projects) ELSE null END AS matched_project
             """,
             params={
                 "paths": paths,
@@ -167,9 +210,26 @@ class ProjectionMixin:
             },
         )
         if not rows:
-            return False, 0
+            return False, 0, None
         row = rows[0]
-        return bool(row.get("known")), int(row.get("matched") or 0)
+        known = bool(row.get("known"))
+        matched = int(row.get("matched") or 0)
+        matched_project = row.get("matched_project") if matched > 0 else None
+        return known, matched, (str(matched_project) if matched_project else None)
+
+    def mark_structure_files_dirty_unknown_project(
+        self,
+        paths: list[str],
+        project: str,
+        op: str,
+        after_hash: str | None,
+        mtime: str | None,
+        source_client: str | None,
+    ) -> tuple[bool, int]:
+        known, matched, _ = self.mark_structure_files_dirty_unknown_project_detail(
+            paths, project, op, after_hash, mtime, source_client
+        )
+        return known, matched
 
     def _fetch_linked_entity_rows(self, episode_uuid: str) -> list[dict[str, Any]]:
         from menhir.infrastructure.cypher import non_derived_view_cypher

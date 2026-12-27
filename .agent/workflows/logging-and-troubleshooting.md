@@ -91,12 +91,12 @@ If a background write fails, the next MCP tool call will:
 
 1. Receive an HTTP response with `x-menhir-bg-warnings: ["...error message..."]`
 2. `BackendClient` reads the header and stores warnings in a client-side queue
-3. `BaseTool.execute` drains the queue and appends `[background-error] ...` lines to the tool output
+3. `BaseTool.execute` drains the queue and appends `[background-error] ...` lines to the tool output, or adds a `background_errors` list when the output is a JSON object
 
 The deprecated `x-yawn-bg-warnings` spelling is emitted with the same value during
 the compatibility window so older backend clients continue to surface warnings.
 
-If you see `[background-error]` lines in a tool response, they refer to a previous background write — not the current operation. Check `server.log` for the full traceback.
+If you see `[background-error]` lines or `background_errors` in a tool response, they refer to a previous background write — not the current operation. Check `server.log` for the full traceback.
 
 ## API error envelope
 
@@ -119,6 +119,46 @@ Common cases:
 - unhandled 500s
 
 500 responses should no longer leak raw exception text to clients.
+
+## Logging failures without leaking user data
+
+Exception messages can echo recall query text, memory content or graph data (node ids, facts,
+driver error text that quotes a query). On any path that handles that data:
+
+- Do not log `str(exc)` or `repr(exc)`, and do not use `logger.exception(...)` or
+  `exc_info=True`: both print the message of every exception in the chain.
+- Pass `exc_info=withheld_exc_info(exc)` from `menhir.domain.query_privacy` instead. It keeps
+  the original stack frames and replaces every message with the exception class chain, for
+  example `WithheldMessageError: RuntimeError <- OSError`.
+- Name a query with `query_ref(query)` (`sha256:<12 hex> len=<n>`), never its text. The hash
+  joins to `recall_query_log.query_sha256`.
+- Add data-free fields that make the line useful: the operation, counts, reason codes, and a
+  Neo4j status code such as `Neo.TransientError.Transaction.DeadlockDetected` when the error
+  carries one. Accept only codes that match `Neo.<Classification>.<Category>.<Title>`; a `code`
+  attribute on another library's error can hold anything.
+
+Example (`src/menhir/services/recall_support_frontier.py`):
+
+```python
+except Exception as exc:
+    logger.error(
+        "Frontier apply failed query=%s -> degrading to ScoringService order: %s",
+        query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
+    )
+```
+
+Testing: raise a private marker through a module constant (`raise RuntimeError(MARKER)`), then
+assert `MARKER not in caplog.text` and that the traceback and class chain are present. Write the
+marker through a name, not a literal: the logged traceback includes each frame's source line.
+
+Limits of `withheld_exc_info`:
+
+- An `ExceptionGroup` is logged by its own class name only, not the types of the errors inside.
+- Only the outer exception's frames are shown, not the frames where a chained cause was raised.
+- Tracebacks print source lines, so a literal written in a `raise` line appears in the log.
+  Runtime values never do.
+- Class names are bare, without their module.
+- An exception that was never raised has no stack, so only the class chain is logged.
 
 ## Noise reduction rules
 

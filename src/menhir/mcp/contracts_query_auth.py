@@ -8,10 +8,27 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from collections.abc import Iterable
+
 from menhir.infrastructure.telemetry import record_destructive_op, record_mcp_event
 from menhir.mcp.service_access import get_request_session
 
 _QUERY_AUTH_ALLOWED_TOOLS_CACHE: frozenset[str] | None = None
+# Tool classes pushed by ``register_query_auth_tools`` (called by menhir.mcp.tools once ALL_TOOLS
+# exists), so this module never imports the tool package itself: that import is what used to
+# close the contracts/tools cycle.
+_QUERY_AUTH_REGISTERED_TOOLS: tuple[type, ...] = ()
+
+
+def register_query_auth_tools(tools: Iterable[type]) -> None:
+    """Register the tool classes the query-auth allowlist is computed from.
+
+    Called by ``menhir.mcp.tools`` right after ``ALL_TOOLS`` is built. Registration
+    invalidates the cached allowlist so a later read sees the registered tools.
+    """
+    global _QUERY_AUTH_REGISTERED_TOOLS, _QUERY_AUTH_ALLOWED_TOOLS_CACHE
+    _QUERY_AUTH_REGISTERED_TOOLS = tuple(tools)
+    _QUERY_AUTH_ALLOWED_TOOLS_CACHE = None
 
 
 def _compute_query_auth_allowed_tools() -> frozenset[str]:
@@ -20,27 +37,24 @@ def _compute_query_auth_allowed_tools() -> frozenset[str]:
     Policy: readonly tools (required_tier == "readonly") + add_memory (temporary,
     for header-less connectors; has its own rate budget).
 
-    Cached after first computation to avoid repeated import overhead.
+    Cached after first computation to avoid repeated work. A result computed before any
+    tool class is registered is NOT cached: it would freeze an allowlist of only
+    add_memory for the rest of the process.
     """
     global _QUERY_AUTH_ALLOWED_TOOLS_CACHE
     if _QUERY_AUTH_ALLOWED_TOOLS_CACHE is not None:
         return _QUERY_AUTH_ALLOWED_TOOLS_CACHE
 
-    try:
-        from menhir.mcp.tools import ALL_TOOLS
-        readonly_tools = {
-            tool_cls.name
-            for tool_cls in ALL_TOOLS
-            if hasattr(tool_cls, "name") and getattr(tool_cls, "required_tier", "agent") == "readonly"
-        }
-    except (ImportError, AttributeError, Exception):
-        # Fallback if tools can't be imported yet (e.g., during initial load)
-        # or if the import structure changes. This ensures the system stays operational
-        # even if the auto-computation fails; the manual allowlist is in the docstring.
-        readonly_tools = set()
+    registered = _QUERY_AUTH_REGISTERED_TOOLS
+    readonly_tools = {
+        tool_cls.name
+        for tool_cls in registered
+        if hasattr(tool_cls, "name") and getattr(tool_cls, "required_tier", "agent") == "readonly"
+    }
 
     result = frozenset(readonly_tools | {"add_memory"})
-    _QUERY_AUTH_ALLOWED_TOOLS_CACHE = result
+    if registered:
+        _QUERY_AUTH_ALLOWED_TOOLS_CACHE = result
     return result
 
 

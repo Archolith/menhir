@@ -17,6 +17,7 @@ from menhir.infrastructure.project_scanner import (
     EndpointEntry,
     FileEntry,
     ImportEdge,
+    NameUse,
     NestedRepo,
     ProjectScanResult,
     SymbolEntry,
@@ -91,6 +92,8 @@ def _to_jsonable(value: Any) -> Any:
         return str(value)
     if isinstance(value, dict):
         return {str(k): _to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, frozenset):
+        return [_to_jsonable(v) for v in sorted(value, key=str)]
     if isinstance(value, (list, tuple, set)):
         return [_to_jsonable(v) for v in value]
     return value
@@ -170,7 +173,11 @@ def _project_scan_from_dict(payload: dict[str, Any]) -> ProjectScanResult:
             str(item) for item in payload.get("truncated_symbol_files", []) or []
         ],
         call_edges=[CallEdge(**item) for item in payload.get("call_edges", []) or []],
+        name_uses=(
+            [NameUse(**item) for item in payload["name_uses"]] if payload.get("name_uses") is not None else None
+        ),
         import_sources_unread=[
             str(item) for item in payload.get("import_sources_unread", []) or []
         ],
+        files_unfollowed_imports=int(payload.get("files_unfollowed_imports") or 0),
     )

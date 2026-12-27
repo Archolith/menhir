@@ -93,8 +93,8 @@ def erasure_backfill(
     a missing survivor proves nothing and the row is left NULL.
 
     Rows in mcp_events / extraction_lab_runs that predate lineage carry memory text with no
-    subject, so nothing can derive one. They are reported, and --redact-unaddressable erases
-    them. That destroys historical telemetry and cannot be undone, which is why it is separate
+    subject, so nothing can derive one. Opening the store clears the mcp_events rows that have no
+    key at all, once. What is left is reported, and --redact-unaddressable erases it. That destroys historical telemetry and cannot be undone, which is why it is separate
     and opt-in: the alternative is retaining content that no erasure request can ever reach.
     """
     import json
@@ -102,29 +102,69 @@ def erasure_backfill(
     configure_logging()
     from menhir.config import MemorySettings
     from menhir.core import build_memory_services
+    from menhir.infrastructure.graph_backend import release_runtime_graph_store
     from menhir.infrastructure.graph_operations import GraphOperationsJournal
     from menhir.services.erasure_backfill import run_backfill
 
     settings = MemorySettings.from_env()
     built = build_memory_services(settings)
-    db_path = GraphOperationsJournal().db_path
-    from menhir.infrastructure.telemetry import connect_telemetry_db
-
-    conn = connect_telemetry_db(db_path)
     try:
-        report = run_backfill(
-            conn,
-            built.graph_adapter,
-            dry_run=not apply,
-            redact_unaddressable=redact_unaddressable,
-        )
+        db_path = GraphOperationsJournal().db_path
+        from menhir.infrastructure.telemetry import connect_telemetry_db
+
+        conn = connect_telemetry_db(db_path)
+        try:
+            report = run_backfill(
+                conn,
+                built.graph_adapter,
+                dry_run=not apply,
+                redact_unaddressable=redact_unaddressable,
+            )
+        finally:
+            conn.close()
+        if json_mode:
+            typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+        else:
+            typer.echo(report.render())
     finally:
-        conn.close()
+        release_runtime_graph_store(built)
+
+
+@app.command("erasure-blank-views")
+def erasure_blank_views(
+    apply: bool = typer.Option(False, "--apply", help="Write changes (default is a preview)"),
+    json_mode: bool = typer.Option(False, "--json", help="Emit machine-readable JSON"),
+) -> None:
+    """Blank the text of Views retired by erasures done before #901.
+
+    Preview by default. Blanking cannot be undone: the text and value properties of a retired
+    View are emptied or dropped, and only its identity, classification and lifecycle stamps are
+    kept. Only Views reachable through outgoing SUPERSEDES edges from a View an erasure retired
+    are found; older versions not linked to an erased View cannot be found.
+    """
+    import json
+
+    try:
+        from menhir.config import MemorySettings
+        from menhir.env_file import load_menhir_env
+        from menhir.infrastructure.graph_backend import open_graph_store
+        from menhir.infrastructure.logging_config import configure_logging
+        from menhir.services.view_erase_cleanup import run_view_erase_cleanup
+
+        load_menhir_env()
+        configure_logging()
+        settings = MemorySettings.from_env()
+        with open_graph_store(settings) as store:
+            report = run_view_erase_cleanup(store, apply=apply)
+    except Exception as exc:
+        typer.echo(type(exc).__name__)
+        raise typer.Exit(3) from exc
 
     if json_mode:
         typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
     else:
         typer.echo(report.render())
+    raise typer.Exit(0 if report.ok else 1)
 
 
 @app.command("saga-preflight")
@@ -146,16 +186,19 @@ def saga_preflight(
     configure_logging()
     from menhir.config import MemorySettings
     from menhir.core import build_memory_services
+    from menhir.infrastructure.graph_backend import release_runtime_graph_store
     from menhir.services.saga_preflight import build_default_dispatcher, run_preflight
 
     settings = MemorySettings.from_env()
     built = build_memory_services(settings)
-    report = run_preflight(build_default_dispatcher(built.graph_adapter))
-
-    if json_mode:
-        typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
-    else:
-        typer.echo(report.render())
+    try:
+        report = run_preflight(build_default_dispatcher(built.graph_adapter))
+        if json_mode:
+            typer.echo(json.dumps(report.as_dict(), indent=2, sort_keys=True))
+        else:
+            typer.echo(report.render())
+    finally:
+        release_runtime_graph_store(built)
     raise SystemExit(0 if report.clean else 1)
 
 

@@ -9,10 +9,21 @@ user-stated items is unchanged.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from menhir.domain.self_identity import GATE_APPROVED_HUMAN_SOURCES
+
+
+def _iter_values(value: object) -> Iterable[object]:
+    """Iterate sequence/set values without splitting bare str or crashing on non-iterables."""
+    if value is None or isinstance(value, (bytes, bytearray)):
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    if isinstance(value, Iterable):
+        return value
+    return ()
 
 _MAX_TURN_EVIDENCE_IDS = 5
 # Values Graphiti writes to Episodic.source before Menhir stamps the real one.
@@ -42,7 +53,7 @@ class RecallProvenance:
 
 
 def derive_recall_provenance(row: Mapping[str, object]) -> RecallProvenance:
-    raw_sources = row.get("sources") or []
+    raw_sources = _iter_values(row.get("sources"))
     # Graphiti's own episode-type default ('message', ...) is not a Menhir source stamp.
     sources = sorted(
         {
@@ -70,7 +81,13 @@ def derive_recall_provenance(row: Mapping[str, object]) -> RecallProvenance:
     if first_seen is not None and not isinstance(first_seen, str):
         iso = getattr(first_seen, "isoformat", None)
         first_seen = iso() if callable(iso) else str(first_seen)
-    turn_ids = sorted({str(t) for t in (row.get("turn_evidence_ids") or []) if t is not None})
+    turn_ids = sorted(
+        {
+            str(t).strip()
+            for t in _iter_values(row.get("turn_evidence_ids"))
+            if t is not None and str(t).strip()
+        }
+    )
     return RecallProvenance(
         said_by=said_by,
         sources=tuple(sources),

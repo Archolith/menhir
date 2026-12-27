@@ -1,0 +1,295 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "641208712b93158603346d654a87c5c5a0b60ae5",
+        "path": "src/menhir/services/seam_types.py"
+      },
+      {
+        "blob": "49a0dc4940c42d6a69d3cdcfc1aa94e545e41313",
+        "path": "src/menhir/services/typed_scalar_rules_grounding.py"
+      },
+      {
+        "blob": "7ffb90127b5114c2aed7f463b8448b3365aa849b",
+        "path": "src/menhir/services/typed_scalar_rules_parse.py"
+      },
+      {
+        "blob": "91704c91eb0819092d1779eff70108ed3048ba3f",
+        "path": "src/menhir/services/typed_scalar_rules_prompt.py"
+      },
+      {
+        "blob": "ef3de9045da210499415bbb0b019cd06af161ef7",
+        "path": "src/menhir/services/typed_scalar_rules_proposal.py"
+      },
+      {
+        "blob": "c3a737f48dcc6ee06922a2f601b3aa22e2c63356",
+        "path": "src/menhir/services/typed_scalar_rules_source.py"
+      },
+      {
+        "blob": "058ee95882c76ff6f04fe7fd56a2fcecf9dc1ce1",
+        "path": "tests/test_boolean_polarity_consistency.py"
+      },
+      {
+        "blob": "ff61e62395200fae2abc4e9019c1bc3fac32ce41",
+        "path": "tests/test_clock_time_source_canonicalization.py"
+      },
+      {
+        "blob": "4f6db9065af1f242a2a49c7e2de50f639d99537c",
+        "path": "tests/test_count_integer_source_canonicalization.py"
+      },
+      {
+        "blob": "dfb84f0650371f874886b60fe9d14c5d1b38c214",
+        "path": "tests/test_cumulative_activity_scalars.py"
+      },
+      {
+        "blob": "c174eb3c072a5fa810294392b732d8957965f6b7",
+        "path": "tests/test_duration_unit_canonicalization.py"
+      },
+      {
+        "blob": "8ef456917abcf7dc10cfedd8711f8adf1420573a",
+        "path": "tests/test_frequency_identity_regression.py"
+      },
+      {
+        "blob": "cb312a644e996dfdfdeb13a27e95d846cc3c3579",
+        "path": "tests/test_measurement_unit_canonicalization.py"
+      },
+      {
+        "blob": "c3848392077767bae3fdc340cf569a3c6d1895b3",
+        "path": "tests/test_money_currency_canonicalization.py"
+      },
+      {
+        "blob": "29c216082087e852e5cdbffa4147d1739f0ecb10",
+        "path": "tests/test_numberless_count_stop.py"
+      },
+      {
+        "blob": "01d34d1f3b813ddc4f5c454c0d5f57e66efbf8b1",
+        "path": "tests/test_scalar_compound_number_words.py"
+      },
+      {
+        "blob": "a555e538bf13158e19b7ce4e8b59846ccdb44a2a",
+        "path": "tests/test_scalar_correction.py"
+      },
+      {
+        "blob": "bc45e59284a3350f3a0e611f69712238adf03887",
+        "path": "tests/test_scalar_decimal_equality.py"
+      },
+      {
+        "blob": "589b9f33326839098be3f05228f9116a6a282324",
+        "path": "tests/test_scalar_ended_state.py"
+      },
+      {
+        "blob": "09ed50728917d7eab2a1747a1712c6c0d85dda5f",
+        "path": "tests/test_scalar_lenient_defaults.py"
+      },
+      {
+        "blob": "0b92de5b5dd0c73a5e052d7445fdfeb0ab36d620",
+        "path": "tests/test_scalar_value_in_quote.py"
+      },
+      {
+        "blob": "6260cfb80c731241f30080da9b98d445020453ab",
+        "path": "tests/test_status_identity_canonicalization.py"
+      },
+      {
+        "blob": "5da567c0b11d9202c799ffe6135eee82de4e217e",
+        "path": "tests/test_typed_scalar_perception.py"
+      },
+      {
+        "blob": "042ac2093eea016f59795359bd6a270137e17142",
+        "path": "tests/test_typed_scalar_prompt_third_party_subject.py"
+      },
+      {
+        "blob": "0e2be7c04b432953674de7831f41a3b1cf8a8abb",
+        "path": "tests/test_weekday_canonicalization.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/services/typed_scalar_rules.py",
+      "src/menhir/services/typed_scalar_rules_binding.py",
+      "src/menhir/services/typed_scalar_rules_commit.py",
+      "src/menhir/services/typed_scalar_rules_gate.py",
+      "src/menhir/services/typed_scalar_rules_grounding.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_boolean_polarity_consistency.py tests/test_clock_time_source_canonicalization.py tests/test_count_integer_source_canonicalization.py tests/test_cumulative_activity_scalars.py tests/test_duration_unit_canonicalization.py tests/test_frequency_identity_regression.py tests/test_measurement_unit_canonicalization.py tests/test_money_currency_canonicalization.py tests/test_numberless_count_stop.py tests/test_scalar_compound_number_words.py tests/test_scalar_correction.py tests/test_scalar_decimal_equality.py tests/test_scalar_ended_state.py tests/test_scalar_lenient_defaults.py tests/test_scalar_value_in_quote.py tests/test_status_identity_canonicalization.py tests/test_typed_scalar_perception.py tests/test_typed_scalar_prompt_third_party_subject.py tests/test_weekday_canonicalization.py [352 passed, 1 warning in 18.29s]",
+        "result": "pass"
+      },
+      {
+        "command": "online Neo4j/FalkorDB backend and E2E suites for this unit (skipped: offline run only)",
+        "result": "not_run"
+      }
+    ],
+    "unit_definition_digest": "84934905560c56c28cc6167a8982ddc8f4b214894e4cdef683be90977ff58e67"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "A14",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F01",
+      "status": "open",
+      "summary": "boolean polarity: `have not` / `have no` / `has never` classify True (POSITIVE_RE has no negation guard), so a correct False row is dropped as boolean (src/menhir/services/typed_scalar_rules_proposal.py:491-502) [P2]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F02",
+      "status": "open",
+      "summary": "abbreviated duration units (mins/min/hrs) have no factor -> row dropped duration_unit_unresolved; grounding accepts abbreviations (src/menhir/services/typed_scalar_rules_source.py:80-84) [P3]"
+    },
+    {
+      "audit": "A06",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F03",
+      "status": "open",
+      "summary": "`_parse_json_array` '+digit' rescue mutates string contents (\"dose: +5 mg\" -> \"dose: 5 mg\"), misses `[+1, +2]`, uppercase ```JSON fence fails whole sa (src/menhir/services/typed_scalar_rules_proposal.py:125-126) [P3]"
+    },
+    {
+      "audit": "A13",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F04",
+      "status": "open",
+      "summary": "docstrings say claim_ordinal always 0; counting_consolidation_run.py:246 passes COUNTING_CLAIM_ORDINAL and source_key includes it (src/menhir/services/typed_scalar_rules_parse.py:110-113) [P3]"
+    },
+    {
+      "audit": "A12",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F05",
+      "status": "open",
+      "summary": "three divergent number-word/unit vocabularies (source.py, proposal.py, grounding.py); L2 is one concrete divergence (src/menhir/services/typed_scalar_rules_source.py:36-64,80-95) [P3]"
+    },
+    {
+      "audit": "A02",
+      "finding_id": "4f18351c-dc0d-4989-ac5c-c277f2d78a76/F06",
+      "status": "open",
+      "summary": "frequency unit not singularized outside the interval-normalizer path; `_canon_modifier` (source.py:154-157) only lowercases/joins, so 'weeks' vs 'week (src/menhir/services/typed_scalar_rules_parse.py:219-223,254-255,302-307,419-421) [P3]"
+    }
+  ],
+  "linked_review_path": null,
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "repository": "Archolith/menhir",
+  "review_uuid": "4f18351c-dc0d-4989-ac5c-c277f2d78a76",
+  "reviewed_at": "2026-12-16T06:37:21Z",
+  "reviewed_commit": "c49df4070211811815c4425f8e7da19a6f9ee7ca",
+  "reviewer": "claude-code (Ember lanes via delegate + Sonnet verification)",
+  "schema": 1,
+  "scope_notes": "Review of S2.1.1 at c49df407. Lanes (Meta muse-ember-1.1 via delegate route meta-ember-proxy) were read-only and executed nothing; the orchestrator and Sonnet confirmers executed offline repros for load-bearing claims. Open findings are tracked in GitHub issues.",
+  "supersedes_review_uuid": null,
+  "unit": "S2.1.1",
+  "unknowns": [
+    "Online Neo4j/FalkorDB tests were not run (offline unit tests only; skips in the pytest run are online-backend tests).",
+    "Findings marked 'confirmed (code)' were established by reading code, not by execution."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "`extract_typed_scalars_once`/`parse_scalar_row` are the supported entry points and are exercised via the perception facade in the listed tests. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F02, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "Admission/grounding gates fail closed to drops; no forbidden proposal state constructed in the read code. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "Pure functions over injected `llm_complete`; no shared mutable state beyond import-time immutable tables. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "Malformed responses yield zero rows plus drop/unclean signals; the lane writes nothing durable. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A07",
+      "notes": "Drop reasons are short codes only; no episode text or secrets logged in these files. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "Single `LlmComplete` seam in seam_types.py:21; domain `validate_value` is the value contract. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification; lane claims dropped on verification: S2.1.1/L4. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A10",
+      "notes": "Work is bounded by episodes × rows; no unbounded loops in the lane. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A11",
+      "notes": "Lane reported fail; its findings for this code were dropped or disproved on verification. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F05.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "See F01.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A15",
+      "notes": "`on_drop`/`on_unclean` distinguish malformed/unread samples from legitimate absence without sensitive content. No kept findings.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X01",
+      "notes": "No erasure-marker handling in this lane; episodes arrive pre-fenced from callers",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X02",
+      "notes": "No namespace reads/writes in this lane; only caller-supplied episodes are touched",
+      "verdict": "not_run"
+    },
+    {
+      "audit": "X03",
+      "notes": "Effective-time disposition is delegated to the temporal module (I6), not verifiable from this lane's files alone",
+      "verdict": "not_run"
+    }
+  ]
+}

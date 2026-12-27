@@ -71,7 +71,7 @@ def _caller_identity() -> tuple[str | None, str | None, str | None, str | None]:
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
-DEFAULT_MCP_TIMEOUT = int(os.getenv("MENHIR_MCP_TIMEOUT", "120"))
+DEFAULT_MCP_TIMEOUT = int(os.getenv("MENHIR_MCP_TIMEOUT", "120").strip() or "120")
 
 #: Stand-in preview for a call refused before the authorization gates published its arguments
 #: (CF-118). A marker rather than NULL: NULL would be indistinguishable from a caller that sent

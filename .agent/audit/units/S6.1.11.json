@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "S6.1.11",
+  "title": "Shared MCP response formatters",
+  "responsibility": "Shape memory items, flagged pins, queue summaries and operator warnings into the compact payloads MCP tools return.",
+  "parent": "S6.1",
+  "risk": "low",
+  "owns": [
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/formatters_core.py",
+    "src/menhir/mcp/formatters_memory.py",
+    "src/menhir/mcp/formatters_warnings.py"
+  ],
+  "watches": [],
+  "entry_points": [
+    "src/menhir/mcp/formatters_warnings.py#session_start_warning_lines",
+    "src/menhir/mcp/formatters_core.py#_parse_graph_datetime",
+    "src/menhir/mcp/formatters_memory.py#_compact_memory_item",
+    "src/menhir/mcp/formatters_memory.py#_compact_scored_item",
+    "src/menhir/mcp/formatters_memory.py#_flagged_pin_item",
+    "src/menhir/mcp/formatters_warnings.py#_operator_warning_line"
+  ],
+  "tests": [
+    "tests/test_mcp_formatters.py",
+    "tests/test_formatter_temporal_rung1.py",
+    "tests/test_operator_warnings.py",
+    "tests/test_add_memory_unrecallable_warning.py",
+    "tests/test_conflict_operator_warning.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "src/menhir/mcp/formatters_core.py: _coerce_iso returns None for None and for blank strings, uses isoformat() when the value has it, and _parse_graph_datetime returns None when parse_iso8601 fails and otherwise normalizes naive datetimes to UTC and converts aware ones to UTC (16-34)."
+    },
+    {
+      "id": "I2",
+      "text": "src/menhir/mcp/formatters_memory.py: _compact_memory_item always emits uuid, name, scope, type, tag and an excerpted summary, adds similarity only when present, adds provenance only when provenance_label is not None, and expands the stale_anchor fields only when stale_anchor_info reports stale_anchor true (76-105)."
+    },
+    {
+      "id": "I3",
+      "text": "src/menhir/mcp/formatters_memory.py: _flagged_pin_item clips the pin text to _FLAGGED_PIN_TEXT_LIMIT (1000) characters with an ellipsis and sets summary_truncated, and always sets pin_scope from bootstrap_scope and pin_priority as an int defaulting to 0 (108-126)."
+    },
+    {
+      "id": "I4",
+      "text": "src/menhir/mcp/formatters_memory.py: _compact_scored_item derives relevance from the semantic_similarity breakdown (high at >= 0.7, medium at >= 0.4, else low), sets relevance_basis to 'rank_score_threshold_not_similarity', and returns early in compact mode before adding type and breakdown (223-318)."
+    },
+    {
+      "id": "I5",
+      "text": "src/menhir/mcp/formatters_warnings.py: _standing_unrecallable_count memoizes the FAILED count for _STUCK_COUNT_TTL_S (60s) in the module global _stuck_count_cache and returns the cached value or 0 instead of raising when the overview read fails (35-52)."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/mcp/formatters_warnings.py: _operator_warning_line returns None for non-dict entries, for provider_auth/provider_billing entries with an empty summary, for conflicts entries whose two counts are both <= 0, and for failed_episodes entries with count <= 0, and renders unknown kinds from their own summary (125-187)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

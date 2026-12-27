@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from menhir.infrastructure.paths import telemetry_db_path
-from menhir.infrastructure.telemetry.schema_migrations import ensure_lineage_columns
+from menhir.infrastructure.telemetry.schema_migrations import (
+    clear_saved_audit_details_or_warn,
+    clear_unreachable_call_text_or_warn,
+    clear_saved_lab_runs_once,
+    ensure_lineage_columns,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -303,8 +308,8 @@ class McpTelemetryStore(
                     )
                     """
                 )
-                # Self-reported recall usefulness (R8: agent_inference grade — an
-                # operational quality signal only; it never feeds memory heat/promotion).
+                # Legacy: self-reported recall ratings. No longer written; kept for existing
+                # data, which erasure, export, scrubbing and pruning still cover.
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS recall_receipts (
@@ -364,7 +369,7 @@ class McpTelemetryStore(
                     ON recall_lab_runs (recorded_at)
                     """
                 )
-                # Durable Extraction Lab experiments (Recall Labs Phase 0 extension --
+                # Extraction Lab runs saved by older versions; new runs are not saved (Phase 0 extension --
                 # see .agent/archive/plans/menhir-belief-supersession-code-mapped-plan.md). Mirrors
                 # recall_lab_runs' shape; arms_json carries gold-score summaries instead of
                 # retrieval-hit summaries.
@@ -390,6 +395,17 @@ class McpTelemetryStore(
                 # this module is budgeted as a thin connection+schema owner.
                 ensure_lineage_columns(conn)
                 conn.commit()
+                try:
+                    clear_saved_lab_runs_once(conn)
+                except sqlite3.Error as exc:
+                    # Erases need this store, so old lab runs must not keep it closed.
+                    conn.rollback()
+                    logger.warning(
+                        "Could not delete saved lab runs in %s; the next start tries again: %s",
+                        self.db_path, exc,
+                    )
+                clear_saved_audit_details_or_warn(conn, self.db_path)
+                clear_unreachable_call_text_or_warn(conn, self.db_path)
             self._initialized = True
 
 

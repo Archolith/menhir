@@ -62,7 +62,7 @@ def test_writer_scrubs_signatures_that_did_not_come_from_the_scanner(monkeypatch
 
 def test_writer_redacts_unquoted_credentials_but_skips_empty_signatures(monkeypatch) -> None:
     monkeypatch.delenv("MENHIR_SECRET_POLICY", raising=False)
-    token = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGhIj"
+    token = "ghp_" + "AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGhIj"
     out = structure_queries._scrub_signature(f"def f(token={token})")
     assert token not in out
     assert "REDACTED" in out

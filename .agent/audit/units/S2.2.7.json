@@ -6,12 +6,15 @@
   "parent": "S2.2",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/scalar_read_guards.py",
     "src/menhir/infrastructure/scalar_view_repository.py",
     "src/menhir/infrastructure/view_models_scalar.py",
     "src/menhir/infrastructure/view_query_repository.py"
   ],
   "watches": [
     "src/menhir/api/routes_recall.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/retirement_marker.py",
     "src/menhir/infrastructure/memory_graph_adapter_views.py",
     "src/menhir/infrastructure/scalar_projection_materializer.py",
     "src/menhir/services/recall_pipeline_run.py",

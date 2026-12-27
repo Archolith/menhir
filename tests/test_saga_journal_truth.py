@@ -71,6 +71,7 @@ def _merge(journal, owner: str, *, survivor: str = "sur", absorbed: str = "abs")
         request_json=json.dumps({"survivor_uuid": survivor, "absorbed_uuid": absorbed}),
         target_key=f"{survivor}|{absorbed}",
         owner_token=owner,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 

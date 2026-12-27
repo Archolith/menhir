@@ -52,7 +52,9 @@ class ArtifactRelationshipsTool(BaseTextTool):
         )
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
-        data = await backend.get_artifact_relationships(artifact_uuid)
+        ns = namespace.strip() or None
+        scope = {"namespace": ns} if ns is not None else {}
+        data = await backend.get_artifact_relationships(artifact_uuid, **scope)
         if not data:
             raise McpToolRefusal(f"Artifact {artifact_uuid} not found", code="not_found")
 
