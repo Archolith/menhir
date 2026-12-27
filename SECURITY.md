@@ -40,8 +40,11 @@ These are deliberate and documented, so please do not report them as findings:
   threat model this posture sits inside.
 - **Namespaces are not a security boundary.** A namespace organizes memory by project or
   purpose; it does not control who may read or write it. Memory crossing from one namespace
-  to another is a correctness bug, so report it as a normal public issue. See "Namespaces are
-  not tenancy" in the README.
+  to another is a correctness bug, so report it as a normal public issue. Pinning a client to
+  a namespace (`MENHIR_CLIENT_NAMESPACES`) is part of that organization, not access control. A
+  client that gets around its pin is a normal public bug, unless it also gets past its tool
+  limits, gains a higher access tier or skips authentication. See "Namespaces are not tenancy"
+  in the README.
 - **Loopback no-auth mode.** With no key configured, the server serves an unauthenticated
   API on loopback. It refuses to bind a non-loopback address in that state unless
   `MENHIR_ALLOW_INSECURE_REMOTE_NO_AUTH=1` is set, which is documented as unsafe.
