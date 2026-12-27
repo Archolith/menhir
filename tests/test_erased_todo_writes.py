@@ -261,6 +261,8 @@ def test_a_partial_write_leaves_only_stamped_or_reachable_nodes(engine: str) -> 
     assert len(plan) == WRITER_STATEMENTS[engine]
     assert result["reminder_uuid"] is not None
     assert len(result["locations"]) == 1
+    # The complete write too: on FalkorDB it is one statement, so a failure below leaves nothing.
+    _assert_stamped_or_reachable(engine, planned.writes)
 
     for index in range(len(plan)):
         store = _store(engine, fail_at=index)

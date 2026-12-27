@@ -293,6 +293,10 @@ def test_create_todo_link_statement_params_scope_to_todo_namespace() -> None:
     scope = tenant_scope_params(normalize_namespace("team"))
     expected = {"uuid": result["uuid"], "ep": "episode-1", **scope}
     assert {key: params[key] for key in expected} == expected
+    # The link shares its statement with the todo; nothing beyond the todo's own values is sent.
+    todo_keys = {"content", "code_ref", "priority", "source", "namespace", "due_date", "now"}
+    assert set(params) == set(expected) | todo_keys
+    assert params["namespace"] == "team"
 
 
 def test_create_todo_blank_content_refuses_with_no_statement_run() -> None:
