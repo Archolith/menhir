@@ -5,13 +5,14 @@ Part of menhir.api.routes_support; re-exported by that facade.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 from pydantic import BaseModel, Field
 from menhir.domain.context_packing import (
     CONTEXT_DEFAULT_TOKENS,
     CONTEXT_MAX_PUBLIC_TOKENS,
     CONTEXT_MIN_PUBLIC_TOKENS,
 )
+from menhir.domain.turn_evidence_payload import TurnEvidencePayload
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
 
 class BootstrapContextRequest(BaseModel):
@@ -105,35 +106,8 @@ class MemoryResponse(BaseModel):
     entities_linked: int | None = None
 
 
-class TurnEvidenceRequest(BaseModel):
-    """A candidate user turn a host lifecycle producer's deterministic triage judged may hold durable
-    evidence (ADR 0001). The producer captures the declarant and the triage reasons; the server never
-    infers them and never runs an LLM here. Only `text` (+ role) is required."""
-    text: str
-    role: str = "user"
-    declarant: str | None = None
-    session_id: str | None = None
-    # Optional world time for replay/import producers. Live hooks omit this; recorded_at remains the
-    # server receive time and processing cursor.
-    occurred_at: str | None = None
-    namespace: str | None = None
-    source_kind: str = "unknown"
-    source_id: str | None = None
-    # Additive provenance labels (which producer captured this, at what version). Optional so
-    # existing clients that omit them keep working unchanged; the server stores nulls.
-    source_client: str | None = None
-    hook_version: str | None = None
-    cwd: str | None = None
-    transcript_path: str | None = None
-    triage_reason: list[str] | None = None
-    triage_version: str | None = None
-    metadata: dict[str, Any] | None = None
-    turn_key: str | None = None
-    # Stable per-prompt id (Claude Code `prompt_id` UUID, CC v2.1.196+): unique per genuine turn, stable
-    # across a double-fired retry. When present the server keys idempotency on it so two genuine
-    # repetitions of the same text stay distinct evidence sources (G18). Optional -- older/other
-    # producers omit it and the server falls back to text-keying.
-    prompt_id: str | None = None
+class TurnEvidenceRequest(TurnEvidencePayload):
+    """A candidate user turn selected by the producer's deterministic triage (ADR 0001)."""
 
 
 class EpisodeAdmissionRequest(BaseModel):
