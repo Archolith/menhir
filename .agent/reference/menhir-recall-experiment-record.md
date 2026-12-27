@@ -7,12 +7,16 @@ artifact_status: COMPLETE
 
 # Recall experiment record
 
-Last updated 2026-11-06.
+Last updated 2026-12-22.
+
+Results after 2026-11-06, and the list of open ideas, are kept in the experiment registry in
+[archolith-bench](https://github.com/Archolith/archolith-bench): `experiments/README.md`. Look there
+first and add new results there. This record explains the earlier tests in more depth.
 
 Kept so recall ideas aren't retested without a new reason. It records what has been tried, on which
 part of recall and which data, what it showed, and what is still open. Consumers: #515 (can recall
 tell whether it holds an answer), #516 (entity recall options) and #433 (what scores mean). Read this
-before proposing a recall change, and add new results here.
+before proposing a recall change.
 
 This note authorizes no implementation.
 
@@ -26,7 +30,7 @@ This note authorizes no implementation.
   the question, but that isn't the same as the answer not being in memory.
 - With distractors, the main failure is evidence not reaching the top 10. Reading top 30 on a flag
   recovers most of the lost accuracy but doesn't fix confident wrong answers.
-- Keyword search and reranking have not been tested on episodes.
+- Keyword search has not been tested on episodes. Reranking has only been tested offline.
 
 ## How recall is built
 
@@ -159,13 +163,15 @@ once, and `_abs` is 30 questions.
 
 ## Not tested yet
 
-These are open, not ruled out. Earlier negative results don't cover them.
+These are open, not ruled out. Earlier negative results don't cover them. Two rows from the
+November list were tested in December on LongMemEval-S (423 questions, full haystacks) and are
+marked below.
 
 | Idea | Why it's open | Issue |
 |---|---|---|
-| Spread on vs off at pool scale | Only measured on o500, median 2 sessions. On pools of about 20 sessions it may cost same-session evidence its slot. This is a hypothesis | #515 |
+| Spread on vs off at pool scale | Tested with 7 episodes instead of 10: 363 vs 369, no gain (registry `closest-first-7`). Spread off with 10 is still open | #515 |
 | Keyword search over episodes | Past BM25 work was on entity search | #515 |
-| Reranking episodes | The July probe was on entity gating. The 11-06 root-cause read against a reranker came from o500, which has no distractors | #515 |
+| Reranking episodes | Offline only: it shows the evidence more often, but answers were never scored (registry `rerank-source-messages`) | #515 |
 | Always reading top 30 | The remaining test for confident wrong answers | #515 |
 | Entity value on merged pools | Decides how much entity work matters | #516 |
 | Summary similarity with controls | The `user` entity and length weren't controlled in the registered test | #516 |
