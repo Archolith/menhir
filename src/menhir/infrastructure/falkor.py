@@ -470,6 +470,7 @@ class FalkorLiteRepository:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
                     # The new server's socket file can exist just before it accepts connections, so
                     # opening retries. Opening writes nothing; every later command must not retry.
+                    # The retries also apply while a large file loads: up to about a minute.
                     db = FalkorDB(
                         str(self.path), retry=Retry(ConstantBackoff(0.05), 10), socket_timeout=None
                     )

@@ -25,7 +25,10 @@ from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure import process_liveness
-from menhir.infrastructure.graph_backend import GraphBackend, GraphOperationNotImplemented
+from menhir.infrastructure.graph_backend import (
+    GraphBackend,
+    GraphOperationNotImplemented,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,7 @@ class PreflightReport:
 
     def render(self) -> str:
         """A human-readable summary. This is what an operator actually reads before deciding."""
+        timeout = self.client_read_timeout_s if self.client_read_timeout_measured else "not measured"
         lines = [
             f"saga recovery preflight (run {self.run_id})",
             f"  host                   : {self.hostname}",
@@ -123,7 +127,7 @@ class PreflightReport:
             f"  oldest PREPARED age    : {self.oldest_prepared_age_seconds}",
             f"  PID namespace asserted : {self.pid_namespace_asserted}",
             f"  writers gate-aware     : {self.writers_gate_aware}",
-            f"  client read timeout    : {self.client_read_timeout_s}",
+            f"  client read timeout    : {timeout}",
             f"  by kind                : {self.counts_by_kind or '{}'}",
             f"  by outcome             : {self.counts or '{}'}",
         ]
