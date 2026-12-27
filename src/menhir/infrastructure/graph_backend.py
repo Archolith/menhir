@@ -172,6 +172,11 @@ class GraphBackend(ABC):
         """Per namespace: active erasure ops and queue episodes a worker may still embed."""
         raise GraphOperationNotImplemented(self.name, "episodes.reembed_scope_state")
 
+    @property
+    def embedded(self) -> bool:
+        """Whether Menhir runs the graph server itself, on this machine."""
+        raise GraphOperationNotImplemented(self.name, "connection.embedded")
+
     def client_read_timeout_seconds(self) -> float | None:
         raise GraphOperationNotImplemented(self.name, "connection.client_read_timeout")
 

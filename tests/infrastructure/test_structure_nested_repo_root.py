@@ -767,7 +767,7 @@ class _EmptyRepo:
 
 def test_publication_statement_threads_nested_target_into_contains_repo() -> None:
     """Offline: the composed FalkorDB command links the umbrella to its resolved child."""
-    from menhir.infrastructure import falkor
+    from menhir.infrastructure.falkor_structure_publication import project_publication_statement
     from menhir.infrastructure.structure_write_fence import IdentityClaim
 
     root = "/srv/umbrella"
@@ -790,7 +790,7 @@ def test_publication_statement_threads_nested_target_into_contains_repo() -> Non
     )
     targets = {"apps/child": NestedTarget("child-id", "child-name", ("child-id",))}
 
-    statement, params = falkor._project_publication_statement(
+    statement, params = project_publication_statement(
         _EmptyRepo(), claim, scan, "session", "user", nested_targets=targets
     )
 

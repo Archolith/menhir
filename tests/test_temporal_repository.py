@@ -253,7 +253,7 @@ def test_create_temporal_encodes_now_on_falkor() -> None:
     repo = TemporalRepository(neo4j)
 
     with patch(
-        "menhir.infrastructure.temporal_repository.encode_instant",
+        "menhir.infrastructure.falkor_instant.encode_instant",
         return_value="encoded-now",
     ) as mock_encode:
         repo.create_temporal(content="renew passport", target_date="2027-02-16")
@@ -268,7 +268,7 @@ def test_complete_temporal_encodes_now_on_falkor() -> None:
     repo = TemporalRepository(neo4j)
 
     with patch(
-        "menhir.infrastructure.temporal_repository.encode_instant",
+        "menhir.infrastructure.falkor_instant.encode_instant",
         return_value="encoded-now",
     ):
         assert repo.complete_temporal("uuid-1") is False

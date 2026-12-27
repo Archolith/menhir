@@ -16,6 +16,7 @@ recovery and silently did not get it is running with a backlog it believes was c
 from __future__ import annotations
 
 import asyncio
+import functools
 import types
 
 import pytest
@@ -144,6 +145,39 @@ def test_preflight_uses_the_dispatcher_it_was_given(monkeypatch):
 
     assert calls == ["observe"], "preflight must observe, exactly once, and never replay"
     assert isinstance(report, PreflightReport)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_only_a_separate_graph_server_is_warned_about_its_read_deadline(
+    monkeypatch, tmp_path, engine
+):
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.graph_operations import GraphOperationsJournal
+    from menhir.infrastructure.metric_receipts import MetricReceiptStore
+    from menhir.services.saga_preflight import build_default_dispatcher, run_preflight
+
+    monkeypatch.setenv(oo.HOST_PID_NAMESPACE_ENV, "1")
+    monkeypatch.setenv(oo.SAGA_WRITERS_GATE_AWARE_ENV, "1")
+    for store_class in (GraphOperationsJournal, MetricReceiptStore):
+        monkeypatch.setattr(
+            f"{store_class.__module__}.{store_class.__name__}",
+            functools.partial(store_class, db_path=tmp_path / "telemetry.db"),
+        )
+    store = (
+        FalkorLiteRepository(tmp_path / "graph.rdb") if engine == "falkor"
+        else types.SimpleNamespace(client_read_timeout_seconds=lambda: None)
+    )
+    adapter = types.SimpleNamespace(backend=build_graph_backend(store))
+    dispatcher = build_default_dispatcher(adapter)
+    monkeypatch.setattr(dispatcher, "observe", _Run)
+
+    report = run_preflight(dispatcher)
+
+    assert report.clean is True
+    assert any("Neo4j connection" in w for w in report.warnings) is (engine == "neo4j")
+    assert report.client_read_timeout_measured is (engine == "neo4j")
+    assert ("not measured" in report.render()) is (engine == "falkor")
 
 
 # --------------------------------------------------------------------------- the startup barrier

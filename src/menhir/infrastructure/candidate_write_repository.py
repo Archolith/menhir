@@ -151,10 +151,7 @@ def write_approved_candidate(
     now = dialect.now("assertion_now")
     valid_at = dialect.instant_expression("row.valid_at")
     learned_at = dialect.instant_expression("row.learned_at")
-    embedding = (
-        "CASE WHEN row.name_embedding IS NULL THEN null ELSE vecf32(row.name_embedding) END"
-        if dialect.native else "row.name_embedding"
-    )
+    embedding = dialect.vector_or_null("row.name_embedding")
     marker = _marker_prefix(turn_id_param="turn_id", dialect=dialect, carry="c, n")
     candidate_guard = _candidate_guard(dialect)
     query = f"""

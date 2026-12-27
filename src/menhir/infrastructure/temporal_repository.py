@@ -24,7 +24,6 @@ from menhir.domain.namespace import (
 from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
-from menhir.infrastructure.falkor import encode_instant
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.publish_fence import (
     NEW_TEXT,
@@ -41,11 +40,10 @@ class TemporalRepository:
         self.neo4j = neo4j
 
     def _instant_parameter(self, name: str) -> str:
-        return f"${name}" if dialect_for(self.neo4j).native else f"datetime(${name})"
+        return dialect_for(self.neo4j).instant_parameter(name)
 
-    def _now_instant(self) -> str:
-        now = datetime.now(timezone.utc).isoformat()
-        return encode_instant(now) if dialect_for(self.neo4j).native else now
+    def _now_instant(self) -> object:
+        return dialect_for(self.neo4j).instant_value(datetime.now(timezone.utc).isoformat())
 
     # ------------------------------------------------------------------
     # Write

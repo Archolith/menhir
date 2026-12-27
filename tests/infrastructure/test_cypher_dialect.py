@@ -113,6 +113,11 @@ def test_vector() -> None:
     assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
 
 
+def test_vector_or_null() -> None:
+    assert NEO4J.vector_or_null("$v") == "$v"
+    assert FALKOR.vector_or_null("$v") == "CASE WHEN $v IS NULL THEN null ELSE vecf32($v) END"
+
+
 def test_instant_value_encodes_only_on_falkor() -> None:
     aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     assert NEO4J.instant_value(aware) is aware

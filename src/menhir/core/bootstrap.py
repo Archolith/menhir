@@ -397,6 +397,8 @@ def _clear_old_repair_receipts(backend: GraphBackend) -> None:
     log = logging.getLogger(__name__)
     try:
         cleared = backend.clear_old_repair_receipts()
+    except GraphOperationNotImplemented:
+        raise
     except Exception as exc:  # noqa: BLE001 - old leftovers must not keep the server down
         log.warning("Clearing old View repair receipts failed, continuing: %s", type(exc).__name__)
         return
