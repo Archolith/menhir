@@ -127,13 +127,18 @@ def serve(
 
     # Preflight: if the bind port is already owned by another server, exit with a
     # distinct code so the serve-watch watchdog treats this as a redundant start
-    # (stop) rather than a crash (retry forever). Best-effort — a plain exclusive
-    # bind probe; if it passes, uvicorn binds for real just below.
+    # (stop) rather than a crash (retry forever). Best-effort: if the bind probe
+    # passes, uvicorn binds for real just below.
     import errno
     import socket
 
     _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if sys.platform == "linux":
+            # As asyncio's own bind does: without it, closed connections of a server that just
+            # stopped (TIME_WAIT) fail the probe. Linux only: on macOS it would miss a live
+            # server on an overlapping address, such as 0.0.0.0 when this one is 127.0.0.1.
+            _probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         _probe.bind((final_host, final_port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) == 10048:
