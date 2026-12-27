@@ -32,7 +32,7 @@ from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 import asyncio
 import math
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import partial
 from time import perf_counter
 from typing import Any
@@ -582,6 +582,8 @@ async def _run_recall(
         metadata_by_uuid[uuid] = row
 
     warden_status.missing_candidate_metadata = sum(u not in metadata_by_uuid for u in candidate_uuids)
+    # Per-row clock reads turn identical timestamps into different recency scores (#1039).
+    scoring_now = datetime.now(timezone.utc)
     candidate_inputs: list[dict[str, object]] = []
     for uuid in candidate_uuids:
         meta = metadata_by_uuid.get(uuid)
@@ -600,7 +602,7 @@ async def _run_recall(
             similarity = float(similarity_map.get(uuid, 0.0))
             if not math.isfinite(similarity):
                 raise ValueError("candidate similarity is not finite")
-            last_accessed_days_ago = days_ago(meta.get("last_accessed"))
+            last_accessed_days_ago = days_ago(meta.get("last_accessed"), now=scoring_now)
         except (TypeError, ValueError, OverflowError) as exc:
             logger.error(
                 "Recall skipped malformed candidate metadata uuid=%r keys=%s: %s: %s",

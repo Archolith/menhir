@@ -693,8 +693,19 @@ async def test_oracle_combined_loads_provenance_even_when_other_frontier_flags_d
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_absolute_file_context_normalizes_against_project_root_for_structure_oracle(
-    stub_graphiti_client, stub_memory_graph_adapter
+    stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
 ) -> None:
+    from menhir.services import recall_pipeline_run
+
+    # Check the shared clock directly, even on platforms with coarse timer resolution.
+    reference_times = []
+    real_days_ago = recall_pipeline_run.days_ago
+
+    def capture_age(value, *, now=None):
+        reference_times.append(now)
+        return real_days_ago(value, now=now)
+
+    monkeypatch.setattr(recall_pipeline_run, "days_ago", capture_age)
     stub_memory_graph_adapter.list_structure_projects = lambda: [
         {"name": "repo", "root_path": r"C:\repo"}
     ]
@@ -702,13 +713,15 @@ async def test_absolute_file_context_normalizes_against_project_root_for_structu
     # clock, and that recency gap, not the structure boost, could decide the 0.80 tie.
     _now = datetime.now(timezone.utc)
     same_time = {"last_accessed": _now, "created_at": _now}
+    # Put e-other first so list order opposes the structure oracle; the oracle must break the
+    # exact 0.80 tie in favour of e-match (#1039).
     stub_graphiti_client.search_scored_results = [
-        ("e-match", "Auth Module Note", 0.80),
         ("e-other", "Other Module Note", 0.80),
+        ("e-match", "Auth Module Note", 0.80),
     ]
     stub_memory_graph_adapter.candidate_metadata = [
-        _row("e-match", "Auth Module Note", "Auth handling details.", **same_time),
         _row("e-other", "Other Module Note", "Other handling details.", **same_time),
+        _row("e-match", "Auth Module Note", "Auth handling details.", **same_time),
     ]
     stub_memory_graph_adapter.candidate_provenance_rows = [
         {
@@ -745,4 +758,7 @@ async def test_absolute_file_context_normalizes_against_project_root_for_structu
     assert "+relevant structure 1.00" in by_id["e-match"].rationale
     assert not any("structure" in r for r in by_id["e-other"].rationale)
     assert by_id["e-match"].role_logits["relevant"] > by_id["e-other"].role_logits["relevant"]
+    assert len(reference_times) == 2 and reference_times[0] is not None
+    assert reference_times[0] is reference_times[1]
+    assert res.results[0].final_score == res.results[1].final_score
     assert res.results[0].uuid == "e-match"
