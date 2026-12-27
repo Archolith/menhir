@@ -21,7 +21,7 @@ import os
 from collections import OrderedDict
 from pathlib import Path
 
-from menhir.infrastructure.telemetry.store import McpTelemetryStore
+from menhir.infrastructure.telemetry.lifecycle_store import read_lifecycle_events_readonly
 
 
 def _details(row: dict) -> dict:
@@ -48,9 +48,9 @@ def main() -> None:
     if not Path(args.db).exists():
         ap.error(f"telemetry DB not found: {args.db}")
 
-    store = McpTelemetryStore(Path(args.db))
-    rows = store.fetch_recent_lifecycle_events(
-        limit=max(1, min(args.limit, 200)), component=args.component, episode_uuid=args.corr_id)
+    # Read-only: opening a store on the file would clear audit details saved by older versions.
+    rows = read_lifecycle_events_readonly(
+        Path(args.db), limit=args.limit, component=args.component, episode_uuid=args.corr_id)
     rows = list(reversed(rows))  # oldest-first
 
     if not rows:

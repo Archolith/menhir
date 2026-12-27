@@ -9,7 +9,7 @@ import pytest
 
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace, self_uuid_for_namespace
 from menhir.services.recall_support_frontier import RecallFrontierMixin
-from menhir.services.replaced_value_match import is_current_value
+from menhir.services.replaced_value_match import _states_value, is_current_value
 from menhir.services.replaced_value_match import mark_replaced_value_rows, resolve_query_subjects
 
 NS = "team"
@@ -236,3 +236,19 @@ async def test_recall_question_about_me_keeps_another_subjects_value() -> None:
 ])
 def test_a_stated_value_is_compared_with_the_views_own_text(stated, current, same):
     assert is_current_value(stated, current) is same
+
+
+@pytest.mark.parametrize(("attribute", "text", "value", "stated"), [
+    ("cat_allergy", "user has cats but no allergy", False, False),
+    ("cat_allergy", "user has no allergy to cats", False, True),
+    ("cat_allergy", "user has cats but no dog allergy", False, False),
+    ("cat_allergy", "user has cats but no allergy", True, False),
+    ("cat_allergy", "user has an allergy to cats", True, True),
+    ("cat_allergy", "user has an allergy to cats", False, False),
+    ("volunteer_shelter", "user volunteers at a no-kill shelter", True, True),
+    ("never_smoked", "user has never smoked", True, True),
+    ("never_smoked", "user has never smoked", False, False),
+])
+def test_a_boolean_text_states_the_slots_value(attribute, text, value, stated):
+    row = {"value_kind": "boolean", "attribute": attribute}
+    assert _states_value(row, value, text) is stated

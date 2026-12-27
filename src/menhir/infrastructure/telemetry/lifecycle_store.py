@@ -6,7 +6,9 @@ import json
 import logging
 import math
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable
 
 from menhir.infrastructure.telemetry.helpers import (
@@ -91,6 +93,53 @@ def initialize_lifecycle_schema(conn: sqlite3.Connection) -> None:
         ON lifecycle_actions(action, recorded_at DESC)
         """
     )
+
+
+def select_lifecycle_events(
+    conn: sqlite3.Connection, *, limit: int, component: str | None, episode_uuid: str | None,
+) -> list[dict[str, Any]]:
+    """Newest lifecycle events first, optionally for one component and one correlation id."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if component:
+        clauses.append("phase = ?")
+        params.append(component)
+    if episode_uuid:
+        clauses.append("episode_uuid = ?")
+        params.append(episode_uuid)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        f"""
+        SELECT id,
+               recorded_at,
+               phase AS component,
+               event,
+               status AS state,
+               episode_uuid,
+               details_json
+        FROM lifecycle_events
+        {where}
+        ORDER BY recorded_at DESC, id DESC
+        LIMIT ?
+        """,
+        (*params, max(1, min(limit, 200))),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def read_lifecycle_events_readonly(
+    db_path: Path, *, limit: int = 200, component: str | None = None,
+    episode_uuid: str | None = None,
+) -> list[dict[str, Any]]:
+    """Read events from a telemetry file without opening a store on it.
+
+    Opening a store upgrades the file, which clears the audit details older versions saved.
+    """
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as conn:
+        return select_lifecycle_events(
+            conn, limit=limit, component=component, episode_uuid=episode_uuid)
 
 
 class MergeAuditUnavailable(RuntimeError):
@@ -196,34 +245,9 @@ class TelemetryLifecycleStoreMixin(TelemetryRetentionStatsMixin):
         episode_uuid: str | None = None,
     ) -> list[dict[str, Any]]:
         self._ensure_ready()
-        clauses: list[str] = []
-        params: list[Any] = []
-        if component:
-            clauses.append("phase = ?")
-            params.append(component)
-        if episode_uuid:
-            clauses.append("episode_uuid = ?")
-            params.append(episode_uuid)
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._connect() as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                f"""
-                SELECT id,
-                       recorded_at,
-                       phase AS component,
-                       event,
-                       status AS state,
-                       episode_uuid,
-                       details_json
-                FROM lifecycle_events
-                {where}
-                ORDER BY recorded_at DESC, id DESC
-                LIMIT ?
-                """,
-                (*params, max(1, min(limit, 200))),
-            ).fetchall()
-            return [dict(row) for row in rows]
+            return select_lifecycle_events(
+                conn, limit=limit, component=component, episode_uuid=episode_uuid)
 
     # "demote"/"delete" and their triggers back the F5 demote-with-TTL lifecycle
     # (LifecycleService: consolidation demote + TTL-expiry delete). They were added

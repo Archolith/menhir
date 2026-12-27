@@ -9,7 +9,6 @@ from typing import Any
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import source_retention_protected_cypher
 from menhir.infrastructure.cypher_dialect import dialect_for
-from menhir.infrastructure.falkor import FalkorLiteRepository
 
 from typing import TYPE_CHECKING
 
@@ -110,30 +109,28 @@ class CorrelationEligibilityMixin:
 
         Returns None when the node does not exist.
         """
-        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
-            capture_node_state_falkor,
-        )
-
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            return capture_node_state_falkor(self._neo4j, uuid)
+        dialect = dialect_for(self._neo4j)
+        node_id = dialect.element_id("n")
+        start_id = dialect.element_id("startNode(r)")
+        peer_id = dialect.element_id("peer")
         rows = self._neo4j.execute(
-            """
-            MATCH (n {uuid: $u})
+            f"""
+            MATCH (n {{uuid: $u}})
             OPTIONAL MATCH (n)-[r]-(peer)
             WITH n, r, peer,
                  CASE WHEN r IS NULL THEN NULL
-                      WHEN elementId(startNode(r)) = elementId(n) THEN 'out' ELSE 'in' END AS direction
+                      WHEN {start_id} = {node_id} THEN 'out' ELSE 'in' END AS direction
             RETURN n.uuid AS uuid,
                    labels(n) AS labels,
                    properties(n) AS properties,
-                   collect(CASE WHEN r IS NULL THEN NULL ELSE {
+                   collect(CASE WHEN r IS NULL THEN NULL ELSE {{
                        type: type(r),
                        direction: direction,
                        properties: properties(r),
                        peer_uuid: peer.uuid,
                        peer_labels: labels(peer),
-                       peer_identity: coalesce(peer.uuid, peer.name, elementId(peer))
-                   } END) AS relationships
+                       peer_identity: coalesce(peer.uuid, peer.name, {peer_id})
+                   }} END) AS relationships
             """,
             params={"u": uuid},
         )

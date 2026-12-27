@@ -9,8 +9,11 @@ channel changes only WHAT is recorded, never what the code does.
 
 Sink + reader are the telemetry ``lifecycle_events`` store already used by the
 consolidation audit: rows are ``component=<channel>``, the correlation id rides in the indexed
-``episode_uuid`` column, and richer keys ride in ``details``. Read back with :meth:`AuditChannel.read`
-/ :meth:`AuditChannel.read_recent`, ``scripts/inspect_audit_trail.py``, or the telemetry reader.
+``episode_uuid`` column, and ``details`` keeps only ids, counts, outcomes and fixed reason codes,
+filtered by :func:`menhir.infrastructure.audit_details.filter_audit_details`. The logs never
+store memory values or text taken from memories, and slots are identified by ``assertion_ids``.
+Read back with :meth:`AuditChannel.read` / :meth:`AuditChannel.read_recent`,
+``scripts/inspect_audit_trail.py``, or the telemetry reader.
 
 The toggle is sourced from an explicit :meth:`AuditChannel.set_enabled` (bootstrap wires this from
 settings) and, as a fallback for scripts/tests that never boot the full service, the channel's
@@ -27,6 +30,7 @@ import uuid
 from typing import Any, Optional, Sequence
 
 from menhir.config.settings_helpers import parse_bool_env
+from menhir.infrastructure.audit_details import filter_audit_details
 from menhir.infrastructure.telemetry import record_lifecycle_event, telemetry_store
 
 logger = logging.getLogger(__name__)
@@ -107,7 +111,7 @@ class AuditChannel:
                 event=str(event),
                 state=str(state),
                 episode_uuid=corr_id,
-                details=payload or None,
+                details=filter_audit_details(payload),
             )
         except Exception as exc:  # pragma: no cover - audit must never break the caller
             # CF-110: warning, not debug. The shipped level is INFO, so a debug record here

@@ -340,6 +340,37 @@ file cap is 100,000 with it, which fits all 78,040 eligible files of Linux 6.8. 
 - Adding a folder first took twice as long to save. Each step sent the path of every file in the project to
   find old import links. It now does so only when the file cap left files out.
 
+## Filling in the other folders
+
+With `kernel` and `mm` chosen, `fill_large_projects` adds the rest of Linux 6.8 by itself. One run from an empty
+graph, on 4 cores with Neo4j on a 384 MB heap:
+
+| | |
+|---|---|
+| `kernel` and `mm` saved | 20 minutes after the start (17 on an otherwise idle computer) |
+| 34 pieces of up to 32 MB of source | 89 minutes, 56 to 225 s each, median 152 s |
+| Everything, 798,656 functions | 110 minutes after the start |
+| Peak memory of the server process | 2,531 MB |
+| Graph | 874,376 nodes, 2,822,923 relationships, 4.3 GB on disk |
+| Scan memory on disk | 320 MB |
+| `blast_radius` of `mm/slub.c` meanwhile | median 0.09 s, worst 7.9 s; 0.026 s with nothing else running |
+| Longest stall of the event loop in each minute | median 1.1 s, worst 1.6 s |
+
+An earlier run was disturbed on purpose:
+
+- A folder that a query asked for was filled in 66 s after the question, and 167 s when a piece had just begun.
+  A question late in the fill can wait for one piece of up to 4 minutes first.
+- `ingest_project` during a piece: the piece ended within 1 s. The scan took 37 s and the save 13 s.
+- `kill -9` in the middle of a save: the fill went on 15 minutes later, when the writer counted as abandoned.
+- A real shortage of memory: the fill paused after 20 s, lost nothing, and answers said that it was paused.
+
+What made late pieces slow, before two changes:
+
+- A piece saved every folder that calls into the new files again: 354,940 rows for 21,984 new functions, 5 to
+  10 minutes. Those folders are no longer saved again when such calls are all that is new.
+- By name, the shared headers came near the end, when nearly every file's calls had to be worked out again.
+  That piece was stopped after 15 minutes. Ordered by use, `include/linux` came third and took 218 s.
+
 ## Limits
 
 - One repository and one language. Nothing here measures the Tree-sitter languages.

@@ -148,7 +148,8 @@ a change). The merge queue runs all of it:
   pinned in the online job's dependency step.
 
 A complete run (merge queue, push to `main`, or manual) must be green on the exact SHA being merged or
-released; a pull request run does not count, because it can be partial. A later local edit invalidates
+released; a pull request run does not count, because it can be partial, and neither does a nightly or
+`e2e_only` run, which runs only `stdio-e2e`. A later local edit invalidates
 an earlier CI result. PyPI publication already enforces this exact-SHA test gate. To get a complete
 run on a branch, start the workflow by hand: `gh workflow run tests.yml --ref <branch>`.
 
