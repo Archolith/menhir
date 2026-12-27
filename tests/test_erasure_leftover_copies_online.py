@@ -2,6 +2,9 @@
 
 The queue node links one copy. When a worker and the sweep each hold a different one, the loser
 used to keep the erased text for good. Both engines; the graphs start empty and are thrown away.
+
+Every test runs with the copies as Graphiti wrote them and again after a startup has stamped them,
+as the first start on an older graph does (#1823).
 """
 
 from __future__ import annotations
@@ -14,8 +17,10 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
+from menhir.infrastructure.falkor_instant import encode_instant
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.schema import _node_defaults_queries
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_compensation import (
     compensate_erased_enrichment,
@@ -34,8 +39,10 @@ def _ago(hours: int) -> str:
 
 
 class _Rig:
-    def __init__(self, repo: Any, tmp_path: Path, *, native_dates: bool) -> None:
+    def __init__(self, repo: Any, tmp_path: Path, *, native_dates: bool, stamped: bool) -> None:
         self.repo = repo
+        self.native_dates = native_dates
+        self.stamped = stamped
         self.time = "datetime({})" if native_dates else "{}"
         self.ns = f"copies-{uuidlib.uuid4().hex[:8]}"
         self.queue = str(uuidlib.uuid4())
@@ -74,7 +81,8 @@ class _Rig:
         self.repo.execute(
             f"""
             CREATE (t:Episodic {{uuid: $u, group_id: $ns, name: $name, content: $text,
-                                 created_at: {self.time.format("$at")}}})
+                                 created_at: {self.time.format("$at")},
+                                 valid_at: {self.time.format("$at")}}})
             CREATE (e:Entity {{uuid: $e, group_id: $ns, name: 'probe', summary: $text}})
             CREATE (t)-[:MENTIONS {{uuid: $m, group_id: $ns}}]->(e)
             """,
@@ -83,7 +91,19 @@ class _Rig:
                 "name": self.name, "text": SECRET, "at": _ago(1),
             },
         )
+        if self.stamped:
+            self.stamp()
         return copy
+
+    def stamp(self) -> None:
+        """Run the startup backfill, which gives every unstamped node its queue defaults."""
+        if self.native_dates:
+            queries, params = _node_defaults_queries(), {}
+        else:
+            queries = _node_defaults_queries(now_expression="$schema_now")
+            params = {"schema_now": encode_instant(datetime.now(timezone.utc))}
+        for query in queries:
+            self.repo.execute(query, params=params)
 
     def left(self) -> int:
         """Nodes that still hold the erased text."""
@@ -112,10 +132,12 @@ class _Rig:
         )
 
 
-@pytest.fixture(params=["neo4j", "falkor"])
+@pytest.fixture(params=["neo4j", "neo4j-stamped", "falkor", "falkor-stamped"])
 def rig(request, tmp_path):
-    if request.param == "neo4j":
-        yield _Rig(request.getfixturevalue("test_neo4j_repo"), tmp_path, native_dates=True)
+    engine, _, stamped = request.param.partition("-")
+    if engine == "neo4j":
+        repo = request.getfixturevalue("test_neo4j_repo")
+        yield _Rig(repo, tmp_path, native_dates=True, stamped=bool(stamped))
         return
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -123,7 +145,7 @@ def rig(request, tmp_path):
     repo = FalkorLiteRepository(tmp_path / "copies.rdb", database="menhir_copies_test")
     try:
         build_installed_indexes(repo)
-        yield _Rig(repo, tmp_path, native_dates=False)
+        yield _Rig(repo, tmp_path, native_dates=False, stamped=bool(stamped))
     finally:
         repo.close(force=True)
 

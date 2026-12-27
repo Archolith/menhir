@@ -393,7 +393,7 @@ async def test_falkor_native_erasure_publish_fence_and_recovery(tmp_path: Path):
                 processing_state: 'FAILED',
                 reserved_twin_uuids: ['twin-crash']
             })
-            CREATE (g2:Episodic {uuid: 'twin-crash', group_id: 'tenant-a'})
+            CREATE (g2:Episodic {uuid: 'twin-crash', group_id: 'tenant-a', valid_at: '2026-12-01T12:00:00+00:00'})
             """
         )
         swept = sweep_unlinked_reserved_twins(repo)
@@ -603,7 +603,8 @@ async def test_falkor_native_concurrent_contention_and_reopen_recovery(tmp_path)
         ]
         assert await asyncio.to_thread(ef.release_memory, repo, "op-race-2") == ["tenant-race"]
 
-        # Persisted partial publish across close() and reopen -> startup sweep cleans orphan only.
+        # Persisted partial publish across close() and reopen -> startup sweep cleans orphan only,
+        # also when an earlier start has stamped it (#1823).
         repo.execute(
             """
             CREATE (q3:Episodic {
@@ -613,7 +614,8 @@ async def test_falkor_native_concurrent_contention_and_reopen_recovery(tmp_path)
                 processing_state: 'ENRICHING',
                 reserved_twin_uuids: ['twin-reopen']
             })
-            CREATE (g3:Episodic {uuid: 'twin-reopen', group_id: 'tenant-race'})
+            CREATE (g3:Episodic {uuid: 'twin-reopen', group_id: 'tenant-race',
+                                 valid_at: '2026-12-01T12:00:00+00:00', processing_state: 'READY'})
             CREATE (e:Entity {uuid: 'ent-reopen', name: 'Ent', group_id: 'tenant-race'})
             CREATE (g3)-[:MENTIONS]->(e)
             CREATE (e)-[:RELATES_TO {uuid: 'edge-reopen-shared', episodes: ['older-ep', 'twin-reopen']}]->(e)

@@ -72,6 +72,25 @@ def test_several_unlinked_copies_are_all_erased(rig: _Rig, checked: str | None) 
     assert _marked(rig) == 0
 
 
+def test_startup_on_an_older_graph_still_lets_the_sweep_erase_the_copies(rig: _Rig) -> None:  # noqa: F811
+    """The whole startup schema step, not only the backfill the rig can run (#1823)."""
+    rig.seed_queue()
+    copies = [rig.seed_copy() for _ in range(2)]
+
+    result = rig.adapter.bootstrap_phase_one()
+    assert result.success, result.failures
+    states = rig.repo.execute(
+        "MATCH (n:Episodic) WHERE n.uuid IN $copies RETURN n.processing_state AS state",
+        params={"copies": copies},
+    )
+    assert [row["state"] for row in states] == ["READY", "READY"]
+
+    _sweep_twice(rig)
+
+    assert rig.left() == 0
+    assert _marked(rig) == 0
+
+
 def test_second_copy_goes_while_the_first_is_linked(rig: _Rig) -> None:  # noqa: F811
     rig.seed_queue()
     assert rig.adapter.link_erased_twin(rig.queue, rig.seed_copy())
