@@ -34,7 +34,8 @@
   "tests": [
     "tests/test_cf41_console_key_privilege.py",
     "tests/test_cf42_console_scheme.py",
-    "tests/test_cli_check_output.py"
+    "tests/test_cli_check_output.py",
+    "tests/test_cli_serve_port.py"
   ],
   "invariants": [
     {
@@ -51,19 +52,19 @@
     },
     {
       "id": "I4",
-      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (135-148), the embedding preflight (158-195), then uvicorn.run with workers=1 (199-206)."
+      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (136-155), the embedding preflight (163-208), then uvicorn.run with workers=1 (212-219)."
     },
     {
       "id": "I5",
-      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (173-175), a blocking result exits 4 (176-182), and missing_vectors > 0 only warns (184-195)."
+      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (186-187), a blocking result exits 4 (189-195), and missing_vectors > 0 only warns (197-208)."
     },
     {
       "id": "I6",
-      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (290-295); .server.pid is claimed only after the child survives STARTUP_GRACE_S (357-364); a pid file is deleted only if it still records the owner pid, via _release_pid_file (82-89, 367, 405-406); exit codes 0, 3 and 4 stop the watchdog (373-394), any other code restarts with doubling backoff capped at max_backoff (396-403)."
+      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (303-308); .server.pid is claimed only after the child survives STARTUP_GRACE_S (370-377); a pid file is deleted only if it still records the owner pid, via _release_pid_file (82-89, 380, 419-420); exit codes 0, 3 and 4 stop the watchdog (386-407), any other code restarts with doubling backoff capped at max_backoff (409-416)."
     },
     {
       "id": "I7",
-      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 334-337; _ensure_neo4j called at 342-343)."
+      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 348-350; _ensure_neo4j called at 355-356)."
     },
     {
       "id": "I8",

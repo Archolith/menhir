@@ -127,13 +127,18 @@ def serve(
 
     # Preflight: if the bind port is already owned by another server, exit with a
     # distinct code so the serve-watch watchdog treats this as a redundant start
-    # (stop) rather than a crash (retry forever). Best-effort — a plain exclusive
-    # bind probe; if it passes, uvicorn binds for real just below.
+    # (stop) rather than a crash (retry forever). Best-effort: if the bind probe
+    # passes, uvicorn binds for real just below.
     import errno
+    import os
     import socket
 
     _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if os.name == "posix":
+            # As uvicorn's own bind does: without it, closed connections of a server that just
+            # stopped (TIME_WAIT) fail the probe. On Windows it would allow a port in use.
+            _probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         _probe.bind((final_host, final_port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) == 10048:
