@@ -708,6 +708,7 @@ class BackendReadsMixin:
         self, *, episode_uuid: str, name: object, since: object, tenant: str
     ) -> list[dict[str, Any]]:
         """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        from menhir.domain.episode_nodes import graphiti_episode_cypher
         from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
         return self._store.execute(
@@ -717,8 +718,8 @@ class BackendReadsMixin:
               AND {tenant_scope_cypher("e")}
               AND e.name = $name
               AND e.created_at >= $since
-              // Graphiti twins only: Menhir queue nodes always carry processing_state.
-              AND e.processing_state IS NULL
+              // Graphiti twins only, whether or not startup has stamped them (#1823).
+              AND {graphiti_episode_cypher("e")}
               AND NOT EXISTS {{ MATCH (q:Episodic) WHERE q.resolved_episode_uuid = e.uuid }}
             RETURN e.uuid AS uuid
             """,
