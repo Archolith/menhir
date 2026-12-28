@@ -71,20 +71,13 @@ _HARNESS_TAGS = (
     "command-args",
 )
 
-#: Balanced block. The backreference pins the close tag to the tag that opened it, so a stray
-#: `</command-args>` cannot terminate a `<system-reminder>` and swallow the user's words with it.
-_HARNESS_BLOCK_RE = re.compile(
-    r"<(" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*?</\1\s*>",
-    re.DOTALL | re.IGNORECASE,
-)
-
-#: An opened-but-never-closed harness block, stripped to end-of-prompt. Observed in the wild: 6 of 469
-#: captured notifications arrived truncated mid-block. Treating the remainder as harness text can cost
-#: a turn if a user ever literally types `<system-reminder>`; treating it as user text costs a stored
-#: falsehood. Dropping a turn is recoverable, wrong provenance is not, so this errs toward dropping.
-_HARNESS_UNCLOSED_RE = re.compile(
-    r"<(?:" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*\Z",
-    re.DOTALL | re.IGNORECASE,
+#: Group 1 marks a close tag. Only openers accept attributes. A close must match the whole name.
+#: Matched one tag at a time so nesting can be tracked with a stack: a lazy `.*?` pairing let an
+#: inner `</task-notification>` close the outer block and release the rest of the notification as if
+#: the user had typed it.
+_HARNESS_TAG_RE = re.compile(
+    r"<(/)?(" + "|".join(_HARNESS_TAGS) + r")(?(1)\s*|(?=[\s/>])[^<>]*)>",
+    re.IGNORECASE,
 )
 
 
@@ -99,12 +92,39 @@ def strip_harness_blocks(text: str) -> str:
 
     Substitutes a space rather than empty string so removing a mid-sentence block cannot fuse the
     words on either side of it into one.
+
+    Single pass over the tags with a stack of open wrappers, so same-tag nesting closes innermost
+    first and mixed nesting is tracked per tag. A close tag that does not match the wrapper on top
+    of the stack is ignored rather than ending the block: releasing machine text as user text is the
+    one failure this function exists to prevent. An opened-but-never-closed wrapper is observed in
+    the wild (6 of 469 captured notifications arrived truncated mid-block), and its tail is dropped
+    to end-of-prompt: dropping a turn is recoverable, wrong provenance is not.
     """
     if not text:
         return ""
-    out = _HARNESS_BLOCK_RE.sub(" ", text)
-    out = _HARNESS_UNCLOSED_RE.sub(" ", out)
-    return out.strip()
+    chunks: list[str] = []
+    stack: list[str] = []
+    cursor = 0
+    for match in _HARNESS_TAG_RE.finditer(text):
+        is_close = bool(match.group(1))
+        name = match.group(2).lower()
+        if stack:
+            if not is_close:
+                stack.append(name)
+            elif name == stack[-1]:
+                stack.pop()
+                if not stack:
+                    chunks.append(" ")
+                    cursor = match.end()
+            continue  # a mismatched close inside a block must not release the block's text
+        if is_close:
+            continue  # a stray close tag with nothing open is the user's own text, left in place
+        chunks.append(text[cursor:match.start()])
+        stack.append(name)
+        cursor = match.end()
+    # An empty stack means every wrapper closed; a non-empty one is a truncated tail, dropped whole.
+    chunks.append(" " if stack else text[cursor:])
+    return "".join(chunks).strip()
 
 
 def triage_user_prompt(text: str) -> tuple[bool, list[str]]:

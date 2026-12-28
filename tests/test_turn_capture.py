@@ -42,6 +42,7 @@ def test_triage_tables_match_the_script_producer():
     assert turn_capture._MONEY_RE.pattern == script._MONEY_RE.pattern
     assert turn_capture._DATE_RE.pattern == script._DATE_RE.pattern
     assert turn_capture._HARNESS_TAGS == script._HARNESS_TAGS
+    assert turn_capture._HARNESS_TAG_RE.pattern == script._HARNESS_TAG_RE.pattern
     prompts = [
         "The deploy failed again.",
         "rewrite this function",
@@ -249,3 +250,92 @@ def test_failures_are_swallowed_without_stdout(capsys):
     # (d) stdin is JSON but not an object
     assert turn_capture.run_capture(stdin=io.StringIO("[1]"), opener=MagicMock()) is False
     assert capsys.readouterr().out == ""
+
+
+def _captured_text(prompt: str) -> str | None:
+    """What both capture paths would store for ``prompt``, or None when both drop it.
+
+    The two producers must agree, so every case is asserted through `build_capture_record` AND
+    `build_payload`, and the stripper itself is checked for byte-for-byte parity."""
+    script = _load_script_core()
+    record = turn_capture.build_capture_record({"prompt": prompt})
+    payload = script.build_payload(
+        {"prompt": prompt},
+        source_kind="claude_code_hook",
+        source_client="claude_code",
+        hook_version="v",
+        triage_version="t",
+        git_fn=lambda *args, **kwargs: None,
+    )
+    recorded = record["text"] if record is not None else None
+    sent = payload["text"] if payload is not None else None
+    assert recorded == sent, "packaged capture and script producer disagree"
+    assert turn_capture.strip_harness_blocks(prompt) == script.strip_harness_blocks(prompt)
+    return recorded
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("prompt", [
+    # The repro: the inner close belongs to the inner open, so the outer block covers everything.
+    ("<task-notification>start <task-notification>inner</task-notification> "
+     "I have 20 coins.</task-notification>"),
+    # Mixed nesting: an inner wrapper must not release the outer wrapper's text either.
+    "<system-reminder>start <command-name>inner</command-name> I have 20 coins.</system-reminder>",
+    # A mismatched close inside a block is ignored, never an early exit for the machine text.
+    "<system-reminder>I have 20 coins </command-args> and 30 goats</system-reminder>",
+    # An inner stray close of the OUTER tag name is still mismatched while a wrapper is on top.
+    ("<task-notification>a <command-name>b</task-notification> I have 20 coins</command-name>"
+     "</task-notification>"),
+    # A longer name or malformed close cannot end the enclosing notification.
+    "<task-notification>start</task-notification-extra>I have 20 coins.</task-notification>",
+    "<system-reminder>start</system-reminder bogus>I have 20 coins.</system-reminder>",
+    # Truncated: the tail of an unclosed wrapper is dropped rather than captured as user text.
+    "<task-notification>start <task-notification>inner</task-notification> I have 20 coins.",
+    # Attributes, uppercase tags and whitespace before `>` in the close tag.
+    "<TASK-NOTIFICATION id='t-1' priority=high>I have 20 coins</TASK-NOTIFICATION >",
+])
+def test_machine_text_under_nesting_is_never_captured(prompt):
+    """Catches lazy matching stopping at the first inner close and capturing machine text."""
+    assert _captured_text(prompt) is None
+
+
+@pytest.mark.unit
+def test_nested_block_keeps_surrounding_user_text():
+    """Catches over-eager stripping that swallows the words the user typed around a block."""
+    prompt = (
+        "I have 20 coins "
+        "<task-notification>start <task-notification>inner</task-notification> "
+        "I own 30 goats.</task-notification> today I bought a new laptop"
+    )
+    text = _captured_text(prompt)
+    assert text is not None
+    assert text.split() == ["I", "have", "20", "coins", "today", "I", "bought", "a", "new", "laptop"]
+    assert "inner" not in text and "30 goats" not in text
+
+
+@pytest.mark.unit
+def test_truncated_block_keeps_only_leading_user_text():
+    """Catches keeping a truncated wrapper tail, or dropping the user text before it."""
+    prompt = (
+        "I have 20 coins <task-notification>start "
+        "<task-notification>inner</task-notification> I own 30 goats"
+    )
+    text = _captured_text(prompt)
+    assert text == "I have 20 coins"
+
+
+@pytest.mark.unit
+def test_mismatched_close_inside_block_cannot_release_machine_text():
+    """Catches an early exit that would store the rest of the block as `declarant='user'`."""
+    prompt = (
+        "I have 20 coins "
+        "<system-reminder>a </command-args> I own 30 goats</system-reminder>"
+    )
+    assert _captured_text(prompt) == "I have 20 coins"
+
+
+@pytest.mark.unit
+def test_stray_close_tag_with_nothing_open_is_user_text():
+    """A lone close tag opens no block, so it stays part of what the user typed."""
+    prompt = "I have 20 coins </task-notification>"
+    assert _captured_text(prompt) == prompt
