@@ -127,25 +127,43 @@ Fall back to Grep/Read only when you need actual file content. Use `ingest_proje
 
 ## Issue Priority
 
-Every GitHub issue gets exactly one priority label. The definitions match the label descriptions on
-`Archolith/menhir`:
+For each confirmed finding, choose one severity and one disposition independently.
+Severity describes the impact on a reachable path. Disposition records the action.
+File one finding per issue with a trigger, evidence and an acceptance check.
 
-| Label | Meaning | When |
-|---|---|---|
-| `P1` | Wrong data, a privacy leak, or a broken supported path | Fix next |
-| `P2` | Correctness or privacy problem with a narrow window | Schedule soon |
-| `P3` | Fidelity or usability; no wrong data | Backlog |
+| Severity | Impact |
+|---|---|
+| `P0` | Critical. Data loss, cross-tenant disclosure or unrecoverable corruption. |
+| `P1` | High. Incorrect behavior during normal supported use. |
+| `P2` | Moderate. Incorrect behavior under specific but realistic conditions. |
+| `P3` | Low. Minor behavior, consistency or usability problem. |
+| `P4` | Maintenance. Cleanup, documentation, dead code or test coverage. |
 
-Review and audit severities (High/Medium/Low, Critical, etc.) are not priorities. When filing from a
-review, re-grade each finding against this table using current code:
+| Disposition | Action |
+|---|---|
+| `disposition:must-fix` | Block release until the fix is verified. |
+| `disposition:should-fix` | Schedule dedicated remediation. |
+| `disposition:opportunistic` | Fix when touching the affected code if the additional risk is small. |
+| `disposition:accepted-risk` | Document why the risk is acceptable, record when to revisit it and close. |
+| `disposition:investigate` | Gather the missing evidence before deciding what to do. |
 
-- Grade by consequence on a reachable path. A failure that is unreachable in the workflow that runs
-  the code, or that fails loudly (non-zero exit, crash, permanently unhealthy) without producing
-  wrong data, is P3 however the review rated it.
-- Dev-only tooling (`.agent/` scripts, test harnesses, dead code with no callers) is P3 unless it
-  can corrupt data, leak secrets, or spend money on a path something actually runs.
-- File one finding per issue, so each issue has one priority and one acceptance check. Drop
-  speculative refactors rather than bundling them.
+Check whether supported use reaches the defect, how often it occurs, who is harmed,
+whether the damage persists and how the cost and regression risk of a fix compare
+with the harm. Record the reasoning. Default to `disposition:must-fix` for persistent
+memory corruption, false attribution, failed erasure or broken namespace isolation.
+Explain any exception. For example, a rare false attribution can be P2 and must-fix.
+A recoverable P2 with a reliable workaround may warrant a scheduled fix instead.
+
+Use `disposition:investigate` for unconfirmed observations and state what would
+resolve the uncertainty. Leave severity unset until the impact is established.
+Replace the disposition when the decision changes. Preserve unrelated labels.
+Reassess legacy issues individually when triaged. A missing disposition means
+the decision is pending, even if the issue already has a P label.
+
+Finish an audit once every finding has a documented decision, investigations
+are resolved and all must-fix items have verified fixes. Track outstanding
+scheduled and opportunistic work separately. Close accepted risks with the
+rationale and a concrete condition for reopening.
 
 ## Project-Level Constraints
 
