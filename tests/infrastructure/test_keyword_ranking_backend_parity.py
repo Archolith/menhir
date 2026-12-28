@@ -85,7 +85,7 @@ def _entity(
     store.execute(
         f"CREATE (n:{labels} {{uuid: $uuid, name: $name, summary: $summary, "
         "group_id: $group_id, namespace: $group_id, created_at: $created_at, "
-        "test_tag: $tag}})",
+        "test_tag: $tag})",
         params={
             "uuid": uuid,
             "name": name,
@@ -348,7 +348,7 @@ def test_same_texts_with_different_uuids_and_reversed_insertion_order(
 def test_unrelated_namespace_records_added_to_one_database_only(
     stores: tuple[Any, Any], ns: str
 ) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     other = f"{ns}-other"
     for store in stores:
         _entity(
@@ -478,7 +478,7 @@ def test_every_record_rewritten_with_one_text_on_one_database_only(
 def test_summary_and_fact_of_exactly_512_bytes(
     stores: tuple[Any, Any], ns: str
 ) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     long_text = _text_exactly_512_bytes("alpha ")
     for store in stores:
         _entity(
@@ -531,7 +531,7 @@ def test_summary_and_fact_of_exactly_512_bytes(
 def test_sigma_dotted_i_chinese_and_decomposed_accents(
     stores: tuple[Any, Any], ns: str
 ) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     sigma_words = (
         "\u03bb\u03bf\u03c6\u03bf\u03c2 \u03c3\u03bf\u03c6\u03af\u03b1 "
         "\u0391\u039b\u03a6\u0391\u03a3"
@@ -574,7 +574,7 @@ def test_sigma_dotted_i_chinese_and_decomposed_accents(
 def test_group_ids_label_and_fact_filters(
     stores: tuple[Any, Any], ns: str
 ) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     second = f"{ns}-second"
     early = "2025-01-15T00:00:00+00:00"
     middle = "2025-04-15T00:00:00+00:00"
@@ -714,7 +714,7 @@ def test_group_ids_label_and_fact_filters(
 
 
 def test_episodes_and_communities(stores: tuple[Any, Any], ns: str) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     for store in stores:
         _episode(
             store,
@@ -762,7 +762,7 @@ def test_episodes_and_communities(stores: tuple[Any, Any], ns: str) -> None:
 def test_non_string_summary_and_fact_do_not_fail_the_search(
     stores: tuple[Any, Any], ns: str
 ) -> None:
-    neo4j, falkor = stores
+    neo4j, _falkor = stores
     for store in stores:
         _entity(
             store,
@@ -879,6 +879,14 @@ def _all_characters_removed_by_unsafe_rule(lowered: str) -> bool:
     return True
 
 
+def _never_in_a_term(lowered: str) -> bool:
+    """True when the tokenizer splits on ``lowered``, so no needle can hold it.
+
+    Holds for letters newer than Python's Unicode data, which a database may already lower.
+    """
+    return keyword_ranking.tokenize(f"ab{lowered}cd") == ["ab", "cd"]
+
+
 def _describe_mismatch(
     engine: str, char: str, python_lower: str, database_lower: str
 ) -> str:
@@ -907,7 +915,7 @@ def test_bmp_to_lower_differences_stay_within_unsafe_characters(
         python_lower = char.lower()
         for engine, mapping in lowered.items():
             database_lower = mapping[char]
-            if database_lower != python_lower:
+            if database_lower != python_lower and not _never_in_a_term(python_lower):
                 mismatches.append((engine, char, python_lower, database_lower))
     offenders = [
         mismatch
