@@ -815,7 +815,7 @@
     "query": 2
   },
   "src/menhir/infrastructure/neo4j_backend/schema_structure.py": {
-    "query": 5,
+    "query": 6,
     "schema": 1,
     "transaction": 3
   },
