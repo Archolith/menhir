@@ -8,11 +8,9 @@ owner and generation** -- never a project name alone -- so that evidence is tied
 version and holder it proves, and a fact about owner A can never silently become a fact about
 owner B.
 
-**The generation is the whole mechanism**, and it is why a claim is an exclusive file create rather
-than a write. Each claim writes `<generation>.json` with `O_CREAT|O_EXCL`: two workers that both
-read "the last lease expired" both compute the same next generation, both attempt to create it, and
-the filesystem lets exactly one succeed. That is a real compare-and-swap, and it is the same lesson
-as the P2B quota fix -- reading state and then writing it is not a decision, it is a race.
+Each claim publishes a complete `<generation>.json` file in one exclusive operation.
+Two workers that see the same expired lease compute the same next generation.
+The filesystem lets only one publish it, so a late claimant cannot overwrite the winner.
 
 **The store is the authority on time, not the holder.** `check` reads the stored lease and judges
 against that, so a worker whose clock is wrong, or which was paused and resumed, is refused by
@@ -175,17 +173,18 @@ class LeaseStore:
     def _write_exclusive(self, lease: ExtractionLease) -> None:
         """Create this generation's file, or fail because someone else already did.
 
-        The exclusive create (`os.link` of a fully written temp file, which fails if the target
-        exists) is the entire concurrency control. Anything that reads and then writes --
-        including "check it is free, then claim it" -- is the check-then-act that P2B's quota
-        bug was. Linking a complete file, rather than `O_EXCL`-creating the target and writing
-        into it, means no reader or crash can ever observe an empty or torn lease file.
+        The staged file is complete before it becomes visible under the generation name.
+        Windows rename refuses an existing destination and works without hard-link support.
+        POSIX rename may overwrite a winner, so use an exclusive hard link there.
         """
         directory = self._project_dir(lease.project_key)
         target = directory / f"{lease.generation:012d}.json"
         staged = self._stage(directory, self._payload(lease, lease.expires_at))
         try:
-            os.link(staged, target)
+            if os.name == "nt":
+                os.rename(staged, target)
+            else:
+                os.link(staged, target)
         except FileExistsError as exc:
             raise LeaseError(
                 ERR_LEASE_HELD, "another worker claimed this project first"
