@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "review_uuid": "75e4d25a-23c8-4dea-8c16-2994250fc263",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.1.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A08",
+    "A10",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "3f85a2b0-9ab3-4242-b64b-1421242d1d85",
+  "supersedes_review_uuid": "3f85a2b0-9ab3-4242-b64b-1421242d1d85",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "_stage still checks the digest on final chunk replay. It returns VALIDATED for a matching replay after apply and rejects altered bytes without touching the saved outcome."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "The abort branch checks the owned record under the claim lock. An in-progress or completed publication cannot become ABORTED. Unclaimed validated uploads remain abortable."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "A status operation paused before reading the blob resumed after _apply_finish removed it. The locked recheck retained the outcome. Concurrent duplicate apply and abort tests observed one backend dispatch."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Cancellation during claim or decode cleared the claim. During publication or finish the caller waited for the stored result. Retry after each cancellation published exactly once in the test backend."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "The apply, status, final chunk replay and retry sequence preserved both success and conflict verdicts with one backend call. The same sequence previously changed the upload to FAILED."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "The tool translates an invalid final chunk to observation.chunk and replays a stored conflict with its original observation.conflict code. A successful repeat returns the saved result without a second backend call."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "A completed apply is reused on status and final chunk replay. Tests counted one publication for repeated calls across success, refusal and cancellation at the backend."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "Three status and replay regressions and two competing abort cases failed before correction. test_observation_apply_tool.py now verifies saved records and backend call counts."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/infrastructure/finish_in_thread.py",
+        "blob": "e76684ae95c56def6d552df65590823f0a35b93e"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "a4845ce5740cf49779c886dc2565527bb1302888"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "b2853e9d0b36c96d49e81cabf230d81072f9a3a9"
+      },
+      {
+        "path": "src/menhir/snapshot/receive_records.py",
+        "blob": "63ca27319bd4e9fbe430818b663804c0dee1f934"
+      },
+      {
+        "path": "tests/mcp/test_observation_apply_tool.py",
+        "blob": "31d48efb92b6bcb91115db3d00bd854d2c830280"
+      },
+      {
+        "path": "tests/mcp/test_observation_staging_tools.py",
+        "blob": "4c8440157719243adcfd77d21f61b3a740f741e0"
+      },
+      {
+        "path": "tests/mcp/test_observation_tier_gate.py",
+        "blob": "9b175c351e3ceafaf61b0a6c2bd99fe68397b262"
+      },
+      {
+        "path": "tests/snapshot/test_observation_upload.py",
+        "blob": "da2be06881d86b0b59f2b1b510eb0e6d8dc04aa1"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_root_sweep_online.py",
+        "blob": "957956a4765e92ec5720ed131982d90168204aae"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "ed515a8a9717a2269737623e6dce1795179353c1"
+      },
+      {
+        "path": "tests/test_observation_apply.py",
+        "blob": "19f827518becfb96b4bb15b927ebc7d981458c36"
+      }
+    ],
+    "unit_definition_digest": "7bb40767b108c866a1c5ab33e243d26b8b6686b284a0e0f2c49e8cb03210957a",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Snapshot receive and staging / A02, A03, A04, A05, A06, A08, A10, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/mcp/test_observation_apply_tool.py (31 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/mcp/test_observation_staging_tools.py (15 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/mcp/test_observation_tier_gate.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_observation_upload.py (20 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_receiver_and_bundler_guards.py (24 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_root_sweep_online.py (0 passed, 11 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_snapshot_provenance.py (13 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_snapshot_receive.py (41 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_observation_apply.py (13 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

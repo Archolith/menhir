@@ -1,0 +1,174 @@
+{
+  "schema": 1,
+  "review_uuid": "947264f9-0b4f-4bab-9c18-1d61f6835345",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A14"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "74afdd0b-921a-4a22-9305-9bb03ab997c6",
+  "supersedes_review_uuid": "74afdd0b-921a-4a22-9305-9bb03ab997c6",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "MenhirEdgeInvalidationHook.decide_edge_invalidation checks authority before statement order. An agent cause keeps a stored human edge. A human correction can invalidate an agent edge."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "The statement order branch can only keep an edge. A decision exception takes the KEEP branch and attempts to record the conflict instead of ending the fact."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_edge_invalidation_guard.py exercises opposite authority directions and normalized source spellings. Statement order fixtures separate conflict retention from allowed endings."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "_authority_keeps gives stored human evidence precedence over a later agent contradiction. An existing human target remains protected, while target_is_new bypasses this check. Authority and statement order tests cover both direction and time."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/fact_ended_by.py",
+        "blob": "50b28f4dddacee96be0740e3b17371b33c851591"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_publish.py",
+        "blob": "1ac662b6884496d00dc1107b2bf8fe9054e2fef5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "98408ed5c8c6a5d0c0ce160754c89b2d50aa395f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py",
+        "blob": "aaf5087b0e90b1394616422982f042f1ff49e346"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+        "blob": "3bd1a4f3c9a8b01b87a2b41753005309dc3eef34"
+      },
+      {
+        "path": "tests/infrastructure/test_fact_ended_by_backend_parity.py",
+        "blob": "d3c30e33e56a4da71651a05b48f76aac481d1efe"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "48be35585c9980ece4fb989eb66abee69e07c579"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier1.py",
+        "blob": "4ae5e8bf3618ad5a6d54cb8c228f746e8233a30d"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard.py",
+        "blob": "f7c7ebd4ff0a12094daba4ed7d44d097eca6f2b0"
+      },
+      {
+        "path": "tests/test_edge_invalidation_guard_online.py",
+        "blob": "f389834160d97fab180443b54c903031cecaa2e5"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order.py",
+        "blob": "c7b59709cad414e2babf01f8825ea71bce1e1bd8"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_online.py",
+        "blob": "485bf6841acd9b56e4d4d579bda3f334226a5d15"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records.py",
+        "blob": "09f9394d799a94683a2364041b961363ab4d9c8b"
+      },
+      {
+        "path": "tests/test_edge_invalidation_statement_order_records_online.py",
+        "blob": "dada10d6bd1d65681caafe2e39f596b5a9e8e234"
+      },
+      {
+        "path": "tests/test_edge_source_preserved_live.py",
+        "blob": "1ec9c85529b597b954df9302e6967c01c1d30fd3"
+      },
+      {
+        "path": "tests/test_fact_ended_by.py",
+        "blob": "1a3c18a7c0b3b99e592511b0b319530ce38e11a7"
+      }
+    ],
+    "unit_definition_digest": "69b06e9a41d1a46661011fd1f81181bfb2294cf28d9a771f4ac7c9a1323b682f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Edge invalidation guard / A02, A03, A11, A14"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_fact_ended_by_backend_parity.py (0 passed, 10 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_one_command_publish_live.py (0 passed, 87 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_tier1.py (0 passed, 3 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_guard.py (45 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_guard_online.py (0 passed, 9 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_statement_order.py (23 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_statement_order_online.py (0 passed, 7 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_statement_order_records.py (7 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_invalidation_statement_order_records_online.py (0 passed, 1 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_edge_source_preserved_live.py (3 passed, 3 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_fact_ended_by.py (43 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

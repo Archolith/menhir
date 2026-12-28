@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "review_uuid": "54177581-99cb-4540-8260-15439c6bc188",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.1.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec",
+  "supersedes_review_uuid": "41cfff1e-b6a5-4a1e-b270-c41de8f05bec",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "SnapshotManifest.from_mapping rebuilds the ordered records and compares count, bytes and tree digest before returning. test_parse_refuses_declared_count_that_does_not_match, test_parse_refuses_declared_bytes_that_do_not_match and test_parse_refuses_a_forged_tree_digest cover mismatches."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "cli.sync.sync calls build_plan and exits on plan.blocked before _upload. write_bundle checks for refusals and compares the read bytes to each planned digest. test_a_secret_refusal_blocks_the_upload_before_any_network_call and test_write_refuses_when_content_changed_after_planning cover these two boundaries."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_file_count_limit_stops_before_reading_more checks early termination, and test_editing_an_approved_file_refuses_it_again would catch approval reused after file contents changed."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "09d4c2525a1f641c37728d8dee11d747020edad0"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_digest.py",
+        "blob": "4a9ac352be80b9fd5a959f4f3497d110bf2c7717"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_records.py",
+        "blob": "61293ceb48c7c6390dd5609e392f962c150f5e86"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "e3a1cee78ea694e703798ee7c71e3af36d29a711"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_protocol.py",
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_offline.py",
+        "blob": "a7ad9361fd246fc6b72ee76100ae7c6fde7a384f"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      }
+    ],
+    "unit_definition_digest": "938982314a2e2b4ad454ea87d15257dde9d11b2fc60d4df074cb8e9cef25603d",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/receive.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest",
+      "Windows denied os.link during lease creation. Scanner selection rerun used the default temporary root."
+    ],
+    "contracts_checked": [
+      "Snapshot sync client / A02, A03, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/snapshot/test_hostile_corpus.py (39 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_hostile_manifest.py (29 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_limit_boundaries.py (6 passed, 0 skipped, 4 failed)",
+        "result": "fail"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_secret_filter_814.py (204 passed, 2 skipped, 4 failed)",
+        "result": "fail"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_snapshot_bundler.py (50 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_snapshot_protocol.py (64 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_sync_cli.py (33 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_upload_client_offline.py (5 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_upload_security.py (10 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Offline plan, manifest and send gating only. No live upload transport or remote deployment verification.",
+    "Extraction-dependent boundary and secret tests stopped at lease creation. Client plan, manifest and pre-send checks are separate.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}
