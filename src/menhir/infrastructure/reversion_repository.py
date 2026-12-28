@@ -29,6 +29,7 @@ from menhir.infrastructure.claim_reread_block import (
     claim_reread_blocked_turn_filter,
     claim_reread_blocked_turns_block,
 )
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
 
@@ -133,8 +134,9 @@ class PerceptionReversionRepository:
         ids = _ids(turn_ids)
         if not ids or perceiver_rank <= 0:
             return {"retired": 0, "subjects": []}
+        marker_key = dialect_for(self._neo4j).join_text([f"'{SCALAR_MARKER_PREFIX}'", "tid"])
         rows = self._neo4j.execute(
-            _MARK_TURNS.replace("__PREFIX__", SCALAR_MARKER_PREFIX)
+            _MARK_TURNS.replace("__MARKER_KEY__", marker_key)
             + claim_reread_blocked_turns_block("marked")
             + "OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion) WHERE "
             + _SCALAR_SCOPE + _RETIRABLE
@@ -155,10 +157,11 @@ def _retired(rows: list[Any]) -> dict[str, Any]:
 # Lock and raise each page turn's read marker first, in a fixed order (two runners lock in the same
 # order). A record statement locks the same marker before it decides CURRENT, so a write either
 # commits before this statement reads (and is retired below) or waits and then sees this rank.
+# `__MARKER_KEY__` is the marker key expression, joined for the engine through `CypherDialect.join_text`.
 _MARK_TURNS = """
 UNWIND $turn_ids AS tid
 WITH tid ORDER BY tid
-MERGE (m:TypedReadMarker {marker_key: '__PREFIX__' + tid})
+MERGE (m:TypedReadMarker {marker_key: __MARKER_KEY__})
   ON CREATE SET m.rank = -1, m.turn_id = tid
 // The write takes the marker's lock; the rank is read only after it (a concurrent raise is seen).
 SET m.read_at = datetime()

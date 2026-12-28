@@ -33,6 +33,7 @@ from menhir.infrastructure.cypher import (
     RETRY_STATE_RESET_SET,
     non_derived_view_cypher,
 )
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.departed_subjects import (
     KIND_NODE,
     Departure,
@@ -650,7 +651,7 @@ class FalkorVerifierRepository:
               AND ({verifier_namespace_cypher('b')}) = ({verifier_namespace_cypher('v')})
               AND ({verifier_namespace_cypher('reg')}) = ({verifier_namespace_cypher('v')})
             SET b.needs_review = true,
-                b.review_reason = 'verifier value changed to ' + $display,
+                b.review_reason = {FALKOR.join_text(["'verifier value changed to '", "$display"])},
                 b.review_flagged_at = $at
             RETURN count(DISTINCT b) AS flagged
             """,
@@ -772,7 +773,7 @@ class FalkorReversionRepository:
             f"""
             UNWIND $turn_ids AS tid
             WITH tid ORDER BY tid
-            MERGE (m:TypedReadMarker {{marker_key: 'scalar:' + tid}})
+            MERGE (m:TypedReadMarker {{marker_key: {FALKOR.join_text(["'scalar:'", "tid"])}}})
               ON CREATE SET m.rank = -1, m.turn_id = tid
             SET m.read_at = $now
             WITH m, coalesce(m.rank, -1) AS old

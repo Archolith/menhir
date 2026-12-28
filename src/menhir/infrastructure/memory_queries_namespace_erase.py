@@ -22,6 +22,7 @@ from menhir.infrastructure.erasure_attempt_guard import (
     run_checked,
     run_checked_members,
 )
+from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_receipts import receipt_clause
 from menhir.infrastructure.memory_queries_core import (
     NAMESPACE_ERASE_PREDICATE,
@@ -140,7 +141,7 @@ def doomed_members_select_cypher(engine_native: bool) -> str:
     """Read-only: identity rows of the namespace delete's doomed set plus the namespaces it resets."""
     return (
         doomed_selection_cypher(engine_native, "")
-        + member_rows_cypher("doomed", "doomed")
+        + member_rows_cypher("doomed", "doomed", dialect=FALKOR if engine_native else NEO4J)
         + "\n            "
         + reset_namespaces_cypher("dependent_namespaces", "[$namespace_key] + dependent_namespaces")
         + "\n            RETURN member_rows, reset_namespaces AS namespaces"
@@ -749,9 +750,13 @@ class NamespaceEraseMixin(MemoryQueryBase):
                 "doomed", "doomed", "f, dependent_namespaces",
                 "[f.namespace_key] + dependent_namespaces",
                 "f, repairs, doomed, doomed_uuids, dependent_views, current_views, dependent_namespaces",
+                dialect=self._dialect,
             )
             + "\n            " + scalar_repair_foreach
         ) if members else ""
+        # Read-marker keys: FalkorDB's "+" is unsafe at 512 bytes, so the dialect joins the text.
+        scalar_marker_key = self._dialect.join_text(["'scalar:'", "k"])
+        event_marker_key = self._dialect.join_text(["'event:'", "k"])
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         def statement(predicate: str) -> str:
             return (
@@ -874,7 +879,8 @@ class NamespaceEraseMixin(MemoryQueryBase):
             CALL {{
                 WITH marker_ids
                 WITH CASE WHEN size(marker_ids) = 0 THEN ['']
-                          ELSE [k IN marker_ids | 'scalar:' + k] + [k IN marker_ids | 'event:' + k]
+                          ELSE [k IN marker_ids | {scalar_marker_key}]
+                               + [k IN marker_ids | {event_marker_key}]
                      END AS marker_keys
                 OPTIONAL MATCH (rm:TypedReadMarker)
                 WHERE rm.marker_key IN marker_keys

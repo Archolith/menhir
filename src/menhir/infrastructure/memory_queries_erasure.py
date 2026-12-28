@@ -682,6 +682,10 @@ class MemoryErasureMixin(MemoryQueryBase):
                   }"""
         )
         derived_cleanup = self._derived_edge_call(dialect) + self._derived_entity_call(dialect)
+        # Read-marker keys: FalkorDB's "+" is unsafe at 512 bytes, so the dialect joins the text.
+        read_marker_keys = ", ".join(
+            dialect.join_text([f"'{kind}:'", "$node_uuid"]) for kind in ("scalar", "event")
+        )
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         rows = self._execute_erasure(
             f"""
@@ -818,7 +822,7 @@ class MemoryErasureMixin(MemoryQueryBase):
             }}
             CALL {{
                 OPTIONAL MATCH (rm:TypedReadMarker)
-                WHERE rm.marker_key IN ['scalar:' + $node_uuid, 'event:' + $node_uuid]
+                WHERE rm.marker_key IN [{read_marker_keys}]
                 WITH collect(DISTINCT rm) AS read_markers
                 FOREACH (m IN read_markers | DETACH DELETE m)
                 RETURN size([m IN read_markers WHERE m IS NOT NULL]) AS read_markers_deleted

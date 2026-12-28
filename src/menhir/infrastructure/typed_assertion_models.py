@@ -62,6 +62,10 @@ def _record_cypher(*, native: bool = False) -> str:
     valid_at = dialect.instant_parameter("valid_at")
     learned_at = dialect.instant_parameter("learned_at")
     embedding = dialect.vector_or_null("$name_embedding")
+    # The read-marker key is a fixed prefix plus the caller's episode uuid, joined through the
+    # dialect so FalkorDB does not cut it off at its 512-byte '+' limit.
+    marker_key = dialect.join_text(["'scalar:'", "$episode_uuid"])
+    matched_marker_key = dialect.join_text(["'scalar:'", "coalesce($episode_uuid, '')"])
     # P4 marker half of G-copy: $episode_uuid carries the grounding anchor (an :Episodic uuid or a
     # :TurnEvidence turn_id), so one check covers the episode and its source turn. A marked anchor
     # matches nothing: no head, no assertion, no rows (the repository maps that to "nothing written").
@@ -89,11 +93,11 @@ def _record_cypher(*, native: bool = False) -> str:
 WITH h
 FOREACH (_ IN CASE WHEN coalesce($claim_ordinal, 0) = 0 AND coalesce($episode_uuid, '') <> ''
                    THEN [1] ELSE [] END |
-    MERGE (rm:TypedReadMarker {{marker_key: 'scalar:' + $episode_uuid}})
+    MERGE (rm:TypedReadMarker {{marker_key: {marker_key}}})
       ON CREATE SET rm.rank = -1, rm.turn_id = $episode_uuid
     SET rm.write_at = {now})
 WITH h
-OPTIONAL MATCH (rm:TypedReadMarker {{marker_key: 'scalar:' + coalesce($episode_uuid, '')}})
+OPTIONAL MATCH (rm:TypedReadMarker {{marker_key: {matched_marker_key}}})
 WITH h, ($evidence_tier <> 'agent' OR coalesce($claim_ordinal, 0) <> 0
          OR $perceiver_rank >= coalesce(rm.rank, -1)) AS read_current
 // already-bound identity-mismatch (ScalarStateView C.4.4) — decided from the head's EXISTING current

@@ -24,8 +24,8 @@ new user takes, the standard each one should meet, and where it falls short toda
 
 | Step | Today | Gap |
 |---|---|---|
-| Install | `pip install "archolith-menhir[falkor]"` for the embedded store, or `pip install archolith-menhir` for Neo4j | |
-| Configure | `menhir setup` creates `.env` and, with `--provider`, a consistent provider block; `--backend falkor` selects the embedded store, with no database to start. `menhir up` starts Neo4j when asked (`--compose-neo4j`), prints a tier report and serves | |
+| Install | `pip install archolith-menhir` for Neo4j (the supported default), or `pip install "archolith-menhir[falkor]"` for the embedded store (experimental; use Neo4j for data you depend on) | |
+| Configure | `menhir setup` creates `.env` and, with `--provider`, a consistent provider block; it suggests `neo4j` on every platform and keeps a backend already configured in `.env`. `--backend falkor` selects the embedded store (experimental), with no database to start. `menhir up` starts Neo4j when asked (`--compose-neo4j`), prints a tier report and serves | |
 | Connect an agent | Hand-written MCP client JSON from the README (`docs/post-install.md` section 3: setup "does not rewrite MCP client config") | `menhir connect <client>` ([#440]) |
 | First tool list | With no keys, a loopback client is bound to the operator tier (`src/menhir/api/auth.py`) and sees every registered tool | Default to the everyday set ([#439]) |
 | First memory | `add_memory` queues enrichment; recall finds the memory after enrichment finishes | Agent guidance for the empty, first session ([#441]) |

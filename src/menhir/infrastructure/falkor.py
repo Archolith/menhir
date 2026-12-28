@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.episode_nodes import graphiti_episode_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.falkor_edge_indexes import rebuild_edge_indexes
 from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
@@ -69,13 +70,16 @@ def repair_key_expression(
     operation: str, kind: str, namespace: str, subject: str | None = None
 ) -> str:
     """Cypher counterpart of repair_key, using trusted owner expressions, never user text."""
-    expression = (
-        f"'fn1:' + {operation} + '\u001f' + {kind} + '\u001f' + "
-        f"CASE WHEN {namespace} IS NULL THEN 'N' ELSE 'V' + {namespace} END"
+    namespace_value = (
+        f"CASE WHEN {namespace} IS NULL THEN 'N' "
+        f"ELSE {FALKOR.join_text([chr(39) + 'V' + chr(39), namespace])} END"
     )
+    parts = [
+        "'fn1:'", operation, "'\u001f'", kind, "'\u001f'", namespace_value,
+    ]
     if subject is not None:
-        expression += f" + '\u001f' + {subject}"
-    return f"({expression})"
+        parts += ["'\u001f'", subject]
+    return f"({FALKOR.join_text(parts)})"
 
 
 class NamespaceFenceLocks:

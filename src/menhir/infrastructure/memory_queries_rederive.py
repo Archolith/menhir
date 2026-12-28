@@ -82,7 +82,13 @@ class DerivedRederiveMixin(MemoryQueryBase):
     def _load_derived_rederive_item_impl(
         self, item_kind: str, item_uuid: str, namespace: str | None = None, *, native: bool = False
     ) -> dict[str, Any] | None:
-        edge_match = self._rederive_edge_match(FALKOR if native else NEO4J)
+        dialect = FALKOR if native else NEO4J
+        edge_match = self._rederive_edge_match(dialect)
+        name_expr = dialect.join_text([
+            "coalesce(startNode(r).name, '?')", "' '",
+            "coalesce(r.name, 'RELATES_TO')", "' '",
+            "coalesce(endNode(r).name, '?')",
+        ])
         item_params: dict[str, Any] = {"item_uuid": item_uuid, **tenant_scope_params(namespace)}
         if item_kind == "fact":
             rows = self.neo4j.execute(
@@ -92,8 +98,7 @@ class DerivedRederiveMixin(MemoryQueryBase):
                 RETURN coalesce(r['rederive_pending'], false) AS pending,
                        toString(r['rederive_flagged_at']) AS flagged_at,
                        coalesce(r.episodes, []) AS episodes, r.fact AS text,
-                       coalesce(startNode(r).name, '?') + ' ' + coalesce(r.name, 'RELATES_TO')
-                           + ' ' + coalesce(endNode(r).name, '?') AS name,
+                       {name_expr} AS name,
                        {fence_key_cypher('r')} AS fence_key
                 LIMIT 1
                 """,

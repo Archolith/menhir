@@ -22,6 +22,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect
+
 #: Joins the parts of a composite key (the same character the repair keys use).
 KEY_SEP = "\u001f"
 #: Written for a NULL part of a composite key, so NULL and '' stay different.
@@ -115,13 +117,15 @@ def _location_owner(n: str) -> str:
     )
 
 
-def _location_key(n: str) -> str:
-    parts = [f"coalesce(toString({n}.{field}), '{NULL_PART}')" for field in _LOCATION_FIELDS]
-    joined = f" + '{KEY_SEP}' + ".join(parts)
-    return f"{_location_owner(n)} + '{KEY_SEP}' + {joined}"
+def _location_key(n: str, dialect: CypherDialect = NEO4J) -> str:
+    parts = [_location_owner(n)]
+    for field in _LOCATION_FIELDS:
+        parts.append(f"'{KEY_SEP}'")
+        parts.append(f"coalesce(toString({n}.{field}), '{NULL_PART}')")
+    return dialect.join_text(parts)
 
 
-def identity_cypher(var: str = "n") -> str:
+def identity_cypher(var: str = "n", *, dialect: CypherDialect = NEO4J) -> str:
     """The Cypher expression of node ``var``'s identity string, or NULL when it has none.
 
     ``<kind>|<key>``; ``kind`` is ``uuid``, the label, or ``Watermarks``. Same text on both engines.
@@ -129,24 +133,30 @@ def identity_cypher(var: str = "n") -> str:
     if not var or not var.isidentifier():
         raise ValueError(f"var must be a Cypher identifier, got {var!r}")
     uuid = _text_or_null(f"{var}.uuid")
-    whens = [f"WHEN {uuid} IS NOT NULL THEN 'uuid|' + {uuid}"]
+    uuid_expr = dialect.join_text(["'uuid|'", uuid])
+    whens = [f"WHEN {uuid} IS NOT NULL THEN {uuid_expr}"]
     for label, props in _KEYED_LABELS:
         if label in _RAW_KEY_LABELS:
             key = f"toString({var}.{props[0]})"
         else:
             key = _first_text(f"{var}.{prop}" for prop in props)
-        whens.append(f"WHEN {var}:{label} AND {key} IS NOT NULL THEN '{label}|' + {key}")
+        head = f"'{label}|'"
+        whens.append(f"WHEN {var}:{label} AND {key} IS NOT NULL THEN {dialect.join_text([head, key])}")
     for label in _LOCATION_LABELS:
         owner = _location_owner(var)
+        head = f"'{label}|'"
         whens.append(
-            f"WHEN {var}:{label} AND {owner} IS NOT NULL THEN '{label}|' + {_location_key(var)}"
+            f"WHEN {var}:{label} AND {owner} IS NOT NULL THEN "
+            f"{dialect.join_text([head, _location_key(var, dialect)])}"
         )
     ns = _NAMESPACE_KEY_EXPRESSION.format(n=var)
     watermark = " OR ".join(f"{var}:{label}" for label in WATERMARK_LABELS)
-    whens.append(
-        f"WHEN {watermark} THEN 'Watermarks|' + "
-        f"CASE WHEN {ns} IN ['', '\\u0000null', '::nul::null'] THEN 'default' ELSE {ns} END"
+    watermark_value = (
+        f"CASE WHEN {ns} IN ['', '\\u0000null', '::nul::null'] "
+        f"THEN 'default' ELSE {ns} END"
     )
+    watermark_expr = dialect.join_text(["'Watermarks|'", watermark_value])
+    whens.append(f"WHEN {watermark} THEN {watermark_expr}")
     return "CASE " + " ".join(whens) + " ELSE null END"
 
 
@@ -243,13 +253,15 @@ def check_rows(
         raise ErasureUnlistedMembersError(unlisted, unidentified)
 
 
-def member_rows_cypher(imports: str, nodes_expr: str) -> str:
+def member_rows_cypher(
+    imports: str, nodes_expr: str, *, dialect: CypherDialect = NEO4J
+) -> str:
     """CALL block: ``member_rows`` = identity/uuid/op of every node in ``nodes_expr``, ordered by identity."""
     return f"""
             CALL {{
                 WITH {imports}
                 UNWIND {nodes_expr} AS dn
-                WITH dn, {identity_cypher('dn')} AS identity
+                WITH dn, {identity_cypher('dn', dialect=dialect)} AS identity
                 ORDER BY identity
                 RETURN collect({{
                     identity: identity,
@@ -274,7 +286,10 @@ def reset_namespaces_cypher(ns_imports: str, namespaces_expr: str) -> str:
             }}"""
 
 
-def gate_cypher(imports: str, nodes_expr: str, ns_imports: str, namespaces_expr: str, carry: str) -> str:
+def gate_cypher(
+    imports: str, nodes_expr: str, ns_imports: str, namespaces_expr: str, carry: str,
+    *, dialect: CypherDialect = NEO4J,
+) -> str:
     """The in-statement check: no row (so no later write) unless the doomed set is the listed one.
 
     Compares the ordered identities of ``nodes_expr`` with ``$expected_identities`` and the ordered
@@ -285,7 +300,7 @@ def gate_cypher(imports: str, nodes_expr: str, ns_imports: str, namespaces_expr:
             CALL {{
                 WITH {imports}
                 UNWIND {nodes_expr} AS dn
-                WITH dn, coalesce({identity_cypher('dn')}, '{UNIDENTIFIED}') AS identity
+                WITH dn, coalesce({identity_cypher('dn', dialect=dialect)}, '{UNIDENTIFIED}') AS identity
                 ORDER BY identity
                 RETURN collect(identity) AS doomed_identities
             }}

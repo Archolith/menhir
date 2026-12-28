@@ -139,6 +139,35 @@ def test_cli_setup_interactive_fresh_install_prompts_and_offers_falkor_install(
 
 
 @pytest.mark.unit
+def test_cli_setup_interactive_fresh_install_enter_defaults_to_neo4j_on_linux(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Just Enter on a fresh Linux install picks the supported neo4j default; falkor is experimental."""
+    repo = _make_checkout(tmp_path / "menhir")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_setup.sys, "platform", "linux")
+    monkeypatch.setattr(cli_setup.platform, "libc_ver", lambda: ("glibc", "2.39"))
+    installed_calls: list[bool] = []
+
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._install_falkor_runtime", lambda: installed_calls.append(True))
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    result = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo), "--no-git-hooks"],
+        input="\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert "experimental" in result.output
+    assert "MENHIR_GRAPH_BACKEND=neo4j" in (repo / ".env").read_text(encoding="utf-8")
+    assert installed_calls == []
+
+
+@pytest.mark.unit
 def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,6 +242,41 @@ def test_cli_setup_recovers_incomplete_falkor_runtime_and_detects_version_mismat
     assert res.exit_code == 0, res.output
     assert "Found falkordblite==0.9.0" in res.output
     assert len(installed_calls) == 1
+
+
+@pytest.mark.unit
+def test_cli_setup_existing_falkor_install_is_not_prompted_and_stays_falkor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interactive rerun on an existing falkor install keeps falkor and never asks for a backend."""
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={tmp_path / 'menhir.rdb'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr(
+        typer,
+        "prompt",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("typer.prompt must not run on existing install")),
+    )
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    res = CliRunner().invoke(app, ["setup", "--repo", str(repo), "--no-git-hooks"])
+    assert res.exit_code == 0, res.output
+    env_text = (repo / ".env").read_text(encoding="utf-8")
+    assert "MENHIR_GRAPH_BACKEND=falkor" in env_text
+    assert "MENHIR_GRAPH_BACKEND=neo4j" not in env_text
 
 
 @pytest.mark.unit

@@ -50,9 +50,12 @@ The command is idempotent. It:
   follows runtime precedence (`process env > ENV_FILE > <home>/.env`), and `menhir setup` reads,
   writes, and inspects the same active configuration file. On a fresh interactive install (no
   existing active `.env` file and without `--compose-neo4j`), `menhir setup` asks which backend to
-  use: `falkor` for embedded FalkorDBLite with no Docker or Neo4j container, or `neo4j` for
-  Bolt/Docker. Any pre-existing `.env` file is conservatively preserved as Neo4j unless
-  `MENHIR_GRAPH_BACKEND` is already set; switching an existing backend warns that existing memories
+  use and suggests `neo4j` as the default on every platform: `neo4j` for Bolt/Docker, or the
+  experimental `falkor` for embedded FalkorDBLite with no Docker or Neo4j container. Neo4j is the
+  supported default; use Neo4j for data you depend on. FalkorDB ships experimental, and some
+  features differ between backends. A backend that is already configured is kept. Any pre-existing
+  `.env` file is conservatively preserved as Neo4j unless `MENHIR_GRAPH_BACKEND` is already set;
+  switching an existing backend warns that existing memories
   are not migrated and requires interactive confirmation. Conflicting shell overrides
   (`MENHIR_GRAPH_BACKEND` or `MENHIR_FALKOR_PATH` disagreeing with CLI flags) and `--compose-neo4j`
   against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
