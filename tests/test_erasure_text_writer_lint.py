@@ -685,17 +685,17 @@ def _scan_unit_set(
     return sites
 
 
-def collect_text_writers(roots=DEFAULT_ROOTS) -> list[Site]:
-    """Every (function, label, property) that writes inventoried memory text in ``roots``."""
+def _statement_sets(roots):
+    """``(mod, qualname, units, stmts)`` of every function in ``roots``, then of each module's
+    statements and the constants no function resolved."""
     index = _build_index(roots)
     res = _Resolver(index)
-    sites: list[Site] = []
     for mod in index.values():
         for scope in _scopes(mod):
             if scope.node is None:
                 continue
             units = _units(scope.stmts, mod, res, scope.cls)
-            sites.extend(_scan_unit_set(mod, scope.qualname, units, scope.stmts))
+            yield mod, scope.qualname, units, scope.stmts
     # Module level: statements outside any function, plus constants no function resolved.
     for mod in index.values():
         stmts = next(s.stmts for s in _scopes(mod) if s.node is None)
@@ -712,7 +712,14 @@ def collect_text_writers(roots=DEFAULT_ROOTS) -> list[Site]:
             text = res.eval(node, mod, cname)
             if text is not None:
                 units.append((text, getattr(node, "lineno", 0)))
-        sites.extend(_scan_unit_set(mod, "<module>", units, []))
+        yield mod, "<module>", units, []
+
+
+def collect_text_writers(roots=DEFAULT_ROOTS) -> list[Site]:
+    """Every (function, label, property) that writes inventoried memory text in ``roots``."""
+    sites: list[Site] = []
+    for mod, qualname, units, stmts in _statement_sets(roots):
+        sites.extend(_scan_unit_set(mod, qualname, units, stmts))
     return sorted(set(sites), key=lambda s: (s.path, s.function, s.line, s.label, s.prop))
 
 
@@ -1058,6 +1065,187 @@ def test_lint_ignores_structural_entity_write_and_erasing_writes(tmp_path) -> No
         "    neo.execute('MATCH (n:Entity {uuid: $u}) WHERE n.content = $c RETURN n')\n"
     )
     assert _found(tmp_path, body) == set()
+
+
+# --------------------------------------------------------------------------- subject movers
+_CLAIM_LABELS = frozenset({"TypedAssertion", "TypedAssertionHead"})
+_CLAIM_MENTION = re.compile(r":\s*TypedAssertion(?:Head)?\b")
+_CLAIM_MATCH = re.compile(r"\bMATCH\s*\(\s*\w*\s*:\s*TypedAssertion\b")
+_MOVE_LOCK = "__CALL_fence_lock_cypher__"
+_MOVE_IDLE = "__CALL_fence_idle_cypher__"
+_EVIDENCE_FOR_MOVER = {"G_COPY": "copy_fenced", "G_MOVE": "move_fence"}
+
+
+def _subject_moves(
+    text: str, func_bind: dict[str, set[str]], mentions_claim: bool,
+) -> list[tuple[str, int]]:
+    """``(label, char_offset)`` of every write that can set a claim's or head's ``subject_uuid``.
+
+    A variable bound to no label (an alias through WITH, UNWIND or FOREACH) counts when its function
+    names a claim label, so it is over-reported rather than missed."""
+    local = _bindings(text)
+    out: list[tuple[str, int]] = []
+    for var, label, prop, off in _writes(text):
+        if prop not in ("subject_uuid", "*"):
+            continue
+        labels = ({label} if label else local.get(var) or func_bind.get(var) or set()) - {"?"}
+        claim = sorted(labels & _CLAIM_LABELS)
+        if claim:
+            out.append((claim[0], off))
+        elif not labels and mentions_claim:
+            out.append(("?", off))
+    return out
+
+
+def _move_fenced(text: str, first_move: int) -> bool:
+    """The statement locks the fence, then matches claims and checks idle, before ``first_move``."""
+    before = _blank_strings(text)[:first_move]
+    lock = before.find(_MOVE_LOCK)
+    if lock < 0:
+        return False
+    after = before[lock:]
+    return _MOVE_IDLE in after and _CLAIM_MATCH.search(after) is not None
+
+
+def _mover_sites(
+    mod: _Mod, qualname: str, units: list[tuple[str, int]], stmts: list[ast.stmt],
+) -> list[Site]:
+    func_bind: dict[str, set[str]] = defaultdict(set)
+    for text, _line in units:
+        for var, labs in _bindings(text).items():
+            func_bind[var] |= labs
+    all_text = "\n".join(t for t, _ in units)
+    mentions = _CLAIM_MENTION.search(_blank_strings(all_text)) is not None
+    moving = [
+        (text, line, moves) for text, line in units
+        if (moves := _subject_moves(text, func_bind, mentions))
+    ]
+    if not moving:
+        return []
+    evidence = _evidence(stmts, all_text)
+    # every moving statement has to be fenced, so a fenced one cannot cover another
+    if all(_move_fenced(text, min(off for _lab, off in moves)) for text, _line, moves in moving):
+        evidence += ("move_fence",)
+    return [
+        Site(mod.rel, qualname, label, "subject_uuid", line + text.count("\n", 0, off), evidence)
+        for text, line, moves in moving
+        for label, off in moves
+    ]
+
+
+def collect_subject_movers(roots=DEFAULT_ROOTS) -> list[Site]:
+    """Every write of ``subject_uuid`` on a TypedAssertion or TypedAssertionHead in ``roots``."""
+    sites: list[Site] = []
+    for mod, qualname, units, stmts in _statement_sets(roots):
+        sites.extend(_mover_sites(mod, qualname, units, stmts))
+    return sorted(set(sites), key=lambda s: (s.path, s.function, s.line, s.label))
+
+
+def _mover_problems(sites: list[Site], movers) -> list[str]:
+    """Unregistered movers, stale entries and entries whose gate shows no evidence."""
+    found: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for s in sites:
+        found[(s.module, s.function)].update(s.gate_evidence)
+    registered = {(c.module, c.function) for c in movers}
+    problems = [f"unregistered mover {m}:{f}" for m, f in sorted(set(found) - registered)]
+    for c in movers:
+        key = (c.module, c.function)
+        if key not in found:
+            problems.append(f"stale mover entry {c.module}:{c.function}")
+            continue
+        if c.gate.name == "EXEMPT" and not c.module.startswith("menhir.") and len(c.note) >= 12:
+            continue
+        need = _EVIDENCE_FOR_MOVER.get(c.gate.name)
+        have = _function_evidence(*c.gate_at) if c.gate_at else found[key]
+        if need not in have:
+            problems.append(f"no evidence for {c.gate.name} in {c.module}:{c.function}")
+    return problems
+
+
+def _movers():
+    from menhir.services.erasure_fence_registry import MOVERS
+
+    return MOVERS
+
+
+def test_every_subject_mover_is_registered_and_fenced() -> None:
+    problems = _mover_problems(collect_subject_movers(), _movers())
+    assert not problems, "erasure_fence_registry.MOVERS: " + "; ".join(problems)
+
+
+def test_known_subject_movers_are_discovered() -> None:
+    found = {s.function.rsplit(".", 1)[-1] for s in collect_subject_movers()}
+    assert found >= {
+        "rebind_assertions", "rebind_split_assertions", "restore_rebound_assertions",
+        "_record_cypher", "write_approved_candidate",
+    }
+
+
+@pytest.mark.parametrize("statement", [
+    "'MATCH (a:TypedAssertion {assertion_id: $i}) SET a.subject_uuid = $s'",
+    "'MATCH (h:TypedAssertionHead {source_key: $k}) SET h += $props'",
+    "'CREATE (:TypedAssertion {assertion_id: $i, subject_uuid: $s})'",
+    "'MERGE (h:TypedAssertionHead {source_key: $k, subject_uuid: $s})'",
+    "'MATCH (a:TypedAssertion) WITH collect(a) AS moved "
+    "FOREACH (m IN moved | SET m.subject_uuid = $s)'",
+    "f'MATCH (a:TypedAssertion) {chr(10)} SET a.subject_uuid = $s'",
+    "_Q",
+])
+def test_lint_finds_an_ungated_mover(tmp_path, statement) -> None:
+    constant = "_Q = 'MATCH (a:TypedAssertion) SET a.subject_uuid = $s'\n" if statement == "_Q" else ""
+    body = f"{constant}def w(neo):\n    neo.execute({statement})\n"
+    sites = collect_subject_movers([_write_tree(tmp_path, body)])
+    assert {s.function for s in sites} == {"w"}
+    assert _mover_problems(sites, ()) == ["unregistered mover pkg.mod:w"]
+
+
+def test_lint_ignores_reads_and_other_records_subject_uuid(tmp_path) -> None:
+    body = (
+        "def w(neo):\n"
+        "    neo.execute('MATCH (a:TypedAssertion {subject_uuid: $s}) "
+        "WHERE a.subject_uuid = $s SET a.seen = true "
+        "MERGE (:ErasureMarker {subject_uuid: $s})')\n"
+    )
+    assert collect_subject_movers([_write_tree(tmp_path, body)]) == []
+
+
+@pytest.mark.parametrize("missing", ["", "lock", "idle", "match", "late"])
+def test_move_fence_evidence_needs_lock_then_match_and_idle_check(tmp_path, missing) -> None:
+    parts = {
+        "lock": "{fence_lock_cypher('k')} ",
+        "match": "WITH f MATCH (a:TypedAssertion) ",
+        "idle": "WITH a, f WHERE {fence_idle_cypher('f')} ",
+    }
+    head = "".join(text for name, text in parts.items() if name != missing)
+    move = "SET a.subject_uuid = $s "
+    if missing == "match":  # the only claim match precedes the lock
+        head = "MATCH (a:TypedAssertion) " + head
+    statement = head + move
+    if missing == "late":  # the idle check follows the move it should guard
+        statement = parts["lock"] + parts["match"] + move + parts["idle"]
+    body = f'def w(neo):\n    neo.execute(f"{statement}")\n'
+    entry_type, gate = _registry()[1:]
+    entry = entry_type("pkg.mod", "w", "claims", gate.G_MOVE, "planted")
+
+    problems = _mover_problems(collect_subject_movers([_write_tree(tmp_path, body)]), (entry,))
+
+    assert problems == ([] if not missing else ["no evidence for G_MOVE in pkg.mod:w"])
+
+
+@pytest.mark.parametrize("module", ["pkg.mod", "menhir.mod"])
+def test_only_code_outside_menhir_can_be_an_exempt_mover(module) -> None:
+    entry_type, gate = _registry()[1:]
+    entry = entry_type(module, "w", "claims", gate.EXEMPT, "a reason long enough")
+    site = Site(module.replace(".", "/") + ".py", "w", "?", "subject_uuid", 1, ())
+
+    assert bool(_mover_problems([site], (entry,))) is module.startswith("menhir.")
+
+
+def test_lint_reports_a_stale_mover_entry(tmp_path) -> None:
+    entry_type, gate = _registry()[1:]
+    entry = entry_type("pkg.mod", "gone", "claims", gate.G_MOVE, "planted")
+    sites = collect_subject_movers([_write_tree(tmp_path, "def w(neo):\n    pass\n")])
+    assert _mover_problems(sites, (entry,)) == ["stale mover entry pkg.mod:gone"]
 
 
 # --------------------------------------------------------------------------- census report

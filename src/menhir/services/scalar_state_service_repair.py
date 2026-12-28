@@ -327,7 +327,10 @@ class ScalarRepairMixin:
 
         With no namespace, every namespace the unmerge touches gets its own pending marker before
         the restore, so a retry after a refused rebuild still finds all of them; all their receipts
-        are written together. Raises `CopyFenced`, before the restore, when one lists an erase."""
+        are written together. Raises `CopyFenced`, before the restore, when one lists an erase.
+
+        The restore itself also refuses on every path, scoped or not: `AssertionRebindFenced`, with
+        nothing moved, when a namespace it would touch is closed or unlocked. No receipt is written."""
         affected: list[str | None] = [namespace]
         extra: list[str] = []
         if namespace is None:

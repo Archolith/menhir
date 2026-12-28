@@ -29,6 +29,16 @@ Gate meanings (plan v2 section 2.2):
 * ``UNFENCED``: a current violator at the recorded ceiling. No ``menhir.*`` module may have one:
   the remaining entries are owner-accepted operator scripts and their note MUST start with
   ``owner-accepted: <reason>``. The count only shrinks.
+
+``MOVERS`` is a separate registry: every function that writes ``subject_uuid`` on a
+``TypedAssertion`` or ``TypedAssertionHead``, which can carry a claim out of what an erase is
+deleting. The same lint discovers them and accepts two gates:
+
+* ``G_COPY``: as above.
+* ``G_MOVE``: each moving statement itself locks the fence, then matches the claims again and checks
+  the fence is idle, all before its first move.
+
+``EXEMPT`` is for code outside ``menhir.*`` only, and its note says why.
 """
 
 from __future__ import annotations
@@ -36,7 +46,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-__all__ = ["COPIERS", "CopierEntry", "Gate"]
+__all__ = ["COPIERS", "MOVERS", "CopierEntry", "Gate"]
 
 
 class Gate(str, Enum):
@@ -46,6 +56,7 @@ class Gate(str, Enum):
     G_STMT = "G-statement"
     G_FENCED = "G-fenced"
     G_PUBLISH = "G-publish"
+    G_MOVE = "G-move"
     EXEMPT = "exempt"
     UNFENCED = "UNFENCED"
 
@@ -715,5 +726,46 @@ COPIERS: tuple[CopierEntry, ...] = (
     CopierEntry(
         "scripts.smoke.hook_center_stale_lane_smoke_backend", "Neo4jBackend.create_fixture",
         "smoke fixture entity", Gate.EXEMPT, "test/bench tooling: creates a synthetic smoke entity",
+    ),
+)
+
+_MOVE_NOTE = (
+    "one statement: locks the fence of every touched namespace in sorted order, matches again, "
+    "writes only if all are idle"
+)
+
+#: Functions that move a claim or its head to another subject.
+MOVERS: tuple[CopierEntry, ...] = (
+    CopierEntry(
+        _I + "typed_assertion_reconciliation",
+        "TypedAssertionReconciliationMixin.rebind_assertions",
+        "claims and heads of a merged or split-undone entity", Gate.G_MOVE, _MOVE_NOTE,
+    ),
+    CopierEntry(
+        _I + "typed_assertion_reconciliation",
+        "TypedAssertionReconciliationMixin.rebind_split_assertions",
+        "claims and heads of a split entity", Gate.G_MOVE, _MOVE_NOTE,
+    ),
+    CopierEntry(
+        _I + "typed_assertion_reconciliation",
+        "TypedAssertionReconciliationMixin.restore_rebound_assertions",
+        "claims and heads an unmerge returns to the absorbed entity", Gate.G_MOVE, _MOVE_NOTE,
+    ),
+    CopierEntry(
+        _I + "typed_assertion_models", "_record_cypher",
+        "subject of a new claim and its head, and adoption of a pending one", Gate.G_COPY,
+        "record_assertion runs the statement under execute_copy_fenced",
+        gate_at=(_I + "typed_assertion_write_repository",
+                 "TypedAssertionWriteMixin.record_assertion"),
+    ),
+    CopierEntry(
+        _I + "candidate_write_repository", "write_approved_candidate",
+        "subject of an approved candidate's claim and head", Gate.G_COPY,
+        "the one statement runs under execute_copy_fenced",
+    ),
+    CopierEntry(
+        "scripts.falkordblite_prepared_proof", "production_schema_proofs",
+        "copies of an invented fixture claim", Gate.EXEMPT,
+        "proof script: writes only the invented claims of its own disposable database",
     ),
 )
