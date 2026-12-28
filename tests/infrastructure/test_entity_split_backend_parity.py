@@ -38,6 +38,7 @@ from menhir.infrastructure.erasure_fence import (
     seal_namespace,
 )
 from menhir.infrastructure.publish_fence import CopyFenced
+from tests._falkor_indexes import build_installed_indexes
 
 if TYPE_CHECKING:
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -64,6 +65,7 @@ def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Store]:
 
     repo = FalkorLiteRepository(tmp_path / "entity-split-parity.rdb")
     try:
+        build_installed_indexes(repo)
         yield repo
     finally:
         repo.close()
