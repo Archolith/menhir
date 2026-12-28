@@ -232,7 +232,19 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the hooks' environment.
+
+Hooks that go through a running server (FalkorDB with `MENHIR_BACKEND_URL` set, or Neo4j when recall
+falls back to the server) also send that name, which must be plain ASCII. On a server with a static
+API key, once any client has a pin or a tool list, the server refuses hooks whose name is not listed
+in `MENHIR_CLIENT_NAMESPACES`, `MENHIR_CLIENT_TOOLS` or `MENHIR_KNOWN_CLIENTS`.
+
+The server also refuses hooks whose name is in `MENHIR_CLIENT_TOOLS`, with or without an API key.
+Give those hooks their own `MENHIR_CLIENT_NAME`, add it to the server's `MENHIR_KNOWN_CLIENTS`, and
+pin it like the agent if the agent is pinned. Set the name only in the hooks' environment: in a
+`.env` the agent also reads, it can rename the agent and drop its tool list.
+
+Hooks honor an explicit `ENV_FILE`, otherwise they look for
 the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
 unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
 after expanding `~`. Use the same absolute path for the server and hooks.
