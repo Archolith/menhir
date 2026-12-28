@@ -1,3 +1,8 @@
+## 2026-12-28 - Graphiti fork 0.32.1.post7: date comparisons in the Graphiti fork are right on FalkorDB
+
+- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post7`, fork commit `54423afb`. Pins, docs and release checks updated.
+- An ingest on FalkorDB no longer picks up episodes later than its own date as previous context. The same fix covers the date filters in Graphiti's searches.
+
 ## 2026-12-24 - Refresh the SBOM, the third-party license list and the model record
 
 - `sbom.json` now matches the locked runtime dependencies. It was missing 17 packages, among them `onnxruntime`, `tokenizers`, `huggingface-hub`, `tree-sitter` and `detect-secrets`, and listed old versions of 7 others, including `pydantic`.
