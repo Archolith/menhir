@@ -378,8 +378,11 @@ class IngestQueueMixin:
                 return max(1.0, window_s - (now - calls[0]))
         return None
 
-    def reserve_session_llm_call(self, budget_key: str) -> bool:
-        """Reserve ONE model call against the session window. False means refuse the call.
+    def reserve_session_llm_call(self, budget_key: str, *, report_only: bool = False) -> bool:
+        """Return whether this call fits the session budget.
+
+        An over-limit report-only call still runs, so record it and return False for logging.
+        Enforced refusals leave the window unchanged.
 
         Called from the LLM usage callback on `phase="started"`, so the ledger counts CALLS.
 
@@ -406,6 +409,11 @@ class IngestQueueMixin:
             while calls and now - calls[0] >= window_s:
                 calls.popleft()
             if calls is not None and len(calls) >= self._budget_settings_max_calls:
+                if report_only:
+                    # Only the latest N calls determine when a new slot opens.
+                    while len(calls) >= self._budget_settings_max_calls:
+                        calls.popleft()
+                    calls.append(now)
                 return False
             if calls is None:
                 calls = deque()

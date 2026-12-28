@@ -616,7 +616,9 @@ class IngestWorkerMixin:
             # `budget_key` is None only for direct invocation in tests; production always passes
             # it. Refusing on absence would break those call sites for no safety gain, since a
             # caller with no session has no window to exhaust.
-            if budget_key is not None and not self.reserve_session_llm_call(budget_key):
+            if budget_key is not None and not self.reserve_session_llm_call(
+                budget_key, report_only=event.report_only
+            ):
                 if event.report_only:
                     # Reserved (the window is debited, so the measurement is honest) but not
                     # refused, for the same reason as the per-job branch above.
