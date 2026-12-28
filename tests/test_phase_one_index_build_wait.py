@@ -16,6 +16,8 @@ from menhir.infrastructure.neo4j_backend import schema_structure
 
 OWN_INDEX = "entity_type_idx"
 GRAPHITI_INDEX = "episode_content"
+EPISODES = 5000
+BATCH = 500
 
 
 class _Clock:
@@ -125,12 +127,15 @@ def test_bootstrap_returns_with_a_slow_required_index_online(test_neo4j_repo: An
     for name, prop in (("episode_uuid", "uuid"), ("episode_group_id", "group_id")):
         test_neo4j_repo.execute(f"CREATE INDEX {name} IF NOT EXISTS FOR (n:Episodic) ON (n.{prop})")
     adapter.bootstrap_phase_one(schema_only=True)  # so only the full-text index is left to build
-    test_neo4j_repo.execute(
-        "UNWIND range(1, 20000) AS i CREATE (e:Episodic {uuid: 'wait-' + i, group_id: 'wait',"
-        " content: reduce(s = '', w IN range(1, 150) | s + ' word' + (i * w % 50000))})"
-    )
     test_neo4j_repo.execute("DROP INDEX episode_content IF EXISTS")
     try:
+        # Small batches with the full-text index dropped: one large write exhausts CI's 384 MB heap.
+        for first in range(0, EPISODES, BATCH):
+            test_neo4j_repo.execute(
+                "UNWIND range($first, $last) AS i CREATE (e:Episodic {uuid: 'wait-' + i, group_id: 'wait',"
+                " content: reduce(s = '', w IN range(1, 150) | s + ' word' + (i * w % 50000))})",
+                {"first": first, "last": first + BATCH - 1},
+            )
         test_neo4j_repo.execute(create)
         assert adapter.phase_one_schema_ready(schema_only=True) is False, "index built too fast to test the wait"
 
@@ -139,4 +144,9 @@ def test_bootstrap_returns_with_a_slow_required_index_online(test_neo4j_repo: An
         assert result.success, result.failures
         assert adapter.phase_one_schema_ready(schema_only=True) is True
     finally:
+        test_neo4j_repo.execute("DROP INDEX episode_content IF EXISTS")
+        for _ in range(0, EPISODES, BATCH):
+            test_neo4j_repo.execute(
+                "MATCH (e:Episodic {group_id: 'wait'}) WITH e LIMIT $batch DETACH DELETE e", {"batch": BATCH}
+            )
         test_neo4j_repo.execute(create)
