@@ -139,6 +139,17 @@ def test_a_type_with_an_unknown_index_kind_is_left_alone() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(("label", "prop"), [("LIVES IN", "uuid"), ("NEAR", "place name")])
+def test_a_type_with_an_unsupported_name_is_left_alone(label: str, prop: str) -> None:
+    graph = FakeGraph({**INSTALLED, label: {"RANGE": [prop]}})
+
+    assert rebuild_edge_indexes(_db(graph), DATABASE) == 2
+    assert not [q for q in graph.ddl if label in q]
+    assert _installed(graph) == {**INSTALLED, label: {"RANGE": [prop], "FULLTEXT": []}}
+    assert graph.keys == {}
+
+
+@pytest.mark.unit
 def test_a_stalled_build_fails_the_open_and_keeps_the_plan(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(falkor_edge_indexes, "_STALL_S", 0.0)
     graph = FakeGraph(INSTALLED)

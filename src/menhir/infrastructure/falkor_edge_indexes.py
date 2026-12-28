@@ -63,6 +63,10 @@ def _current(graph: _Graph) -> EdgeIndexes:
             # Menhir creates no such index. Dropping what cannot be created again is worse.
             logger.warning("Leaving the %s indexes as loaded: unknown index kind", label)
             continue
+        if not all(_NAME.fullmatch(str(name)) for name in (label, *types)):
+            # Checked before anything is dropped: failing later would fail every open.
+            logger.warning("Leaving the %r indexes as loaded: unsupported name", label)
+            continue
         found[str(label)] = {
             kind: sorted(str(prop) for prop, kinds in types.items() if kind in kinds)
             for kind in _KINDS
@@ -80,12 +84,6 @@ def _merge(saved: EdgeIndexes, current: EdgeIndexes) -> EdgeIndexes:
         }
         for label in sorted(saved.keys() | current.keys())
     }
-
-
-def _name(value: str) -> str:
-    if not _NAME.fullmatch(value):
-        raise RuntimeError("Falkor reported a relationship index with an unsupported name")
-    return value
 
 
 def _wait_until_built(graph: _Graph) -> None:
@@ -130,12 +128,12 @@ def rebuild_edge_indexes(db: _Database, database: str) -> int:
     for label, kinds in current.items():
         for kind, properties in kinds.items():
             for prop in properties:
-                graph.query(f"DROP {_KINDS[kind]} FOR ()-[e:{_name(label)}]-() ON (e.{_name(prop)})")
+                graph.query(f"DROP {_KINDS[kind]} FOR ()-[e:{label}]-() ON (e.{prop})")
     for label, kinds in plan.items():
         for kind, properties in kinds.items():
             if properties:
-                columns = ", ".join(f"e.{_name(prop)}" for prop in properties)
-                graph.query(f"CREATE {_KINDS[kind]} FOR ()-[e:{_name(label)}]-() ON ({columns})")
+                columns = ", ".join(f"e.{prop}" for prop in properties)
+                graph.query(f"CREATE {_KINDS[kind]} FOR ()-[e:{label}]-() ON ({columns})")
     _wait_until_built(graph)
     db.client.delete(key)
     logger.info(
