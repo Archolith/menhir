@@ -981,3 +981,61 @@ def test_bmp_to_lower_differences_stay_within_unsafe_characters(
                 f"{_describe_mismatch(engine, char, python_lower, database_lower)}: "
                 f"needle {needle!r} contains {contained!r}"
             )
+
+
+def test_search_scored_default_and_empty_groups_returns_same_order(
+    stores: tuple[Any, Any], ns: str
+) -> None:
+    """Both drivers run one search over ['default', ''] and order the rows identically."""
+    from graphiti_core.graphiti_types import GraphitiClients
+
+    from menhir.infrastructure.graphiti_client import GraphitiClient
+
+    class _Embedder:
+        async def create(self, input_data: list[str]) -> list[float]:
+            return [0.1, 0.2]
+
+    class _Client:
+        def __init__(self, driver: Any) -> None:
+            self.driver = driver
+            self.embedder = _Embedder()
+            self.clients = GraphitiClients.model_construct(
+                driver=driver,
+                embedder=self.embedder,
+                cross_encoder=object(),
+                llm_client=object(),
+                tracer=None,
+            )
+
+    neo4j, falkor = stores
+    for store in stores:
+        _entity(
+            store,
+            uuid=f"weak-{ns}",
+            name="alpha weak",
+            summary="alpha",
+            group_id="default",
+            tag=ns,
+        )
+        for index in range(6):
+            _entity(
+                store,
+                uuid=f"strong-{index}-{ns}",
+                name=f"alpha strong {index} " + "alpha " * (index + 1),
+                summary="alpha " * (index + 2),
+                group_id="",
+                tag=ns,
+            )
+    drivers = [
+        build_graph_backend(store).build_graphiti_driver() for store in (neo4j, falkor)
+    ]
+    ordered: list[list[str]] = []
+    for driver in drivers:
+        results = asyncio.run(
+            GraphitiClient(client=_Client(driver)).search_scored(
+                "alpha", num_results=5, group_ids=["default", ""]
+            )
+        )
+        ordered.append([uuid for uuid, _name, _score in results])
+    assert ordered[0] == ordered[1]
+    assert ordered[0][0] != f"weak-{ns}"

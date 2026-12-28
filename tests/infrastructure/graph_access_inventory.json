@@ -541,7 +541,7 @@
   },
   "src/menhir/infrastructure/falkor.py": {
     "construction": 9,
-    "driver": 4,
+    "driver": 5,
     "query": 6
   },
   "src/menhir/infrastructure/falkor_backend/__init__.py": {
@@ -695,6 +695,9 @@
   "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
     "driver": 2,
     "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_keyword_search.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/graphiti_vector_search.py": {
     "driver": 1,

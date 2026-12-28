@@ -23,14 +23,13 @@ import asyncio
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
 
-from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.edges import get_entity_edge_from_record
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.edges import EntityEdge, get_entity_edge_from_record
 from graphiti_core.helpers import validate_group_ids
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
 from graphiti_core.models.nodes.node_db_queries import (
@@ -39,12 +38,16 @@ from graphiti_core.models.nodes.node_db_queries import (
     get_entity_node_return_query,
 )
 from graphiti_core.nodes import (
+    CommunityNode,
+    EntityNode,
+    EpisodicNode,
     get_community_node_from_record,
     get_entity_node_from_record,
     get_episodic_node_from_record,
 )
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import (
+    SearchFilters,
     edge_search_filter_query_constructor,
     node_search_filter_query_constructor,
 )
@@ -78,7 +81,9 @@ class KeywordSearchLimiter:
     def __init__(self, limit: int = MAX_CONCURRENT_SEARCHES) -> None:
         self._limit = limit
         self._lock = threading.Lock()
-        self._slots: weakref.WeakKeyDictionary[Any, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+        self._slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+            weakref.WeakKeyDictionary()
+        )
 
     def slot(self) -> asyncio.Semaphore:
         """The semaphore of the running event loop."""
@@ -97,6 +102,10 @@ class KeywordSearchLimiter:
             yield
 
 
+#: One item a keyword lane returns: a graphiti node or edge.
+KeywordItem = EntityNode | EntityEdge | EpisodicNode | CommunityNode
+
+
 @dataclass(frozen=True)
 class _Lane:
     """One keyword lane: what it matches, what it ranks on and how a row becomes a model."""
@@ -106,49 +115,53 @@ class _Lane:
     variable: str
     fields: tuple[str, ...]
     mean_lengths: tuple[float, ...]
-    filters: Callable[[Any, Any], tuple[list[str], dict[str, Any]]]
-    return_clause: Callable[[Any], str]
-    hydrate: Callable[[Any, Any], Any]
+    filters: Callable[[SearchFilters | None, GraphProvider], tuple[list[str], dict[str, object]]]
+    return_clause: Callable[[GraphProvider], str]
+    hydrate: Callable[[Mapping[str, object], GraphProvider], KeywordItem]
     #: What is bound, and required, after the indexed conditions and before the filter's.
     bind: str = ""
     required: tuple[str, ...] = ()
 
 
-def _entity_filters(search_filter: Any, provider: Any) -> tuple[list[str], dict[str, Any]]:
+def _entity_filters(
+    search_filter: SearchFilters, provider: GraphProvider
+) -> tuple[list[str], dict[str, object]]:
     return node_search_filter_query_constructor(search_filter, provider)
 
 
-def _fact_filters(search_filter: Any, provider: Any) -> tuple[list[str], dict[str, Any]]:
+def _fact_filters(
+    search_filter: SearchFilters, provider: GraphProvider
+) -> tuple[list[str], dict[str, object]]:
     return edge_search_filter_query_constructor(search_filter, provider)
 
 
 def _group_only_filters(
-    _search_filter: Any, _provider: Any
-) -> tuple[list[str], dict[str, Any]]:
+    _search_filter: SearchFilters | None, _provider: GraphProvider
+) -> tuple[list[str], dict[str, object]]:
     """Episodes and communities are scoped by group only; stock ignores the search filter."""
     return [], {}
 
 
-def _hydrate_entity(record: Any, provider: Any) -> Any:
+def _hydrate_entity(record: Mapping[str, object], provider: GraphProvider) -> EntityNode:
     return get_entity_node_from_record(record, provider)
 
 
-def _hydrate_fact(record: Any, provider: Any) -> Any:
+def _hydrate_fact(record: Mapping[str, object], provider: GraphProvider) -> EntityEdge:
     return get_entity_edge_from_record(record, provider)
 
 
-def _hydrate_episode(record: Any, _provider: Any) -> Any:
+def _hydrate_episode(record: Mapping[str, object], _provider: GraphProvider) -> EpisodicNode:
     return get_episodic_node_from_record(record)
 
 
-def _hydrate_community(record: Any, _provider: Any) -> Any:
+def _hydrate_community(record: Mapping[str, object], _provider: GraphProvider) -> CommunityNode:
     return get_community_node_from_record(record)
 
 
-def _constant_clause(clause: str) -> Callable[[Any], str]:
+def _constant_clause(clause: str) -> Callable[[GraphProvider], str]:
     """A return clause that is the same for every provider, as stock uses it."""
 
-    def clause_for(_provider: Any) -> str:
+    def clause_for(_provider: GraphProvider) -> str:
         return clause
 
     return clause_for
@@ -205,7 +218,7 @@ COMMUNITY_LANE = _Lane(
 )
 
 
-def dialect_for_provider(provider: Any) -> CypherDialect:
+def dialect_for_provider(provider: GraphProvider) -> CypherDialect:
     """The Cypher dialect of the provider that will run the query."""
     return FALKOR if provider == GraphProvider.FALKORDB else NEO4J
 
@@ -237,8 +250,11 @@ class _Scope:
 
 
 def _scope(
-    lane: _Lane, search_filter: Any, group_ids: list[str] | None, provider: Any
-) -> tuple[_Scope, dict[str, Any]]:
+    lane: _Lane,
+    search_filter: SearchFilters | None,
+    group_ids: list[str] | None,
+    provider: GraphProvider,
+) -> tuple[_Scope, dict[str, object]]:
     """The search's scope and parameters, with the group condition only when it has groups."""
     filters, params = lane.filters(search_filter, provider)
     indexed: tuple[str, ...] = ()
@@ -279,13 +295,13 @@ def _candidates_query(scope: _Scope, dialect: CypherDialect) -> str:
     )
 
 
-def _rows_query(scope: _Scope, provider: Any) -> str:
+def _rows_query(scope: _Scope, provider: GraphProvider) -> str:
     lane = scope.lane
     ranked = f"{lane.variable}.uuid IN $ranked_uuids"
     return f"{scope.match(ranked)} RETURN {lane.return_clause(provider)}"
 
 
-async def _total(driver: Any, query: str, params: dict[str, Any]) -> int:
+async def _total(driver: GraphDriver, query: str, params: dict[str, object]) -> int:
     records, _, _ = await driver.execute_query(query, routing_="r", **params)
     if not records:
         return 0
@@ -293,7 +309,7 @@ async def _total(driver: Any, query: str, params: dict[str, Any]) -> int:
 
 
 async def _candidates(
-    driver: Any, lane: _Lane, query: str, params: dict[str, Any]
+    driver: GraphDriver, lane: _Lane, query: str, params: dict[str, object]
 ) -> list[tuple[object, ...]]:
     records, _, _ = await driver.execute_query(query, routing_="r", **params)
     names = _field_names(lane)
@@ -306,12 +322,16 @@ def _ranked_uuids(ranked: Sequence[tuple[str, float]], limit: int) -> list[str]:
 
 
 async def _rows(
-    driver: Any, lane: _Lane, query: str, params: dict[str, Any], uuids: Sequence[str]
-) -> list[Any]:
+    driver: GraphDriver,
+    lane: _Lane,
+    query: str,
+    params: dict[str, object],
+    uuids: Sequence[str],
+) -> list[KeywordItem]:
     """The rows of the ranked uuids, in ranked order, one per uuid that is still in scope."""
     records, _, _ = await driver.execute_query(query, routing_="r", **params)
     provider = driver.provider
-    found: dict[str, Any] = {}
+    found: dict[str, KeywordItem] = {}
     for record in records:
         item = lane.hydrate(record, provider)
         found.setdefault(item.uuid, item)
@@ -345,13 +365,13 @@ def _first_scores(ranked: Sequence[tuple[str, float]]) -> dict[str, float]:
 def _lane_record(
     lane: _Lane,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters | None,
     group_ids: list[str] | None,
     limit: int,
     *,
     total: int,
     candidates: int,
-    items: Sequence[Any],
+    items: Sequence[KeywordItem],
     ranked: Sequence[tuple[str, float]],
     database_ms: float | None,
     ranking_ms: float | None,
@@ -385,13 +405,13 @@ def _emit_lane_record(
     sink: Callable[[SearchStepRecord], None] | None,
     lane: _Lane,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters | None,
     group_ids: list[str] | None,
     limit: int,
     *,
     total: int,
     candidates: int,
-    items: Sequence[Any],
+    items: Sequence[KeywordItem],
     ranked: Sequence[tuple[str, float]],
     database_ms: float | None,
     ranking_ms: float | None,
@@ -419,28 +439,28 @@ def _emit_lane_record(
 
 
 async def _search(
-    driver: Any,
+    driver: GraphDriver,
     lane: _Lane,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters | None,
     group_ids: list[str] | None,
     limit: int,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     """One keyword search, its failure recorded under the lane's name."""
     async with record_search_failure(lane.name, driver):
         return await _run_search(driver, lane, query, search_filter, group_ids, limit, limiter)
 
 
 async def _run_search(
-    driver: Any,
+    driver: GraphDriver,
     lane: _Lane,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters | None,
     group_ids: list[str] | None,
     limit: int,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     sink = search_step_sink()
     validate_group_ids(group_ids)
     query_terms, selecting = keyword_ranking.select_terms(query)
@@ -498,51 +518,51 @@ async def _run_search(
 
 
 async def node_fulltext_search(
-    driver: Any,
+    driver: GraphDriver,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters,
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     """Entities ranked by keyword over their name and summary."""
     return await _search(driver, ENTITY_LANE, query, search_filter, group_ids, limit, limiter)
 
 
 async def edge_fulltext_search(
-    driver: Any,
+    driver: GraphDriver,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters,
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     """Facts ranked by keyword over the relationship's name and fact."""
     return await _search(driver, FACT_LANE, query, search_filter, group_ids, limit, limiter)
 
 
 async def episode_fulltext_search(
-    driver: Any,
+    driver: GraphDriver,
     query: str,
-    search_filter: Any,
+    search_filter: SearchFilters,
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     """Episodes ranked by keyword over their source description and content."""
     return await _search(driver, EPISODE_LANE, query, search_filter, group_ids, limit, limiter)
 
 
 async def community_fulltext_search(
-    driver: Any,
+    driver: GraphDriver,
     query: str,
     group_ids: list[str] | None = None,
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
-) -> list[Any]:
+) -> list[KeywordItem]:
     """Communities ranked by keyword over their name."""
     return await _search(driver, COMMUNITY_LANE, query, None, group_ids, limit, limiter)

@@ -19,7 +19,10 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:
+    from graphiti_core.search.search_filters import SearchFilters
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +88,7 @@ def ranked_text_sha256(*fields: object) -> str:
     return text_sha256(json.dumps(values))
 
 
-def filter_sha256(search_filter: Any) -> str | None:
+def filter_sha256(search_filter: SearchFilters | None) -> str | None:
     """The sha256 of the filter's JSON, or ``None`` when there is no filter."""
     if search_filter is None:
         return None
@@ -100,7 +103,7 @@ def emit_search_step(sink: Callable[[SearchStep], None], build: Callable[[], Sea
         logger.warning("Search step record dropped: %s", type(exc).__name__)
 
 
-def _backend(driver: Any) -> str | None:
+def _backend(driver: object) -> str | None:
     """The driver's provider value in lower case, or ``None``; never raises."""
     try:
         provider = getattr(driver, "provider", None)
@@ -111,7 +114,7 @@ def _backend(driver: Any) -> str | None:
 
 
 @asynccontextmanager
-async def record_search_failure(lane: str, driver: Any) -> AsyncIterator[None]:
+async def record_search_failure(lane: str, driver: object) -> AsyncIterator[None]:
     """Record a failure of the step named ``lane``, then re-raise the body's exception as it is.
 
     Without a sink nothing is timed and nothing is emitted.

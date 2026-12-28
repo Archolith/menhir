@@ -5,7 +5,7 @@ Part of menhir.infrastructure.graphiti_client; re-exported by that facade.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import asyncio
 import math
@@ -14,6 +14,13 @@ from functools import partial
 
 import httpx
 import openai
+
+if TYPE_CHECKING:
+    from graphiti_core.driver.driver import GraphDriver
+    from graphiti_core.graphiti import Graphiti
+    from graphiti_core.graphiti_types import GraphitiClients
+    from graphiti_core.search.search_config import SearchConfig, SearchResults
+    from graphiti_core.search.search_filters import SearchFilters
 
 from menhir.domain.namespace import graphiti_search_scope_params
 from menhir.domain.retrieval_tuning import KeywordOnlyEntityHits
@@ -44,6 +51,79 @@ from menhir.infrastructure.search_step_records import (
     search_step_sink,
     text_sha256,
 )
+
+
+def _real_graphiti_clients(client: object) -> GraphitiClients | None:
+    """The client's ``GraphitiClients`` bundle when it is a real Graphiti, else ``None``."""
+    clients = getattr(client, "clients", None)
+    if clients is None:
+        return None
+    try:
+        from graphiti_core.graphiti_types import GraphitiClients
+    except ImportError:
+        return None
+    return clients if isinstance(clients, GraphitiClients) else None
+
+
+async def _search_nodes(
+    client: Graphiti,
+    query: str,
+    config: SearchConfig,
+    *,
+    group_ids: list[str] | None = None,
+) -> SearchResults:
+    """One search over every group id, for both databases.
+
+    A real Graphiti's ``search_`` is decorated to run one search per group on FalkorDB,
+    while Neo4j runs one search over all groups. Menhir owns a single graph, so run the
+    undecorated search directly for both backends; stand-ins keep their own method.
+    """
+    clients = _real_graphiti_clients(client)
+    if clients is None:
+        return await client.search_(query, config, group_ids=group_ids)
+    from graphiti_core.search.search import search
+    from graphiti_core.search.search_filters import SearchFilters
+
+    return await search(clients, query, group_ids, config, SearchFilters())
+
+
+async def _search_edges(client: Graphiti, query: str, **kwargs: object) -> object:
+    """One edge search over every group id; stand-ins keep their own method and kwargs."""
+    clients = _real_graphiti_clients(client)
+    if clients is None:
+        return await client.search(query, **kwargs)
+    from graphiti_core.search.search import search
+    from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT
+    from graphiti_core.search.search_config_recipes import (
+        EDGE_HYBRID_SEARCH_NODE_DISTANCE,
+        EDGE_HYBRID_SEARCH_RRF,
+    )
+    from graphiti_core.search.search_filters import SearchFilters
+
+    center_node_uuid = cast("str | None", kwargs.pop("center_node_uuid", None))
+    group_ids = cast("list[str] | None", kwargs.pop("group_ids", None))
+    num_results = cast("int", kwargs.pop("num_results", DEFAULT_SEARCH_LIMIT))
+    search_filter = cast("SearchFilters | None", kwargs.pop("search_filter", None))
+    driver = cast("GraphDriver | None", kwargs.pop("driver", None))
+    if kwargs:
+        name = next(iter(kwargs))
+        raise TypeError(f"search() got an unexpected keyword argument {name!r}")
+    recipe = (
+        EDGE_HYBRID_SEARCH_RRF
+        if center_node_uuid is None
+        else EDGE_HYBRID_SEARCH_NODE_DISTANCE
+    )
+    search_config = recipe.model_copy(update={"limit": num_results})
+    results = await search(
+        clients,
+        query,
+        group_ids,
+        search_config,
+        search_filter if search_filter is not None else SearchFilters(),
+        driver=driver,
+        center_node_uuid=center_node_uuid,
+    )
+    return results.edges
 
 
 def _search_driver(wrapper: object) -> object | None:
@@ -148,7 +228,7 @@ class SearchMixin:
     async def search(self, query: str, **kwargs: Any) -> Any:
         """Delegate raw Graphiti search; recall uses the checked entity search below."""
         self._note_embedder_bypass()
-        return await self.client.search(query, **kwargs)
+        return await _search_edges(self.client, query, **kwargs)
 
     def _attached_guarded_embedder(self) -> BreakerGuardedEmbedder | None:
         guarded = getattr(self.client, "embedder", None)
@@ -269,7 +349,8 @@ class SearchMixin:
         keyword_only = False
         try:
             self._note_embedder_bypass()
-            results = await self.client.search_(
+            results = await _search_nodes(
+                self.client,
                 query,
                 config,
                 group_ids=group_ids,
@@ -306,7 +387,8 @@ class SearchMixin:
                     ),
                     limit=num_results,
                 )
-                results = await self.client.search_(
+                results = await _search_nodes(
+                    self.client,
                     query,
                     fallback_config,
                     group_ids=group_ids,
@@ -388,7 +470,8 @@ class SearchMixin:
         )
         try:
             self._note_embedder_bypass()
-            results = await self.client.search_(
+            results = await _search_nodes(
+                self.client,
                 query,
                 config,
                 group_ids=group_ids,

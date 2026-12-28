@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import Any
 
-from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.search_interface.search_interface import SearchInterface
 from graphiti_core.edges import get_entity_edge_from_record
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
@@ -27,6 +27,7 @@ from graphiti_core.models.nodes.node_db_queries import get_entity_node_return_qu
 from graphiti_core.nodes import get_entity_node_from_record
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import (
+    SearchFilters,
     edge_search_filter_query_constructor,
     node_search_filter_query_constructor,
 )
@@ -97,7 +98,7 @@ def _edge_filter_is_selective(search_filter: Any) -> bool:
     )
 
 
-def _result_uuid(item: Any) -> str:
+def _result_uuid(item: object) -> str:
     """The item's uuid when it carries one; a plain value carries none."""
     uuid = getattr(item, "uuid", None)
     return uuid if isinstance(uuid, str) else ""
@@ -106,7 +107,7 @@ def _result_uuid(item: Any) -> str:
 def _vector_step_record(
     lane: str,
     ranked_fields: tuple[str, ...],
-    search_filter: Any,
+    search_filter: SearchFilters,
     group_ids: list[str] | None,
     limit: int,
     results: Sequence[Any],
@@ -150,9 +151,9 @@ class MenhirSearchInterface(SearchInterface):
 
     async def node_fulltext_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         query: str,
-        search_filter: Any,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
     ) -> list[Any]:
@@ -163,9 +164,9 @@ class MenhirSearchInterface(SearchInterface):
 
     async def edge_fulltext_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         query: str,
-        search_filter: Any,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
     ) -> list[Any]:
@@ -176,9 +177,9 @@ class MenhirSearchInterface(SearchInterface):
 
     async def episode_fulltext_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         query: str,
-        search_filter: Any,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
     ) -> list[Any]:
@@ -189,7 +190,7 @@ class MenhirSearchInterface(SearchInterface):
 
     async def community_fulltext_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         query: str,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
@@ -291,9 +292,9 @@ class MenhirSearchInterface(SearchInterface):
 
     async def _node_similarity_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         search_vector: list[float],
-        search_filter: Any,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
         min_score: float = search_utils.DEFAULT_MIN_SCORE,
@@ -361,11 +362,11 @@ class MenhirSearchInterface(SearchInterface):
 
     async def _edge_similarity_search(
         self,
-        driver: Any,
+        driver: GraphDriver,
         search_vector: list[float],
         source_node_uuid: str | None,
         target_node_uuid: str | None,
-        search_filter: Any,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
         min_score: float = search_utils.DEFAULT_MIN_SCORE,
