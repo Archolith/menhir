@@ -224,6 +224,46 @@ def test_a_saved_memory_keeps_its_receipt_when_the_status_reads_stall(
     assert said in text
 
 
+def test_a_slow_write_leaves_time_to_return_its_id(monkeypatch) -> None:
+    mod = importlib.import_module("menhir.mcp.tools.ingest.add_memory_and_track")
+    monkeypatch.setattr(mod, "get_mcp_session", lambda: SimpleNamespace(session_id="s", user_id="u"))
+    monkeypatch.setattr(mod, "STATUS_READ_MARGIN_S", 0.5)
+    monkeypatch.setattr(mod, "RECEIPT_MARGIN_S", 0.5, raising=False)
+
+    class _SlowWrite(_SavesThenStalls):
+        async def queue_episode(self, text: str, **_: Any) -> dict[str, Any]:
+            await asyncio.sleep(1.5)
+            return {"episode_id": "ep-1", "status": "queued"}
+
+        async def get_queue_depth(self) -> int:
+            return 0
+
+        async def fetch_episode_processing(self, *_: Any, **__: Any) -> dict[str, Any]:
+            return {"processing_state": "PENDING"}
+
+    tool = mod.AddMemoryAndTrackTool()
+    tool.get_backend = _SlowWrite  # type: ignore[method-assign]
+    tool.timeout_for = lambda *a, **k: 4  # type: ignore[method-assign]
+    text = text_of(asyncio.run(tool.execute(text="a memory", timeout_s=3.0, poll_interval_s=0.1)))
+    assert "ep-1" in text
+    assert "PENDING" in text
+
+
+@pytest.mark.parametrize("namespace", ["", "other"])
+def test_a_scan_tells_the_server_where_its_summary_goes(tmp_path, namespace) -> None:
+    sent: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/scan_and_write_project"):
+            sent.update(json.loads(request.content))
+            return httpx.Response(200, json={"counts": {}, "narrative": "", "skipped": True})
+        return httpx.Response(200, json={})
+
+    _run(IngestProjectTool, handler, path=str(tmp_path), name="sample", namespace=namespace)
+    assert sent["path"]
+    assert sent.get("narrative_namespace") == (namespace or None)
+
+
 def test_a_tools_time_limit_does_not_reach_the_next_call() -> None:
     seen: list[float | None] = []
 

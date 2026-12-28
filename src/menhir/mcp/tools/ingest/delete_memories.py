@@ -109,6 +109,7 @@ class DeleteMemoriesTool(BaseJsonTool):
         # One stalled erase must not cost the report on the others (#1810).
         last_wait = started + call_limit - REPORT_MARGIN_SECONDS
         deadline = min(started + TIME_BUDGET_SECONDS, last_wait)
+        erase_sent: set[str] = set()
 
         async def run_one(target: str) -> dict[str, Any]:
             # Ownership guard, per id, exactly as delete_memory: refuse only an id proven to
@@ -121,6 +122,7 @@ class DeleteMemoriesTool(BaseJsonTool):
             if dry_run:
                 node = in_namespace or await backend.fetch_memory_by_uuid(target)
                 return self._preview(target, node)
+            erase_sent.add(target)
             outcome = dict(await backend.erase_memory(target, namespace=ns) or {})
             codes = outcome.get("incomplete_reasons")
             return _erase_result(
@@ -130,7 +132,7 @@ class DeleteMemoriesTool(BaseJsonTool):
         results: list[dict[str, Any]] = []
         for index, target in enumerate(targets):
             now = time.monotonic()
-            if not dry_run and now > deadline:
+            if now > deadline:
                 results.extend(
                     {
                         "id": rest,
@@ -142,27 +144,9 @@ class DeleteMemoriesTool(BaseJsonTool):
                 )
                 break
             try:
-                results.append(await asyncio.wait_for(
-                    run_one(target), None if dry_run else last_wait - now
-                ))
-            except asyncio.TimeoutError:
-                results.append({
-                    "id": target,
-                    "reason": ERROR,
-                    "message": f"The preview of {target} timed out. Nothing was erased.",
-                } if dry_run else {
-                    "id": target,
-                    "reason": OUTCOME_UNKNOWN,
-                    "message": f"No answer for {target} in time. Its erase may have completed or "
-                    "may still be running; run delete_memories again for this id to find out.",
-                })
+                results.append(await asyncio.wait_for(run_one(target), last_wait - now))
             except Exception as exc:  # one id's failure must not hide the others' results
-                results.append({
-                    "id": target,
-                    "reason": ERROR,
-                    "message": f"Erasure of {target} raised {type(exc).__name__}: {exc}. It may "
-                    "not have completed; retry this id.",
-                })
+                results.append(self._failure(target, exc, erase_sent=target in erase_sent))
 
         return self.render_json({
             "dry_run": dry_run,
@@ -172,6 +156,22 @@ class DeleteMemoriesTool(BaseJsonTool):
             "totals": dict(Counter(str(r["reason"]) for r in results)),
             "results": results,
         })
+
+    @staticmethod
+    def _failure(target: str, exc: Exception, *, erase_sent: bool) -> dict[str, Any]:
+        timed_out = isinstance(exc, asyncio.TimeoutError)
+        what = "timed out" if timed_out else f"raised {type(exc).__name__}: {exc}"
+        if not erase_sent:
+            message = f"Looking up {target} {what}. Nothing was erased for this id; retry it."
+        elif timed_out:
+            message = (
+                f"No answer for {target} in time. Its erase may have completed or "
+                "may still be running; run delete_memories again for this id to find out."
+            )
+            return {"id": target, "reason": OUTCOME_UNKNOWN, "message": message}
+        else:
+            message = f"Erasure of {target} {what}. It may not have completed; retry this id."
+        return {"id": target, "reason": ERROR, "message": message}
 
     @staticmethod
     def _preview(target: str, node: dict[str, Any] | None) -> dict[str, Any]:

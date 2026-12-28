@@ -200,14 +200,28 @@ def test_a_stalled_erase_does_not_cost_the_report_on_the_others(monkeypatch) -> 
     assert [e[0] for e in backend.erased] == [done, stuck]
 
 
-def test_a_preview_that_times_out_does_not_claim_an_erase(monkeypatch) -> None:
-    class _TimesOut(_Backend):
-        async def fetch_memory_by_uuid(self, *args: Any, **kwargs: Any) -> dict | None:
-            raise TimeoutError
+@pytest.mark.parametrize("more", [{}, {"dry_run": False, "namespace": "mine"}])
+def test_a_stalled_lookup_reports_every_id_and_does_not_claim_an_erase(monkeypatch, more) -> None:
+    done, stuck, rest = _ids(3)
 
-    row = _call(monkeypatch, _TimesOut(), node_uuids=_ids(1))["results"][0]
-    assert row["reason"] == "error"
-    assert "Nothing was erased" in row["message"]
+    class _Stalls(_Backend):
+        async def fetch_memory_by_uuid(self, node_uuid: str, *args: Any, **kwargs: Any) -> dict | None:
+            if node_uuid == stuck:
+                await asyncio.sleep(30)
+            return {"uuid": node_uuid}
+
+    monkeypatch.setattr(batch_module, "REPORT_MARGIN_SECONDS", 1.0)
+    monkeypatch.setattr(batch_module, "TIME_BUDGET_SECONDS", 0.5)
+    monkeypatch.setattr(DeleteMemoriesTool, "timeout_for", lambda self, *a, **k: 2)
+    backend = _Stalls()
+    monkeypatch.setattr(DeleteMemoriesTool, "get_backend", lambda self: backend)
+    text = text_of(asyncio.run(
+        DeleteMemoriesTool().execute(node_uuids=[done, stuck, rest], **more)
+    ))
+    rows = json.loads(text)["results"]
+    assert [r["reason"] for r in rows][1:] == ["error", "not_run"]
+    assert "Nothing was erased" in rows[1]["message"]
+    assert stuck not in [e[0] for e in backend.erased]
 
 
 def test_batch_endpoint_carries_namespace_and_the_ownership_lookup() -> None:
