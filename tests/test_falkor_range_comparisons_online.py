@@ -8,6 +8,7 @@ drives the source function directly.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -491,6 +492,71 @@ def test_erase_receipt_key_paging_loop_visits_each_key_once(repo: Any) -> None:
     report = run_view_erase_cleanup(repo, page_size=2)
     assert report.views == len(head_uuids)
     assert report.receipts == len(repair_keys)
+
+
+def _mixed_case_keys(count: int) -> list[str]:
+    """Distinct keys whose letters alternate between upper and lower case."""
+    digests = [hashlib.sha256(str(i).encode()).hexdigest()[:24] for i in range(count)]
+    return [
+        "".join(ch.upper() if (i + j) % 2 else ch for j, ch in enumerate(digest))
+        for i, digest in enumerate(digests)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["memory", "turn_evidence"])
+def test_namespace_listing_pages_reach_every_mixed_case_id(repo: Any, kind: str) -> None:
+    """A record the listing skips would never be offered for deletion."""
+    from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+
+    namespace = "range-listing"
+    label, id_property = {
+        "memory": ("Episodic", "uuid"), "turn_evidence": ("TurnEvidence", "turn_id"),
+    }[kind]
+    ids = _mixed_case_keys(120)
+    repo.execute(
+        f"UNWIND $ids AS id CREATE (n:{label} {{{id_property}: id, namespace: $ns, "
+        "group_id: $ns, created_at: $at, recorded_at: $at, content: 'c', text: 'c'})",
+        params={"ids": ids, "ns": namespace, "at": encode_instant(datetime(2026, 12, 1, tzinfo=UTC))},
+    )
+
+    adapter = MemoryGraphAdapter(neo4j=repo)
+    seen: list[str] = []
+    after = ""
+    while len(seen) <= len(ids):
+        page = adapter.list_namespace_records(namespace, kind=kind, limit=10, after_id=after)
+        if not page:
+            break
+        seen.extend(row["id"] for row in page)
+        after = seen[-1]
+
+    assert sorted(seen) == sorted(ids)
+
+
+def test_namespace_erase_records_every_mixed_case_retry_key(
+    repo: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A retry key the erase skips would let the erased content be stored again."""
+    from menhir.domain.erased_keys import INGEST_KEY, TURN_KEY, erased_record_key
+    from menhir.infrastructure import erased_key_records
+    from tests.test_erased_key_records_online import _Rig
+
+    monkeypatch.setattr(erased_key_records, "BATCH_SIZE", 10)
+    rig = _Rig(repo, tmp_path)
+    keys = _mixed_case_keys(120)
+    for label, id_property, key_property in (
+        ("Episodic", "uuid", "ingest_key"), ("TurnEvidence", "turn_id", "turn_key"),
+    ):
+        repo.execute(
+            f"UNWIND $keys AS key CREATE (n:{label} {{{id_property}: 'id-' + key, "
+            f"{key_property}: key, namespace: $ns, group_id: $ns, content: 'c', text: 'c', "
+            "processing_state: 'DONE'})",
+            params={"keys": keys, "ns": rig.ns},
+        )
+
+    rig.coord.erase_namespace(rig.ns)
+
+    expected = [erased_record_key(kind, key) for kind in (INGEST_KEY, TURN_KEY) for key in keys]
+    assert rig.record_keys() == sorted(expected)
 
 
 def test_close_stale_todos_falkor_cutoff_is_text(
