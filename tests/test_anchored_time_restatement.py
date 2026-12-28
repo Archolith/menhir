@@ -330,10 +330,11 @@ async def _resolve_batch(monkeypatch, mentions, responses, *, results=(), status
     monkeypatch.setattr(edge_ops, "semaphore_gather", immediate_gather)
     monkeypatch.setattr(edge_ops, "create_entity_edge_embeddings", AsyncMock(return_value=None))
     monkeypatch.setattr(edge_ops, "_extract_edge_timestamps", AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, "get_between_nodes", AsyncMock(return_value=[]))
     monkeypatch.setattr(edge_ops, "search", fake_search)
 
     clients = make_clients(FakeLLMClient(reply))
+    monkeypatch.setattr(clients.driver.entity_edge_ops, "get_between_nodes",
+                        AsyncMock(return_value=[]))
     nodes = [EntityNode(uuid="n-user", name="user", group_id="ns", labels=["Entity"]),
              EntityNode(uuid="n-rome", name="Rome", group_id="ns", labels=["Entity"])]
 

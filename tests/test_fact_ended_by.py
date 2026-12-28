@@ -9,7 +9,9 @@ from typing import Any
 import pytest
 from graphiti_core.edge_invalidation import EdgeInvalidationDecision, EdgeInvalidationReason
 from graphiti_core.edges import EntityEdge
-from graphiti_core.utils.maintenance.edge_operations import _apply_temporal_invalidation
+from graphiti_core.utils.maintenance.edge_operations import (
+    apply_temporal_invalidation_with_hooks,
+)
 
 from menhir.infrastructure.fact_ended_by import (
     ENDED_BY_EDGE_ATTRIBUTES,
@@ -772,7 +774,7 @@ async def _run_fork(
 ) -> list[EntityEdge]:
     token = invalidation_guard_state.set(state)
     try:
-        return await _apply_temporal_invalidation(
+        return await apply_temporal_invalidation_with_hooks(
             resolved,
             candidates,
             extracted,

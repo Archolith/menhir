@@ -13,6 +13,9 @@ import pytest
 
 from graphiti_core.errors import GraphitiRequestTooLargeError
 from graphiti_core.llm_client.request_guard import CHARS_PER_TOKEN
+from graphiti_core.prompts.dedupe_nodes import NodeDuplicate
+
+from tests._graphiti_clients import make_clients
 
 
 def _node(uuid: str, *, metadata: str = "") -> SimpleNamespace:
@@ -40,18 +43,21 @@ async def _run_synthetic_resolution(
     ]
     calls: list[tuple[int, int]] = []
 
-    async def _collect_candidates(clients, nodes, existing_nodes_override, identity_properties=None):
-        del clients, nodes, existing_nodes_override
+    async def _collect_candidates(
+        clients,
+        nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
+        del clients, nodes, existing_nodes_override, identity_properties, entity_types, trace
         return candidates_by_extracted
 
-    def _build_indexes(candidates):
-        return SimpleNamespace(existing_nodes=list(candidates))
+    def _leave_for_llm(nodes, indexes, state, entity_types=None):
+        del nodes, indexes, state, entity_types
 
-    def _leave_for_llm(nodes, indexes, state):
-        del nodes, indexes, state
-
-    async def _resolve_with_llm(
-        llm_client,
+    async def _request_dedupe_resolutions(
         nodes,
         indexes,
         state,
@@ -60,22 +66,24 @@ async def _run_synthetic_resolution(
         entity_types,
         **kwargs,
     ):
-        del llm_client, episode, previous_episodes, entity_types
+        # Graphiti 1.0 bisects around this one model request (`_resolve_unresolved_indices`).
+        del nodes, episode, previous_episodes, entity_types, kwargs
         batch_size = len(state.unresolved_indices)
         calls.append((batch_size, len(indexes.existing_nodes)))
         if batch_size > max_entities_per_request:
             raise GraphitiRequestTooLargeError("synthetic context limit")
-        for idx in state.unresolved_indices:
-            state.resolved_nodes[idx] = nodes[idx]
-            state.uuid_map[nodes[idx].uuid] = nodes[idx].uuid
+        return [
+            NodeDuplicate(id=idx, name=f"extracted-{idx}", duplicate_candidate_id=-1)
+            for idx in range(batch_size)
+        ]
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect_candidates)
-    monkeypatch.setattr(node_operations, "_build_candidate_indexes", _build_indexes)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect_candidates)
     monkeypatch.setattr(node_operations, "_resolve_with_similarity", _leave_for_llm)
-    monkeypatch.setattr(node_operations, "_resolve_with_llm", _resolve_with_llm)
-
+    monkeypatch.setattr(
+        node_operations, "_request_dedupe_resolutions", _request_dedupe_resolutions
+    )
     resolved, uuid_map, _duplicate_pairs = await node_operations.resolve_extracted_nodes(
-        SimpleNamespace(llm_client=object()),
+        make_clients(),
         extracted_nodes,
     )
     return resolved, uuid_map, calls
@@ -139,39 +147,44 @@ async def test_real_graphiti_prompt_builder_splits_until_request_fits(monkeypatc
     attempted_estimates: list[int] = []
     accepted_estimates: list[int] = []
 
-    async def _collect_candidates(clients, nodes, existing_nodes_override, identity_properties=None):
+    async def _collect_candidates(
+        clients,
+        nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
         del clients, nodes, existing_nodes_override
         return candidates_by_extracted
 
-    def _leave_for_llm(nodes, indexes, state):
+    def _leave_for_llm(nodes, indexes, state, entity_types=None):
         del nodes, indexes, state
 
-    class _GuardedLlmClient:
-        max_tokens = None  # graphiti_core 0.31 reads llm_client.max_tokens
+    def _guarded_reply(messages, response_model=None):
+        # A real 1.0.1 client (FakeLLMClient) answers; the 1.0 prompt runtime builds the messages.
+        del response_model
+        request = [{"role": message.role, "content": message.content} for message in messages]
+        total_chars = sum(len(message["content"]) for message in request)
+        estimated_tokens = (total_chars + CHARS_PER_TOKEN - 1) // CHARS_PER_TOKEN
+        attempted_estimates.append(estimated_tokens)
+        if estimated_tokens > ceiling:
+            raise GraphitiRequestTooLargeError("synthetic context limit")
+        accepted_estimates.append(estimated_tokens)
 
-        async def generate_response(self, messages, response_model=None, **kwargs):
-            del response_model, kwargs
-            request = [{"role": message.role, "content": message.content} for message in messages]
-            total_chars = sum(len(message["content"]) for message in request)
-            estimated_tokens = (total_chars + CHARS_PER_TOKEN - 1) // CHARS_PER_TOKEN
-            attempted_estimates.append(estimated_tokens)
-            if estimated_tokens > ceiling:
-                raise GraphitiRequestTooLargeError("synthetic context limit")
-            accepted_estimates.append(estimated_tokens)
+        extracted_count = messages[-1].content.count('"entity_type"')
+        return {
+            "entity_resolutions": [
+                {"id": idx, "name": f"probe-{idx}", "duplicate_candidate_id": -1}
+                for idx in range(extracted_count)
+            ]
+        }
 
-            extracted_count = messages[-1].content.count('"entity_type"')
-            return {
-                "entity_resolutions": [
-                    {"id": idx, "name": f"probe-{idx}", "duplicate_candidate_id": -1}
-                    for idx in range(extracted_count)
-                ]
-            }
-
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect_candidates)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect_candidates)
     monkeypatch.setattr(node_operations, "_resolve_with_similarity", _leave_for_llm)
 
     resolved, uuid_map, duplicate_pairs = await node_operations.resolve_extracted_nodes(
-        SimpleNamespace(llm_client=_GuardedLlmClient()),
+        make_clients(reply=_guarded_reply),
         extracted_nodes,
     )
 

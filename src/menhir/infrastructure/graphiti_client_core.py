@@ -145,11 +145,23 @@ FORK_HOOK_PARAMETERS = (
     "identity_gate_hook",
     "candidate_filter_hook",
     "node_pre_resolution_hook",
+    "edge_expiry_hook",
+    "edge_invalidation_hook",
+    "preserved_edge_attributes",
+    "batch_edge_dedupe",
 )
 
 
-#: ``Graphiti.add_episode`` parameters of the fork's publish fence.
-FORK_PUBLISH_PARAMETERS = ("publish_fence", "new_episode_uuid")
+#: ``Graphiti.add_episode`` parameters of the fork that Menhir relies on: the publish fence and
+#: its reserved twin uuid, the resolution trace, seeded uuids and the prompt attribute mode.
+FORK_PUBLISH_PARAMETERS = (
+    "publish_fence",
+    "new_episode_uuid",
+    "resolution_trace",
+    "uuid_seed",
+    "uuid_seed_preserve",
+    "prompt_attributes",
+)
 
 
 def _signature_params(fn: Any) -> dict[str, inspect.Parameter] | None:

@@ -78,7 +78,7 @@ async def _saved_edge(driver, repo, *, group_id: str, episodes: list[str],
         valid_at=TRIP_START, invalid_at=invalid_at, expired_at=expired_at,
         fact_embedding=[0.1, 0.2, 0.3, 0.4],
     )
-    await edge.save(driver)
+    await driver.entity_edge_ops.save(driver, edge)
     return edge.uuid
 
 
@@ -270,7 +270,7 @@ async def test_episode_chain_restated_duplicate_stays_live_contradiction_expires
     other_ep = str(uuidlib.uuid4())
     other = new_edge("The user likes pasta.", pasta, valid_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
                      episode=other_ep)
-    await other.save(driver)
+    await driver.entity_edge_ops.save(driver, other)
 
     # Episode 1 saves an ended trip; a candidate exists, so upstream would expire it (path 1).
     ep1 = str(uuidlib.uuid4())
@@ -278,7 +278,7 @@ async def test_episode_chain_restated_duplicate_stays_live_contradiction_expires
     resolved, _, report = await _resolve_in_call(trip, [], [other], _DedupeLLM([]),
                                                  [_result(trip.uuid)], ep1, g)
     assert resolved is trip and resolved.expired_at is None and report.world_end_kept == 1
-    await resolved.save(driver)
+    await driver.entity_edge_ops.save(driver, resolved)
     await _persist(driver, report, episode=ep1, group=g, edges=[trip.uuid])
     assert (report.persist, report.stamped) == ("ok", 1)
     state = _state(test_neo4j_repo, trip.uuid)
@@ -286,14 +286,14 @@ async def test_episode_chain_restated_duplicate_stays_live_contradiction_expires
 
     # Episode 2 restates it; it resolves to the stored edge as a duplicate (P3-1).
     ep2 = str(uuidlib.uuid4())
-    stored = await EntityEdge.get_by_uuid(driver, trip.uuid)
-    await stored.load_fact_embedding(driver)
+    stored = await driver.entity_edge_ops.get_by_uuid(driver, trip.uuid, g)
+    await driver.entity_edge_ops.load_embeddings(driver, stored, g)
     restated = new_edge("The user visited Rome.", rome, valid_at=TRIP_START, invalid_at=TRIP_END,
                         episode=ep2)
     resolved, _, report = await _resolve_in_call(restated, [stored], [], _DedupeLLM([], [0]),
                                                  [_result(restated.uuid)], ep2, g)
     assert resolved.uuid == trip.uuid and resolved.expired_at is None
-    await resolved.save(driver)
+    await driver.entity_edge_ops.save(driver, resolved)
     await _persist(driver, report, episode=ep2, group=g, edges=[resolved.uuid])
     assert report.persist == "no_rows"
     state = _state(test_neo4j_repo, trip.uuid)
@@ -306,15 +306,15 @@ async def test_episode_chain_restated_duplicate_stays_live_contradiction_expires
 
     # Episode 3 contradicts it inside the window (Milan from March 28): the trip is expired.
     ep3 = str(uuidlib.uuid4())
-    stored = await EntityEdge.get_by_uuid(driver, trip.uuid)
-    await stored.load_fact_embedding(driver)
+    stored = await driver.entity_edge_ops.get_by_uuid(driver, trip.uuid, g)
+    await driver.entity_edge_ops.load_embeddings(driver, stored, g)
     in_milan = new_edge("The user was in Milan.", milan,
                         valid_at=datetime(2024, 3, 28, tzinfo=timezone.utc), episode=ep3)
     resolved, invalidated, _ = await _resolve_in_call(
         in_milan, [], [stored], _DedupeLLM([0]), [_result(in_milan.uuid, world_end=None)], ep3, g)
     assert [e.uuid for e in invalidated] == [trip.uuid]
     for edge in [resolved, *invalidated]:
-        await edge.save(driver)
+        await driver.entity_edge_ops.save(driver, edge)
     state = _state(test_neo4j_repo, trip.uuid)
     assert state["expired_at"] is not None
     assert state["invalid_at"].to_native() == datetime(2024, 3, 28, tzinfo=timezone.utc)

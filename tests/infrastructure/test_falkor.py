@@ -437,8 +437,8 @@ async def test_shared_bootstrap_temporal_graphiti_and_restart(tmp_path: Path, mo
         assert built.graph_adapter.list_temporal_in_window(namespace="tenant-a") == []
         instant = datetime(2026, 11, 5, 2, tzinfo=timezone(timedelta(hours=2)))
         node = EntityNode(uuid="shared-node", name="shared", group_id="tenant-a", created_at=instant)
-        await node.save(driver)
-        restored = await EntityNode.get_by_uuid(driver, "shared-node")
+        await driver.entity_node_ops.save(driver, node)
+        restored = await driver.entity_node_ops.get_by_uuid(driver, "shared-node", "tenant-a")
         assert decode_instant(restored.created_at) == decode_instant(instant)
         assert repo.execute("MATCH (n:Entity {uuid:'shared-node'}) RETURN n.created_at AS instant") == [
             {"instant": encode_instant(instant)}

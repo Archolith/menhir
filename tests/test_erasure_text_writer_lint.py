@@ -1332,15 +1332,15 @@ def test_statement_fence_evidence_needs_every_part_in_every_text_statement(
 
 # --- Unit 6: offline check B, every created record type is classified -------------------------
 
-#: Record types graphiti_core itself creates. Community and Saga are never caused by Menhir:
-#: Menhir never calls build_communities/update_communities (no reference in src/menhir; the one
-#: add_episode call at graphiti_client_add_episode.py:726-733 passes no update_communities, which
-#: defaults to False at graphiti_core/graphiti.py:1999, and build_communities is only reached from
-#: that flag at graphiti_core/graphiti.py:2386 or the explicit method at graphiti_core/graphiti.py:2764),
-#: and it never passes saga to add_episode (graphiti_client_add_episode.py:726-733 omits it; the
-#: default is saga=None at graphiti_core/graphiti.py:2006, and SagaNode is created only by
-#: _get_or_create_saga at graphiti_core/graphiti.py:778-779 from the isinstance(saga, str) branch
-#: at graphiti_core/graphiti.py:1531-1538).
+#: Record types graphiti_core itself creates. Community and Saga are never caused by Menhir.
+#: Checked against Graphiti 1.0.1: `add_episode` has no `update_communities` parameter any more,
+#: so the only community write is the explicit method `Graphiti.build_communities`
+#: (graphiti_core/graphiti.py:2445), which nothing in src/menhir calls; Menhir only reads
+#: communities (graphiti_keyword_search.py hydrates CommunityNode). Menhir never passes saga to
+#: add_episode (the call at graphiti_client_add_episode.py:782 omits it; the default is saga=None
+#: at graphiti_core/graphiti.py:1730), and a SagaNode is created only by `_get_or_create_saga`
+#: (graphiti_core/graphiti.py:666) from the `isinstance(saga, str)` branch of
+#: `_process_episode_data` (graphiti_core/graphiti.py:1318-1323).
 _GRAPHITI_CORE_RECORD_TYPES: frozenset[str] = frozenset(
     {
         "Community",

@@ -1,7 +1,7 @@
 """Online: 2a statement-order veto through the fork's real temporal-invalidation pass.
 
-Real ``_apply_temporal_invalidation`` + real ``MenhirEdgeInvalidationHook`` + real Neo4j
-(throwaway test instance, fixture ``test_neo4j_repo``). Run with::
+Real ``apply_temporal_invalidation_with_hooks`` + real ``MenhirEdgeInvalidationHook`` + real
+Neo4j (throwaway test instance, fixture ``test_neo4j_repo``). Run with::
 
     MENHIR_TEST_NEO4J_URI=bolt://127.0.0.1:<port> pytest --run-online \
         tests/test_edge_invalidation_statement_order_online.py
@@ -22,7 +22,7 @@ pytest.importorskip("graphiti_core.edge_invalidation")
 from graphiti_core.driver.neo4j_driver import Neo4jDriver  # noqa: E402
 from graphiti_core.edges import EntityEdge  # noqa: E402
 from graphiti_core.utils.maintenance.edge_operations import (  # noqa: E402
-    _apply_temporal_invalidation,
+    apply_temporal_invalidation_with_hooks,
 )
 
 from menhir.infrastructure.graphiti_edge_invalidation import (  # noqa: E402
@@ -77,7 +77,7 @@ def _run(resolved, candidates, extracted, episode_said, call_source, on):
             async def call():
                 invalidation_guard_state.set(state)
                 return await asyncio.create_task(
-                    _apply_temporal_invalidation(
+                    apply_temporal_invalidation_with_hooks(
                         resolved, candidates, extracted, SimpleNamespace(valid_at=episode_said),
                         edge_invalidation_hook=hook,
                     )

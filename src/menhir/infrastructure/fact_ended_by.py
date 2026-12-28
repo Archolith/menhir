@@ -15,7 +15,7 @@ fork re-checks dates after the ask and may skip the write, so the planner
 re-reads the stored edges and checks the dates itself.
 
 Fork facts (``graphiti_core.edge_invalidation`` and
-``utils/maintenance/edge_operations._apply_temporal_invalidation`` /
+``utils/maintenance/edge_operations.apply_temporal_invalidation_with_hooks`` /
 ``resolve_edge_contradictions``):
 
 - ``NEWER_CANDIDATE``: the cause is a stored candidate; the target gets

@@ -143,7 +143,7 @@ async def graphiti_probes(db: Any) -> list[dict[str, object]]:
                 created_at=datetime.now(UTC),
                 name_embedding=[1.0, 0.0, 0.0],
             )
-            await node.save(driver)
+            await driver.entity_node_ops.save(driver, node)
             found = await driver.search_ops.node_similarity_search(
                 driver,
                 [1.0, 0.0, 0.0],
@@ -165,7 +165,7 @@ async def graphiti_probes(db: Any) -> list[dict[str, object]]:
                 group_id="probe_group",
                 created_at=datetime.now(UTC),
             )
-            await target.save(driver)
+            await driver.entity_node_ops.save(driver, target)
             edge = EntityEdge(
                 uuid="probe_edge",
                 source_node_uuid="probe_entity",
@@ -176,9 +176,9 @@ async def graphiti_probes(db: Any) -> list[dict[str, object]]:
                 fact="Synthetic compatibility link",
                 fact_embedding=[1.0, 0.0, 0.0],
             )
-            await edge.save(driver)
-            await edge.save(driver)
-            restored = await EntityEdge.get_by_uuid(driver, edge.uuid)
+            await driver.entity_edge_ops.save(driver, edge)
+            await driver.entity_edge_ops.save(driver, edge)
+            restored = await driver.entity_edge_ops.get_by_uuid(driver, edge.uuid, edge.group_id)
             require(restored.fact == edge.fact, "edge roundtrip changed its fact")
             rows, _, _ = await driver.execute_query(
                 "MATCH ()-[e:RELATES_TO {uuid:$uuid}]->() RETURN count(e) AS count",

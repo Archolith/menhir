@@ -295,7 +295,7 @@
       "src/menhir/infrastructure/graphiti_receipt_fields.py": 1,
       "src/menhir/infrastructure/graphiti_replay_serving.py": 7,
       "src/menhir/infrastructure/graphiti_request_log.py": 8,
-      "src/menhir/infrastructure/graphiti_resolution_policy.py": 26,
+      "src/menhir/infrastructure/graphiti_resolution_policy.py": 25,
       "src/menhir/infrastructure/graphiti_vector_search.py": 7,
       "src/menhir/infrastructure/ingest_apply_runs.py": 1,
       "src/menhir/infrastructure/memory_graph_adapter.py": 3,

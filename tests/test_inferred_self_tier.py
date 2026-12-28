@@ -41,6 +41,7 @@ from menhir.infrastructure.graphiti_extraction_policy import (
 from menhir.infrastructure.graphiti_resolution_policy import (
     MenhirCandidateFilterHook,
     MenhirNodePreResolutionHook,
+    _existing_inferred_node,
 )
 from menhir.infrastructure.self_binding import (
     AmbiguousSelfBindingError,
@@ -85,6 +86,63 @@ def _graphiti_node(uuid, name, attributes=None, group_id=""):
         uuid=uuid, name=name, group_id=group_id, labels=["Entity"],
         created_at=datetime.now(timezone.utc), attributes=dict(attributes or {}),
     )
+
+
+class _EntityReadDriver:
+    """Fake driver for the by-uuid entity read ``load_entities_by_uuid`` performs.
+
+    The read is answered from ``stored`` keyed by uuid, with records shaped for Graphiti's
+    ``get_entity_node_from_record``. ``tenant_namespaces`` is honoured only when the read passes
+    it, so a read scoped to the caller's group misses a node stored in another group.
+    """
+
+    def __init__(self, *nodes, failure=None):
+        from graphiti_core.driver.driver import GraphProvider
+
+        self.provider = GraphProvider.NEO4J
+        self.failure = failure
+        self.stored = {node.uuid: node for node in nodes}
+        self.queries = []
+
+    async def execute_query(self, query, routing_=None, **params):
+        self.queries.append({"query": query, "routing_": routing_, **params})
+        if self.failure is not None:
+            raise self.failure
+        wanted = set(params.get("uuids") or ())
+        scoped = params.get("tenant_namespaces")
+        records = [
+            _entity_record(node)
+            for node in self.stored.values()
+            if node.uuid in wanted and (scoped is None or node.group_id in scoped)
+        ]
+        return records, None, None
+
+
+def _entity_record(node):
+    """The record keys ``graphiti_core.nodes.get_entity_node_from_record`` reads."""
+    return {
+        "uuid": node.uuid,
+        "name": node.name,
+        "name_embedding": node.name_embedding,
+        "group_id": node.group_id,
+        "labels": list(node.labels or []),
+        "created_at": node.created_at,
+        "summary": node.summary,
+        "attributes": dict(node.attributes or {}),
+    }
+
+
+def _spy_report_read(monkeypatch):
+    """Capture the reads the resolution policy reports to the candidate capture."""
+    import menhir.infrastructure.graphiti_resolution_policy as resolution_policy
+
+    calls = []
+
+    def _record(kind, key, items=()):
+        calls.append((kind, key, list(items)))
+
+    monkeypatch.setattr(resolution_policy, "report_read", _record)
+    return calls
 
 
 def _claim(**over):
@@ -889,20 +947,92 @@ async def test_pre_resolution_defers_an_ordinary_node_while_an_endpoint_is_activ
         assert result.decision is PreResolutionDecision.DEFER
 
 
-def _absent_from_graph(monkeypatch):
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
+async def test_missing_inferred_node_is_stamped_and_reported_as_an_empty_read(monkeypatch):
+    """Absent -> the extracted node is stamped and the read is reported with no items."""
+    reads = _spy_report_read(monkeypatch)
+    inferred = inferred_self_uuid_for_namespace(NS)
+    extracted = _graphiti_node(inferred, INFERRED_SELF_DISPLAY_NAME, group_id=NS)
 
-    async def _get_by_uuid(driver, uuid):
-        raise NodeNotFoundError(uuid)
+    got = await _existing_inferred_node(
+        SimpleNamespace(driver=_EntityReadDriver()), extracted, NS
+    )
 
-    monkeypatch.setattr(EntityNode, "get_by_uuid", staticmethod(_get_by_uuid))
+    assert got is extracted
+    assert got.attributes["entity_role"] == "inferred_self"
+    assert got.attributes["self_tier"] == "inferred"
+    assert got.attributes["namespace"] == NS
+    assert reads == [("inferred_self_lookup", inferred, [])]
+
+
+async def test_present_inferred_node_is_read_and_reported(monkeypatch):
+    """Present -> the stored row is returned, reported, and never restamped."""
+    reads = _spy_report_read(monkeypatch)
+    inferred = inferred_self_uuid_for_namespace(NS)
+    stored = _graphiti_node(
+        inferred,
+        INFERRED_SELF_DISPLAY_NAME,
+        {"entity_role": "inferred_self", "self_tier": "inferred", "namespace": NS},
+        group_id=NS,
+    )
+
+    got = await _existing_inferred_node(
+        SimpleNamespace(driver=_EntityReadDriver(stored)),
+        _graphiti_node(inferred, INFERRED_SELF_DISPLAY_NAME, group_id=NS),
+        NS,
+    )
+
+    assert got == stored
+    assert got.attributes["self_tier"] == "inferred"
+    assert reads == [("inferred_self_lookup", inferred, [got])]
+
+
+async def test_inferred_node_stored_in_another_group_is_refused():
+    inferred = inferred_self_uuid_for_namespace(NS)
+    stored = _graphiti_node(
+        inferred,
+        INFERRED_SELF_DISPLAY_NAME,
+        {"entity_role": "inferred_self"},
+        group_id="proj-b",
+    )
+    driver = _EntityReadDriver(stored)
+
+    # The fake driver honours tenant_namespaces: a read scoped to the caller's group cannot see
+    # this row, so a wrongly group-scoped resolver read would report it absent, stamp the
+    # extracted node and never reach the refusal below.
+    scoped, _, _ = await driver.execute_query(
+        "MATCH (n:Entity) RETURN n",
+        routing_="r",
+        uuids=[inferred],
+        tenant_namespaces=[NS],
+    )
+    assert scoped == []
+
+    with pytest.raises(
+        RuntimeError, match=r"belongs to physical group 'proj-b', expected 'proj-a'"
+    ):
+        await _existing_inferred_node(SimpleNamespace(driver=driver), stored, NS)
+    assert "tenant_namespaces" not in driver.queries[-1]
+
+
+async def test_inferred_read_error_is_raised_and_never_a_fallback(monkeypatch):
+    reads = _spy_report_read(monkeypatch)
+    inferred = inferred_self_uuid_for_namespace(NS)
+    extracted = _graphiti_node(inferred, INFERRED_SELF_DISPLAY_NAME, group_id=NS)
+    driver = _EntityReadDriver(failure=ConnectionError("neo4j unavailable"))
+
+    with pytest.raises(ConnectionError):
+        await _existing_inferred_node(SimpleNamespace(driver=driver), extracted, NS)
+
+    # No fallback path ran: the extracted node was not stamped and no read was reported.
+    assert extracted.attributes == {}
+    assert reads == []
 
 
 async def test_pre_resolution_resolves_the_bound_inferred_node_with_inferred_markers(monkeypatch):
     from graphiti_core.node_pre_resolution import PreResolutionDecision
 
-    _absent_from_graph(monkeypatch)
+    reads = _spy_report_read(monkeypatch)
+    driver = _EntityReadDriver()
     inferred = inferred_self_uuid_for_namespace(NS)
     with _receipt() as receipt:
         marker = receipt.inferred_subject_endpoint.marker
@@ -911,7 +1041,7 @@ async def test_pre_resolution_resolves_the_bound_inferred_node_with_inferred_mar
         assert receipt.inferred_bind_result.bound
         bound_node = next(n for n in nodes if n.uuid == inferred)
         context = SimpleNamespace(
-            extracted_node=bound_node, clients=SimpleNamespace(driver=object())
+            extracted_node=bound_node, clients=SimpleNamespace(driver=driver)
         )
 
         result = await MenhirNodePreResolutionHook().pre_resolve_node(context)
@@ -925,11 +1055,12 @@ async def test_pre_resolution_resolves_the_bound_inferred_node_with_inferred_mar
         # an unrelated ordinary node in the same payload is not swept in
         other = SimpleNamespace(
             extracted_node=next(n for n in nodes if n.uuid == "t1"),
-            clients=SimpleNamespace(driver=object()),
+            clients=SimpleNamespace(driver=driver),
         )
         assert (await MenhirNodePreResolutionHook().pre_resolve_node(other)).decision is (
             PreResolutionDecision.DEFER
         )
+        assert reads == [("inferred_self_lookup", inferred, [])]
 
 
 async def test_pre_resolution_stamps_a_bare_bound_node_when_nothing_is_stored(monkeypatch):
@@ -938,14 +1069,16 @@ async def test_pre_resolution_stamps_a_bare_bound_node_when_nothing_is_stored(mo
     from graphiti_core.node_pre_resolution import PreResolutionDecision
     from menhir.infrastructure.self_binding import SelfBindResult
 
-    _absent_from_graph(monkeypatch)
+    reads = _spy_report_read(monkeypatch)
     inferred = inferred_self_uuid_for_namespace(NS)
     with _receipt() as receipt:
         receipt.inferred_bind_result = SelfBindResult(
             SelfBindOutcome.BOUND, mode=SelfBindMode.ENFORCE, self_uuid=inferred, tier="inferred"
         )
         bare = _graphiti_node(inferred, INFERRED_SELF_DISPLAY_NAME, group_id=NS)
-        context = SimpleNamespace(extracted_node=bare, clients=SimpleNamespace(driver=object()))
+        context = SimpleNamespace(
+            extracted_node=bare, clients=SimpleNamespace(driver=_EntityReadDriver())
+        )
 
         result = await MenhirNodePreResolutionHook().pre_resolve_node(context)
 
@@ -953,7 +1086,7 @@ async def test_pre_resolution_stamps_a_bare_bound_node_when_nothing_is_stored(mo
         attrs = result.resolved_node.attributes
         assert attrs["entity_role"] == "inferred_self" and attrs["self_tier"] == "inferred"
         assert attrs["namespace"] == NS and "is_self" not in attrs
-
+        assert reads == [("inferred_self_lookup", inferred, [])]
 
 async def test_pre_resolution_refuses_to_substitute_when_no_driver_is_available():
     from menhir.infrastructure.self_binding import SelfBindResult

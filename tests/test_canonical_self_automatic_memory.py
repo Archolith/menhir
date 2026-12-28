@@ -20,6 +20,7 @@ import graphiti_core.utils.bulk_utils as bulk
 import graphiti_core.utils.maintenance.combined_extraction as combined
 import graphiti_core.utils.maintenance.node_operations as operations
 
+from tests._graphiti_clients import FakeLLMClient, make_clients
 from menhir.domain.namespace import namespace_to_group_id
 from menhir.domain.self_identity import (
     SelfEvidenceKind, self_context_for_pending_episode,
@@ -176,11 +177,14 @@ async def test_bound_author_bypasses_candidates_and_normal_enrichment_stays_live
     stored_self = node(self_uuid_for_namespace("default"), "user")
     stored_self.attributes = {"is_self": True, "entity_role": "self", "user_flagged": True}
     collect = AsyncMock(return_value=[[existing_bike]])
-    monkeypatch.setattr(operations, "_collect_candidate_nodes", collect)
+    monkeypatch.setattr(operations, "collect_candidate_nodes", collect)
     monkeypatch.setattr(models, "_existing_canonical_node", AsyncMock(return_value=stored_self))
-    clients = SimpleNamespace(llm_client=AsyncMock(), embedder=SimpleNamespace(
+    # A real 1.0.1 GraphitiClients: prompts run through its runtime into the recording fake model.
+    llm = FakeLLMClient({})
+    clients = make_clients(llm)
+    clients.embedder = SimpleNamespace(
         create_batch=AsyncMock(return_value=[[0.1, 0.2], [0.3, 0.4]])
-    ))
+    )
     resolved, uuid_map, _ = await operations.resolve_extracted_nodes(
         clients, nodes,
         node_pre_resolution_hook=models.MenhirNodePreResolutionHook(),
@@ -188,20 +192,20 @@ async def test_bound_author_bypasses_candidates_and_normal_enrichment_stays_live
     )
     assert [n.uuid for n in collect.await_args.args[1]] == ["bike-new"]
     assert uuid_map[stored_self.uuid] == stored_self.uuid
-    clients.llm_client.generate_response.assert_not_awaited()  # No self LLM dedup.
+    assert llm.calls == []  # No self LLM dedup.
 
     class Bicycle(BaseModel):
         color: str
 
     existing_bike.labels = ["Entity", "Bicycle"]
     existing_bike.summary = ""
-    async def model(*args, **kwargs):
-        if kwargs.get("attribute_extraction"):
+    def model(messages, response_model):
+        if response_model is Bicycle:
             return {"color": "blue"}
         return {"summaries": [{"name": "bicycle", "summary": "A blue bicycle."},
                               {"name": "user", "summary": "Owns a bicycle."}]}
 
-    clients.llm_client.generate_response.side_effect = model
+    llm.reply = model
     monkeypatch.setattr(operations, "_extract_entity_attributes", operations._extract_entity_attributes)
     hydrated = await graphiti.extract_attributes_from_nodes(
         clients, resolved, SimpleNamespace(content=receipt.episode_text, valid_at=NOW), [],
@@ -212,7 +216,7 @@ async def test_bound_author_bypasses_candidates_and_normal_enrichment_stays_live
     assert existing_bike.attributes["color"] == "blue"
     assert stored_self.attributes["user_flagged"] is True
     assert stored_self.summary == "Owns a bicycle."
-    assert clients.llm_client.generate_response.await_count >= 2
+    assert len(llm.calls) >= 2
 
 
 @pytest.mark.parametrize("mode", [SelfBindMode.OFF, SelfBindMode.OBSERVE])
