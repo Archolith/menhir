@@ -534,6 +534,7 @@ class ProjectWriteMixin:
             MATCH (p:Entity {structure_project: $name, structure_role: 'project'})
             WHERE p.structure_project_id = $project_id
             SET p.scan_fingerprint = $fingerprint,
+                p.scan_narrative_marker = coalesce($narrative_marker, p.scan_narrative_marker),
                 p.scanner_schema = $scanner_schema,
                 p.files_discovered = $discovered,
                 p.files_eligible = $eligible,
@@ -551,6 +552,7 @@ class ProjectWriteMixin:
             """,
             {"name": scan.name, "project_id": scan.project_id,
              "fingerprint": scan.scan_fingerprint,
+             "narrative_marker": getattr(scan, "narrative_marker", None),
              "scanner_schema": SCANNER_SCHEMA_VERSION,
              "discovered": scan.files_discovered, "eligible": scan.files_eligible,
              "indexed": scan.files_indexed, "partial": scan.partial_index,

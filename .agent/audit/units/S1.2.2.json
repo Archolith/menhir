@@ -24,6 +24,7 @@
     "src/menhir/domain/graphiti_observation.py",
     "src/menhir/domain/ingest_contract_versions.py",
     "src/menhir/infrastructure/__init__.py",
+    "src/menhir/infrastructure/episode_failure_text.py",
     "src/menhir/infrastructure/episode_lifecycle_ready.py",
     "src/menhir/infrastructure/finish_in_thread.py",
     "src/menhir/infrastructure/graphiti_candidate_capture.py",

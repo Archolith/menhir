@@ -284,14 +284,19 @@ def _resolve_subject(
          `lookup_namespace_entities` is supplied AND `namespace` is nonblank, ask the repository for
          same-namespace entities matching the bounded normalized spellings, then feed those rows
          through the SAME unique fail-closed binder. A local ambiguous or invalid match abstains
-         without consulting another owner. No fuzzy/substring/stem/synonyms anywhere.
+         without consulting another owner. If the repository lookup RAISES, binding abstains to
+         (None, None) immediately: an unknown answer is not an absent one, so the relation step
+         never runs. No fuzzy/substring/stem/synonyms anywhere.
       4. OPTIONAL relation-said lookup LAST, ONLY when the local pass was ABSENT AND the namespace
-         pass neither matched UNIQUE nor abstained AMBIGUOUS/INVALID: when `lookup_relation_entities`
-         is supplied AND `namespace` is nonblank AND the subject parses as a relation said ("my
-         brother"), ask the repository for the entities an episode called by that relation. EXACTLY
-         ONE row binds (display = its name); zero or more than one abstains. A local exact-name match
-         always wins over this step; a namespace-lookup ambiguity or invalid match abstains without
-         consulting it. Self subjects never reach it (step 1 handles first person).
+         pass neither matched UNIQUE nor abstained AMBIGUOUS/INVALID (a raising namespace lookup
+         abstains instead of reaching here): when `lookup_relation_entities` is supplied AND
+         `namespace` is nonblank AND the subject parses as a relation said ("my brother"), ask the
+         repository for the entities an episode called by that relation. The rows are counted
+         BEFORE any uuid is read, so a blank-uuid row still counts: binding requires EXACTLY ONE
+         row in total AND a nonblank uuid on it (display = its name); zero rows, more than one
+         row, or a blank uuid abstains. A local exact-name match always wins over this step; a
+         namespace-lookup ambiguity or invalid match abstains without consulting it. Self subjects
+         never reach it (step 1 handles first person).
 
     When the self seam is absent, unavailable, or the subject is not first-person, and none of the
     local, namespace, or relation passes yields a unique match, binding abstains to (None, None) —
@@ -335,7 +340,8 @@ def _resolve_subject(
         try:
             rows = lookup_namespace_entities(namespace, _subject_spellings(subject_text))
         except Exception:  # noqa: BLE001 - the repository fallback is best-effort; never crash binding
-            rows = []
+            # Unknown is not absent: refuse here so the relation step cannot bind on it.
+            return None, None
         namespace_match = _match_from_candidates(subject_text, rows or [])
         if namespace_match.status is _SubjectMatchStatus.UNIQUE:
             return namespace_match.uuid, namespace_match.display
@@ -354,13 +360,13 @@ def _resolve_subject(
                 relation_rows = lookup_relation_entities(namespace, role)
             except Exception:  # noqa: BLE001 - best-effort; never crash binding
                 relation_rows = []
-            candidates = [
-                row for row in (relation_rows or []) if str(row.get("uuid") or "").strip()
-            ]
-            if len(candidates) == 1:
-                uuid = str(candidates[0].get("uuid") or "").strip()
-                display = str(candidates[0].get("name") or "").strip() or subject_text
-                return uuid, display
+            # Count every row before reading any uuid: a blank row still occupies the count.
+            rows_total = list(relation_rows or [])
+            if len(rows_total) == 1:
+                uuid = str(rows_total[0].get("uuid") or "").strip()
+                if uuid:
+                    display = str(rows_total[0].get("name") or "").strip() or subject_text
+                    return uuid, display
     return None, None
 
 

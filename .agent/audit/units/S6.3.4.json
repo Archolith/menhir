@@ -39,7 +39,8 @@
     "src/menhir/infrastructure/__init__.py",
     "src/menhir/services/__init__.py",
     "src/menhir/infrastructure/graphiti_candidate_capture.py",
-    "src/menhir/infrastructure/departed_subjects.py"
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/llm_prompts.py"
   ],
   "entry_points": [
     "src/menhir/cli/ingest_plan.py#ingest_plan",

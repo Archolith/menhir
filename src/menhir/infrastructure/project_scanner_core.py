@@ -205,6 +205,9 @@ class ProjectScanResult:
     #: Graph-issued ordering token obtained before traversal. A late scan may publish only while
     #: this is still the identity's latest issued scan generation.
     scan_generation: int | None = None
+    #: Names the summary this scan's caller is to save, and where (`narrative_marker`). None when
+    #: nobody saves one, as for a background rescan: the stored value is then kept (#1810).
+    narrative_marker: str | None = None
     symbols: list[SymbolEntry] = field(default_factory=list)
     truncated_symbol_files: list[str] = field(default_factory=list)
     call_edges: list[CallEdge] = field(default_factory=list)
