@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol
 
-from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.domain.erased_write import ERASE_IN_PROGRESS_CODE, ErasedWriteRefusedError
 from menhir.infrastructure.http_reply import reply_lost
 from menhir.services.reingest_after_erase import (
     queue_under_reingest_key,
@@ -38,6 +38,7 @@ class ProjectIngestBackend(Protocol):
         user_id: str,
         force_identity: bool = False,
         function_folders: list[str] | None = None,
+        narrative_namespace: str | None = None,
     ) -> dict[str, Any]: ...
 
     async def queue_episode(
@@ -53,6 +54,12 @@ class ProjectIngestBackend(Protocol):
 
 def _scan_idempotency_key(narrative: str) -> str:
     return "project-scan:" + hashlib.sha256(narrative.encode("utf-8")).hexdigest()
+
+
+def narrative_marker(narrative: str, namespace: str | None) -> str:
+    """Name one summary in one namespace, without keeping its text."""
+    named = f"{(namespace or '').strip()}\0{narrative}"
+    return hashlib.sha256(named.encode("utf-8")).hexdigest()
 
 
 class ProjectEpisodeStatus(str, Enum):
@@ -201,6 +208,7 @@ async def execute_project_ingest(
         **({"identity_action": identity_action} if identity_action else {}),
         **({"adopt_project_id": adopt_project_id} if adopt_project_id else {}),
         **({} if function_folders is None else {"function_folders": function_folders}),
+        **({"narrative_namespace": namespace} if namespace else {}),
     )
     if result.get("status") == "needs_decision":
         return ProjectIngestOutcome(project_name=project_name, needs_decision=result)
@@ -265,7 +273,8 @@ async def execute_project_ingest(
             episode = ProjectEpisodeOutcome(ProjectEpisodeStatus.OUTCOME_UNKNOWN)
         except ErasedWriteRefusedError as exc:
             # force=True: the scan is written, and a skipped re-run never stores erased text.
-            episode = nothing_queued if skipped else ProjectEpisodeOutcome(
+            erased = skipped and exc.code != ERASE_IN_PROGRESS_CODE
+            episode = nothing_queued if erased else ProjectEpisodeOutcome(
                 ProjectEpisodeStatus.REFUSED,
                 error=reingest_refusal_detail(exc, rerun=" with force=True"),
                 code=exc.code,
@@ -295,4 +304,5 @@ __all__ = [
     "ProjectIngestOutcome",
     "build_project_narrative",
     "execute_project_ingest",
+    "narrative_marker",
 ]

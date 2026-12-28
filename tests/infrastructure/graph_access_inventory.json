@@ -883,8 +883,8 @@
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
-    "driver": 27,
-    "query": 14
+    "driver": 28,
+    "query": 15
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
     "driver": 1,

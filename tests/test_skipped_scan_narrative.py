@@ -69,10 +69,10 @@ class _Backend:
         return {"episode_id": self.stored[idempotency_key]}
 
 
-def _ingest(backend: _Backend, path: Path) -> Any:
+def _ingest(backend: _Backend, path: Path, **more: Any) -> Any:
     tool = IngestProjectTool()
     tool.get_backend = lambda: backend  # type: ignore[method-assign]
-    return asyncio.run(tool.execute(path=str(path), name="sample"))
+    return asyncio.run(tool.execute(path=str(path), name="sample", **more))
 
 
 def test_a_rerun_after_a_lost_reply_queues_the_narrative_once(tmp_path) -> None:
@@ -91,7 +91,7 @@ def test_a_rerun_after_a_lost_reply_queues_the_narrative_once(tmp_path) -> None:
     assert backend.stored == {KEY: "ep-1"}
 
 
-@pytest.mark.parametrize("reason", ["retry_key_erased", "source_marked", "erasing_ops"])
+@pytest.mark.parametrize("reason", ["retry_key_erased", "source_marked"])
 def test_a_skipped_scan_never_brings_back_erased_text(tmp_path, reason) -> None:
     backend = _Backend()
     backend.scanned = True
@@ -99,6 +99,17 @@ def test_a_skipped_scan_never_brings_back_erased_text(tmp_path, reason) -> None:
 
     assert text_of(_ingest(backend, tmp_path)) == PLAIN_SKIP
     # A forced scan may store erased text again under a derived key; a skipped one may not.
+    assert backend.keys == [KEY]
+
+
+def test_a_skipped_scan_during_an_erase_asks_to_run_it_again(tmp_path) -> None:
+    backend = _Backend()
+    backend.scanned = True
+    backend.queue_error = erased_write_refusal("erasing_ops")
+
+    text = text_of(_ingest(backend, tmp_path))
+    assert text.startswith(PLAIN_SKIP)
+    assert "an erase is in progress" in text and "Run the scan again later" in text
     assert backend.keys == [KEY]
 
 
@@ -135,6 +146,105 @@ def test_a_server_that_sends_no_narrative_is_a_plain_skip(tmp_path) -> None:
 
     assert text_of(_ingest(backend, tmp_path)) == PLAIN_SKIP
     assert backend.keys == []
+
+
+class _RealScans(_Backend):
+    """The server's own scan over a graph that keeps what the last scan recorded."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+        super().__init__()
+        from menhir.core import backend_runtime_data_ops_ingest as ops_module
+        from menhir.core import ingest_guard
+        from menhir.core.backend_runtime_data_ops import RuntimeProviderDataOpsMixin
+        from menhir.infrastructure.project_identity_binding import root_key_for
+        from menhir.infrastructure.structure_write_fence import IdentityClaim
+        from menhir.services import project_identity_service
+
+        claim = IdentityClaim(
+            project_id="p-1", root_key=root_key_for(str(root)), generation=1, host="h"
+        )
+        monkeypatch.setattr(ingest_guard, "allowed_ingest_roots", lambda: [root.parent])
+        monkeypatch.setattr(ops_module, "get_request_tier", lambda: "operator")
+        monkeypatch.setattr(
+            project_identity_service, "settle_project_identity", lambda *a, **k: (claim, None)
+        )
+        self.erased: set[str] = set()
+        self.last: Any = None
+        self.ops = RuntimeProviderDataOpsMixin()
+
+        async def _off_loop(fn: Any, *args: Any, **kwargs: Any) -> Any:
+            return fn(*args, **kwargs)
+
+        def _write(scan: Any, *_: Any, **__: Any) -> dict[str, int]:
+            self.last = scan
+            return {}
+
+        self.ops._off_loop = _off_loop
+        self.ops.built = SimpleNamespace(graph_adapter=SimpleNamespace(
+            begin_structure_scan=lambda claim: 1,
+            get_scan_folders=lambda project_id: {},
+            remote_structure_project_names=lambda: set(),
+            get_scan_fingerprint=lambda name, **_: self.last and self.last.scan_fingerprint,
+            get_scan_narrative_marker=lambda name, **_: self.last and self.last.narrative_marker,
+            get_project_root_path=lambda name: str(root) if self.last else None,
+            get_structure_existing_names=lambda name, project_id: [],
+            nested_links_wrong=lambda *_: False,
+            refresh_indexed_binding=lambda *_, **__: True,
+            write_project_structure=_write,
+        ))
+
+    async def scan_and_write_project(self, path: str, **kwargs: Any) -> dict[str, Any]:
+        result = await self.ops.scan_and_write_project(path, **kwargs)
+        others = [t for t in asyncio.all_tasks() if t.get_name().startswith("menhir-ingest-")]
+        await asyncio.gather(*others)
+        if self.lose_scan_reply:
+            self.lose_scan_reply = False
+            raise httpx.ReadTimeout("")
+        return result
+
+    async def queue_episode(self, text: str, *, idempotency_key: str, **more: Any) -> dict[str, Any]:
+        key = f"{more.get('namespace')}|{idempotency_key}"
+        if key in self.erased:
+            raise erased_write_refusal("retry_key_erased")
+        return await super().queue_episode(text, idempotency_key=key, **more)
+
+    def erase_all(self) -> None:
+        self.erased |= set(self.stored)
+        self.stored.clear()
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_RealScans, Path]:
+    root = tmp_path / "work" / "sample"
+    root.mkdir(parents=True)
+    (root / "app.py").write_text("import neighbour\n", encoding="utf-8")
+    return _RealScans(monkeypatch, root), root
+
+
+def test_a_real_scan_whose_reply_was_lost_is_queued_once_by_a_rerun(project) -> None:
+    backend, root = project
+    backend.lose_scan_reply = True
+    error_of(_ingest(backend, root), code="timeout", tool="ingest_project")
+    assert backend.last is not None and backend.stored == {}
+
+    assert "episode_id=ep-1" in text_of(_ingest(backend, root))
+    assert "Semantic episode" not in text_of(_ingest(backend, root))
+    assert len(backend.stored) == 1
+
+
+@pytest.mark.parametrize("change", ["none", "wording", "namespace"])
+def test_a_rerun_never_brings_back_an_erased_summary(project, change) -> None:
+    """New wording and another namespace both make a retry key that the erase never saw."""
+    backend, root = project
+    assert "episode_id=ep-1" in text_of(_ingest(backend, root))
+    backend.erase_all()
+    if change == "wording":
+        (root.parent / "neighbour").mkdir()
+
+    more = {"namespace": "other"} if change == "namespace" else {}
+    text = text_of(_ingest(backend, root, **more))
+    assert text.startswith("Skipped sample") and "Semantic episode" not in text
+    assert backend.stored == {}
 
 
 def test_sibling_projects_are_listed_in_a_fixed_order(tmp_path, monkeypatch) -> None:

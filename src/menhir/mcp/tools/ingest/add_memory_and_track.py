@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from menhir.domain.erased_write import ErasedWriteRefusedError
@@ -24,6 +25,9 @@ from menhir.mcp.tools.ingest.add_memory import (
 from menhir.mcp.tools.base import BaseTextTool
 
 logger = logging.getLogger(__name__)
+
+#: Extra wait for a status read that stalls, on top of the caller's own ``timeout_s``.
+STATUS_READ_MARGIN_S = 5.0
 
 
 async def add_memory_and_track(
@@ -98,7 +102,8 @@ class AddMemoryAndTrackTool(BaseTextTool):
         role: str | None = None,
         idempotency_key: str | None = None,
     ) -> int:
-        return max(30, int(timeout_s) + 5)
+        # Room for the write, a stalled status read and the queue summary, so the receipt is kept.
+        return max(30, int(timeout_s) + 30)
 
     async def endpoint(
         self,
@@ -174,11 +179,14 @@ class AddMemoryAndTrackTool(BaseTextTool):
             warning = queued.get("warning")
             receipt_note = f"{warning}\n" if warning else ""
         try:
-            row, history, timed_out = await _collect_episode_status(
-                backend,
-                episode_uuid,
-                timeout_s=timeout_s,
-                poll_interval_s=poll_interval_s,
+            row, history, timed_out = await asyncio.wait_for(
+                _collect_episode_status(
+                    backend,
+                    episode_uuid,
+                    timeout_s=timeout_s,
+                    poll_interval_s=poll_interval_s,
+                ),
+                max(0.0, timeout_s) + STATUS_READ_MARGIN_S,
             )
             episode_status = _format_episode_status(
                 episode_uuid=episode_uuid,

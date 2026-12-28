@@ -175,6 +175,31 @@ def test_time_budget_reports_the_rest_as_not_run(monkeypatch) -> None:
     assert [r["reason"] for r in result["results"]] == ["erased", "erased", "not_run", "not_run"]
 
 
+def test_a_stalled_erase_does_not_cost_the_report_on_the_others(monkeypatch) -> None:
+    """#1810: the tool timeout used to end the call, so finished erases went unreported."""
+    done, stuck, rest = _ids(3)
+
+    class _Stalls(_Backend):
+        async def erase_memory(self, node_uuid: str, namespace: str | None = None) -> dict:
+            if node_uuid == stuck:
+                self.erased.append((node_uuid, namespace))
+                await asyncio.sleep(30)
+            return await super().erase_memory(node_uuid, namespace)
+
+    monkeypatch.setattr(batch_module, "REPORT_MARGIN_SECONDS", 1.0, raising=False)
+    monkeypatch.setattr(batch_module, "TIME_BUDGET_SECONDS", 0.5)
+    monkeypatch.setattr(DeleteMemoriesTool, "timeout_for", lambda self, *a, **k: 2)
+    backend = _Stalls()
+    monkeypatch.setattr(DeleteMemoriesTool, "get_backend", lambda self: backend)
+    text = text_of(asyncio.run(
+        DeleteMemoriesTool().execute(node_uuids=[done, stuck, rest], dry_run=False)
+    ))
+    rows = json.loads(text)["results"]
+    assert [r["reason"] for r in rows] == ["erased", "outcome_unknown", "not_run"]
+    assert "may have completed" in rows[1]["message"]
+    assert [e[0] for e in backend.erased] == [done, stuck]
+
+
 def test_batch_endpoint_carries_namespace_and_the_ownership_lookup() -> None:
     """The ET-002 census for delete_memories: the pin must reach it and it must look before erasing."""
     for fname, cls_name in (("delete_memories.py", "DeleteMemoriesTool"),

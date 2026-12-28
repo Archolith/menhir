@@ -21,6 +21,7 @@ from menhir.infrastructure.project_identity_binding import (
     root_key_for,
 )
 from menhir.infrastructure.project_scanner import NestedRepo, ProjectScanResult
+from menhir.services.project_ingest import narrative_marker
 
 
 class _RecordingStore:
@@ -362,7 +363,7 @@ def _nested_scan() -> SimpleNamespace:
     )
 
 
-def _ingest_skip_case(tmp_path: Path, monkeypatch, *, links_wrong: bool):
+def _ingest_skip_case(tmp_path: Path, monkeypatch, *, links_wrong: bool, marker: str | None = None):
     import menhir.core.backend_runtime_data_ops_ingest as mod
     import menhir.infrastructure.project_scanner as scanner_module
     import menhir.services.project_identity_service as identity_service
@@ -393,6 +394,7 @@ def _ingest_skip_case(tmp_path: Path, monkeypatch, *, links_wrong: bool):
         begin_structure_scan=lambda claim: 1,
         get_scan_folders=lambda project_id: {"function_folders": [], "filled_folders": []},
         get_scan_fingerprint=lambda name, **kwargs: "fp-1",
+        get_scan_narrative_marker=lambda name, **kwargs: marker,
         nested_links_wrong=_nested,
         refresh_indexed_binding=_refresh,
         write_project_structure=_write,
@@ -450,12 +452,21 @@ def test_ingest_skip_holds_for_an_unchanged_umbrella_with_right_links(
     assert calls["write"] == []
 
 
-def test_a_skipped_scan_still_returns_its_narrative(tmp_path, monkeypatch) -> None:
-    """The run that wrote this structure may have ended before its narrative was queued (#1810)."""
-    result, _calls = _ingest_skip_case(tmp_path, monkeypatch, links_wrong=False)
+@pytest.mark.parametrize(
+    ("text", "namespace", "returned"),
+    [("narrative", None, "narrative"), ("older wording", None, ""), ("narrative", "other", "")],
+    ids=["same", "wording-changed", "other-namespace"],
+)
+def test_a_skipped_scan_returns_only_the_narrative_the_writing_scan_was_to_save(
+    tmp_path, monkeypatch, text, namespace, returned
+) -> None:
+    """That run may have ended before its narrative was queued (#1810)."""
+    result, _calls = _ingest_skip_case(
+        tmp_path, monkeypatch, links_wrong=False, marker=narrative_marker(text, namespace)
+    )
 
     assert result["skipped"] is True
-    assert result["narrative"] == "narrative"
+    assert result["narrative"] == returned
 
 
 def test_ingest_writes_an_unchanged_umbrella_whose_nested_link_is_wrong(

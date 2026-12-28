@@ -13,7 +13,7 @@ from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.infrastructure.project_scanner_symbols import clean_function_folders
 from menhir.infrastructure.scan_memory import memory_of
 from menhir.infrastructure.text_io import read_text_utf8
-from menhir.services.project_ingest import build_project_narrative
+from menhir.services.project_ingest import build_project_narrative, narrative_marker
 from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
@@ -37,6 +37,13 @@ def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
     from menhir.infrastructure.structure_write_fence import WriteAttribution as _Attribution
 
     return _Attribution(by=user_id, source=session_id, auth=request_write_auth())
+
+
+def _marked_narrative(scan: ProjectScanResult, namespace: str | None) -> str:
+    """Build the scan's narrative and record on the scan which one it is."""
+    narrative = build_project_narrative(scan)
+    scan.narrative_marker = narrative_marker(narrative, namespace)
+    return narrative
 
 
 class IngestScanMixin:
@@ -182,6 +189,16 @@ class IngestScanMixin:
             self.built.graph_adapter.nested_links_wrong, project_name, scan.root_path, nested, host
         )
 
+    async def _narrative_still_owed(self, scan: ProjectScanResult, narrative: str) -> str:
+        """*narrative* if the scan that wrote this structure was to save it, else nothing (#1810).
+
+        Changed wording or another namespace has no retry key yet, so it would bring back erased text.
+        """
+        expected = await self._off_loop(
+            self.built.graph_adapter.get_scan_narrative_marker, scan.name, project_id=scan.project_id
+        )
+        return narrative if expected == scan.narrative_marker else ""
+
     async def scan_and_write_project(
         self,
         path: str,
@@ -194,6 +211,7 @@ class IngestScanMixin:
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
         function_folders: list[str] | None = None,
+        narrative_namespace: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
         import logging as _logging
@@ -286,6 +304,7 @@ class IngestScanMixin:
         scan.project_id = claim.project_id
         scan.identity_generation = claim.generation
         scan.scan_generation = scan_generation
+        narrative = _marked_narrative(scan, narrative_namespace)
 
         if not force:
             stored_fp = await self._off_loop(
@@ -312,8 +331,7 @@ class IngestScanMixin:
                 )
                 return {
                     "counts": {},
-                    # The caller queues it if the run that wrote this structure did not (#1810).
-                    "narrative": build_project_narrative(scan),
+                    "narrative": await self._narrative_still_owed(scan, narrative),
                     "skipped": True,
                     "project_id": claim.project_id,
                 }
@@ -324,7 +342,6 @@ class IngestScanMixin:
                 scan.scan_fingerprint,
             )
 
-        narrative = build_project_narrative(scan)
         meta = {
             "dirs": len(scan.directories),
             "files": len(scan.files),

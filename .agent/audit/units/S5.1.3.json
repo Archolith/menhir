@@ -52,7 +52,7 @@
     },
     {
       "id": "I2",
-      "text": "Unchanged fingerprint yields skipped plus a binding refresh (src/menhir/core/backend_runtime_data_ops_ingest.py:256-279); the background write task re-checks ownership via classify_root and ensure_scan_root_owns_identity before writing and never raises, pushing errors through _push_background_error instead (:305-371)."
+      "text": "Unchanged fingerprint yields skipped plus a binding refresh (src/menhir/core/backend_runtime_data_ops_ingest.py:310-337). The skip returns the narrative only when the stored scan_narrative_marker names the same text and namespace (_narrative_still_owed :192), and an empty one otherwise; the background write task re-checks ownership via classify_root and ensure_scan_root_owns_identity before writing and never raises, pushing errors through _push_background_error instead (:362-428)."
     },
     {
       "id": "I3",
@@ -64,11 +64,11 @@
     },
     {
       "id": "I5",
-      "text": "execute_project_ingest outcome mapping (src/menhir/services/project_ingest.py:185-209): needs_decision returns ProjectIngestOutcome with needs_decision set (:205-206); skipped returns skipped=True with project_id and still queues the narrative (:209-238, :280-288); a non-directory path returns error before any backend work (:185-189). The docstring states namespace scopes only the episode; the structure graph is shared (:177-181)."
+      "text": "execute_project_ingest outcome mapping (src/menhir/services/project_ingest.py:191-288): needs_decision returns ProjectIngestOutcome with needs_decision set (:214); skipped returns skipped=True with project_id and queues the narrative the backend returned, if any (:217-246); a non-directory path returns error before any backend work (:195). The docstring states namespace scopes only the episode; the structure graph is shared."
     },
     {
       "id": "I6",
-      "text": "Episode outcomes (src/menhir/services/project_ingest.py:207-278): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:233; _scan_idempotency_key :54-55); a FAILED idempotent replay reports FAILED (:240-254); a queue timeout or a lost reply reports OUTCOME_UNKNOWN (:262-265, :273-278); no narrative yields NO_NARRATIVE (:212-214). After a skipped scan an ordinary replay, an erased-text refusal and no narrative all yield NOT_REQUESTED, and the re-ingest key is never used, so a skip cannot store erased text again (:236, :255-256, :268)."
+      "text": "Episode outcomes (src/menhir/services/project_ingest.py:217-288): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:241; _scan_idempotency_key :55); a FAILED idempotent replay reports FAILED (:247-263); a queue timeout or a lost reply reports OUTCOME_UNKNOWN (:270, :285); no narrative yields NO_NARRATIVE. After a skipped scan an ordinary replay, an erased-text refusal and no narrative all yield NOT_REQUESTED, a refusal during an erase stays REFUSED (:276), and the re-ingest key is never used (:244). With the marker check, a skip cannot store erased text again."
     },
     {
       "id": "I7",
@@ -88,11 +88,11 @@
     },
     {
       "id": "I11",
-      "text": "Known gap (possible-issue #1299): the project name defaults to the raw path tail, path.rstrip('/\\\\').split('/')[-1].split('\\\\')[-1] (src/menhir/core/backend_runtime_data_ops_ingest.py:177), while execute_project_ingest uses os.path.basename(os.path.normpath(path)) (src/menhir/services/project_ingest.py:16-18, :172). Two derivations of the default name exist and are not shared. The background write is started with asyncio.create_task and the task is kept through _retain_task so it cannot be garbage-collected mid-flight (src/menhir/core/backend_runtime_data_ops_ingest.py:369-371)."
+      "text": "Known gap (possible-issue #1299): the project name defaults to the raw path tail, path.rstrip('/\\\\').split('/')[-1].split('\\\\')[-1] (src/menhir/core/backend_runtime_data_ops_ingest.py:225), while execute_project_ingest uses os.path.basename(os.path.normpath(path)) (src/menhir/services/project_ingest.py:23, :191). Two derivations of the default name exist and are not shared. The background write is started with asyncio.create_task and the task is kept through _retain_task so it cannot be garbage-collected mid-flight (src/menhir/core/backend_runtime_data_ops_ingest.py:428)."
     },
     {
       "id": "I12",
-      "text": "The ProjectIngestBackend Protocol (src/menhir/services/project_ingest.py:21-43) declares only force_identity on scan_and_write_project, while execute_project_ingest also forwards identity_action and adopt_project_id when set (:189-190), so the Protocol does not describe the call actually made. The idempotency key is built at :46-47 and applied at :216."
+      "text": "The ProjectIngestBackend Protocol (src/menhir/services/project_ingest.py:28) declares force_identity, function_folders and narrative_namespace on scan_and_write_project, while execute_project_ingest also forwards identity_action and adopt_project_id when set (:208-209), so the Protocol does not describe the call actually made. The idempotency key is built at :55 and applied at :241."
     }
   ],
   "audits": [

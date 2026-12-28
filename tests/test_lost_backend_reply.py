@@ -7,6 +7,7 @@ by raising ``ReadTimeout`` whenever the client would not have waited that long.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -17,7 +18,9 @@ import pytest
 from menhir.config import MemorySettings
 from menhir.core.backend_impl import BackendClient
 from menhir.core.backend_scrub import wrap_backend
+from menhir.core.request_context import get_call_time_limit
 from menhir.mcp.telemetry.tracker import failure_code
+from menhir.mcp.tools.ingest.add_memory import AddMemoryTool
 from menhir.mcp.tools.ingest.ingest_document import IngestDocumentTool
 from menhir.mcp.tools.ingest.ingest_project import IngestProjectTool
 from menhir.mcp.tools.ops.add_todo import AddTodoTool
@@ -181,6 +184,63 @@ def test_the_tools_own_limit_says_unknown_only_for_a_write(tool_cls, arguments, 
 )
 def test_failure_code_of_a_transport_failure(exc, writes, code) -> None:
     assert failure_code(exc, writes=writes) == code
+
+
+class _SavesThenStalls:
+    """The write is answered; every read after it hangs."""
+
+    async def queue_episode(self, text: str, **_: Any) -> dict[str, Any]:
+        return {"episode_id": "ep-1", "status": "queued"}
+
+    async def get_queue_depth(self) -> int:
+        await asyncio.sleep(30)
+        return 0
+
+    async def fetch_episode_processing(self, *_: Any, **__: Any) -> dict[str, Any]:
+        await asyncio.sleep(30)
+        return {}
+
+
+@pytest.mark.parametrize(
+    ("module", "tool_name", "arguments", "said"),
+    [
+        ("add_memory", "AddMemoryTool", {}, "queue_status: UNAVAILABLE"),
+        ("add_memory_and_track", "AddMemoryAndTrackTool", {"timeout_s": 0.1}, "status: UNKNOWN"),
+    ],
+)
+def test_a_saved_memory_keeps_its_receipt_when_the_status_reads_stall(
+    monkeypatch, module, tool_name, arguments, said
+) -> None:
+    mod = importlib.import_module(f"menhir.mcp.tools.ingest.{module}")
+    monkeypatch.setattr(mod, "get_mcp_session", lambda: SimpleNamespace(session_id="s", user_id="u"))
+    monkeypatch.setattr("menhir.mcp.formatters_warnings.QUEUE_SUMMARY_TIMEOUT_S", 0.2, raising=False)
+    monkeypatch.setattr(mod, "STATUS_READ_MARGIN_S", 0.2, raising=False)
+    tool = getattr(mod, tool_name)()
+    tool.get_backend = _SavesThenStalls  # type: ignore[method-assign]
+    tool.timeout_for = lambda *a, **k: 5  # type: ignore[method-assign]
+
+    text = text_of(asyncio.run(tool.execute(text="a memory", **arguments)))
+    assert "ep-1" in text
+    assert said in text
+
+
+def test_a_tools_time_limit_does_not_reach_the_next_call() -> None:
+    seen: list[float | None] = []
+
+    class _Probe(AddMemoryTool):
+        def timeout_for(self, *a: Any, **k: Any) -> int:
+            return 7
+
+        async def endpoint(self, text: str) -> str:  # type: ignore[override]
+            seen.append(get_call_time_limit())
+            return "ok"
+
+    async def call() -> None:
+        await _Probe().execute(text="x")
+        seen.append(get_call_time_limit())
+
+    asyncio.run(call())
+    assert seen == [7, None]
 
 
 @pytest.mark.parametrize("tool_cls", [IngestProjectTool, IngestDocumentTool])

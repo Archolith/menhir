@@ -164,7 +164,7 @@ def _format_project_ingest_outcome(outcome: ProjectIngestOutcome) -> str:
     if outcome.error:
         raise McpToolRefusal(outcome.error)
     identity = f" (project_id={outcome.project_id})" if outcome.project_id else ""
-    if outcome.episode.status is ProjectEpisodeStatus.REFUSED:
+    if outcome.episode.status is ProjectEpisodeStatus.REFUSED and not outcome.skipped:
         # A refusal is never a success: the structural scan itself was still written.
         written = (
             "the structure write is running in background"
@@ -187,11 +187,16 @@ def _format_project_ingest_outcome(outcome: ProjectIngestOutcome) -> str:
         ProjectEpisodeStatus.OUTCOME_UNKNOWN: (
             f"episode queue outcome unknown ({outcome.episode.error or 'timed out'}; "
             "the episode may already be saved). "
-            "Re-running the scan is safe: it will not create a duplicate"
+            "Re-running the scan saves it if it is missing"
         ),
         ProjectEpisodeStatus.ERROR: f"episode queue error: {outcome.episode.error}",
         ProjectEpisodeStatus.NO_NARRATIVE: "no narrative (skipped or empty)",
         ProjectEpisodeStatus.NOT_REQUESTED: "episode queue pending",
+        # Only a skipped scan gets here with it, and only while an erase runs.
+        ProjectEpisodeStatus.REFUSED: (
+            "an erase is in progress, so it is not known whether the summary is saved. "
+            "Run the scan again later"
+        ),
     }[outcome.episode.status]
 
     if outcome.skipped:
