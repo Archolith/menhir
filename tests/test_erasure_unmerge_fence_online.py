@@ -191,6 +191,42 @@ def test_an_undo_between_seal_and_delete_is_refused(
         params={"i": merged.aids[0]}) == []
 
 
+def test_the_repair_pass_completes_an_undo_that_a_real_erase_refused(
+    store: Any, adapter: Any, tag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    merged = _merged(store, tag)
+    service = _service(merged, adapter)
+    service.rebuild_scalar_projections(merged.b, namespace=merged.ns, history_enabled=True)
+    assert _view(adapter, merged.b, merged.ns, "owned")["value"] == "5"
+    coordinator = _coordinator(adapter, tmp_path / "erase.db")
+    refused: list[bool] = []
+    real = MemoryQueryRepository.delete_memory_with_scalar_cascade
+
+    def at_delete(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not refused:
+            with pytest.raises(AssertionRebindFenced):
+                merged.unmerge(service)
+            refused.append(True)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(MemoryQueryRepository, "delete_memory_with_scalar_cascade", at_delete)
+    outcome = coordinator.erase_memory(merged.b)
+    assert refused and outcome["reason"] == "erased", outcome
+    assert _fence_ops(store, merged.ns) == [] and not merged.complete()
+
+    repaired = merged.repair(service)
+
+    assert repaired["errored_unmerge_op_ids"] == []
+    assert repaired["unmerge_op_ids"] == [merged.undo]
+    assert merged.complete() and _rebinds(store, merged.m) == 0
+    assert store.execute(
+        "MATCH (x:TypedAssertion {assertion_id: $i}) RETURN x.assertion_id AS id",
+        params={"i": merged.aids[0]}) == []
+    for subject in (merged.a, merged.b):
+        assert adapter.list_scalar_state_views(subject_uuid=subject, namespace=merged.ns) == []
+        assert adapter.list_scalar_history_views(subject_uuid=subject, namespace=merged.ns) == []
+
+
 def test_a_failed_erase_that_holds_the_fence_keeps_refusing(
     store: Any, adapter: Any, tag: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
