@@ -88,12 +88,15 @@ async def _until(predicate, timeout_s=5.0) -> bool:
     return predicate()
 
 
-async def test_unclean_restart_acquires_once_the_dead_owners_lease_expires(tmp_path):
+async def test_unclean_restart_acquires_once_the_dead_owners_lease_expires(tmp_path, monkeypatch):
     """The reported gap, on the real SQLite store: a crashed owner's row is still in date."""
     run_dir = tmp_path / f"standby-{uuid4()}"
     run_dir.mkdir()
     try:
         store = SchedulerLeaseStore(db_path=run_dir / "lease.db")
+        # The store's clock moves only when told to, so a slow runner cannot expire the lease early.
+        now = time.time()
+        monkeypatch.setattr(store, "_now_epoch", lambda: now)
         # The crashed process: it acquired, then never renewed or released.
         assert store.try_acquire(lease_name=LEASE, owner_id="crashed:1:x", owner_pid=1,
                                  lease_duration_s=1.0)
@@ -101,6 +104,7 @@ async def test_unclean_restart_acquires_once_the_dead_owners_lease_expires(tmp_p
         assert await sched.start() is False
         assert sched.status_snapshot()["lease"]["standby"] is True
         assert sched.is_running() is False
+        now += 1.0
         assert await _until(sched.is_running), "standby never took the expired lease"
         assert store.fetch(lease_name=LEASE)["owner_id"] == sched._owner_id
         assert sched.status_snapshot()["lease"]["standby"] is False
