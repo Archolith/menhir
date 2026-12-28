@@ -15,6 +15,9 @@ import time
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+import anyio
+
+from menhir.infrastructure.finish_in_thread import finish_in_thread
 from menhir.infrastructure.paths import state_dir
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.telemetry.tracker import McpToolRefusal
@@ -146,6 +149,13 @@ def _record_with_apply(
         validated=validated,
         validation_digest=validation_digest,
     )
+
+
+def _owns_claim(record: UploadRecord, claim: float) -> bool:
+    """True when ``record`` still carries exactly the `applying` marker ``claim`` wrote."""
+    apply = record.apply or {}
+    return apply.get("status") == "applying" and apply.get("started_at") == claim
+
 
 def _validate_sealed_payload(
     receiver: StagingReceiver, record: UploadRecord, *, decode: bool = True
@@ -289,6 +299,28 @@ def _stage(
     if record.state is UploadState.SEALED:
         result["state"] = "VALIDATED"
     return result
+
+
+async def _wait_for_worker(worker: asyncio.Task[dict[str, Any]]) -> dict[str, Any]:
+    """Wait for a dispatched apply worker even when the requesting call is cancelled.
+
+    The worker owns the claim until it stores an outcome, so a cancelled caller still
+    waits for it: unlocking earlier would let a retry publish the same observation twice.
+    """
+    cancelled: asyncio.CancelledError | None = None
+    with anyio.CancelScope(shield=True):
+        while not worker.done():
+            try:
+                await asyncio.wait({worker})
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+    if cancelled is not None and (error := worker.exception()) is not None:
+        raise cancelled from error
+    if cancelled is not None:
+        raise cancelled
+    if (error := worker.exception()) is not None:
+        raise error
+    return worker.result()
 
 
 class _ObservationTool(_StagingTool):
@@ -495,7 +527,8 @@ class ApplyProjectObservationTool(_ObservationTool):
         Runs under `_LOCK`: sweeps, loads the owned record, honours a stored
         applied/refused verdict without writing, refuses a concurrent apply,
         and otherwise requires a SEALED, validated upload with an envelope
-        before marking it `applying` and handing back its envelope and bytes.
+        before marking it `applying` and handing back its envelope, bytes and
+        the `claim` token that proves this attempt wrote that marker.
         """
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
@@ -555,7 +588,7 @@ class ApplyProjectObservationTool(_ObservationTool):
                     updated_at=now,
                 )
             )
-            return {"envelope": envelope, "blob": blob}
+            return {"envelope": envelope, "blob": blob, "claim": now}
 
     def _apply_finish(
         self, upload_id: str, principal: str, scope: str | None, result: dict[str, Any]
@@ -577,13 +610,23 @@ class ApplyProjectObservationTool(_ObservationTool):
             )
             receiver.drop_blob(upload_id)
 
-    def _apply_clear(self, upload_id: str, principal: str, scope: str | None) -> None:
-        """Clear a claimed apply after a backend failure, leaving the blob."""
+    def _apply_clear(
+        self, upload_id: str, principal: str, scope: str | None, claim: float
+    ) -> None:
+        """Unlock the claim this attempt wrote, leaving the blob for a retry.
+
+        A marker that already records an outcome, or that another attempt wrote, is not
+        ours to unlock: an apply that may have been published must stay locked.
+        """
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             try:
-                record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
+                record = receiver.status(
+                    principal=principal, namespace=scope, upload_id=upload_id
+                )
             except ReceiveError:
+                return
+            if not _owns_claim(record, claim):
                 return
             validated, digest = _read_validation_marker(receiver, record)
             receiver.write_record(
@@ -596,15 +639,19 @@ class ApplyProjectObservationTool(_ObservationTool):
                 )
             )
 
-    def _apply_fail_invalid(self, upload_id: str, principal: str, scope: str | None) -> None:
-        """Fail a claimed upload whose bytes no longer decode, under `_LOCK`."""
+    def _apply_fail_invalid(
+        self, upload_id: str, principal: str, scope: str | None, claim: float
+    ) -> None:
+        """Fail our claimed upload if its bytes no longer decode, under `_LOCK`."""
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             try:
-                record = receiver.status(principal=principal, namespace=scope, upload_id=upload_id)
+                record = receiver.status(
+                    principal=principal, namespace=scope, upload_id=upload_id
+                )
             except ReceiveError:
                 return
-            if record.state is UploadState.SEALED:
+            if record.state is UploadState.SEALED and _owns_claim(record, claim):
                 _fail_sealed_record(receiver, record)
 
     def _render_result(self, upload_id: str, result: dict[str, Any]) -> str:
@@ -625,6 +672,74 @@ class ApplyProjectObservationTool(_ObservationTool):
             code=str(result.get("code") or "observation.refused"),
         )
 
+    async def _apply_decode(
+        self, upload_id: str, principal: str, scope: str | None, claim: float, blob: bytes
+    ) -> dict[str, Any]:
+        """Decode the claimed bytes off the loop, unwinding the claim if that fails.
+
+        A cancellation is honoured only after the decode thread returns, and no backend
+        is dispatched for it: only our own claim is cleared, so the client's retry can
+        still apply the upload exactly once.
+        """
+        try:
+            await anyio.lowlevel.checkpoint_if_cancelled()
+            observation, cancelled = await finish_in_thread(decode_observation, blob)
+            await anyio.lowlevel.checkpoint_if_cancelled()
+        except ObservationError as exc:
+            await finish_in_thread(
+                self._apply_fail_invalid, upload_id, principal, scope, claim
+            )
+            if str(exc) == "observation.secret":
+                # #814. Menhir's scanner removes these before sending, and begin already refused
+                # older scanner and policy versions, so this sender did not redact.
+                raise McpToolRefusal(_SECRET_REFUSAL, code="observation.secret") from None
+            raise McpToolRefusal(
+                "Observation is invalid. "
+                "Re-scan with a compatible scanner; no graph changed.",
+                code="observation.invalid",
+            ) from None
+        except BaseException:
+            await finish_in_thread(self._apply_clear, upload_id, principal, scope, claim)
+            raise
+        if cancelled is not None:
+            await finish_in_thread(self._apply_clear, upload_id, principal, scope, claim)
+            raise cancelled
+        return observation
+
+    async def _apply_worker(
+        self,
+        upload_id: str,
+        principal: str,
+        scope: str | None,
+        claim: float,
+        observation: dict[str, Any],
+        envelope: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Publish the observation once, then store its verdict and drop the bytes.
+
+        This worker owns the claim from dispatch until the outcome is written, so it runs
+        to completion even if the requesting call is cancelled: a cancellation cannot tell
+        whether the backend published, and unlocking would allow a duplicate apply.
+        """
+        try:
+            result = await self.get_backend().apply_project_observation(
+                observation,
+                host_label=envelope["host_label"],
+                root_path=envelope["root_path"],
+                name=envelope["name"],
+                scan_started_at=envelope["scan_started_at"],
+                principal=principal,
+                upload_id=upload_id,
+            )
+        except Exception:
+            await finish_in_thread(self._apply_clear, upload_id, principal, scope, claim)
+            raise
+        try:
+            await finish_in_thread(self._apply_finish, upload_id, principal, scope, result)
+        except ReceiveError as exc:
+            raise self._refuse(exc) from exc
+        return result
+
     async def endpoint(self, upload_id: str) -> str:
         """Apply a validated observation. Repeating returns the stored outcome.
 
@@ -640,44 +755,26 @@ class ApplyProjectObservationTool(_ObservationTool):
         principal = _principal()
         scope = _scope_namespace()
         try:
-            begin = await asyncio.to_thread(self._apply_begin, upload_id, principal, scope)
+            begin, cancelled = await finish_in_thread(
+                self._apply_begin, upload_id, principal, scope
+            )
         except ReceiveError as exc:
             raise self._refuse(exc) from exc
         stored = begin.get("stored")
         if isinstance(stored, dict):
+            if cancelled is not None:
+                raise cancelled
             return self._render_result(upload_id, stored)
-        envelope = begin["envelope"]
-        blob = begin["blob"]
-        try:
-            observation = await asyncio.to_thread(decode_observation, blob)
-        except ObservationError as exc:
-            await asyncio.to_thread(self._apply_fail_invalid, upload_id, principal, scope)
-            if str(exc) == "observation.secret":
-                # #814. Menhir's scanner removes these before sending, and begin already refused
-                # older scanner and policy versions, so this sender did not redact.
-                raise McpToolRefusal(_SECRET_REFUSAL, code="observation.secret") from None
-            raise McpToolRefusal(
-                "Observation is invalid. "
-                "Re-scan with a compatible scanner; no graph changed.",
-                code="observation.invalid",
-            ) from None
-        try:
-            result = await self.get_backend().apply_project_observation(
-                observation,
-                host_label=envelope["host_label"],
-                root_path=envelope["root_path"],
-                name=envelope["name"],
-                scan_started_at=envelope["scan_started_at"],
-                principal=_principal(),
-                upload_id=upload_id,
-            )
-        except Exception:
-            await asyncio.to_thread(self._apply_clear, upload_id, principal, scope)
-            raise
-        try:
-            await asyncio.to_thread(self._apply_finish, upload_id, principal, scope, result)
-        except ReceiveError as exc:
-            raise self._refuse(exc) from exc
+        claim = begin["claim"]
+        if cancelled is not None:
+            # The claim landed while we were cancelled and nothing was dispatched for it.
+            await finish_in_thread(self._apply_clear, upload_id, principal, scope, claim)
+            raise cancelled
+        observation = await self._apply_decode(upload_id, principal, scope, claim, begin["blob"])
+        worker = asyncio.create_task(
+            self._apply_worker(upload_id, principal, scope, claim, observation, begin["envelope"])
+        )
+        result = await _wait_for_worker(worker)
         return self._render_result(upload_id, result)
 
 

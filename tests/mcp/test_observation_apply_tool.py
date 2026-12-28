@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import pytest
 
 from menhir.mcp.telemetry.tracker import McpToolRefusal
@@ -50,14 +52,173 @@ def owner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     return session
 
 
+async def test_cancel_during_apply_claim_clears_claim_and_retry_applies_once(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    fake = FakeBackend()
+    tool = _tool(fake, monkeypatch)
+    entered = threading.Event()
+    release = threading.Event()
+    real_sweep = observation_staging.StagingReceiver.sweep
+
+    def blocking_sweep(receiver: Any) -> dict[str, int]:
+        entered.set()
+        assert release.wait(timeout=10)
+        return real_sweep(receiver)
+
+    monkeypatch.setattr(observation_staging.StagingReceiver, "sweep", blocking_sweep)
+
+    task = asyncio.create_task(tool.endpoint(upload_id))
+    assert await asyncio.to_thread(entered.wait, 10)
+    task.cancel()
+    release.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert fake.calls == []
+    assert _record(tmp_path, upload_id).get("apply") is None
+    assert (_staging_dir(tmp_path, upload_id) / "blob").exists()
+
+    out = json.loads(await tool.endpoint(upload_id))
+
+    assert out["applied"] is True
+    assert len(fake.calls) == 1
+
+
+async def test_cancel_during_decode_clears_claim_and_retry_applies_once(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    fake = FakeBackend()
+    tool = _tool(fake, monkeypatch)
+    entered = threading.Event()
+    release = threading.Event()
+    real_decode = observation_staging.decode_observation
+
+    def blocking_decode(payload: bytes) -> dict[str, Any]:
+        entered.set()
+        assert release.wait(timeout=10)
+        return real_decode(payload)
+
+    monkeypatch.setattr(observation_staging, "decode_observation", blocking_decode)
+
+    task = asyncio.create_task(tool.endpoint(upload_id))
+    assert await asyncio.to_thread(entered.wait, 10)
+    assert _record(tmp_path, upload_id)["apply"]["status"] == "applying"
+    task.cancel()
+    release.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert fake.calls == []
+    assert _record(tmp_path, upload_id).get("apply") is None
+    assert (_staging_dir(tmp_path, upload_id) / "blob").exists()
+
+    out = json.loads(await tool.endpoint(upload_id))
+
+    assert out["applied"] is True
+    assert len(fake.calls) == 1
+
+
+async def test_cancel_scope_during_decode_does_not_dispatch(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    upload_id, _ = await _validated_upload()
+    fake = FakeBackend()
+    tool = _tool(fake, monkeypatch)
+    loop = asyncio.get_running_loop()
+    decode = observation_staging.decode_observation
+    scope = anyio.CancelScope()
+
+    def cancel_during_decode(payload: bytes) -> dict[str, Any]:
+        loop.call_soon_threadsafe(scope.cancel)
+        return decode(payload)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(observation_staging, "decode_observation", cancel_during_decode)
+        with scope:
+            await tool.endpoint(upload_id)
+
+    assert scope.cancel_called
+    assert fake.calls == []
+    assert _record(tmp_path, upload_id).get("apply") is None
+    assert json.loads(await tool.endpoint(upload_id))["applied"] is True
+    assert len(fake.calls) == 1
+
+
+async def test_apply_in_progress_refuses_duplicate_while_backend_active(
+    owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    fake = FakeBackend(entered=entered, release=release)
+    tool = _tool(fake, monkeypatch)
+
+    first = asyncio.create_task(tool.endpoint(upload_id))
+    await asyncio.wait_for(entered.wait(), timeout=10)
+
+    with pytest.raises(McpToolRefusal) as excinfo:
+        await tool.endpoint(upload_id)
+
+    assert excinfo.value.code == "observation.apply_in_progress"
+    assert len(fake.calls) == 1
+
+    release.set()
+    out = json.loads(await first)
+
+    assert out["applied"] is True
+    assert len(fake.calls) == 1
+
+
+async def test_cancel_while_backend_active_stores_outcome_once(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    upload_id, _payload = await _validated_upload()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    fake = FakeBackend(entered=entered, release=release)
+    tool = _tool(fake, monkeypatch)
+
+    task = asyncio.create_task(tool.endpoint(upload_id))
+    await asyncio.wait_for(entered.wait(), timeout=10)
+    task.cancel()
+    release.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(fake.calls) == 1
+    assert _record(tmp_path, upload_id)["apply"] == {"status": "applied", "result": APPLIED}
+    assert not (_staging_dir(tmp_path, upload_id) / "blob").exists()
+
+    repeat = json.loads(await tool.endpoint(upload_id))
+
+    assert repeat["applied"] is True
+    assert len(fake.calls) == 1
+
+
 class FakeBackend:
-    """Records apply calls; returns a canned verdict or raises a canned error."""
+    """Records apply calls; returns a canned verdict or raises a canned error.
+
+    ``entered``/``release`` optionally hold the call inside the backend so a test can
+    act while the apply is in flight.
+    """
 
     def __init__(
-        self, result: dict[str, Any] | None = None, exc: Exception | None = None
+        self,
+        result: dict[str, Any] | None = None,
+        exc: Exception | None = None,
+        entered: asyncio.Event | None = None,
+        release: asyncio.Event | None = None,
     ) -> None:
         self.result = dict(APPLIED) if result is None else result
         self.exc = exc
+        self.entered = entered
+        self.release = release
         self.calls: list[dict[str, Any]] = []
 
     async def apply_project_observation(
@@ -82,6 +243,10 @@ class FakeBackend:
                 "upload_id": upload_id,
             }
         )
+        if self.entered is not None:
+            self.entered.set()
+        if self.release is not None:
+            await self.release.wait()
         if self.exc is not None:
             raise self.exc
         return dict(self.result)
