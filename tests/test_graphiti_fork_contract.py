@@ -101,12 +101,13 @@ async def test_retry_adapter_preserves_namespace_and_operation() -> None:
     client._generate_response = AsyncMock(side_effect=[ValueError("bad JSON"), {"ok": True}])
     result = await client.generate_response(
         [Message(role="system", content="Return JSON")],
-        group_id="tenant_a", prompt_name="dedupe_nodes.resolve",
+        model="tenant-model", prompt_name="dedupe_nodes.resolve",
     )
     assert result == {"ok": True}
     assert client._generate_response.await_count == 2
     for call in client._generate_response.call_args_list:
-        assert call.kwargs["group_id"] == "tenant_a"
+        assert call.kwargs["model"] == "tenant-model"
+        assert "group_id" not in call.kwargs
         assert call.kwargs["prompt_name"] == "dedupe_nodes.resolve"
 
 

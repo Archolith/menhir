@@ -35,6 +35,7 @@ from menhir.infrastructure.anchored_time_persist import (  # noqa: E402
     persist_anchored_time_in_tx,
 )
 from menhir.infrastructure.anchored_time_resolver import AnchoredTimeResolver  # noqa: E402
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -204,13 +205,14 @@ async def test_extraction_hook_threads_the_flag(monkeypatch) -> None:
 
 
 # --- MenhirEdgeExpiryHook on Graphiti's real resolver (P3b) -------------------------------------
-
 class _DedupeLLM:
+    """The dedupe answer the resolver's model call returns, shaped for ``FakeLLMClient``."""
+
     def __init__(self, contradicted: list[int], duplicates: list[int] | None = None) -> None:
         self.contradicted = contradicted
         self.duplicates = duplicates or []
 
-    async def generate_response(self, *args, **kwargs):
+    def reply_for(self, _messages: list[object], _response_model: object | None) -> dict:
         return {"duplicate_facts": self.duplicates, "contradicted_facts": self.contradicted}
 
 
@@ -232,8 +234,9 @@ async def _resolve(edge, related, existing, llm, *, results=None, hook=True, own
             status=status, model="m", owner=report_owner, expiry=expiry,
             results=tuple(results if results is not None else [_result(edge.uuid)]))
         kwargs = {"edge_expiry_hook": policy.MenhirEdgeExpiryHook()} if hook else {}
+        clients = make_clients(FakeLLMClient(llm.reply_for))
         resolved, invalidated, _ = await resolve_extracted_edge(
-            llm, edge, related, existing, _episode(), **kwargs)
+            clients, edge, related, existing, _episode(), **kwargs)
         return resolved, invalidated, receipt.anchored_time
     finally:
         policy.anchored_time_owner.reset(binding)

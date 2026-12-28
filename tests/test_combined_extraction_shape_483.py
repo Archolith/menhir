@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
-from graphiti_core.prompts.models import Message
 
 import menhir.infrastructure.graphiti_extraction_policy as policy
 from menhir.services.enrichment_failures import (
@@ -18,12 +17,12 @@ from menhir.services.enrichment_failures import (
 
 
 async def _respond(payload):
-    inner = SimpleNamespace(generate_response=AsyncMock(return_value=payload))
+    clients = SimpleNamespace(complete_prompt=AsyncMock(return_value=payload))
     receipt = policy.begin_extraction_receipt("ep-483", "user: Alice uses Neo4j.")
-    proxy = policy._PayloadSanitizingLLMClient(SimpleNamespace(llm_client=inner), receipt)
+    view = policy._SanitizingClientsView(clients, receipt)
     try:
-        return await proxy.generate_response(
-            [Message(role="user", content="Alice uses Neo4j.")], response_model=CombinedExtraction,
+        return await view.complete_prompt(
+            "extract_nodes_and_edges.extract_message", {}, response_model=CombinedExtraction,
         )
     finally:
         policy.clear_extraction_receipt()
@@ -54,10 +53,12 @@ async def test_object_response_still_reaches_the_sanitizer() -> None:
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_other_response_models_pass_through_untouched() -> None:
-    inner = SimpleNamespace(generate_response=AsyncMock(return_value=["x"]))
+    clients = SimpleNamespace(complete_prompt=AsyncMock(return_value=["x"]))
     receipt = policy.begin_extraction_receipt("ep-483b", "user: hi")
-    proxy = policy._PayloadSanitizingLLMClient(SimpleNamespace(llm_client=inner), receipt)
+    view = policy._SanitizingClientsView(clients, receipt)
     try:
-        assert await proxy.generate_response([], response_model=None) == ["x"]
+        assert await view.complete_prompt(
+            "extract_nodes_and_edges.extract_message", {}, response_model=None,
+        ) == ["x"]
     finally:
         policy.clear_extraction_receipt()

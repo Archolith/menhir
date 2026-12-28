@@ -13,7 +13,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -39,6 +39,7 @@ from tests.test_anchored_time_expiry import (  # noqa: E402
     _episode,
     _result,
 )
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -322,20 +323,17 @@ async def _resolve_batch(monkeypatch, mentions, responses, *, results=(), status
             return SearchResults(edges=[_stored()])
         return SearchResults(edges=[_stored(), milan])
 
-    async def generate_response(messages, **kwargs):
+    def reply(messages, _response_model):
         text = str(messages)
         return next(resp for fact, resp in responses.items() if fact in text)
 
-    llm = MagicMock()
-    llm.generate_response = AsyncMock(side_effect=generate_response)
     monkeypatch.setattr(edge_ops, "semaphore_gather", immediate_gather)
     monkeypatch.setattr(edge_ops, "create_entity_edge_embeddings", AsyncMock(return_value=None))
     monkeypatch.setattr(edge_ops, "_extract_edge_timestamps", AsyncMock(return_value=None))
     monkeypatch.setattr(EntityEdge, "get_between_nodes", AsyncMock(return_value=[]))
     monkeypatch.setattr(edge_ops, "search", fake_search)
 
-    clients = SimpleNamespace(driver=MagicMock(), llm_client=llm, embedder=MagicMock(),
-                              cross_encoder=MagicMock())
+    clients = make_clients(FakeLLMClient(reply))
     nodes = [EntityNode(uuid="n-user", name="user", group_id="ns", labels=["Entity"]),
              EntityNode(uuid="n-rome", name="Rome", group_id="ns", labels=["Entity"])]
 

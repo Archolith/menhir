@@ -20,6 +20,8 @@ from menhir.infrastructure.anchored_time_persist import (
     persist_anchored_time,
 )
 
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
+
 pytestmark = pytest.mark.online
 
 SPEECH = date(2024, 4, 10)
@@ -66,7 +68,7 @@ class _DedupeLLM:
     def __init__(self, contradicted: list[int], duplicates: list[int] | None = None) -> None:
         self.contradicted, self.duplicates = contradicted, duplicates or []
 
-    async def generate_response(self, *args, **kwargs):
+    def reply_for(self, _messages, _response_model):
         return {"duplicate_facts": self.duplicates, "contradicted_facts": self.contradicted}
 
 
@@ -89,7 +91,8 @@ async def _resolve_in_call(edge, related, existing, llm, results, episode_uuid, 
                                     results=tuple(results))
         receipt.anchored_time = report
         resolved, invalidated, _ = await resolve_extracted_edge(
-            llm, edge, related, existing, episode, edge_expiry_hook=policy.MenhirEdgeExpiryHook(),
+            make_clients(FakeLLMClient(llm.reply_for)), edge, related, existing, episode,
+            edge_expiry_hook=policy.MenhirEdgeExpiryHook(),
             preserved_attributes=PRESERVED_EDGE_ATTRIBUTES)
         return resolved, invalidated, report
     finally:
