@@ -143,16 +143,13 @@ extend by hand where it states a limit.
   that disproved it**. A disproof needs the same rigor as a finding; two
   disproofs here were later shown wrong by execution.
 - Anything believed but not traced goes under Open Questions, labelled.
-- Severity by consequence: **Critical** = data loss/corruption, auth bypass,
-  crash on valid input, silent wrong result in a security-critical path.
-  **High** = wrong results for common inputs, silent failure swallowing real
-  errors, deadlock off the exceptional path. **Medium** = wrong results in rare
-  edge cases, resource leak. **Low** = cosmetic, recoverable on pathological
-  input.
+- Apply [Issue Priority](../../README.md#issue-priority) to each finding.
+  Report severity (P0–P4 for confirmed impact), disposition and reasoning.
+  Mark unresolved observations `disposition:investigate` and identify the missing evidence.
 
 ## Execute rather than reason
 
-Where a reproduction is cheap, run it and paste real output. Every Critical
+Where a reproduction is cheap, run it and paste real output. Every P0
 found in this project came with an executed reproduction; every incorrect claim
 came from reasoning about behavior instead of running it. Project venv:
 `{{VENV_PATH}}`.
@@ -165,7 +162,7 @@ and refine it in place - do not batch all writing to the end.
 Sections:
 
 1. Executive Summary, highest-risk result stated first
-2. Findings by audit type (A1-A7 + Compliance): severity, `file:line`,
+2. Findings by audit type (A1-A7 + Compliance): severity, disposition, `file:line`,
    reproduction or code-path trace, impact, fix
 3. {{DOMAIN_SPECIFIC_MATRIX}}
 4. Bug-Class Sweep Results - probe output quoted, plus hand-extension

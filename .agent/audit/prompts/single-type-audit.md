@@ -95,6 +95,10 @@ satisfy a question.
   that disproved it**. Two disproofs here were later shown wrong by execution.
 - Anything believed but not traced goes under Open Questions, labelled.
 
+- Apply [Issue Priority](../../README.md#issue-priority) to each finding.
+  Report severity (P0–P4 for confirmed impact), disposition and reasoning.
+  Mark unresolved observations `disposition:investigate` and identify the missing evidence.
+
 ## Execute rather than reason
 
 Where a reproduction is cheap, run it and paste real output. Project venv:

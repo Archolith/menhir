@@ -240,16 +240,16 @@ the report instead.
 
 ### Filing a finding
 
-No `section/*` or `audit/*` labels exist (decided 2026-12-14): an issue gets
-`bug`, one existing priority (`P1`-`P3`) and the existing `area:*` label, and
-the section and audit go in the body, so issue search on `Unit: S3.6.1` or
-`Audit: A06` finds them. An observation that is not yet confirmed (noticed
-while mapping or outside a review's scope) is filed with `possible-issue` and
-an `area:*` label, no priority, a title starting `Possible:` and a first line
-saying it is unconfirmed; it gets a priority once someone confirms it. One
-finding per issue:
+Follow [Issue Priority](../README.md#issue-priority). For confirmed bugs apply
+`bug`, the matching `area:*`, one severity and one disposition. Keep the unit
+and audit in the body for search. For unconfirmed observations use `possible-issue`,
+`area:*` and `disposition:investigate`, with a `Possible:` title and an explicit
+statement of uncertainty. On confirmation remove `possible-issue`, update the title,
+add severity and reassess the disposition. Keep historical evidence records immutable.
 
 ```markdown
+**Triage.** <severity if confirmed> · <disposition> · <impact and decision rationale>
+
 **Trigger.** <input or state that reaches the defect>
 
 **Observed.** <file:line evidence and the smallest repro>

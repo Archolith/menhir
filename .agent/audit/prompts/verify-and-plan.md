@@ -1,10 +1,8 @@
 # Template: Verify a Finding, Then Plan the Fix
 
 For a finding that already exists and needs independent confirmation plus a
-remediation plan. This is where severity gets corrected -- **in both
-directions**. Two findings in this project were re-graded by such a pass: one
-Critical dropped to High once its reachability was traced, and one Medium rose
-to High once the two duplicate bodies were actually diffed.
+remediation plan. Reassess impact and disposition independently after tracing the
+supported path and checking what the caller actually uses.
 
 Fill the `{{...}}` placeholders and paste everything below the line.
 
@@ -36,7 +34,7 @@ The claim:
 3. Determine the exact mechanism and quote the implementing line.
 4. **Establish reachability.** Trace what the behavior actually controls
    downstream, with citations. If the result is discarded, or the guard is one
-   of several, that materially changes severity and you must say so. A Critical
+   of several, that materially changes severity and you must say so. A high-impact finding
    here was correctly downgraded because the reporter confirmed the function was
    *called* but never checked what it *applied to*.
 5. State a verdict: CONFIRMED / PARTIALLY CONFIRMED / REFUTED, with your own
@@ -78,7 +76,9 @@ Only if CONFIRMED or PARTIALLY CONFIRMED. A plan, not code.
 
 One file: `{{OUTPUT_PATH}}`.
 
-1. Verdict (CONFIRMED / PARTIALLY CONFIRMED / REFUTED) and your severity
+1. Verdict (CONFIRMED / PARTIALLY CONFIRMED / REFUTED). For surviving findings
+   apply [Issue Priority](../../README.md#issue-priority) and explain severity and
+   disposition separately. Use `disposition:investigate` for unresolved claims.
 2. Verification Evidence - every executed command and its real output
 3. Mechanism - exactly how it works, implementing line quoted
 4. Reachability and Downstream Effect, cited
