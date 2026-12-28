@@ -200,6 +200,16 @@ def test_a_stalled_erase_does_not_cost_the_report_on_the_others(monkeypatch) -> 
     assert [e[0] for e in backend.erased] == [done, stuck]
 
 
+def test_a_preview_that_times_out_does_not_claim_an_erase(monkeypatch) -> None:
+    class _TimesOut(_Backend):
+        async def fetch_memory_by_uuid(self, *args: Any, **kwargs: Any) -> dict | None:
+            raise TimeoutError
+
+    row = _call(monkeypatch, _TimesOut(), node_uuids=_ids(1))["results"][0]
+    assert row["reason"] == "error"
+    assert "Nothing was erased" in row["message"]
+
+
 def test_batch_endpoint_carries_namespace_and_the_ownership_lookup() -> None:
     """The ET-002 census for delete_memories: the pin must reach it and it must look before erasing."""
     for fname, cls_name in (("delete_memories.py", "DeleteMemoriesTool"),

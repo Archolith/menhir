@@ -148,6 +148,10 @@ class DeleteMemoriesTool(BaseJsonTool):
             except asyncio.TimeoutError:
                 results.append({
                     "id": target,
+                    "reason": ERROR,
+                    "message": f"The preview of {target} timed out. Nothing was erased.",
+                } if dry_run else {
+                    "id": target,
                     "reason": OUTCOME_UNKNOWN,
                     "message": f"No answer for {target} in time. Its erase may have completed or "
                     "may still be running; run delete_memories again for this id to find out.",
