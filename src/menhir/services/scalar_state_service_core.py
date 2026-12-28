@@ -41,6 +41,7 @@ class _AssertionSource(Protocol):
 
     def split_rebound_source_keys(self, split_op_id: str) -> list[str]: ...
 
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def restore_rebound_assertions(
         self, *, merge_op_id: str, namespace: str | None = None
     ) -> dict[str, Any]: ...

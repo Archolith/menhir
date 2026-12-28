@@ -1103,6 +1103,7 @@ class TypedAssertionRepositoryContract(Protocol):
         merge_op_id: str | None = None,
         namespace: str | None = None,
     ) -> None: ...
+    # Raises AssertionRebindFenced, with nothing moved, when a touched namespace is closed or unlocked.
     def restore_rebound_assertions(
         self, *, merge_op_id: str, namespace: str | None = None
     ) -> dict[str, Any]: ...

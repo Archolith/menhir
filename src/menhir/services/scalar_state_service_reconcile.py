@@ -261,6 +261,11 @@ class ScalarReconcileMixin:
                 absorbed_uuid=str(op.get("absorbed_uuid")),
                 merge_op_id=str(op.get("merge_op_id")), unmerge_op_id=op_id, namespace=namespace)
             repaired.append(op_id)
+        except AssertionRebindFenced:
+            errored.append(op_id)
+            logger.warning(
+                "reconciliation fenced on unmerge op_id=%s (ns=%s); a namespace is closed or not "
+                "locked, leaving for retry", op_id, namespace)
         except CopyFenced as fenced:
             errored.append(op_id)
             logger.warning(
