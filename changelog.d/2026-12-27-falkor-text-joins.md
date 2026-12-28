@@ -8,3 +8,9 @@
   for inputs that worked before, and data already written wrongly is not repaired.
 - FalkorDB is labelled experimental and Neo4j is the supported default. Interactive `menhir setup`
   now suggests `neo4j` on every platform, and an already configured backend is kept.
+- Upgrade note for FalkorDB: finish any interrupted namespace erase before upgrading. In rare cases
+  wrong text saved by an older version no longer matches the corrected text. An unfinished erase can
+  then stop for operator review with that namespace's writes still blocked (a todo or artifact
+  location whose text hit the 512-byte limit), and typed scalar recording can refuse to start (a
+  namespace name of 459 or 460 bytes with a saved memory-delete repair). In the second case, correct
+  the saved `repair_key`; do not run `purge_scalar_state_nodes()`, which deletes all typed assertions.
