@@ -40,10 +40,15 @@ _SYNONYMS = {
 }
 
 
+# Fold hyphen-minus, hyphen and non-breaking hyphen before collapsing whitespace.
+# En and em dashes remain appositive punctuation.
+_ROLE_PUNCTUATION = str.maketrans("-\u2010\u2011\u2019", "   '")
+
+
 def _normalize(text: str) -> str:
-    """Strip, casefold, collapse whitespace; ``-`` becomes a space and a curly apostrophe ``'``."""
-    collapsed = " ".join(str(text or "").casefold().split())
-    return collapsed.replace("-", " ").replace("\u2019", "'")
+    """Casefold, normalize hyphens and apostrophes, and collapse whitespace."""
+    folded = str(text or "").casefold().translate(_ROLE_PUNCTUATION)
+    return " ".join(folded.split())
 
 
 #: Normalized (post ``_normalize``) role spelling -> canonical role value.

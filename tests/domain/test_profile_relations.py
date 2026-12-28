@@ -609,6 +609,9 @@ def test_gave_as_gift_relation_is_other_kind_from_both_endpoints() -> None:
 _IN_LAW_POSSESSIVE_TEXTS = [
     "my brother-in-law's wife",
     "my brother-in-law\u2019s wife",
+    "my brother\u2010in\u2010law's wife",
+    "my brother\u2011in\u2011law\u2019s wife",
+    "my brother - in - law's wife",
     "my father-in-law's neighbor",
     "my father-in-law\u2019s neighbor",
 ]
@@ -660,7 +663,12 @@ def test_text_fallback_skips_a_possessive_in_law_role(text: str) -> None:
     assert rel.label == "other:IS"
 
 
-@pytest.mark.parametrize("text", ["is my brother-in-law", "is the user\u2019s brother-in-law"])
+@pytest.mark.parametrize("text", [
+    "is my brother-in-law",
+    "is the user\u2019s brother-in-law",
+    "is my brother\u2010in\u2010law",
+    "is my brother\u2011in\u2011law",
+])
 def test_text_fallback_classifies_a_standalone_in_law_role(text: str) -> None:
     rel = _build([_fact_with_text("IS", text)])[0]
     assert rel.kind == "family"

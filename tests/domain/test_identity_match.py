@@ -38,6 +38,16 @@ def test_name_exact_scores_three_and_high() -> None:
     assert result.band == im.BAND_HIGH
 
 
+@pytest.mark.parametrize("separator", ["\u2010", "\u2011", " - "])
+def test_possessive_in_law_does_not_boost_identity_match(separator: str) -> None:
+    result = _score(
+        extracted_summary=separator.join(("my brother", "in", "law\u2019s wife")),
+        candidate_surfaces=(("Sam", "brother"),),
+    )
+    assert result.reasons == (im.NAME_EXACT, im.RELATION_UNKNOWN)
+    assert result.score == 3
+
+
 def test_name_exact_ignores_case_and_punctuation() -> None:
     result = _score(extracted_name="  SAM!  ", candidate_name="sam")
     assert result.reasons[0] == im.NAME_EXACT
