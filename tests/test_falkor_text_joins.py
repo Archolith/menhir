@@ -698,6 +698,28 @@ def test_falkor_join_text_does_not_guard_literals_or_coalesce() -> None:
     )
 
 
+@pytest.mark.parametrize("engine", ["neo4j", "falkor"])
+def test_stale_project_references_compare_the_whole_joined_key(engine: str) -> None:
+    """``IN`` binds tighter than ``+``, so the joined key is bracketed before it."""
+    from menhir.infrastructure.structure_queries import StructureGraphWriter
+
+    statements: list[str] = []
+
+    class Store:
+        cypher_engine = engine
+
+        def execute(self, query: str, params: dict[str, object]) -> list[dict[str, int]]:
+            statements.append(query)
+            return [{"deleted": 0}]
+
+    StructureGraphWriter(Store())._delete_stale_project_call_edges("p", [], "pid")
+    key = (FALKOR if engine == "falkor" else NEO4J).join_text(
+        ["coalesce(toString(r.mechanism), '')", "':'", "coalesce(toString(target.structure_project), '')"]
+    )
+    assert statements
+    assert all(f"NOT (({key}) IN $keep)" in statement for statement in statements)
+
+
 def test_no_unlisted_unbounded_text_joins() -> None:
     allowed = {
         (rel, snippet): (count, reason)
