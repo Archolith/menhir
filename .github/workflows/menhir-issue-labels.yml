@@ -1,0 +1,40 @@
+name: Sync Menhir issue severity and disposition labels
+on:
+  push:
+    branches: ['maintenance/menhir-issue-labels-20261227']
+permissions:
+  issues: write
+jobs:
+  sync:
+    if: github.repository == 'Archolith/menhir'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Apply and verify ten repository label definitions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Archolith/menhir
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh label list --limit 1000 --json name,color > "$RUNNER_TEMP/labels.json"
+          apply_label() {
+            local name="$1" description="$2" color="$3"
+            if jq -e --arg name "$name" 'any(.[]; .name == $name)' "$RUNNER_TEMP/labels.json" >/dev/null; then
+              gh label edit "$name" --description "$description"
+            else
+              gh label create "$name" --description "$description" --color "$color"
+            fi
+          }
+          apply_label 'P0' 'Critical. Data loss, cross-tenant disclosure or unrecoverable corruption.' '8B0000'
+          apply_label 'P1' 'High. Incorrect behavior during normal supported use.' 'B60205'
+          apply_label 'P2' 'Moderate. Incorrect behavior under specific but realistic conditions.' 'D93F0B'
+          apply_label 'P3' 'Low. Minor behavior, consistency or usability problem.' 'FBCA04'
+          apply_label 'P4' 'Maintenance. Cleanup, documentation, dead code or test coverage.' 'C5DEF5'
+          apply_label 'disposition:must-fix' 'Block release until the fix is verified.' 'B60205'
+          apply_label 'disposition:should-fix' 'Schedule dedicated remediation.' 'FF9F1C'
+          apply_label 'disposition:opportunistic' 'Fix when touching the affected code if the additional risk is small.' '0E8A16'
+          apply_label 'disposition:accepted-risk' 'Document why the risk is acceptable, record when to revisit it and close.' '6E7781'
+          apply_label 'disposition:investigate' 'Gather the missing evidence before deciding what to do.' '5319E7'
+          gh label list --limit 1000 --json name,description > "$RUNNER_TEMP/after.json"
+          jq -e --argjson expected '{"P0":"Critical. Data loss, cross-tenant disclosure or unrecoverable corruption.","P1":"High. Incorrect behavior during normal supported use.","P2":"Moderate. Incorrect behavior under specific but realistic conditions.","P3":"Low. Minor behavior, consistency or usability problem.","P4":"Maintenance. Cleanup, documentation, dead code or test coverage.","disposition:must-fix":"Block release until the fix is verified.","disposition:should-fix":"Schedule dedicated remediation.","disposition:opportunistic":"Fix when touching the affected code if the additional risk is small.","disposition:accepted-risk":"Document why the risk is acceptable, record when to revisit it and close.","disposition:investigate":"Gather the missing evidence before deciding what to do."}' 'map({key:.name,value:.description}) | from_entries | contains($expected)' "$RUNNER_TEMP/after.json"
