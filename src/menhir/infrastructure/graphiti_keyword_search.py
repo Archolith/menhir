@@ -124,15 +124,15 @@ class _Lane:
 
 
 def _entity_filters(
-    search_filter: SearchFilters, provider: GraphProvider
+    search_filter: SearchFilters, _provider: GraphProvider
 ) -> tuple[list[str], dict[str, object]]:
-    return node_search_filter_query_constructor(search_filter, provider)
+    return node_search_filter_query_constructor(search_filter)
 
 
 def _fact_filters(
-    search_filter: SearchFilters, provider: GraphProvider
+    search_filter: SearchFilters, _provider: GraphProvider
 ) -> tuple[list[str], dict[str, object]]:
-    return edge_search_filter_query_constructor(search_filter, provider)
+    return edge_search_filter_query_constructor(search_filter)
 
 
 def _group_only_filters(
@@ -142,12 +142,12 @@ def _group_only_filters(
     return [], {}
 
 
-def _hydrate_entity(record: Mapping[str, object], provider: GraphProvider) -> EntityNode:
-    return get_entity_node_from_record(record, provider)
+def _hydrate_entity(record: Mapping[str, object], _provider: GraphProvider) -> EntityNode:
+    return get_entity_node_from_record(record)
 
 
-def _hydrate_fact(record: Mapping[str, object], provider: GraphProvider) -> EntityEdge:
-    return get_entity_edge_from_record(record, provider)
+def _hydrate_fact(record: Mapping[str, object], _provider: GraphProvider) -> EntityEdge:
+    return get_entity_edge_from_record(record)
 
 
 def _hydrate_episode(record: Mapping[str, object], _provider: GraphProvider) -> EpisodicNode:

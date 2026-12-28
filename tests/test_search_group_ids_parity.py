@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 from graphiti_core.driver.driver import GraphDriver, GraphProvider
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.graphiti_types import GraphitiClients
 from graphiti_core.search.search import search
 from graphiti_core.search.search_config import SearchConfig, SearchResults
@@ -32,13 +33,15 @@ class _Row:
 class _FakeDriver:
     """Applies the Cypher group filter and a deterministic ranking in Python."""
 
-    search_interface = None
-
     def __init__(self, provider: GraphProvider, rows: list[_Row]) -> None:
         self.provider = provider
         self._database = ""
         self.rows = rows
 
+    @property
+    def search_ops(self) -> SearchOperations:
+        """The stock operations: this fake emulates the engine, not Menhir's keyword ranking."""
+        return SearchOperations()
     def build_fulltext_query(
         self, query: str, group_ids: list[str] | None = None, max_query_length: int = 128
     ) -> str:

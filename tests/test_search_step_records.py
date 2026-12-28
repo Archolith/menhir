@@ -16,12 +16,12 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
-from graphiti_core.search import search_utils
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search.search_filters import SearchFilters
 
 from menhir.domain.retrieval_tuning import KeywordOnlyEntityHits
 from menhir.infrastructure.graphiti_client import GraphitiClient
-from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 from menhir.infrastructure.search_step_records import (
     SearchStepFailure,
     SearchStepRecord,
@@ -76,7 +76,7 @@ def records() -> Iterator[list[SearchStepRecord]]:
 async def test_recording_is_off_by_default() -> None:
     assert search_step_sink() is None
     driver = _scripted("node")
-    found = await _node_search(MenhirSearchInterface(), driver)
+    found = await _node_search(MenhirSearchOperations(), driver)
     assert [node.uuid for node in found] == ["u1"]
     assert len(driver.calls) == 3
 
@@ -109,7 +109,7 @@ async def test_a_keyword_search_emits_one_record(
     text_hash: str,
 ) -> None:
     driver = _scripted(script)
-    found = await search(MenhirSearchInterface(), driver)
+    found = await search(MenhirSearchOperations(), driver)
 
     assert len(found) == 1
     assert len(records) == 1
@@ -132,7 +132,7 @@ async def test_a_keyword_search_emits_one_record(
 
 async def test_an_early_return_emits_one_record(records: list[SearchStepRecord]) -> None:
     driver = _scripted("node")
-    found = await _node_search(MenhirSearchInterface(), driver, group_ids=[], limit=5)
+    found = await _node_search(MenhirSearchOperations(), driver, group_ids=[], limit=5)
 
     assert found == [] and driver.calls == []
     assert len(records) == 1
@@ -147,7 +147,7 @@ async def test_a_search_that_ranks_nothing_emits_one_record(
     records: list[SearchStepRecord],
 ) -> None:
     driver = _scripted("node", candidates=[], rows=[])
-    found = await _node_search(MenhirSearchInterface(), driver)
+    found = await _node_search(MenhirSearchOperations(), driver)
 
     assert found == []
     assert len(driver.calls) == 2  # count and candidates; no row read
@@ -177,7 +177,7 @@ async def test_a_failing_keyword_search_emits_one_failure_record(
     error = RuntimeError(f"database is down on {CANARY}")
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(RuntimeError) as raised:
-            await _node_search(MenhirSearchInterface(), _FailingDriver(error), query=CANARY)
+            await _node_search(MenhirSearchOperations(), _FailingDriver(error), query=CANARY)
 
     assert raised.value is error
     assert len(records) == 1
@@ -205,7 +205,7 @@ async def test_a_cancelled_keyword_search_emits_one_failure_record(
             started.set()
             await asyncio.Event().wait()
 
-    task = asyncio.create_task(_node_search(MenhirSearchInterface(), _Parked()))
+    task = asyncio.create_task(_node_search(MenhirSearchOperations(), _Parked()))
     await started.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -224,14 +224,14 @@ async def test_a_cancelled_keyword_search_emits_one_failure_record(
 
 
 def _stub_stock(monkeypatch: pytest.MonkeyPatch, nodes: Any, edges: Any) -> None:
-    async def stock_nodes(view: Any, *args: Any, **kwargs: Any) -> Any:
+    async def stock_nodes(ops: Any, driver: Any, *args: Any, **kwargs: Any) -> Any:
         return nodes
 
-    async def stock_edges(view: Any, *args: Any, **kwargs: Any) -> Any:
+    async def stock_edges(ops: Any, driver: Any, *args: Any, **kwargs: Any) -> Any:
         return edges
 
-    monkeypatch.setattr(search_utils, "node_similarity_search", stock_nodes)
-    monkeypatch.setattr(search_utils, "edge_similarity_search", stock_edges)
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", stock_nodes)
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", stock_edges)
 
 
 async def test_both_vector_searches_emit_one_record_on_the_stock_path(
@@ -240,14 +240,14 @@ async def test_both_vector_searches_emit_one_record_on_the_stock_path(
     nodes = [SimpleNamespace(uuid="n1", name="alpha")]
     edges = [SimpleNamespace(uuid="e1", fact="beta")]
     _stub_stock(monkeypatch, nodes, edges)
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
     driver = SimpleNamespace(provider=GraphProvider.FALKORDB)
 
     found_nodes = await interface.node_similarity_search(
         driver, [0.1], SearchFilters(), ["g"], 5, 0.5
     )
     found_edges = await interface.edge_similarity_search(
-        driver, [0.1], None, None, SearchFilters(), ["g"], 5, 0.5
+        driver, [0.1], SearchFilters(), ["g"], 5, 0.5
     )
 
     assert found_nodes is nodes and found_edges is edges  # the same objects come back
@@ -280,7 +280,7 @@ async def test_a_vector_search_answered_by_the_index_emits_one_record(
     }
     driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)], stats=(1, 0.91), search=[record])
 
-    found = await MenhirSearchInterface().node_similarity_search(
+    found = await MenhirSearchOperations().node_similarity_search(
         driver, VEC, SearchFilters(), ["g1"], 5, 0.5
     )
 
@@ -406,10 +406,10 @@ async def test_a_failing_vector_search_emits_one_failure_record(
     async def _raise(*args: Any, **kwargs: Any) -> Any:
         raise error
 
-    monkeypatch.setattr(search_utils, "node_similarity_search", _raise)
-    monkeypatch.setattr(search_utils, "edge_similarity_search", _raise)
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", _raise)
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", _raise)
     driver = SimpleNamespace(provider=GraphProvider.FALKORDB)
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
 
     for call, lane in (
         (
@@ -418,7 +418,7 @@ async def test_a_failing_vector_search_emits_one_failure_record(
         ),
         (
             interface.edge_similarity_search(
-                driver, [0.1], None, None, SearchFilters(), ["g"], 5, 0.5
+                driver, [0.1], SearchFilters(), ["g"], 5, 0.5
             ),
             "vector_fact",
         ),
@@ -489,7 +489,7 @@ async def test_no_query_or_memory_text_appears_in_a_record_or_the_log(
     )
 
     with caplog.at_level(logging.DEBUG):
-        found = await _node_search(MenhirSearchInterface(), driver, query=CANARY)
+        found = await _node_search(MenhirSearchOperations(), driver, query=CANARY)
 
     assert [node.uuid for node in found] == ["u1"]
     assert len(records) == 1
@@ -516,7 +516,7 @@ async def test_a_raising_sink_leaves_the_search_unchanged(
     driver = _scripted("node")
 
     with caplog.at_level(logging.DEBUG):
-        found = await _node_search(MenhirSearchInterface(), driver)
+        found = await _node_search(MenhirSearchOperations(), driver)
 
     assert [node.uuid for node in found] == ["u1"]
     assert len(driver.calls) == 3
@@ -535,7 +535,7 @@ async def test_a_raising_sink_does_not_replace_a_failing_search_error(
 
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(RuntimeError) as raised:
-            await _node_search(MenhirSearchInterface(), _FailingDriver(error))
+            await _node_search(MenhirSearchOperations(), _FailingDriver(error))
 
     assert raised.value is error
     assert [record.getMessage() for record in caplog.records] == [

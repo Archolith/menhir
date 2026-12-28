@@ -65,6 +65,132 @@ def _real_graphiti_clients(client: object) -> GraphitiClients | None:
     return clients if isinstance(clients, GraphitiClients) else None
 
 
+async def _unscoped_search(
+    clients: GraphitiClients,
+    query: str,
+    config: SearchConfig,
+    search_filter: SearchFilters | None,
+    *,
+    center_node_uuid: str | None = None,
+    driver: GraphDriver | None = None,
+) -> SearchResults:
+    """The node and edge scopes over every group, as ``search`` runs them without group ids.
+
+    ``graphiti_core``'s ``search`` requires a non-empty ``group_ids``, so an unscoped read runs
+    the two scope searches directly here, embedding on the same terms as ``search``.
+    """
+    from graphiti_core.embedder.client import EMBEDDING_DIM
+    from graphiti_core.helpers import semaphore_gather
+    from graphiti_core.search.search import edge_search, node_search
+    from graphiti_core.search.search_config import Reranker, SearchMethod, SearchResults
+    from graphiti_core.search.search_filters import SearchFilters
+
+    if query.strip() == "":
+        return SearchResults()
+    edge_config, node_config, community_config = (
+        config.edge_config,
+        config.node_config,
+        config.community_config,
+    )
+    needs_embedding = any(
+        scope is not None
+        and (
+            SearchMethod.cosine_similarity in scope.search_methods
+            or scope.reranker == Reranker.mmr
+        )
+        for scope in (edge_config, node_config, community_config)
+    )
+    vector = (
+        await clients.embedder.create(input_data=[query.replace("\n", " ")])
+        if needs_embedding
+        else [0.0] * EMBEDDING_DIM
+    )
+    search_filter = search_filter if search_filter is not None else SearchFilters()
+    driver = driver or clients.driver
+    tracer = getattr(clients, "tracer", None)
+    max_coroutines = getattr(clients, "max_coroutines", None)
+    (edges, edge_reranker_scores), (nodes, node_reranker_scores) = await semaphore_gather(
+        edge_search(
+            driver,
+            clients.cross_encoder,
+            query,
+            vector,
+            None,
+            edge_config,
+            search_filter,
+            center_node_uuid,
+            None,
+            config.limit,
+            config.reranker_min_score,
+            tracer,
+            max_coroutines=max_coroutines,
+        ),
+        node_search(
+            driver,
+            clients.cross_encoder,
+            query,
+            vector,
+            None,
+            node_config,
+            search_filter,
+            center_node_uuid,
+            None,
+            config.limit,
+            config.reranker_min_score,
+            tracer,
+            max_coroutines=max_coroutines,
+        ),
+        max_coroutines=max_coroutines,
+    )
+    return SearchResults(
+        edges=edges,
+        edge_reranker_scores=edge_reranker_scores,
+        nodes=nodes,
+        node_reranker_scores=node_reranker_scores,
+    )
+
+
+async def _real_search(
+    clients: GraphitiClients,
+    query: str,
+    config: SearchConfig,
+    *,
+    group_ids: list[str] | None,
+    search_filter: SearchFilters | None = None,
+    center_node_uuid: str | None = None,
+    driver: GraphDriver | None = None,
+) -> SearchResults:
+    """One scoped search for a real Graphiti, dispatching on the group id allowlist.
+
+    No group ids is an unscoped read over every group, and an empty allowlist authorizes no
+    candidate at all -- neither may reach ``search``, which rejects both.
+    """
+    if group_ids is None:
+        return await _unscoped_search(
+            clients,
+            query,
+            config,
+            search_filter,
+            center_node_uuid=center_node_uuid,
+            driver=driver,
+        )
+    if group_ids == []:
+        from graphiti_core.search.search_config import SearchResults
+
+        return SearchResults()
+    from graphiti_core.search.search import search
+
+    return await search(
+        clients,
+        query,
+        group_ids=group_ids,
+        config=config,
+        search_filter=search_filter,
+        center_node_uuid=center_node_uuid,
+        driver=driver,
+    )
+
+
 async def _search_nodes(
     client: Graphiti,
     query: str,
@@ -81,10 +207,7 @@ async def _search_nodes(
     clients = _real_graphiti_clients(client)
     if clients is None:
         return await client.search_(query, config, group_ids=group_ids)
-    from graphiti_core.search.search import search
-    from graphiti_core.search.search_filters import SearchFilters
-
-    return await search(clients, query, group_ids, config, SearchFilters())
+    return await _real_search(clients, query, config, group_ids=group_ids)
 
 
 async def _search_edges(client: Graphiti, query: str, **kwargs: object) -> object:
@@ -92,13 +215,11 @@ async def _search_edges(client: Graphiti, query: str, **kwargs: object) -> objec
     clients = _real_graphiti_clients(client)
     if clients is None:
         return await client.search(query, **kwargs)
-    from graphiti_core.search.search import search
     from graphiti_core.search.search_config import DEFAULT_SEARCH_LIMIT
     from graphiti_core.search.search_config_recipes import (
         EDGE_HYBRID_SEARCH_NODE_DISTANCE,
         EDGE_HYBRID_SEARCH_RRF,
     )
-    from graphiti_core.search.search_filters import SearchFilters
 
     center_node_uuid = cast("str | None", kwargs.pop("center_node_uuid", None))
     group_ids = cast("list[str] | None", kwargs.pop("group_ids", None))
@@ -114,14 +235,14 @@ async def _search_edges(client: Graphiti, query: str, **kwargs: object) -> objec
         else EDGE_HYBRID_SEARCH_NODE_DISTANCE
     )
     search_config = recipe.model_copy(update={"limit": num_results})
-    results = await search(
+    results = await _real_search(
         clients,
         query,
-        group_ids,
         search_config,
-        search_filter if search_filter is not None else SearchFilters(),
-        driver=driver,
+        group_ids=group_ids,
+        search_filter=search_filter,
         center_node_uuid=center_node_uuid,
+        driver=driver,
     )
     return results.edges
 
@@ -331,18 +452,18 @@ class SearchMixin:
 
         from graphiti_core.search.search_config import (
             NodeSearchConfig,
-            NodeSearchMethod,
-            NodeReranker,
+            Reranker,
             SearchConfig,
+            SearchMethod,
         )
 
         config = SearchConfig(
             node_config=NodeSearchConfig(
                 search_methods=[
-                    NodeSearchMethod.bm25,
-                    NodeSearchMethod.cosine_similarity,
+                    SearchMethod.bm25,
+                    SearchMethod.cosine_similarity,
                 ],
-                reranker=NodeReranker.rrf,
+                reranker=Reranker.rrf,
             ),
             limit=num_results,
         )
@@ -382,8 +503,8 @@ class SearchMixin:
                 keyword_only = True
                 fallback_config = SearchConfig(
                     node_config=NodeSearchConfig(
-                        search_methods=[NodeSearchMethod.bm25],
-                        reranker=NodeReranker.rrf,
+                        search_methods=[SearchMethod.bm25],
+                        reranker=Reranker.rrf,
                     ),
                     limit=num_results,
                 )
@@ -455,15 +576,15 @@ class SearchMixin:
 
         from graphiti_core.search.search_config import (
             NodeSearchConfig,
-            NodeSearchMethod,
-            NodeReranker,
+            Reranker,
             SearchConfig,
+            SearchMethod,
         )
 
         config = SearchConfig(
             node_config=NodeSearchConfig(
-                search_methods=[NodeSearchMethod.cosine_similarity],
-                reranker=NodeReranker.rrf,
+                search_methods=[SearchMethod.cosine_similarity],
+                reranker=Reranker.rrf,
                 sim_min_score=min_cosine,
             ),
             limit=limit + 1,

@@ -281,7 +281,7 @@
       "src/menhir/infrastructure/graphiti_client_search.py": 2,
       "src/menhir/infrastructure/graphiti_edge_invalidation.py": 18,
       "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py": 9,
-      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py": 20,
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py": 16,
       "src/menhir/infrastructure/graphiti_extraction_policy_core.py": 7,
       "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py": 6,
       "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py": 1,
@@ -296,7 +296,7 @@
       "src/menhir/infrastructure/graphiti_replay_serving.py": 7,
       "src/menhir/infrastructure/graphiti_request_log.py": 8,
       "src/menhir/infrastructure/graphiti_resolution_policy.py": 26,
-      "src/menhir/infrastructure/graphiti_vector_search.py": 15,
+      "src/menhir/infrastructure/graphiti_vector_search.py": 7,
       "src/menhir/infrastructure/ingest_apply_runs.py": 1,
       "src/menhir/infrastructure/memory_graph_adapter.py": 3,
       "src/menhir/infrastructure/memory_graph_adapter_consolidation.py": 2,
@@ -649,9 +649,7 @@
       "src/menhir/snapshot/bundler.py": 1,
       "src/menhir/snapshot/protocol.py": 2
     },
-    "PLC2701": {
-      "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py": 1
-    },
+    "PLC2701": {},
     "PLR0915": {
       "src/menhir/api/auth_client_token.py": 1,
       "src/menhir/api/auth_dispatch.py": 1,

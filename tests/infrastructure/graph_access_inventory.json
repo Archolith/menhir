@@ -693,11 +693,14 @@
     "graphiti": 2
   },
   "src/menhir/infrastructure/graphiti_client_search.py": {
-    "driver": 3,
+    "driver": 4,
     "query": 1
   },
   "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
     "driver": 2,
+    "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_fulltext_ranking.py": {
     "query": 2
   },
   "src/menhir/infrastructure/graphiti_keyword_search.py": {

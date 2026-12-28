@@ -326,33 +326,37 @@ class _Stop(Exception):
 
 
 def test_a_bound_capture_scans_exactly_instead_of_the_ann_path(monkeypatch):
+    from graphiti_core.driver.operations.search_ops import SearchOperations
     from menhir.infrastructure import graphiti_vector_search as vs
 
     seen: list[str] = []
 
-    async def stock_nodes(driver, *args, **kwargs):
+    async def stock_nodes(ops, driver, *args, **kwargs):
         seen.append("stock_nodes")
         return ["exact"]
 
-    async def stock_edges(driver, *args, **kwargs):
+    async def stock_edges(ops, driver, *args, **kwargs):
         seen.append("stock_edges")
         return ["exact"]
 
-    monkeypatch.setattr(vs.search_utils, "node_similarity_search", stock_nodes)
-    monkeypatch.setattr(vs.search_utils, "edge_similarity_search", stock_edges)
-    interface = vs.MenhirSearchInterface()
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", stock_nodes)
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", stock_edges)
+    operations = vs.MenhirSearchOperations()
 
     async def usable(*args, **kwargs):
         raise _Stop("the ANN catalog must not be consulted under capture")
 
-    monkeypatch.setattr(interface, "_usable", usable, raising=False)
+    monkeypatch.setattr(operations, "_usable", usable)
     driver = SimpleNamespace(provider=None)
 
     async def run() -> list[Any]:
-        a = await interface.node_similarity_search(driver, [0.1], SimpleNamespace(), ["g"], 5, 0.1)
-        b = await interface.edge_similarity_search(
-            driver, [0.1], None, None, SimpleNamespace(edge_uuids=None, edge_source_node_uuids=None,
-                                                       edge_target_node_uuids=None), ["g"], 5, 0.1)
+        a = await operations.node_similarity_search(
+            driver, [0.1], SimpleNamespace(), ["g"], 5, 0.1
+        )
+        b = await operations.edge_similarity_search(
+            driver, [0.1], SimpleNamespace(edge_uuids=None, edge_source_node_uuids=None,
+                                           edge_target_node_uuids=None), ["g"], 5, 0.1
+        )
         return [a, b]
 
     with capture_candidates(CandidateCapture()):
@@ -367,10 +371,9 @@ def test_the_ann_queries_break_ties_by_uuid():
 
     from menhir.infrastructure import graphiti_vector_search as vs
 
-    source = inspect.getsource(vs.MenhirSearchInterface)
+    source = inspect.getsource(vs.MenhirSearchOperations)
     assert "ORDER BY score DESC, n.uuid ASC LIMIT" in source
     assert "ORDER BY score DESC, e.uuid ASC LIMIT" in source
-
 
 # -- clocks ---------------------------------------------------------------------------------------
 

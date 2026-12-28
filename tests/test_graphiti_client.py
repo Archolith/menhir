@@ -265,8 +265,8 @@ def _stub_search_config(monkeypatch: pytest.MonkeyPatch) -> None:
             self.node_config = node_config
             self.limit = limit
 
-    search_config_module.NodeSearchMethod = _NodeSearchMethod
-    search_config_module.NodeReranker = _NodeReranker
+    search_config_module.SearchMethod = _NodeSearchMethod
+    search_config_module.Reranker = _NodeReranker
     search_config_module.NodeSearchConfig = _NodeSearchConfig
     search_config_module.SearchConfig = _SearchConfig
 

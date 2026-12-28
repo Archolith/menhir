@@ -75,16 +75,29 @@ class Neo4jBackend(FactoriesMixin, ProjectionMixin, MemoryReadMixin, SchemaStruc
     def build_graphiti_driver(self) -> Any:
         from graphiti_core.driver.neo4j_driver import Neo4jDriver
 
-        from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+        from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
-        driver = Neo4jDriver(
+        class MenhirNeo4jDriver(Neo4jDriver):
+            """Neo4jDriver whose searches run through Menhir's operations, one instance for life.
+
+            ``clone`` is the base ``GraphDriver.clone`` (returns self), so a clone searches the same way.
+            """
+
+            _menhir_search_ops: MenhirSearchOperations | None = None
+
+            @property
+            def search_ops(self) -> MenhirSearchOperations:
+                ops = self._menhir_search_ops
+                if ops is None:
+                    ops = self._menhir_search_ops = MenhirSearchOperations()
+                return ops
+
+        return MenhirNeo4jDriver(
             uri=self._store.uri,
             user=self._store.user,
             password=self._store.password,
             database=self._store.database,
         )
-        driver.search_interface = MenhirSearchInterface()
-        return driver
 
     def snapshot_store_identity(self) -> tuple[str, str | None] | None:
         rows = self._store.execute(

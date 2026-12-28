@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.falkordb.operations.graph_ops import FalkorGraphMaintenanceOperations
 from graphiti_core.edges import EntityEdge, EpisodicEdge, save_entity_edge_rows
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk_tx
@@ -514,7 +515,7 @@ async def test_graphiti_bulk_tx_installs_the_link_postconditions() -> None:
         fact_embedding=[1.0, 0.0], valid_at=now,
     )
     driver = SimpleNamespace(
-        provider=GraphProvider.FALKORDB, graph_operations_interface=None,
+        provider=GraphProvider.FALKORDB, graph_ops=FalkorGraphMaintenanceOperations(),
     )
     await add_nodes_and_edges_bulk_tx(
         capture,

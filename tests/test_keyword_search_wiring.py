@@ -1,4 +1,4 @@
-"""Offline tests for keyword search ranked by Menhir through Graphiti's search interface.
+"""Offline tests for keyword search ranked by Menhir through the driver's search operations.
 
 No database and no network: every driver is a scripted fake that dispatches on the statement
 text, as in ``tests/test_vector_indexes_574.py``.
@@ -7,6 +7,7 @@ text, as in ``tests/test_vector_indexes_574.py``.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import sys
 import types
@@ -18,11 +19,11 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import SearchFilters
-
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
-from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
@@ -99,11 +100,19 @@ class _KeywordDriver:
         provider: GraphProvider = GraphProvider.NEO4J,
     ) -> None:
         self.provider = provider
-        self.search_interface: Any = MenhirSearchInterface()
+        self._search_ops: MenhirSearchOperations | None = None
         self.total = total
         self.candidates = candidates or []
         self.rows = rows or []
         self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    @property
+    def search_ops(self) -> MenhirSearchOperations:
+        """One operations instance per driver, as the real drivers install."""
+        ops = self._search_ops
+        if ops is None:
+            ops = self._search_ops = MenhirSearchOperations()
+        return ops
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
         self.calls.append((query, kwargs))
@@ -187,12 +196,10 @@ async def _episode_search(
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
-    search_filter: Any = None,
 ) -> list[Any]:
     return await interface.episode_fulltext_search(
         driver,
         query,
-        SearchFilters() if search_filter is None else search_filter,
         None if group_ids is None else list(group_ids),
         limit,
     )
@@ -245,7 +252,7 @@ async def test_both_providers_send_the_same_logical_queries(lane: str) -> None:
     sent: dict[GraphProvider, list[tuple[str, dict[str, Any]]]] = {}
     for provider in (GraphProvider.NEO4J, GraphProvider.FALKORDB):
         driver = _scripted(lane, provider=provider)
-        await _LANES[lane](MenhirSearchInterface(), driver)
+        await _LANES[lane](MenhirSearchOperations(), driver)
         assert len(driver.calls) == 3  # count, candidates, rows
         sent[provider] = driver.calls
     neo4j, falkor = sent[GraphProvider.NEO4J], sent[GraphProvider.FALKORDB]
@@ -261,7 +268,7 @@ async def test_both_providers_send_the_same_logical_queries(lane: str) -> None:
 async def test_node_filters_and_group_scope_every_statement() -> None:
     driver = _scripted("node")
     found = await _node_search(
-        MenhirSearchInterface(),
+        MenhirSearchOperations(),
         driver,
         search_filter=SearchFilters(node_labels=["Entity"]),
     )
@@ -285,7 +292,7 @@ async def test_edge_filters_and_group_scope_every_statement() -> None:
         edge_source_node_uuids=["s1"],
         edge_target_node_uuids=["t1"],
     )
-    found = await _edge_search(MenhirSearchInterface(), driver, search_filter=search_filter)
+    found = await _edge_search(MenhirSearchOperations(), driver, search_filter=search_filter)
     assert [edge.uuid for edge in found] == ["e1"]
     count_query, candidates_query, rows_query = driver.queries()
     for query in (count_query, candidates_query, rows_query):
@@ -309,7 +316,7 @@ async def test_edge_filters_and_group_scope_every_statement() -> None:
 
 async def test_group_ids_none_has_no_group_condition() -> None:
     driver = _scripted("node")
-    await _node_search(MenhirSearchInterface(), driver, group_ids=None)
+    await _node_search(MenhirSearchOperations(), driver, group_ids=None)
     assert len(driver.calls) == 3
     for query, params in driver.calls:
         assert "$tenant_namespaces" not in query
@@ -319,7 +326,7 @@ async def test_group_ids_none_has_no_group_condition() -> None:
 @pytest.mark.parametrize("lane", sorted(_LANES))
 async def test_group_ids_are_bound_raw_without_alias_expansion(lane: str) -> None:
     driver = _scripted(lane)
-    await _LANES[lane](MenhirSearchInterface(), driver, group_ids=["default"])
+    await _LANES[lane](MenhirSearchOperations(), driver, group_ids=["default"])
     assert len(driver.calls) == 3
     for params in driver.params():
         assert params["tenant_namespaces"] == ["default"]
@@ -345,7 +352,7 @@ async def test_a_search_with_nothing_to_do_makes_no_call(
     lane: str, query: str, group_ids: list[str], limit: int
 ) -> None:
     driver = _scripted(lane)
-    found = await _LANES[lane](MenhirSearchInterface(), driver, query, group_ids, limit)
+    found = await _LANES[lane](MenhirSearchOperations(), driver, query, group_ids, limit)
     assert found == []
     assert driver.calls == []
 
@@ -369,7 +376,7 @@ _RANKED_ROWS = [
 
 async def test_ranked_order_is_restored_when_the_row_read_returns_another_order() -> None:
     driver = _scripted("node", candidates=_RANKED_CANDIDATES, rows=_RANKED_ROWS)
-    found = await _node_search(MenhirSearchInterface(), driver)
+    found = await _node_search(MenhirSearchOperations(), driver)
     assert [node.uuid for node in found] == ["u3", "u2", "u1"]
     assert driver.params()[-1]["ranked_uuids"] == ["u3", "u2", "u1"]
 
@@ -378,7 +385,7 @@ async def test_a_uuid_the_row_read_no_longer_returns_is_dropped() -> None:
     driver = _scripted(
         "node", candidates=_RANKED_CANDIDATES, rows=[entity_row("u3"), entity_row("u1")]
     )
-    found = await _node_search(MenhirSearchInterface(), driver)
+    found = await _node_search(MenhirSearchOperations(), driver)
     assert [node.uuid for node in found] == ["u3", "u1"]
 
 
@@ -390,14 +397,14 @@ async def test_two_rows_of_one_uuid_rank_and_return_once() -> None:
     ]
     rows = [entity_row("dup"), entity_row("other"), entity_row("dup")]
     driver = _scripted("node", candidates=candidates, rows=rows)
-    found = await _node_search(MenhirSearchInterface(), driver)
+    found = await _node_search(MenhirSearchOperations(), driver)
     assert [node.uuid for node in found] == ["dup", "other"]
     assert driver.params()[-1]["ranked_uuids"] == ["dup", "other"]
 
 
 async def test_the_limit_cuts_the_ranked_uuids_before_the_row_read() -> None:
     driver = _scripted("node", candidates=_RANKED_CANDIDATES, rows=_RANKED_ROWS)
-    found = await _node_search(MenhirSearchInterface(), driver, limit=2)
+    found = await _node_search(MenhirSearchOperations(), driver, limit=2)
     assert [node.uuid for node in found] == ["u3", "u2"]
     assert driver.params()[-1]["ranked_uuids"] == ["u3", "u2"]
 
@@ -409,9 +416,7 @@ async def test_the_limit_cuts_the_ranked_uuids_before_the_row_read() -> None:
 
 async def test_episode_search_ranks_on_the_description_and_the_content() -> None:
     driver = _scripted("episode")
-    found = await _episode_search(
-        MenhirSearchInterface(), driver, search_filter=SearchFilters(node_labels=["Other"])
-    )
+    found = await _episode_search(MenhirSearchOperations(), driver)
     assert [episode.uuid for episode in found] == ["p1"]
     count_query, candidates_query, rows_query = driver.queries()
     assert count_query.startswith(
@@ -419,13 +424,19 @@ async def test_episode_search_ranks_on_the_description_and_the_content() -> None
     )
     assert "e.source_description" in candidates_query and "e.content" in candidates_query
     assert not re.search(r"e\.source\b(?!_)", candidates_query), "the source enum is not text"
-    assert "Other" not in candidates_query  # episode search ignores the search filter
+    # Graphiti 1.0.1's episode lane takes no search filter, so no filter condition can reach its
+    # query. (The old assertion passed a label filter and checked it was ignored; it cannot be
+    # expressed any more, so the signature itself is pinned.)
+    assert "search_filter" not in inspect.signature(
+        MenhirSearchOperations.episode_fulltext_search
+    ).parameters
+    assert "Other" not in candidates_query
     assert "e.source_description AS source_description" in rows_query
 
 
 async def test_community_search_ranks_on_the_name_only() -> None:
     driver = _scripted("community")
-    found = await _community_search(MenhirSearchInterface(), driver)
+    found = await _community_search(MenhirSearchOperations(), driver)
     assert [community.uuid for community in found] == ["c1"]
     count_query, candidates_query, rows_query = driver.queries()
     assert count_query.startswith(
@@ -436,7 +447,7 @@ async def test_community_search_ranks_on_the_name_only() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6. The per-interface limiter
+# 6. The per-operations limiter
 # ---------------------------------------------------------------------------
 
 
@@ -444,7 +455,6 @@ class _Gate:
     """A driver whose statements park until the test releases them; ``started`` counts searches."""
 
     provider = GraphProvider.NEO4J
-    search_interface = None
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
@@ -459,7 +469,6 @@ class _Gate:
 
 class _Failing:
     provider = GraphProvider.NEO4J
-    search_interface = None
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
         raise RuntimeError("database is down")
@@ -472,7 +481,7 @@ async def _turns(count: int = 30) -> None:
 
 async def test_the_limiter_runs_four_searches_at_a_time() -> None:
     gate = _Gate()
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
     tasks = [asyncio.create_task(_node_search(interface, gate)) for _ in range(5)]
     await _turns()
     assert gate.started == 4
@@ -483,7 +492,7 @@ async def test_the_limiter_runs_four_searches_at_a_time() -> None:
 
 async def test_a_cancelled_search_releases_its_slot() -> None:
     gate = _Gate()
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
     parked = [asyncio.create_task(_node_search(interface, gate)) for _ in range(4)]
     await _turns()
     assert gate.started == 4
@@ -498,21 +507,21 @@ async def test_a_cancelled_search_releases_its_slot() -> None:
 
 
 async def test_an_error_propagates_unchanged_and_releases_the_slot() -> None:
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
     for _attempt in range(5):
         with pytest.raises(RuntimeError, match="database is down"):
             await asyncio.wait_for(_node_search(interface, _Failing()), timeout=5)
 
 
 def test_one_interface_searches_from_two_event_loops() -> None:
-    interface = MenhirSearchInterface()
+    interface = MenhirSearchOperations()
     first = asyncio.run(_node_search(interface, _scripted("node")))
     second = asyncio.run(_node_search(interface, _scripted("node")))
     assert [node.uuid for node in first] == [node.uuid for node in second] == ["u1"]
 
 
 # ---------------------------------------------------------------------------
-# 7. The replay hook observes the call once, outside the interface
+# 7. The replay hook observes the call once, outside the keyword ranking
 # ---------------------------------------------------------------------------
 
 
@@ -587,7 +596,6 @@ def _falkor_offline_pieces(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]
             seen["driver"] = self
             self.falkor_db = falkor_db
             self.database = database
-            self.search_interface = None
 
     class _Retry:
         def __init__(self, *_args: Any, **_kwargs: Any) -> None:
@@ -627,30 +635,38 @@ def test_falkor_graphiti_driver_installs_the_search_interface(
     store = FalkorLiteRepository(tmp_path / "graph.rdb", database="menhir_test")
     try:
         driver = store.graphiti_driver()
-        assert isinstance(driver.search_interface, MenhirSearchInterface)
+        assert isinstance(driver.search_ops, MenhirSearchOperations)
+        assert driver.search_ops is driver.search_ops
         assert store.graphiti_driver() is driver
         assert seen["path"].endswith("graph.rdb") and seen["socket"] == "falkor.sock"
     finally:
         store.close()
 
 
-async def test_a_falkor_vector_search_reaches_stock_without_the_hook(
+async def test_the_scan_fallback_runs_the_base_similarity_search_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    views: list[Any] = []
+    base_calls: list[Any] = []
+    override_calls: list[Any] = []
+    override_impl = MenhirSearchOperations.node_similarity_search
 
-    async def stock(view: Any, *args: Any, **kwargs: Any) -> str:
-        views.append(view)
+    async def base(_ops: Any, driver: Any, *args: Any, **kwargs: Any) -> str:
+        base_calls.append(driver)
         return "stock-node"
 
-    monkeypatch.setattr(search_utils, "node_similarity_search", stock)
-    interface = MenhirSearchInterface()
+    async def override(_ops: Any, driver: Any, *args: Any, **kwargs: Any) -> Any:
+        override_calls.append(driver)
+        return await override_impl(_ops, driver, *args, **kwargs)
+
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", base)
+    monkeypatch.setattr(MenhirSearchOperations, "node_similarity_search", override)
+    operations = MenhirSearchOperations()
     driver = _KeywordDriver(provider=GraphProvider.FALKORDB)
-    driver.search_interface = interface
-    out = await interface.node_similarity_search(driver, [0.1, 0.2], SearchFilters(), ["g"], 5, 0.5)
+    out = await operations.node_similarity_search(
+        driver, [0.1, 0.2], SearchFilters(), ["g"], 5, 0.5
+    )
     assert out == "stock-node"
-    assert len(views) == 1
-    assert views[0].search_interface is None
-    assert views[0].provider == GraphProvider.FALKORDB
-    assert driver.search_interface is interface  # the real driver keeps its interface
+    assert len(base_calls) == 1
+    assert len(override_calls) == 1
+    assert base_calls[0] is driver and override_calls[0] is driver
     assert driver.calls == []

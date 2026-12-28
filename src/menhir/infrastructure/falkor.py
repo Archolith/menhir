@@ -570,8 +570,21 @@ class FalkorLiteRepository:
                 client.connection.set_retry(Retry(NoBackoff(), 0))
                 session_cls = _build_shared_falkor_session_class(FalkorDriverSession, self)
 
+                from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
+
                 class SharedGraphDriver(FalkorDriver):
                     """Menhir tenants are group_id properties within the owned graph."""
+
+                    _menhir_search_ops: MenhirSearchOperations | None = None
+
+                    @property
+                    def search_ops(self) -> MenhirSearchOperations:
+                        # One instance for the driver's life: it owns the vector-index catalog and
+                        # the keyword limiter every search shares. ``clone`` returns self.
+                        ops = self._menhir_search_ops
+                        if ops is None:
+                            ops = self._menhir_search_ops = MenhirSearchOperations()
+                        return ops
 
                     def clone(self, database: str) -> Any:
                         # Graphiti requests a database clone for each logical group. Menhir's
@@ -583,9 +596,6 @@ class FalkorLiteRepository:
                         return session_cls(self.client.select_graph(graph_name))
 
                 self._driver = SharedGraphDriver(falkor_db=client, database=self.database)
-                from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
-
-                self._driver.search_interface = MenhirSearchInterface()
             return self._driver
 
     async def graphiti_schema_settled(self) -> None:
