@@ -636,3 +636,44 @@ async def test_status_overlapping_apply_does_not_fail_published_record(
     assert _record(tmp_path, uid)["apply"]["status"] == "applied"
     assert await tool.endpoint(uid) == result
     assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("applied", [True, False])
+async def test_abort_cannot_override_a_claim_or_a_stored_verdict(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, applied: bool
+) -> None:
+    uid, _ = await _validated_upload()
+    entered, release = asyncio.Event(), asyncio.Event()
+    fake = FakeBackend(
+        result=APPLIED if applied else {
+            "applied": False, "code": "observation.conflict", "message": "Conflict."
+        },
+        entered=entered,
+        release=release,
+    )
+    tool = _tool(fake, monkeypatch)
+    abort = observation_staging.AbortProjectObservationTool()
+    task = asyncio.create_task(tool.endpoint(uid))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=10)
+        claim = _record(tmp_path, uid)
+        with pytest.raises(McpToolRefusal) as exc:
+            await abort.endpoint(uid)
+        assert exc.value.code == "observation.apply_in_progress"
+        assert _record(tmp_path, uid) == claim
+        assert (_staging_dir(tmp_path, uid) / "blob").exists()
+    finally:
+        release.set()
+        if applied:
+            assert json.loads(await task)["applied"] is True
+        else:
+            with pytest.raises(McpToolRefusal) as refused:
+                await task
+            assert refused.value.code == "observation.conflict"
+
+    saved = _record(tmp_path, uid)
+    with pytest.raises(McpToolRefusal) as finished:
+        await abort.endpoint(uid)
+    assert finished.value.code == "observation.apply_finished"
+    assert _record(tmp_path, uid) == saved
+    assert len(fake.calls) == 1

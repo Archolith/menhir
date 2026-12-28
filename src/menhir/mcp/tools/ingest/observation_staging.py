@@ -258,6 +258,19 @@ def _stage(
         else:
             receiver.sweep()
             if operation == "abort":
+                # Use the same lock as _apply_begin. Once claimed, only apply
+                # can decide whether the upload is retryable or complete.
+                current = receiver.status(principal=principal, namespace=scope, **kwargs)
+                if (current.apply or {}).get("status") == "applying":
+                    raise ReceiveError(
+                        "observation.apply_in_progress",
+                        "Cannot abort during publication. Retry apply after it finishes.",
+                    )
+                if current.apply:
+                    raise ReceiveError(
+                        "observation.apply_finished",
+                        "Cannot abort a completed observation. Repeat apply for its saved result.",
+                    )
                 record = receiver.abort(principal=principal, namespace=scope, **kwargs)
                 needs_validation = False
             elif operation == "put":
@@ -510,7 +523,7 @@ class AbortProjectObservationTool(_ObservationTool):
     title = "Abort Project Observation"
     scope = ToolScope.OBJECT
     destructive_hint = True
-    description = "Cancel a metadata transfer or remove its staged bytes after validation. Safe to repeat."
+    description = "Cancel a metadata transfer before publication starts. Safe to repeat after cancellation."
 
     async def endpoint(self, upload_id: str) -> str:
         """Args:
