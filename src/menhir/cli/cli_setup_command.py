@@ -68,7 +68,8 @@ def setup(
         str | None,
         typer.Option(
             "--backend",
-            help="Graph backend to configure in .env: falkor (embedded, Linux/WSL2; macOS untested) or neo4j (Bolt/Docker). "
+            help="Graph backend to configure in .env: neo4j (Bolt/Docker, the supported default) or "
+            "falkor (embedded, experimental; Linux/WSL2 only, macOS untested). Use neo4j for data you depend on. "
             "Asked interactively when unset.",
         ),
     ] = None,

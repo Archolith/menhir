@@ -202,7 +202,7 @@ MERGE (h:TypedAssertionHead {{source_key: row.source_key}})
 WITH c, n, te, h, row
 FOREACH (_ IN CASE WHEN coalesce(row.claim_ordinal, 0) = 0 AND coalesce(row.episode_uuid, '') <> ''
                    THEN [1] ELSE [] END |
-    MERGE (rm:TypedReadMarker {{marker_key: 'scalar:' + $turn_id}})
+    MERGE (rm:TypedReadMarker {{marker_key: {dialect.join_text(["'scalar:'", "$turn_id"])}}})
       ON CREATE SET rm.rank = -1, rm.turn_id = $turn_id
     SET rm.write_at = {now})
 WITH c, n, te, h, row

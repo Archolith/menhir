@@ -19,6 +19,7 @@ from menhir.domain.artifact_reconciliation import (
 )
 from menhir.domain.work_artifact import ArtifactMedium
 from menhir.infrastructure.base.work_artifact_base import BaseWorkArtifactRepository
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor_atomic import FalkorWritePlan, compose_atomic_write
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -275,6 +276,11 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
         return updated
 
     def artifact_reconciliation_preflight(self) -> dict[str, int]:
+        raw_locator = FALKOR.join_text([
+            "trim(coalesce(toString(s.locator_repository), ''))", "'|'",
+            "coalesce(toString(s.medium), 'markdown')", "'|'",
+            "trim(coalesce(toString(s.locator_path), ''))",
+        ])
         rows = self._repo.execute(
             """
             CALL { MATCH (s:ArtifactSource) RETURN count(s) AS sources }
@@ -301,9 +307,7 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
             CALL {
                 MATCH (s:ArtifactSource)
                 WHERE coalesce(s.resolution_status, 'resolved') <> 'unresolved'
-                WITH trim(coalesce(s.locator_repository, '')) + '|' +
-                     coalesce(s.medium, 'markdown') + '|' +
-                     trim(coalesce(s.locator_path, '')) AS value,
+                WITH __RAW_LOCATOR__ AS value,
                      count(*) AS n
                 WHERE n > 1
                 RETURN count(*) AS duplicate_raw_locators
@@ -338,7 +342,7 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
                    duplicate_raw_locators, duplicate_locator_keys,
                    duplicate_cursor_repositories, stale_schema_versions,
                    missing_version_kinds, missing_integrity_algorithms
-            """,
+            """.replace("__RAW_LOCATOR__", raw_locator),
             {"schema_version": ARTIFACT_SOURCE_SCHEMA_VERSION},
         )
         keys = (

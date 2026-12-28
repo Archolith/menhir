@@ -17,6 +17,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.todo_location import code_ref_file_predicate, parse_code_ref
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -58,7 +59,7 @@ class FalkorTodoCreateMixin:
             OPTIONAL MATCH (f:Entity)
             WHERE row.resolution_status = 'resolved'
               AND f.structure_role IN ['file', 'entrypoint', 'config', 'test']
-              AND {code_ref_file_predicate('f', 'row.path')}
+              AND {code_ref_file_predicate('f', 'row.path', suffix_expr=FALKOR.join_text(["'/'", 'row.path']))}
               AND (row.project IS NULL OR f.structure_project = row.project)
               AND (f.namespace IS NULL OR f.namespace IN [$location_namespace, $default_namespace])
             WITH t, row, linked_episode_uuid, collect(DISTINCT f) AS candidates

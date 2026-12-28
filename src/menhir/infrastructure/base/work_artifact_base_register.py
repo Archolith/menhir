@@ -28,6 +28,7 @@ from menhir.domain.work_artifact import (
     legal_next_statuses,
 )
 from menhir.infrastructure.base.work_artifact_base_write import PreparedArtifactCreate
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erase_refusal import refusing_erased_writes
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.publish_fence import NEW_TEXT, execute_copy_fenced
@@ -37,6 +38,10 @@ _T = TypeVar("_T")
 
 class RegisterMixin(ABC):
     """Artifact registration, source attachment, and status transitions."""
+
+    @property
+    def _dialect(self) -> CypherDialect:
+        return dialect_for(self.neo4j)
 
     def register_work_artifact(
         self,
@@ -147,19 +152,22 @@ class RegisterMixin(ABC):
                     "artifact_uuid": artifact_uuid,
                 }
 
+        locator = self._dialect.join_text([
+            "coalesce(toString(s.locator_repository), '')", "'|'",
+            "coalesce(toString(s.medium), '')", "'|'",
+            "coalesce(toString(s.locator_path), '')",
+        ])
         claimed = tx.execute(
             """
             MATCH (s:ArtifactSource)
             WHERE coalesce(s.current_locator_key,
-                           coalesce(s.locator_repository, '') + '|'
-                           + coalesce(s.medium, '') + '|'
-                           + coalesce(s.locator_path, '')) = $key
+                           __LOCATOR__) = $key
                OR (coalesce(trim(s.locator_repository), '') = ''
                    AND s.medium = $medium AND s.locator_path = $path)
             RETURN count(s) AS n,
                    count(CASE WHEN coalesce(trim(s.locator_repository), '') = ''
                               THEN 1 END) AS unscoped
-            """,
+            """.replace("__LOCATOR__", locator),
             {"key": key, "medium": medium, "path": path},
         )
         if claimed and int(claimed[0].get("n", 0) or 0) > 0:
@@ -247,6 +255,11 @@ class RegisterMixin(ABC):
         )
 
         def work(tx: FenceExecutor) -> list[dict[str, Any]]:
+            locator = self._dialect.join_text([
+                "coalesce(toString(occupied.locator_repository), '')", "'|'",
+                "coalesce(toString(occupied.medium), '')", "'|'",
+                "coalesce(toString(occupied.locator_path), '')",
+            ])
             return tx.execute(
                 """
                 MATCH (a:WorkArtifact {artifact_uuid: $artifact_uuid})
@@ -256,9 +269,7 @@ class RegisterMixin(ABC):
                 WITH a, count(existing) AS source_count
                 OPTIONAL MATCH (occupied:ArtifactSource)
                 WHERE coalesce(occupied.current_locator_key,
-                               coalesce(occupied.locator_repository, '') + '|'
-                               + coalesce(occupied.medium, '') + '|'
-                               + coalesce(occupied.locator_path, '')) = $key
+                               __LOCATOR__) = $key
                    OR (coalesce(trim(occupied.locator_repository), '') = ''
                        AND occupied.medium = $medium
                        AND occupied.locator_path = $path)
@@ -283,7 +294,7 @@ class RegisterMixin(ABC):
                        unscoped_blockers,
                        type_matches,
                        count(created) = 1 AS attached
-                """,
+                """.replace("__LOCATOR__", locator),
                 {
                     "artifact_uuid": artifact_uuid,
                     "expected_artifact_type": expected_artifact_type,

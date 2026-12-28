@@ -52,10 +52,11 @@ def _prompt_fresh_backend() -> str:
         typer.echo(note)
     elif warning:
         typer.echo(warning)
-    default_backend = "neo4j" if (note or warning) else "falkor"
     while True:
         choice = typer.prompt(
-            "Which graph backend do you want to use? [falkor/neo4j]", default=default_backend
+            "Which graph backend do you want to use? [falkor/neo4j] "
+            "(neo4j is the supported default; falkor is experimental)",
+            default="neo4j",
         ).strip().lower()
         if choice in SETUP_BACKENDS:
             return choice

@@ -335,11 +335,18 @@ class FlaggedLookupMixin(MemoryQueryBase):
         if source and kind == "memory":
             where.append("n.source = $source")
             params["source"] = source
+        preview = spec["preview"]
+        if kind == "typed_assertion":
+            preview = self._dialect.join_text([
+                "coalesce(n.subject_display, '')", "' '",
+                "coalesce(n.attribute, '')", "' = '",
+                "coalesce(toString(n.value), '')",
+            ])
         query = (
             f"MATCH (n:{spec['label']}) WHERE " + " AND ".join(where)
             + twin_clause
             + f" RETURN {spec['id']} AS id, toString({spec['time']}) AS recorded_at,"
-            f" left(toString(coalesce({spec['preview']}, '')), 200) AS preview,"
+            f" left(toString(coalesce({preview}, '')), 200) AS preview,"
             f" {spec['source']} AS source, {spec['state']} AS processing_state"
             " ORDER BY id LIMIT $limit"
         )
