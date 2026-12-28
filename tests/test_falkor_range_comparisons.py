@@ -12,6 +12,7 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.graph_queries import get_range_indices
 
 from menhir.infrastructure import falkor_schema
+from menhir.infrastructure.falkor_backend.projection_lifecycle_core import _FALKOR_INDEX_DDL
 from menhir.infrastructure.falkor_backend.publication_and_counting import (
     FalkorEvidencePublicationIntentRepository,
 )
@@ -68,6 +69,10 @@ EXEMPT_MODULES: dict[str, str] = {
         "Neo4j backend replay reader (n.uuid > $cursor); FalkorDB runs the parallel "
         "falkor_backend/timeline_replay.py mixin instead."
     ),
+    "infrastructure/projection_lifecycle_repository_reads.py": (
+        "Neo4j work paging compares w.work_key > $after_work_key; FalkorDB runs "
+        "projection_lifecycle_retained.py with toString(w.work_key)."
+    ),
     "infrastructure/projection_lifecycle_repository_writes.py": (
         "Neo4j repair-lease scan compares old.updated_at < datetime(); FalkorDB runs "
         "projection_lifecycle_retained.py with toString(old.updated_at) < $cutoff."
@@ -88,6 +93,22 @@ EXEMPT_MODULES: dict[str, str] = {
     "infrastructure/view_projection_repair.py": (
         "Neo4j repair-lease scans compare r.lease_expires_at with datetime(); FalkorDB runs "
         "repairs_and_bindings.py with toString(r.lease_expires_at) <=/> $now."
+    ),
+}
+
+# Modules that compare a run-time name directly with a parameter, how often, and why each is safe.
+SAFE_SPLICED_COMPARISONS: dict[str, tuple[int, str]] = {
+    "infrastructure/falkor_backend/_consolidation_cypher_decay.py": (
+        2, "memory_recency_cypher() is a coalesce(), which never uses an index."
+    ),
+    "infrastructure/falkor_backend/_consolidation_cypher_gates.py": (
+        2, "memory_recency_cypher() is a coalesce(), which never uses an index."
+    ),
+    "infrastructure/falkor_backend/publication_and_counting.py": (
+        1, "memory_recency_cypher() is a coalesce(), which never uses an index."
+    ),
+    "infrastructure/todo_repository_search.py": (
+        1, "TODO_AGE_DAYS_CYPHER is a number of days, not a stored property."
     ),
 }
 
@@ -112,6 +133,11 @@ _IDENT = r"[A-Za-z_]\w*"
 # An f-string hole renders as "{}", so a property hung off a hole reads "{}.valid_at".
 _VAR = rf"(?:\{{\}}|{_IDENT})"
 _PROP_ACCESS = rf"(?:\.({_IDENT})|\[\s*['\"]({_IDENT})['\"]\s*\])"
+# A property, or a whole operand, whose name is only known at run time: "n.{}" or "{}".
+_LEFT_HOLE_RE = re.compile(rf"(?<![\w.}}])(?:{_VAR}\.)?\{{\}}$")
+_RIGHT_HOLE_RE = re.compile(rf"^(?:{_VAR}\.)?\{{\}}(?![\w.{{(])")
+_LEFT_PARAM_RE = re.compile(r"\$\w+$")
+_RIGHT_PARAM_RE = re.compile(r"^\$\w+")
 _OP_RE = re.compile(r"(?<![<>=!-])(<=|>=|<(?![=>-])|>(?![=>]))")
 _LEFT_PROP_RE = re.compile(rf"(?<![\w.]){_VAR}{_PROP_ACCESS}$")
 _RIGHT_PROP_RE = re.compile(rf"^{_VAR}{_PROP_ACCESS}(?![\w.])")
@@ -133,13 +159,23 @@ class Finding(NamedTuple):
 
 
 def _falkor_range_properties() -> frozenset[str]:
+    """Every property a running install indexes; a unique constraint needs a range index too."""
     props = {
         prop
-        for _label, names, kind in falkor_schema.INDEXES.values()
-        if kind == "RANGE"
+        for _label, names, kind in (
+            *falkor_schema.INDEXES.values(),
+            *falkor_schema.SCALAR_RULES.values(),
+        )
+        if kind in {"RANGE", "UNIQUE"}
         for prop in names
     }
-    for statement in get_range_indices(GraphProvider.FALKORDB):
+    for _label, names in (
+        *falkor_schema.UNIQUE_NODES,
+        *falkor_schema.EVIDENCE_LIFECYCLE_UNIQUE_NODES,
+        *falkor_schema.EVIDENCE_LIFECYCLE_RANGE_INDEXES,
+    ):
+        props.update(names)
+    for statement in (*get_range_indices(GraphProvider.FALKORDB), *_FALKOR_INDEX_DDL):
         match = _ON_CLAUSE_RE.search(statement)
         if match is None:
             continue
@@ -303,6 +339,25 @@ def scan_source(source: str, watched: frozenset[str] = WATCHED) -> list[Finding]
     return findings
 
 
+def scan_spliced_operands(source: str) -> list[Finding]:
+    """Comparisons of a run-time name with a parameter; the property cannot be read here."""
+    findings: list[Finding] = []
+    for text, lineno in _string_literals(ast.parse(source)):
+        text = _strip_cypher_comments(text)
+        for match in _OP_RE.finditer(text):
+            left = text[: match.start()].rstrip()
+            right = text[match.end() :].lstrip()
+            left_hole, right_hole = _LEFT_HOLE_RE.search(left), _RIGHT_HOLE_RE.match(right)
+            if left_hole and _RIGHT_PARAM_RE.match(right):
+                snippet = f"{left_hole.group(0)} {match.group(1)} {_right_token(right, None)}"
+            elif right_hole and _LEFT_PARAM_RE.search(left):
+                snippet = f"{_left_token(left, None)} {match.group(1)} {right_hole.group(0)}"
+            else:
+                continue
+            findings.append(Finding(lineno + text.count("\n", 0, match.start()), snippet))
+    return findings
+
+
 def _module_paths() -> list[Path]:
     return sorted(SRC_ROOT.rglob("*.py"))
 
@@ -320,6 +375,42 @@ def test_no_bare_range_comparison_outside_exempt_modules() -> None:
     ]
 
     assert offenders == [], "\n".join(offenders)
+
+
+def test_spliced_operands_are_wrapped_or_listed_as_safe() -> None:
+    found = {}
+    for path in _module_paths():
+        rel = path.relative_to(SRC_ROOT).as_posix()
+        findings = scan_spliced_operands(path.read_text(encoding="utf-8"))
+        if findings and rel not in EXEMPT_MODULES:
+            found[rel] = findings
+
+    assert {rel: len(findings) for rel, findings in found.items()} == {
+        rel: count for rel, (count, _reason) in SAFE_SPLICED_COMPARISONS.items()
+    }, found
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'QUERY = f"MATCH (n) WHERE n.{prop} > $after"\n',
+        "QUERY = f\"($after = '' OR {spec['id']} > $after)\"\n",
+        'QUERY = f"MATCH (n) WHERE $after < {expr}"\n',
+    ],
+)
+def test_a_bare_spliced_operand_is_flagged(source: str) -> None:
+    assert len(scan_spliced_operands(source)) == 1
+
+
+def test_a_wrapped_spliced_operand_is_not_flagged() -> None:
+    assert scan_spliced_operands('Q = f"MATCH (n) WHERE toString(n.{prop}) > $after"\n') == []
+
+
+@pytest.mark.parametrize(
+    "prop", ["ingest_key", "turn_key", "work_key", "repair_key", "assertion_id", "subject_uuid"]
+)
+def test_every_index_source_is_watched(prop: str) -> None:
+    assert prop in WATCHED
 
 
 def test_every_exempt_module_still_has_a_bare_range_comparison() -> None:
