@@ -152,7 +152,7 @@ def find_unlinked_erased_twin_falkor(
         WHERE e.uuid <> $episode_uuid
           AND {tenant_scope_cypher("e")}
           AND e.name = $name
-          AND e.created_at >= $since
+          AND toString(e.created_at) >= $since
           AND {graphiti_episode_cypher("e")}
         OPTIONAL MATCH (q:Episodic)
         WHERE q.resolved_episode_uuid = e.uuid
@@ -219,12 +219,12 @@ def list_episodes_missing_content_embedding_falkor(
     where = [
         "(n.content_embedding IS NULL OR ($model IS NOT NULL"
         " AND coalesce(n.content_embedding_model, '') <> $model))",
-        "($after_uuid IS NULL OR n.uuid > $after_uuid)",
+        "($after_uuid IS NULL OR toString(n.uuid) > $after_uuid)",
         "($ready_only = false OR n.processing_state = 'READY')",
         "($settled_only = false OR n.processing_state IN ['READY', 'FAILED'])",
         "($max_failures IS NULL OR coalesce(n.source_embedding_failures, 0) < $max_failures"
         " OR (n.source_embedding_last_failed_at IS NOT NULL"
-        "     AND n.source_embedding_last_failed_at < $failure_cutoff))",
+        "     AND toString(n.source_embedding_last_failed_at) < $failure_cutoff))",
         tenant_scope_cypher("n"),
     ]
     return list(
@@ -262,7 +262,7 @@ def list_episodes_needing_reembed_falkor(
         {fence_key_cypher("n")} IN $namespaces
         AND n.processing_state IN ['READY', 'FAILED']
         AND ($uuids IS NULL OR n.uuid IN $uuids)
-        AND ($after_uuid IS NULL OR n.uuid > $after_uuid)
+        AND ($after_uuid IS NULL OR toString(n.uuid) > $after_uuid)
         AND NOT (coalesce(size(n.content_embedding), 0) > 0
                  AND coalesce(n.content_embedding_model, '') = $model
                  AND {VECTOR_RECEIPT_CURRENT_FALKOR})

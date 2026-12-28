@@ -354,7 +354,7 @@ def test_list_stuck_statement_selects_ingesting_and_stale_binding() -> None:
     query = repo_module._list_stuck_cypher()
     assert "n.scope = 'CANDIDATE'" in query
     assert "n.approval_state = 'ingesting'" in query
-    assert "n.approval_started_at < $binding_older_than" in query
+    assert "toString(n.approval_started_at) < $binding_older_than" in query
     assert "LIMIT $limit" in query
 
 

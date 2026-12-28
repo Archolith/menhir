@@ -324,7 +324,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
         where = [
             f"{_SILO_KEY_CYPHER} = $ns_key",
             f"{spec['id']} IS NOT NULL",
-            f"($after_id = '' OR {spec['id']} > $after_id)",
+            f"($after_id = '' OR toString({spec['id']}) > $after_id)",
             *spec_where,
         ]
         params: dict[str, Any] = {

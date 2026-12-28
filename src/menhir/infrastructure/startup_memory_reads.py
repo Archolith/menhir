@@ -11,11 +11,12 @@ STARTUP_READ_CLOCK = "startup_read_now"
 def startup_memory_effective_cypher(variable: str, *, dialect: CypherDialect) -> str:
     """Undated memories still qualify; do not substitute a creation/recency timestamp."""
     now = dialect.now(STARTUP_READ_CLOCK)
+    valid_at = dialect.range_operand(f"{variable}.valid_at")
     return (
         f"NOT coalesce({variable}.activation_pending, false) "
         f"AND NOT coalesce({variable}.rederive_pending, false) "
         f"AND ({variable}.valid_at IS NULL OR {variable}.valid_at = '' "
-        f"OR {variable}.valid_at <= {now})"
+        f"OR {valid_at} <= {now})"
     )
 
 

@@ -379,7 +379,7 @@ def get_session_episode_neighbors_falkor(
         WHERE {base_where}
           AND (coalesce(n.created_at, n.reference_time) < $anchor_ts
                OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
-                   AND n.uuid < $anchor_uuid))
+                   AND toString(n.uuid) < $anchor_uuid))
         {episode_erasure_filter_cypher("n")}
         WITH n
         ORDER BY coalesce(n.created_at, n.reference_time) DESC, n.uuid DESC
@@ -394,7 +394,7 @@ def get_session_episode_neighbors_falkor(
         WHERE {base_where}
           AND (coalesce(n.created_at, n.reference_time) > $anchor_ts
                OR (coalesce(n.created_at, n.reference_time) = $anchor_ts
-                   AND n.uuid > $anchor_uuid))
+                   AND toString(n.uuid) > $anchor_uuid))
         {episode_erasure_filter_cypher("n")}
         WITH n
         ORDER BY coalesce(n.created_at, n.reference_time) ASC, n.uuid ASC
@@ -440,31 +440,31 @@ def timeline_page_falkor(
         ))
     if after is not None:
         where.append(
-            "(n.valid_at > $after_valid_at "
+            "(toString(n.valid_at) > $after_valid_at "
             "OR (n.valid_at = $after_valid_at AND "
             "(coalesce(n.created_at, $epoch) > coalesce($after_created_at, $epoch) OR "
             "(coalesce(n.created_at, $epoch) = coalesce($after_created_at, $epoch) AND "
-            "n.uuid > $after_uuid))))"
+            "toString(n.uuid) > $after_uuid))))"
         )
         params["after_valid_at"] = _canonical_timeline_instant(after[0])
         params["after_created_at"] = _canonical_timeline_instant(after[1])
         params["after_uuid"] = after[2]
     if before is not None:
         where.append(
-            "(n.valid_at < $before_valid_at "
+            "(toString(n.valid_at) < $before_valid_at "
             "OR (n.valid_at = $before_valid_at AND "
             "(coalesce(n.created_at, $epoch) < coalesce($before_created_at, $epoch) OR "
             "(coalesce(n.created_at, $epoch) = coalesce($before_created_at, $epoch) AND "
-            "n.uuid < $before_uuid))))"
+            "toString(n.uuid) < $before_uuid))))"
         )
         params["before_valid_at"] = _canonical_timeline_instant(before[0])
         params["before_created_at"] = _canonical_timeline_instant(before[1])
         params["before_uuid"] = before[2]
     if window_from is not None:
-        where.append("n.valid_at >= $window_from")
+        where.append("toString(n.valid_at) >= $window_from")
         params["window_from"] = _canonical_timeline_instant(window_from)
     if window_to is not None:
-        where.append("n.valid_at <= $window_to")
+        where.append("toString(n.valid_at) <= $window_to")
         params["window_to"] = _canonical_timeline_instant(window_to)
     desc = before is not None
     direction = "DESC" if desc else "ASC"
@@ -590,7 +590,7 @@ def fetch_memory_overview_falkor(repo: Any, namespace: str | None = None) -> dic
                max(CASE WHEN conflict_live AND n.conflict_status = 'unresolved'
                         THEN CASE WHEN n.conflict_confirmed_at IS NOT NULL
                                        AND (n.conflict_created_at IS NULL
-                                            OR n.conflict_confirmed_at > n.conflict_created_at)
+                                            OR toString(n.conflict_confirmed_at) > toString(n.conflict_created_at))
                                   THEN n.conflict_confirmed_at ELSE n.conflict_created_at END
                     END) AS latest_unresolved_at,
                max(CASE WHEN conflict_live AND n.conflict_status = 'pending_llm_review'

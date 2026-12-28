@@ -312,7 +312,7 @@ MATCH (n:Entity)
 WHERE n.scope = 'CANDIDATE'
   AND n.candidate_structured IS NOT NULL
   AND (n.approval_state = 'ingesting'
-       OR (n.approval_state = 'binding' AND n.approval_started_at < $binding_older_than)
+       OR (n.approval_state = 'binding' AND toString(n.approval_started_at) < $binding_older_than)
        OR (n.approval_state = 'rejecting'
            AND coalesce(n.approval_reject_started_at, '') < $binding_older_than))
 WITH n ORDER BY coalesce(n.approval_checked_at, n.approval_started_at) LIMIT $limit

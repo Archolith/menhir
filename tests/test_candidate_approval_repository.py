@@ -256,7 +256,7 @@ def test_list_stuck_statement_includes_stale_rejecting_candidates() -> None:
     query = repo_module._list_stuck_cypher()
     assert "n.scope = 'CANDIDATE'" in query
     assert "n.approval_state = 'ingesting'" in query
-    assert "n.approval_state = 'binding' AND n.approval_started_at < $binding_older_than" in query
+    assert "n.approval_state = 'binding' AND toString(n.approval_started_at) < $binding_older_than" in query
     assert "n.approval_state = 'rejecting'" in query
     assert "coalesce(n.approval_reject_started_at, '') < $binding_older_than" in query
     assert "LIMIT $limit" in query

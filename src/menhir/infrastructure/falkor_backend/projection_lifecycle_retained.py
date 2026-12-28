@@ -58,7 +58,7 @@ class ProjectionRetainedMixin:
                 f"""
                 MATCH (w:ProjectionWorkState)
                 WHERE {_RETAINED_PREDICATE}
-                  AND w.work_key > $after_work_key
+                  AND toString(w.work_key) > $after_work_key
                 RETURN w.work_key AS work_key,
                        w.definition_id AS definition_id,
                        w.definition_version AS definition_version,
@@ -134,7 +134,7 @@ class ProjectionRetainedMixin:
             WHERE w.definition_id = $definition_id
               AND w.generation > coalesce(w.applied_generation,0)
               AND w.quarantine_generation = w.generation
-              AND w.work_key > $after_work_key
+              AND toString(w.work_key) > $after_work_key
             RETURN w.work_key AS work_key,
                    w.definition_version AS definition_version,
                    w.generation AS generation,
@@ -273,7 +273,7 @@ class ProjectionRetainedMixin:
                 p.concurrent=$concurrent, p.failed=$failed, p.note=$note, p.updated_at=$now
             WITH count(p) AS written
             MATCH (old:ProjectionPreparationReport {definition_id:$definition_id})
-            WHERE old.updated_at < $cutoff
+            WHERE toString(old.updated_at) < $cutoff
             DETACH DELETE old
             """,
             {

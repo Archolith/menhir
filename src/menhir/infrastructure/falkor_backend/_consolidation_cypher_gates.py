@@ -52,7 +52,7 @@ def _decay_delete_gate_match() -> str:
           AND NOT coalesce(n.decay_exempt, false)
           AND coalesce(n.type, 'SEMANTIC') = $read_type
           AND ($requires_target_date = false
-               OR (n.target_date IS NOT NULL AND n.target_date < $today))
+               OR (n.target_date IS NOT NULL AND toString(n.target_date) < $today))
           AND {recency} IS NOT NULL AND {recency} < $cutoff
           AND {recency} <= $read_recency
           AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count

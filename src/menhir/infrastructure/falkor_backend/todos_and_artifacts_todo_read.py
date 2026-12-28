@@ -210,7 +210,7 @@ class FalkorTodoReadMixin:
         rows = self._repo.execute(
             f"""
             MATCH (n:Todo {{status: 'open'}})
-            WHERE n.created_at IS NOT NULL AND n.created_at <= $cutoff
+            WHERE n.created_at IS NOT NULL AND toString(n.created_at) <= $cutoff
               {ns_filter}
             RETURN n.uuid AS uuid, n.content AS content, n.created_at AS created_at
             ORDER BY n.created_at ASC

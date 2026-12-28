@@ -77,7 +77,7 @@ _RECEIPT_CLEAR_PREDICATE = (
 _HEAD_PAGE_CYPHER = f"""
 // view_erase_cleanup:list_heads
 MATCH (n:Entity)
-WHERE n.uuid > $after
+WHERE toString(n.uuid) > $after
   AND {_is_view("n")}
   AND n.retired_reason IN [{_REASONS_LIST}]
 RETURN n.uuid AS uuid
@@ -128,7 +128,7 @@ RETURN v.uuid AS uuid
 _LIST_RECEIPTS_CYPHER = f"""
 // view_erase_cleanup:list_receipts
 MATCH (r:ViewProjectionRepair)
-WHERE r.repair_key > $after
+WHERE toString(r.repair_key) > $after
   AND {_RECEIPT_CLEAR_PREDICATE}
 RETURN r.repair_key AS repair_key
 ORDER BY repair_key

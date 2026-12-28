@@ -441,12 +441,17 @@ class TypedAssertionWriteMixin:
         new receipt namespaces use the canonical silo key, so blank/default rows match an explicit
         default scope.
         """
+        dialect = dialect_for(self._neo4j)
         assertion_silo_key = silo_key_cypher("a")
         ns_pred = f" AND {assertion_silo_key} IN $namespaces" if namespaces is not None else ""
         due_ns_pred = f" AND {silo_key_cypher('due')} IN $namespaces" if namespaces is not None else ""
+        due_valid_at = dialect.range_operand("due.valid_at")
+        due_recorded_at = dialect.range_operand("due.recorded_at")
+        valid_at = dialect.range_operand("a.valid_at")
+        recorded_at = dialect.range_operand("a.recorded_at")
         activation_key = (
             repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
-            if dialect_for(self._neo4j).native
+            if dialect.native
             else "'TIME_ACTIVATION\u001f' + a.assertion_id"
         )
         # Fence-closed rule (P): no repair row is created in a namespace whose fence lists an erase.
@@ -462,8 +467,8 @@ class TypedAssertionWriteMixin:
             MATCH (due:TypedAssertion)
             WHERE NOT coalesce(due.superseded, false)
               AND NOT coalesce(due.binding_pending, false)
-              AND due.valid_at <= {self._instant_expression('as_of')}
-              AND coalesce(due.activation_pending, due.valid_at > due.recorded_at){due_ns_pred}
+              AND {due_valid_at} <= {self._instant_expression('as_of')}
+              AND coalesce(due.activation_pending, {due_valid_at} > {due_recorded_at}){due_ns_pred}
             {fence_idle_match_cypher("due", fence_var="pre")}
             WITH due, pre WHERE {fence_idle_cypher("pre")}
             WITH due ORDER BY due.valid_at ASC, due.assertion_id ASC LIMIT $limit
@@ -478,8 +483,8 @@ class TypedAssertionWriteMixin:
             MATCH (a:TypedAssertion {{assertion_id: chosen_id}})
             WHERE NOT coalesce(a.superseded, false)
               AND NOT coalesce(a.binding_pending, false)
-              AND a.valid_at <= {self._instant_expression('as_of')}
-              AND coalesce(a.activation_pending, a.valid_at > a.recorded_at){ns_pred}
+              AND {valid_at} <= {self._instant_expression('as_of')}
+              AND coalesce(a.activation_pending, {valid_at} > {recorded_at}){ns_pred}
               AND {fence_key_cypher("a")} IN open_keys
             WITH a ORDER BY a.valid_at ASC, a.assertion_id ASC
             SET a.activation_pending = false, a.activation_claimed_at = {self._instant_expression(None)}

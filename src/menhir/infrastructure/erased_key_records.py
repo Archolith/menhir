@@ -48,7 +48,7 @@ _CANDIDATE_COLUMNS = (
 #: per node is built in Python. Only the group_id term of the predicate can match an ``:Entity``.
 _CANDIDATE_NAMESPACE_SELECT = (
     f"MATCH (n:Entity) WHERE ({_NAMESPACE_ERASE_START}) AND n.candidate_cluster_id IS NOT NULL "
-    f"AND n.uuid > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
+    f"AND toString(n.uuid) > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
     "ORDER BY cursor LIMIT $limit"
 )
 
@@ -165,7 +165,7 @@ def record_namespace_keys(
             scope = f"{scope}\n               OR {tenant_scope_cypher('n')}"
             params.update(tenant_scope_params(logical_namespace))
         select = (
-            f"MATCH (n:{label}) WHERE ({scope}) AND n.{key_property} > $after "
+            f"MATCH (n:{label}) WHERE ({scope}) AND toString(n.{key_property}) > $after "
             f"RETURN n.{key_property} AS key, {_RETURN} ORDER BY key LIMIT $limit"
         )
         after = ""
