@@ -284,8 +284,8 @@ class IngestQueueMixin:
         if reenable is not None:
             try:
                 revoked = await asyncio.to_thread(reenable, limit=limit)
-            except Exception:
-                logger.exception("Verbatim-skip re-enable sweep failed; retried next pass")
+            except Exception as exc:  # noqa: BLE001 - a failed sweep must not stall recovery
+                logger.error("Verbatim-skip re-enable sweep failed (%s); retried next pass", type(exc).__name__)
             else:
                 if revoked:
                     logger.warning("Re-enabled %d verbatim-skipped client episodes", len(revoked))
@@ -334,9 +334,9 @@ class IngestQueueMixin:
         retry_after_s = self._session_window_retry_after(budget_key)
         if retry_after_s is not None:
             logger.warning(
-                "LLM session budget exceeded for key %s (%d calls in %ds). "
+                "LLM session budget exceeded for episode %s (%d calls in %ds). "
                 "Episode queued for retry in %.1fs.",
-                budget_key,
+                episode_uuid,
                 len(self._session_llm_call_times.get(budget_key, ())),
                 self._budget_settings_window_s,
                 retry_after_s,

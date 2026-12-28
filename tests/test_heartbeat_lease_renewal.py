@@ -468,13 +468,14 @@ class _FlakyAdapter:
 @pytest.mark.unit
 @pytest.mark.asyncio
 @pytest.mark.parametrize("renewing", [True, False], ids=["renewing", "legacy"])
-async def test_loop_survives_a_neo4j_driver_error(renewing: bool, isolated_telemetry_db) -> None:
+async def test_loop_survives_a_neo4j_driver_error(renewing: bool, isolated_telemetry_db, caplog) -> None:
     """Breaks if the loop's except clause narrows back to (OSError, RuntimeError):
     neo4j.exceptions.ServiceUnavailable is neither, so one driver blip would kill the task
     and the lease would lapse with a live worker."""
     from neo4j.exceptions import ServiceUnavailable
 
-    adapter = _FlakyAdapter(ServiceUnavailable("connection reset"))
+    caplog.set_level("DEBUG", logger="menhir.services.ingest_worker")
+    adapter = _FlakyAdapter(ServiceUnavailable("PRIVATE_DRIVER_DETAIL"))
     worker = _worker(adapter)
     stop = asyncio.Event()
     claim = object() if renewing else None
@@ -486,6 +487,8 @@ async def test_loop_survives_a_neo4j_driver_error(renewing: bool, isolated_telem
     assert not task.done(), "loop ended after a single driver error"
     stop.set()
     await _finish(task)  # re-raises if an exception escaped
+    assert "PRIVATE_DRIVER_DETAIL" not in caplog.text
+    assert "ServiceUnavailable" in caplog.text
     assert task.exception() is None
 
 

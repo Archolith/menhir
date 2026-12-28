@@ -212,3 +212,22 @@ async def test_the_pre_attempt_gate_does_not_allocate_an_empty_window() -> None:
             assert await svc._check_session_budget(f"ep-{i}", f"never-used-{i}") is None
 
     assert _ledger(svc) == {}, "a read-path budget check allocated ledger entries"
+
+
+@pytest.mark.asyncio
+async def test_budget_diagnostics_keep_session_private_and_retryable(caplog) -> None:
+    from menhir.infrastructure.observability import LLMUsageEvent
+    from menhir.services.enrichment_failures import is_session_window_refusal
+    from menhir.services.ingest_worker import LlmBudgetExceeded
+
+    svc = _service(max_calls=1)
+    key = "PRIVATE_SESSION_MARKER"
+    assert svc.reserve_session_llm_call(key)
+    assert await svc._check_session_budget("episode-a", key) is not None
+    with pytest.raises(LlmBudgetExceeded) as failure:
+        svc._record_episode_llm_usage(
+            "episode-a", LLMUsageEvent(kind="chat", phase="started"), budget_key=key,
+        )
+    assert is_session_window_refusal(failure.value, error_type="LlmBudgetExceeded")
+    assert key not in caplog.text
+    assert key not in str(failure.value)

@@ -191,3 +191,21 @@ async def test_recover_runs_when_allowed(monkeypatch) -> None:
     adapter.list_pending_episode_uuids = MagicMock(return_value=[])
     service._enqueue_pending_episode = AsyncMock()
     assert await service._recover_stale_episode_leases() == (2, 0)
+
+
+@pytest.mark.asyncio
+async def test_idle_recovery_retries_after_driver_error_and_remains_cancellable(monkeypatch, caplog) -> None:
+    service = _service()
+    # Force two idle polls without depending on wall-clock time.
+    poll = AsyncMock(side_effect=[TimeoutError(), TimeoutError()])
+    monkeypatch.setattr(service._queue(), "get", poll)
+    recover = AsyncMock(side_effect=[OSError("PRIVATE_DRIVER_DETAILS"), asyncio.CancelledError()])
+    monkeypatch.setattr(service, "_recover_stale_episode_leases", recover)
+
+    with pytest.raises(asyncio.CancelledError):
+        await service._enrichment_worker_loop()
+
+    assert poll.await_count == recover.await_count == 2
+    assert "Idle lease recovery failed" in caplog.text
+    assert "OSError" in caplog.text
+    assert "PRIVATE_DRIVER_DETAILS" not in caplog.text

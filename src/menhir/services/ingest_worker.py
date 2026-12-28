@@ -151,7 +151,13 @@ class IngestWorkerMixin:
                 task = asyncio.current_task()
                 if task is not None and task.cancelling():
                     raise asyncio.CancelledError from None
-                await self._recover_stale_episode_leases(limit=100)
+                try:
+                    await self._recover_stale_episode_leases(limit=100)
+                except Exception as exc:  # noqa: BLE001 - keep the consumer alive across driver failures
+                    logger.warning(
+                        "Idle lease recovery failed (%s); retrying on next idle poll",
+                        type(exc).__name__,
+                    )
                 continue
             try:
                 await self._process_pending_episode(episode_uuid)
@@ -164,12 +170,10 @@ class IngestWorkerMixin:
                 )
                 logger.warning("%s episode_id=%s; releasing the claim as failed", reason, episode_uuid)
                 await self._release_replay_failure(episode_uuid, reason)
-            except (
-                Exception
-            ):  # worker loop: log and continue to avoid killing the worker
-                logger.exception(
-                    "Unexpected pending enrichment worker failure episode_id=%s",
-                    episode_uuid,
+            except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
+                logger.error(
+                    "Unexpected pending enrichment worker failure episode_id=%s (%s)",
+                    episode_uuid, type(failure).__name__,
                 )
             finally:
                 self._queued_episode_ids.discard(episode_uuid)
@@ -184,8 +188,11 @@ class IngestWorkerMixin:
                 reason,
                 worker_id=self._worker_id,
             )
-        except Exception:
-            logger.exception("%s release failed episode_id=%s; lease recovery retries", reason, episode_uuid)
+        except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
+            logger.error(
+                "%s release failed episode_id=%s (%s); lease recovery retries",
+                reason, episode_uuid, type(failure).__name__,
+            )
 
     async def _process_pending_episode(self, episode_uuid: str) -> None:
         # Single-process rule: only the scheduler-lease holder claims. The episode stays PENDING for
@@ -388,7 +395,7 @@ class IngestWorkerMixin:
             logger.warning(
                 "Circuit open for graphiti — requeueing episode %s: %s",
                 episode_uuid,
-                exc,
+                type(exc).__name__,
             )
             retry_after_s = 30.0
             if exc.snapshot.get("reason"):
@@ -430,9 +437,10 @@ class IngestWorkerMixin:
                             claim_fence,
                             fence_exc.reason,
                         )
-                    except Exception:
-                        logger.exception(
-                            "Fenced requeue failed episode_id=%s; lease recovery retries", episode_uuid
+                    except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
+                        logger.error(
+                            "Fenced requeue failed episode_id=%s (%s); lease recovery retries",
+                            episode_uuid, type(failure).__name__,
                         )
                     return
                 # Permanent and unknown reasons do not use the fenced requeue path. Persist the
@@ -529,8 +537,11 @@ class IngestWorkerMixin:
                 claim_started_at=claimed.get("processing_started_at"),
                 coverage=self._no_extraction_coverage("verbatim_skipped"),
             )
-        except Exception:
-            logger.exception("Verbatim skip check failed episode_id=%s; extracting", episode_uuid)
+        except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
+            logger.error(
+                "Verbatim skip check failed episode_id=%s (%s); extracting",
+                episode_uuid, type(failure).__name__,
+            )
             return False
         if not projection_uuid:
             return False
@@ -553,10 +564,10 @@ class IngestWorkerMixin:
             revoked = await asyncio.to_thread(reenable, projection_uuid=projection_uuid)
             for client_uuid in revoked or ():
                 await self._enqueue_pending_episode(client_uuid)
-        except Exception:
-            logger.exception(
-                "Verbatim-skip re-enable failed projection=%s; lease recovery retries",
-                projection_uuid,
+        except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
+            logger.error(
+                "Verbatim-skip re-enable failed projection=%s (%s); lease recovery retries",
+                projection_uuid, type(failure).__name__,
             )
 
     def _record_episode_llm_usage(
@@ -623,9 +634,8 @@ class IngestWorkerMixin:
                     # Reserved (the window is debited, so the measurement is honest) but not
                     # refused, for the same reason as the per-job branch above.
                     logger.warning(
-                        "Session LLM budget WOULD refuse a call for key %s while episode %s was "
+                        "Session LLM budget WOULD refuse a call while episode %s was "
                         "running (report-only)",
-                        budget_key,
                         episode_uuid,
                     )
                     # Deliberately NOT `return`: the raise below skips the usage write, but a
@@ -633,13 +643,12 @@ class IngestWorkerMixin:
                     # calls it exists to count.
                 else:
                     logger.warning(
-                        "Session LLM budget exhausted for key %s while episode %s was running "
+                        "Session LLM budget exhausted while episode %s was running "
                         "-- refusing the call",
-                        budget_key,
                         episode_uuid,
                     )
                     raise LlmBudgetExceeded(
-                        f"session {budget_key} exhausted its LLM call budget "
+                        "session exhausted its LLM call budget "
                         f"(limit {self._budget_settings_max_calls} calls per "
                         f"{self._budget_settings_window_s}s)"
                     )
@@ -662,14 +671,14 @@ class IngestWorkerMixin:
                 # A provider error can quote the prompt; this write checks no erase (#895).
                 error=content_free_failure_text(event.error) if event.error else event.error,
             )
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as failure:
             logger.debug(
-                "Failed to record LLM usage for episode=%s kind=%s phase=%s endpoint=%s",
+                "Failed to record LLM usage for episode=%s kind=%s phase=%s endpoint=%s (%s)",
                 episode_uuid,
                 event.kind,
                 event.phase,
                 event.endpoint,
-                exc_info=True,
+                type(failure).__name__,
             )
         try:
             details = {
@@ -701,14 +710,14 @@ class IngestWorkerMixin:
                 scheduler_task=scheduler_task,
                 details=details or None,
             )
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as failure:
             logger.debug(
-                "Failed to record episode task event for episode=%s kind=%s phase=%s endpoint=%s",
+                "Failed to record episode task event for episode=%s kind=%s phase=%s endpoint=%s (%s)",
                 episode_uuid,
                 event.kind,
                 event.phase,
                 event.endpoint,
-                exc_info=True,
+                type(failure).__name__,
             )
         record_llm_usage_event(event=event, episode_uuid=episode_uuid)
 
@@ -756,7 +765,7 @@ class IngestWorkerMixin:
                     state="completed",
                     episode_uuid=episode_uuid,
                 )
-            except Exception:
+            except Exception as failure:  # noqa: BLE001 - report only the failure type and continue
                 # Driver errors (ServiceUnavailable, SessionExpired, TransientError) are not
                 # OSError/RuntimeError; one blip must not end the heartbeat and lapse the lease.
                 record_lifecycle_event(
@@ -767,7 +776,7 @@ class IngestWorkerMixin:
                 )
                 log_failure = logger.warning if claim_started_at is not None else logger.debug
                 log_failure(
-                    "Failed to refresh processing heartbeat for %s",
+                    "Failed to refresh processing heartbeat for %s (%s)",
                     episode_uuid,
-                    exc_info=True,
+                    type(failure).__name__,
                 )
