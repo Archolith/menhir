@@ -665,6 +665,10 @@
   "src/menhir/infrastructure/falkor_backend/verbatim_replay.py": {
     "query": 3
   },
+  "src/menhir/infrastructure/falkor_edge_indexes.py": {
+    "construction": 1,
+    "query": 2
+  },
   "src/menhir/infrastructure/falkor_schema.py": {
     "construction": 3,
     "query": 22

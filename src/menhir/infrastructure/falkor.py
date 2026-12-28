@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
 from menhir.domain.episode_nodes import graphiti_episode_cypher
+from menhir.infrastructure.falkor_edge_indexes import rebuild_edge_indexes
 from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
@@ -469,7 +470,7 @@ class FalkorLiteRepository:
                 try:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
                     # The new server's socket file can exist just before it accepts connections, so
-                    # opening retries. Opening writes nothing; every later command must not retry.
+                    # opening retries. Connecting writes nothing; every later command must not retry.
                     # The retries also apply while a large file loads: up to about a minute.
                     db = FalkorDB(
                         str(self.path), retry=Retry(ConstantBackoff(0.05), 10), socket_timeout=None
@@ -479,6 +480,8 @@ class FalkorLiteRepository:
                         db.client.execute_command(
                             "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
                         )
+                        # Before anyone else can use this server: loaded edge indexes miss some edges.
+                        rebuild_edge_indexes(db, self.database)
                     except BaseException:
                         with contextlib.suppress(Exception):  # keep the first error
                             db.close()
