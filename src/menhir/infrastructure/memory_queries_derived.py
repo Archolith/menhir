@@ -25,60 +25,54 @@ ABSORBED_BLOCK_SEPARATOR_CYPHER = json.dumps(ABSORBED_BLOCK_SEPARATOR)
 
 #: #902: the uuids whose text goes from holder ``h``: the cut set, and every memory whose block in
 #: ``h`` carries the text of one of them (``absorbed_via``, ``<source>><carrier>``).
-_HOLDER_CUT = (
-    "(cut_uuids + [v IN coalesce(h.absorbed_via, []) "
-    "WHERE any(c IN cut_uuids WHERE v STARTS WITH (c + '>')) | split(v, '>')[1]])"
-)
+def _holder_cut(dialect: CypherDialect) -> str:
+    c_gt = dialect.join_text(["c", "'>'"])
+    return (
+        "(cut_uuids + [v IN coalesce(h.absorbed_via, []) "
+        f"WHERE any(c IN cut_uuids WHERE v STARTS WITH ({c_gt})) | split(v, '>')[1]])"
+    )
+
 
 #: Whether ``h`` took in the text of ``u``, directly or inside another memory's block.
-_ABSORBED = (
-    "(u IN coalesce(h.absorbed_from, []) "
-    "OR any(v IN coalesce(h.absorbed_via, []) WHERE v ENDS WITH ('>' + u)))"
-)
+def _absorbed(dialect: CypherDialect) -> str:
+    gt_u = dialect.join_text(["'>'", "u"])
+    return (
+        "(u IN coalesce(h.absorbed_from, []) "
+        f"OR any(v IN coalesce(h.absorbed_via, []) WHERE v ENDS WITH ({gt_u})))"
+    )
 
 
-def _absorbed_block_cut(expr: str) -> str:
-    """Cypher: ``expr`` with every absorbed block whose source is in :data:`_HOLDER_CUT` removed
+def _absorbed_block_cut(expr: str, dialect: CypherDialect) -> str:
+    """Cypher: ``expr`` with every absorbed block whose source is in :func:`_holder_cut` removed
     (null stays null)."""
     sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
+    holder_cut = _holder_cut(dialect)
+    u_paren = dialect.join_text(["u", "')'"])
+    if dialect.native:
+        kept = (
+            f"[p IN tail(split({expr}, {sep})) "
+            f"WHERE NOT coalesce(any(u IN {holder_cut} WHERE p STARTS WITH ({u_paren})), false)]"
+        )
+        pieces = (
+            f"CASE WHEN {expr} IS NULL THEN null WHEN {expr} = '' THEN [''] "
+            f"ELSE [head(split({expr}, {sep}))] + {kept} END"
+        )
+        return f"string.join({pieces}, {sep})"
     return (
         f"CASE WHEN {expr} IS NULL THEN null ELSE reduce(acc = head(split({expr}, {sep})), "
-        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN {_HOLDER_CUT} "
-        f"WHERE p STARTS WITH (u + ')')) THEN acc ELSE acc + {sep} + p END) END"
+        f"p IN tail(split({expr}, {sep})) | CASE WHEN any(u IN {holder_cut} "
+        f"WHERE p STARTS WITH ({u_paren})) THEN acc ELSE acc + {sep} + p END) END"
     )
 
 
-def _has_block(expr: str) -> str:
+def _has_block(expr: str, dialect: CypherDialect) -> str:
     """Cypher: whether ``expr`` holds the absorbed block of ``u``. Never true for ``h`` itself: a
     block headed by its own id is an older copy, and cutting it leaves ``h``'s own words."""
+    sep_u_paren = dialect.join_text([ABSORBED_BLOCK_SEPARATOR_CYPHER, "u", "')'"])
     return (
         f"(coalesce(u <> h.uuid, true) AND "
-        f"coalesce({expr}, '') CONTAINS ({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')'))"
+        f"coalesce({expr}, '') CONTAINS ({sep_u_paren}))"
     )
-
-
-_IN_CONTENT = _has_block("h.content")
-_IN_ORIGINAL = _has_block("h.original_content")
-
-#: #902: a cut source the holder absorbed, whose block is no longer in ``content``: the content was
-#: rewritten by a model (compression, rehydration merge) and can restate it.
-_CONTENT_RESTATES = (
-    f"({_ABSORBED} OR {_IN_ORIGINAL}) AND NOT {_IN_CONTENT}"
-)
-
-#: #902: ``original_content`` is clean once cut, so the holder can go back to it. Either it is the
-#: body a marked compression replaced, and still has the block of every cut source the holder
-#: absorbed (also after the holder was woken up), or it is the snapshot from before the first
-#: absorption, on a holder no model has rewritten (a duplicate merge replaced its content).
-_ORIGINAL_RESTORABLE = (
-    "((h.freshness = 'COMPRESSED' OR h IN restating) "
-    "AND h.compressed_summary_sha256 IS NOT NULL "
-    f"AND all(u IN {_HOLDER_CUT} WHERE u IS NULL "
-    f"OR NOT ({_ABSORBED} OR {_IN_CONTENT}) OR {_IN_ORIGINAL})) "
-    "OR (h IN restating AND h.original_content IS NOT NULL "
-    "AND coalesce(h.freshness, 'ACTIVE') = 'ACTIVE' AND h.compressed_summary_sha256 IS NULL "
-    "AND coalesce(toInteger(h.rehydration_count), 0) = 0)"
-)
 
 #: Keys a shared entity keeps through a derived erasure on FalkorDB (CF-330): the structural keys,
 #: the summary (blanked, then re-derived) and the rederive state. The Neo4j form keeps any key
@@ -120,6 +114,23 @@ class DerivedErasureMixin(MemoryQueryBase):
     @staticmethod
     def _render_erasure(template: str, dialect: CypherDialect) -> str:
         """Fill the engine-specific slots of a derived-erasure template (#1220)."""
+        sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
+        c_gt = dialect.join_text(["c", "'>'"])
+        sep_u_paren = dialect.join_text([sep, "u", "')'"])
+        holder_cut = _holder_cut(dialect)
+        absorbed = _absorbed(dialect)
+        in_content = _has_block("h.content", dialect)
+        in_original = _has_block("h.original_content", dialect)
+        content_restates = f"({absorbed} OR {in_original}) AND NOT {in_content}"
+        original_restorable = (
+            "((h.freshness = 'COMPRESSED' OR h IN restating) "
+            "AND h.compressed_summary_sha256 IS NOT NULL "
+            f"AND all(u IN {holder_cut} WHERE u IS NULL "
+            f"OR NOT ({absorbed} OR {in_content}) OR {in_original})) "
+            "OR (h IN restating AND h.original_content IS NOT NULL "
+            "AND coalesce(h.freshness, 'ACTIVE') = 'ACTIVE' AND h.compressed_summary_sha256 IS NULL "
+            "AND coalesce(toInteger(h.rehydration_count), 0) = 0)"
+        )
         return (
             template.replace("__NOW__", dialect.now("erasure_now"))
             .replace("__EID_X__", dialect.element_id("x"))
@@ -135,6 +146,26 @@ class DerivedErasureMixin(MemoryQueryBase):
                     prefixed=_ENTITY_REDERIVE_KEYS,
                 ),
             )
+            .replace("__C_GT__", c_gt)
+            .replace("__SEP_U_PAREN__", sep_u_paren)
+            .replace("__HOLDER_CUT__", holder_cut)
+            .replace("__RESTATES__", content_restates)
+            .replace("__IN_ORIGINAL__", in_original)
+            .replace("__IN_CONTENT__", in_content)
+            .replace("__RESTORABLE__", original_restorable)
+            .replace("__CUT__(h.content)", _absorbed_block_cut("h.content", dialect))
+            .replace(
+                "__CUT__(h.original_content)",
+                _absorbed_block_cut("h.original_content", dialect),
+            )
+            .replace("__REPAIR_KEY_H__", dialect.join_text(["$node_uuid", r"'\u001f'", "h.uuid"]))
+            .replace(
+                "__REPAIR_KEY_X__",
+                dialect.join_text([
+                    "$node_uuid", r"'\u001f'", f"coalesce(x.uuid, {dialect.element_id('x')})"
+                ]),
+            )
+            .replace("__REPAIR_KEY_E__", dialect.join_text(["$node_uuid", r"'\u001f'", "e.uuid"]))
         )
 
     @classmethod
@@ -148,10 +179,10 @@ class DerivedErasureMixin(MemoryQueryBase):
         WHERE NOT h.uuid IN $erased_uuids AND NOT h.uuid IN __DELETED__
           AND (any(u IN coalesce(h.absorbed_from, []) WHERE u IN cut_uuids)
                OR any(v IN coalesce(h.absorbed_via, [])
-                      WHERE any(c IN cut_uuids WHERE v STARTS WITH (c + '>')))
+                      WHERE any(c IN cut_uuids WHERE v STARTS WITH (__C_GT__)))
                OR any(u IN cut_uuids
-                      WHERE coalesce(h.content, '') CONTAINS (__ABSORB_SEP__ + u + ')')
-                         OR coalesce(h.original_content, '') CONTAINS (__ABSORB_SEP__ + u + ')')))
+                      WHERE coalesce(h.content, '') CONTAINS (__SEP_U_PAREN__)
+                         OR coalesce(h.original_content, '') CONTAINS (__SEP_U_PAREN__)))
           __HOLDER_NS_FILTER__
         WITH __CARRY__ cut_uuids,
              [x IN collect(DISTINCT h) WHERE x IS NOT NULL] AS holders
@@ -197,7 +228,7 @@ class DerivedErasureMixin(MemoryQueryBase):
                 h.absorbed_via = CASE WHEN __NO_TEXT__ THEN [] ELSE h.absorbed_via END
         )
         FOREACH (h IN holders |
-            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + h.uuid})
+            MERGE (rr:DerivedRederiveRepair {repair_key: __REPAIR_KEY_H__})
             ON CREATE SET rr.item_uuid = h.uuid,
                           rr.item_kind = 'entity',
                           rr.namespace = CASE
@@ -215,16 +246,6 @@ class DerivedErasureMixin(MemoryQueryBase):
         )
         """
     ).replace(
-        "__RESTORABLE__", _ORIGINAL_RESTORABLE
-    ).replace("__RESTATES__", _CONTENT_RESTATES).replace(
-        "__IN_ORIGINAL__", _IN_ORIGINAL
-    ).replace(
-        "__IN_CONTENT__", _IN_CONTENT
-    ).replace(
-        "__CUT__(h.content)", _absorbed_block_cut("h.content")
-    ).replace(
-        "__CUT__(h.original_content)", _absorbed_block_cut("h.original_content")
-    ).replace("__HOLDER_CUT__", _HOLDER_CUT).replace(
         "__NO_TEXT__", "coalesce(h.content, '') = '' AND coalesce(h.original_content, '') = ''"
     ).replace(
         "__ABSORB_SEP__", ABSORBED_BLOCK_SEPARATOR_CYPHER
@@ -290,7 +311,7 @@ class DerivedErasureMixin(MemoryQueryBase):
         )
         FOREACH (x IN live_edges |
             MERGE (rr:DerivedRederiveRepair {
-                repair_key: $node_uuid + '\\u001f' + coalesce(x.uuid, __EID_X__)
+                repair_key: __REPAIR_KEY_X__
             })
             ON CREATE SET rr.item_uuid = coalesce(x.uuid, __EID_X__),
                           rr.item_kind = 'fact',
@@ -565,7 +586,7 @@ class DerivedErasureMixin(MemoryQueryBase):
             __ENTITY_KEEP_ONLY__
         )
         FOREACH (e IN shared |
-            MERGE (rr:DerivedRederiveRepair {repair_key: $node_uuid + '\\u001f' + e.uuid})
+            MERGE (rr:DerivedRederiveRepair {repair_key: __REPAIR_KEY_E__})
             ON CREATE SET rr.item_uuid = e.uuid,
                           rr.item_kind = 'entity',
                           rr.namespace = $namespace_key,

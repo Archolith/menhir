@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt, run_checked
 from menhir.infrastructure.erasure_fence_attempts import FenceStore
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -72,7 +73,7 @@ def _probe_identities(repo: FenceStore, label: str, ids: list[int]) -> list[dict
         repo.execute(
             f"""
             MATCH (n:{label}) WHERE id(n) IN $ids
-            RETURN id(n) AS id, {identity_cypher('n')} AS identity, n.uuid AS uuid,
+            RETURN id(n) AS id, {identity_cypher('n', dialect=FALKOR)} AS identity, n.uuid AS uuid,
                    {op} AS op
             """,
             params={"ids": ids},
@@ -169,7 +170,7 @@ def _delete_selected(repo: FenceStore, label: str, rows: list[dict[str, Any]]) -
         UNWIND $rows AS r
         MATCH (n:{label})
         WHERE id(n) = r.id
-        WITH n, r.identity AS expected, {identity_cypher('n')} AS identity
+        WITH n, r.identity AS expected, {identity_cypher('n', dialect=FALKOR)} AS identity
         WHERE identity = expected
         WITH collect(n) AS doomed, collect(id(n)) AS doomed_ids
         FOREACH (d IN doomed | DETACH DELETE d)
@@ -384,7 +385,7 @@ def _apply_view_writes(
                     v.last_accessed = $now
                 REMOVE v.ss_view_key_current)
             FOREACH (_ IN CASE WHEN was_current AND NOT was_retired THEN [1] ELSE [] END |
-                MERGE (rr:ViewProjectionRepair {{repair_key: $repair_key_prefix + view_uuid}})
+                MERGE (rr:ViewProjectionRepair {{repair_key: {FALKOR.join_text(["$repair_key_prefix", "view_uuid"])}}})
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'TURN_EVIDENCE_NAMESPACE_PURGE',
                               rr.view_uuid = view_uuid,

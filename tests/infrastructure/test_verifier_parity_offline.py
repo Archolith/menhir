@@ -409,7 +409,10 @@ def test_flag_referencing_beliefs_sets_recall_review_props_with_fences() -> None
 
     query, params = stub.calls[0]
     assert "b.needs_review = true" in query
-    assert "b.review_reason = 'verifier value changed to ' + $display" in query
+    assert (
+        "b.review_reason = string.join(CASE WHEN $display IS NULL THEN null "
+        "ELSE ['verifier value changed to ', $display] END, '')"
+    ) in query
     assert "b.review_flagged_at = $at" in query
     assert "verifier_stale" not in query
     assert non_derived_view_cypher("b") in query

@@ -46,7 +46,7 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
           AND e['erasure_leftover_of'] IS NULL
           AND e.name STARTS WITH 'episode-'
         WITH e, right(e.name, 36) AS owner_id
-        WHERE e.name ENDS WITH ('-' + owner_id) AND e.uuid <> owner_id
+        WHERE e.name ENDS WITH ({dialect.join_text(["'-'", "owner_id"])}) AND e.uuid <> owner_id
         OPTIONAL MATCH (n:Episodic)
         WHERE n.uuid = owner_id
         WITH e, owner_id, n,

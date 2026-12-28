@@ -10,6 +10,7 @@ from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.typed_assertion import (
     IDENTITY_VERSION, AssertionRebindFenced, TypedAssertion, normalize_scalar,
 )
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -79,6 +80,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
+        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
@@ -108,7 +110,7 @@ class TypedAssertionReconciliationMixin:
             // journal the per-op lineage entry (DB-unique on rebind_key = op + assertion_id), persist
             // the assertion's namespace so an unmerge can restore this op's rebinds scoped by silo.
             FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
-                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                MERGE (r:AssertionRebind {{rebind_key: {rebind_key}}})
                   ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
                                 r.from_uuid = $absorbed, r.to_uuid = $survivor,
                                 r.source_key = a.source_key, r.namespace = a.namespace,
@@ -176,6 +178,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
+        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $original}})
@@ -206,7 +209,7 @@ class TypedAssertionReconciliationMixin:
                  CASE WHEN refused_keys = 0 AND size(fresh) > 0 THEN fresh ELSE [null] END AS movable
             UNWIND movable AS a
             FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
-                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                MERGE (r:AssertionRebind {{rebind_key: {rebind_key}}})
                   ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
                                 r.from_uuid = $original, r.to_uuid = $new,
                                 r.source_key = a.source_key, r.namespace = a.namespace,

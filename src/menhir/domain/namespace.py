@@ -301,7 +301,9 @@ def verified_memory_scope_cypher(variable: str = "n") -> str:
     )
 
 
-def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY) -> str:
+def tenant_scope_cypher(
+    variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY, always_scoped: bool = False
+) -> str:
     """One Cypher predicate for "this row belongs to the caller's silo" (CF-127).
 
     "Tenant" in the name means namespace scope, not an access boundary (see the module docstring).
@@ -317,6 +319,10 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
     ``($tenant_namespaces IS NULL OR ...)``, so a caller ALWAYS includes it and passes ``None``
     for the unscoped case. "Forgot to add the predicate" is the failure this exists to prevent,
     so the predicate must not be the thing you can forget.
+
+    ``always_scoped=True`` drops the ``IS NULL`` arm, for a caller that includes the predicate only
+    when it has a scope: that arm keeps both databases from using the property's index. A ``None``
+    parameter then matches nothing instead of everything.
 
     **It matches BOTH persisted spellings of the default silo, which the existing idiom does
     not.** ``coalesce(n.namespace, n.group_id, 'default')`` -- the spelling at
@@ -354,6 +360,8 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
         # Strict property-only selectors do not infer tenancy from another property.
         attribute = "group_id" if scheme is TenancyScheme.GRAPHITI_GROUP else "namespace"
         silo = f"{variable}.{attribute}"
+    if always_scoped:
+        return f"{silo} IN ${_TENANT_PARAM}"
     return f"(${_TENANT_PARAM} IS NULL OR {silo} IN ${_TENANT_PARAM})"
 
 

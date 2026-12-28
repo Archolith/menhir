@@ -174,9 +174,10 @@ class ErasureFenceRepository:
     def rederive_flagged_uuids(self, erased: set[str]) -> set[str]:
         if not erased:
             return set()
+        prefix = dialect_for(self._store).join_text(["u", "$sep"])
         rows = self._store.execute(
             "UNWIND $uuids AS u MATCH (rr:DerivedRederiveRepair) "
-            "WHERE rr.repair_key STARTS WITH (u + $sep) RETURN DISTINCT rr.item_uuid AS uuid",
+            f"WHERE rr.repair_key STARTS WITH ({prefix}) RETURN DISTINCT rr.item_uuid AS uuid",
             params={"uuids": sorted(erased), "sep": "\x1f"},
         )
         return {str(row["uuid"]) for row in rows if row.get("uuid")} - erased

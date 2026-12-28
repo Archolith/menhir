@@ -1,18 +1,25 @@
-"""Index-backed node and edge similarity search for Graphiti's Neo4j driver (#574).
+"""Menhir's search interface for Graphiti's drivers (#574, shared keyword ranking).
 
 Graphiti routes all twelve of its search primitives through ``driver.search_interface`` when one
-is set. ``MenhirSearchInterface`` answers the two vector searches from a Neo4j vector index when
-that is safe (see ``vector_indexes``) and hands everything else -- and every vector search it
-cannot answer from the index -- to Graphiti's stock functions through a driver view with no
-search interface, so the stock path runs exactly as it does without the hook.
+is set. ``MenhirSearchInterface`` answers two of them itself and hands everything else -- and
+every vector search it cannot answer from the index -- to Graphiti's stock functions through a
+driver view with no search interface, so the stock path runs exactly as it does without the hook.
+
+* The two vector searches come from a Neo4j vector index when that is safe (see
+  ``vector_indexes``).
+* The four keyword searches (entity, fact, episode, community) are ranked by Menhir, identically
+  on Neo4j and on FalkorDB (see ``graphiti_keyword_search``), and share a limiter of four
+  concurrent searches per interface.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from functools import partial
 from typing import Any
 
-from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.driver import GraphDriver, GraphProvider
 from graphiti_core.driver.search_interface.search_interface import SearchInterface
 from graphiti_core.edges import get_entity_edge_from_record
 from graphiti_core.models.edges.edge_db_queries import get_entity_edge_return_query
@@ -20,12 +27,23 @@ from graphiti_core.models.nodes.node_db_queries import get_entity_node_return_qu
 from graphiti_core.nodes import get_entity_node_from_record
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import (
+    SearchFilters,
     edge_search_filter_query_constructor,
     node_search_filter_query_constructor,
 )
 from pydantic import PrivateAttr
 
+from menhir.infrastructure import graphiti_keyword_search as keyword_search
 from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
+from menhir.infrastructure.graphiti_keyword_search import KeywordSearchLimiter
+from menhir.infrastructure.search_step_records import (
+    SearchStepRecord,
+    emit_search_step,
+    filter_sha256,
+    ranked_text_sha256,
+    record_search_failure,
+    search_step_sink,
+)
 from menhir.infrastructure.vector_indexes import (
     ENTITY_NAME_EMBEDDING,
     RELATES_TO_FACT_EMBEDDING,
@@ -80,15 +98,48 @@ def _edge_filter_is_selective(search_filter: Any) -> bool:
     )
 
 
+def _result_uuid(item: object) -> str:
+    """The item's uuid when it carries one; a plain value carries none."""
+    uuid = getattr(item, "uuid", None)
+    return uuid if isinstance(uuid, str) else ""
+
+
+def _vector_step_record(
+    lane: str,
+    ranked_fields: tuple[str, ...],
+    search_filter: SearchFilters,
+    group_ids: list[str] | None,
+    limit: int,
+    results: Sequence[Any],
+) -> SearchStepRecord:
+    """One similarity search's record: hashes of what it returned, never the vector."""
+    return SearchStepRecord(
+        lane=lane,
+        query_sha256=None,
+        group_ids=None if group_ids is None else tuple(group_ids),
+        limit=limit,
+        filter_sha256=filter_sha256(search_filter),
+        total=None,
+        candidates=None,
+        results=tuple(
+            (
+                _result_uuid(item),
+                ranked_text_sha256(*(getattr(item, field, None) for field in ranked_fields)),
+                None,
+            )
+            for item in results
+        ),
+        database_ms=None,
+        ranking_ms=None,
+    )
+
+
 class MenhirSearchInterface(SearchInterface):
     _catalog: VectorIndexCatalog = PrivateAttr(default_factory=VectorIndexCatalog)
+    _keyword_limiter: KeywordSearchLimiter = PrivateAttr(default_factory=KeywordSearchLimiter)
 
-    edge_fulltext_search = _stock("edge_fulltext_search")
-    node_fulltext_search = _stock("node_fulltext_search")
-    episode_fulltext_search = _stock("episode_fulltext_search")
     edge_bfs_search = _stock("edge_bfs_search")
     node_bfs_search = _stock("node_bfs_search")
-    community_fulltext_search = _stock("community_fulltext_search")
     community_similarity_search = _stock("community_similarity_search")
     get_embeddings_for_communities = _stock("get_embeddings_for_communities")
     node_distance_reranker = _stock("node_distance_reranker")
@@ -97,6 +148,57 @@ class MenhirSearchInterface(SearchInterface):
     @property
     def catalog(self) -> VectorIndexCatalog:
         return self._catalog
+
+    async def node_fulltext_search(
+        self,
+        driver: GraphDriver,
+        query: str,
+        search_filter: SearchFilters,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+    ) -> list[Any]:
+        """Entity keyword search, ranked by Menhir on both providers."""
+        return await keyword_search.node_fulltext_search(
+            driver, query, search_filter, group_ids, limit, limiter=self._keyword_limiter
+        )
+
+    async def edge_fulltext_search(
+        self,
+        driver: GraphDriver,
+        query: str,
+        search_filter: SearchFilters,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+    ) -> list[Any]:
+        """Fact keyword search, ranked by Menhir on both providers."""
+        return await keyword_search.edge_fulltext_search(
+            driver, query, search_filter, group_ids, limit, limiter=self._keyword_limiter
+        )
+
+    async def episode_fulltext_search(
+        self,
+        driver: GraphDriver,
+        query: str,
+        search_filter: SearchFilters,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+    ) -> list[Any]:
+        """Episode keyword search, ranked by Menhir on both providers."""
+        return await keyword_search.episode_fulltext_search(
+            driver, query, search_filter, group_ids, limit, limiter=self._keyword_limiter
+        )
+
+    async def community_fulltext_search(
+        self,
+        driver: GraphDriver,
+        query: str,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+    ) -> list[Any]:
+        """Community keyword search, ranked by Menhir on both providers."""
+        return await keyword_search.community_fulltext_search(
+            driver, query, group_ids, limit, limiter=self._keyword_limiter
+        )
 
     async def _usable(self, driver: Any, spec: VectorIndexSpec, vector: list[float]) -> VectorIndexStatus | None:
         if getattr(driver, "provider", None) != GraphProvider.NEO4J:
@@ -167,6 +269,36 @@ class MenhirSearchInterface(SearchInterface):
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
         min_score: float = search_utils.DEFAULT_MIN_SCORE,
     ) -> list[Any]:
+        """Entity similarity search: one step record, whichever path answered it."""
+        sink = search_step_sink()
+        async with record_search_failure("vector_entity", driver):
+            results = await self._node_similarity_search(
+                driver, search_vector, search_filter, group_ids, limit, min_score
+            )
+        if sink is not None:
+            emit_search_step(
+                sink,
+                partial(
+                    _vector_step_record,
+                    "vector_entity",
+                    ("name",),
+                    search_filter,
+                    group_ids,
+                    limit,
+                    results,
+                ),
+            )
+        return results
+
+    async def _node_similarity_search(
+        self,
+        driver: GraphDriver,
+        search_vector: list[float],
+        search_filter: SearchFilters,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+        min_score: float = search_utils.DEFAULT_MIN_SCORE,
+    ) -> list[Any]:
         stock = _StockDriverView(driver)
         status = None
         # #469 D4: the ANN result depends on k and index state, so a bound capture scans exactly.
@@ -202,6 +334,39 @@ class MenhirSearchInterface(SearchInterface):
         source_node_uuid: str | None,
         target_node_uuid: str | None,
         search_filter: Any,
+        group_ids: list[str] | None = None,
+        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
+        min_score: float = search_utils.DEFAULT_MIN_SCORE,
+    ) -> list[Any]:
+        """Fact similarity search: one step record, whichever path answered it."""
+        sink = search_step_sink()
+        async with record_search_failure("vector_fact", driver):
+            results = await self._edge_similarity_search(
+                driver, search_vector, source_node_uuid, target_node_uuid,
+                search_filter, group_ids, limit, min_score,
+            )
+        if sink is not None:
+            emit_search_step(
+                sink,
+                partial(
+                    _vector_step_record,
+                    "vector_fact",
+                    ("fact",),
+                    search_filter,
+                    group_ids,
+                    limit,
+                    results,
+                ),
+            )
+        return results
+
+    async def _edge_similarity_search(
+        self,
+        driver: GraphDriver,
+        search_vector: list[float],
+        source_node_uuid: str | None,
+        target_node_uuid: str | None,
+        search_filter: SearchFilters,
         group_ids: list[str] | None = None,
         limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
         min_score: float = search_utils.DEFAULT_MIN_SCORE,

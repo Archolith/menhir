@@ -98,14 +98,23 @@ class SourceMixin(ABC):
         props["locator_path"] = new_locator.get("path")
         props["current_locator_key"] = new_key
 
+        dialect = self._dialect
+        other_locator = dialect.join_text([
+            "coalesce(toString(other.locator_repository), '')", "'|'",
+            "coalesce(toString(other.medium), '')", "'|'",
+            "coalesce(toString(other.locator_path), '')",
+        ])
+        own_locator = dialect.join_text([
+            "coalesce(toString(s.locator_repository), '')", "'|'",
+            "coalesce(toString(s.medium), '')", "'|'",
+            "coalesce(toString(s.locator_path), '')",
+        ])
         rows = self.neo4j.execute(
             """
             MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
             OPTIONAL MATCH (other:ArtifactSource)
             WHERE (coalesce(other.current_locator_key,
-                            coalesce(other.locator_repository, '') + '|'
-                            + coalesce(other.medium, '') + '|'
-                            + coalesce(other.locator_path, '')) = $new_key
+                            __OTHER_LOCATOR__) = $new_key
                    OR (coalesce(trim(other.locator_repository), '') = ''
                        AND other.medium = $medium
                        AND other.locator_path = $new_path))
@@ -115,9 +124,7 @@ class SourceMixin(ABC):
                                  AND coalesce(trim(other.locator_repository), '') = ''
                             THEN 1 END) AS unscoped_blockers,
                  (coalesce(s.current_locator_key,
-                           coalesce(s.locator_repository, '') + '|'
-                           + coalesce(s.medium, '') + '|'
-                           + coalesce(s.locator_path, '')) = $old_key
+                           __OWN_LOCATOR__) = $old_key
                   OR ($old_repository_unscoped
                       AND coalesce(trim(s.locator_repository), '') = ''
                       AND s.medium = $medium
@@ -128,7 +135,7 @@ class SourceMixin(ABC):
             RETURN blockers AS blockers, unscoped_blockers AS unscoped_blockers,
                    at_old AS at_old, fresh AS fresh,
                    a.artifact_uuid AS artifact_uuid
-            """,
+            """.replace("__OTHER_LOCATOR__", other_locator).replace("__OWN_LOCATOR__", own_locator),
             {
                 "source_uuid": source_uuid,
                 "new_key": new_key,
@@ -171,14 +178,18 @@ class SourceMixin(ABC):
         the most damage.
         """
         key = locator_key(repository, medium, path)
+        locator = self._dialect.join_text([
+            "coalesce(toString(s.locator_repository), '')", "'|'",
+            "coalesce(toString(s.medium), '')", "'|'",
+            "coalesce(toString(s.locator_path), '')",
+        ])
         rows = self.neo4j.execute(
             """
             MATCH (:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource)
             WHERE coalesce(s.current_locator_key,
-                           coalesce(s.locator_repository, '') + '|' + coalesce(s.medium, '')
-                           + '|' + coalesce(s.locator_path, '')) = $key
+                           __OWN_LOCATOR__) = $key
             RETURN s.source_uuid AS source_uuid
-            """,
+            """.replace("__OWN_LOCATOR__", locator),
             {"key": key},
         )
         if not rows:
