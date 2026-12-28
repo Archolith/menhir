@@ -98,7 +98,6 @@ _SETTINGS = (
         False, ()),
     ('startup_scope', 'MENHIR_STARTUP_SCOPE', 'full', 'runtime', 'Configure startup scope.', False, ()),
     ('runtime_mode', 'MENHIR_RUNTIME_MODE', 'production', 'runtime', 'Configure runtime mode.', False, ()),
-    ('explorer_enabled', 'MENHIR_EXPLORER_ENABLED', False, 'runtime', 'Enable Explorer routes.', False, ()),
     ('privacy_redact', 'MENHIR_PRIVACY_REDACT', False, 'telemetry', 'Enable privacy redact.', False, ()),
     ('secret_policy', 'MENHIR_SECRET_POLICY', 'redact', 'runtime',
         'Credential handling on memory writes and recall output: redact, refuse, or off (store and return credentials as given).', False, ()),
@@ -171,7 +170,6 @@ _ENV_ONLY = (
     ('MENHIR_SNAPSHOT_RECEIVE_MODE', None, 'runtime', 'Snapshot receive mode; absent resolves to off.'),
     ('MENHIR_INGEST_ALLOWED_ROOTS', '', 'runtime', 'Allowed ingest roots; empty refuses every non-operator ingest.'),
     ('MENHIR_ALLOW_SYSTEM_PYTHON', '', 'runtime', 'Explicit system-interpreter opt-in; empty is disabled.'),
-    ('MENHIR_BENCH_RESULTS_ROOT', None, 'telemetry', 'Bench result root; absent disables the result catalog.'),
     ('MENHIR_BENCH_ACTIVE_RUN_ID', None, 'telemetry', 'Optional benchmark run correlation identifier.'),
     ('MENHIR_EMBEDDING_CACHE_MAX_SIZE', None, 'runtime', 'Embedding cache capacity; absent or invalid uses 512.'),
     ('MENHIR_STRUCTURE_MAX_FILES', None, 'runtime',
@@ -224,7 +222,7 @@ _VERSIONED: frozenset[str] = frozenset()
 _OBSERVATION = frozenset({"frontier_shadow",
     "personal_memory_consolidation_audit_enabled", "personal_memory_recall_audit_enabled",
     "MENHIR_FRONTIER_TRACE",
-    "MENHIR_BENCH_ACTIVE_RUN_ID", "MENHIR_BENCH_RESULTS_ROOT"})
+    "MENHIR_BENCH_ACTIVE_RUN_ID"})
 
 FEATURES = {
     setting: FeatureFlag(setting, env, default, category, description, recall,
@@ -350,6 +348,18 @@ RETIRED = {
     "MENHIR_FRONTIER_EVIDENCE_ANCHOR": "2026-10-29: removed (#399 bucket 2; 3 of 33,861 entities pass)",
     "frontier_source_memory_pools": "2026-10-29: removed (#399 bucket 2; indistinguishable from no pools on AMA)",
     "MENHIR_FRONTIER_SOURCE_MEMORY_POOLS": "2026-10-29: removed (#399 bucket 2; indistinguishable from no pools on AMA)",
+    "explorer_enabled": "2026-12-27: removed with the web explorer",
+    "MENHIR_EXPLORER_ENABLED": "2026-12-27: removed with the web explorer",
+    "MENHIR_BENCH_RESULTS_ROOT": "2026-12-27: removed with the web explorer",
+}
+
+# Retired switches that used to add something an operator would miss. Turning one on warns at
+# startup; leaving one off is what the server does now, so it is silent.
+_REMOVED_SURFACES = {
+    "MENHIR_EXPLORER_ENABLED": (
+        "the web explorer was removed and /explorer is not served. "
+        "Review candidates with the list_candidates and review_candidate tools"
+    ),
 }
 
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -366,6 +376,7 @@ def warn_retired_settings_set_false(environ: Mapping[str, str] | None = None) ->
         for key, value in env.items()
         if key.upper() in RETIRED
         and key.upper().startswith("MENHIR_")
+        and key.upper() not in _REMOVED_SURFACES
         and str(value).strip().lower() in _FALSE_VALUES
     )
     if names:
@@ -373,4 +384,22 @@ def warn_retired_settings_set_false(environ: Mapping[str, str] | None = None) ->
             "Retired settings are set to false and are ignored (the behaviour is no longer switchable): %s",
             ", ".join(names),
         )
+    return names
+
+
+def warn_removed_surfaces_enabled(environ: Mapping[str, str] | None = None) -> list[str]:
+    """Log one startup warning per switch still turned on for a surface that was removed.
+
+    Only names are logged, never values. Returns the sorted names warned about.
+    """
+    env = os.environ if environ is None else environ
+    names = sorted(
+        key
+        for key, value in env.items()
+        if key.upper() in _REMOVED_SURFACES
+        and str(value).strip()
+        and str(value).strip().lower() not in _FALSE_VALUES
+    )
+    for name in names:
+        logger.warning("%s is ignored: %s.", name, _REMOVED_SURFACES[name.upper()])
     return names

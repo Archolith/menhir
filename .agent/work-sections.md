@@ -27,7 +27,7 @@ This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **30 
 | **S3** | Retrieve & Decide | `retrieveAndDecide` | `S3.1`–`S3.6` | Dual-lane candidates, scoring/rerank, Oracles, Wardens, context packing, timelines, scalar authority & suppression |
 | **S4** | Govern, Curate & Track Work | `governAndCurate` | `S4.1`–`S4.4` | Trust tiers, candidates, promotion, provenance, conflict governance, WorkArtifacts, TODOs, entity merge and split |
 | **S5** | Code Graph & Impact | `understandCode` | `S5.1`–`S5.3` | Repo scanning, incremental watcher, blast radius, affected tests, `ANCHORED_TO`, stale advisories |
-| **S6** | Interfaces, Auth & Operations | `exposeAndOperate` | `S6.1`–`S6.4` | `menhir serve`, MCP/REST/Hermes, OAuth 2.1, tiers/namespaces, CLI, Explorer/Labs, unattended scheduler/jobs/sagas |
+| **S6** | Interfaces, Auth & Operations | `exposeAndOperate` | `S6.1`–`S6.4` | `menhir serve`, MCP/REST/Hermes, OAuth 2.1, tiers/namespaces, CLI, labs, unattended scheduler/jobs/sagas |
 | **S7** | Platform, Storage & Release | *(split from `exposeAndOperate`)* | `S7.1`–`S7.4` | Neo4j/FalkorDBLite, schema/vectors, Graphiti fork & LLM/embed resilience, SQLite telemetry, flags, CI/release |
 | **S8** | Research Frontier & Retired | `researchAndRetired` | `S8.2`–`S8.3` | Speculative/parked research, `#399` retired experiments (`S8.1` dissolved into owning sections) |
 
@@ -182,7 +182,7 @@ Owns the deterministic structural code graph in Neo4j and its bridge to semantic
 
 ## S6. Interfaces, Auth & Operations (`atlas: exposeAndOperate`)
 
-Owns the single-owner runtime process, all agent/human access surfaces, authentication/tenancy boundaries, CLI, Explorer/Labs, and background scheduling/sagas.
+Owns the single-owner runtime process, all agent/human access surfaces, authentication/tenancy boundaries, CLI, labs, and background scheduling/sagas.
 
 ### S6.1 Single-Owner Runtime, MCP & REST (`runtimeAndSurfaces`)
 - **Scope:** `menhir serve` canonical runtime owner, `RuntimeProvider` / `BackendClient` protocol seam, Streamable HTTP (`/mcp-http`) and stdio MCP bridge, 9 MCP resources, 68 profiled tools, public REST API, Hermes adapter.
@@ -197,10 +197,10 @@ Owns the single-owner runtime process, all agent/human access surfaces, authenti
 - **Tests:** `tests/test_oauth_authorize.py`, `tests/test_client_policy_v3.py`, `tests/test_namespace_isolation.py`
 - **Docs / Plans:** `../docs/security-posture.md`, `../docs/runbooks/oauth-remote-mcp-checklist.md`, `adr/0005-core-enforced-namespace-isolation.md`, `plans/menhir-namespace-contract-2026-08-09.md`
 
-### S6.3 CLI, Explorer & Labs (`opsCliAndExplorer`)
-- **Scope:** Operator-driven surfaces: `menhir` CLI onboarding/ops commands (`up`, `setup`, `check`, `diagnostics`, `serve-watch`, `console`, `saga`, etc.) and Explorer & Recall/Extraction Labs. Unattended scheduling and saga recovery moved to `S6.4` (2026-12-14).
+### S6.3 CLI & Labs (`opsCliAndExplorer`)
+- **Scope:** Operator-driven surfaces: `menhir` CLI onboarding/ops commands (`up`, `setup`, `check`, `diagnostics`, `serve-watch`, `console`, `saga`, etc.) and the extraction and shadow-judge lab code that scripts import. The web explorer was removed 2026-12-27. Unattended scheduling and saga recovery moved to `S6.4` (2026-12-14).
 - **Code:** `src/menhir/cli/`, `src/menhir/explorer/`
-- **Tests:** `tests/test_cli_up.py`, `tests/test_explorer_app.py`, `tests/test_feature_taxonomy.py`
+- **Tests:** `tests/test_cli_up.py`, `tests/explorer/test_extraction_lab.py`, `tests/test_explorer_removed.py`
 - **Docs / Plans:** `workflows/operations_runbook.md`, `workflows/logging-and-troubleshooting.md`
 
 ### S6.4 Unattended Execution & Recovery (`opsCliAndExplorer`)

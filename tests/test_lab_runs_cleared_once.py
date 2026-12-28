@@ -36,7 +36,7 @@ def _counts(path: Path) -> list[int]:
 
 
 def _older_sidecar(path: Path) -> None:
-    McpTelemetryStore(path).fetch_recall_lab_runs()
+    McpTelemetryStore(path)._ensure_ready()
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("DROP TABLE lab_runs_cleared")
         conn.commit()
@@ -48,10 +48,9 @@ def test_the_first_open_deletes_saved_runs_and_the_bytes(tmp_path: Path) -> None
     _older_sidecar(path)
     assert _counts(path) == [1, 1]
 
-    store = McpTelemetryStore(path)
+    McpTelemetryStore(path)._ensure_ready()
 
-    assert store.fetch_recall_lab_runs() == []
-    assert store.fetch_extraction_lab_runs() == []
+    assert _counts(path) == [0, 0]
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     assert b"private words" not in path.read_bytes()
@@ -59,10 +58,10 @@ def test_the_first_open_deletes_saved_runs_and_the_bytes(tmp_path: Path) -> None
 
 def test_later_opens_delete_nothing(tmp_path: Path) -> None:
     path = tmp_path / "telemetry.sqlite"
-    McpTelemetryStore(path).fetch_recall_lab_runs()
+    McpTelemetryStore(path)._ensure_ready()
     _save_runs(path)
 
-    McpTelemetryStore(path).fetch_recall_lab_runs()
+    McpTelemetryStore(path)._ensure_ready()
 
     assert _counts(path) == [1, 1]
 
@@ -79,7 +78,7 @@ def test_a_failed_clear_opens_the_store_and_stays_due(
         )
         conn.commit()
 
-    assert len(McpTelemetryStore(path).fetch_recall_lab_runs()) == 1
+    McpTelemetryStore(path)._ensure_ready()
     assert _counts(path) == [1, 1]
     assert "Could not delete saved lab runs" in caplog.text
     assert "private words" not in caplog.text
@@ -87,5 +86,5 @@ def test_a_failed_clear_opens_the_store_and_stays_due(
     with closing(sqlite3.connect(path)) as conn:
         conn.execute("DROP TRIGGER refuse")
         conn.commit()
-    McpTelemetryStore(path).fetch_recall_lab_runs()
+    McpTelemetryStore(path)._ensure_ready()
     assert _counts(path) == [0, 0]

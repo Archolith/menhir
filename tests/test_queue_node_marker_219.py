@@ -16,18 +16,15 @@ import pytest
 
 from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.infrastructure.episode_maintenance import EpisodeMaintenanceRepository
-from menhir.infrastructure.falkor_backend.explorer import FalkorExplorerRepository
 from menhir.infrastructure.falkor_backend.lifecycle_and_repairs import (
     FalkorEpisodeMaintenanceRepository,
 )
 from menhir.infrastructure.falkor_backend.queries import fetch_memory_overview_falkor
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
-from menhir.infrastructure.neo4j_backend.explorer import Neo4jExplorerRepository
 
 pytestmark = [pytest.mark.unit]
 
 _QUEUE_NODE = menhir_queue_episode_cypher("n")
-_QUEUE_NODE_E = menhir_queue_episode_cypher("e")
 
 
 class _RecordingStore:
@@ -128,25 +125,3 @@ def test_falkor_overview_ready_count_counts_only_queue_nodes() -> None:
     assert _QUEUE_NODE in ready
     assert "effective_state = 'READY'" in ready
     assert overview["ready_count"] == 0
-
-
-# --- Explorer episode status lists ---------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "method",
-    ["queued_episodes", "failed_episodes", "recovered_episodes", "successful_episodes"],
-)
-@pytest.mark.parametrize(
-    "repository", [Neo4jExplorerRepository, FalkorExplorerRepository]
-)
-def test_explorer_episode_lists_select_only_queue_nodes(
-    repository: type[Any], method: str
-) -> None:
-    store = _RecordingStore()
-
-    getattr(repository(store), method)()
-
-    query, _ = store.queries[0]
-    assert _QUEUE_NODE_E in query
-    assert "e.valid_at IS NULL" in query

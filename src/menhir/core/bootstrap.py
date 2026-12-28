@@ -9,7 +9,10 @@ from typing import Any
 
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
-from menhir.config.feature_flags import warn_retired_settings_set_false
+from menhir.config.feature_flags import (
+    warn_removed_surfaces_enabled,
+    warn_retired_settings_set_false,
+)
 from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
@@ -203,6 +206,7 @@ def build_memory_services(
         raise ValueError("projection workers require a writable runtime")
     settings = settings or MemorySettings.from_env()
     warn_retired_settings_set_false()
+    warn_removed_surfaces_enabled()
     extensions = resolve_graph_extensions(extensions, bind=True)
     if extensions:
         if projection_registrations:

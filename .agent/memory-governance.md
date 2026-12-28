@@ -84,9 +84,7 @@ obligations, implemented as a default-off production-capable path at Menhir `370
   admission, deterministic selection, recall authority, runtime scheduling/manual Phase 3
   integration, API/backend/MCP/context transport, bounded metrics, and namespace cleanup/shared-head
   lifecycle safety; it remains flag-dormant with **no default enablement**: these rules govern a
-  default-off surface until an operator explicitly enables it. Recall Lab task inspection renders
-  grounded event assertions and ordered event Views alongside distinct current/change/event scalar
-  roles; event-specific durable repair receipts, selected-verdict rendering, and the broader
+  default-off surface until an operator explicitly enables it. Event-specific durable repair receipts, selected-verdict rendering, and the broader
   stratified rollout remain pending. LLM perception only; scalar contracts are unchanged; no
   canonical KU78 gain is claimed from the wiring alone.
 

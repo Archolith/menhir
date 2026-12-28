@@ -12,8 +12,7 @@ controls output only, independent of `trace`; it does not activate guards or alt
 Default recall omits the detail. A brief `warden_notice` survives compact/full MCP and REST when
 configured checks fail, are unapplied, or have incomplete metadata/verdict/pending coverage. Context
 reserves that notice before ranked memories; if it cannot fit, those memories are omitted. Requested
-context detail shares the budget and can be omitted with truncation. Recall Lab requests the detail
-for its execution/configuration panel. `recall_context_memories` reports `relevant_warden_status` only
+context detail shares the budget and can be omitted with truncation. `recall_context_memories` reports `relevant_warden_status` only
 on request and keeps `relevant_warden_notice`; its recent bootstrap rows are outside Warden checking.
 
 Ranked recall returns verifier review state through REST and compact/full MCP: flagged results
@@ -41,28 +40,9 @@ This server exposes Model Context Protocol (MCP) tools and resources for memory 
 
 ## Surface Boundaries
 
-Use this file for MCP tool/resource contracts and the Explorer HTTP surface that shares the same server.
+Use this file for MCP tool/resource contracts.
 
-Do not treat it as the source of truth for every HTTP surface. The runtime now has three distinct access layers:
-
-- Explorer HTTP (benchmark task inspection). Every `/explorer` data route returns 403 to a client with
-  a tool allowlist or a namespace pin. Direct loopback requests are the exception: the server does
-  not read client identity on them, even when a token is sent. An SSH tunnel to the port counts as
-  direct loopback, and so does a local proxy that sends a loopback Host and no `X-Forwarded-For`,
-  `X-Real-IP` or `Forwarded` header:
-  - `/explorer/recall-lab/bench-runs` — HTML list of discovered LME benchmark runs
-  - `/explorer/recall-lab/bench-runs/{run_id}` — HTML run detail with task list and arm scores
-  - `/explorer/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — HTML task detail with evidence,
-    assertions, views, scores, and derivation classification
-  - `/explorer/api/recall-lab/bench-runs` — JSON list of runs
-  - `/explorer/api/recall-lab/bench-runs/{run_id}` — JSON run detail
-  - `/explorer/api/recall-lab/bench-runs/{run_id}/tasks/{namespace}` — JSON task detail
-  - Contract: `bench-inspection/v1` returned in every API response.
-  - Non-active runs show artifact-only warnings; only the configured active run (`MENHIR_BENCH_ACTIVE_RUN_ID`)
-    attempts live graph queries.
-  - All text-carrying fields pass through the same Explorer reveal/redaction policy.
-  - Catalog reads from `MENHIR_BENCH_RESULTS_ROOT` (required; fail closed when absent). When unset the
-    catalog is `is_configured=False` and the list page shows a configuration warning.
+Do not treat it as the source of truth for every HTTP surface. The runtime now has two distinct access layers:
 
 Public REST:
   - `/api/health`
@@ -355,7 +335,7 @@ List hosted repositories (readonly tier). See [hosted repositories](../docs/host
 Concept id: `mcp.tool.add_candidate`
 
 Stage a low-trust memory/friction candidate for human review — not recalled until
-approved with `review_candidate` (or the Explorer's candidate approval flow).
+approved with `review_candidate`.
 - For a suggested preference, use the scope fields from `add_preference` and send
   `source_projects` as a list of {project, sessions, inferred} records. Unknown projects are null.
   Session counts describe evidence. They never count as extra projects.

@@ -31,7 +31,6 @@ from menhir.infrastructure.telemetry.helpers import (
     _json_default,
     _preview_of,
     _size_of,
-    _span_days,
     _utc_now_iso,
     connect_telemetry_db,
     default_telemetry_db_path,
@@ -338,11 +337,10 @@ class McpTelemetryStore(
                     ON recall_receipts (operation, created_at)
                     """
                 )
-                # Durable Recall Lab experiments. CF-179: `query`, `request_json` and `result_json`
-                # hold RAW user text only for runs written with reveal on (`privacy_redact` is
-                # False by default); redacted runs store masked text (explorer/recall_lab.py), and
-                # history routes redact at read. Erasability covers reveal rows: both lab tables
-                # are namespace-keyed in `erasure_inventory` and reached by `erasure_purge`
+                # Recall Lab runs saved by older versions. Nothing writes or reads them now, and
+                # `clear_saved_lab_runs_once` empties both lab tables on the first start. CF-179:
+                # `query`, `request_json` and `result_json` can hold RAW user text, so both tables
+                # stay namespace-keyed in `erasure_inventory` and reached by `erasure_purge`
                 # (proven in `tests/test_cf179_lab_table_erasure.py`).
                 conn.execute(
                     """

@@ -61,7 +61,7 @@ class ConflictBridgesMixin:
 
         ``created_before`` (a cutoff datetime) and ``oldest_first`` (bool) are opt-in for
         the stale-auto-resolver (CF-120) only. When both are left at their defaults they
-        add no clause and no param, so the MCP/explorer callers keep their newest-first
+        add no clause and no param, so the MCP callers keep their newest-first
         listing.
 
         The predicate is applied per MEMBER, not per group. Conflict groups are

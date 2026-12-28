@@ -171,7 +171,7 @@ combination is recorded in every lane's evidence.
 MENHIR_E2E=1 MENHIR_E2E_FEATURE_PRESET=all_off pytest tests/e2e
 
 # Explicit overrides, applied on top of the preset
-MENHIR_E2E=1 MENHIR_E2E_FEATURES="explorer=on,structure_watcher=off" pytest tests/e2e
+MENHIR_E2E=1 MENHIR_E2E_FEATURES="frontier_shadow=on,structure_watcher=off" pytest tests/e2e
 
 # Full powerset: every lane runs 2**n times
 MENHIR_E2E=1 MENHIR_E2E_FEATURE_POWERSET="frontier_shadow,scalar_state,scalar_history" \

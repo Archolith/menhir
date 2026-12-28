@@ -22,7 +22,8 @@
  *                                 (default: the menhir venv python)
  *        MENHIR_OPENCODE_PRODUCER absolute path to menhir_opencode_turn_evidence.py
  *   3. Optional producer env (read by the Python side, not here):
- *        MENHIR_TURNS_URL, MENHIR_AGENT_KEY, MENHIR_TURN_NAMESPACE, MENHIR_TURN_HOOK_LOG
+ *        MENHIR_TURNS_URL, MENHIR_AGENT_KEY, MENHIR_CLIENT_NAME, MENHIR_TURN_NAMESPACE,
+ *        MENHIR_TURN_HOOK_LOG
  *
  * See scripts/opencode-plugin/README.md for details.
  */

@@ -6,15 +6,13 @@ not broken. What was wrong was the gap between that and what an operator was tol
 posture doc promised `MENHIR_PRIVACY_REDACT=true` hides memory contents "in the explorer UI and the
 console dashboard's log tail", with no hint that the second one is a regex over finished text.
 
-So this file pins three things, in descending order of how much they matter:
+So this file pins two things, in descending order of how much they matter:
 
 1. The **demonstrated leak is gone at the source**. `correlation_service` logged two entity names
    through unquoted `%s`; it now logs uuids. That is a real reduction, and it is the only one here.
 2. The **redactor's limits are real and stay documented**, asserted by demonstrating them rather
    than by trusting a docstring. If someone later "fixes" the heuristic, these tests say what
    changed.
-3. The **field-exact tier is genuinely exact**, so the two-tier claim in the module docstring is not
-   itself an overclaim in the other direction.
 
 Nothing here asserts that log lines are safe, because they are not. The durable fix is field-aware
 structured logging; until then the producer rule is "log the uuid, not the content".
@@ -27,7 +25,7 @@ import pathlib
 
 import pytest
 
-from menhir.privacy import MASK, REDACTED_FIELDS, redact_log_line, redact_mapping
+from menhir.privacy import MASK, redact_log_line
 
 pytestmark = pytest.mark.unit
 
@@ -137,41 +135,14 @@ def test_the_structural_prefix_survives() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. the field-exact tier really is exact, so the two-tier claim holds both ways
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("field", sorted(REDACTED_FIELDS))
-def test_the_mapping_tier_masks_by_key_regardless_of_shape(field: str) -> None:
-    """The explorer's tier. Short, unquoted, identifier-shaped -- none of it matters here, because
-    this one selects on the KEY. That difference is the whole content of the module's two-tier
-    docstring, and it would be an overclaim if this tier were heuristic too."""
-    masked = redact_mapping({field: "x", "uuid": "u-1"}, reveal=False)
-    assert masked[field] == MASK
-    assert masked["uuid"] == "u-1", "structural field must survive"
-
-
-def test_the_two_tiers_disagree_on_the_same_content() -> None:
-    """The finding in one assertion: identical memory text is hidden by one tier and shown by the
-    other, under one setting."""
-    name = "Ada"
-    body = f"judged {name} vs Bob"
-    assert redact_mapping({"name": name}, reveal=False)["name"] == MASK
-    # Body-only, for the reason given in `test_a_short_quoted_value_also_passes`.
-    assert redact_log_line(PREFIX + body, reveal=False)[len(PREFIX):] == body
-
-
-# ---------------------------------------------------------------------------
 # the operator-facing claim, which is what CF-96 was actually about
 # ---------------------------------------------------------------------------
 
 
 def test_the_security_posture_doc_states_the_log_tail_is_not_a_guarantee() -> None:
     """The register's fix line: "so nobody builds a policy on the wider reading." The policy is
-    built from this document, not from the function's docstring -- it previously listed the explorer
-    UI and the console log tail together with no distinction between them."""
+    built from this document, not from the function's docstring."""
     doc = (REPO / "docs/security-posture.md").read_text(encoding="utf-8").lower()
     assert "cf-96" in doc
-    assert "field-exact" in doc
     assert "heuristic" in doc
     assert "not" in doc and "guarantee" in doc

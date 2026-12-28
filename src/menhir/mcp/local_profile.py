@@ -6,7 +6,7 @@ keyless agent now gets the ``core`` and ``curate`` profiles. ``MENHIR_LOOPBACK_P
 restores the full tool set.
 
 This shapes what an agent is offered; it is not a security boundary against local processes.
-The backend's ``/api`` routes keep their tier, so the CLI and the explorer are unaffected, and
+The backend's ``/api`` routes keep their tier, so the CLI is unaffected, and
 anything that can read the state directory can already do more than any tool (CT-002).
 """
 

@@ -355,10 +355,6 @@ def test_cf170_breaker_keeps_exactly_one_synchronous_write_inside_its_lock() -> 
     assert inside_lock, "the surviving synchronous write should be the in-lock transition"
 
 
-def test_cf204_explorer_does_not_read_pending_actions_on_the_loop() -> None:
-    assert _sync_calls_in_async_bodies(_SRC / "explorer/app.py", {"fetch_pending"}) == []
-
-
 # ---------------------------------------------------------------------------
 # CF-66 -- raw-capture preservation is reachable, bounded, and indexed
 # ---------------------------------------------------------------------------

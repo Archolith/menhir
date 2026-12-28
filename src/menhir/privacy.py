@@ -1,39 +1,26 @@
-"""Central memory-content redaction for privacy mode.
+"""Memory-content redaction for the console's log tail in privacy mode.
 
-Single source of truth for hiding memory *contents* (free text) wherever they
-surface for a human viewer: the console dashboard's log tail and the explorer web
-UI. Redaction happens at DISPLAY time only -- log files and the Neo4j graph are
-never modified.
+Redaction happens at DISPLAY time only -- log files and the Neo4j graph are never modified.
 
 Design rules:
-- Structural fields (uuid, labels, scope, session_id, timestamps, counts, kinds)
-  are NEVER redacted, so the graph stays navigable. Only free text is hidden.
 - Log-line redaction is conservative about STRUCTURE, not about content: it preserves uuids,
   key=value metrics and enum tokens so a line stays diagnosable. It is not conservative in the
   masking direction. `redact_log_line` masks only quoted spans clearing a length-and-whitespace
   floor, so it UNDER-masks by construction. CF-141: this line used to claim the opposite, which
   is the more dangerous error of the two -- it is what an operator reads before screen-sharing.
-  See the two-tier note below.
 - ``reveal=True`` is a full passthrough (privacy off / explicitly revealed).
 
-**TWO TIERS, AND THEY ARE NOT EQUALLY STRONG (CF-96).** One setting governs both, so the
-difference is easy to miss:
+**IT IS HEURISTIC, AND BOUNDED BY WHAT IT CAN SEE (CF-96).** :func:`redact_log_line` masks only
+QUOTED spans in an already-rendered string, so memory content interpolated through an unquoted
+``%s`` passes through untouched. Short quoted values pass too, by design -- the free-text floor is
+:data:`_MIN_FREE_TEXT_LEN` characters.
 
-- :func:`redact_mapping` / :func:`redact_rows` are **field-exact**. They mask by KEY against
-  :data:`REDACTED_FIELDS`, so every value under a memory-bearing field is masked regardless of
-  its shape. This is what most of the explorer UI uses; Recall Lab does NOT -- it has its own
-  allowlist redactor (``explorer/recall_lab.py``) applied to live responses and at history read time.
-- :func:`redact_log_line` is **heuristic, and bounded by what it can see**. It masks only QUOTED
-  spans in an already-rendered string, so memory content interpolated through an unquoted
-  ``%s`` passes through untouched. Short quoted values pass too, by design -- the free-text
-  floor is :data:`_MIN_FREE_TEXT_LEN` characters.
-
-The durable fix for the second tier is field-aware structured logging, where memory-bearing
-fields are marked before rendering rather than recovered from the finished string. Until then the
-rule for producers is: **do not put memory content into a log line**. Log the uuid instead -- it
-is structural, it is never masked, and it identifies the node for anyone debugging. CF-96's
-demonstrated leak (`services/correlation_service.py`, judge votes) was fixed that way, not by
-teaching this regex another shape.
+The durable fix is field-aware structured logging, where memory-bearing fields are marked before
+rendering rather than recovered from the finished string. Until then the rule for producers is:
+**do not put memory content into a log line**. Log the uuid instead -- it is structural, it is
+never masked, and it identifies the node for anyone debugging. CF-96's demonstrated leak
+(`services/correlation_service.py`, judge votes) was fixed that way, not by teaching this regex
+another shape.
 """
 
 from __future__ import annotations
@@ -41,105 +28,6 @@ from __future__ import annotations
 import re
 
 MASK = "[hidden]"
-
-# Free-text memory fields that carry actual memory content across surfaces.
-REDACTED_FIELDS: frozenset[str] = frozenset(
-    {
-        "content",
-        "summary",
-        "preview",
-        "summary_preview",
-        "notes",
-        "name",
-        "label",
-    }
-)
-
-# Structural fields that MUST survive redaction so the view stays usable. This
-# set is ENFORCED: in redact_mapping (which redact_rows delegates to), a field
-# listed here is never masked, even when the caller's `fields` deny-list names it.
-# Structural wins over the deny-list (see the collision guard in redact_mapping).
-STRUCTURAL_FIELDS: frozenset[str] = frozenset(
-    {
-        "uuid",
-        "id",
-        "labels",
-        "scope",
-        "kind",
-        "type",
-        "session_id",
-        "user_id",
-        "source",
-        "created_at",
-        "last_accessed",
-        "rel_type",
-    }
-)
-
-
-def redact_text(value: object, *, reveal: bool = False) -> object:
-    """Return ``MASK`` for non-empty text when not revealing; passthrough otherwise.
-
-    Non-string or empty values pass through unchanged (nothing to hide).
-    """
-    if reveal:
-        return value
-    if isinstance(value, str) and value.strip():
-        return MASK
-    return value
-
-
-def _redact_value(value: object) -> object:
-    """Recursively mask non-empty text, preserving container shape.
-
-    ``str`` (non-empty) -> ``MASK``; ``list``/``tuple`` -> same type with each
-    element recursed; ``dict`` -> same keys with each value recursed (keys are
-    structural, never masked); anything else (int, None, bool, empty string) ->
-    unchanged, matching :func:`redact_text`'s passthrough.
-    """
-    if isinstance(value, list):
-        return [_redact_value(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_redact_value(item) for item in value)
-    if isinstance(value, dict):
-        return {key: _redact_value(item) for key, item in value.items()}
-    return redact_text(value, reveal=False)
-
-
-def redact_mapping(
-    row: dict,
-    *,
-    reveal: bool = False,
-    fields: frozenset[str] = REDACTED_FIELDS,
-) -> dict:
-    """Return a shallow copy of ``row`` with configured free-text fields masked.
-
-    Structural fields are left intact -- a field in ``STRUCTURAL_FIELDS`` is never
-    masked, even if it also appears in the caller's ``fields`` deny-list. Nested
-    dict/list/tuple values under a redacted field key are recursed with their shape
-    preserved, so consumers can still iterate items or index into nested structures
-    after redaction.
-    """
-    if reveal:
-        return row
-    out = dict(row)
-    for key in list(out.keys()):
-        if key in fields and key not in STRUCTURAL_FIELDS:
-            out[key] = _redact_value(out[key])
-    return out
-
-
-def redact_rows(
-    rows: list[dict],
-    *,
-    reveal: bool = False,
-    fields: frozenset[str] = REDACTED_FIELDS,
-) -> list[dict]:
-    """Apply :func:`redact_mapping` to each row in a list."""
-    if reveal:
-        return rows
-    return [redact_mapping(r, reveal=False, fields=fields) for r in rows]
-
 
 # --- at-rest redaction for persisted telemetry payloads --------------------
 #
@@ -180,8 +68,7 @@ _MIN_FREE_TEXT_LEN = 12
 
 # Key names whose assigned value is a credential regardless of how short or identifier-like it
 # looks. Matched against the tail of the text preceding a ``=``/``:``, so ``api_key``,
-# `"password"`, and ``X-Auth-Token`` all hit. REDACTED_FIELDS covers the mapping path; this is
-# the log-line equivalent and the two are deliberately kept in the same shape.
+# `"password"`, and ``X-Auth-Token`` all hit.
 _SECRET_KEY_TAIL = re.compile(
     r"(?:^|[\s,{\[(\"'])[\w.\-]*"
     r"(?:passwd|password|secret|token|api[_\-]?key|apikey|auth|credential|bearer|"

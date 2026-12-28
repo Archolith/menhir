@@ -10,7 +10,6 @@ import uuid as uuidlib
 import pytest
 
 from menhir.domain.verbatim_skip_status import effective_processing_row
-from menhir.explorer.app import _queued_episodes, _recovered_episodes, _successful_episodes
 from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
 from menhir.infrastructure.episode_maintenance import EpisodeMaintenanceRepository
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
@@ -97,44 +96,6 @@ def test_queue_listing_carries_what_the_projection_needs(graph) -> None:
     assert by_uuid[u["c_ready"]]["processing_state"] == "READY"
     assert by_uuid[u["c_lost"]]["processing_state"] == "PENDING"
     assert by_uuid[u["c_failed"]]["processing_state"] == "PENDING"
-
-
-def test_explorer_lists_follow_the_projection(graph) -> None:
-    neo4j, _ns, _tag, u = graph
-
-    queued = {r["uuid"]: r for r in _queued_episodes(neo4j, limit=1000)}
-    successful = {r["uuid"] for r in _successful_episodes(neo4j, limit=1000)}
-    recovered = {r["uuid"] for r in _recovered_episodes(neo4j, limit=1000)}
-
-    for key in ("c_pending", "c_lost", "c_failed", "p_pending", "c_retried"):
-        assert queued[u[key]]["processing_state"] == "PENDING"
-    assert u["c_ready"] not in queued
-    assert {u["c_ready"], u["p_ready"]} <= successful
-    assert not {u["c_pending"], u["c_lost"], u["c_failed"]} & successful
-    assert u["c_retried"] not in recovered
-
-
-def test_explorer_enriching_projection_is_listed_with_its_own_columns(graph) -> None:
-    neo4j, _ns, _tag, u = graph
-    neo4j.execute(
-        "MATCH (p:Episodic {uuid: $p}) SET p.processing_stage = 'extracting', "
-        "p.processing_progress = 40.0, p.processing_steps_completed = 2, p.processing_steps_total = 5",
-        params={"p": u["p_enr"]},
-    )
-    neo4j.execute(
-        "MATCH (c:Episodic {uuid: $c}) SET c.processing_stage = 'ready', "
-        "c.processing_progress = 100.0, c.processing_steps_completed = 5, c.processing_steps_total = 5",
-        params={"c": u["c_enr"]},
-    )
-
-    queued = {r["uuid"]: r for r in _queued_episodes(neo4j, limit=1000)}
-
-    row = queued[u["c_enr"]]
-    assert row["processing_state"] == "ENRICHING"
-    assert row["processing_stage"] == "extracting"
-    assert row["processing_progress"] == 40.0
-    assert row["processing_steps_completed"] == 2
-    assert "skip_projection" not in row
 
 
 def test_memory_node_resource_reports_the_projected_state(graph) -> None:

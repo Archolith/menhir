@@ -1150,12 +1150,6 @@ def test_in_agent_allowed_tools():
     assert "get_entity_profile" in AGENT_ALLOWED_TOOLS
 
 
-def test_in_feature_taxonomy():
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "get_entity_profile" in PARENTS["retrieve"]
-
-
 def test_in_backend_methods():
     from menhir.api.routes_support import _BACKEND_METHODS
 

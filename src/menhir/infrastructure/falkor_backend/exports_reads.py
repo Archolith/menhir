@@ -69,11 +69,6 @@ class ExportsReadsMixin:
         )
         return [dict(row) for row in graph_rows]
 
-    def read_bench_graph_snapshot(self, namespace: str) -> dict[str, list[dict[str, Any]]]:
-        from menhir.infrastructure.bench_graph_reads import read_bench_graph_snapshot
-
-        return read_bench_graph_snapshot(self._store, namespace)
-
     def find_conflict_scan_candidates(
         self, *, limit: int, cursor: str | None, namespace: str
     ) -> list[dict[str, Any]]:

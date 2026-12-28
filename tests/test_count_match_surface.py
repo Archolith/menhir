@@ -12,8 +12,6 @@ import pytest
 
 from menhir.api.routes_support import ScalarAuthorityVerdictResponse
 from menhir.domain.recall import RecallResult, ScalarAuthorityContributor, ScalarAuthorityVerdict
-from menhir.explorer.recall_lab import _redact_authority_verdicts
-from menhir.privacy import MASK
 from menhir.services.context_builder import ContextBuilderService
 from tests.test_scalar_history_recall import (
     _postcard_observation_hit,
@@ -245,22 +243,3 @@ def test_api_response_round_trips_match_audit_fields():
     assert (out.count_uncertain, out.count_actions, out.count_items) == (2.5, ACTIONS, ITEMS)
     bare = ScalarAuthorityVerdictResponse(**dataclasses.asdict(_verdict()))
     assert (bare.count_uncertain, bare.count_actions, bare.count_items) == (None, None, None)
-
-
-@pytest.mark.unit
-def test_redaction_masks_match_audit_fields_only_when_not_revealed():
-    # Fails if item names / actions / the exact uncertain figure leak in redacted mode, a None is
-    # turned into a mask, or reveal mode alters them.
-    full = dataclasses.asdict(_verdict(
-        lower_bound=True, count_uncertain=2.0, count_actions=ACTIONS, count_items=ITEMS))
-    empty = dataclasses.asdict(_verdict(lower_bound=True))
-    masked_full, masked_empty = _redact_authority_verdicts([full, empty], reveal=False)
-    for key in ("count_uncertain", "count_actions", "count_items"):
-        assert masked_full[key] == MASK
-        assert masked_empty[key] is None
-    revealed_full, revealed_empty = _redact_authority_verdicts([full, empty], reveal=True)
-    assert revealed_full["count_uncertain"] == 2.0
-    assert revealed_full["count_actions"] == ACTIONS
-    assert revealed_full["count_items"] == ITEMS
-    assert revealed_empty["count_items"] is None
-    assert full["count_items"] == ITEMS  # input not mutated

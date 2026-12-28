@@ -14,7 +14,6 @@
     "src/menhir/core/backend_client_ops_recall.py",
     "src/menhir/core/backend_protocol_recall.py",
     "src/menhir/core/backend_runtime_data_ops_recall.py",
-    "src/menhir/explorer/feature_taxonomy.py",
     "src/menhir/infrastructure/memory_graph_adapter_views.py",
     "src/menhir/mcp/tool_profiles.py",
     "src/menhir/mcp/tools/ops/__init__.py",
@@ -27,7 +26,6 @@
   ],
   "tests": [
     "tests/test_api_tier_enforcement.py",
-    "tests/test_feature_taxonomy.py",
     "tests/test_mcp_gateway.py",
     "tests/test_view_entropy.py",
     "tests/test_view_entropy_bounds.py"

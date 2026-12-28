@@ -539,7 +539,7 @@ are stored; boring prompts are dropped and never reach Menhir.
 | `role` | string | `user` \| `assistant` \| `tool` \| `agent`. Only `user` is consumed by Phase 3 in the MVP |
 | `declarant` | string | Captured at write time, never inferred from prose (defaults to `role`) |
 | `text` | string | The raw prompt span (truncated to 8000 chars) |
-| `namespace` | string | Silo; from the producer (hook infers it from cwd basename) |
+| `namespace` | string | Silo; a server-side client pin, else what the producer sends (the packaged hook's `--workspace`, else `MENHIR_TURN_NAMESPACE`), else the default silo |
 | `session_id` | string | Conversation/session id |
 | `source_kind` | string | e.g. `claude_code_hook` |
 | `source_id` | string | session id or transcript path |
@@ -828,15 +828,14 @@ A new pair never downgrades a confirmed (`unresolved`) member, and merging group
 member's status; a node joining fresh starts a new `conflict_created_at` (#654). The 14-day
 auto-resolve skips any group that still holds a pending member. Conflicts are queued at enrichment time as well as at consolidation (#655).
 
-## Recall Lab experiment history
+## Recall Lab experiment history (retired)
 
 Concept id: `model.recall_lab_runs`
 
 The first start of 0.4 deletes the experiments older versions saved in the telemetry sidecar's
 `recall_lab_runs` table (#895).
-New runs still display results, but the Lab saves neither a payload nor a summary row: the
-requested namespace does not establish the scope of every contribution. The table below describes
-the existing history format, not a contract for new writes.
+The Recall Lab was removed 2026-12-27 and nothing writes this table. It stays in the schema so that
+erase and retention still cover rows an older version left. The table below describes that format.
 
 | Column | Notes |
 |--------|-------|

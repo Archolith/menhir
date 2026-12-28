@@ -1,5 +1,5 @@
 mcp:
-  # Display groups for docs and the explorer. Access is granted by profiles below.
+  # Display groups for docs. Access is granted by profiles below.
   groups:
     ingest:
       ids: [mcp.tool.add_memory, mcp.tool.add_preference, mcp.tool.add_memory_and_track]

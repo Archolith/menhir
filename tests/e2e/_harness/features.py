@@ -26,7 +26,7 @@ Three mechanisms, in increasing power. All are evidence-recorded.
 
 2. An explicit override list, applied on top of the preset::
 
-       MENHIR_E2E_FEATURES="frontier_shadow=on,explorer=off,structure_watcher=off"
+       MENHIR_E2E_FEATURES="frontier_shadow=on,structure_watcher=off"
 
 3. A full powerset sweep over named flags, which parametrizes every lane over all
    2**n combinations::
@@ -122,11 +122,6 @@ FEATURE_REGISTRY: tuple[FeatureFlag, ...] = (
         in_mvp_surface=True,
     ),
     # --- surfaces outside the local-stdio MVP contract ---------------------------
-    _flag(
-        "explorer",
-        "MENHIR_EXPLORER_ENABLED",
-        summary="Explorer web UI. Ships off; outside the local-stdio MVP contract.",
-    ),
     _flag(
         "oauth",
         "MENHIR_OAUTH_ENABLED",

@@ -1,4 +1,4 @@
-"""Timeline reads, explorer, retire-candidate nomination, fences, and replay delegates.
+"""Timeline reads, retire-candidate nomination, fences, and replay delegates.
 
 Part of Neo4jBackend; composed by menhir.infrastructure.neo4j_backend.
 """
@@ -41,7 +41,6 @@ from menhir.infrastructure.graph_backend import (
     GraphBackend,
     GraphOperationNotImplemented,
 )
-from menhir.infrastructure.graph_repository_contracts import ExplorerRepositoryContract
 from menhir.infrastructure.neo4j_backend.core import (
     _SUBJECT_EXPORT_NAMESPACE,
     _portable_replay_properties,
@@ -49,7 +48,7 @@ from menhir.infrastructure.neo4j_backend.core import (
 
 
 class TimelineReplayMixin:
-    """Timeline reads, explorer, retire-candidate nomination, fences, and replay delegates."""
+    """Timeline reads, retire-candidate nomination, fences, and replay delegates."""
 
     def timeline_page(
         self,
@@ -88,11 +87,6 @@ class TimelineReplayMixin:
             namespace=namespace,
             subject_uuid=subject_uuid,
         )
-
-    def explorer(self) -> ExplorerRepositoryContract:
-        from menhir.infrastructure.neo4j_backend.explorer import Neo4jExplorerRepository
-
-        return Neo4jExplorerRepository(self._store)
 
     def nominate_retire_candidates(
         self,
@@ -250,11 +244,6 @@ class TimelineReplayMixin:
             """
         )
         return [dict(row) for row in graph_rows]
-
-    def read_bench_graph_snapshot(self, namespace: str) -> dict[str, list[dict[str, Any]]]:
-        from menhir.infrastructure.bench_graph_reads import read_bench_graph_snapshot
-
-        return read_bench_graph_snapshot(self._store, namespace)
 
     def read_gate_fence(self, namespace_key: str) -> GateFence:
         from menhir.infrastructure.publish_fence import read_gate_fence

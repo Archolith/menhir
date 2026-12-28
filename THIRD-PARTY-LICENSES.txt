@@ -12,7 +12,7 @@ informational and does not relicense anything.
 GENERATED FILE -- do not edit by hand. Regenerate with:
     python scripts/generate_license_manifest.py
 
-Generated: 2026-12-24  |  derived from uv.lock  |  123 packages
+Generated: 2026-12-27  |  derived from uv.lock  |  121 packages
 
 Package                        Version       License                                             Source
 -----------------------------  ------------  --------------------------------------------------  ------
@@ -67,7 +67,6 @@ jaraco-classes                 3.4.0         MIT License                        
 jaraco-context                 6.1.2         MIT                                                 https://github.com/jaraco/jaraco.context
 jaraco-functools               4.5.0         MIT                                                 https://github.com/jaraco/jaraco.functools
 jeepney                        0.9.0         MIT                                                 https://gitlab.com/takluyver/jeepney
-jinja2                         3.1.6         BSD License                                         https://github.com/pallets/jinja/
 jiter                          0.19.0        MIT                                                 https://github.com/pydantic/jiter/
 joserfc                        1.7.7         BSD License                                         https://github.com/authlib/joserfc
 jsonref                        1.1.0         MIT                                                 https://github.com/gazpachoking/jsonref
@@ -76,7 +75,6 @@ jsonschema-path                0.5.0         Apache Software License            
 jsonschema-specifications      2025.9.1      MIT                                                 https://github.com/python-jsonschema/jsonschema-specifications
 keyring                        25.7.0        MIT                                                 https://github.com/jaraco/keyring
 markdown-it-py                 4.2.0         MIT License                                         https://github.com/executablebooks/markdown-it-py
-markupsafe                     3.0.4         BSD-3-Clause                                        https://github.com/pallets/markupsafe/
 mcp                            1.30.0        MIT License                                         https://modelcontextprotocol.io
 mdurl                          0.1.2         MIT License                                         https://github.com/executablebooks/mdurl
 more-itertools                 11.1.0        MIT                                                 https://github.com/more-itertools/more-itertools

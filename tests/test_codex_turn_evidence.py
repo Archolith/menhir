@@ -84,7 +84,7 @@ def test_codex_payload_accepts_alias_payload(monkeypatch):
         "session_id": "cx-1", "hook_event_name": "UserPromptSubmit"})
     assert payload is not None
     assert payload["text"] == "I have 25 movies on my watch list."
-    assert payload["namespace"] == "menhir"
+    assert payload["namespace"] is None
 
 
 # ----------------------------------------------------------------------------- provenance / payload

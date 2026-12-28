@@ -5,67 +5,9 @@ import pytest
 from menhir.privacy import (
     MASK,
     redact_log_line,
-    redact_mapping,
-    redact_rows,
-    redact_text,
 )
 
 pytestmark = pytest.mark.unit
-
-
-def test_redact_text_masks_nonempty_when_not_revealing():
-    assert redact_text("secret memory", reveal=False) == MASK
-
-
-def test_redact_text_passthrough_when_revealing():
-    assert redact_text("secret memory", reveal=True) == "secret memory"
-
-
-def test_redact_text_leaves_empty_and_nonstring():
-    assert redact_text("", reveal=False) == ""
-    assert redact_text("   ", reveal=False) == "   "
-    assert redact_text(None, reveal=False) is None
-    assert redact_text(42, reveal=False) == 42
-
-
-def test_redact_mapping_masks_content_fields_keeps_structure():
-    row = {
-        "uuid": "abc",
-        "name": "Alex email note",
-        "content": "lives at 123 Main St",
-        "summary": "a summary",
-        "preview": "preview text",
-        "scope": "PERSISTENT",
-        "session_id": "s1",
-        "created_at": "2026-07-12",
-        "labels": ["Entity"],
-    }
-    out = redact_mapping(row, reveal=False)
-    # content fields masked
-    assert out["name"] == MASK
-    assert out["content"] == MASK
-    assert out["summary"] == MASK
-    assert out["preview"] == MASK
-    # structural fields preserved
-    assert out["uuid"] == "abc"
-    assert out["scope"] == "PERSISTENT"
-    assert out["session_id"] == "s1"
-    assert out["created_at"] == "2026-07-12"
-    assert out["labels"] == ["Entity"]
-    # original not mutated
-    assert row["content"] == "lives at 123 Main St"
-
-
-def test_redact_mapping_reveal_returns_same_object():
-    row = {"content": "x"}
-    assert redact_mapping(row, reveal=True) is row
-
-
-def test_redact_rows_applies_to_each():
-    rows = [{"content": "a", "uuid": "1"}, {"content": "b", "uuid": "2"}]
-    out = redact_rows(rows, reveal=False)
-    assert [r["content"] for r in out] == [MASK, MASK]
-    assert [r["uuid"] for r in out] == ["1", "2"]
 
 
 def test_redact_log_line_keeps_prefix_masks_quoted_content():
@@ -167,24 +109,3 @@ def test_long_quoted_phrase_after_space_is_still_masked():
     out = redact_log_line(line, reveal=False)
     assert "this is a long secret sentence" not in out
     assert MASK in out
-
-
-def test_list_under_redacted_key_is_masked_elementwise():
-    row = {"notes": ["secret one", "secret two"]}
-    out = redact_mapping(row, reveal=False)
-    assert out["notes"] == [MASK, MASK]
-    assert isinstance(out["notes"], list)
-    assert len(out["notes"]) == 2
-
-
-def test_dict_under_redacted_key_is_masked_by_value():
-    row = {"content": {"inner": "hidden"}}
-    out = redact_mapping(row, reveal=False)
-    assert out["content"] == {"inner": MASK}
-
-
-def test_non_redacted_key_with_nested_value_is_untouched():
-    row = {"labels": ["Entity", "Agent"], "extra": {"tags": ["x", "y"]}}
-    out = redact_mapping(row, reveal=False)
-    assert out["labels"] == ["Entity", "Agent"]
-    assert out["extra"] == {"tags": ["x", "y"]}

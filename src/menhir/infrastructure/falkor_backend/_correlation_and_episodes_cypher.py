@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from menhir.domain.episode_nodes import menhir_queue_episode_cypher
+from menhir.domain.episode_nodes import graphiti_episode_cypher, menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     edge_create_namespace_cypher,
     edge_create_scope_params,
@@ -153,7 +153,7 @@ def find_unlinked_erased_twin_falkor(
           AND {tenant_scope_cypher("e")}
           AND e.name = $name
           AND toString(e.created_at) >= $since
-          AND e.processing_state IS NULL
+          AND {graphiti_episode_cypher("e")}
         OPTIONAL MATCH (q:Episodic)
         WHERE q.resolved_episode_uuid = e.uuid
         WITH e, count(q) AS q_cnt

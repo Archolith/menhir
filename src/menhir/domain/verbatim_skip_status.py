@@ -127,22 +127,6 @@ def effective_state_cypher(node: str = "n", projection: str = "p") -> str:
     )
 
 
-def projected_field_cypher(field: str, node: str = "n", projection: str = "p") -> str:
-    """Cypher for a column ``effective_processing_row`` takes from a READY projection.
-
-    Those are the enriched episode, touch counts and completion time: a skipped client reports its
-    projection's once the projection is READY, and its own otherwise.
-    """
-    node = _identifier(node, "node")
-    projection = _identifier(projection, "projection")
-    field = _identifier(field, "field")
-    return (
-        f"CASE WHEN {verbatim_skipped_cypher(node)} "
-        f"AND {projection}.processing_state = '{ProcessingState.READY.value}' "
-        f"THEN {projection}.{field} ELSE {node}.{field} END"
-    )
-
-
 #: Status keys a memory row carries that the projection speaks for (see ``overlay_effective_status``).
 _OVERLAY_EXTRA_KEYS = frozenset({
     "resolved_episode_uuid", "enriched_nodes_touched", "enriched_edges_touched",

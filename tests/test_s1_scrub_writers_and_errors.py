@@ -139,27 +139,6 @@ def test_falkor_todo_create_scrubs_code_ref() -> None:
     assert seen and GITHUB not in seen
 
 
-def test_unverified_recall_lab_run_never_opens_storage_even_when_revealed(tmp_path, monkeypatch) -> None:
-    from menhir.infrastructure.telemetry.store import McpTelemetryStore
-
-    db = tmp_path / "t.db"
-    store = McpTelemetryStore(db_path=db)
-
-    def storage_not_allowed() -> None:
-        pytest.fail("Unverified Recall Lab run touched storage")
-
-    monkeypatch.setattr(store, "_ensure_ready", storage_not_allowed)
-    monkeypatch.setattr(store, "_connect", storage_not_allowed)
-    run_id = store.record_recall_lab_run(
-        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True, "namespace": "FixtureTeam"},
-        result_payload={
-            "query": f"find {AWS}", "namespace": "FixtureTeam", "arms": [{"id": "a", "results": [{"c": GITHUB}]}],
-        },
-    )
-    assert run_id is None
-    assert not db.exists()
-
-
 def test_ingest_document_excerpt_scrubs_a_credential_cut_by_the_2000_char_boundary(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

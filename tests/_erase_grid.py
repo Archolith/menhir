@@ -734,7 +734,7 @@ _SIDECAR_NAMESPACE_ONLY = (
     _SIDECAR_NAMESPACE_GONE,
 )
 _SIDECAR_LAB_LEFT = kept(
-    "Neither lab saves runs any more (event_store_lab_runs.py:1, 17-24), and the first start of "
+    "Nothing saves lab runs any more, and the first start of "
     "this version deletes the runs older versions saved (schema_migrations.py:573), so the planter "
     "has to write one afterwards. A row is keyed by namespace, so a uuid-keyed erase skips it.",
     "target",

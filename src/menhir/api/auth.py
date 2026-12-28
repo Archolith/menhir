@@ -39,7 +39,7 @@ from menhir.mcp.service_access import (
 # Compatibility re-exports: existing callers and tests import these names
 # (including privates) from menhir.api.auth.
 from menhir.api.auth_core import (
-    ASGIApp, Scope, Receive, Send, _EXEMPT_PATHS, _CONTROL_CHAR_RE, _EXEMPT_PATH_PREFIXES, _ADMIN_PATH_PREFIX, _ADMIN_MINT_PATH, LOOPBACK_BOOTSTRAP_ID, _PROXY_FORWARDING_HEADERS, logger, _STATUS_ERROR_LABELS, _SENSITIVE_SINGLETON_HEADERS, _duplicate_sensitive_headers, ClientPolicyDenied, authenticate_oauth_bearer, _identity_header, _is_mcp_path,
+    ASGIApp, Scope, Receive, Send, _EXEMPT_PATHS, _CONTROL_CHAR_RE, _ADMIN_PATH_PREFIX, _ADMIN_MINT_PATH, LOOPBACK_BOOTSTRAP_ID, _PROXY_FORWARDING_HEADERS, logger, _STATUS_ERROR_LABELS, _SENSITIVE_SINGLETON_HEADERS, _duplicate_sensitive_headers, ClientPolicyDenied, authenticate_oauth_bearer, _identity_header, _is_mcp_path,
 )
 from menhir.api.auth_session import BearerAuthSessionMixin
 from menhir.api.auth_dispatch import BearerAuthDispatchMixin
@@ -53,7 +53,6 @@ __all__ = [
     'Send',
     '_EXEMPT_PATHS',
     '_CONTROL_CHAR_RE',
-    '_EXEMPT_PATH_PREFIXES',
     '_ADMIN_PATH_PREFIX',
     '_ADMIN_MINT_PATH',
     'LOOPBACK_BOOTSTRAP_ID',
@@ -296,13 +295,10 @@ class BearerAuthMiddleware(
                 return not ipaddress.ip_address(host).is_loopback
             except ValueError:
                 return True
-        # Origin can be absent on older browsers; Sec-Fetch-Site still marks a cross-site
-        # request. GET/HEAD are excluded so following a link to the explorer keeps working.
+        # Origin can be absent on older browsers and on plain navigation; Sec-Fetch-Site still
+        # marks a cross-site request.
         site = headers.get(b"sec-fetch-site", b"").decode("latin-1").strip().lower()
-        if site != "cross-site":
-            return False
-        method = str(scope.get("method", "GET")).upper()
-        return scope.get("type") == "websocket" or method not in ("GET", "HEAD")
+        return site == "cross-site"
 
     @staticmethod
     def _has_proxy_forwarding_header(headers: dict[bytes, bytes]) -> bool:

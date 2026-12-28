@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from menhir.domain.episode_nodes import graphiti_episode_cypher, menhir_queue_episode_cypher
 from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_fence_cypher import ERASURE_MARKER_LABEL, fence_key_cypher
 from menhir.infrastructure.graph_tx_types import GraphExecutor
@@ -29,11 +30,11 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
     erased_at = dialect.range_operand("n['erased_at']")
     sealed_at = dialect.range_operand("m.sealed_at")
     listed = "e.uuid IN $uuids AND " if only_listed else ""
-    namesakes = """
+    namesakes = f"""
         // A caller can choose a name, so a live memory with the same one may own this copy.
         OPTIONAL MATCH (s:Episodic)
         WHERE s.name = e.name
-          AND s.processing_state IS NOT NULL
+          AND {menhir_queue_episode_cypher("s")}
           AND s['erased_at'] IS NULL
           AND coalesce(s.processing_substage, '') <> 'deleted_by_user'
         WITH e, owner_id, count(s) AS live_namesakes
@@ -41,7 +42,7 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
         """ if only_listed else ""
     return f"""
         MATCH (e:Episodic)
-        WHERE {listed}e.processing_state IS NULL
+        WHERE {listed}{graphiti_episode_cypher("e")}
           AND e['erasure_leftover_of'] IS NULL
           AND e.name STARTS WITH 'episode-'
         WITH e, right(e.name, 36) AS owner_id

@@ -483,9 +483,3 @@ def test_in_agent_allowed_tools() -> None:
     from menhir.access_contract import AGENT_ALLOWED_TOOLS
 
     assert "recall_history" in AGENT_ALLOWED_TOOLS
-
-
-def test_in_feature_taxonomy() -> None:
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "recall_history" in PARENTS["retrieve"]

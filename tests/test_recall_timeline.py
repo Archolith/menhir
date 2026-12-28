@@ -1334,12 +1334,6 @@ def test_in_agent_allowed_tools() -> None:
     assert "recall_timeline" in AGENT_ALLOWED_TOOLS
 
 
-def test_in_feature_taxonomy() -> None:
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "recall_timeline" in PARENTS["retrieve"]
-
-
 def test_in_backend_methods() -> None:
     from menhir.api.routes_support import _BACKEND_METHODS
 

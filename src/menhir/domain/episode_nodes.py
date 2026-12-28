@@ -20,3 +20,10 @@ def menhir_queue_episode_cypher(variable: str = "n") -> str:
     if not variable or not variable.isidentifier():
         raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
     return f"{variable}.valid_at IS NULL"
+
+
+def graphiti_episode_cypher(variable: str = "n") -> str:
+    """Cypher predicate true only for the `:Episodic` node Graphiti wrote (never the queue node)."""
+    if not variable or not variable.isidentifier():
+        raise ValueError(f"variable must be a Cypher identifier, got {variable!r}")
+    return f"{variable}.valid_at IS NOT NULL"

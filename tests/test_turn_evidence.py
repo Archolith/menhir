@@ -437,7 +437,7 @@ def test_hook_maps_candidate_to_user_evidence_payload(monkeypatch):
         "permission_mode": "default", "prompt": "I have 25 movies on my watch list.",
     })
     assert payload["role"] == "user" and payload["declarant"] == "user"
-    assert payload["source_kind"] == "claude_code_hook" and payload["namespace"] == "menhir"
+    assert payload["source_kind"] == "claude_code_hook" and payload["namespace"] is None
     assert "number" in payload["triage_reason"] and payload["triage_version"] == "claude-hook-v1"
 
 

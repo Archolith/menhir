@@ -1,4 +1,4 @@
-"""#219 on both engines: a Graphiti episode stamped at startup is never listed, counted or cleaned up.
+"""#219 on both engines: a Graphiti episode stamped at startup is never counted or cleaned up.
 
 The offline file checks the query text; this one runs the queries, so it also catches a wrong
 operator or a missing bracket. The graphs start empty and are thrown away.
@@ -44,8 +44,9 @@ def _graphiti(rig: _Rig, content: str, **props: Any) -> str:  # noqa: F811
 
 
 def test_stamped_graphiti_episodes_are_left_alone(rig: _Rig) -> None:  # noqa: F811
-    pending, failed = _queue(rig), _queue(rig, processing_state="FAILED")
-    recovered = _queue(rig, processing_state="READY", processing_attempts=3, enriched_nodes_touched=5)
+    _queue(rig)
+    _queue(rig, processing_state="FAILED")
+    _queue(rig, processing_state="READY", processing_attempts=3, enriched_nodes_touched=5)
     zero, empty = _queue(rig, **READY), _queue(rig, content="", **READY)
     graphiti = {_graphiti(rig, "text"), _graphiti(rig, "")}
     # A graph whose Graphiti episodes were requeued before the fix holds these states too.
@@ -61,15 +62,6 @@ def test_stamped_graphiti_episodes_are_left_alone(rig: _Rig) -> None:  # noqa: F
     )
     assert int(stamped[0]["c"]) == len(graphiti)
 
-    explorer = backend.explorer()
-    listed = {
-        name: {row["uuid"] for row in getattr(explorer, f"{name}_episodes")(limit=50)}
-        for name in ("queued", "failed", "recovered", "successful")
-    }
-    assert listed == {
-        "queued": {pending}, "failed": {failed}, "recovered": {recovered},
-        "successful": {zero, empty},
-    }
     assert backend.memory_queries().fetch_memory_overview()["ready_count"] == 3
 
     assert rig.adapter.fetch_orphan_episode_uuids() == [empty]

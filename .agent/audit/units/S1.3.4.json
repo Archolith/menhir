@@ -48,10 +48,10 @@
     "tests/test_erasure_text_writer_lint.py",
     "tests/test_fence_lock_off_event_loop.py",
     "tests/test_fence_lock_off_event_loop_online.py",
-    "tests/test_withheld_explorer.py",
     "tests/test_withheld_memory.py",
     "tests/test_withheld_memory_online.py",
-    "tests/test_withheld_receipts.py"
+    "tests/test_withheld_receipts.py",
+    "tests/test_withheld_reads_online.py"
   ],
   "invariants": [
     {

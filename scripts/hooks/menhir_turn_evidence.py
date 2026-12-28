@@ -33,7 +33,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from menhir_turn_evidence_common import (  # noqa: E402  (after sys.path shim, by design)
     DEFAULT_URL,
     build_payload,
-    infer_namespace,
     post_evidence,
     run_cli,
     triage_user_prompt,
@@ -57,7 +56,7 @@ HOOK_VERSION = "menhir-turn-evidence-hook-v1"
 
 __all__ = [
     "DEFAULT_URL", "SOURCE_KIND", "SOURCE_CLIENT", "TRIAGE_VERSION", "HOOK_VERSION",
-    "triage_user_prompt", "infer_namespace", "build_evidence_payload", "post_evidence", "main",
+    "triage_user_prompt", "build_evidence_payload", "post_evidence", "main",
 ]
 
 

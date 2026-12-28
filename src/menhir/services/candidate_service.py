@@ -15,7 +15,7 @@ running backend (MCP / agent-driven approval):
   reject(uuid):  delete the CANDIDATE node.
 
 Both take an opt-in ``namespace`` enforced in the repository write. The MCP tools
-(list_candidates, review_candidate) and the explorer's candidate routes call this service.
+(list_candidates, review_candidate) call this service.
 
 Note: deliberately does NOT use the lifecycle "user_flagged" auto-promote shortcut,
 which skips the contradiction check.
@@ -57,7 +57,7 @@ class CandidateService:
 
     graph_adapter: MemoryGraphAdapter
     lifecycle_service: LifecycleService
-    #: Enqueues the evidence episode of a mention-form approval; None (explorer app) = unsupported.
+    #: Enqueues the evidence episode of a mention-form approval; None = unsupported.
     ingest_service: Any = None
     #: Overridable for tests; built lazily on the first mention-form reject.
     erasure_coordinator: Any = None
