@@ -23,6 +23,7 @@
     "src/menhir/services/occurrence_event_time.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py",
     "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
     "src/menhir/infrastructure/falkor_backend/turn_evidence.py",

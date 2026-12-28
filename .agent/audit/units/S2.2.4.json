@@ -15,7 +15,10 @@
   ],
   "watches": [
     "src/menhir/api/routes_handlers.py",
+    "src/menhir/infrastructure/audit_details.py",
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/owed_counts_carry.py",
     "src/menhir/services/maintenance_scheduler_jobs.py",
     "src/menhir/services/maintenance_scheduler_runloop.py"
   ],

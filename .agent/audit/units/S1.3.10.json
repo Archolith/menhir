@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "id": "S1.3.10",
+  "title": "Clearing failure text and unmatched history",
+  "responsibility": "Keep the error text stored for failed messages from outliving a memory it may quote, run the one-time background clear of history text about items nothing accounts for, and tell an erase reply when undo-merge history no namespace can reach is kept.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/episode_failure_text.py",
+    "src/menhir/infrastructure/telemetry/failure_text.py",
+    "src/menhir/infrastructure/unmatched_history.py",
+    "src/menhir/services/failure_text.py",
+    "src/menhir/services/unattributed_undo.py",
+    "src/menhir/services/unmatched_history_clear.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/core/runtime_shutdown.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/live_node_rows.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/telemetry/schema_migrations.py",
+    "src/menhir/services/enrichment_failures.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/episode_failure_text.py#guard_error_text",
+    "src/menhir/infrastructure/episode_failure_text.py#clear_error_text",
+    "src/menhir/infrastructure/telemetry/failure_text.py#ensure_schema",
+    "src/menhir/infrastructure/telemetry/failure_text.py#clear_failure_text",
+    "src/menhir/services/failure_text.py#with_failure_text_epoch",
+    "src/menhir/services/failure_text.py#plan_failure_text_clear",
+    "src/menhir/services/unattributed_undo.py#unattributed_undo_notes",
+    "src/menhir/services/unmatched_history_clear.py#run_unmatched_history_clear",
+    "src/menhir/services/unmatched_history_clear.py#run_unmatched_history_clear_async"
+  ],
+  "tests": [
+    "tests/test_failure_text.py",
+    "tests/test_failure_text_erase_online.py",
+    "tests/test_sidecar_inventory_coverage.py",
+    "tests/test_unattributed_undo_reply.py",
+    "tests/test_unmatched_history_clear.py",
+    "tests/test_unmatched_history_clear_online.py",
+    "tests/test_unmatched_history_clear_startup.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A failed message stores its full error only if the namespace erase epoch, read under the node lock, equals the one the worker read before loading text, else a reduced form; a worker with no epoch (open erase or failed read) counts as 0, and the failed read never fails the enrichment. (src/menhir/infrastructure/episode_failure_text.py:36-60; src/menhir/services/failure_text.py:25-44; src/menhir/services/enrichment_steps_failure.py:103-107)"
+    },
+    {
+      "id": "I2",
+      "text": "A memory erase that has namespace epochs rewrites the errors already stored there in batches of 500, waiting on each node lock and replacing only an unchanged value; a namespace erase skips this whole plan, and with no sealed or departed namespace nothing is cleared. (src/menhir/infrastructure/episode_failure_text.py:63-105; src/menhir/services/failure_text.py:78-91; src/menhir/services/erasure_coordinator.py:1081-1087; src/menhir/infrastructure/episode_failure_text.py:23)"
+    },
+    {
+      "id": "I3",
+      "text": "The sidecar clear blanks all failure text of each erased namespace whatever its epoch, raises a floor so a later insert read below it (a missing epoch counts as -1) is stored blank, and also clears unplaced rows unless their episode is known to live elsewhere. The insert trigger cannot catch a row with no namespace. (src/menhir/infrastructure/telemetry/failure_text.py:80-100; src/menhir/infrastructure/telemetry/failure_text.py:124-145; src/menhir/services/failure_text.py:92-95)"
+    },
+    {
+      "id": "I4",
+      "text": "The undo-merge note opens the sidecar read-only and looks at merge audit rows whose snapshot is not blanked and whose two namespaces are both missing, and at finished merge journal rows whose snapshot is not blanked, whatever their namespace. It reports a kept row when a row has no parseable uuid, or when no participant is live, related, reserved, departed, erasure-recorded or in a pending operation; it reports unchecked instead of raising when a read fails or the 20000-row bound is hit. (src/menhir/services/unattributed_undo.py:45; src/menhir/services/unattributed_undo.py:100-138; src/menhir/services/unattributed_undo.py:144-175; src/menhir/services/unattributed_undo.py:229-250)"
+    },
+    {
+      "id": "I5",
+      "text": "The one-time clear blanks nothing without a known graph store identity and a finished departed backfill; the claiming start can only mark done when no row is eligible, and blanking needs a claim at least a day old, a single graph store ever seen, a graph older than the cutoff and a live version 4 item named by the history. (src/menhir/services/unmatched_history_clear.py:146-177; src/menhir/services/unmatched_history_clear.py:180-191; src/menhir/services/unmatched_history_clear.py:216-255; src/menhir/services/unmatched_history_clear.py:288-303)"
+    },
+    {
+      "id": "I6",
+      "text": "A row is kept unless its anchor time is not older than the graph, every time it holds is readable and before the cutoff, its keys are canonical uuids, and for a journal row it is a terminal delete operation with subjects; merge and split undo data is not handled. (src/menhir/services/unmatched_history_clear.py:459-553; src/menhir/infrastructure/unmatched_history.py:153-166; src/menhir/infrastructure/unmatched_history.py:199-215)"
+    },
+    {
+      "id": "I7",
+      "text": "A row is blanked only if every key, and each re-read journal subject, is unmatched: a live node, relationship, reserved or resolved episode, departed or erasure-recorded subject, pending journal subject or undo-data match on any one keeps it. The graph is asked outside the write transaction, sidecar matches are read inside it, and a column changes only if the row's key, guard and time columns still hold the values read, the table's update conditions hold, and the column is neither empty nor already the erase marker. Earlier pages stay committed when a later one stops or fails. (src/menhir/services/unmatched_history_clear.py:393-413; src/menhir/services/unmatched_history_clear.py:575-594; src/menhir/services/unmatched_history_clear.py:625-651; src/menhir/infrastructure/unmatched_history.py:477-506; src/menhir/infrastructure/unmatched_history.py:524-547)"
+    },
+    {
+      "id": "I8",
+      "text": "A graph answer must be a set, and the relationship, reserved-episode and oldest-item reads raise on a malformed result, but the live-node read turns a missing or empty result into no live items. (src/menhir/services/unmatched_history_clear.py:597-608; src/menhir/infrastructure/live_node_rows.py:11-23; src/menhir/infrastructure/live_node_rows.py:26-55; src/menhir/infrastructure/neo4j_backend/backend_reads.py:524-582; src/menhir/infrastructure/falkor_backend/schema_namespaces.py:95-153)"
+    },
+    {
+      "id": "I9",
+      "text": "The clear runs in its own daemon thread and never raises, except that its async wrapper re-raises a cancellation after it sets a stop flag and waits at most 5 seconds. A page does not check the flag again once its transaction begins, and the WAL checkpoint after a finished clear is best effort. (src/menhir/services/unmatched_history_clear.py:119-134; src/menhir/services/unmatched_history_clear.py:401-403; src/menhir/services/unmatched_history_clear.py:662-682; src/menhir/services/unmatched_history_clear.py:701-723)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.3.3",
+    "S1.3.4"
+  ],
+  "exclusions": []
+}

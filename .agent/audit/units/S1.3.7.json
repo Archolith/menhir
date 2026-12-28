@@ -15,6 +15,7 @@
     "src/menhir/services/saga_erasure_epoch.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/erasure_attempt_guard.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_fence_attempts.py",

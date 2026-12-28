@@ -43,7 +43,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "App composition: src/menhir/cli/__init__.py builds the Typer app `app` (38-42) and registers hook, artifacts, beacon, secrets, retire, projections and saga as sub-apps (56-62), setup/sync/up/tool-usage as commands (63-66), the ingest family (69-76), and inline erasure-backfill (79-127), saga-preflight (130-159), check (162-178), diagnostics (181-252), console (254-310) and serve/serve-watch (313-314); the bare command runs up(check=True) (45-53)."
+      "text": "App composition: src/menhir/cli/__init__.py builds the Typer app `app` (38-42) and registers hook, artifacts, beacon, secrets, retire, projections and saga as sub-apps (56-62), setup/sync/up/tool-usage as commands (63-66), the ingest family (69-76), and inline erasure-backfill (79-130), erasure-blank-views (133-167), saga-preflight (170-202), check (205-221), diagnostics (224-294), console (297-353) and serve/serve-watch (356-357); the bare command runs up(check=True) (45-53)."
     },
     {
       "id": "I2",
@@ -75,7 +75,7 @@
     },
     {
       "id": "I9",
-      "text": "Console least-privileged key in src/menhir/cli/__init__.py: the dashboard sends readonly, then agent, then operator, then api_key (290-296)."
+      "text": "Console least-privileged key in src/menhir/cli/__init__.py: the dashboard sends readonly, then agent, then operator, then api_key (333-339)."
     },
     {
       "id": "I10",

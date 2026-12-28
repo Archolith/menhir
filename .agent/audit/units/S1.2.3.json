@@ -13,6 +13,7 @@
     "src/menhir/services/scheduler_tasks_queue.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/episode_failure_text.py",
     "src/menhir/infrastructure/episode_lifecycle_evidence.py",
     "src/menhir/infrastructure/episode_lifecycle_processing.py",
     "src/menhir/infrastructure/memory_queries.py",
