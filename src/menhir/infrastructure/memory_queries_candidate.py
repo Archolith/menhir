@@ -248,7 +248,7 @@ class CandidateHydrationMixin(MemoryQueryBase):
                 if field.endswith(" AS view_provenance_live") else
                 f"{memory_retired_cypher('n', native=True)} AS memory_retired"
                 if field.endswith(" AS memory_retired") else
-                "CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today THEN true ELSE false END AS target_date_passed"
+                "CASE WHEN n.target_date IS NOT NULL AND toString(n.target_date) < $today THEN true ELSE false END AS target_date_passed"
                 if field.endswith(" AS target_date_passed") else field
                 for field in metadata_fields
             )

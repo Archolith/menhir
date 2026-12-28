@@ -85,7 +85,7 @@ class ExportsReadsMixin:
             Cypher()
             .match("(n:Entity)")
             .where("n.scope = 'PERSISTENT'", "n.freshness <> 'GONE'", "n.conflict_group_id IS NULL")
-            .where_if(cursor is not None, "n.uuid > $cursor")
+            .where_if(cursor is not None, "toString(n.uuid) > $cursor")
             .where(tenant_scope_cypher("n"))
             .return_raw(
                 "n.uuid AS uuid, n.name AS name, coalesce(n.summary, n.content, '') AS content, "

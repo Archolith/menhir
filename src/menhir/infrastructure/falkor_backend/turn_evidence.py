@@ -10,8 +10,9 @@ if TYPE_CHECKING:
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
-from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
+from menhir.infrastructure.base.graph_reads import preceding_turn_query
 from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -67,8 +68,8 @@ _COUNTING_CURSOR_KEY = f"""
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
     WHERE s.perceiver_version = $spv AND s.cursor_at IS NOT NULL
-          AND (t.recorded_at < s.cursor_at
-               OR (t.recorded_at = s.cursor_at AND t.turn_id <= s.cursor_uuid))
+          AND (toString(t.recorded_at) < toString(s.cursor_at)
+               OR (t.recorded_at = s.cursor_at AND toString(t.turn_id) <= toString(s.cursor_uuid)))
     WITH __CARRY__
 """
 
@@ -105,8 +106,8 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
              max(CASE
                  WHEN w IS NULL OR w.perceiver_version IS NULL
                       OR w.perceiver_version <> $pv OR w.cursor_at IS NULL
-                      OR ckey > w.cursor_at
-                      OR (ckey = w.cursor_at AND tuuid > w.cursor_uuid)
+                      OR ckey > toString(w.cursor_at)
+                      OR (ckey = w.cursor_at AND tuuid > toString(w.cursor_uuid))
                  THEN 1 ELSE 0 END) AS unprocessed
         WHERE unprocessed = 1
         RETURN ns AS namespace
@@ -133,7 +134,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         WITH t, t.recorded_at AS ckey,
              CASE WHEN reset THEN null ELSE w.cursor_at END AS cca,
              CASE WHEN reset THEN null ELSE w.cursor_uuid END AS cu
-        WHERE cca IS NULL OR ckey > cca OR (ckey = cca AND t.turn_id > cu)
+        WHERE cca IS NULL OR ckey > cca OR (ckey = cca AND toString(t.turn_id) > cu)
         RETURN t.turn_id AS uuid,
                toString(coalesce(t.occurred_at, t.recorded_at)) AS valid_at,
                toString(ckey) AS cursor_at,
@@ -513,7 +514,7 @@ class FalkorTurnEvidenceRepository:
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 4))
         rows = self._repo.execute(
-            PRECEDING_TURN_QUERY,
+            preceding_turn_query(FALKOR),
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
         )
         return [dict(row) for row in reversed(rows)]

@@ -21,14 +21,15 @@ from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.evidence_publication_intents_cypher import (
     BEGIN_INTENT_CYPHER,
-    CLAIM_PENDING_CYPHER,
     DISCOVER_EXACT_REMOTE_UUIDS_CYPHER,
     FETCH_EPISODE_ARTIFACT_CYPHER,
     FINALIZE_REMOTE_OUTCOME_CYPHER,
     GET_INTENT_CYPHER,
     RELEASE_PENDING_CYPHER,
+    claim_pending_cypher,
 )
 from menhir.infrastructure.evidence_publication_intents_models import (
     CLAIMED,
@@ -309,7 +310,7 @@ class FalkorEvidencePublicationIntentRepository:
         lease_token = str(uuidlib.uuid4())
         now = falkor_now()
         lease_expires_at = falkor_future(seconds=safe_lease_seconds)
-        query = CLAIM_PENDING_CYPHER.replace(
+        query = claim_pending_cypher(FALKOR).replace(
             "datetime($now) + duration({seconds: $lease_seconds})", "$lease_expires_at"
         )
         rows = self._exec(
@@ -599,7 +600,7 @@ class FalkorCountDecisionRepository:
     ) -> list[dict[str, Any]]:
         cooled = cooldown_s is not None
         cooled_clause = (
-            " AND (a.count_decided_at IS NULL OR a.count_decided_at < $cutoff) "
+            " AND (a.count_decided_at IS NULL OR toString(a.count_decided_at) < $cutoff) "
             if cooled
             else ""
         )
@@ -654,7 +655,7 @@ class FalkorCountDecisionRepository:
             WITH a, count(t) AS live_targets
             WHERE a.count_status IS NULL
                OR (coalesce(a.count_attempts, 0) < $max
-                   AND (a.count_decided_at IS NULL OR a.count_decided_at < $cutoff)
+                   AND (a.count_decided_at IS NULL OR toString(a.count_decided_at) < $cutoff)
                    AND (a.count_status = 'uncertain'
                         OR (a.count_status IN ['repeat', 'same_event'] AND live_targets = 0)))
             RETURN DISTINCT a.namespace AS namespace
@@ -797,7 +798,7 @@ def nominate_retire_candidates_falkor(
            toString(n.created_at) AS created_at,
            ({recency} IS NOT NULL AND {recency} < $idle_cutoff
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
+           CASE WHEN n.target_date IS NOT NULL AND toString(n.target_date) < $today
                 THEN true ELSE false END AS target_date_passed
     ORDER BY {recency} ASC, n.uuid
     LIMIT $scan_cap

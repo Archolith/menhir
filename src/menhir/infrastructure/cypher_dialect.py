@@ -171,6 +171,11 @@ class CypherDialect:
         """Read an already-bound UTC ISO timestamp expression (e.g. ``row.valid_at``) as the stored instant."""
         return expr if self.native else f"datetime({expr})"
 
+    def range_operand(self, expr: str) -> str:
+        """Wrap ``expr`` for a range comparison: FalkorDB range comparisons on an indexed text
+        property return wrong rows."""
+        return f"toString({expr})" if self.native else expr
+
     def is_stored_instant_type(self, expr: str) -> str:
         """Test the storage type, not the format of an ISO string on FalkorDB."""
         if self.native:

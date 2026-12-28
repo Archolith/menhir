@@ -1032,7 +1032,7 @@ class FalkorEpisodeMaintenanceRepository:
               AND {menhir_queue_episode_cypher("n")}
               AND coalesce(n.user_flagged, false) = false
               AND coalesce(trim(n.content), '') = ''
-              AND n.created_at IS NOT NULL AND n.created_at < $cutoff
+              AND n.created_at IS NOT NULL AND toString(n.created_at) < $cutoff
               {session_clause}
               {recorded_clause}
             OPTIONAL MATCH (n)-[]-(e:Entity)

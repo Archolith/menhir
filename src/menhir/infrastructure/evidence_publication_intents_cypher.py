@@ -6,6 +6,7 @@ former in-method concatenation evaluated it on every call.
 """
 
 from menhir.domain.namespace import tenant_scope_cypher
+from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect
 
 BEGIN_INTENT_CYPHER = """
             MERGE (f:EvidenceNamespaceFence {namespace_key: $namespace_key})
@@ -214,10 +215,12 @@ FINALIZE_REMOTE_OUTCOME_CYPHER = (
             """
 )
 
-CLAIM_PENDING_CYPHER = """
+def claim_pending_cypher(dialect: CypherDialect) -> str:
+    lapsed_by = "$now" if dialect.native else "datetime($now)"
+    return f"""
             MATCH (i:EvidencePublicationIntent)
             WHERE i.status = 'PENDING'
-               OR (i.status = 'CLAIMED' AND i.lease_expires_at <= datetime($now))
+               OR (i.status = 'CLAIMED' AND {dialect.range_operand('i.lease_expires_at')} <= {lapsed_by})
             WITH i ORDER BY i.created_at, i.intent_key LIMIT $limit
             SET i.lease_generation = CASE
                     WHEN i.lease_token = $lease_token THEN i.lease_generation
@@ -226,7 +229,7 @@ CLAIM_PENDING_CYPHER = """
                 i.status = 'CLAIMED',
                 i.lease_owner = $owner_id,
                 i.lease_token = $lease_token,
-                i.lease_expires_at = datetime($now) + duration({seconds: $lease_seconds}),
+                i.lease_expires_at = datetime($now) + duration({{seconds: $lease_seconds}}),
                 i.updated_at = datetime($now)
             RETURN i.intent_key AS intent_key,
                    i.operation_id AS operation_id,
@@ -244,6 +247,9 @@ CLAIM_PENDING_CYPHER = """
                    i.lease_generation AS lease_generation
             ORDER BY i.intent_key
             """
+
+
+CLAIM_PENDING_CYPHER = claim_pending_cypher(NEO4J)
 
 DISCOVER_EXACT_REMOTE_UUIDS_CYPHER = (
             """

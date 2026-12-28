@@ -365,7 +365,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             params["anchor_sort"] = anchor_rows[0].get("sort_name") or ""
             predicates.append(
                 "(toLower(coalesce(n.name, '')) > $anchor_sort "
-                "OR (toLower(coalesce(n.name, '')) = $anchor_sort AND n.uuid > $after_uuid))"
+                "OR (toLower(coalesce(n.name, '')) = $anchor_sort AND toString(n.uuid) > $after_uuid))"
             )
         page_query = (
             f"{self._visible_entity_match(' AND '.join(predicates))}"
@@ -1263,7 +1263,7 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         query = f"""
             MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)
             WHERE a.uuid IN $candidate_uuids AND b.uuid IN $candidate_uuids
-              AND a.uuid < b.uuid
+              AND toString(a.uuid) < toString(b.uuid)
               AND {verified_memory_scope_cypher("a")}
               AND {verified_memory_scope_cypher("b")}
               AND ({verified_memory_scope_cypher("r")}

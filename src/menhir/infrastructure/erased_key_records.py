@@ -48,7 +48,7 @@ _CANDIDATE_COLUMNS = (
 #: per node is built in Python. Only the group_id term of the predicate can match an ``:Entity``.
 _CANDIDATE_NAMESPACE_SELECT = (
     f"MATCH (n:Entity) WHERE ({_NAMESPACE_ERASE_START}) AND n.candidate_cluster_id IS NOT NULL "
-    f"AND n.uuid > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
+    f"AND toString(n.uuid) > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
     "ORDER BY cursor LIMIT $limit"
 )
 

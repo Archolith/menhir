@@ -216,7 +216,7 @@ def test_list_profile_entities_keyset_cursor_carries_only_the_uuid():
     # The page query keysets on the bound anchor sort key.
     page_query, page_params = neo.calls[1]
     assert page_params["anchor_sort"] == "ann"
-    assert "n.uuid > $after_uuid" in page_query
+    assert "toString(n.uuid) > $after_uuid" in page_query
     assert "toLower(coalesce(n.name, '')) > $anchor_sort" in page_query
     _assert_read_only(neo)
     _assert_tenant_params(neo)

@@ -46,6 +46,19 @@ def _without_falkor_counting_key(query: str, backend: type, watermark: str | Non
     return query
 
 
+_WRAPPED_LEFT = re.compile(r"toString\((\w+\.\w+)\) (<=|<|>)")
+_WRAPPED_RIGHT = re.compile(r"(<=|<|>) toString\((\w+\.\w+)\)")
+
+
+def _without_falkor_text_comparison(query: str, backend: type, watermark: str | None) -> str:
+    """Drop the toString() only FalkorDB needs: it misreads range comparisons on indexed text."""
+    query, right = _WRAPPED_RIGHT.subn(r"\1 \2", query)
+    query, left = _WRAPPED_LEFT.subn(r"\1 \2", query)
+    cursor_read = watermark in ("ScalarConsolidationWatermark", "CountingConsolidationWatermark")
+    assert (left + right > 0) == (backend is FalkorTurnEvidenceRepository and cursor_read)
+    return query
+
+
 class ReadTrace:
     """Capture a production read selector's statement and return a harmless stub row."""
 
@@ -76,6 +89,7 @@ def test_dirty_reads_keep_one_logical_projection_and_independent_cursors(method,
         db = ReadTrace([{"namespace": "default"}, {"namespace": "project-blue"}])
         assert getattr(backend(db), method)(limit=7, **kwargs) == ["default", "project-blue"]
         (query, params), = db.calls
+        query = _without_falkor_text_comparison(query, backend, watermark)
         traces.append(_without_falkor_counting_key(query, backend, watermark))
         assert f"{LOGICAL_DISCOVERY} AS ns" in query
         assert "t.role = 'user' AND t.declarant = 'user'" in query
@@ -130,6 +144,7 @@ def test_scoped_evidence_reads_agree_on_aliases_and_cursor_partitions(namespace,
         db = ReadTrace([row])
         assert getattr(backend(db), method)(namespace, limit=7, **kwargs) == [row]
         (query, params), = db.calls
+        query = _without_falkor_text_comparison(query, backend, watermark)
         assert tenant_scope_cypher("t") == SCOPED_EVIDENCE
         assert SCOPED_EVIDENCE in query
         assert params["tenant_namespaces"] == aliases
@@ -204,5 +219,5 @@ def test_pending_decision_read_keeps_a_normal_named_discovery_result(backend) ->
         assert "$cooldown" in query and params["cooldown"] == 60
         assert "cutoff" not in params
     else:
-        assert "a.count_decided_at < $cutoff" in query and isinstance(params["cutoff"], str)
+        assert "toString(a.count_decided_at) < $cutoff" in query and isinstance(params["cutoff"], str)
         assert "cooldown" not in params

@@ -311,7 +311,7 @@ class _EpisodeGraphTime:
     @property
     def _within_enrichment_window_expression(self) -> str:
         return (
-            "n.processing_started_at > $episode_oldest_start" if self._dialect.native
+            "toString(n.processing_started_at) > $episode_oldest_start" if self._dialect.native
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 

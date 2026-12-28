@@ -212,7 +212,7 @@ class FalkorViewProjectionRepairRepository:
             MATCH (r:ViewProjectionRepair)
             WHERE (r.status IN ['pending', 'failed', 'blocked']
                    OR (r.status = 'claimed'
-                       AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now))){extra_sql}
+                       AND (r.lease_expires_at IS NULL OR toString(r.lease_expires_at) <= $now))){extra_sql}
             WITH r
             ORDER BY coalesce(r.last_attempt_at, r.started_at, $now), r.repair_key
             LIMIT $limit
@@ -220,7 +220,7 @@ class FalkorViewProjectionRepairRepository:
             WITH r
             WHERE r.status IN ['pending', 'failed', 'blocked']
                OR (r.status = 'claimed'
-                   AND (r.lease_expires_at IS NULL OR r.lease_expires_at <= $now))
+                   AND (r.lease_expires_at IS NULL OR toString(r.lease_expires_at) <= $now))
             OPTIONAL MATCH (source:Entity {{uuid: r.view_uuid}})
             WITH r, source,
                  CASE
@@ -296,7 +296,7 @@ class FalkorViewProjectionRepairRepository:
             WHERE r.status = 'claimed'
               AND r.claim_owner = $owner_id
               AND r.claim_token = $claim_token
-              AND r.lease_expires_at > $now
+              AND toString(r.lease_expires_at) > $now
               AND coalesce(toString(r.view_key), '') = r.claimed_view_key
               AND coalesce(toString(r.view_kind), '') = r.claimed_view_kind
               AND coalesce(toString(r.view_subtype), '') = r.claimed_view_subtype
@@ -364,7 +364,7 @@ class FalkorViewProjectionRepairRepository:
             WHERE r.status = 'claimed'
               AND r.claim_owner = $owner_id
               AND r.claim_token = $claim_token
-              AND r.lease_expires_at > $now
+              AND toString(r.lease_expires_at) > $now
             SET r.status = 'pending',
                 r.claim_owner = null,
                 r.claim_token = null,
@@ -402,7 +402,7 @@ class FalkorViewProjectionRepairRepository:
             WHERE r.status = 'claimed'
               AND r.claim_owner = $owner_id
               AND r.claim_token = $claim_token
-              AND r.lease_expires_at > $now
+              AND toString(r.lease_expires_at) > $now
             SET r.status = $status,
                 r.last_error = $error,
                 r.last_failed_at = $now,
