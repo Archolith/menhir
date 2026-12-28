@@ -105,7 +105,10 @@ def test_adapter_bootstrap_runs_all_queries() -> None:
 
     assert result.success is True
     assert result.queries_executed == len(get_phase1_bootstrap_queries())
-    assert repo.executed == get_phase1_bootstrap_queries()
+    # The DDL runs first and in order; the one query after it reads index build progress.
+    *ddl, progress_read = repo.executed
+    assert ddl == get_phase1_bootstrap_queries()
+    assert progress_read.startswith("SHOW INDEXES")
 
 
 @pytest.mark.unit
