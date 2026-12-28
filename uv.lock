@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "archolith-graphiti-core"
-version = "0.32.1.post6"
+version = "0.32.1.post7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -66,9 +66,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/e5/3b98887624c9c97f3d02fdcb0456797d8fb01248ce11bebb0f64c87bba27/archolith_graphiti_core-0.32.1.post6.tar.gz", hash = "sha256:11925b52cb32c49dc3a97d60638d9340f6a8a1b6fb5cfebc64ddb5082d527c15", size = 7550870, upload-time = "2026-12-27T19:12:19.807Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/84/df31a9bd245f0454bc386374bda6335aff29d98f1f868f569e6543460578/archolith_graphiti_core-0.32.1.post7.tar.gz", hash = "sha256:e05d7a29c9b5677220ad1799365db3bf423f1220db5292d993c9ac9eb8f8c814", size = 7555773, upload-time = "2026-12-28T01:12:51.768Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fe/76/7ff585bff791fad5cb45ee49c8322e8aa9a9de08a42525dbfc6b75a8469c/archolith_graphiti_core-0.32.1.post6-py3-none-any.whl", hash = "sha256:85f13da91dced9d302c1f3291acc0a08e5a35ba53f21e576399c196d666abf05", size = 531431, upload-time = "2026-12-27T19:12:18.052Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/e1/eae57a9ddfc5c2d1d0f74fcd23dadabd6d6106ec0d5c74728bb919304de4/archolith_graphiti_core-0.32.1.post7-py3-none-any.whl", hash = "sha256:541dca23f43286ed778da851d6fd1e00696b42927e89f747cbca160c9a29f565", size = 531808, upload-time = "2026-12-28T01:12:49.491Z" },
 ]
 
 [[package]]
@@ -134,7 +134,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4.0,<5" },
-    { name = "archolith-graphiti-core", specifier = "==0.32.1.post6" },
+    { name = "archolith-graphiti-core", specifier = "==0.32.1.post7" },
     { name = "archolith-mcp-framework", specifier = "==0.2.0" },
     { name = "archolith-oauth", specifier = "==0.3.1" },
     { name = "detect-secrets", specifier = "==1.5.0" },

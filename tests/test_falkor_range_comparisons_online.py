@@ -601,3 +601,31 @@ def test_turn_evidence_cursors_compare_recorded_at_and_turn_id_as_text(repo: Any
     assert turns.list_counting_dirty_evidence_namespaces(
         perceiver_version=counting_pv, scalar_perceiver_version=scalar_pv, limit=10
     ) == [namespace]
+
+
+@pytest.mark.asyncio
+async def test_previous_episodes_stop_at_the_reference_time(repo: Any) -> None:
+    """Graphiti picks an ingest's context with this call, so a later episode must not appear."""
+    from graphiti_core.utils.maintenance.graph_data_operations import retrieve_episodes
+
+    reference = datetime(2026, 12, 10, 12, tzinfo=UTC)
+    offsets = {"prev-2": -2, "prev-1": -1, "at-reference": 0, "later-1": 1, "later-2": 2}
+    for uuid, days in offsets.items():
+        repo.execute(
+            """
+            CREATE (:Episodic {
+                uuid: $uuid, name: $uuid, content: $uuid, source: 'message',
+                source_description: 'range test', entity_edges: [],
+                valid_at: $at, created_at: $at, group_id: $ns, namespace: $ns
+            })
+            """,
+            params={"uuid": uuid, "at": reference + timedelta(days=days), "ns": "range-previous"},
+        )
+
+    driver = repo.graphiti_driver()
+    await repo.graphiti_schema_settled()
+    episodes = await retrieve_episodes(
+        driver, reference, last_n=10, group_ids=["range-previous"]
+    )
+
+    assert [episode.uuid for episode in episodes] == ["prev-2", "prev-1", "at-reference"]
