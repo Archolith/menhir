@@ -97,10 +97,12 @@ def _role_pattern() -> str:
     return "|".join(re.escape(spelling) for spelling in spellings)
 
 
-#: ``<owner> <role>`` at word boundaries, over the normalized text. A possessive role names someone
-#: else ("the user's brother's wife" is not the brother).
+#: ``<owner> <role>`` at word boundaries, over the normalized text. The role alternation is
+#: ordered longest first, so the longest role spelling at a position is captured; a possessive
+#: right after that capture is rejected by ``find_relations``, never by a lookahead that would
+#: let the alternation backtrack to a shorter role (a possessive role names someone else).
 _RELATION_RE = re.compile(
-    rf"(?<!\w)(?:{_owner_pattern()})\s+(?P<role>{_role_pattern()})(?!\w|'s(?!\w))"
+    rf"(?<!\w)(?:{_owner_pattern()})\s+(?P<role>{_role_pattern()})(?!\w)"
 )
 
 
@@ -112,14 +114,20 @@ def find_relations(text: str) -> frozenset[str]:
     collected, so "my mom and my boss" yields both roles. Owners are the same fixed set
     (``my``, ``our``, ``the user's``, ``user's``); a third-party owner such as "his brother" or a
     spelling glued to other letters ("mybrother") matches nothing. Roles are returned canonical.
+    The longest role spelling at a position is captured first and the match is then dropped when
+    the following text is a possessive marker, because a possessive role names someone else:
+    "my brother-in-law's wife" does not yield the brother, and "my father-in-law's neighbor" does
+    not yield the father.
     """
     normalized = _normalize(text)
     if not normalized:
         return frozenset()
-    return frozenset(
-        _ROLE_LOOKUP[match.group("role")]
-        for match in _RELATION_RE.finditer(normalized)
-    )
+    roles: set[str] = set()
+    for match in _RELATION_RE.finditer(normalized):
+        if _POSSESSIVE_RE.match(normalized[match.end() : match.end() + 2]) is not None:
+            continue
+        roles.add(_ROLE_LOOKUP[match.group("role")])
+    return frozenset(roles)
 
 
 #: A role spelling at a word boundary, longest first so "best friend" wins over "friend".

@@ -603,3 +603,68 @@ def test_gave_as_gift_relation_is_other_kind_from_both_endpoints() -> None:
     assert user_rel.kind == "other"
     assert user_rel.holder_is_self_entity is True
     assert user_rel.other_name == "sister"
+
+
+# --------------------------------------------------------------- possessive in-law roles
+_IN_LAW_POSSESSIVE_TEXTS = [
+    "my brother-in-law's wife",
+    "my brother-in-law\u2019s wife",
+    "my father-in-law's neighbor",
+    "my father-in-law\u2019s neighbor",
+]
+
+
+@pytest.mark.parametrize("text", _IN_LAW_POSSESSIVE_TEXTS)
+def test_find_relations_possessive_in_law_role_does_not_backtrack(text: str) -> None:
+    from menhir.domain.relation_said import find_relations
+
+    # The longest roles here are "brother in law"/"father in law"; the possessive means the
+    # role names someone else, so the match is dropped rather than backtracked to the short
+    # role "brother"/"father".
+    assert find_relations(text) == frozenset()
+
+
+@pytest.mark.parametrize("text,role", [
+    ("my brother-in-law", "brother-in-law"),
+    ("my father-in-law", "father-in-law"),
+    ("my sister-in-law", "sister-in-law"),
+    ("my mother-in-law", "mother-in-law"),
+])
+def test_find_relations_standalone_in_law_role(text: str, role: str) -> None:
+    from menhir.domain.relation_said import find_relations
+
+    assert find_relations(text) == frozenset({role})
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("my mom and my boss", frozenset({"mother", "boss"})),
+    ("my brother-in-law and my father-in-law", frozenset({
+        "brother-in-law", "father-in-law",
+    })),
+    ("my brother-in-law\u2019s wife and my sister", frozenset({"sister"})),
+    ("my brother's wife", frozenset()),
+])
+def test_find_relations_multi_role_extraction_still_works(text: str, expected) -> None:
+    from menhir.domain.relation_said import find_relations
+
+    assert find_relations(text) == expected
+
+
+@pytest.mark.parametrize("text", _IN_LAW_POSSESSIVE_TEXTS)
+def test_text_fallback_skips_a_possessive_in_law_role(text: str) -> None:
+    # The text names the in-law's wife/neighbor, not the in-law: no role falls back, so the
+    # unclassifiable ``IS`` edge stays ``other:IS`` instead of becoming ``family:brother``.
+    rel = _build([_fact_with_text("IS", text)])[0]
+    assert rel.kind == "other"
+    assert rel.role is None
+    assert rel.label == "other:IS"
+
+
+@pytest.mark.parametrize("text", ["is my brother-in-law", "is the user\u2019s brother-in-law"])
+def test_text_fallback_classifies_a_standalone_in_law_role(text: str) -> None:
+    rel = _build([_fact_with_text("IS", text)])[0]
+    assert rel.kind == "family"
+    assert rel.role == "brother_in_law"
+    assert rel.label == "family:brother_in_law"
+    assert rel.holder_is_self_entity is False
+    assert rel.other_uuid == OTHER
