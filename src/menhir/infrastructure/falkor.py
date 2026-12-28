@@ -583,6 +583,9 @@ class FalkorLiteRepository:
                         return session_cls(self.client.select_graph(graph_name))
 
                 self._driver = SharedGraphDriver(falkor_db=client, database=self.database)
+                from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+
+                self._driver.search_interface = MenhirSearchInterface()
             return self._driver
 
     async def graphiti_schema_settled(self) -> None:
