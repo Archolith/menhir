@@ -297,7 +297,13 @@ class _ChunkUploader:
 
             sent = 0
             for index in range(total_chunks):
-                data = handle.read(negotiated)
+                try:
+                    data = handle.read(negotiated)
+                except OSError as exc:
+                    # Use the same abort path as a short read, before the upload seals.
+                    raise SnapshotUploadError(
+                        "sync.source.unreadable", "the bundle could not be read for upload"
+                    ) from exc
                 if len(data) != min(size - sent, negotiated):
                     raise SnapshotUploadError("sync.source.changed", "upload size changed during transfer")
                 self._call(
@@ -359,7 +365,12 @@ class SnapshotUploader(_ChunkUploader):
         `chunk_bytes` is a REQUEST. What the server returns from `begin` is what is used, because
         the server places bytes by `index * chunk_bytes` and only it knows its own ceiling.
         """
-        size = archive.stat().st_size
+        try:
+            size = archive.stat().st_size
+        except OSError as exc:
+            raise SnapshotUploadError(
+                "sync.source.unreadable", "the bundle could not be read for upload"
+            ) from exc
         try:
             begun = self._call(
                 "begin_project_snapshot",
