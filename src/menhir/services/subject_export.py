@@ -135,10 +135,13 @@ def _connect_readonly(db_path: Path) -> sqlite3.Connection:
     A read-only URI is what makes the module's "never writes" claim provable. The alternative --
     using ErasureSubjectStore -- issues DDL through `_ensure_ready` and would have an export
     creating tables and directories in the operator's telemetry store.
+
+    Encode literal # and % in the path. Otherwise SQLite can open a different file and
+    discard the read-only option, hiding active erasures from the suppression check.
     """
     if not db_path.exists():
         raise ExportRefused(f"sidecar not found at {db_path}")
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 

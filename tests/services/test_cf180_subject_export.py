@@ -61,11 +61,13 @@ def _rel(start, end, rel_type="RELATES_TO", **props):
 
 
 @pytest.fixture
-def sidecar(tmp_path) -> Path:
+def sidecar(tmp_path, request) -> Path:
     """A telemetry DB with the erasure-subject table and one content table populated."""
     from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 
-    db_path = tmp_path / "telemetry.db"
+    directory = tmp_path / getattr(request, "param", "")
+    directory.mkdir(exist_ok=True)
+    db_path = directory / "telemetry.db"
     ErasureSubjectStore(db_path)._ensure_ready()
     with sqlite3.connect(db_path) as conn:
         conn.execute(
@@ -503,3 +505,28 @@ def test_a_failure_partway_through_leaves_no_bundle(tmp_path, sidecar, monkeypat
         )
 
     assert not out.exists(), "a partial bundle survived a mid-export failure"
+
+@pytest.mark.parametrize("sidecar", ["project#archive", "notes%20archive"], indirect=True)
+def test_special_path_keeps_erasure_checks_and_readonly_mode(tmp_path, sidecar):
+    from contextlib import closing
+
+    from menhir.services.subject_export import _connect_readonly
+
+    _record_live_erasure(sidecar, "NAMESPACE", "doomed")
+    with pytest.raises(ExportRefused, match="live, unpurged erasure"):
+        export_subject_data(
+            _FakeNeo4j([_node("node-1", namespace="doomed")]),
+            output_dir=tmp_path / "refused",
+            telemetry_db_path=sidecar,
+            namespace="doomed",
+        )
+    assert not (tmp_path / "refused" / "manifest.json").exists()
+    assert not (tmp_path / "project").exists()
+    assert not (tmp_path / "notes archive").exists()
+
+    manifest = export_subject_data(
+        _FakeNeo4j([_node("node-1")]), output_dir=tmp_path / "bundle", telemetry_db_path=sidecar
+    )
+    assert manifest["sidecar_rows"]["lifecycle_actions"] == 2
+    with closing(_connect_readonly(sidecar)) as conn, pytest.raises(sqlite3.OperationalError, match="readonly"):
+        conn.execute("CREATE TABLE should_not_exist (x INTEGER)")
