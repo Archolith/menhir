@@ -141,6 +141,7 @@ class BackendRecordReadsMixin:
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
         function_folders: list[str] | None = None,
+        narrative_namespace: str | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "scan_and_write_project",
@@ -155,6 +156,7 @@ class BackendRecordReadsMixin:
                 "adopt_project_id": adopt_project_id,
                 # Sent only when set: an older server refuses an argument it does not know.
                 **({} if function_folders is None else {"function_folders": function_folders}),
+                **({"narrative_namespace": narrative_namespace} if narrative_namespace else {}),
             },
         )
 

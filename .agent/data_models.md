@@ -404,6 +404,7 @@ Common distinguishing fields:
 | `stack` | string | Present on project nodes |
 | `root_path` | string | Present on project nodes; also present on `document` nodes (stores the absolute file path) |
 | `scan_fingerprint` | string | Present on project nodes for skip detection |
+| `scan_narrative_marker` | string | On the project node: a hash of the summary, and its namespace, that the last `ingest_project` scan was to save. A skipped scan saves a summary only if it still matches. Background rescans leave it as it is |
 | `file_mtime` | float | Unix mtime at last scan time; present on file/entrypoint/config/test nodes. Used for incremental diff — only files whose mtime changed are rewritten on re-scan |
 | `hot_count` | int | Change frequency counter; incremented each time the file appears in `changed_paths` during an incremental write. Surfaces as `[hot:N]` in `query_structure("files")` when non-zero |
 | `symbols_truncated` | bool | `true` on file nodes whose symbols are cut short by the 200-per-file cap or left out by the per-project cap (100,000 for a local scan, 20,000 for a remote client's) or by the project's `function_folders`. Cleared when a rewritten file is whole again |

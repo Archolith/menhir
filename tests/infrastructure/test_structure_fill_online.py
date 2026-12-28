@@ -148,6 +148,23 @@ def test_every_folder_is_filled_a_piece_at_a_time(index) -> None:
     assert (whole.functions(), whole.calls()) == (project.functions(), project.calls())
 
 
+def test_only_the_summary_a_scan_was_to_save_comes_back_when_it_is_skipped(index) -> None:
+    """#1810: background writes keep the record of it, and other text may be text you erased."""
+    project = index()
+    first = project.ingest()
+    assert first["skipped"] and first["narrative"].startswith("Project ")
+    assert project.fill() == "filled"
+    assert project.ingest()["narrative"] == first["narrative"]
+    assert project.ingest(narrative_namespace="other")["narrative"] == ""
+
+    project.repo.execute(
+        "MATCH (p:Entity {structure_project: $name, structure_role: 'project'}) SET p.scan_narrative_marker = null",
+        {"name": project.name},
+    )
+    older = project.ingest()  # scanned before the marker existed
+    assert older["skipped"] and older["narrative"] == ""
+
+
 def test_chosen_folders_stay_and_new_code_is_filled_too(index) -> None:
     project = index()
     project.ingest(function_folders=["lib"])

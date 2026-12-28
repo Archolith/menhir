@@ -294,7 +294,10 @@ def _imported_words(full: Path) -> frozenset[str]:
 
 
 def _find_sibling_projects(root: Path) -> list[str]:
-    """Find sibling project directories (same parent as root)."""
+    """Find sibling project directories (same parent as root), in a fixed order.
+
+    They reach the project's narrative, whose text decides whether an episode is a repeat.
+    """
     parent = root.parent
     siblings: list[str] = []
     if not parent.is_dir():
@@ -305,4 +308,4 @@ def _find_sibling_projects(root: Path) -> list[str]:
                 siblings.append(entry.name)
     except OSError:
         pass
-    return siblings
+    return sorted(siblings)

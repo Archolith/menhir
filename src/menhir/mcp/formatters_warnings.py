@@ -5,6 +5,7 @@ Part of menhir.mcp.formatters; re-exported by that facade.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from time import monotonic
 from typing import Any
@@ -13,6 +14,12 @@ from menhir.mcp.formatters_core import logger
 from menhir.mcp.formatters_episode import _episode_status_guidance
 
 _STUCK_COUNT_TTL_S = 60.0
+#: How long a saved write waits for the queue status that goes with its receipt (#1810).
+QUEUE_SUMMARY_TIMEOUT_S = 5.0
+_QUEUE_STATUS_UNAVAILABLE = (
+    "queue_status: UNAVAILABLE (queue status could not be read after the "
+    "write; the write itself is committed)"
+)
 
 
 _stuck_count_cache: tuple[float, int] | None = None
@@ -211,6 +218,14 @@ async def session_start_warning_lines(backend: object) -> list[str]:
 
 
 async def _queue_summary(backend: object) -> str:
+    # A stalled read must not run the tool out of time: that would lose the receipt.
+    try:
+        return await asyncio.wait_for(_read_queue_summary(backend), QUEUE_SUMMARY_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        return _QUEUE_STATUS_UNAVAILABLE
+
+
+async def _read_queue_summary(backend: object) -> str:
     # NOTE: this helper runs AFTER a durable mutation, so it must never raise --
     # its failure is cosmetic and the write is already committed. A suppressed
     # read must surface as unknown, never as a fabricated measurement.
@@ -234,10 +249,7 @@ async def _queue_summary(backend: object) -> str:
                     snapshot = None
     except Exception:  # noqa: BLE001 - post-write cosmetic read; the write is committed
         logger.debug("could not read queue status after durable mutation", exc_info=True)
-        return (
-            "queue_status: UNAVAILABLE (queue status could not be read after the "
-            "write; the write itself is committed)"
-        )
+        return _QUEUE_STATUS_UNAVAILABLE
     active_enriching = len(active_rows)
     scheduler_state = "running" if snapshot and snapshot.get("running") else "stopped" if snapshot is not None else "unknown"
     summary = (

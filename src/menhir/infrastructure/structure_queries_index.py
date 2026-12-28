@@ -144,6 +144,18 @@ class IndexMixin:
             return str(rows[0]["fp"])
         return None
 
+    def get_scan_narrative_marker(self, project_name: str, *, project_id: str) -> str | None:
+        """Which summary the last scan with a caller was to save, see `narrative_marker`."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE n.structure_project_id = $project_id
+            RETURN n.scan_narrative_marker AS marker
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        return rows[0].get("marker") if rows else None
+
     def nested_links_wrong(
         self, project_name: str, root_path: str, rel_paths: list[str], host: str
     ) -> bool:
