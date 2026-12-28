@@ -234,6 +234,12 @@ def _put(
     return receiver.put_chunk(principal=principal, namespace=scope, **kwargs)
 
 
+def _needs_validation(record: UploadRecord) -> bool:
+    # Apply owns the bytes from claim through completion. A terminal verdict
+    # intentionally outlives the blob, including on a replay of the last chunk.
+    return record.state is UploadState.SEALED and not record.apply
+
+
 def _stage(
     operation: str, principal: str, scope: str | None = None, **kwargs: _Arg
 ) -> dict[str, Any]:
@@ -256,10 +262,10 @@ def _stage(
                 needs_validation = False
             elif operation == "put":
                 record = _put(receiver, principal, scope, **kwargs)
-                needs_validation = record.state is UploadState.SEALED
+                needs_validation = _needs_validation(record)
             else:
                 record = receiver.status(principal=principal, namespace=scope, **kwargs)
-                needs_validation = record.state is UploadState.SEALED
+                needs_validation = _needs_validation(record)
             already_validated = needs_validation and _read_validation_marker(receiver, record)[0]
 
     payload_digest: str | None = None
@@ -278,15 +284,18 @@ def _stage(
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             record = receiver.status(principal=principal, namespace=scope, upload_id=record.upload_id)
-            if record.state is UploadState.SEALED:
+            # Apply may have completed while validation was reading the blob.
+            if _needs_validation(record):
                 _fail_sealed_record(receiver, record)
-        raise validation_error from None
+                raise validation_error from None
+            if not record.apply:
+                raise validation_error from None
 
-    if needs_validation and not already_validated:
+    elif needs_validation and not already_validated:
         with _LOCK:
             receiver = StagingReceiver(state_dir() / "observation-staging")
             record = receiver.status(principal=principal, namespace=scope, upload_id=record.upload_id)
-            if record.state is UploadState.SEALED and not _read_validation_marker(receiver, record)[0]:
+            if _needs_validation(record) and not _read_validation_marker(receiver, record)[0]:
                 record = _ValidatedRecord(
                     **record.__dict__,  # type: ignore[arg-type]
                     validated=True,

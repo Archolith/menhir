@@ -578,3 +578,61 @@ async def test_a_pinned_caller_in_another_namespace_cannot_read_abort_put_or_app
     assert applied["applied"] is True
     assert len(fake.calls) == 1
     assert _record(tmp_path, upload_id)["namespace"] == "silo-a"
+
+
+@pytest.mark.parametrize("applied", [True, False])
+async def test_status_and_final_chunk_replay_preserve_outcome(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, applied: bool
+) -> None:
+    uid, payload = await _validated_upload()
+    fake = FakeBackend(result=APPLIED if applied else {
+        "applied": False, "code": "observation.conflict", "message": "Conflict."
+    })
+    tool = _tool(fake, monkeypatch)
+
+    async def apply() -> None:
+        if applied:
+            assert json.loads(await tool.endpoint(uid))["applied"] is True
+        else:
+            with pytest.raises(McpToolRefusal) as exc:
+                await tool.endpoint(uid)
+            assert exc.value.code == "observation.conflict"
+
+    await apply()
+    saved = _record(tmp_path, uid)
+    status = await observation_staging.GetProjectObservationStatusTool().endpoint(uid)
+    assert json.loads(status)["state"] == "VALIDATED"
+    await _put(uid, payload)
+    with pytest.raises(McpToolRefusal) as exc:
+        await _put(uid, bytes(len(payload)))
+    assert exc.value.code == "observation.chunk"
+    assert _record(tmp_path, uid) == saved
+    await apply()
+    assert len(fake.calls) == 1
+
+
+async def test_status_overlapping_apply_does_not_fail_published_record(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    uid, _ = await _validated_upload()
+    fake = FakeBackend()
+    tool = _tool(fake, monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+    validate = observation_staging._validate_sealed_payload
+
+    def paused(*args, **kwargs):
+        entered.set()
+        assert release.wait(timeout=10)
+        return validate(*args, **kwargs)
+
+    monkeypatch.setattr(observation_staging, "_validate_sealed_payload", paused)
+    status = asyncio.create_task(observation_staging.GetProjectObservationStatusTool().endpoint(uid))
+    try:
+        assert await asyncio.to_thread(entered.wait, 10)
+        result = await tool.endpoint(uid)
+    finally:
+        release.set()
+    assert json.loads(await status)["state"] == "VALIDATED"
+    assert _record(tmp_path, uid)["apply"]["status"] == "applied"
+    assert await tool.endpoint(uid) == result
+    assert len(fake.calls) == 1
