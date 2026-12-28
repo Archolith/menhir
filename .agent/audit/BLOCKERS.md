@@ -1,0 +1,23 @@
+# Section audit blockers
+
+Reviewed through S1.1.6 on 2026-12-28. Each row tracks one open blocked verdict. The registry reports these as unknown. Stale reviews and confirmed defects are tracked separately.
+
+## Open checks
+
+| Unit | Check | What remains unverified | Evidence needed to clear the blocker |
+| --- | --- | --- | --- |
+| S1.1.4 | A07 | Privacy of the observation scan at a Windows directory junction | Run `tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file` on Windows with junction creation enabled. Confirm only the real file appears and the junction does not inflate the omitted count. |
+| S1.1.6 | A01 | Production reachability, tracked under [#1283](https://github.com/Archolith/menhir/issues/1283) | Trace a supported entry point through extraction to promotion and demonstrate the resulting canonical view, or record an approved scope exclusion. |
+| S1.1.6 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
+| S1.1.6 | A09 | Receive mode controls after staging | Exercise the production path in off, receive, shadow and write modes. Verify that only shadow and write extract archives and only write can publish. |
+| S1.1.6 | X02 | Caller and project binding across staging and publication | Trace the principal and namespace into the selected project. Use separate projects and scopes to verify that neither can publish into or retrieve the other's view. |
+
+## Evidence and follow-up
+
+The [S1.1.4 review](records/9877f7b8-47af-4d0a-bbc5-0d5619c15872.json) predates the [Windows lease fix](records/0903b85f-6086-458f-a942-6b646f3f8543.json). All eight previously blocked hard-link cases passed on retry. The junction test remains blocked.
+
+The [S1.1.6 review](records/d28f9397-2c5d-4467-9eab-807ab80df5aa.json) distinguishes source inspection from live execution. The 25 lease races verified local file ownership only.
+
+## Maintenance
+
+At each chunk, check the governing verdict for each unit and audit code, including earlier checks affected by shared changes. Add new blockers, update partial progress, and advance the reviewed scope. When evidence settles a check, file a superseding review and move the row to a resolved section with the date, verdict and record link. A failed check still needs a finding even when the blocker is cleared.

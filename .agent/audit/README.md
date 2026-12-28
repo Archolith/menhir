@@ -8,6 +8,7 @@ modify source.
 
 | File | What it is |
 |---|---|
+| [BLOCKERS.md](BLOCKERS.md) | Open section audit checks and the evidence needed to clear each one. |
 | `PROBE.md` | Location and usage of the canonical mechanical probe (`projects/ctharvey/cth.auditprobe`) and its synthetic test suite. |
 | `PROBE-PROTOCOL.md` | The rule binding report sections to probe checks. |
 | `MODULE-MAP.md` | The 11-module partition, exhaustive and disjoint. |
