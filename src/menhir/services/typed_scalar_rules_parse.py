@@ -70,6 +70,7 @@ from menhir.services.typed_scalar_rules_semantics import (
     _approximate_relabel,
 )
 from menhir.services.typed_scalar_rules_source import (
+    _DURATION_UNIT_SECONDS,
     _SNAKE_RE,
     _ended_state,
     _canon_modifier,
@@ -257,7 +258,11 @@ def parse_scalar_row(
     elif value_kind == "duration":
         normalized_duration = _duration_value(row.get("value"), unit, operation)
         if normalized_duration is None:
-            drop("duration_unit_unresolved")
+            # A known unit with an unparseable value is a validation failure, not an unknown unit.
+            if unit.strip().lower() in _DURATION_UNIT_SECONDS:
+                drop("value_failed_validation")
+            else:
+                drop("duration_unit_unresolved")
             return None
         value, unit = normalized_duration
     elif value_kind == "money":

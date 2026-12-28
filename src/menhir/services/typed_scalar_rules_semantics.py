@@ -206,8 +206,9 @@ def _occurrence_vetoed_v2(content: str, span_start: int, span_end: int) -> bool:
     inside = content[span_start:span_end]
     if _FUTURE_REL_RE.search(f"{prefix} {inside}"):
         return True
-    before = [w.lower() for w in _V2_WORD_RE.findall(prefix)]
-    within = [w.lower() for w in _V2_WORD_RE.findall(inside)]
+    # Curly apostrophes are folded so link words matching either spelling behave the same.
+    before = [w.lower().replace("\u2019", "'") for w in _V2_WORD_RE.findall(prefix)]
+    within = [w.lower().replace("\u2019", "'") for w in _V2_WORD_RE.findall(inside)]
     words = before + within
     for i in range(len(before), len(words)):
         nxt = words[i + 1] if i + 1 < len(words) else ""
