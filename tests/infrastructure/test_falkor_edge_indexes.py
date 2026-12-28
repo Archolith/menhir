@@ -150,11 +150,11 @@ def test_a_stalled_build_fails_the_open_and_keeps_the_plan(monkeypatch: pytest.M
 
 
 FACTS = 4
+# No undirected read: FalkorDB answers those in one direction only, with or without a restart.
 _FIRST_ENTITY_READS = {
     "labelled ends": "MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity) WHERE e.group_id = 'g' RETURN e.uuid AS uuid",
     "outgoing": "MATCH (n:Entity {uuid: 'n0'})-[e:RELATES_TO]->() WHERE e.group_id = 'g' RETURN e.uuid AS uuid",
     "incoming": "MATCH (n:Entity {uuid: 'n0'})<-[e:RELATES_TO]-() WHERE e.group_id = 'g' RETURN e.uuid AS uuid",
-    "either way": "MATCH (n:Entity {uuid: 'n0'})-[e:RELATES_TO]-() WHERE e.group_id = 'g' RETURN e.uuid AS uuid",
 }
 
 
@@ -196,7 +196,6 @@ EXPECTED = {
     "labelled ends": sorted(IN + OUT),
     "outgoing": OUT,
     "incoming": IN,
-    "either way": sorted(IN + OUT),
 }
 
 
