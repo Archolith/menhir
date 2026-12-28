@@ -563,6 +563,9 @@ def _falkor_offline_pieces(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]
         def save(self) -> bool:
             return True
 
+        def exists(self, *_names: str) -> int:
+            return 0
+
         def client_kill_filter(self, **_kwargs: Any) -> None:
             return None
 
