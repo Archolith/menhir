@@ -9,6 +9,7 @@ import logging
 import os
 
 from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.infrastructure.http_reply import reply_lost
 from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.tools.base import BaseTextTool
 from menhir.mcp.telemetry.tracker import McpToolRefusal
@@ -179,7 +180,12 @@ class IngestDocumentTool(BaseTextTool):
                 ) from exc
             except Exception as exc:
                 logger.warning("ingest_document episode queue failed: %s", type(exc).__name__)
-                episode_status = f"episode queue error ({type(exc).__name__}); see the server log"
+                episode_status = (
+                    "episode queue outcome unknown (no reply arrived; the episode may already be "
+                    "saved). Re-running the ingest is safe: it will not create a duplicate"
+                    if reply_lost(exc)
+                    else f"episode queue error ({type(exc).__name__}); see the server log"
+                )
         else:
             episode_status = "no content (empty file)"
 

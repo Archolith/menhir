@@ -1191,6 +1191,10 @@ _UNRESOLVED_CREATE_SITES: dict[tuple[str, str], str] = {
         "FalkorTodoReadMixin.link_memory_to_todo",
     ): "relationship type comes from the fixed TODO_LINK_RELATIONS whitelist",
     (
+        "src/menhir/infrastructure/falkor_edge_indexes.py",
+        "rebuild_edge_indexes",
+    ): "an index statement: it re-creates an existing index and writes no relationship",
+    (
         "src/menhir/infrastructure/structure_queries_adopt.py",
         "AdoptMixin._adopt_statements",
     ): "relationship type comes from the fixed ANCHORED_TO/REFERENCES_FILE/CALLS/CONTAINS_REPO set",

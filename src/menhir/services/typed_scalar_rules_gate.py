@@ -253,8 +253,10 @@ def _claim_groups(
     sample. Common intersection rather than chained pairwise overlap -- chaining drags
     non-overlapping A and C together through a long B that touches both. An ambiguous component
     (two proposals from ONE sample) is first split by claim kind, (value_kind, unit), because one
-    sample often reads a span as both a status and an amount (#564); any part that is still
-    ambiguous is left ungrouped, so the worst case is the status quo, never a wrong merge.
+    sample often reads a span as both a status and an amount (#564); each split part is then re-split
+    into its own overlap components, since a member of another kind may have been the only link
+    between disjoint claims. Any part that is still ambiguous is left ungrouped, so the worst case
+    is the status quo, never a wrong merge.
     Singletons pass through unchanged.
 
     `resolve_bridges=True` (counting match lane): an ambiguous component first sets aside its
@@ -282,6 +284,7 @@ def _claim_groups(
             if len(component) < 2:
                 continue
             parts = [component]
+            split = False
             ambiguous = len({flat[i][0] for i in component}) != len(component)
             if split_by_attribute and ambiguous:
                 # v2 (F12): one sample read the span as two happenings. Split the component by
@@ -291,6 +294,7 @@ def _claim_groups(
                     by_attr.setdefault(flat[i][1].attribute, []).append(i)
                 if len(by_attr) > 1:
                     parts = [p for p in by_attr.values() if len(p) >= 2]
+                    split = True
             elif ambiguous:
                 # #564: one sample read the span as claims of different KINDS ("pre-approved" as a
                 # status and "$350,000" as money). Split by (value_kind, unit), which the samples
@@ -304,6 +308,11 @@ def _claim_groups(
                     by_kind.setdefault(key, []).append(i)
                 if len(by_kind) > 1:
                     parts = [p for p in by_kind.values() if len(p) >= 2]
+                    split = True
+            if split:
+                # Another kind may have been the only link; regroup each part by its own overlap.
+                parts = [sub for part in parts for sub in _overlap_components(flat, part)
+                         if len(sub) >= 2]
             if resolve_bridges:
                 parts = [sub for part in parts for sub in _drop_bridges(flat, part)]
             for part in parts:

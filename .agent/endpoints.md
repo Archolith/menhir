@@ -817,7 +817,8 @@ path and messages. This is how the `default` namespace is cleared, since `delete
 - Returns `results` (one per distinct id: `id`, `reason`, `message`, plus `op_id` when the erase
   has its own id) and `totals` by reason. Ids
   run sequentially, and a failure on one id does not stop the rest. Once the 90 s budget is spent,
-  the remaining ids are reported as `not_run`.
+  the remaining ids are reported as `not_run`. An erase that gives no answer before the tool's
+  time limit is reported as `outcome_unknown`; run the tool again for that id to find out.
 
 ### `list_namespace_memories`
 Concept id: `mcp.tool.list_namespace_memories`

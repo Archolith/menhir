@@ -34,6 +34,7 @@
     "src/menhir/domain/truth/admission_gate.py",
     "src/menhir/domain/utils.py",
     "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/episode_lifecycle_ready.py",
     "src/menhir/infrastructure/erasure_attempt_guard.py",
     "src/menhir/infrastructure/erasure_fence_attempts.py",

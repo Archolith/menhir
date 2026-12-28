@@ -58,7 +58,7 @@
     },
     {
       "id": "I6",
-      "text": "_make_self_seam builds a fresh per-call seam whose cache is keyed by raw namespace spelling: ensure_self_entity is called at most once per namespace per run (failures are cached as empty for that run), a falsy namespace or any ensure_self_entity exception returns None (logged) so self-binding is skipped and the subject falls through to ordinary binding, never crashing perception; success returns (uuid, SELF_SUBJECT_DISPLAY)."
+      "text": "_make_self_seam builds a fresh per-call seam whose cache is keyed by raw namespace spelling: ensure_self_entity is called at most once per namespace per run (failures are cached as empty for that run), a falsy namespace or any ensure_self_entity exception returns None (logged) so self-binding is skipped without crashing perception, and for a truthy namespace _resolve_subject refuses the lexical fallback (CF-131); success returns (uuid, SELF_SUBJECT_DISPLAY)."
     },
     {
       "id": "I7",
