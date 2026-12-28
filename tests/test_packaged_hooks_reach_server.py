@@ -28,7 +28,7 @@ _READS = ("fetch_flagged_memories", "list_todos", "list_temporal_in_window", "bu
 class Server:
     """The app's routes and auth over a fake graph, reached through the hooks' own HTTP client."""
 
-    def __init__(self, monkeypatch) -> None:
+    def __init__(self, monkeypatch, api_key: str = _KEY) -> None:
         self.graph = SimpleNamespace(
             fetch_flagged_memories=MagicMock(return_value=[{"uuid": "p", "name": "Pinned Rule", "summary": "s"}]),
             list_todos=MagicMock(return_value=[]),
@@ -44,7 +44,7 @@ class Server:
             session=SimpleNamespace(session_id="s", user_id="u"),
             capabilities=SimpleNamespace(startup_mode="full", reads_ready=True, enrichment_ready=True),
         )
-        guarded = BearerAuthMiddleware(app, api_key=_KEY)
+        guarded = BearerAuthMiddleware(app, api_key=api_key)
         self.replies: list[tuple[str, int]] = []
         client = TestClient(guarded, base_url="http://127.0.0.1")
 
@@ -143,6 +143,25 @@ def test_a_tool_restricted_agent_needs_a_separate_name_for_its_hooks(server, mon
 
 def test_hooks_work_without_client_restrictions(server):
     _assert_all_events_work(server, None)
+
+
+def test_a_client_name_that_cannot_be_a_header_does_not_break_the_hooks(server, monkeypatch):
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "jos\u00e9-laptop")
+    _assert_all_events_work(server, None)
+
+
+def test_a_server_without_a_key_applies_pins_and_tool_lists_to_hooks(server, monkeypatch):
+    """The hook environment has no pin here, so the namespace can only come from the server."""
+    monkeypatch.setenv("MENHIR_API_KEY", "")
+    monkeypatch.setattr(cli_hook, "client_namespace_pin", lambda *_a, **_k: None)
+    keyless = Server(monkeypatch, api_key="")
+    monkeypatch.setenv("MENHIR_CLIENT_NAMESPACES", "client-a=tenant_a")
+    monkeypatch.setenv("MENHIR_CLIENT_TOOLS", "my-agent=add_memory")
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "client-a")
+    _assert_all_events_work(keyless, "tenant_a")
+    keyless.graph.record_turn_evidence.reset_mock()
+    monkeypatch.setenv("MENHIR_CLIENT_NAME", "my-agent")
+    _assert_all_events_refused(keyless)
 
 
 def test_neo4j_recall_fallback_sends_the_client_name(server, monkeypatch):

@@ -24,7 +24,8 @@ class BackendContextBuilder:
             headers["Authorization"] = f"Bearer {self.api_key}"
         # A server with client restrictions refuses a caller that sends no declared name.
         client_name = (self.client_name or "").strip()
-        if client_name:
+        # HTTP headers cannot carry other names; sending one would fail every request.
+        if client_name and client_name.isascii() and client_name.isprintable():
             headers["x-menhir-client-name"] = client_name
         return headers
 
