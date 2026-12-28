@@ -206,6 +206,10 @@ def _open_remote_recorder(
     return record_remote, lambda: None
 
 
+class _CaptureStoreBusy(RuntimeError):
+    """Only this locally generated failure gets a static operator hint."""
+
+
 def _release_unowned_store(store: object) -> None:
     """Release a store whose owner was never built; no-op when there is none."""
     if store is None:
@@ -214,8 +218,8 @@ def _release_unowned_store(store: object) -> None:
 
     try:
         release_graph_store(store)
-    except Exception:
-        logger.debug("menhir capture: graph store release failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - cleanup must not mask capture outcome
+        logger.debug("menhir capture: graph store release failed (%s)", type(exc).__name__)
 
 
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
@@ -255,7 +259,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         # An opened store without a built owner would leak the db (and its file lock).
         _release_unowned_store(store)
         if backend_kind == "falkor" and is_store_busy_error(exc):
-            raise RuntimeError(
+            raise _CaptureStoreBusy(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
                 "Set MENHIR_BACKEND_URL (e.g. http://127.0.0.1:8765) so CLI hooks route through "
                 "the owning runtime, or stop the server for offline direct access."
@@ -271,8 +275,8 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         try:
             if callable(getattr(store, "close", None)):
                 release_graph_store(store)
-        except Exception:
-            logger.warning("menhir capture: graph store close failed", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - cleanup must not mask capture outcome
+            logger.warning("menhir capture: graph store close failed (%s)", type(exc).__name__)
 
     return record, close
 
@@ -285,7 +289,7 @@ CAPTURE_DEADLINE_S = 5.0
 
 
 def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: float) -> bool:
-    """Run open+record+close on a daemon thread; False (turn not recorded) past the deadline.
+    """Run open+record+close on a daemon thread; False (outcome unknown) past the deadline.
 
     A stuck connection is abandoned with the thread when the hook process exits."""
     outcome: dict[str, BaseException | None] = {}
@@ -306,12 +310,14 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
     worker.start()
     worker.join(deadline_s)
     if "error" not in outcome:
-        print(f"menhir capture: not recorded (no answer within {deadline_s:g}s)", file=sys.stderr)
+        print(f"menhir capture: outcome unknown (no answer within {deadline_s:g}s)", file=sys.stderr)
         return False
     if outcome["error"] is not None:
         err = outcome["error"]
-        detail = " ".join(str(err).split())[:240]
-        suffix = f"{type(err).__name__}: {detail}" if detail else type(err).__name__
+        # Driver messages may echo the prompt, credentials or connection details.
+        suffix = type(err).__name__
+        if isinstance(err, _CaptureStoreBusy):
+            suffix = "embedded store busy, set MENHIR_BACKEND_URL or stop the server"
         print(f"menhir capture: not recorded ({suffix})", file=sys.stderr)
         return False
     value = result.get("value")
@@ -338,10 +344,10 @@ def run_capture(
     Never writes to stdout (a UserPromptSubmit hook's stdout is injected into the user's prompt),
     never raises, and gives up after ``deadline_s``."""
     stdin = stdin if stdin is not None else sys.stdin
-    isatty = getattr(stdin, "isatty", None)
-    if callable(isatty) and isatty():
-        return False
     try:
+        isatty = getattr(stdin, "isatty", None)
+        if callable(isatty) and isatty():
+            return False
         hook_input = json.load(stdin)
     except Exception as exc:
         print(f"menhir capture: stdin parse failed ({type(exc).__name__})", file=sys.stderr)

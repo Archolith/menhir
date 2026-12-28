@@ -140,6 +140,7 @@ def test_unreachable_graph_gives_up_at_the_deadline(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "no answer within" in captured.err
+    assert "outcome unknown" in captured.err
 
 
 @pytest.mark.unit
@@ -339,3 +340,54 @@ def test_stray_close_tag_with_nothing_open_is_user_text():
     """A lone close tag opens no block, so it stays part of what the user typed."""
     prompt = "I have 20 coins </task-notification>"
     assert _captured_text(prompt) == prompt
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("phase", ["open", "record", "close"])
+def test_private_backend_failure_stays_out_of_stderr(phase, capsys):
+    error = RuntimeError("PRIVATE_CAPTURE_MARKER")
+    record = MagicMock(return_value={"turn_id": "ok"})
+    close = MagicMock()
+    opener = MagicMock(return_value=(record, close))
+    {"open": opener, "record": record, "close": close}[phase].side_effect = error
+    assert not turn_capture.run_capture(
+        stdin=io.StringIO(_payload("The deploy failed again.")), opener=opener,
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "RuntimeError" in captured.err
+    assert "PRIVATE_CAPTURE_MARKER" not in captured.err
+
+
+@pytest.mark.unit
+def test_private_release_failure_stays_out_of_logs(monkeypatch, caplog):
+    caplog.set_level("DEBUG", logger=turn_capture.__name__)
+    release = MagicMock(side_effect=RuntimeError("PRIVATE_CAPTURE_MARKER"))
+    monkeypatch.setattr("menhir.infrastructure.graph_backend.release_graph_store", release)
+    turn_capture._release_unowned_store(object())
+    assert "release failed" in caplog.text
+    assert "PRIVATE_CAPTURE_MARKER" not in caplog.text
+
+
+@pytest.mark.unit
+def test_store_busy_hint_is_static(capsys):
+    opener = MagicMock(side_effect=turn_capture._CaptureStoreBusy("PRIVATE_CAPTURE_MARKER"))
+    assert not turn_capture.run_capture(
+        stdin=io.StringIO(_payload("The deploy failed again.")), opener=opener,
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "MENHIR_BACKEND_URL" in captured.err
+    assert "PRIVATE_CAPTURE_MARKER" not in captured.err
+
+
+@pytest.mark.unit
+def test_capture_handles_failed_tty_probe(capsys):
+    stdin, opener = MagicMock(), MagicMock()
+    stdin.isatty.side_effect = OSError("PRIVATE_CAPTURE_MARKER")
+    assert turn_capture.run_capture(stdin=stdin, opener=opener) is False
+    opener.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "OSError" in captured.err
+    assert "PRIVATE_CAPTURE_MARKER" not in captured.err
