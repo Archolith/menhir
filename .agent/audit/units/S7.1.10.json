@@ -13,7 +13,9 @@
     "src/menhir/infrastructure/falkor_backend/queries.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py"
   ],
-  "watches": [],
+  "watches": [
+    "src/menhir/infrastructure/claim_reread_block.py"
+  ],
   "entry_points": [
     "src/menhir/infrastructure/falkor_backend/clock.py#falkor_now",
     "src/menhir/infrastructure/falkor_backend/queries.py#timeline_page_falkor",
