@@ -50,6 +50,6 @@ def scrub_payload(value: Any) -> Any:
         return value
     try:
         return _walk(value)
-    except Exception as exc:
-        logger.exception("Payload credential scan failed; withholding output")
-        raise PayloadScrubFailed(WITHHELD_MESSAGE) from exc
+    except Exception as exc:  # noqa: BLE001 - withhold unchecked output
+        logger.error("Payload credential scan failed (%s); withholding output", type(exc).__name__)
+        raise PayloadScrubFailed(WITHHELD_MESSAGE) from None
