@@ -168,3 +168,55 @@ async def test_per_call_model_reaches_the_request() -> None:
 
     assert completions.calls[0]["model"] == "routed-model"
     assert completions.calls[1]["model"] == "client-model"
+
+
+def test_receipt_chat_model_is_the_model_requests_really_use(
+    _no_openai_key, _no_graphiti_defaults
+) -> None:
+    from menhir.infrastructure.graphiti_receipt_fields import chat_model_name
+
+    client = _build()
+
+    used = client.client.llm_runtime.model.id
+    assert used
+    assert chat_model_name(client) == used
+
+
+def test_receipt_chat_model_is_none_for_a_disabled_model_client(
+    _no_openai_key, _no_graphiti_defaults
+) -> None:
+    from menhir.infrastructure.graphiti_receipt_fields import chat_model_name
+
+    assert chat_model_name(_build(llm_enabled=False)) is None
+
+
+def test_prompt_bundle_digest_is_readable_and_covers_extract_nodes(monkeypatch) -> None:
+    import hashlib
+    import json
+    from pathlib import Path
+
+    import graphiti_core.prompts as prompts
+    from menhir.infrastructure import graphiti_receipt_fields as receipt
+
+    receipt._prompt_bundle_sha256.cache_clear()
+    try:
+        digest = receipt._prompt_bundle_sha256()
+        unreadable = hashlib.sha256(
+            json.dumps({"prompts": "unreadable"}, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        assert digest != unreadable
+        # It covers extract_nodes.py: a change to that file's bytes changes the digest.
+        root = Path(prompts.__file__).parent
+        assert (root / "extract_nodes.py").is_file()
+        real_read = Path.read_bytes
+
+        def read_bytes(self):
+            data = real_read(self)
+            return data + b"#" if self.name == "extract_nodes.py" else data
+
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
+        receipt._prompt_bundle_sha256.cache_clear()
+        assert receipt._prompt_bundle_sha256() != digest
+    finally:
+        monkeypatch.undo()
+        receipt._prompt_bundle_sha256.cache_clear()

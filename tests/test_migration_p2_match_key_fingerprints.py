@@ -99,10 +99,14 @@ def test_a_graphiti_prompt_covers_its_group_the_shared_helpers_the_adapter_and_t
         "graphiti_core.prompts.extract_nodes",
         "graphiti_core.prompts.lib",
         "graphiti_core.prompts.prompt_helpers",
-        "graphiti_core.prompts.snippets",
+        # 1.0.1: prompts.snippets is gone; text is also added by the llm_client modules.
+        "graphiti_core.llm_client.client",
+        "graphiti_core.llm_client.openai_generic_client",
+        "graphiti_core.llm_client.llm_runtime",
         "menhir.infrastructure.graphiti_llm_adapter",
         "menhir.infrastructure.model_profiles",
     } <= set(sources)
+    assert "graphiti_core.prompts.snippets" not in sources
     assert "graphiti_core.prompts.dedupe_nodes" not in sources
 
 
@@ -187,6 +191,20 @@ def test_an_unknown_prompt_covers_every_known_source():
     assert set(fp.prompt_sources("dedupe_nodes.nodes")) <= everything
     assert set(fp.prompt_sources("anchored_time_attach")) <= everything
     assert fp.prompt_sources("nosuchgroup.method") == fp.prompt_sources("no_such_prompt")
+
+
+def test_no_module_in_the_fixed_source_tuples_hashes_as_missing():
+    """The fixed tuples name modules by hand; one that no longer exists (graphiti's removed
+    ``prompts.snippets``) would hash as ``missing`` and silently stop covering anything."""
+    fixed = {
+        *fp._GRAPHITI_SHARED,
+        *fp._GRAPHITI_ADAPTER,
+        *fp._PROFILES,
+        *fp._MENHIR_LLM,
+        *(m for sources in fp.MENHIR_PROMPT_SOURCES.values() for m in sources),
+    }
+    missing = sorted(m for m in fixed if fp.module_source_sha256(m) == "missing")
+    assert missing == []
 
 
 def test_every_source_module_exists():
