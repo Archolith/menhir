@@ -156,10 +156,11 @@ def gate_typed_scalars(
         # unique-winner guard: a tie at the modal count has no unambiguous interpretation, so abstain
         # even when that count meets threshold (a 2-2 split at threshold=0.5 must NOT commit whichever
         # the sort ordered first). Only reached when agreement >= threshold, so it never masks scatter.
+        tied = sum(1 for _, count in real if count == top_n)
         if len(real) >= 2 and real[1][1] == top_n:
             decisions.append(TypedScalarDecision(
                 source_key=sk, committed=False,
-                reason=f"tie: {len(real)} interpretations share the modal {top_n}/{k}",
+                reason=f"tie: {tied} interpretations share the modal {top_n}/{k}",
                 veto=TS_VETO_TIE, agreement=agreement, k=k, distribution=dict(dist),
             ))
             continue

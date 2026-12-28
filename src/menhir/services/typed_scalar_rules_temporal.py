@@ -59,14 +59,19 @@ _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
 #: FULLY-EXPLICIT calendar dates the resolver can DETERMINISTICALLY parse -> the persisted timestamp is
 #: derived from the SOURCE, never the model. Narrow on purpose: ISO `YYYY-MM-DD` and `Month D, YYYY`.
 _SRC_ISO_RE = re.compile(r"\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b")
+#: exact month names, so ordinary words ("novel", "marathon") are not read as months.
+_MONTH_NAME = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
 _SRC_MONTH_DAY_YEAR_RE = re.compile(
-    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+"
+    r"\b(" + _MONTH_NAME + r")\.?\s+"
     r"(\d{1,2})(?:st|nd|rd|th)?,?\s+((?:19|20)\d{2})\b", re.I)
 #: a SPECIFIC month+day with NO year -> a specific date claim we will NOT silently year-infer (owner
 #: spec: "Month/day without a resolvable year abstains"). A bare weekday is NOT matched here -> it is
 #: treated as "no resolvable date" (a recurrence/scope), so it never authorizes a model date.
 _SRC_MONTH_DAY_RE = re.compile(
-    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b",
+    r"\b" + _MONTH_NAME + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?\b",
     re.I)
 
 
