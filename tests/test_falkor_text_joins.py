@@ -700,7 +700,7 @@ def test_falkor_join_text_does_not_guard_literals_or_coalesce() -> None:
 
 @pytest.mark.parametrize("engine", ["neo4j", "falkor"])
 def test_stale_project_references_compare_the_whole_joined_key(engine: str) -> None:
-    """``IN`` binds tighter than ``+``, so the joined key is bracketed before it."""
+    """FalkorDB binds ``IN`` tighter than ``+``, so the joined key is bracketed before it."""
     from menhir.infrastructure.structure_queries import StructureGraphWriter
 
     statements: list[str] = []

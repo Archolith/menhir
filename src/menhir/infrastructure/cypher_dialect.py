@@ -255,8 +255,8 @@ class CypherDialect:
     def join_text(self, parts: Sequence[str]) -> str:
         """Join text expressions without FalkorDB's 512-byte ``+`` limit.
 
-        Bracket the result before ``IN``, ``CONTAINS`` or ``ENDS WITH``: they bind tighter than the
-        Neo4j ``+`` chain.
+        Bracket the result next to ``IN``, ``CONTAINS`` or ``ENDS WITH``: FalkorDB, unlike Neo4j,
+        binds those tighter than ``+``.
 
         Neo4j keeps the ``+`` chain. FalkorDB uses ``string.join`` with an empty separator and
         guards a nullable part inside the first argument as a NULL list (``string.join`` returns
