@@ -263,8 +263,8 @@ def export_subject_data(
 
     Args:
         neo4j: the selected graph backend or a compatible graph repository.
-        output_dir: directory the bundle is written to. Created if absent; left as it was when
-            the export refuses or a read fails.
+        output_dir: new directory for the bundle. Existing destinations are refused so files
+            from earlier exports cannot survive under a new manifest.
         telemetry_db_path: sidecar path. Defaults to the configured telemetry DB.
         namespace: optional project-scope filter. NOT a subject boundary; see the module docstring.
             A blank value means the default namespace; only None exports everything.
@@ -275,6 +275,8 @@ def export_subject_data(
     # through would export namespaces whose fences were never checked.
     namespace = None if namespace is None else normalize_namespace(namespace)
     out = Path(output_dir)
+    if out.exists() or out.is_symlink():
+        raise ExportRefused(f"export requires a new output directory: {out}")
     db_path = Path(telemetry_db_path) if telemetry_db_path else Path(default_telemetry_db_path())
 
     coverage = ExportCoverage(
@@ -305,8 +307,9 @@ def export_subject_data(
             backend, staging, db_path, namespace, suppression, coverage, fences_before
         )
         _publish_bundle(staging, out)
-    finally:
+    except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
+        raise
     logger.info(
         "subject export written to %s: %d nodes, %d relationships, %d sidecar rows",
         out,
@@ -318,18 +321,15 @@ def export_subject_data(
 
 
 def _publish_bundle(staging: Path, out: Path) -> None:
-    """Move a complete bundle into ``out``; other files already there are kept.
-
-    An earlier manifest goes first and the new one arrives last, so a move that stops partway
-    leaves a folder with no manifest rather than one that describes the wrong files.
-    """
-    out.mkdir(parents=True, exist_ok=True)
-    manifest = out / _MANIFEST
-    manifest.unlink(missing_ok=True)
-    for path in staging.iterdir():
-        if path.name != _MANIFEST:
-            path.replace(out / path.name)
-    (staging / _MANIFEST).replace(manifest)
+    """Publish the entire staged directory in one rename on the same filesystem."""
+    if out.exists() or out.is_symlink():
+        raise ExportRefused(f"export requires a new output directory: {out}")
+    try:
+        staging.rename(out)
+    except OSError as exc:
+        if out.exists() or out.is_symlink():
+            raise ExportRefused(f"export destination already exists: {out}") from exc
+        raise
 
 
 def _export(

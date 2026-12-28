@@ -530,3 +530,44 @@ def test_special_path_keeps_erasure_checks_and_readonly_mode(tmp_path, sidecar):
     assert manifest["sidecar_rows"]["lifecycle_actions"] == 2
     with closing(_connect_readonly(sidecar)) as conn, pytest.raises(sqlite3.OperationalError, match="readonly"):
         conn.execute("CREATE TABLE should_not_exist (x INTEGER)")
+
+
+
+def test_reusing_a_bundle_cannot_mix_old_sidecars_with_a_scoped_manifest(tmp_path, sidecar):
+    out = tmp_path / "bundle"
+    graph = _FakeNeo4j([_node("node-1")])
+    export_subject_data(graph, output_dir=out, telemetry_db_path=sidecar)
+    (out / "operator.txt").write_text("keep")
+    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    assert "sidecar_recall_receipts.jsonl" in before
+    _record_live_erasure(sidecar, "NODE_UUID", "node-1")
+
+    with pytest.raises(ExportRefused, match="new output directory"):
+        export_subject_data(
+            graph, output_dir=out, telemetry_db_path=sidecar, namespace="default"
+        )
+
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+    fresh = tmp_path / "fresh"
+    export_subject_data(graph, output_dir=fresh, telemetry_db_path=sidecar, namespace="default")
+    assert not (fresh / "sidecar_recall_receipts.jsonl").exists()
+    assert not (fresh / "sidecar_lifecycle_actions.jsonl").exists()
+
+
+def test_destination_created_during_export_is_preserved(tmp_path, sidecar, monkeypatch):
+    out = tmp_path / "bundle"
+    rename = Path.rename
+
+    def concurrent_writer(path, target):
+        if target == out:
+            out.mkdir()
+            (out / "operator.txt").write_text("keep")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", concurrent_writer)
+    with pytest.raises(ExportRefused, match="already exists"):
+        export_subject_data(_FakeNeo4j(), output_dir=out, telemetry_db_path=sidecar)
+
+    assert list(out.iterdir()) == [out / "operator.txt"]
+    assert (out / "operator.txt").read_text() == "keep"
+    assert not list(tmp_path.glob(".bundle.partial-*"))
