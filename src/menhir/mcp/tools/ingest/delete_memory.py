@@ -135,6 +135,11 @@ def _describe_erase(node_uuid: str, outcome: dict[str, Any]) -> str:
         )
     if reason == "nothing_to_erase":
         return f"No memory found with uuid={node_uuid}, and no stored content for it."
+    if reason == "graph_already_absent" and not purged:
+        return (
+            f"Memory {node_uuid} was already absent from the graph, and none of its stored "
+            "records still held content. Nothing was left to erase."
+        )
     if reason == "graph_already_absent":
         # Not "not found": the node was gone from the graph -- which is how a merge leaves
         # the node it absorbed -- but its stored content was still there and is now erased.

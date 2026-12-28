@@ -184,3 +184,14 @@ def test_incomplete_lists_only_the_codes_no_sentence_explains(monkeypatch):
     assert "no twin link" in text
     assert "Reasons: observation_drop_failed, unknown_provenance." in text
     assert "completeness could not be confirmed" not in text
+
+
+def test_absent_memory_with_records_cleared_now_says_how_many(monkeypatch):
+    text = _run(monkeypatch, {"reason": "graph_already_absent", "purged": {"t.c": 2}})
+    assert "2 stored record(s) still held its content. Those are now erased." in text
+
+
+def test_repeat_delete_does_not_claim_a_new_erase(monkeypatch):
+    text = _run(monkeypatch, {"reason": "graph_already_absent", "purged": {"t.c": 0}})
+    assert "Nothing was left to erase." in text
+    assert "now erased" not in text

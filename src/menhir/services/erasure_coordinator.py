@@ -1139,13 +1139,12 @@ class ErasureCoordinator:
 
         stranded, stranded_known, observations_dropped = self._drop_purged_and_census(op_id)
 
-        purged_total = sum(result.rows_affected.values())
         # A skipped graph step (replay of an already-recorded op) contributes 0 here; the baseline
         # from the record keeps the reported count honest.
         graph_deleted = max(graph_deleted, baseline_graph_deleted)
         reason, derived_summary, erasure_result = finish_erasure_outcome(
             graph_deleted=graph_deleted,
-            purged_total=purged_total,
+            records_matched=result.matched,
             derived=derived,
             incomplete_reasons=incomplete_reasons,
             release_fence=release_fence,

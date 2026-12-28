@@ -989,3 +989,22 @@ def test_session_keyed_content_is_reported_not_silently_skipped(tmp_path):
     out = coord.erase_memory("n-1")
 
     assert "recall_receipts.reason" in out["not_covered"]
+
+
+def test_repeat_erase_keeps_its_outcome_and_reports_nothing_cleared(tmp_path):
+    db = tmp_path / "t.db"
+    McpTelemetryStore(db_path=db)._ensure_ready()
+    coord = ErasureCoordinator(
+        graph_adapter=FakeAdapter(present=False),
+        journal=GraphOperationsJournal(db_path=db),
+        subjects=ErasureSubjectStore(db_path=db),
+    )
+    absent = "5d0c2f7a-1b3e-4c8d-9a6f-0e2b4d6c8a10"
+    _seed_revision(db, absent, "residue")
+
+    first = coord.erase_memory(absent)
+    second = coord.erase_memory(absent)
+
+    assert first["reason"] == second["reason"] == GRAPH_ALREADY_ABSENT
+    assert sum(first["purged"].values()) > 0
+    assert sum(second["purged"].values()) == 0
