@@ -1,4 +1,4 @@
-"""S2.1.2-F01: month names must be exact month words, not any word that starts like one."""
+"""S2.1.2-F01: a month needs a month's first letters and ending, not just its first letters."""
 
 from __future__ import annotations
 
@@ -35,8 +35,34 @@ def test_month_names_resolve(name: str, month: int) -> None:
     assert parse_source_date(f"{name} 3, 2024", EPISODE_REF) == (expected, False)
 
 
-def test_month_day_without_year_is_still_specific() -> None:
-    assert parse_source_date("March 3", EPISODE_REF) == (None, True)
+@pytest.mark.parametrize("name,month", [
+    ("Janurary", 1), ("Januray", 1), ("Febuary", 2), ("Feburary", 2), ("Marhc", 3), ("Aprill", 4),
+    ("Jully", 7), ("Augst", 8), ("Septemeber", 9), ("Septembre", 9),
+    ("Octuber", 10), ("Novemeber", 11), ("Decemeber", 12),
+])
+def test_misspelled_month_names_resolve(name: str, month: int) -> None:
+    expected = f"2024-{month:02d}-03T00:00:00-05:00"
+    assert parse_source_date(f"{name} 3, 2024", EPISODE_REF) == (expected, False)
+
+
+@pytest.mark.parametrize("name", ["March", "Febuary"])
+def test_month_day_without_year_is_still_specific(name: str) -> None:
+    assert parse_source_date(f"{name} 3", EPISODE_REF) == (None, True)
+
+
+def test_money_row_with_a_misspelled_month_keeps_the_stated_date() -> None:
+    span = "my rent was set to $500 on Febuary 3, 2024"
+    episode = SimpleNamespace(uuid="ep-1", content=span, reference_time=EPISODE_REF)
+    row = {
+        "episode": 0, "subject": "user", "attribute": "rent", "scope": "",
+        "value_kind": "money", "unit": "usd", "operation": "absolute",
+        "value": 500, "stated_span": span,
+    }
+    drops: list[str] = []
+    proposal = parse_scalar_row(row, [episode], drops.append)
+    assert drops == []
+    assert proposal is not None
+    assert proposal.when == "2024-02-03T00:00:00-05:00"
 
 
 @pytest.mark.parametrize("span,attribute,expected", [

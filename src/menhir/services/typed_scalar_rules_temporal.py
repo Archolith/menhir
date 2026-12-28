@@ -59,10 +59,12 @@ _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
 #: FULLY-EXPLICIT calendar dates the resolver can DETERMINISTICALLY parse -> the persisted timestamp is
 #: derived from the SOURCE, never the model. Narrow on purpose: ISO `YYYY-MM-DD` and `Month D, YYYY`.
 _SRC_ISO_RE = re.compile(r"\b((?:19|20)\d{2})-(\d{2})-(\d{2})\b")
-#: exact month names, so ordinary words ("novel", "marathon") are not read as months.
+#: month names by first letters plus ending: a misspelling ("Febuary") must stay a date, because an
+#: unread date falls back to the episode time, while "novel" or "marathon" is not a month.
 _MONTH_NAME = (
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
-    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"(?:jan(?:[a-z]*r[a-z]*y)?|feb(?:[a-z]*r[a-z]*y)?|mar(?:ch|hc)?|apr(?:[a-z]*l)?|may|june?|"
+    r"jul(?:l?y)?|aug(?:[a-z]*st)?|sept?(?:[a-z]*b(?:er|re))?|oct(?:[a-z]*b(?:er|re))?|"
+    r"nov(?:[a-z]*b(?:er|re))?|dec(?:[a-z]*b(?:er|re))?)"
 )
 _SRC_MONTH_DAY_YEAR_RE = re.compile(
     r"\b(" + _MONTH_NAME + r")\.?\s+"
