@@ -76,8 +76,8 @@ def _parse_occurred_at(value: str | None) -> datetime | None:
         # dropped, so the episode gets stamped with ingestion time and will supersede in the wrong
         # order. This fired invisibly at DEBUG for weeks -- see `coerce_reference_time`.
         logger.warning(
-            "occurred_at %r is not ISO-8601; falling back to ingestion time. Backdated history "
-            "will supersede in the WRONG order.", value,
+            "occurred_at is not ISO-8601; falling back to ingestion time. Backdated history "
+            "will supersede in the WRONG order.",
         )
         return None
 

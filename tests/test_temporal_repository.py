@@ -475,3 +475,22 @@ def test_temporal_grounding_requires_same_silo(
     assert audit.call_args.kwargs["granted"] is allowed
     if not allowed:
         assert audit.call_args.kwargs["reason"] == "namespace mismatch"
+
+
+@pytest.mark.unit
+def test_temporal_gate_and_audit_log_only_error_types(caplog) -> None:
+    from unittest.mock import MagicMock
+
+    store = _EchoNeo4j()
+    evidence = MagicMock()
+    evidence.fetch_by_uuid.side_effect = RuntimeError("SyntheticPrivateMarker")
+    audit = MagicMock(side_effect=ValueError("SyntheticPrivateMarker"))
+    TemporalRepository(store).create_temporal(
+        content="renew passport", target_date="2027-02-16", source="user",
+        turn_evidence_uuid="turn-1", turn_evidence_repo=evidence, audit_recorder=audit,
+    )
+    assert store.calls[0]["params"]["source"] == "agent_inference"
+    audit.assert_called_once()
+    assert "RuntimeError" in caplog.text and "ValueError" in caplog.text
+    assert "SyntheticPrivateMarker" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)

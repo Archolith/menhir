@@ -351,3 +351,38 @@ def test_scrubbing_backend_forwards_attribute_deletion() -> None:
     backend.new_attr = "x"
     del backend.new_attr
     assert not hasattr(inner, "new_attr")
+
+
+@pytest.mark.parametrize("stage", ["lookup", "create", "gate"])
+def test_intake_diagnostics_exclude_driver_text_and_tracebacks(stage, caplog):
+    service = IngestIntakeMixin()
+    adapter = service.graph_adapter = MagicMock()
+    adapter.find_episode_by_ingest_key.return_value = None
+    operation = {
+        "lookup": adapter.find_episode_by_ingest_key,
+        "create": adapter.create_pending_episode,
+        "gate": adapter.fetch_turn_evidence,
+    }[stage]
+    operation.side_effect = RuntimeError("SyntheticPrivateMarker")
+    result = service._record_episode_for_enrichment(
+        "content", SimpleNamespace(user_id="u", session_id="s"),
+        "user" if stage == "gate" else "test", None, False, None, None, None,
+        "turn-1" if stage == "gate" else None, None, None, "k", False,
+    )
+    assert operation.called
+    if stage == "gate":
+        assert adapter.create_pending_episode.call_args.kwargs["source"] == "agent_inference"
+    else:
+        assert result.status.value == "failed"
+    assert "SyntheticPrivateMarker" not in repr(result)
+    assert "SyntheticPrivateMarker" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_invalid_occurrence_warning_does_not_echo_input(caplog):
+    from menhir.services.ingest_models import _parse_occurred_at
+
+    assert _parse_occurred_at("SyntheticPrivateMarker") is None
+    assert "falling back to ingestion time" in caplog.text
+    assert "SyntheticPrivateMarker" not in caplog.text
