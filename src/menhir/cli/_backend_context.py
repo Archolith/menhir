@@ -16,11 +16,17 @@ class BackendContextBuilder:
 
     backend_url: str
     api_key: str = ""
+    client_name: str = ""
 
     def _headers(self) -> dict[str, str]:
-        if not self.api_key:
-            return {}
-        return {"Authorization": f"Bearer {self.api_key}"}
+        headers: dict[str, str] = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        # A server with client restrictions refuses a caller that sends no declared name.
+        client_name = (self.client_name or "").strip()
+        if client_name:
+            headers["x-menhir-client-name"] = client_name
+        return headers
 
     def _post_sync(self, operation: str, payload: dict[str, Any]) -> object:
         with httpx.Client(timeout=10.0) as client:

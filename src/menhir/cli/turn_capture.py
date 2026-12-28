@@ -172,11 +172,11 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
 
 
 def _open_remote_recorder(
-    backend_url: str, api_key: str, pin: str | None
+    backend_url: str, api_key: str, client_name: str, pin: str | None
 ) -> tuple[Callable[..., Any], Callable[[], None]]:
     from menhir.cli._backend_context import BackendContextBuilder
 
-    client = BackendContextBuilder(backend_url, api_key=api_key)
+    client = BackendContextBuilder(backend_url, api_key=api_key, client_name=client_name)
 
     def record_remote(**kwargs: object) -> object:
         if pin:
@@ -223,7 +223,9 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     backend_url = (settings.backend_url or "").strip().rstrip("/")
 
     if backend_kind == "falkor" and backend_url:
-        return _open_remote_recorder(backend_url, settings.api_key, pin)
+        return _open_remote_recorder(
+            backend_url, settings.api_key, settings.mcp_client_name, pin
+        )
 
     store: Any = None
     try:
