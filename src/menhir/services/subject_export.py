@@ -60,7 +60,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from menhir.domain.namespace import normalize_namespace
+from menhir.domain.namespace import namespace_spellings, normalize_namespace
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 
 logger = logging.getLogger(__name__)
@@ -184,9 +184,11 @@ def _read_suppression_state(db_path: Path) -> SuppressionState:
     by_type: dict[str, set[str]] = {}
     for row in rows:
         by_type.setdefault(str(row[0]), set()).add(str(row[1]))
+    # Match suppressed_node_uuids, including shared rows waiting for column purge.
+    uuid_types = ("NODE_UUID", "DERIVED_UUID", "FLAGGED_UUID", "DEPARTED_UUID", "EPISODE_UUID")
     return SuppressionState(
-        node_uuids=frozenset(by_type.get("NODE_UUID", set())),
-        namespaces=frozenset(by_type.get("NAMESPACE", set())),
+        node_uuids=frozenset(value for kind in uuid_types for value in by_type.get(kind, ())),
+        namespaces=frozenset(normalize_namespace(ns) for ns in by_type.get("NAMESPACE", ())),
         episode_uuids=frozenset(by_type.get("EPISODE_UUID", set())),
         session_ids=frozenset(by_type.get("SESSION_ID", set())),
     )
@@ -346,7 +348,7 @@ def _export(
     node_rows = backend.subject_export_nodes(namespace)
 
     def _is_suppressed(uuid: str, ns: str) -> bool:
-        return uuid in suppression.node_uuids or ns in suppression.namespaces
+        return uuid in suppression.node_uuids or normalize_namespace(ns) in suppression.namespaces
 
     kept_nodes = [
         r
@@ -530,13 +532,18 @@ def _subject_clauses(conn, table, key_columns, namespace, node_uuids, episode_uu
         return [], []
     clauses: list[str] = []
     params: list[Any] = []
+    spellings = namespace_spellings(namespace) or []
+    if table == "merge_audit":
+        # A snapshot contains both parties, including historical nodes no longer in the graph.
+        # Without both lineage columns we cannot prove it belongs to this project.
+        lineage = ("survivor_namespace", "absorbed_namespace")
+        if not all(_column_exists(conn, table, column) for column in lineage):
+            return [], []
+        markers = ",".join("?" * len(spellings))
+        return [" AND ".join(f"{column} IN ({markers})" for column in lineage)], spellings * 2
     resolvable = {
-        "namespace": [namespace],
+        "namespace": spellings,
         "node_uuid": sorted(node_uuids),
-        "survivor_uuid": sorted(node_uuids),
-        "absorbed_uuid": sorted(node_uuids),
-        "survivor_namespace": [namespace],
-        "absorbed_namespace": [namespace],
         "episode_uuid": sorted(episode_uuids),
     }
     for column in sorted(key_columns):
@@ -552,12 +559,23 @@ def _suppression_clauses(conn, table, suppression: SuppressionState):
     """Exclude rows addressed by a subject under a live erasure."""
     clauses: list[str] = []
     params: list[Any] = []
+    namespaces = {
+        alias for ns in suppression.namespaces for alias in (namespace_spellings(ns) or ())
+    }
+    if table == "merge_audit" and namespaces:
+        for column in ("survivor_namespace", "absorbed_namespace"):
+            if not _column_exists(conn, table, column):
+                return ["0"], []
+            clauses.append(f"{column} IS NOT NULL")
     for column, values in (
         ("node_uuid", suppression.node_uuids),
+        ("source_uuid", suppression.node_uuids),
         ("survivor_uuid", suppression.node_uuids),
         ("absorbed_uuid", suppression.node_uuids),
-        ("namespace", suppression.namespaces),
-        ("episode_uuid", suppression.episode_uuids),
+        ("namespace", namespaces),
+        ("survivor_namespace", namespaces),
+        ("absorbed_namespace", namespaces),
+        ("episode_uuid", suppression.node_uuids),
         ("session_id", suppression.session_ids),
     ):
         if not values or not _column_exists(conn, table, column):

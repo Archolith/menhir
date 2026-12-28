@@ -571,3 +571,54 @@ def test_destination_created_during_export_is_preserved(tmp_path, sidecar, monke
     assert list(out.iterdir()) == [out / "operator.txt"]
     assert (out / "operator.txt").read_text() == "keep"
     assert not list(tmp_path.glob(".bundle.partial-*"))
+
+
+@pytest.mark.parametrize(
+    "kind", ["NODE_UUID", "DERIVED_UUID", "FLAGGED_UUID", "DEPARTED_UUID", "EPISODE_UUID"]
+)
+def test_export_follows_the_live_uuid_veto(tmp_path, sidecar, kind):
+    from menhir.infrastructure.erasure_subjects import suppressed_node_uuids
+
+    _record_live_erasure(sidecar, kind, "node-1")
+    assert suppressed_node_uuids(sidecar, ["node-1"]) == {"node-1"}
+    first = _node("node-1")
+    if kind == "EPISODE_UUID":
+        first["labels"] = ["Episodic"]
+    graph = _FakeNeo4j([first, _node("node-2")], [_rel("node-1", "node-2")])
+    out = tmp_path / "bundle"
+    export_subject_data(graph, output_dir=out, telemetry_db_path=sidecar)
+    assert [r["uuid"] for r in _lines(out / "graph_nodes.jsonl")] == ["node-2"]
+    assert not _lines(out / "graph_relationships.jsonl")
+    assert [r["node_uuid"] for r in _lines(out / "sidecar_lifecycle_actions.jsonl")] == [None]
+
+
+@pytest.mark.parametrize("namespace,erasing", [("alpha", False), (None, True), ("alpha", True)])
+def test_merge_snapshot_requires_both_parties_in_scope_and_unsuppressed(
+    tmp_path, sidecar, namespace, erasing
+):
+    from contextlib import closing
+
+    with closing(sqlite3.connect(sidecar)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE merge_audit (survivor_uuid TEXT, absorbed_uuid TEXT, "
+            "survivor_namespace TEXT, absorbed_namespace TEXT, snapshot_json TEXT)"
+        )
+        conn.executemany(
+            "INSERT INTO merge_audit VALUES ('node-1', 'node-2', ?, ?, ?)",
+            [
+                ("alpha", "alpha", "keep"),
+                ("alpha", "beta", "mixed"),
+                ("beta", "alpha", "reverse"),
+                ("alpha", None, "unknown"),
+            ],
+        )
+    if erasing:
+        _record_live_erasure(sidecar, "NAMESPACE", "beta")
+    out = tmp_path / "bundle"
+    export_subject_data(
+        _FakeNeo4j([_node("node-1", namespace="alpha")]),
+        output_dir=out,
+        telemetry_db_path=sidecar,
+        namespace=namespace,
+    )
+    assert [r["snapshot_json"] for r in _lines(out / "sidecar_merge_audit.jsonl")] == ["keep"]
