@@ -10,6 +10,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol
 
 from menhir.domain.erased_write import ErasedWriteRefusedError
+from menhir.infrastructure.http_reply import reply_lost
 from menhir.services.reingest_after_erase import (
     queue_under_reingest_key,
     reingest_refusal_detail,
@@ -203,15 +204,14 @@ async def execute_project_ingest(
     )
     if result.get("status") == "needs_decision":
         return ProjectIngestOutcome(project_name=project_name, needs_decision=result)
-    if result.get("skipped"):
-        return ProjectIngestOutcome(
-            project_name=project_name,
-            skipped=True,
-            project_id=result.get("project_id"),
-        )
-
+    # A skipped scan queues its narrative too: the run that wrote the structure may have lost its
+    # reply before it got that far (#1810). Already queued is the normal case and stays silent.
+    skipped = bool(result.get("skipped"))
+    nothing_queued = ProjectEpisodeOutcome(ProjectEpisodeStatus.NOT_REQUESTED)
     narrative = str(result.get("narrative") or "")
-    episode = ProjectEpisodeOutcome(ProjectEpisodeStatus.NO_NARRATIVE)
+    episode = (
+        nothing_queued if skipped else ProjectEpisodeOutcome(ProjectEpisodeStatus.NO_NARRATIVE)
+    )
     if narrative:
         try:
             # Forwarded only when set, so an unpinned caller produces a byte-identical
@@ -228,10 +228,12 @@ async def execute_project_ingest(
                     **scope,
                 )
 
+            # Scan-derived: a re-run of the same scan after a timeout whose durable
+            # write did land replays the existing episode instead of adding a second.
+            key = _scan_idempotency_key(narrative)
             queued = await asyncio.wait_for(
-                # Scan-derived: a re-run of the same scan after a timeout whose durable
-                # write did land replays the existing episode instead of adding a second.
-                queue_under_reingest_key(queue, _scan_idempotency_key(narrative)),
+                # Only a scan that ran again may store erased text again, under a derived key.
+                queue(key) if skipped else queue_under_reingest_key(queue, key),
                 timeout=queue_timeout_s,
             )
             episode_id = queued.get("episode_id")
@@ -250,6 +252,8 @@ async def execute_project_ingest(
                         f"Retry it with force_reenrich(episode_uuid={episode_id})"
                     ),
                 )
+            elif skipped and queued.get("idempotent_replay"):
+                episode = nothing_queued
             else:
                 episode = ProjectEpisodeOutcome(
                     ProjectEpisodeStatus.QUEUED if episode_id else ProjectEpisodeStatus.FAILED,
@@ -260,16 +264,17 @@ async def execute_project_ingest(
             # episode may already be saved: not "deferred".
             episode = ProjectEpisodeOutcome(ProjectEpisodeStatus.OUTCOME_UNKNOWN)
         except ErasedWriteRefusedError as exc:
-            # force=True: the scan is written, so an unchanged project is skipped before queueing.
-            episode = ProjectEpisodeOutcome(
+            # force=True: the scan is written, and a skipped re-run never stores erased text.
+            episode = nothing_queued if skipped else ProjectEpisodeOutcome(
                 ProjectEpisodeStatus.REFUSED,
                 error=reingest_refusal_detail(exc, rerun=" with force=True"),
                 code=exc.code,
             )
         except Exception as exc:
-            episode = ProjectEpisodeOutcome(
-                ProjectEpisodeStatus.ERROR,
-                error=str(exc),
+            episode = (
+                ProjectEpisodeOutcome(ProjectEpisodeStatus.OUTCOME_UNKNOWN, error="no reply arrived")
+                if reply_lost(exc)
+                else ProjectEpisodeOutcome(ProjectEpisodeStatus.ERROR, error=str(exc))
             )
 
     return ProjectIngestOutcome(
@@ -277,6 +282,7 @@ async def execute_project_ingest(
         counts=dict(result.get("counts") or {}),
         meta=dict(result.get("meta") or {}),
         background=bool(result.get("background", False)),
+        skipped=skipped,
         project_id=result.get("project_id"),
         episode=episode,
     )

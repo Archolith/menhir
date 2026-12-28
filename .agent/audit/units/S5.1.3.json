@@ -64,11 +64,11 @@
     },
     {
       "id": "I5",
-      "text": "execute_project_ingest outcome mapping (src/menhir/services/project_ingest.py:192-199): needs_decision returns ProjectIngestOutcome with needs_decision set (:192-193); skipped returns skipped=True with project_id (:194-199); a non-directory path returns error before any backend work (:173-177). The docstring states namespace scopes only the episode; the structure graph is shared (:165-170)."
+      "text": "execute_project_ingest outcome mapping (src/menhir/services/project_ingest.py:185-209): needs_decision returns ProjectIngestOutcome with needs_decision set (:205-206); skipped returns skipped=True with project_id and still queues the narrative (:209-238, :280-288); a non-directory path returns error before any backend work (:185-189). The docstring states namespace scopes only the episode; the structure graph is shared (:177-181)."
     },
     {
       "id": "I6",
-      "text": "Episode outcomes (src/menhir/services/project_ingest.py:202-250): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:216; _scan_idempotency_key :46-47); a FAILED idempotent replay reports FAILED (:222-236); a queue timeout reports OUTCOME_UNKNOWN (:242-245); no narrative yields NO_NARRATIVE (:202)."
+      "text": "Episode outcomes (src/menhir/services/project_ingest.py:207-278): idempotency key is 'project-scan:' plus the sha256 hex digest of the narrative (:233; _scan_idempotency_key :54-55); a FAILED idempotent replay reports FAILED (:240-254); a queue timeout or a lost reply reports OUTCOME_UNKNOWN (:262-265, :273-278); no narrative yields NO_NARRATIVE (:212-214). After a skipped scan an ordinary replay, an erased-text refusal and no narrative all yield NOT_REQUESTED, and the re-ingest key is never used, so a skip cannot store erased text again (:236, :255-256, :268)."
     },
     {
       "id": "I7",

@@ -312,7 +312,8 @@ class IngestScanMixin:
                 )
                 return {
                     "counts": {},
-                    "narrative": "",
+                    # The caller queues it if the run that wrote this structure did not (#1810).
+                    "narrative": build_project_narrative(scan),
                     "skipped": True,
                     "project_id": claim.project_id,
                 }

@@ -450,6 +450,14 @@ def test_ingest_skip_holds_for_an_unchanged_umbrella_with_right_links(
     assert calls["write"] == []
 
 
+def test_a_skipped_scan_still_returns_its_narrative(tmp_path, monkeypatch) -> None:
+    """The run that wrote this structure may have ended before its narrative was queued (#1810)."""
+    result, _calls = _ingest_skip_case(tmp_path, monkeypatch, links_wrong=False)
+
+    assert result["skipped"] is True
+    assert result["narrative"] == "narrative"
+
+
 def test_ingest_writes_an_unchanged_umbrella_whose_nested_link_is_wrong(
     tmp_path, monkeypatch
 ) -> None:

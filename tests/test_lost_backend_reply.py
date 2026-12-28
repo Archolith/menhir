@@ -1,0 +1,199 @@
+"""#1810: the HTTP client waits as long as the tool may run, and a lost reply reads as unknown.
+
+``MockTransport`` receives the timeout httpx would apply, so an answer that takes 45 s is played
+by raising ``ReadTimeout`` whenever the client would not have waited that long.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+
+from menhir.config import MemorySettings
+from menhir.core.backend_impl import BackendClient
+from menhir.core.backend_scrub import wrap_backend
+from menhir.mcp.telemetry.tracker import failure_code
+from menhir.mcp.tools.ingest.ingest_document import IngestDocumentTool
+from menhir.mcp.tools.ingest.ingest_project import IngestProjectTool
+from menhir.mcp.tools.ops.add_todo import AddTodoTool
+from menhir.mcp.tools.ops.list_todos import ListTodosTool
+from tests.mcp.error_contract import error_of, text_of
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in ("ingest_project", "ingest_document"):
+        monkeypatch.setattr(
+            f"menhir.mcp.tools.ingest.{module}.get_mcp_session",
+            lambda: SimpleNamespace(session_id="s", user_id="u"),
+        )
+
+
+ANSWER_AFTER_S = 45.0
+
+NEVER_SENT = [
+    httpx.ConnectError("refused"),
+    httpx.ConnectTimeout("slow connect"),
+    httpx.PoolTimeout("no free connection"),
+]
+REPLY_LOST = [
+    httpx.ReadTimeout("no answer"),
+    httpx.WriteTimeout("stalled"),
+    httpx.ReadError("reset"),
+    httpx.WriteError("reset"),
+    httpx.RemoteProtocolError("Server disconnected without sending a response."),
+]
+
+
+def _name(value: object) -> str:
+    return type(value).__name__
+
+
+def _run(tool_cls: type, handler: Any, *, deadline: int | None = None, **arguments: Any) -> Any:
+    """Run a tool the way a client of a separate server does, answered by ``handler``."""
+
+    async def call() -> Any:
+        async with httpx.AsyncClient(
+            base_url="http://menhir.test", transport=httpx.MockTransport(handler), timeout=30.0
+        ) as http:
+            backend = wrap_backend(
+                BackendClient("http://menhir.test", client=http, settings=MemorySettings())
+            )
+            tool = tool_cls()
+            tool.get_backend = lambda: backend  # type: ignore[method-assign]
+            if deadline is not None:
+                tool.timeout_for = lambda *a, **k: deadline  # type: ignore[method-assign]
+            return await tool.execute(**arguments)
+
+    return asyncio.run(call())
+
+
+def _raising(exc: Exception) -> Any:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise exc
+
+    return handler
+
+
+def test_ingest_project_gets_an_answer_that_takes_45_seconds(tmp_path) -> None:
+    waits: dict[str, dict[str, float]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        operation = request.url.path.rsplit("/", 1)[-1]
+        waits[operation] = request.extensions["timeout"]
+        if operation == "scan_and_write_project":
+            if request.extensions["timeout"]["read"] < ANSWER_AFTER_S:
+                raise httpx.ReadTimeout("", request=request)
+            return httpx.Response(
+                200, json={"counts": {}, "meta": {}, "narrative": "A project", "background": True}
+            )
+        return httpx.Response(200, json={"episode_id": "ep-1", "status": "queued"})
+
+    result = _run(IngestProjectTool, handler, path=str(tmp_path), name="sample")
+
+    assert "episode_id=ep-1" in text_of(result)
+    # The tool's own limit is reached first, and a server that is down is still noticed as before.
+    assert waits["scan_and_write_project"]["read"] > IngestProjectTool().timeout_for()
+    assert waits["scan_and_write_project"]["connect"] == 30.0
+
+
+def test_a_call_outside_a_tool_keeps_the_client_timeout() -> None:
+    seen: list[dict[str, float]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx.Response(200, json={})
+
+    async def call() -> None:
+        async with httpx.AsyncClient(
+            base_url="http://menhir.test", transport=httpx.MockTransport(handler), timeout=7.0
+        ) as http:
+            client = BackendClient("http://menhir.test", client=http, settings=MemorySettings())
+            await client._request("anything")
+
+    asyncio.run(call())
+    assert set(seen[0].values()) == {7.0}
+
+
+@pytest.mark.parametrize("exc", REPLY_LOST, ids=_name)
+def test_a_write_whose_reply_was_lost_is_reported_as_unknown(exc: Exception) -> None:
+    result = _run(AddTodoTool, _raising(exc), text="buy milk")
+
+    text = error_of(result, code="timeout", tool="add_todo")["message"]
+    assert "outcome is unknown" in text
+    assert "may already have been made" in text
+    assert "unreachable" not in text
+
+
+@pytest.mark.parametrize("exc", REPLY_LOST, ids=_name)
+def test_a_read_whose_reply_was_lost_does_not_talk_about_a_change(exc: Exception) -> None:
+    result = _run(ListTodosTool, _raising(exc))
+
+    text = text_of(result)
+    assert "unreachable" not in text
+    assert "unknown" not in text and "change" not in text
+    assert "did not" in text
+
+
+@pytest.mark.parametrize("exc", NEVER_SENT, ids=_name)
+def test_a_call_that_never_reached_the_server_is_still_unreachable(exc: Exception) -> None:
+    result = _run(AddTodoTool, _raising(exc), text="buy milk")
+
+    text = error_of(result, code="unavailable", tool="add_todo")["message"]
+    assert "unreachable" in text
+    assert "unknown" not in text
+
+
+@pytest.mark.parametrize(
+    ("tool_cls", "arguments", "unknown"),
+    [(AddTodoTool, {"text": "buy milk"}, True), (ListTodosTool, {}, False)],
+    ids=["write", "read"],
+)
+def test_the_tools_own_limit_says_unknown_only_for_a_write(tool_cls, arguments, unknown) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={})
+
+    result = _run(tool_cls, handler, deadline=1, **arguments)
+
+    text = text_of(result)
+    assert "TIMEOUT" in text
+    assert ("outcome is unknown" in text) is unknown
+
+
+@pytest.mark.parametrize(
+    ("exc", "writes", "code"),
+    [
+        (httpx.ReadTimeout("x"), True, "timeout"),
+        (httpx.ReadTimeout("x"), False, "timeout"),
+        (httpx.ReadError("x"), True, "timeout"),
+        (httpx.ReadError("x"), False, "unavailable"),
+        (httpx.ConnectTimeout("x"), True, "unavailable"),
+    ],
+    ids=lambda v: v if isinstance(v, str) else _name(v),
+)
+def test_failure_code_of_a_transport_failure(exc, writes, code) -> None:
+    assert failure_code(exc, writes=writes) == code
+
+
+@pytest.mark.parametrize("tool_cls", [IngestProjectTool, IngestDocumentTool])
+def test_a_connection_lost_while_queueing_the_narrative_is_unknown(tmp_path, tool_cls) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/queue_episode"):
+            return httpx.Response(200, content=json.dumps({"counts": {}, "narrative": "A project"}))
+        raise httpx.ReadError("", request=request)
+
+    document = tmp_path / "notes.md"
+    document.write_text("notes", encoding="utf-8")
+    path = tmp_path if tool_cls is IngestProjectTool else document
+    text = text_of(_run(tool_cls, handler, path=str(path)))
+
+    assert "episode queue outcome unknown" in text
+    assert "queue error" not in text

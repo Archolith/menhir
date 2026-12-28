@@ -298,6 +298,8 @@ class BaseTool:
             error_mapper=error_mapper,
             effective_payload=lambda: telemetry_effective_payload,
             error_result=self.error_result,
+            # Registration requires the hint; an undeclared tool counts as a write.
+            writes=not getattr(self, "read_only_hint", False),
         )
         try:
             from menhir.core.backend_impl import drain_client_warnings
