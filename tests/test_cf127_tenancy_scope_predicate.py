@@ -232,6 +232,14 @@ def test_a_named_silo_does_not_widen_to_the_default_bucket() -> None:
     assert tenant_scope_params("tenant-a") == {"tenant_namespaces": ["tenant-a"]}
 
 
+def test_an_always_scoped_predicate_has_no_unscoped_arm() -> None:
+    """A ``None`` parameter then matches no row, since ``x IN null`` is never true."""
+    fragment = tenant_scope_cypher(
+        "n", scheme=TenancyScheme.GRAPHITI_GROUP, always_scoped=True
+    )
+    assert fragment == "n.group_id IN $tenant_namespaces"
+
+
 def test_there_is_exactly_one_parameter_name() -> None:
     """CF-127 counted seven spellings in use. A builder that let callers choose the parameter name
     would have made it eight."""

@@ -268,10 +268,8 @@ async def test_node_filters_and_group_scope_every_statement() -> None:
     assert [node.uuid for node in found] == ["u1"]
     count_query, candidates_query, rows_query = driver.queries()
     for query in (count_query, candidates_query, rows_query):
-        assert query.startswith(
-            "MATCH (n:Entity) WHERE n:Entity AND "
-            "($tenant_namespaces IS NULL OR n.group_id IN $tenant_namespaces)"
-        )
+        assert query.startswith("MATCH (n:Entity) WHERE n.group_id IN $tenant_namespaces AND ")
+        assert " AND n:Entity " in query
     assert "$needles" in candidates_query and "$ranked_uuids" in rows_query
     assert all(
         params["tenant_namespaces"] == ["g"] and "group_ids" not in params
@@ -291,12 +289,17 @@ async def test_edge_filters_and_group_scope_every_statement() -> None:
     assert [edge.uuid for edge in found] == ["e1"]
     count_query, candidates_query, rows_query = driver.queries()
     for query in (count_query, candidates_query, rows_query):
-        assert query.startswith("MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity) WHERE ")
+        # Only the indexed conditions may come before the ends are bound: see FACT_LANE.
+        before, after = query.split(" WITH e, startNode(e) AS n, endNode(e) AS m WHERE ", 1)
+        assert before.startswith(
+            "MATCH ()-[e:RELATES_TO]->() WHERE e.group_id IN $tenant_namespaces"
+        )
+        assert after.startswith("n:Entity AND m:Entity AND ")
+        assert not re.search(r"\b[nm][.:]", before)
         assert "e.name in $edge_types" in query
         assert "e.uuid in $edge_uuids" in query
         assert "n.uuid IN $edge_source_node_uuids" in query
         assert "m.uuid IN $edge_target_node_uuids" in query
-        assert "($tenant_namespaces IS NULL OR e.group_id IN $tenant_namespaces)" in query
     assert "$needles" in candidates_query and "$ranked_uuids" in rows_query
     for params in driver.params():
         assert params["tenant_namespaces"] == ["g"]
@@ -412,8 +415,7 @@ async def test_episode_search_ranks_on_the_description_and_the_content() -> None
     assert [episode.uuid for episode in found] == ["p1"]
     count_query, candidates_query, rows_query = driver.queries()
     assert count_query.startswith(
-        "MATCH (e:Episodic) WHERE "
-        "($tenant_namespaces IS NULL OR e.group_id IN $tenant_namespaces)"
+        "MATCH (e:Episodic) WHERE e.group_id IN $tenant_namespaces"
     )
     assert "e.source_description" in candidates_query and "e.content" in candidates_query
     assert not re.search(r"e\.source\b(?!_)", candidates_query), "the source enum is not text"
@@ -427,8 +429,7 @@ async def test_community_search_ranks_on_the_name_only() -> None:
     assert [community.uuid for community in found] == ["c1"]
     count_query, candidates_query, rows_query = driver.queries()
     assert count_query.startswith(
-        "MATCH (c:Community) WHERE "
-        "($tenant_namespaces IS NULL OR c.group_id IN $tenant_namespaces)"
+        "MATCH (c:Community) WHERE c.group_id IN $tenant_namespaces"
     )
     assert "c.name" in candidates_query and "summary" not in candidates_query
     assert "c.name AS name" in rows_query

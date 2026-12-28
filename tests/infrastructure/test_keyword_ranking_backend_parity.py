@@ -445,6 +445,7 @@ def test_every_record_rewritten_with_one_text_on_one_database_only(
                 group_id=ns,
                 tag=ns,
             )
+        for index in order:
             _fact(
                 store,
                 uuid=fact_uuids[index],
@@ -473,6 +474,52 @@ def test_every_record_rewritten_with_one_text_on_one_database_only(
     results = _assert_same_uuids(pairs)
     assert results[0] == list(reversed(entity_uuids))
     assert results[1] == list(reversed(fact_uuids))
+
+
+def test_facts_of_the_first_entity_are_found_after_a_falkor_restart(tmp_path: Path) -> None:
+    """FalkorDB 0.11 drops these from an indexed fact lookup that also matches the ends."""
+    pytest.importorskip("redislite.falkordb_client")
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+
+    path = tmp_path / "first-entity.rdb"
+    group = "first-entity"
+    repo = FalkorLiteRepository(path)
+    try:
+        driver: Any = build_graph_backend(repo).build_graphiti_driver()
+        asyncio.run(driver.build_indices_and_constraints())
+        for index in range(3):
+            _entity(
+                repo,
+                uuid=f"entity-{index}",
+                name="alpha",
+                summary="",
+                group_id=group,
+                tag=group,
+            )
+        assert repo.execute("MATCH (n:Entity {uuid: 'entity-0'}) RETURN id(n) AS id") == [
+            {"id": 0}
+        ]
+        for source, target in ((0, 1), (1, 2), (2, 0)):
+            _fact(
+                repo,
+                uuid=f"fact-{source}",
+                name="alpha",
+                fact="alpha",
+                source_uuid=f"entity-{source}",
+                target_uuid=f"entity-{target}",
+                group_id=group,
+                tag=group,
+            )
+    finally:
+        repo.close()
+
+    repo = FalkorLiteRepository(path)
+    try:
+        driver = build_graph_backend(repo).build_graphiti_driver()
+        found = asyncio.run(_items(driver, _spec("edge", "alpha", group_ids=[group])))
+        assert sorted(fact.uuid for fact in found) == ["fact-0", "fact-1", "fact-2"]
+    finally:
+        repo.close()
 
 
 def test_summary_and_fact_of_exactly_512_bytes(

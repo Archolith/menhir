@@ -104,12 +104,14 @@ class _Lane:
     name: str
     match: str
     variable: str
-    group_condition: str
     fields: tuple[str, ...]
     mean_lengths: tuple[float, ...]
     filters: Callable[[Any, Any], tuple[list[str], dict[str, Any]]]
     return_clause: Callable[[Any], str]
     hydrate: Callable[[Any, Any], Any]
+    #: What is bound, and required, after the indexed conditions and before the filter's.
+    bind: str = ""
+    required: tuple[str, ...] = ()
 
 
 def _entity_filters(search_filter: Any, provider: Any) -> tuple[list[str], dict[str, Any]]:
@@ -156,7 +158,6 @@ ENTITY_LANE = _Lane(
     name="keyword_entity",
     match="MATCH (n:Entity)",
     variable="n",
-    group_condition=tenant_scope_cypher("n", scheme=TenancyScheme.GRAPHITI_GROUP),
     fields=("name", "summary"),
     mean_lengths=(7.0, 60.0),
     filters=_entity_filters,
@@ -166,14 +167,18 @@ ENTITY_LANE = _Lane(
 
 FACT_LANE = _Lane(
     name="keyword_fact",
-    match="MATCH (n:Entity)-[e:RELATES_TO]->(m:Entity)",
+    match="MATCH ()-[e:RELATES_TO]->()",
     variable="e",
-    group_condition=tenant_scope_cypher("e", scheme=TenancyScheme.GRAPHITI_GROUP),
     fields=("name", "fact"),
     mean_lengths=(7.0, 60.0),
     filters=_fact_filters,
     return_clause=get_entity_edge_return_query,
     hydrate=_hydrate_fact,
+    # Required because an indexed fact lookup with a pattern on its ends is planned by FalkorDB
+    # 0.11 as one lookup per entity and, once the database has been reopened, loses the facts
+    # that start at the entity with internal id 0.
+    bind=" WITH e, startNode(e) AS n, endNode(e) AS m",
+    required=("n:Entity", "m:Entity"),
 )
 
 #: Episodes rank on the source description and the content, never on ``source`` (an enum name).
@@ -181,7 +186,6 @@ EPISODE_LANE = _Lane(
     name="keyword_episode",
     match="MATCH (e:Episodic)",
     variable="e",
-    group_condition=tenant_scope_cypher("e", scheme=TenancyScheme.GRAPHITI_GROUP),
     fields=("source_description", "content"),
     mean_lengths=(7.0, 60.0),
     filters=_group_only_filters,
@@ -193,7 +197,6 @@ COMMUNITY_LANE = _Lane(
     name="keyword_community",
     match="MATCH (c:Community)",
     variable="c",
-    group_condition=tenant_scope_cypher("c", scheme=TenancyScheme.GRAPHITI_GROUP),
     fields=("name",),
     mean_lengths=(7.0,),
     filters=_group_only_filters,
@@ -216,27 +219,50 @@ def _text_field(expression: str, dialect: CypherDialect) -> str:
     return f"CASE WHEN {dialect.is_string_not_null(expression)} THEN {expression} ELSE '' END"
 
 
+@dataclass(frozen=True)
+class _Scope:
+    """The rows a search may see: the indexed conditions, then the search filter's."""
+
+    lane: _Lane
+    indexed: tuple[str, ...]
+    filters: tuple[str, ...]
+
+    def match(self, *indexed: str) -> str:
+        """The lane's match, narrowed by the scope and by further ``indexed`` conditions."""
+        lane = self.lane
+        first = [*self.indexed, *indexed]
+        if not lane.bind:
+            return f"{lane.match}{_where([*first, *self.filters])}"
+        return f"{lane.match}{_where(first)}{lane.bind}{_where([*lane.required, *self.filters])}"
+
+
 def _scope(
     lane: _Lane, search_filter: Any, group_ids: list[str] | None, provider: Any
-) -> tuple[list[str], dict[str, Any]]:
-    """The match's filter conditions and parameters, with the group filter when scoped."""
-    conditions, params = lane.filters(search_filter, provider)
+) -> tuple[_Scope, dict[str, Any]]:
+    """The search's scope and parameters, with the group condition only when it has groups."""
+    filters, params = lane.filters(search_filter, provider)
+    indexed: tuple[str, ...] = ()
     if group_ids is not None:
-        conditions.append(lane.group_condition)
+        indexed = (
+            tenant_scope_cypher(
+                lane.variable, scheme=TenancyScheme.GRAPHITI_GROUP, always_scoped=True
+            ),
+        )
         params["tenant_namespaces"] = group_ids
-    return conditions, params
+    return _Scope(lane, indexed, tuple(filters)), params
 
 
 def _field_names(lane: _Lane) -> list[str]:
     return [f"f{position}" for position in range(1, len(lane.fields) + 1)]
 
 
-def _count_query(lane: _Lane, conditions: Sequence[str]) -> str:
-    return f"{lane.match}{_where(conditions)} RETURN count({lane.variable}) AS total"
+def _count_query(scope: _Scope) -> str:
+    return f"{scope.match()} RETURN count({scope.lane.variable}) AS total"
 
 
-def _candidates_query(lane: _Lane, conditions: Sequence[str], dialect: CypherDialect) -> str:
+def _candidates_query(scope: _Scope, dialect: CypherDialect) -> str:
     """The candidate rows: stored text is never concatenated or cut up in Cypher."""
+    lane = scope.lane
     names = _field_names(lane)
     raws = ", ".join(
         f"{_text_field(f'{lane.variable}.{field}', dialect)} AS {name}"
@@ -245,7 +271,7 @@ def _candidates_query(lane: _Lane, conditions: Sequence[str], dialect: CypherDia
     lowered = ", ".join(f"toLower({name}) AS {name}l" for name in names)
     contains = " OR ".join(f"{name}l CONTAINS x" for name in names)
     return (
-        f"{lane.match}{_where(conditions)} "
+        f"{scope.match()} "
         f"WITH {lane.variable}, {raws} "
         f"WITH {lane.variable}, {', '.join(names)}, {lowered} "
         f"WHERE any(x IN $needles WHERE {contains}) "
@@ -253,12 +279,10 @@ def _candidates_query(lane: _Lane, conditions: Sequence[str], dialect: CypherDia
     )
 
 
-def _rows_query(lane: _Lane, conditions: Sequence[str], provider: Any) -> str:
+def _rows_query(scope: _Scope, provider: Any) -> str:
+    lane = scope.lane
     ranked = f"{lane.variable}.uuid IN $ranked_uuids"
-    return (
-        f"{lane.match}{_where([*conditions, ranked])} "
-        f"RETURN {lane.return_clause(provider)}"
-    )
+    return f"{scope.match(ranked)} RETURN {lane.return_clause(provider)}"
 
 
 async def _total(driver: Any, query: str, params: dict[str, Any]) -> int:
@@ -428,15 +452,15 @@ async def _run_search(
         )
         return []
     provider = driver.provider
-    conditions, params = _scope(lane, search_filter, group_ids, provider)
+    scope, params = _scope(lane, search_filter, group_ids, provider)
     needles = keyword_ranking.database_needles(selecting)
     async with limiter.hold():
         started = _tick(sink)
-        total = await _total(driver, _count_query(lane, conditions), params)
+        total = await _total(driver, _count_query(scope), params)
         candidates = await _candidates(
             driver,
             lane,
-            _candidates_query(lane, conditions, dialect_for_provider(provider)),
+            _candidates_query(scope, dialect_for_provider(provider)),
             {**params, "needles": needles},
         )
         ranked_at = _tick(sink)
@@ -461,7 +485,7 @@ async def _run_search(
         items = await _rows(
             driver,
             lane,
-            _rows_query(lane, conditions, provider),
+            _rows_query(scope, provider),
             {**params, "ranked_uuids": uuids},
             uuids,
         )

@@ -2,4 +2,4 @@
 
 - Keyword search is now ranked by Menhir itself, so Neo4j and FalkorDB return the same results in the same order.
 - On Neo4j, the order of keyword search results can change after this upgrade.
-- Keyword searches take longer in large namespaces. On a prototype they took about 0.02 s at 1,000 records, 0.2 s at 14,000 records and 0.8-0.95 s at 60,000 records.
+- Keyword searches take longer in large namespaces. In tests on both databases a typical search took about 0.02 s in a namespace of 500 entities or facts, 0.3-0.4 s at 14,000 and 1.1 s at 53,500; the slowest took about 0.1 s, 0.9 s and 3 s.
