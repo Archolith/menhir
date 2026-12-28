@@ -686,12 +686,8 @@ class _FakeDriver:
 
 
 DELEGATED = (
-    "edge_fulltext_search",
-    "node_fulltext_search",
-    "episode_fulltext_search",
     "edge_bfs_search",
     "node_bfs_search",
-    "community_fulltext_search",
     "community_similarity_search",
     "get_embeddings_for_communities",
     "node_distance_reranker",

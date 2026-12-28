@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import asyncio
 import math
 from collections.abc import Coroutine, Iterable, Sequence
+from functools import partial
 
 import httpx
 import openai
@@ -34,6 +35,24 @@ from menhir.infrastructure.graphiti_client_core import (
     logger,
     _is_vector_dimension_mismatch_error,
 )
+from menhir.infrastructure.search_step_records import (
+    SearchStepRecord,
+    emit_search_step,
+    filter_sha256,
+    ranked_text_sha256,
+    record_search_failure,
+    search_step_sink,
+    text_sha256,
+)
+
+
+def _search_driver(wrapper: object) -> object | None:
+    """The driver behind the wrapper's client, for a failure's backend, or ``None``; never raises."""
+    try:
+        client = getattr(wrapper, "client", None)
+        return getattr(client, "driver", None)
+    except Exception:
+        return None
 
 
 async def _run_lanes(lanes: list[Coroutine[object, object, None]]) -> None:
@@ -96,6 +115,31 @@ class _RankedEntityLanes(dict[str, list[tuple[str, str]]]):
     ) -> None:
         super().__init__(lanes)
         self.cosine_unavailable = cosine_unavailable
+
+
+def _fused_step_record(
+    query: str,
+    group_ids: list[str] | None,
+    limit: int,
+    hits: Sequence[tuple[str, str, float]],
+) -> SearchStepRecord:
+    """The fused search's record: it passes no filter, so the default filter's hash."""
+    from graphiti_core.search.search_filters import SearchFilters
+
+    return SearchStepRecord(
+        lane="fused_entity",
+        query_sha256=text_sha256(query),
+        group_ids=None if group_ids is None else tuple(group_ids),
+        limit=limit,
+        filter_sha256=filter_sha256(SearchFilters()),
+        total=None,
+        candidates=None,
+        results=tuple(
+            (uuid, ranked_text_sha256(name), score) for uuid, name, score in hits
+        ),
+        database_ms=None,
+        ranking_ms=None,
+    )
 
 
 class SearchMixin:
@@ -182,6 +226,26 @@ class SearchMixin:
         list[EntityNode] (separate from .episodes), and we additionally skip
         any node whose labels include 'Episodic' as a defensive check.
         """
+        sink = search_step_sink()
+        # Only a failure record names the backend, so the driver is read only when one is wanted.
+        driver = _search_driver(self) if sink is not None else None
+        async with record_search_failure("fused_entity", driver):
+            hits = await self._search_scored(query, num_results=num_results, group_ids=group_ids)
+        if sink is not None:
+            emit_search_step(
+                sink,
+                partial(_fused_step_record, query, group_ids, num_results, hits),
+            )
+        return hits
+
+    async def _search_scored(
+        self,
+        query: str,
+        *,
+        num_results: int = 50,
+        group_ids: list[str] | None = None,
+    ) -> list[tuple[str, str, float]]:
+        """The fused search itself; ``search_scored`` records its one step."""
         if group_ids == [] or num_results <= 0:
             return []
 
