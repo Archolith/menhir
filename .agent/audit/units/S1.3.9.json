@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "id": "S1.3.9",
+  "title": "Erase result record and erase status",
+  "responsibility": "Record the final result of an explicit erase on its journal row with the commit, including late-twin follow-ups, and answer what happened to an erase from its op_id without changing anything.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/graph_operations_erasure_result.py",
+    "src/menhir/mcp/tools/ops/erase_status.py",
+    "src/menhir/services/erasure_result_outcome.py",
+    "src/menhir/services/erasure_status.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_records.py",
+    "src/menhir/domain/erasure.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/infrastructure/graph_operations_graph_step.py",
+    "src/menhir/infrastructure/graph_operations_model.py",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/erasure_resend.py",
+    "src/menhir/services/saga_writer_outcomes.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/graph_operations_erasure_result.py#encode_erasure_result",
+    "src/menhir/infrastructure/graph_operations_erasure_result.py#decode_erasure_result",
+    "src/menhir/infrastructure/graph_operations_erasure_result.py#read_erasure_result",
+    "src/menhir/mcp/tools/ops/erase_status.py#EraseStatusTool.endpoint",
+    "src/menhir/services/erasure_result_outcome.py#finish_erasure_outcome",
+    "src/menhir/services/erasure_result_outcome.py#replay_erasure_result",
+    "src/menhir/services/erasure_result_outcome.py#amend_erasure_result",
+    "src/menhir/services/erasure_result_outcome.py#erase_late_twin",
+    "src/menhir/services/erasure_status.py#describe_erase_status"
+  ],
+  "tests": [
+    "tests/test_api_tier_enforcement.py",
+    "tests/test_claim_reread_block_online.py",
+    "tests/test_claim_reread_block_reply.py",
+    "tests/test_erase_status_tool.py",
+    "tests/test_erasure_graph_step_record.py",
+    "tests/test_erasure_late_locks.py",
+    "tests/test_erasure_namespace_block.py",
+    "tests/test_erasure_r0_offline.py",
+    "tests/test_erasure_rebuild_p0_races_online.py",
+    "tests/test_erasure_reporting.py",
+    "tests/test_erasure_result_coordinator.py",
+    "tests/test_erasure_result_record.py",
+    "tests/test_erasure_saved_queries_reply.py",
+    "tests/test_erasure_status.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A stored result uses a closed set of base and reason codes: an unknown reason becomes unrecognized_reason and an unknown base becomes completed_on_retry with that reason. Besides the codes, the resumed flag and the claim token it can carry the ids of reread-blocked sources. (src/menhir/infrastructure/graph_operations_erasure_result.py:17-50; src/menhir/infrastructure/graph_operations_erasure_result.py:100-124)"
+    },
+    {
+      "id": "I2",
+      "text": "Decoding is strict: an unexpected key set, version, base, code, type or empty token reads as no result, and a result is trusted only on a COMMITTED explicit erasure whose resolving token equals the stored one. (src/menhir/infrastructure/graph_operations_erasure_result.py:127-207; src/menhir/infrastructure/graph_operations_erasure_result.py:228-251)"
+    },
+    {
+      "id": "I3",
+      "text": "The result is written in the same UPDATE that commits, only on an explicit erasure; a later amend changes only the codes, inside one immediate transaction, and writes nothing unless the row is already trusted. (src/menhir/infrastructure/graph_operations_transitions.py:113-119; src/menhir/infrastructure/graph_operations_transitions.py:182-228)"
+    },
+    {
+      "id": "I4",
+      "text": "A first run adds the derived-cleanup codes, and the post-purge verification codes when the run released a fence, is already incomplete or removed something, and replies erased_incomplete when any exist; reasons carried from an earlier attempt are stored and added to a resend reply. A replay marks itself resumed and stores the recorded graph-step reasons plus what it derives again. (src/menhir/services/erasure_result_outcome.py:139-145; src/menhir/services/erasure_result_outcome.py:154-198; src/menhir/services/erasure_result_outcome.py:214-225; src/menhir/services/erasure_coordinator.py:1593-1598; src/menhir/services/erasure_coordinator.py:2006-2011; src/menhir/services/erasure_coordinator.py:2033-2035)"
+    },
+    {
+      "id": "I5",
+      "text": "A late twin is marked failed on the original row before its follow-up erase runs, the code is removed and the graph flag cleared only when the follow-up finished, and a follow-up error without its own notice keeps the committed op id and replies incomplete when there is one, else it is raised. Amending is best effort, so the stored mark is not guaranteed. (src/menhir/services/erasure_result_outcome.py:235-248; src/menhir/services/erasure_result_outcome.py:289-316; src/menhir/services/erasure_result_outcome.py:333-360; src/menhir/services/erasure_result_outcome.py:251-270)"
+    },
+    {
+      "id": "I6",
+      "text": "erase_status is a read-only operator tool: a blank op_id is refused, and an op_id over 200 characters or not encodable as UTF-8, and a missing, non-erasure or invisible row, all answer as not found. (src/menhir/mcp/tools/ops/erase_status.py:35-44; src/menhir/mcp/tools/ops/erase_status.py:61-65; src/menhir/core/backend_runtime_data_ops_records.py:72-90; src/menhir/services/erasure_status.py:63-67)"
+    },
+    {
+      "id": "I7",
+      "text": "Under a namespace limit (the pin wins over the argument) visibility fails closed: unreadable request JSON hides the row, a namespace erase is visible to the namespace it deletes from, and a memory erase to its caller namespace, else only when every stored key equals the limit. A row that cannot be decoded answers as not found. With no limit all erases are visible and a row that cannot be decoded raises. (src/menhir/core/backend_runtime_data_ops_records.py:72; src/menhir/services/erasure_status.py:135-147; src/menhir/services/erasure_status.py:167-209)"
+    },
+    {
+      "id": "I8",
+      "text": "Status comes from the journal state, an unrecognised state reads as unknown, and a row an operator closed with clear-review reads as closed_unfinished, decided from the token prefix without returning the token; finished and retry times are shown only for finished and unfinished rows. (src/menhir/services/erasure_status.py:19-27; src/menhir/services/erasure_status.py:78-81; src/menhir/services/erasure_status.py:93-105)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.3.3",
+    "S1.3.5",
+    "S1.3.6"
+  ],
+  "exclusions": []
+}

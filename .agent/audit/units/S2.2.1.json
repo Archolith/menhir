@@ -16,6 +16,7 @@
     "src/menhir/infrastructure/typed_assertion_write_repository.py"
   ],
   "watches": [
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
     "src/menhir/infrastructure/falkor_backend/repairs_and_bindings.py",

@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "id": "S1.1.7",
+  "title": "Scoped preferences",
+  "responsibility": "Store a standing instruction with where it applies, resolving project names against the index at admission, and label recalled preferences with their current applicability from the live observations in the same silo.",
+  "parent": "S1.1",
+  "risk": "medium",
+  "owns": [
+    "src/menhir/domain/preference.py",
+    "src/menhir/domain/preference_input.py",
+    "src/menhir/infrastructure/preference_scopes.py",
+    "src/menhir/mcp/tools/ingest/add_preference.py",
+    "src/menhir/services/preference_recall.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/core/backend_runtime_data_ops_records.py",
+    "src/menhir/domain/namespace.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/repository_identity.py",
+    "src/menhir/domain/retirement_marker.py",
+    "src/menhir/infrastructure/candidate_repository.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/erasure_fence_cypher.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/mcp/tools/ingest/add_candidate.py",
+    "src/menhir/services/context_builder.py",
+    "src/menhir/services/ingest_intake.py",
+    "src/menhir/services/recall_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/preference.py#preference_key",
+    "src/menhir/domain/preference.py#effective_scope",
+    "src/menhir/domain/preference_input.py#preference_input",
+    "src/menhir/infrastructure/preference_scopes.py#resolve_preference",
+    "src/menhir/infrastructure/preference_scopes.py#preference_scopes",
+    "src/menhir/mcp/tools/ingest/add_preference.py#AddPreferenceTool.endpoint",
+    "src/menhir/services/preference_recall.py#label_preferences",
+    "src/menhir/services/preference_recall.py#lookup_preference_scopes"
+  ],
+  "tests": [
+    "tests/infrastructure/test_candidate_recall_backend_parity.py",
+    "tests/test_preference_ingest.py",
+    "tests/test_preference_recall.py",
+    "tests/test_preference_scopes.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Preference metadata is validated before anything is stored: applies_to is one of four values, a situation is given exactly when applies_to is situation, explicit must be a boolean and needs a user statement, a known scope and, for project scope, a project name; over-long or non-string text is refused, kept text is scrubbed, and at most 128 well-typed source rows are accepted. The user statement is stored in the preference metadata only for a candidate; an add_preference write still passes it to ordinary intake, which tries to record it as agent_quoted turn evidence, and a refusal or failure there is logged and the write continues. (src/menhir/services/ingest_intake.py:350-380; src/menhir/core/backend_runtime_data_ops_queue.py:47-48; src/menhir/domain/preference_input.py:11-16; src/menhir/domain/preference_input.py:30-59; src/menhir/mcp/tools/ingest/add_preference.py:51-54)"
+    },
+    {
+      "id": "I2",
+      "text": "A project name counts only when exactly one stable identity resolves for it; project rows with an unreadable origin or a state other than bound or unset are skipped, and a shared remote gives clones one hashed identity so no origin URL is copied. (src/menhir/infrastructure/preference_scopes.py:38-64)"
+    },
+    {
+      "id": "I3",
+      "text": "Projects are resolved at admission: an unresolved project name is dropped and the observation marked unmatched, an explicit project correction without a resolved project becomes unknown, and an inferred non-situation scope is recomputed from the resolved identities instead of taken from the caller. (src/menhir/infrastructure/preference_scopes.py:67-88)"
+    },
+    {
+      "id": "I4",
+      "text": "The latest explicit correction decides the scope; without one, two or more project identities mean general, one means project, none means unknown, and a latest observation with a condition makes it situation. It applies here only when general, or project-scoped to the current project identity, never when situation or unknown. (src/menhir/domain/preference.py:37-69)"
+    },
+    {
+      "id": "I5",
+      "text": "Only exact instruction text groups together: the key hashes the trimmed text, so case, punctuation and inner spacing differ. Observations group per owner silo and key, split by condition unless an explicit correction exists. (src/menhir/domain/preference.py:11-13; src/menhir/infrastructure/preference_scopes.py:177-187)"
+    },
+    {
+      "id": "I6",
+      "text": "Evidence is read only from rows with a verified memory scope that pass the erasure filter and the live-source test (an episode must not be deleted by the user or retired; an entity must be persistent and not retired), and a namespace, when given, limits the reads to it. (src/menhir/infrastructure/preference_scopes.py:93-110; src/menhir/infrastructure/preference_scopes.py:136-159; src/menhir/infrastructure/preference_scopes.py:217-239; src/menhir/domain/namespace.py:295-301)"
+    },
+    {
+      "id": "I7",
+      "text": "A hit tied to more than one pair of instruction and condition only through entity mentions, or through its own rows, is labelled unknown and not applicable; its own rows take precedence over mentions. (src/menhir/infrastructure/preference_scopes.py:174-197)"
+    },
+    {
+      "id": "I8",
+      "text": "A partial history is never used: more than 4096 links or rows of one label, or unreadable or inconsistent stored metadata, raises. Recall then keeps every hit but labels each requested id, preference or not, unknown and not applicable with a warning; programming errors are re-raised. (src/menhir/infrastructure/preference_scopes.py:111-112; src/menhir/infrastructure/preference_scopes.py:153-155; src/menhir/infrastructure/preference_scopes.py:200-215; src/menhir/services/preference_recall.py:36-50)"
+    },
+    {
+      "id": "I9",
+      "text": "A preference write is standalone: the backend refuses it together with an idempotency key, store-only, flagging, bootstrap scope, turn evidence, role or diff, and the reply reports the scope recorded for this observation, not the aggregate. (src/menhir/core/backend_runtime_data_ops_queue.py:57-75; src/menhir/domain/preference_input.py:62-69)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.1.1",
+    "S1.3.2",
+    "S1.3.4"
+  ],
+  "exclusions": []
+}

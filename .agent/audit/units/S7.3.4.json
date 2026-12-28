@@ -24,7 +24,8 @@
     "src/menhir/infrastructure/pending_actions.py",
     "src/menhir/infrastructure/migration_batches.py",
     "src/menhir/domain/merge_snapshot.py",
-    "src/menhir/infrastructure/graph_operations_graph_step.py"
+    "src/menhir/infrastructure/graph_operations_graph_step.py",
+    "src/menhir/infrastructure/telemetry/failure_text.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/erasure_inventory.py#ContentColumn",
