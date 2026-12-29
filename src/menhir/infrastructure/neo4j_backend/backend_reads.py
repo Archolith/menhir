@@ -509,28 +509,29 @@ class BackendReadsMixin:
         wanted = list(dict.fromkeys(str(u) for u in uuids if u))
         if not wanted:
             return {}
-        found = self._namespace_rows(
+        rows = self._namespace_rows(
             "MATCH (n:Entity) WHERE n.uuid IN $uuids "
             "RETURN n.uuid AS uuid, "
             "coalesce(n.namespace, n.group_id) AS namespace",
             wanted,
         )
-        missing = [u for u in wanted if u not in found]
+        # An entity in the default namespace may store none: it is found, so it needs no full scan.
+        missing = [u for u in wanted if u not in rows]
         if missing:
-            found.update(self._namespace_rows(
+            rows.update(self._namespace_rows(
                 "MATCH (n) WHERE n.uuid IN $uuids "
                 "RETURN n.uuid AS uuid, "
                 "coalesce(n.namespace, n.group_id) AS namespace",
                 missing,
             ))
-        return found
+        return {uuid: namespace for uuid, namespace in rows.items() if namespace}
 
     def _namespace_rows(self, query: str, uuids: list[str]) -> dict[str, str]:
         rows = self._store.execute(query, params={"uuids": uuids})
         return {
-            str(r["uuid"]): str(r["namespace"])
+            str(r["uuid"]): str(r.get("namespace") or "")
             for r in (rows or [])
-            if r.get("uuid") and r.get("namespace")
+            if r.get("uuid")
         }
 
     def live_node_uuids(self, uuids: list[str]) -> set[str]:

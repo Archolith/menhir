@@ -74,6 +74,14 @@ def test_entity_without_namespace_falls_back_to_group_id(backend_cls: type) -> N
     assert len(store.calls) == 1
 
 
+@pytest.mark.parametrize("stored", ["", None])
+def test_entity_without_any_namespace_does_not_scan_every_node(backend_cls: type, stored: str | None) -> None:
+    store = _Store([{"uuid": "a", "namespace": "ns-a"}, {"uuid": "d", "namespace": stored}], [])
+
+    assert _reads(backend_cls, store).fetch_node_namespaces(["a", "d"]) == {"a": "ns-a"}
+    assert len(store.calls) == 1
+
+
 def test_empty_input_runs_no_query(backend_cls: type) -> None:
     store = _Store([], [])
 
