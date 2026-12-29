@@ -80,6 +80,7 @@ class FalkorPersonalMemoryRepository:
                     t.scalar_evaluated_at = $at
                 RETURN count(t) AS _stamped
             }}
+            RETURN _advanced, _stamped
             """
             params["evaluated"] = evaluated
             params.update(tenant_scope_params(stamped_namespace(namespace)))

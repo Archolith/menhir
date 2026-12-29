@@ -120,7 +120,7 @@ def test_a_folder_conftest_picks_the_tests_below_it() -> None:
 
 @pytest.mark.parametrize("path", [
     "pyproject.toml", "pytest.ini", "uv.lock", "tests/conftest.py", "tests/_shard_plugin.py",
-    ".github/workflows/tests.yml", ".forgejo/workflows/tests.yml", ".github/scripts/pr_scope.sh",
+    "tests/_falkor_query_log.py", ".github/workflows/tests.yml", ".forgejo/workflows/tests.yml", ".github/scripts/pr_scope.sh",
     "scripts/select_tests.py",
 ])
 def test_shared_setup_runs_everything(path: str) -> None:
@@ -152,7 +152,7 @@ def test_the_shared_setup_it_names_exists() -> None:
         "pyproject.toml", "pytest.ini", "uv.lock", ".github/workflows/tests.yml",
         "tests/__init__.py", "tests/conftest.py", "tests/timing_files.txt",
         "tests/online_test_seconds.json",
-        "tests/_full_suite_guard.py", "tests/_neo4j_worker_uri.py", "tests/_selection_plugin.py",
+        "tests/_falkor_query_log.py", "tests/_full_suite_guard.py", "tests/_neo4j_worker_uri.py", "tests/_selection_plugin.py",
         "tests/_shard_plugin.py", "tests/_temp_cleanup.py", "tests/_test_shard.py", *picker.OTHER_CHECKS,
     ]
     assert [path for path in named if not (root / path).is_file()] == []

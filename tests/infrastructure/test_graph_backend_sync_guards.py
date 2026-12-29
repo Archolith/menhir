@@ -268,7 +268,6 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/verifier_repository.py", "datetime("): 7,
     ("infrastructure/view_projection_repair.py", "datetime("): 12,
     ("infrastructure/view_write_repository_fact_provenance.py", "datetime("): 1,
-    ("infrastructure/view_write_repository_write.py", "datetime("): 2,
     ("infrastructure/work_artifact_repository.py", "EXISTS {"): 1,
     ("infrastructure/work_artifact_repository.py", "elementId("): 4,
 }
