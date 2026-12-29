@@ -13,6 +13,10 @@ from typing import (
 )
 
 from menhir.infrastructure.graph_backend import GraphBackend
+from menhir.infrastructure.neo4j_version import (
+    guard_connections,
+    guard_connections_async,
+)
 
 from menhir.infrastructure.neo4j_backend.core import (
     _SUBJECT_EXPORT_NAMESPACE,
@@ -53,6 +57,7 @@ class Neo4jBackend(FactoriesMixin, ProjectionMixin, MemoryReadMixin, SchemaStruc
             uri, auth=(user, password), connection_timeout=5.0, **DRIVER_NOTIFICATION_CONFIG
         )
         try:
+            guard_connections(driver)
             with driver.session() as session:
                 row = session.run("RETURN 1 AS ok").single()
                 return bool(row and row.get("ok") == 1)
@@ -81,9 +86,16 @@ class Neo4jBackend(FactoriesMixin, ProjectionMixin, MemoryReadMixin, SchemaStruc
             """Neo4jDriver whose searches run through Menhir's operations, one instance for life.
 
             ``clone`` is the base ``GraphDriver.clone`` (returns self), so a clone searches the same way.
+
+            The base constructor schedules an index build as a background task; it cannot run
+            before this constructor returns, so guarding the client here covers it too.
             """
 
             _menhir_search_ops: MenhirSearchOperations | None = None
+
+            def __init__(self, uri: str, user: str, password: str, database: str) -> None:
+                super().__init__(uri=uri, user=user, password=password, database=database)
+                guard_connections_async(self.client)
 
             @property
             def search_ops(self) -> MenhirSearchOperations:

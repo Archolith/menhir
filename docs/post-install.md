@@ -157,7 +157,7 @@ convert it back, so make a backup first. The commands are for a Linux, macOS or 
 from the compose file; use your own container's name if it is different.
 
 1. Stop Menhir, and anything that restarts it (a service or watchdog). Do not start the new Menhir version until
-   step 5: it does not check the Neo4j version, so it would start on Neo4j 5 and change the database there.
+   step 5: it refuses to start on a Neo4j older than 2026.11.
 2. Back up the database. Use a new folder; it will hold all your memories, so it is readable only by you:
 
    ```bash

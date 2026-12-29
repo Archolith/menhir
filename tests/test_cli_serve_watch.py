@@ -13,6 +13,7 @@ import pytest
 
 from menhir.cli import serve_ops as serve_ops_module
 from menhir.config import MemorySettings
+from menhir.infrastructure.neo4j_version import Neo4jServerTooOld
 
 pytestmark = pytest.mark.unit
 
@@ -91,6 +92,19 @@ def test_watchdog_retries_a_server_that_failed_to_start(monkeypatch: pytest.Monk
 @pytest.mark.usefixtures("_stubbed_serve")
 def test_watchdog_stops_when_another_server_owns_the_port(monkeypatch: pytest.MonkeyPatch) -> None:
     starts, delays = _watch(monkeypatch, lambda: serve_ops_module.EXIT_PORT_IN_USE, lambda: 0)
+
+    assert starts == 1
+    assert delays == []
+
+
+@pytest.mark.usefixtures("_stubbed_serve")
+def test_watchdog_stops_when_neo4j_is_too_old(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_settings: object) -> None:
+        raise Neo4jServerTooOld("5.26.35")
+
+    monkeypatch.setattr("menhir.infrastructure.graph_backend.open_graph_store", refuse)
+
+    starts, delays = _watch(monkeypatch, _serve_exit_code, lambda: 0)
 
     assert starts == 1
     assert delays == []

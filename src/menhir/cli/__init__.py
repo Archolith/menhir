@@ -20,6 +20,7 @@ from menhir.cli.saga_ops import saga_app
 from menhir.cli.secrets_cmd import secrets_app
 from menhir.cli.serve_ops import (
     EXIT_EMBEDDING_MISMATCH,
+    EXIT_NEO4J_UNSUPPORTED,
     EXIT_PORT_IN_USE,
     STARTUP_GRACE_S,
     serve,

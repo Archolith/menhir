@@ -14,6 +14,7 @@ from typing import Any, Callable, TypeVar
 from menhir.infrastructure.erasure_fence import guard_fence_lock_query
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked as SagaOwnershipRevoked
 from menhir.infrastructure.graph_telemetry import log_graph_execution
+from menhir.infrastructure.neo4j_version import guard_connections
 from menhir.infrastructure.saga_revocation import REVOCATION as _revocation
 from menhir.infrastructure.saga_revocation import raise_if_revoked
 from menhir.infrastructure.saga_timeout import (
@@ -216,12 +217,14 @@ class Neo4jRepository:
                     # could be aged out and replayed underneath it". Rows are no longer aged out on
                     # elapsed time at all, so a miscounted budget costs renewal churn, not a
                     # double-apply.
-                    self._driver = GraphDatabase.driver(
+                    driver = GraphDatabase.driver(
                         self.uri,
                         auth=(self.user, self.password),
                         disable_auto_commit_retries=True,
                         **DRIVER_NOTIFICATION_CONFIG,
                     )
+                    guard_connections(driver)
+                    self._driver = driver
         return self._driver
 
     def close(self) -> None:

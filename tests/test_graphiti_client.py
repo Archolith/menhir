@@ -6,7 +6,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 import sys
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from pydantic import BaseModel, Field
@@ -111,6 +111,7 @@ class _DummyNeo4jDriver:
         self.user = user
         self.password = password
         self.database = database
+        self.client = SimpleNamespace(_pool=SimpleNamespace(opener=None))
 
 
 class _DummyOpenAIRerankerClient:

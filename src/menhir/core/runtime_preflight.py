@@ -23,6 +23,7 @@ from menhir.core.runtime_preflight_providers import (
 )
 from menhir.infrastructure import graph_backend
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
+from menhir.infrastructure.neo4j_version import Neo4jServerTooOld
 from menhir.infrastructure.graph_backend import (
     build_graph_backend,
     open_graph_store,
@@ -77,6 +78,11 @@ NEO4J_OK = "ok"
 NEO4J_UNAUTHORIZED = "unauthorized"
 NEO4J_UNREACHABLE = "unreachable"
 NEO4J_UNKNOWN = "unknown"
+#: The server answered but is older than the supported minimum (or its version is unreadable).
+NEO4J_UNSUPPORTED = "unsupported_version"
+
+#: The refusal text (found version, needed version, upgrade pointer) behind ``NEO4J_UNSUPPORTED``.
+_last_neo4j_detail: str = ""
 
 #: Outcome of the most recent :func:`probe_neo4j` in this process. `collect_runtime_capabilities`
 #: reads it instead of opening a second connection to learn *why* a check failed.
@@ -84,13 +90,14 @@ _last_neo4j_status: str = NEO4J_UNKNOWN
 
 
 def probe_neo4j(uri: str, user: str, password: str) -> str:
-    """Return ``ok`` / ``unauthorized`` / ``unreachable`` for one connection attempt.
+    """Return ``ok`` / ``unauthorized`` / ``unsupported_version`` / ``unreachable`` for one attempt.
 
     The distinction matters for a first run: an unreachable server is worth waiting for (it
     may still be booting), a refused password never becomes right by waiting.
     """
 
-    global _last_neo4j_status
+    global _last_neo4j_status, _last_neo4j_detail
+    _last_neo4j_detail = ""
     logger.info("Checking Neo4j at %s ...", uri)
     try:
         if not probe_neo4j_connection(uri, user, password):
@@ -100,6 +107,11 @@ def probe_neo4j(uri: str, user: str, password: str) -> str:
         logger.info("Neo4j connectivity verified.")
         _last_neo4j_status = NEO4J_OK
         return NEO4J_OK
+    except Neo4jServerTooOld as exc:
+        logger.error("%s", exc)
+        _last_neo4j_status = NEO4J_UNSUPPORTED
+        _last_neo4j_detail = str(exc)
+        return NEO4J_UNSUPPORTED
     except Exception as exc:  # pragma: no cover - external dependency behavior
         code = str(getattr(exc, "code", "") or "")
         if "Security.Unauthorized" in code or "AuthError" in type(exc).__name__:
@@ -109,6 +121,12 @@ def probe_neo4j(uri: str, user: str, password: str) -> str:
         logger.error("Neo4j connectivity failed: %s", exc)
         _last_neo4j_status = NEO4J_UNREACHABLE
         return NEO4J_UNREACHABLE
+
+
+def last_neo4j_detail() -> str:
+    """Refusal text from the latest probe that ended ``unsupported_version``."""
+
+    return _last_neo4j_detail
 
 
 def check_neo4j_connectivity(uri: str, user: str, password: str) -> bool:
@@ -312,7 +330,9 @@ def collect_runtime_capabilities(
         # One connection only: the probe behind check_neo4j_connectivity recorded why it failed.
         # A substituted check (tests) leaves this "unknown", which renders as the generic message.
         neo4j_status = NEO4J_OK if neo4j_ready else _last_neo4j_status
-        if not neo4j_ready and neo4j_status == NEO4J_UNAUTHORIZED:
+        if not neo4j_ready and neo4j_status == NEO4J_UNSUPPORTED:
+            failures.append(_last_neo4j_detail)
+        elif not neo4j_ready and neo4j_status == NEO4J_UNAUTHORIZED:
             failures.append("Neo4j rejected NEO4J_USER/NEO4J_PASSWORD (authentication failure).")
         elif not neo4j_ready:
             failures.append("Neo4j connectivity check failed.")
