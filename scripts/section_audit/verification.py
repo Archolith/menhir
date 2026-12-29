@@ -108,27 +108,31 @@ def _api(endpoint: str) -> str:
 
 
 def _result(log: str, node: str) -> tuple[str, str] | None:
-    """Require one checkout and one exact, timestamped verbose pytest outcome."""
+    """Credit only one exact pass after one checkout. Preserve explicit failures."""
     commits = list(_CHECKOUT.finditer(log))
-    if len(commits) != 1:
-        return None
-    body = log[commits[0].end() :]
     status = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS|RERUN)"
     exact = re.escape(node)
     # xdist reports the outcome first, serial pytest prints the node first.
-    outcomes = re.findall(
-        rf"^{_STAMP}(?:\[gw\d+\] +\[ *\d+%\] +)?{status} {exact}[ \t]*\r?$",
-        body,
-        re.MULTILINE,
+    outcomes = list(
+        re.finditer(
+            rf"^{_STAMP}(?:\[gw\d+\] +\[ *\d+%\] +)?{status} {exact}[ \t]*\r?$",
+            log,
+            re.MULTILINE,
+        )
     )
     outcomes.extend(
-        re.findall(
-            rf"^{_STAMP}{exact} +{status} +\[ *\d+%\][ \t]*\r?$", body, re.MULTILINE
+        re.finditer(
+            rf"^{_STAMP}{exact} +{status} +\[ *\d+%\][ \t]*\r?$", log, re.MULTILINE
         )
     )
     if not outcomes:
         return None
-    return commits[0].group(1), outcomes[0] if len(outcomes) == 1 else "ambiguous"
+    if len(commits) != 1 or any(m.start() < commits[0].end() for m in outcomes):
+        raise GitEvidenceError("cannot identify a unique checkout before the test")
+    sha = commits[0].group(1)
+    if any(m.group(1) == "FAILED" for m in outcomes):
+        return sha, "FAILED"
+    return sha, outcomes[0].group(1) if len(outcomes) == 1 else "ambiguous"
 
 
 def _search(record: dict[str, Any], node: str, job_prefix: str) -> dict[str, str]:

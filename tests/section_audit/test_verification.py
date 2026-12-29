@@ -33,8 +33,6 @@ REPO = "Archolith/menhir"
         LOG.replace("PASSED", "SKIPPED"),
         LOG.replace("PASSED", "FAILED"),
         LOG.replace("PASSED", "XFAIL"),
-        LOG.replace(SHA, "abc"),
-        LOG + LOG,
         LOG + LOG.splitlines(keepends=True)[-1],
     ],
 )
@@ -208,3 +206,68 @@ def test_ci_fallback(
         unit = next(u for u in coverage["units"] if u["id"] == "S1.3.5")
         assert next(c for c in unit["cells"] if c["audit"] == "A01")["state"] == state
         write_file(repo, "src/menhir/inner.py", "value = 2\n")
+
+
+@pytest.mark.parametrize(
+    "log",
+    [
+        LOG.replace(SHA, "abc"),
+        LOG + LOG,
+        LOG.splitlines(keepends=True)[-1] + LOG,
+    ],
+)
+@pytest.mark.parametrize("status", ["PASSED", "FAILED"])
+def test_unattributed_outcome_stops_search(log: str, status: str) -> None:
+    log = log.replace("PASSED", status)
+    with pytest.raises(v.GitEvidenceError, match="unique checkout"):
+        v._result(log, NODE)
+    assert v._result(log, NODE + "_other") is None
+
+
+def test_failure_survives_duplicate_outcomes() -> None:
+    assert v._result(LOG + f"{STAMP}{NODE} FAILED [100%]\n", NODE) == (SHA, "FAILED")
+    failed = LOG.replace("PASSED", "FAILED")
+    assert v._result(failed + LOG.splitlines(keepends=True)[-1], NODE) == (
+        SHA,
+        "FAILED",
+    )
+
+
+def test_newer_unattributed_failure_blocks_older_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs = [
+        {"id": i, "path": v._WORKFLOW, "head_repository": {"full_name": REPO}}
+        for i in (2, 1)
+    ]
+
+    def api(endpoint: str) -> str:
+        if "/workflows/" in endpoint:
+            return json.dumps({"workflow_runs": runs})
+        if "/runs/" in endpoint:
+            job_id = int(endpoint.split("/runs/")[1].split("/")[0])
+            job = {
+                "id": job_id,
+                "name": JOB,
+                "conclusion": "success" if job_id == 1 else "failure",
+            }
+            return json.dumps({"jobs": [job]})
+        if endpoint.endswith("/jobs/2/logs"):
+            return LOG.replace(SHA, "unknown").replace("PASSED", "FAILED")
+        assert endpoint.endswith("/jobs/1/logs")
+        return LOG
+
+    monkeypatch.setattr(v, "_api", api)
+    record = {
+        "repository": REPO,
+        "reviewed_commit": SHA,
+        "evidence": {
+            "files": [{"path": v._WORKFLOW, "blob": SHA}],
+            "test_results": [],
+            "configurations": [],
+        },
+        "unknowns": [],
+    }
+    v.attach_result(record, NODE, "blocked", JOB)
+    assert record["evidence"]["test_results"][0]["verification"] == "blocked"
+    assert "unique checkout" in record["unknowns"][0]
