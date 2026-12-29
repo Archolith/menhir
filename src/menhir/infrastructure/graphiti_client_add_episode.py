@@ -241,6 +241,8 @@ class AddEpisodeMixin:
             get_extraction_receipt,
         )
 
+        # Graphiti 1.0 requires a str group_id: the default namespace is "", never None.
+        group_id = "" if group_id is None else group_id
         native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
         receipt = get_extraction_receipt()
         native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import SearchFilters
 
@@ -19,7 +20,8 @@ from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure import graphiti_vector_search as gvs
 from menhir.infrastructure import vector_indexes as vi
-from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+from menhir.infrastructure.cypher_dialect import NEO4J
+from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.vector_indexes import (
     ANN_MAX_K,
@@ -116,6 +118,44 @@ def test_min_score_none_means_no_threshold() -> None:
     # With a threshold of 0.99 this would be complete; without one it must not be.
     assert _complete(lowest_index_score=0.55, margin=0.02, min_score=0.99, exact_scores=[])
     assert not _complete(lowest_index_score=0.55, margin=0.02, min_score=None, exact_scores=[])
+
+
+def test_incomplete_when_limit_th_row_ties_bound() -> None:
+    # 0.55 + 0.02 = 0.57 exactly; a tied unseen row could win the uuid tie-break, so the tie asks
+    # for more candidates instead of being accepted (closes audit finding b72a06bf/F01).
+    assert not _complete(
+        lowest_index_score=0.55, margin=0.02, min_score=0.1, exact_scores=[0.9, 0.8, 0.57], limit=3
+    )
+
+
+def test_complete_when_limit_th_row_strictly_above_bound() -> None:
+    # One 6-decimal unit above the bound 0.57 (the float-noise guard keeps 0.55 + 0.02 at 0.57).
+    assert _complete(
+        lowest_index_score=0.55, margin=0.02, min_score=0.1, exact_scores=[0.9, 0.8, 0.570001], limit=3
+    )
+
+
+def test_bound_is_rounded_up_to_six_decimals() -> None:
+    # 0.5555551 + 0.02 = 0.5755551 rounds UP to 0.575556, not down to 0.575555.
+    assert not _complete(
+        lowest_index_score=0.5555551,
+        margin=0.02,
+        min_score=0.1,
+        exact_scores=[0.9, 0.8, 0.575556],
+        limit=3,
+    )
+    assert _complete(
+        lowest_index_score=0.5555551,
+        margin=0.02,
+        min_score=0.1,
+        exact_scores=[0.9, 0.8, 0.575557],
+        limit=3,
+    )
+
+
+def test_min_score_test_uses_rounded_up_bound() -> None:
+    # Rounded-up bound 0.575556 <= min_score: no unseen row can pass the scan's strict '>'.
+    assert _complete(lowest_index_score=0.5555551, margin=0.02, min_score=0.575556, exact_scores=[])
 
 
 # ---------------------------------------------------------------------------
@@ -670,7 +710,7 @@ def test_episode_lane_falls_back_to_scan_when_dimension_mismatch() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 8. MenhirSearchInterface
+# 8. MenhirSearchOperations
 # ---------------------------------------------------------------------------
 
 
@@ -681,13 +721,13 @@ class _Rec(dict):
 
 class _FakeDriver:
     provider = GraphProvider.NEO4J
-    search_interface = "SENTINEL"
 
     def __init__(self, show: list[dict[str, Any]] | None = None, stats: tuple[int, float | None] = (1, 0.9),
-                 search: list[dict[str, Any]] | None = None) -> None:
+                 search: list[dict[str, Any]] | None = None, search_ops: Any = None) -> None:
         self.show = show or []
         self.stats = stats
         self.search_records = search or []
+        self.search_ops = search_ops
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def execute_query(self, query: str, **kwargs: Any):
@@ -710,44 +750,98 @@ DELEGATED = (
     "node_bfs_search",
     "community_similarity_search",
     "get_embeddings_for_communities",
-    "node_distance_reranker",
-    "episode_mentions_reranker",
 )
 
 
 @pytest.mark.parametrize("name", DELEGATED)
-async def test_delegated_methods_call_stock_with_plain_driver_view(
+async def test_delegated_methods_call_stock_with_plain_driver(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, Any] = {}
 
-    async def fake(view: Any, *args: Any, **kwargs: Any) -> str:
-        seen["view"], seen["args"], seen["kwargs"] = view, args, kwargs
+    async def fake(ops: Any, driver: Any, *args: Any, **kwargs: Any) -> str:
+        seen["ops"], seen["driver"], seen["args"], seen["kwargs"] = ops, driver, args, kwargs
         return "sentinel-result"
 
-    monkeypatch.setattr(search_utils, name, fake)
-    driver = _FakeDriver()
-    result = await getattr(MenhirSearchInterface(), name)(driver, "a", 2, key="v")
+    monkeypatch.setattr(SearchOperations, name, fake)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(search_ops=ops)
+    result = await getattr(ops, name)(driver, "a", 2, key="v")
     assert result == "sentinel-result"
     assert seen["args"] == ("a", 2) and seen["kwargs"] == {"key": "v"}
-    assert seen["view"].search_interface is None
-    assert driver.search_interface == "SENTINEL"  # the real driver is untouched
-    assert seen["view"].provider == GraphProvider.NEO4J
-    assert seen["view"].execute_query == driver.execute_query
+    assert seen["ops"] is ops
+    assert seen["driver"] is driver
+    assert driver.search_ops is ops  # the real driver is untouched
+    assert seen["driver"].provider == GraphProvider.NEO4J
+    assert seen["driver"].execute_query == driver.execute_query
 
 
-def _patch_stock_similarity(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, tuple, Any]]:
+async def test_node_distance_reranker_uses_stock_ops(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[Any, Any, Any, Any]] = []
+
+    async def fake(self: SearchOperations, driver: Any, node_uuids: Any, center_node_uuid: Any):
+        seen.append((self, driver, node_uuids, center_node_uuid))
+        return [{"uuid": "n1", "score": 1.0}]
+
+    monkeypatch.setattr(SearchOperations, "get_node_distance_records", fake)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(search_ops=ops)
+    uuids, scores = await search_utils.node_distance_reranker(driver, ["n1"], "center", 0)
+    assert uuids == ["n1"] and scores == [1.0]
+    assert len(seen) == 1
+    assert seen[0][0] is ops and seen[0][1] is driver
+    assert seen[0][2] == ["n1"] and seen[0][3] == "center"
+    assert driver.search_ops is ops
+
+
+async def test_episode_mentions_reranker_uses_stock_ops(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[Any, Any, Any]] = []
+
+    async def fake(self: SearchOperations, driver: Any, node_uuids: Any):
+        seen.append((self, driver, node_uuids))
+        return [{"uuid": "n1", "score": 2.0}]
+
+    monkeypatch.setattr(SearchOperations, "get_episode_mention_counts", fake)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(search_ops=ops)
+    uuids, scores = await search_utils.episode_mentions_reranker(driver, [["n1"]], 0)
+    assert uuids == ["n1"] and scores == [2.0]
+    assert len(seen) == 1
+    assert seen[0][0] is ops and seen[0][1] is driver and seen[0][2] == ["n1"]
+    assert driver.search_ops is ops
+
+
+def _patch_stock_similarity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[tuple[str, tuple, Any]], list[str]]:
     calls: list[tuple[str, tuple, Any]] = []
+    reentries: list[str] = []
 
     def make(name: str):
-        async def fake(view: Any, *args: Any, **kwargs: Any) -> str:
-            calls.append((name, args, view))
+        async def fake(self: SearchOperations, driver: Any, *args: Any, **kwargs: Any) -> str:
+            calls.append((name, (driver, *args), self))
             return f"stock-{name}"
         return fake
 
-    monkeypatch.setattr(search_utils, "node_similarity_search", make("node"))
-    monkeypatch.setattr(search_utils, "edge_similarity_search", make("edge"))
-    return calls
+    def wrap(name: str):
+        original = getattr(MenhirSearchOperations, f"{name}_similarity_search")
+
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            depth = getattr(self, "_stock_probe_depth", 0)
+            if depth:
+                reentries.append(name)
+            self._stock_probe_depth = depth + 1
+            try:
+                return await original(self, *args, **kwargs)
+            finally:
+                self._stock_probe_depth = depth
+        return wrapper
+
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", make("node"))
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", make("edge"))
+    monkeypatch.setattr(MenhirSearchOperations, "node_similarity_search", wrap("node"))
+    monkeypatch.setattr(MenhirSearchOperations, "edge_similarity_search", wrap("edge"))
+    return calls, reentries
 
 
 def _online(spec: vi.VectorIndexSpec, dims: int = 3) -> dict[str, Any]:
@@ -755,75 +849,85 @@ def _online(spec: vi.VectorIndexSpec, dims: int = 3) -> dict[str, Any]:
 
 
 async def test_node_search_falls_back_when_provider_not_neo4j(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)])
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)], search_ops=ops)
     driver.provider = GraphProvider.FALKORDB
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
-    assert out == "stock-node" and calls[0][2].search_interface is None
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
+    assert out == "stock-node" and len(calls) == 1 and calls[0][2] is ops
+    assert calls[0][1][0] is driver and reentries == []
     assert driver.calls == []
 
 
 async def test_node_search_falls_back_when_no_usable_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[])
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(show=[], search_ops=ops)
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
     assert out == "stock-node"
-    assert calls[0][1][0] == VEC and calls[0][1][2:] == (["g"], 5, 0.5)
+    assert calls[0][1][0] is driver
+    assert calls[0][1][1] == VEC and calls[0][1][3:] == (["g"], 5, 0.5)
+    assert len(calls) == 1 and reentries == []
     assert driver.kinds() == ["show"]
 
 
 async def test_node_search_falls_back_on_empty_group_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)])
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), [], 5, 0.5)
-    assert out == "stock-node" and len(calls) == 1
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)], search_ops=ops)
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), [], 5, 0.5)
+    assert out == "stock-node" and len(calls) == 1 and reentries == []
     assert driver.calls == []
 
 
 @pytest.mark.parametrize(
-    "search_filter,source,target,group_ids",
+    "search_filter,group_ids",
     [
-        (SearchFilters(edge_uuids=["e1"]), None, None, ["g"]),
-        (SearchFilters(edge_source_node_uuids=["s1"]), None, None, ["g"]),
-        (SearchFilters(edge_target_node_uuids=["t1"]), None, None, ["g"]),
-        (SearchFilters(), "s1", None, ["g"]),
-        (SearchFilters(), None, "t1", ["g"]),
-        (SearchFilters(), None, None, []),
+        (SearchFilters(edge_uuids=["e1"]), ["g"]),
+        (SearchFilters(edge_source_node_uuids=["s1"]), ["g"]),
+        (SearchFilters(edge_target_node_uuids=["t1"]), ["g"]),
+        (SearchFilters(edge_source_node_uuids=["s1"]), None),
+        (SearchFilters(edge_target_node_uuids=["t1"]), None),
+        (SearchFilters(), []),
     ],
 )
 async def test_edge_search_falls_back(
-    monkeypatch: pytest.MonkeyPatch, search_filter: Any, source: Any, target: Any, group_ids: Any
+    monkeypatch: pytest.MonkeyPatch, search_filter: Any, group_ids: Any
 ) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(RELATES_TO_FACT_EMBEDDING)])
-    out = await MenhirSearchInterface().edge_similarity_search(
-        driver, VEC, source, target, search_filter, group_ids, 5, 0.5
-    )
-    assert out == "stock-edge" and len(calls) == 1
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(show=[_online(RELATES_TO_FACT_EMBEDDING)], search_ops=ops)
+    out = await ops.edge_similarity_search(driver, VEC, search_filter, group_ids, 5, 0.5)
+    assert out == "stock-edge" and len(calls) == 1 and calls[0][2] is ops
+    assert calls[0][1][0] is driver and reentries == []
     assert "stats" not in driver.kinds() and "search" not in driver.kinds()
 
 
-async def test_edge_search_uses_index_when_endpoint_given_but_group_ids_none(
+async def test_edge_search_uses_index_when_group_ids_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(RELATES_TO_FACT_EMBEDDING)], stats=(0, None))
-    out = await MenhirSearchInterface().edge_similarity_search(
-        driver, VEC, "s1", None, SearchFilters(), None, 5, 0.5
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(show=[_online(RELATES_TO_FACT_EMBEDDING)], stats=(0, None), search_ops=ops)
+    out = await ops.edge_similarity_search(
+        driver, VEC, SearchFilters(), None, 5, 0.5
     )
     assert out == []
-    assert calls == []
+    assert calls == [] and reentries == []
     assert driver.kinds() == ["show", "stats"]
 
 
 async def test_edge_search_query_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    monkeypatch.setattr(gvs, "get_entity_edge_from_record", lambda r, p: ("edge", r["score"]))
-    driver = _FakeDriver(show=[_online(RELATES_TO_FACT_EMBEDDING)], stats=(1, 0.9), search=[{"score": 0.8}])
-    out = await MenhirSearchInterface().edge_similarity_search(
-        driver, VEC, None, None, SearchFilters(), ["g1"], 5, 0.5
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    monkeypatch.setattr(gvs, "get_entity_edge_from_record", lambda r: ("edge", r["score"]))
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(
+        show=[_online(RELATES_TO_FACT_EMBEDDING)], stats=(1, 0.9), search=[{"score": 0.8}], search_ops=ops
     )
-    assert out == [("edge", 0.8)] and calls == []
+    out = await search_utils.edge_similarity_search(
+        driver, VEC, SearchFilters(), ["g1"], 5, 0.5
+    )
+    assert out == [("edge", 0.8)] and calls == [] and reentries == []
     assert driver.kinds() == ["show", "stats", "search"]
     query, kwargs = driver.calls[2]
     assert query.startswith(ann_call(RELATES_TO_FACT_EMBEDDING, "e", "search_vector") + " MATCH (n:Entity)-[e]->(m:Entity)")
@@ -835,19 +939,23 @@ async def test_edge_search_query_shape(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_node_search_index_path_hydrates_entity_nodes(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
+    calls, reentries = _patch_stock_similarity(monkeypatch)
     now = datetime.now(timezone.utc)
     record = {
         "uuid": "n-1", "name": "Alice", "group_id": "g1", "created_at": now, "summary": "s",
         "labels": ["Entity"], "attributes": {"uuid": "n-1", "name": "Alice", "extra": 5}, "score": 0.9,
     }
+    ops = MenhirSearchOperations()
     driver = _FakeDriver(
         show=[_online(ENTITY_NAME_EMBEDDING)],
         stats=(1, 0.91),
         search=[record],
+        search_ops=ops,
     )
-    nodes = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), ["g1"], 5, 0.5)
-    assert calls == []
+    nodes = await search_utils.node_similarity_search(
+        driver, VEC, SearchFilters(), ["g1"], 5, 0.5
+    )
+    assert calls == [] and reentries == []
     assert [type(n).__name__ for n in nodes] == ["EntityNode"]
     assert nodes[0].uuid == "n-1" and nodes[0].name == "Alice" and nodes[0].group_id == "g1"
     assert nodes[0].attributes == {"extra": 5}
@@ -871,28 +979,38 @@ async def test_node_search_index_path_omits_group_clause_when_group_ids_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)], stats=(1, 0.91), search=[])
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), None, 5, 0.5)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(
+        show=[_online(ENTITY_NAME_EMBEDDING)], stats=(1, 0.91), search=[], search_ops=ops
+    )
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), None, 5, 0.5)
     assert out == []
     query = driver.calls[2][0]
     assert "n.group_id IN $group_ids" not in query
     # No filters: no WHERE between the index call's WITH and the rescore WITH.
-    assert " WITH n WITH n, vector.similarity.cosine(n.name_embedding, $search_vector) AS score " in query
+    assert (
+        " WITH n WITH n, "
+        + NEO4J.cosine_similarity("n.name_embedding", "$search_vector")
+        + " AS score "
+    ) in query
     assert "group_ids" not in driver.calls[2][1]
 
 
 async def test_node_search_zero_raw_never_sends_search_query(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
-    driver = _FakeDriver(show=[_online(ENTITY_NAME_EMBEDDING)], stats=(0, None))
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
-    assert out == [] and calls == []
+    calls, reentries = _patch_stock_similarity(monkeypatch)
+    ops = MenhirSearchOperations()
+    driver = _FakeDriver(
+        show=[_online(ENTITY_NAME_EMBEDDING)], stats=(0, None), search_ops=ops
+    )
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
+    assert out == [] and calls == [] and reentries == []
     assert driver.kinds() == ["show", "stats"]
 
 
 async def test_node_search_vector_query_error_invalidates_catalog_and_falls_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
+    calls, reentries = _patch_stock_similarity(monkeypatch)
 
     class _Boom(_FakeDriver):
         async def execute_query(self, query: str, **kwargs: Any):
@@ -900,16 +1018,18 @@ async def test_node_search_vector_query_error_invalidates_catalog_and_falls_back
                 raise RuntimeError("Failed to invoke procedure `db.index.vector.queryNodes`")
             return await super().execute_query(query, **kwargs)
 
-    iface = MenhirSearchInterface()
-    out = await iface.node_similarity_search(_Boom(show=[_online(ENTITY_NAME_EMBEDDING)]), VEC, SearchFilters(), ["g"], 5, 0.5)
-    assert out == "stock-node" and len(calls) == 1
-    assert iface.catalog.needs_refresh()
+    ops = MenhirSearchOperations()
+    out = await ops.node_similarity_search(
+        _Boom(show=[_online(ENTITY_NAME_EMBEDDING)], search_ops=ops), VEC, SearchFilters(), ["g"], 5, 0.5
+    )
+    assert out == "stock-node" and len(calls) == 1 and reentries == []
+    assert ops.catalog.needs_refresh()
 
 
 async def test_node_search_falls_back_to_stock_when_ann_incomplete_at_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_stock_similarity(monkeypatch)
+    calls, reentries = _patch_stock_similarity(monkeypatch)
 
     class _Full(_FakeDriver):
         async def execute_query(self, query: str, **kwargs: Any):
@@ -918,8 +1038,9 @@ async def test_node_search_falls_back_to_stock_when_ann_incomplete_at_cap(
                 return [_Rec({"raw": kwargs["k"], "lowest": 0.9})], None, None
             return await super().execute_query(query, **kwargs)
 
-    driver = _Full(show=[_online(ENTITY_NAME_EMBEDDING)])
-    out = await MenhirSearchInterface().node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
-    assert out == "stock-node" and len(calls) == 1
+    ops = MenhirSearchOperations()
+    driver = _Full(show=[_online(ENTITY_NAME_EMBEDDING)], search_ops=ops)
+    out = await ops.node_similarity_search(driver, VEC, SearchFilters(), ["g"], 5, 0.5)
+    assert out == "stock-node" and len(calls) == 1 and reentries == []
     ann_ks = [kw["k"] for q, kw in driver.calls if "count(hit)" in q]
     assert ann_ks == [128, 256, 512, ANN_MAX_K]

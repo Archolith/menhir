@@ -232,7 +232,7 @@ async def test_falkor_rederived_fact_remains_vector_searchable(tmp_path, embed_o
         driver = repo.graphiti_driver()
         try:
             matches = await edge_similarity_search(
-                driver, vector, None, None, SearchFilters(),
+                driver, vector, SearchFilters(),
                 group_ids=["research"], min_score=0.99,
             )
             assert [(edge.uuid, edge.fact) for edge in matches] == [("fact-1", "Rewritten fact")]

@@ -5,6 +5,8 @@ refused the same way, before any publish."""
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 
 from menhir.infrastructure import graphiti_client
@@ -28,10 +30,25 @@ class _ForkGraphiti:
         identity_gate_hook=None,
         candidate_filter_hook=None,
         node_pre_resolution_hook=None,
+        edge_expiry_hook=None,
+        edge_invalidation_hook=None,
+        preserved_edge_attributes=None,
+        batch_edge_dedupe=False,
     ):
         pass
 
-    async def add_episode(self, name, episode_body, *, publish_fence=None, new_episode_uuid=None):
+    async def add_episode(
+        self,
+        name,
+        episode_body,
+        *,
+        publish_fence=None,
+        new_episode_uuid=None,
+        resolution_trace=None,
+        uuid_seed=None,
+        uuid_seed_preserve=None,
+        prompt_attributes='all',
+    ):
         pass
 
 
@@ -104,6 +121,13 @@ def _stub_from_settings(monkeypatch: pytest.MonkeyPatch, graphiti_cls: type) -> 
         "ResilientChatClient",
     ):
         monkeypatch.setattr(graphiti_client_construction, name, _Anything)
+    class _Transport(_Anything):
+        def model(self, name):
+            return name
+
+    # 1.0.1 type-checks the model client; the stand-ins above are not LLMClients.
+    monkeypatch.setattr(graphiti_client_construction, "LLMTransport", _Transport)
+    monkeypatch.setattr(graphiti_client_construction, "LLMRuntime", _Anything)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", graphiti_cls)
     monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _Anything)
@@ -135,11 +159,8 @@ def test_from_settings_with_fork_hooks_proceeds_to_construction(
     class _FullFork:
         def __init__(
             self,
-            uri=None,
-            user=None,
-            password=None,
             graph_driver=None,
-            llm_client=None,
+            llm_runtime=None,
             embedder=None,
             cross_encoder=None,
             single_episode_extraction_hook=None,
@@ -149,11 +170,13 @@ def test_from_settings_with_fork_hooks_proceeds_to_construction(
             edge_expiry_hook=None,
             edge_invalidation_hook=None,
             preserved_edge_attributes=None,
+            batch_edge_dedupe=False,
         ):
             built.append({"identity_gate_hook": identity_gate_hook})
 
         async def add_episode(self, name, episode_body, *, publish_fence=None,
-                              new_episode_uuid=None):
+                              new_episode_uuid=None, resolution_trace=None, uuid_seed=None,
+                              uuid_seed_preserve=None, prompt_attributes='all'):
             pass
 
     wrapper = _stub_from_settings(monkeypatch, _FullFork)
@@ -196,3 +219,87 @@ def test_from_settings_with_a_post2_fork_raises_before_construction(
     (no enrichment, no publish) instead of running unfenced."""
     with pytest.raises(RuntimeError, match="publish_fence"):
         _stub_from_settings(monkeypatch, _Post2ForkGraphiti)
+
+
+# Spelled out, not read from the module: a shortened list there must fail these tests.
+_CONSTRUCTOR_OPTIONS = [
+    "single_episode_extraction_hook",
+    "identity_gate_hook",
+    "candidate_filter_hook",
+    "node_pre_resolution_hook",
+    "edge_expiry_hook",
+    "edge_invalidation_hook",
+    "preserved_edge_attributes",
+    "batch_edge_dedupe",
+]
+_ADD_EPISODE_OPTIONS = [
+    "publish_fence",
+    "new_episode_uuid",
+    "resolution_trace",
+    "uuid_seed",
+    "uuid_seed_preserve",
+    "prompt_attributes",
+]
+
+
+def _function_with(names: list[str], *, keyword_only: bool) -> object:
+    """A function whose signature has exactly these parameters, each defaulting to None."""
+    kind = inspect.Parameter.KEYWORD_ONLY if keyword_only else inspect.Parameter.POSITIONAL_OR_KEYWORD
+
+    def fn(self, **kwargs):
+        pass
+
+    fn.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        [inspect.Parameter("self", inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+        + [inspect.Parameter(n, kind, default=None) for n in names]
+    )
+    return fn
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", _CONSTRUCTOR_OPTIONS)
+def test_every_fork_constructor_option_is_required(name: str) -> None:
+    """Fails if the check lets an install through that lost one fork constructor option."""
+    cls = type(
+        "_Fork",
+        (),
+        {
+            "__init__": _function_with(
+                [p for p in _CONSTRUCTOR_OPTIONS if p != name], keyword_only=False
+            ),
+            "add_episode": _function_with(list(_ADD_EPISODE_OPTIONS), keyword_only=True),
+        },
+    )
+    with pytest.raises(RuntimeError, match=name):
+        require_graphiti_fork_hooks(cls)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", _ADD_EPISODE_OPTIONS)
+def test_every_fork_add_episode_option_is_required(name: str) -> None:
+    """Fails if the check lets an install through whose add_episode lost one fork option."""
+    cls = type(
+        "_Fork",
+        (),
+        {
+            "__init__": _function_with(list(_CONSTRUCTOR_OPTIONS), keyword_only=False),
+            "add_episode": _function_with(
+                [p for p in _ADD_EPISODE_OPTIONS if p != name], keyword_only=True
+            ),
+        },
+    )
+    with pytest.raises(RuntimeError, match=rf"add_episode\({name}\)"):
+        require_graphiti_fork_hooks(cls)
+
+
+@pytest.mark.unit
+def test_the_complete_option_list_passes() -> None:
+    cls = type(
+        "_Fork",
+        (),
+        {
+            "__init__": _function_with(list(_CONSTRUCTOR_OPTIONS), keyword_only=False),
+            "add_episode": _function_with(list(_ADD_EPISODE_OPTIONS), keyword_only=True),
+        },
+    )
+    require_graphiti_fork_hooks(cls)

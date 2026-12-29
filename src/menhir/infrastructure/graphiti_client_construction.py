@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 import os
+from graphiti_core.llm_client import LLMRuntime, LLMTransport
 from menhir.config import MemorySettings
 from menhir.config.settings_model import parse_extra_body
 from menhir.infrastructure.embedding_cache import get_embedding_cache
@@ -20,6 +21,11 @@ from menhir.infrastructure.graphiti_edge_invalidation import (
     invalidation_hook_kwargs,
 )
 from menhir.infrastructure.fact_ended_by import ended_by_preserved_kwargs
+from menhir.infrastructure.graphiti_disabled_clients import (
+    DISABLED_LLM_MODEL,
+    DisabledCrossEncoder,
+    DisabledLLMClient,
+)
 from menhir.infrastructure.graphiti_extraction_policy import MenhirExtractionHook
 from menhir.infrastructure.graphiti_llm_adapter import (
     MenhirOpenAIGenericClient,
@@ -174,6 +180,7 @@ class ConstructionMixin:
                 client=_ProviderExtrasAsyncClient(raw_llm_client, llama_base_url),
                 max_tokens=settings.llm_max_tokens,
                 structured_output_mode=structured_output_mode,
+                prompt_caching=True,
                 request_guard=build_menhir_request_guard(
                     int(settings.graphiti_request_max_estimated_tokens)
                 ),
@@ -277,13 +284,24 @@ class ConstructionMixin:
         # CF-272: the graphiti fork sends PostHog telemetry per Graphiti() unless this is falsey; set after every .env loader.
         os.environ.setdefault("GRAPHITI_TELEMETRY_ENABLED", "false")
         require_graphiti_fork_hooks(Graphiti)
+        # Graphiti 1.0.1 builds a default OpenAI model and reranker (API key, HTTP client) when
+        # these are missing or falsy, so a disabled collaborator gets an inert, truthy stand-in.
+        if llm_client is not None:
+            runtime_model = llm_provider.chat_model
+            llm_transport = LLMTransport(llm_client, models=[runtime_model])
+        else:
+            runtime_model = DISABLED_LLM_MODEL
+            llm_transport = LLMTransport(DisabledLLMClient(), models=[runtime_model])
         native = Graphiti(
             graph_driver=graph_driver,
-            llm_client=llm_client,
+            llm_runtime=LLMRuntime(model=llm_transport.model(runtime_model)),
             embedder=BreakerGuardedEmbedder(embedder, cache=_embed_cache),
             cross_encoder=(
-                BreakerGuardedCrossEncoder(cross_encoder) if cross_encoder is not None else None
+                BreakerGuardedCrossEncoder(cross_encoder)
+                if cross_encoder is not None
+                else DisabledCrossEncoder()
             ),
+            batch_edge_dedupe=True,
             single_episode_extraction_hook=MenhirExtractionHook(
                 anchored_time=anchored_time,
                 anchored_time_expiry=anchored_time_expiry,

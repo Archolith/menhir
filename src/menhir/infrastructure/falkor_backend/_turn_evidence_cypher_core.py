@@ -44,7 +44,7 @@ def advance_keys_cypher_falkor(carry: str = "") -> str:
     return f"""
     WITH {keep}w, $cursor_at AS pos
     WITH {keep}w, pos, (w.cursor_at IS NULL OR w.perceiver_version IS NULL
-                  OR w.perceiver_version <> $pv OR pos > toString(w.cursor_at)
+                  OR w.perceiver_version <> $pv OR pos > w.cursor_at
                   OR (pos = w.cursor_at AND $cu > coalesce(w.cursor_uuid, ''))) AS forward
     SET w.cursor_at = CASE WHEN forward THEN pos ELSE w.cursor_at END,
         w.cursor_uuid = CASE WHEN forward THEN $cu ELSE w.cursor_uuid END,

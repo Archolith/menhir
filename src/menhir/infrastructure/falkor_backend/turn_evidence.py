@@ -68,8 +68,8 @@ _COUNTING_CURSOR_KEY = f"""
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
     WHERE s.perceiver_version = $spv AND s.cursor_at IS NOT NULL
-          AND (toString(t.recorded_at) < toString(s.cursor_at)
-               OR (t.recorded_at = s.cursor_at AND toString(t.turn_id) <= toString(s.cursor_uuid)))
+          AND (t.recorded_at < s.cursor_at
+               OR (t.recorded_at = s.cursor_at AND t.turn_id <= s.cursor_uuid))
     WITH __CARRY__
 """
 
@@ -106,8 +106,8 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
              max(CASE
                  WHEN w IS NULL OR w.perceiver_version IS NULL
                       OR w.perceiver_version <> $pv OR w.cursor_at IS NULL
-                      OR ckey > toString(w.cursor_at)
-                      OR (ckey = w.cursor_at AND tuuid > toString(w.cursor_uuid))
+                      OR ckey > w.cursor_at
+                      OR (ckey = w.cursor_at AND tuuid > w.cursor_uuid)
                  THEN 1 ELSE 0 END) AS unprocessed
         WHERE unprocessed = 1
         RETURN ns AS namespace
@@ -134,7 +134,7 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         WITH t, t.recorded_at AS ckey,
              CASE WHEN reset THEN null ELSE w.cursor_at END AS cca,
              CASE WHEN reset THEN null ELSE w.cursor_uuid END AS cu
-        WHERE cca IS NULL OR ckey > cca OR (ckey = cca AND toString(t.turn_id) > cu)
+        WHERE cca IS NULL OR ckey > cca OR (ckey = cca AND t.turn_id > cu)
         RETURN t.turn_id AS uuid,
                toString(coalesce(t.occurred_at, t.recorded_at)) AS valid_at,
                toString(ckey) AS cursor_at,

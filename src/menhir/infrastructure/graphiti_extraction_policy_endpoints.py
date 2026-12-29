@@ -22,9 +22,9 @@ from menhir.infrastructure.graphiti_extraction_policy_core import (
 
 def _normalize_endpoint_name(name: Any) -> str:
     """Match graphiti's exact node-name normalization so endpoint checks agree with resolution."""
-    from graphiti_core.utils.maintenance.dedup_helpers import _normalize_string_exact
+    from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
 
-    return _normalize_string_exact(str(name))
+    return normalize_string_exact(str(name))
 
 
 def _active_subject_marker(receipt: CombinedExtractionReceipt | None) -> str:

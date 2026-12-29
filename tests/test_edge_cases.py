@@ -946,7 +946,7 @@ class TestCountSimilarByConsineGraphitiContract:
     async def test_cosine_only_config_no_bm25(self):
         """SearchConfig must use cosine_similarity only, no BM25."""
         from menhir.infrastructure.graphiti_client import GraphitiClient
-        from graphiti_core.search.search_config import NodeSearchMethod, NodeReranker
+        from graphiti_core.search.search_config import SearchMethod as NodeSearchMethod
         from types import SimpleNamespace
 
         captured_config = None

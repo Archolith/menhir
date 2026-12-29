@@ -1,4 +1,4 @@
-"""#99 -- what the prune predicate actually deletes, against a REAL Neo4j.
+"""#99 -- what the prune predicate actually deletes, against a REAL Neo4j and FalkorDB.
 
 The offline half asserts that the writer EMITS an identity-keyed predicate. It cannot assert that
 the predicate selects the right nodes, because the recorder never executes anything: a mutation
@@ -38,8 +38,20 @@ class _Repo:
             return [dict(r) for r in session.run(query, params or {})]
 
 
-@pytest.fixture
-def repo():
+@pytest.fixture(params=["neo4j", "falkor"])
+def repo(request, tmp_path):
+    if request.param == "falkor":
+        pytest.importorskip("redislite.falkordb_client")
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        falkor = FalkorLiteRepository(tmp_path / "cf99.rdb")
+        try:
+            # A real install looks files up through this index.
+            falkor.execute("CREATE INDEX FOR (n:Entity) ON (n.structure_path)")
+            yield falkor
+        finally:
+            falkor.close()
+        return
     from neo4j import GraphDatabase
 
     uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")

@@ -154,8 +154,7 @@ def test_claim_without_operation_id_excludes_operation_scoped_kinds() -> None:
     assert "MERGE (f:EvidenceNamespaceFence {namespace_key: namespace_key})" in query
     assert "r.claimed_fence_generation = coalesce(f.generation, 0)" in query
     assert (
-        "r.claim_token = string.join(CASE WHEN $claim_token_prefix IS NULL OR r.repair_key IS NULL "
-        "THEN null ELSE [$claim_token_prefix, ':', r.repair_key] END, '')"
+        "r.claim_token = ($claim_token_prefix + ':' + r.repair_key)"
     ) in query
     assert "r.lease_expires_at = $lease_expires_at" in query
     assert "r.attempt_count = coalesce(r.attempt_count, 0) + 1" in query
@@ -213,7 +212,7 @@ def test_complete_checks_current_versions_and_preserves_fencing() -> None:
     assert params["now"]
     assert "r.claim_owner = $owner_id" in query
     assert "r.claim_token = $claim_token" in query
-    assert "toString(r.lease_expires_at) > $now" in query
+    assert "r.lease_expires_at > $now" in query
     assert "coalesce(f.generation, 0) = r.claimed_fence_generation" in query
     assert "OPTIONAL MATCH (current:Entity)" in query
     assert "coalesce(current.view_current, current.qs_current, false)" in query
@@ -246,7 +245,7 @@ def test_fail_and_terminal_keep_lease_checks() -> None:
     fail_query, fail_params, _ = stub.calls[0]
     assert fail_params["status"] == "failed"
     assert fail_params["terminal"] is False
-    assert "toString(r.lease_expires_at) > $now" in fail_query
+    assert "r.lease_expires_at > $now" in fail_query
     assert "r.failure_count = coalesce(r.failure_count, 0) + 1" in fail_query
     assert "datetime()" not in fail_query
     _, term_params, _ = stub.calls[1]
@@ -268,7 +267,7 @@ def test_release_returns_to_pending_and_undoes_attempt_increment() -> None:
     assert "r.lease_expires_at = null" in query
     assert "r.attempt_count = CASE" in query
     assert "r.attempt_count - 1" in query
-    assert "toString(r.lease_expires_at) > $now" in query
+    assert "r.lease_expires_at > $now" in query
     assert "failure_count" not in query
     assert "datetime()" not in query
 

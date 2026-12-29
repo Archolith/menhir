@@ -217,7 +217,11 @@ class _Rejection:
 _REJECTIONS: dict[str, _Rejection] = {
     "syntax_error": _Rejection(
         query=_WRITE_FIRST + "SET m.touched = 'after' RETURN 1 NOPE",
-        expected="errMsg: Invalid input 'P': expected NOT line: 1",
+        expected="Unexpected clause following RETURN, errCtx: ",
+    ),
+    "syntax_error_keyword": _Rejection(
+        query=_WRITE_FIRST + "SET m.touched = 'after' RETRUN 1",
+        expected="Invalid input 'RETRUN': expected",
     ),
     "unknown_function": _Rejection(
         query=_WRITE_FIRST + "SET m.touched = 'after' RETURN nosuch()",
@@ -229,7 +233,7 @@ _REJECTIONS: dict[str, _Rejection] = {
     ),
     "missing_parameters": _Rejection(
         query=_WRITE_FIRST + "SET m.touched = 'after' RETURN $p",
-        expected="Missing parameters",
+        expected="Parameter p not found",
     ),
     "unique_constraint_violation": _Rejection(
         query=_WRITE_FIRST
@@ -261,7 +265,7 @@ _REJECTIONS: dict[str, _Rejection] = {
     ),
     "merge_null_property": _Rejection(
         query=_WRITE_FIRST + "SET m.touched = 'after' WITH 1 AS w MERGE (:Probe {k: null})",
-        expected="Cannot merge node using null property value",
+        expected="Cannot merge node using null property value for key 'k'",
     ),
 }
 

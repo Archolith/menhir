@@ -134,10 +134,8 @@ class CleanupMixin:
             rows = self.neo4j.execute(
                 f"""
                 UNWIND $sources AS source
-                MATCH (a:Entity {{structure_path: source.path}})
-                WHERE {owner}
-                MATCH (a)-[r:{rel_type}]->(b)
-                WHERE NOT b.structure_path IN source.keep
+                MATCH (a:Entity {{structure_path: source.path}})-[r:{rel_type}]->(b)
+                WHERE {owner} AND NOT b.structure_path IN source.keep
                 {only_scanned}
                 DELETE r
                 RETURN count(*) AS deleted
@@ -171,10 +169,8 @@ class CleanupMixin:
                 rows = self.neo4j.execute(
                     f"""
                     UNWIND $callers AS caller
-                    MATCH (a:Entity {{structure_path: caller.path}})
-                    WHERE {owner}
-                    MATCH (a)-[r:CALLS]->(b)
-                    WHERE NOT b.structure_path IN caller.keep
+                    MATCH (a:Entity {{structure_path: caller.path}})-[r:CALLS]->(b)
+                    WHERE {owner} AND NOT b.structure_path IN caller.keep
                     DELETE r
                     RETURN count(*) AS deleted
                     """,
@@ -191,8 +187,9 @@ class CleanupMixin:
         *keep* holds `mechanism:project` keys. The relationship only: the other project keeps its node.
         """
         deleted = 0
-        reference_key = self._dialect.join_text(
-            ["coalesce(toString(r.mechanism), '')", "':'", "coalesce(toString(target.structure_project), '')"]
+        reference_key = (
+            "(coalesce(toString(r.mechanism), '') + ':'"
+            " + coalesce(toString(target.structure_project), ''))"
         )
         for owner in self._owner_arms("p", project_id):
             rows = self.neo4j.execute(
@@ -200,7 +197,7 @@ class CleanupMixin:
                 MATCH (p:Entity {{structure_path: '.', structure_role: 'project'}})
                       -[r:CALLS {{source: 'project-scan'}}]->(target)
                 WHERE {owner}
-                  AND NOT (({reference_key}) IN $keep)
+                  AND NOT ({reference_key} IN $keep)
                 DELETE r
                 RETURN count(*) AS deleted
                 """,

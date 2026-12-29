@@ -117,10 +117,11 @@ def test_ambiguous_errors_prove_nothing(exc):
 
 
 @pytest.mark.parametrize("exc", [
-    ResponseError("errMsg: Invalid input 'N': expected RETURN line: 1, column: 10"),
+    ResponseError("Invalid input 'RETRUN': expected end of input, errCtx: RETRUN 1, pos 6"),
+    ResponseError("Unexpected clause following RETURN, errCtx: RETURN 1 NOPE, pos 13"),
     ResponseError("Unknown function 'nosuch'"),
     ResponseError("'missingVar' not defined"),
-    ResponseError("Missing parameters"),
+    ResponseError("Parameter p not found"),
     ResponseError("unique constraint violation on node of type Person"),
     ResponseError(
         "mandatory constraint violation: node with label Person missing property name"
@@ -131,7 +132,7 @@ def test_ambiguous_errors_prove_nothing(exc):
     ResponseError(
         "Property values can only be of primitive types or arrays of primitive types"
     ),
-    ResponseError("Cannot merge node using null property value"),
+    ResponseError("Cannot merge node using null property value for key 'uuid'"),
 ])
 def test_allowlisted_falkor_statement_rejections_prove_rollback(exc):
     assert server_rolled_back(exc) is True

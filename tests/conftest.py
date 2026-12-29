@@ -146,6 +146,11 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["NEO4J_PASSWORD"] = test_password
     os.environ["NEO4J_DATABASE"] = test_database
 
+    # Records the FalkorDB subqueries that ran, when MENHIR_FALKOR_QUERY_LOG is set (CI online job).
+    from tests._falkor_query_log import install
+
+    install()
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -164,8 +169,10 @@ def pytest_ignore_collect(collection_path: Path) -> bool | None:
 
 @pytest.hookimpl(trylast=True)  # after pytest set the exit status
 def pytest_sessionfinish(session: pytest.Session) -> None:
+    from tests._falkor_query_log import write
     from tests._selection_plugin import allow_empty_selection
 
+    write()
     allow_empty_selection(session)
 
 

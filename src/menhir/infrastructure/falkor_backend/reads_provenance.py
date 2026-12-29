@@ -192,29 +192,39 @@ class ReadsProvenanceMixin:
                      } ] AS _fe
             WITH n, _fe, episode_sources, evidence_node_kinds,
                  [e IN _fe WHERE e.expired_at IS NULL] AS _active_fe
+            WITH n, _fe, _active_fe, episode_sources, evidence_node_kinds,
+                 [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
+                   WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
+                 [ (n)-[:ANCHORED_TO]->(st_path:Entity)
+                   WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths
+            WITH n, _fe, _active_fe, episode_sources, evidence_node_kinds,
+                 anchor_projects, anchor_paths,
+                 [ (wa)-[about_rel]->(n)
+                   WHERE type(about_rel) = $about_type
+                     AND $wa_label IN labels(wa)
+                     AND (
+                       (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
+                        AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
+                       OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
+                     )
+                   | wa ] AS _about_wa
+            WITH n, _fe, _active_fe, episode_sources, evidence_node_kinds,
+                 anchor_projects, anchor_paths,
+                 [ wa IN _about_wa
+                   | {
+                       status: wa[$wa_status_key],
+                       artifact_type: wa[$wa_type_key],
+                       superseded_by: head([ (rep)-[sup_rel]->(wa)
+                                             WHERE type(sup_rel) = $supersedes_type
+                                               AND $wa_label IN labels(rep)
+                                             | rep[$wa_uuid_key] ])
+                     } ] AS work_artifacts
             RETURN n.uuid AS uuid,
                    evidence_node_kinds,
-                   [ (n)-[:ANCHORED_TO]->(st_proj:Entity)
-                     WHERE st_proj.structure_role IS NOT NULL | st_proj.structure_project ] AS anchor_projects,
-                   [ (n)-[:ANCHORED_TO]->(st_path:Entity)
-                     WHERE st_path.structure_role IS NOT NULL | st_path.structure_path ] AS anchor_paths,
+                   anchor_projects,
+                   anchor_paths,
                    episode_sources,
-                   [ (wa)-[about_rel]->(n)
-                     WHERE type(about_rel) = $about_type
-                       AND $wa_label IN labels(wa)
-                       AND (
-                         (coalesce(wa[$wa_ns_key], '') IN ['', 'default']
-                          AND coalesce(n.namespace, n.group_id, '') IN ['', 'default'])
-                         OR coalesce(wa[$wa_ns_key], '') = coalesce(n.namespace, n.group_id, '')
-                       )
-                     | {
-                         status: wa[$wa_status_key],
-                         artifact_type: wa[$wa_type_key],
-                         superseded_by: head([ (rep)-[sup_rel]->(wa)
-                                               WHERE type(sup_rel) = $supersedes_type
-                                                 AND $wa_label IN labels(rep)
-                                               | rep[$wa_uuid_key] ])
-                       } ] AS work_artifacts,
+                   work_artifacts,
                    {
                      total: size(_fe),
                      active: size(_active_fe),

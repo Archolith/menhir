@@ -1,7 +1,7 @@
 """Replay serving for Graphiti observations (#469 Phase 4b).
 
 A ``ReplayContext`` bound on a ContextVar makes the provider choke points answer from a retained
-observation: chat by (request digest, ordinal), embeddings by input sha256, and the fork's BM25 lane
+observation: chat by (request digest, ordinal), embeddings by input sha256, and Menhir's BM25 lane
 rankings by (key digest, ordinal). In ``verify`` mode any call that would leave the process, and
 any ranking the observation does not hold, raises ``ReplayMiss`` and is counted. Every hook here is a no-op
 unless a context is bound, so non-replay paths are unchanged.

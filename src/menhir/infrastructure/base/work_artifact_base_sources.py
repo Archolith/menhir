@@ -98,17 +98,16 @@ class SourceMixin(ABC):
         props["locator_path"] = new_locator.get("path")
         props["current_locator_key"] = new_key
 
-        dialect = self._dialect
-        other_locator = dialect.join_text([
-            "coalesce(toString(other.locator_repository), '')", "'|'",
-            "coalesce(toString(other.medium), '')", "'|'",
-            "coalesce(toString(other.locator_path), '')",
-        ])
-        own_locator = dialect.join_text([
-            "coalesce(toString(s.locator_repository), '')", "'|'",
-            "coalesce(toString(s.medium), '')", "'|'",
-            "coalesce(toString(s.locator_path), '')",
-        ])
+        other_locator = (
+            "(coalesce(toString(other.locator_repository), '') + '|'"
+            " + coalesce(toString(other.medium), '') + '|'"
+            " + coalesce(toString(other.locator_path), ''))"
+        )
+        own_locator = (
+            "(coalesce(toString(s.locator_repository), '') + '|'"
+            " + coalesce(toString(s.medium), '') + '|'"
+            " + coalesce(toString(s.locator_path), ''))"
+        )
         rows = self.neo4j.execute(
             """
             MATCH (a:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource {source_uuid: $source_uuid})
@@ -178,11 +177,11 @@ class SourceMixin(ABC):
         the most damage.
         """
         key = locator_key(repository, medium, path)
-        locator = self._dialect.join_text([
-            "coalesce(toString(s.locator_repository), '')", "'|'",
-            "coalesce(toString(s.medium), '')", "'|'",
-            "coalesce(toString(s.locator_path), '')",
-        ])
+        locator = (
+            "(coalesce(toString(s.locator_repository), '') + '|'"
+            " + coalesce(toString(s.medium), '') + '|'"
+            " + coalesce(toString(s.locator_path), ''))"
+        )
         rows = self.neo4j.execute(
             """
             MATCH (:WorkArtifact)-[:EMBODIED_IN]->(s:ArtifactSource)

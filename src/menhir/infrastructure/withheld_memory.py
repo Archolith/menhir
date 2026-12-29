@@ -84,12 +84,16 @@ def fetch_receipts_row(
         WITH n, CASE WHEN _episode_marker IS NOT NULL THEN 'erased'
                       WHEN _episode_fence IS NOT NULL THEN 'erase_in_progress'
                       ELSE null END AS withheld LIMIT 1
+        // FalkorDB 6.4 empties a relationship-filtered list when another pattern list
+        // follows it in the same projection, so project this list on its own first.
+        WITH n, withheld,
+             [ (n)-[supported_by]->(ev:Evidence)
+               WHERE type(supported_by) = $supported_by_type
+               | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence
         RETURN n.uuid AS uuid,
                coalesce(n['view_name'], n.name) AS name,
                n.view_kind AS view_kind,
-               [ (n)-[supported_by]->(ev:Evidence)
-                 WHERE type(supported_by) = $supported_by_type
-                 | {{kind: ev[$evidence_kind_key], ref: ev[$evidence_ref_key]}} ] AS evidence,
+               evidence,
                [ (n)-[:ANCHORED_TO]->(st:Entity)
                  WHERE st.structure_role IS NOT NULL | st.structure_path ] AS anchor_paths,
                withheld

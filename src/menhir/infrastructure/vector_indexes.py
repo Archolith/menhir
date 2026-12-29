@@ -67,6 +67,12 @@ ANN_MAX_K = 1024
 QUANTIZED_SCORE_MARGIN = 0.02
 EXACT_SCORE_MARGIN = 1e-4
 
+#: Both engines report scores rounded to 6 decimals (see ``cypher_dialect.cosine_similarity``).
+_SCORE_SCALE = 1_000_000
+#: Absorbs float noise in ``score * _SCORE_SCALE``: at 1e6 one ulp is ~1e-10, so 1e-9 is a few
+#: ulps of slack and never swallows a real 7th decimal (which would be 1e-15 in score space).
+_SCORE_SCALE_EPSILON = 1e-9
+
 CACHE_TTL_S = 30.0
 
 
@@ -286,18 +292,24 @@ def ann_result_complete(
     """Whether filtered, exactly rescored ANN candidates equal the scan's top ``limit``.
 
     Any row the index did not return has an index score at or below the lowest returned one, so
-    its exact score is at most ``bound = lowest + margin``. The result is complete when the index
+    its exact score is at most ``bound = lowest + margin``. Scores are rounded to 6 decimals on
+    both engines, and ``bound`` is rounded up to that resolution, so an unseen row can tie the
+    last kept row and still win by uuid. The result is therefore complete only when the index
     returned everything it holds, when no unseen row can pass ``min_score`` (the scan's test is
-    strict ``>``), or when the ``limit``-th kept row already scores at least ``bound`` (unseen rows
-    can then only tie). ``exact_scores`` is the kept rows' exact scores, best first.
-    This holds up to the ANN's own recall, which oversampling keeps high.
+    strict ``>``, so ``bound <= min_score`` rules it out), or when the ``limit``-th kept row
+    scores strictly above ``bound``; a tie at the limit asks for more candidates instead
+    (closes audit finding b72a06bf/F01). ``exact_scores`` is the kept rows' exact scores, best
+    first. This holds up to the ANN's own recall, which oversampling keeps high.
     """
     if raw_count < k or lowest_index_score is None:
         return True
-    bound = lowest_index_score + margin
+    # Round the bound up to the score resolution so it stays an upper bound; the epsilon keeps
+    # a mathematically exact 6-decimal sum (e.g. 0.55 + 0.02) from creeping into the next unit.
+    scaled = (lowest_index_score + margin) * _SCORE_SCALE - _SCORE_SCALE_EPSILON
+    bound = math.ceil(scaled) / _SCORE_SCALE
     if min_score is not None and bound <= min_score:
         return True
-    return len(exact_scores) >= limit and exact_scores[limit - 1] >= bound
+    return len(exact_scores) >= limit and exact_scores[limit - 1] > bound
 
 
 def is_vector_index_query_error(exc: BaseException) -> bool:

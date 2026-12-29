@@ -294,8 +294,8 @@ class TemporalRepository:
                 window_end=(today + timedelta(days=safe_window)).isoformat(),
             )
             date_predicate = (
-                "toString(n.target_date) >= $window_start"
-                " AND toString(n.target_date) <= $window_end"
+                "n.target_date >= $window_start"
+                " AND n.target_date <= $window_end"
             )
         return self.neo4j.execute(
             f"""

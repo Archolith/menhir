@@ -21,7 +21,7 @@ pytest.importorskip("graphiti_core.edge_invalidation")
 from graphiti_core.driver.neo4j_driver import Neo4jDriver  # noqa: E402
 from graphiti_core.edges import EntityEdge  # noqa: E402
 from graphiti_core.utils.maintenance.edge_operations import (  # noqa: E402
-    _apply_temporal_invalidation,
+    apply_temporal_invalidation_with_hooks,
 )
 
 from menhir.infrastructure.graphiti_edge_invalidation import (  # noqa: E402
@@ -80,7 +80,7 @@ def test_statement_order_keep_is_recorded_and_entities_untouched(test_neo4j_repo
             async def call():
                 invalidation_guard_state.set(state)
                 await asyncio.create_task(
-                    _apply_temporal_invalidation(
+                    apply_temporal_invalidation_with_hooks(
                         new, [stored], new, SimpleNamespace(valid_at=SAID_LATE),
                         edge_invalidation_hook=hook,
                     )

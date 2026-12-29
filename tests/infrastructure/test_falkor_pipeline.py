@@ -1086,10 +1086,12 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         name_embedding=[1.0, 0.0], read_epoch=NEW_TEXT,
     )
     assert first["created"]
-    assert native_repo.execute(
+    distance_rows = native_repo.execute(
         "MATCH (n:Entity {uuid:$uuid}) RETURN vec.cosineDistance(n.name_embedding,vecf32([1.0,0.0])) AS distance",
         {"uuid": first["uuid"]},
-    ) == [{"distance": 0.0}]
+    )
+    assert len(distance_rows) == 1
+    assert distance_rows[0]["distance"] == pytest.approx(0.0, abs=1e-6)
     refreshed = views.record_scalar_state(
         **slot,
         value=20,
@@ -1232,7 +1234,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
 def test_native_null_namespace_marker_is_a_closed_compatibility_gate(native_repo):
     from redis.exceptions import ResponseError
 
-    with pytest.raises(ResponseError, match="Failed to parse query parameter"):
+    with pytest.raises(ResponseError, match="Failed to parse the value of parameter 'marker'"):
         native_repo.execute(
             "CREATE (:Entity {uuid:'must-not-write'}) RETURN $marker AS marker",
             {"marker": "\u0000null"},

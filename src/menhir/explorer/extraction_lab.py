@@ -17,7 +17,11 @@ from time import perf_counter
 from menhir.infrastructure.graph_backend import (
     GraphBackend, GraphOperationNotImplemented, build_graph_backend, open_graph_store,
 )
-from typing import Callable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from graphiti_core.graphiti_types import GraphitiClients
+    from graphiti_core.llm_client import LLMPromptOverrides
 
 from menhir.explorer.extraction_lab_models import (  # noqa: F401
     PROMPT_VARIANTS,
@@ -36,7 +40,7 @@ from menhir.explorer.extraction_lab_prompts import (  # noqa: F401
     _MINIMAL_RECALL_PATCH_REPLACEMENT,
     _VARIANT_APPEND_SECTIONS,
     _WHEN_IN_DOUBT_SENTENCE,
-    _apply_extraction_patches,
+    _extraction_prompt_overrides,
     _known_entities_section,
     _retrieved_context_section,
 )
@@ -54,10 +58,37 @@ from menhir.explorer.extraction_lab_scoring import (  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
-#: The prompt patch is process-global, so the patched window is a critical section:
-#: two concurrent lab requests would otherwise run arms under each other's prompts
-#: and silently mis-measure.
-_PROMPT_PATCH_LOCK = asyncio.Lock()
+
+def _arm_clients(
+    clients: GraphitiClients,
+    tuning: ExtractionLabTuning,
+    prompt_overrides: LLMPromptOverrides | None,
+) -> GraphitiClients:
+    """Per-arm copy of production's ``GraphitiClients`` (graphiti-core 1.0.1).
+
+    Every request takes its model, max_tokens and prompt builders from
+    ``clients.llm_runtime``, so the arm's model and prompt override live on a fresh
+    ``LLMRuntime`` over the same model client; nothing global is shared between arms.
+    The production transport declares only the configured model, hence a new transport
+    that also declares the arm's model.
+
+    Temperature is read by the generic client at request time, so it is set on the
+    client, which ``GraphitiClient.from_settings`` built for this arm alone.
+    ``client.config.model`` is kept in step for code that reads it.
+    """
+    from graphiti_core.llm_client import LLMRuntime, LLMTransport
+
+    base_model = clients.llm_runtime.model
+    client = base_model.transport.client
+    client.temperature = tuning.temperature
+    model_id = tuning.model or base_model.id
+    client.config.model = model_id
+    transport = LLMTransport(client, models=[model_id])
+    runtime = LLMRuntime(
+        transport.model(model_id, max_tokens=base_model.max_tokens),
+        prompt_overrides=prompt_overrides,
+    )
+    return clients.model_copy(update={"llm_runtime": runtime})
 
 
 async def _run_extraction_arm(
@@ -67,13 +98,11 @@ async def _run_extraction_arm(
     llm_backend: object | None = None,
     graph_backend: GraphBackend | None = None,
 ) -> ExtractionLabArmResult:
-    """Run a single extraction arm: apply patches, extract, score."""
+    """Run a single extraction arm: build the arm's clients, extract, score."""
     started = perf_counter()
-    restore_prompt: Callable[[], None] | None = None
-    _prompt_patch_lock_held = False
+    graphiti_client = None
 
     try:
-        # Import here to ensure patches are applied at construction time if needed
         from menhir.config import MemorySettings
         from menhir.infrastructure.graphiti_client import GraphitiClient
         from graphiti_core.nodes import EpisodicNode, EpisodeType
@@ -90,11 +119,12 @@ async def _run_extraction_arm(
             resolve_extracted_edges,
         )
         from graphiti_core.utils.bulk_utils import resolve_edge_pointers
+        from graphiti_core.utils.maintenance.dedup_helpers import normalize_string_exact
         from graphiti_core.utils.maintenance.combined_extraction import (
             extract_nodes_and_edges as extract_combined,
         )
 
-        # Build GraphitiClient via production path (patches are applied here).
+        # Build GraphitiClient via production path.
         # MemorySettings.from_env(), NOT the bare constructor -- every other call site
         # in the codebase uses .from_env() to actually read the runtime environment
         # (provider, API keys, Neo4j URI, model). The bare constructor silently ignores
@@ -107,16 +137,7 @@ async def _run_extraction_arm(
         # the shared event loop (up to 16 arms per request).
         settings = await asyncio.to_thread(MemorySettings.from_env)
         graphiti_client = await asyncio.to_thread(GraphitiClient.from_settings, settings)
-        clients = graphiti_client.client.clients
-
-        # Apply model/temperature overrides. Safe to mutate directly (unlike the prompt
-        # patch below) because from_settings() built a fresh client for THIS arm alone --
-        # no shared global state, so no restore/race concerns. model=None means "use
-        # production's resolved default", per the fidelity contract (don't hardcode a
-        # model in the harness that could drift from the real default).
-        if arm.tuning.model:
-            clients.llm_client.config.model = arm.tuning.model
-        clients.llm_client.temperature = arm.tuning.temperature
+        graphiti = graphiti_client.client
 
         # Phase 2: candidate lookup against the real backing namespace, independent of
         # context_episode_count. No-op (empty list) unless both the arm opts in AND the
@@ -131,21 +152,16 @@ async def _run_extraction_arm(
                 graph_backend, request.source_namespace, request.current_message, settings=settings
             )
 
-        # Apply prompt variant + candidate-lookup monkey-patch if needed. prompt_library
-        # is process-global shared state (see _apply_extraction_patches docstring) --
-        # restore is MANDATORY even on exception, or a later arm/request would silently
-        # inherit this arm's variant.
-        #
-        # Serialize the ENTIRE patched window with _PROMPT_PATCH_LOCK: the patch, every
-        # awaited extraction call below, and the restore in the finally. The lock spans
-        # from here (just before the patch) to the finally's restore_prompt() -- that is
-        # the narrowest span that still contains the whole window, and it leaves the
-        # candidate lookup above (no shared global state) outside the critical section.
-        await _PROMPT_PATCH_LOCK.acquire()
-        _prompt_patch_lock_held = True
-
-        restore_prompt = _apply_extraction_patches(
-            arm.tuning.prompt_variant, known_entities, arm.tuning.retrieved_context
+        # The arm's model, temperature and prompt override live on this arm's own clients
+        # (see _arm_clients); model=None means "production's resolved default", per the
+        # fidelity contract. A missing prompt marker raises ValueError inside the first
+        # model request, which the except below reports as ok=False.
+        clients = _arm_clients(
+            graphiti_client.client.clients,
+            arm.tuning,
+            _extraction_prompt_overrides(
+                arm.tuning.prompt_variant, known_entities, arm.tuning.retrieved_context
+            ),
         )
 
         # Build isolated EpisodicNode for current message
@@ -183,23 +199,23 @@ async def _run_extraction_arm(
         combined_edges = None
         if arm.tuning.prompt_variant == "combined_extraction":
             extracted_nodes, combined_edges, index_map = await extract_combined(
-                clients, current_episode, previous_episodes, None, None, None, None, None
+                clients, current_episode, previous_episodes
             )
         else:
             extracted_nodes, index_map = await extract_nodes(
-                clients, current_episode, previous_episodes, None, None, None
+                clients, current_episode, previous_episodes
             )
 
         # Step 2: resolve_extracted_nodes
         resolved_nodes, uuid_map, duplicates = await resolve_extracted_nodes(
-            clients, extracted_nodes, current_episode, previous_episodes, None,
+            clients, extracted_nodes, current_episode, previous_episodes
         )
 
-        # Step 3: extract_edges
+        # Step 3: extract_edges (1.0.1 returns (edges, endpoint nodes it had to create))
         edge_type_map = {("Entity", "Entity"): []}
         extracted_edges = combined_edges
         if extracted_edges is None:
-            extracted_edges = await extract_edges(
+            extracted_edges, materialized_nodes = await extract_edges(
                 clients,
                 current_episode,
                 extracted_nodes,
@@ -207,12 +223,32 @@ async def _run_extraction_arm(
                 edge_type_map,
                 group_id="extraction-lab",
             )
+            if materialized_nodes:
+                # As add_episode does: this episode's nodes are not in the graph yet, so
+                # match the endpoints extract_edges created against them by name first, and
+                # resolve only the rest.
+                by_name = {normalize_string_exact(n.name): n.uuid for n in resolved_nodes}
+                known = set(by_name.values())
+                unresolved = []
+                for node in materialized_nodes:
+                    same_name = by_name.get(normalize_string_exact(node.name))
+                    if same_name is None:
+                        unresolved.append(node)
+                    else:
+                        uuid_map = {**uuid_map, node.uuid: same_name}
+                if unresolved:
+                    extra_nodes, extra_map, _ = await resolve_extracted_nodes(
+                        clients, unresolved, current_episode, previous_episodes
+                    )
+                    resolved_nodes = resolved_nodes + [
+                        n for n in extra_nodes if n.uuid not in known
+                    ]
+                    uuid_map = {**uuid_map, **extra_map}
 
         # Step 4: resolve_extracted_edges
         edges = resolve_edge_pointers(extracted_edges, uuid_map)
         # #265: pass the production Graphiti's hooks the way add_episode does, so anchored-time
-        # expiry and preserved attributes behave here as they do at ingest.
-        graphiti = graphiti_client.client
+        # expiry, preserved attributes and edge dedupe batching behave here as at ingest.
         resolved_edges, invalidated_edges, new_edges = await resolve_extracted_edges(
             clients, edges, current_episode, resolved_nodes, {}, edge_type_map,
             **edge_expiry_kwargs(getattr(graphiti, "edge_expiry_hook", None)),
@@ -220,6 +256,7 @@ async def _run_extraction_arm(
             **preserved_attributes_kwargs(
                 getattr(graphiti, "preserved_edge_attributes", frozenset())
             ),
+            **({"batch_edge_dedupe": True} if getattr(graphiti, "batch_edge_dedupe", False) else {}),
         )
 
         # Serialize results
@@ -250,9 +287,6 @@ async def _run_extraction_arm(
         # Score against gold
         gold_scores = await _score_extraction(extraction, request.gold, llm_backend=llm_backend)
 
-        # Close client
-        await graphiti_client.client.close()
-
         return ExtractionLabArmResult(
             id=arm.id,
             label=arm.label,
@@ -278,18 +312,12 @@ async def _run_extraction_arm(
             error=f"{type(exc).__name__}: {exc}",
         )
     finally:
-        # Mandatory even on the success path above (which already returned) -- this
-        # covers every exception exit. prompt_library.extract_nodes.extract_message is
-        # process-global; leaving a variant patched after this arm fails would silently
-        # corrupt every subsequent arm/request until the process restarts. This finally
-        # covers SEQUENTIAL reuse (one arm after another); _PROMPT_PATCH_LOCK covers
-        # CONCURRENT reuse (two in-process lab requests on the same event loop), so
-        # neither can be deleted as redundant. The lock is released here too, after the
-        # restore, so an arm that raised still hands the critical section back.
-        if restore_prompt is not None:
-            restore_prompt()
-        if _prompt_patch_lock_held:
-            _PROMPT_PATCH_LOCK.release()
+        # Close the Graphiti client on every exit path (it was only closed on success).
+        if graphiti_client is not None:
+            try:
+                await graphiti_client.client.close()
+            except Exception:
+                logger.warning("Extraction Lab: closing the Graphiti client failed", exc_info=True)
 
 
 
@@ -340,16 +368,12 @@ async def run_extraction_lab(
 ) -> ExtractionLabRunPayload:
     """Run all enabled extraction arms.
 
-    Deliberately SEQUENTIAL. Extraction arms are not safe to run concurrently:
-    _apply_extraction_patches patches
-    graphiti_core.prompts.prompt_library, a process-global object, for the duration of
-    one arm's extraction call. Running arms concurrently would let one arm's patch
-    apply while another arm's extraction call is still in flight, silently corrupting
-    both results with a race that would not show up as an error -- it would just look
-    like a possibly-wrong extraction with no signal that anything went wrong. Sequential
-    execution is the only correct mode here; it costs latency (arms x LLM call time
-    instead of max(arms)), which is an acceptable tradeoff for a correctness-first lab
-    tool that is not on any user-facing request path.
+    Sequential, to keep the load on the provider and the per-arm timings simple. Arms no
+    longer share prompt state: each arm gets its own clients, with its own model, prompt
+    override and temperature (see _arm_clients), so concurrent arms are safe
+    (test_cf88_prompt_patch_serialization.py runs two at once). It costs latency (arms x
+    LLM call time instead of max(arms)), which is acceptable for a lab tool that is not on
+    any user-facing request path.
 
     Builds one shared chat backend for gold-scoring's fuzzy-match tier (see
     _score_extraction), reused across every arm in this run rather than rebuilt per

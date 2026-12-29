@@ -382,8 +382,8 @@ def code_ref_file_predicate(
     Shared by the Neo4j and Falkor todo write paths so bare-filename matching stays
     anchored on a real path boundary: the bare ``ENDS WITH`` form this replaces
     matched any path suffix, so a ref of ``utils.py`` also matched ``my_utils.py`` and
-    ``test_utils.py``. ``suffix_expr`` overrides the default ``'/' + path_expr`` for an
-    engine whose text join is bounded (FalkorDB passes its ``join_text``).
+    ``test_utils.py``. ``suffix_expr`` overrides the default ``'/' + path_expr`` when a
+    caller supplies that suffix itself.
     """
     suffix = suffix_expr if suffix_expr is not None else f"'/' + {path_expr}"
     return (

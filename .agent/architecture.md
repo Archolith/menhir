@@ -130,11 +130,11 @@ Concept id: `runtime.stack`
   The Falkor projection repository handles per-host upgrade reports, held work, quarantine, and
   generation checks. Cross-engine recovery and full operation parity still need verification.
   Arbitrary callback transactions fail before invocation.
-- `archolith-graphiti-core==0.32.1.post7` (Archolith soft fork of `getzep/graphiti`,
-  synced to upstream `v0.32.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
-  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post7` at
-  `54423afb35cb910dcfb1901a31ce52b8b08a29ba`; the locked PyPI wheel SHA-256 is
-  `541dca23f43286ed778da851d6fd1e00696b42927e89f747cbca160c9a29f565`.
+- `archolith-graphiti-core==1.0.1.post1` (Archolith soft fork of `getzep/graphiti`,
+  synced to upstream `v1.0.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
+  hooks without runtime monkeypatching. Published from fork tag `v1.0.1.post1` at
+  `e267e2ca6792a378f4392295c8d7d053bb290b14`; the locked PyPI wheel SHA-256 is
+  `418d5255f6e3290c467486f7179ab9a4ce9ad01d1213cb04ff55599337eaf1ea`.
 - llama.cpp (`llama-server`) via OpenAI-compatible API
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)
@@ -311,6 +311,9 @@ src/menhir/
 |                                  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
 |   |- graphiti_resolution_policy.py  Menhir identity-gate / candidate-filter / pre-resolution adapters + resolver seam
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
+|   |- graphiti_vector_search.py      MenhirSearchOperations: Menhir's search primitives through the fork's SearchOperations seam
+|   |- graphiti_keyword_search.py     Menhir's keyword ranking for the entity/fact/episode/community lanes on both providers
+|   |- graphiti_fulltext_ranking.py   replay seam for those keyword lane rankings (bound by capture_candidates)
 |   |- telemetry/store.py  SQLite connection and schema owner
 |   |- telemetry/*_store.py  Event, lifecycle, and recall/client persistence families
 |   |- view_repository.py  Composition facade over View models, writes, scalar authority, and queries
@@ -457,8 +460,14 @@ The system has a working ingestion pipeline:
 
 1. **Bootstrap** (`prepare_memory_runtime`)
    - Initialize Neo4j repository (lazy driver)
-   - Construct Graphiti client from settings (installs the Menhir policy hooks on the
-     Archolith graphiti fork's explicit extension points; no runtime symbol mutation)
+   - Construct Graphiti client from settings: the fork's explicit hooks only, no runtime symbol
+     mutation. `Graphiti(...)` gets `llm_runtime=LLMRuntime(...)` over Menhir's LLM transport (not
+     `llm_client`), plus `single_episode_extraction_hook`, `identity_gate_hook`,
+     `candidate_filter_hook`, `node_pre_resolution_hook`, `batch_edge_dedupe`, and the anchored-time
+     `edge_expiry_hook`, `edge_invalidation_hook` and `preserved_edge_attributes`
+     (`graphiti_client_construction.py`)
+   - `require_graphiti_fork_hooks(Graphiti)` refuses an installed package whose `Graphiti` or
+     `add_episode` lacks those fork parameters, and the import guard refuses a mixed install
    - Run Graphiti `build_indices_and_constraints()`
    - Run menhir phase-1 schema bootstrap (indexes + defaults for all policy fields)
 
@@ -492,7 +501,13 @@ The system has a working ingestion pipeline:
 3. **Retrieval** (`RecallService.recall`)
    - Async two-phase pipeline: Graphiti vector search → graph-based scoring
    - Phase 1: `GraphitiClient.search_scored()` for hybrid node search (BM25 + cosine, RRF reranker)
-   - Cosine candidates, here and in enrichment dedup and the source-memory and observation lanes, come from Neo4j vector indexes when ONLINE (`graphiti_vector_search.MenhirSearchInterface`, `vector_indexes`), with a scan fallback (#574)
+   - Both lanes are Menhir's, through the fork's `SearchOperations` seam: the drivers override
+     `search_ops` with one `graphiti_vector_search.MenhirSearchOperations` instance, which ranks the
+     four keyword lanes itself (`graphiti_keyword_search`) and answers the two vector searches from
+     Neo4j vector indexes when ONLINE (`vector_indexes`), with a scan fallback (#574)
+   - Groups are explicit: `''` is a real group and is passed through as sent, `[]` reads nothing,
+     and the fork's `search` refuses `group_ids=None`, so unscoped reads use Menhir's own
+     `_unscoped_search` lane (`graphiti_client_search.py`) over every group
    - Optional `file_context` resolves a structural file neighborhood and injects anchored semantic candidates into recall even when vector similarity alone would have missed them
    - Fetches candidate metadata and adjacency via `MemoryGraphAdapter` Cypher queries
    - Filters out SESSION-scoped (by default) and GONE-freshness nodes

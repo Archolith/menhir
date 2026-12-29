@@ -1,4 +1,4 @@
-"""Payload-sanitizing LLM client view and the combined-extraction runner.
+"""Payload-sanitizing clients view and the combined-extraction runner.
 
 Part of menhir.infrastructure.graphiti_extraction_policy; re-exported by that facade.
 """
@@ -64,49 +64,40 @@ from menhir.infrastructure.graphiti_extraction_policy_self_binding import (
 # ---------------------------------------------------------------------------
 
 
-class _ClientsView:
-    """Per-call clients view whose ``llm_client`` is the sanitizing proxy.
+class _SanitizingClientsView:
+    """Per-call clients view that applies Menhir payload sanitation.
 
-    Everything else delegates to the real clients bundle. This is composition over
-    a per-call argument — the real bundle is never mutated.
+    Graphiti 1.0.1's ``extract_nodes_and_edges`` calls ``clients.complete_prompt``, so the
+    combined-extraction reply is rewritten here, BEFORE ``CombinedExtraction`` validates it
+    (marker/echo suppression, endpoint closure, list synthesis, grounding guards). Everything
+    else delegates to the real bundle, which is never mutated.
     """
 
-    def __init__(self, clients: Any, llm_client: Any) -> None:
+    def __init__(self, clients: Any, receipt: CombinedExtractionReceipt) -> None:
         self._clients = clients
-        self.llm_client = llm_client
+        self._receipt = receipt
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._clients, name)
 
-
-class _PayloadSanitizingLLMClient:
-    """Per-call LLM-client view that applies Menhir payload sanitation.
-
-    The fork's ``extract_nodes_and_edges`` validates the raw model payload through
-    ``CombinedExtraction``. Menhir's payload policy (marker suppression, echo
-    suppression, endpoint closure, titled-list synthesis, grounding guards) must run
-    BEFORE that validation, so the extraction hook passes the extractor a shallow
-    per-call copy of the clients bundle whose ``llm_client`` is this proxy. The proxy
-    delegates everything to the real client and rewrites only the combined-extraction
-    response dict. This is composition over a per-call argument — no Graphiti symbol
-    is rebound and the real clients bundle is not mutated.
-    """
-
-    def __init__(self, inner: Any, receipt: CombinedExtractionReceipt) -> None:
-        self._clients = inner
-        self._receipt = receipt
-
-    @property
-    def _inner(self) -> Any:
-        return self._clients.llm_client
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-    async def generate_response(self, messages: Any, response_model: Any = None, **kwargs: Any) -> Any:
-        response = await self._inner.generate_response(
-            messages, response_model=response_model, **kwargs
-        )
+    async def complete_prompt(
+        self,
+        prompt_name: Any,
+        context: dict[str, Any],
+        *,
+        response_model: Any = None,
+        model_size: Any = None,
+        attribute_extraction: bool = False,
+        max_tokens: int | None = None,
+    ) -> Any:
+        kwargs: dict[str, Any] = {
+            "response_model": response_model,
+            "attribute_extraction": attribute_extraction,
+            "max_tokens": max_tokens,
+        }
+        if model_size is not None:
+            kwargs["model_size"] = model_size
+        response = await self._clients.complete_prompt(prompt_name, context, **kwargs)
         if (
             response_model is not None
             and getattr(response_model, "__name__", "") == "CombinedExtraction"
@@ -184,11 +175,8 @@ async def _run_graphiti_combined_extraction(
         previous: list[Any],
         instructions: str | None,
     ) -> Any:
-        proxied_clients = _ClientsView(
-            clients, _PayloadSanitizingLLMClient(clients, receipt)
-        )
         return extract_nodes_and_edges(
-            proxied_clients,
+            _SanitizingClientsView(clients, receipt),
             episode,
             previous,
             entity_types=entity_types,

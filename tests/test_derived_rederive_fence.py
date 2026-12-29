@@ -436,7 +436,7 @@ def test_every_apply_branch_runs_under_the_copy_fence(name: str, extra: dict, fr
     ],
     ids=["rewrite", "embed-retry", "missing-embedding"],
 )
-def test_falkor_fact_apply_writes_native_vector_or_null(
+def test_falkor_fact_apply_writes_native_vector(
     tmp_path, monkeypatch, embedding: list[float] | None, reembed: bool, rhs: str
 ) -> None:
     from menhir.infrastructure.falkor import FalkorLiteRepository

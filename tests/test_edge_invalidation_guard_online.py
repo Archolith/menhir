@@ -1,7 +1,7 @@
 """Online: the invalidation guard through the fork's real temporal-invalidation pass.
 
-Real ``_apply_temporal_invalidation`` + real ``MenhirEdgeInvalidationHook`` + real Neo4j
-(throwaway test instance, fixture ``test_neo4j_repo``). Run with::
+Real ``apply_temporal_invalidation_with_hooks`` + real ``MenhirEdgeInvalidationHook`` +
+real Neo4j (throwaway test instance, fixture ``test_neo4j_repo``). Run with::
 
     MENHIR_TEST_NEO4J_URI=bolt://127.0.0.1:<port> pytest --run-online \
         tests/test_edge_invalidation_guard_online.py
@@ -21,7 +21,7 @@ pytest.importorskip("graphiti_core.edge_invalidation")
 from graphiti_core.driver.neo4j_driver import Neo4jDriver  # noqa: E402
 from graphiti_core.edges import EntityEdge  # noqa: E402
 from graphiti_core.utils.maintenance.edge_operations import (  # noqa: E402
-    _apply_temporal_invalidation,
+    apply_temporal_invalidation_with_hooks,
 )
 
 from menhir.infrastructure.graphiti_edge_invalidation import (  # noqa: E402
@@ -76,7 +76,9 @@ async def _contradict(driver, stored_source: str | None, call_source: str, repo,
         # Like GraphitiClient.add_episode: bind before the child task is created.
         invalidation_guard_state.set(state)
         return await asyncio.create_task(
-            _apply_temporal_invalidation(new, [stored], new, None, edge_invalidation_hook=hook)
+            apply_temporal_invalidation_with_hooks(
+                new, [stored], new, None, edge_invalidation_hook=hook
+            )
         )
 
     invalidated = await asyncio.create_task(call())
@@ -211,7 +213,7 @@ async def _newer_candidate(driver, newer_source: str, repo, ns: str):
         # resolved_edge is the stored target (not the extracted mention), so it reaches the
         # NEWER_CANDIDATE branch: no own invalid_at, not yet expired.
         return await asyncio.create_task(
-            _apply_temporal_invalidation(
+            apply_temporal_invalidation_with_hooks(
                 stored_target, [stored_newer], new_extracted, None, edge_invalidation_hook=hook
             )
         )

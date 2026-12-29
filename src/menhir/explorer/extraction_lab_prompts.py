@@ -1,15 +1,20 @@
-"""Prompt-variant constants and graphiti-core prompt patching for the
+"""Prompt-variant constants and the per-arm graphiti-core prompt override for the
 Extraction Lab.
 
-Extracted verbatim from extraction_lab.py; the original module re-exports
-every name defined here.
+Extracted from extraction_lab.py; the original module re-exports every name defined
+here. On graphiti-core 1.0.1 the override is a pure value handed to one arm's
+``LLMRuntime``; nothing global is patched.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import uuid
+from typing import TYPE_CHECKING, Any
 
 from menhir.explorer.extraction_lab_models import PROMPT_VARIANTS
+
+if TYPE_CHECKING:
+    from graphiti_core.llm_client import LLMPromptOverrides
 
 #: The exact sentence in graphiti-core's real default extraction prompt
 #: (graphiti_core/prompts/extract_nodes.py, extract_message()'s "4. Exclusions" section)
@@ -134,98 +139,133 @@ def _retrieved_context_section(text: str) -> str:
     )
 
 
-def _apply_extraction_patches(
+#: Prompt name of the one builder the lab overrides (graphiti-core 1.0.1 library path).
+_EXTRACT_MESSAGE_PROMPT = "extract_nodes.extract_message"
+
+#: Markers the per-variant edits need inside graphiti-core's own prompt text.
+_EXAMPLE_MARKER = "\n<EXAMPLE>"
+_WHEN_IN_DOUBT_LINE_MARKER = f"   - {_WHEN_IN_DOUBT_SENTENCE}"
+
+
+def _require_marker(text: str, marker: str, variant: str) -> None:
+    if marker not in text:
+        raise ValueError(
+            f"extraction lab variant {variant!r}: marker {marker!r} not found in "
+            "graphiti-core's extract_nodes.extract_message prompt (upstream wording changed?)"
+        )
+
+
+def _edit_template_text(
+    variant: PROMPT_VARIANTS,
+    content: str,
+    known_entities: list[str] | None,
+    retrieved_context: str | None,
+) -> str:
+    """Apply the variant edit and the extra blocks to the prompt TEMPLATE text.
+
+    ``content`` is the default prompt rendered with sentinels in place of the caller's
+    values, so every marker below is searched in graphiti's own template text only.
+    A marker an edit needs and that is absent raises ValueError.
+    """
+    if variant == "minus_when_in_doubt":
+        # Condition 2 of the plan's 8-condition matrix: pure removal, nothing added.
+        _require_marker(content, _WHEN_IN_DOUBT_LINE_MARKER, variant)
+        content = content.replace(f"{_WHEN_IN_DOUBT_LINE_MARKER}\n", "").replace(
+            _WHEN_IN_DOUBT_SENTENCE, ""
+        )
+    elif variant == "minimal_recall_patch":
+        # Condition 3: surgical single-sentence swap (Variant A's own "Specific
+        # removal or modification", not its longer "Proposed instructions" prose --
+        # that prose is closer in scope to mention_first, so using it here would
+        # make conditions 3 and 4 not meaningfully distinct).
+        _require_marker(content, _WHEN_IN_DOUBT_LINE_MARKER, variant)
+        content = content.replace(_WHEN_IN_DOUBT_SENTENCE, _MINIMAL_RECALL_PATCH_REPLACEMENT)
+    else:
+        append_section = _VARIANT_APPEND_SECTIONS.get(variant)
+        if append_section is not None:
+            # Conditions 4-8: append as a new numbered section before the production
+            # <EXAMPLE> few-shot blocks, so those examples (and the entity-type/context
+            # injection above them) are untouched -- additive, not a rewrite.
+            _require_marker(content, _EXAMPLE_MARKER, variant)
+            content = content.replace(_EXAMPLE_MARKER, f"\n{append_section}\n{_EXAMPLE_MARKER}", 1)
+
+    blocks: list[str] = []
+    if known_entities:
+        blocks.append(_known_entities_section(known_entities))
+    if retrieved_context:
+        blocks.append(_retrieved_context_section(retrieved_context))
+    if blocks:
+        _require_marker(content, _CURRENT_MESSAGE_CLOSE_MARKER, variant)
+        combined = "\n\n".join(blocks)
+        content = content.replace(
+            _CURRENT_MESSAGE_CLOSE_MARKER, f"{_CURRENT_MESSAGE_CLOSE_MARKER}\n\n{combined}", 1
+        )
+    return content
+
+
+def _extraction_prompt_overrides(
     variant: PROMPT_VARIANTS,
     known_entities: list[str] | None = None,
     retrieved_context: str | None = None,
-) -> Callable[[], None]:
-    """Monkey-patch graphiti-core's real extraction prompt for one variant, optionally
-    composed with Phase 2's candidate-lookup signal.
+) -> LLMPromptOverrides | None:
+    """Build graphiti-core 1.0.1 prompt overrides for one variant, optionally composed
+    with Phase 2's candidate-lookup signal. Pure: no global state is touched.
 
-    Returns a restore() callable that MUST be invoked (see _run_extraction_arm's
-    finally block) -- prompt_library is process-global shared state, not
-    request-scoped, so a caller that forgets to restore leaves every subsequent
-    extraction call (in this process, including production traffic if this ever
-    ran in the same process) silently running under the last-applied variant.
+    Faithful to the fidelity contract: builds on graphiti-core's REAL default prompt
+    (``extract_nodes.extract_message`` from the default library) rather than a
+    hand-copied template, so this only ever diverges from production by the documented
+    per-variant text edit (and, if known_entities is non-empty, the one additional
+    KNOWN ENTITIES block). The system text is unchanged.
 
-    Faithful to the fidelity contract: builds on graphiti-core's REAL live prompt
-    (via extract_message(context), the same function node_operations.extract_nodes
-    calls through prompt_library.extract_nodes.extract_message) rather than a
-    hand-copied template, so this only ever diverges from production by the
-    documented per-variant text edit (and, if known_entities is non-empty, the one
-    additional KNOWN ENTITIES block) -- the real entity-type/context injection and
-    the production few-shot <EXAMPLE> blocks are always preserved unchanged.
+    The edit is made on the template, not on the caller's text: the default prompt is
+    rendered with unique sentinels in place of the message, previous episodes, entity
+    types and custom instructions, edited, and the real values are substituted back.
+    A user message that contains ``<EXAMPLE>`` or ``</CURRENT MESSAGE>`` therefore
+    cannot move an edit or satisfy a marker check.
 
-    For baseline with no known_entities, this is a no-op and returns a no-op restore.
+    Returns None where there is nothing to override (baseline or combined_extraction
+    without extras). A marker an edit needs that is absent raises ValueError when the
+    prompt is built (inside the arm's request), naming the variant and the marker.
     """
     if (
         variant in ("baseline", "combined_extraction")
         and not known_entities
         and not retrieved_context
     ):
-        return lambda: None
+        return None
 
-    from graphiti_core.prompts import prompt_library
-    from graphiti_core.prompts.extract_nodes import extract_message as _default_extract_message
-    from graphiti_core.prompts.lib import VersionWrapper
-    from graphiti_core.prompts.models import Message
+    from graphiti_core.llm_client import LLMPromptOverrides
+    from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
+    from graphiti_core.prompts.models import ChatPrompt, UserMessage
+    from graphiti_core.prompts.prompt_helpers import to_prompt_json
 
-    original_wrapper = prompt_library.extract_nodes.extract_message
+    default_builder = get_prompt_builder(create_prompt_library(), _EXTRACT_MESSAGE_PROMPT)
 
-    def _apply_variant_edit(content: str) -> str:
-        if variant == "minus_when_in_doubt":
-            # Condition 2 of the plan's 8-condition matrix: pure removal, nothing added.
-            return content.replace(f"   - {_WHEN_IN_DOUBT_SENTENCE}\n", "").replace(
-                _WHEN_IN_DOUBT_SENTENCE, ""
-            )
-        if variant == "minimal_recall_patch":
-            # Condition 3: surgical single-sentence swap (Variant A's own "Specific
-            # removal or modification", not its longer "Proposed instructions" prose --
-            # that prose is closer in scope to mention_first, so using it here would
-            # make conditions 3 and 4 not meaningfully distinct).
-            return content.replace(_WHEN_IN_DOUBT_SENTENCE, _MINIMAL_RECALL_PATCH_REPLACEMENT)
-        append_section = _VARIANT_APPEND_SECTIONS.get(variant)
-        if append_section is None:
-            return content
-        # Conditions 4-8: append as a new numbered section before the production
-        # <EXAMPLE> few-shot blocks, so those examples (and the entity-type/context
-        # injection above them) are untouched -- additive, not a rewrite.
-        marker = "\n<EXAMPLE>"
-        if marker in content:
-            return content.replace(marker, f"\n{append_section}\n{marker}", 1)
-        return content + f"\n\n{append_section}"
+    def extract_message(context: dict[str, Any]) -> ChatPrompt:
+        token = uuid.uuid4().hex
+        sentinels = {
+            "episode_content": f"@@LAB-CONTENT-{token}@@",
+            "entity_types": f"@@LAB-TYPES-{token}@@",
+            "custom_extraction_instructions": f"@@LAB-CUSTOM-{token}@@",
+        }
+        prev_sentinel = f"@@LAB-PREV-{token}@@"
+        template_context = {
+            **context,
+            **{key: value for key, value in sentinels.items() if key in context},
+            "previous_episodes": [prev_sentinel],
+        }
+        template = default_builder(template_context)
+        edited = _edit_template_text(variant, template.user.content, known_entities, retrieved_context)
+        # Substitute the real values back; the prompt renders previous episodes through
+        # to_prompt_json, so the sentinel's rendering is what gets replaced.
+        edited = edited.replace(to_prompt_json([prev_sentinel]), to_prompt_json(
+            list(context["previous_episodes"])
+        ))
+        for key, sentinel in sentinels.items():
+            if key in context:
+                edited = edited.replace(sentinel, f"{context[key]}")
+        return ChatPrompt(system=template.system, user=UserMessage(content=edited))
 
-    def _apply_extra_blocks(content: str) -> str:
-        blocks: list[str] = []
-        if known_entities:
-            blocks.append(_known_entities_section(known_entities))
-        if retrieved_context:
-            blocks.append(_retrieved_context_section(retrieved_context))
-        if not blocks:
-            return content
-        combined = "\n\n".join(blocks)
-        if _CURRENT_MESSAGE_CLOSE_MARKER in content:
-            return content.replace(
-                _CURRENT_MESSAGE_CLOSE_MARKER, f"{_CURRENT_MESSAGE_CLOSE_MARKER}\n\n{combined}", 1
-            )
-        return content + f"\n\n{combined}"
-
-    def _edit_user_prompt(content: str) -> str:
-        # Composable, not exclusive: a variant edit, the known-entities block, and the
-        # retrieved-context block can all apply to the same underlying real prompt in
-        # one patch/restore cycle.
-        return _apply_extra_blocks(_apply_variant_edit(content))
-
-    def variant_extract_message(context: dict[str, Any]) -> list[Message]:
-        messages = _default_extract_message(context)
-        for message in messages:
-            if message.role == "user":
-                message.content = _edit_user_prompt(message.content)
-        return messages
-
-    prompt_library.extract_nodes.extract_message = VersionWrapper(variant_extract_message)
-
-    def _restore() -> None:
-        prompt_library.extract_nodes.extract_message = original_wrapper
-
-    return _restore
+    return LLMPromptOverrides(
+        extract_nodes=LLMPromptOverrides.ExtractNodes(extract_message=extract_message)
+    )

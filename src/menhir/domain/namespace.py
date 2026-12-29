@@ -33,7 +33,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.cypher_dialect import CypherDialect
 
-# Graphiti's default Neo4j group partition (see graphiti_core.helpers.get_default_group_id).
+# Graphiti's default Neo4j group partition: '' is a real group (get_default_group_id was removed
+# in 1.0.1, so the value is stated here).
 _GRAPHITI_DEFAULT_GROUP_ID = ""
 
 #: The reserved namespace name for the shared/default silo (existing data lives here).

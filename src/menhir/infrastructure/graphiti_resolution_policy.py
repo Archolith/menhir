@@ -21,7 +21,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from graphiti_core.candidate_filter import CandidateFilterDecision
 from graphiti_core.identity_gate import IdentityGateDecision
@@ -36,6 +36,9 @@ from menhir.infrastructure.identity_match_state import (
     is_person,
 )
 
+if TYPE_CHECKING:
+    from graphiti_core.nodes import EntityNode
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,7 +47,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def resolve_entity_record_group_id(record: Any, provider: Any) -> str | None:
+def resolve_entity_record_group_id(record: Any) -> str | None:
     """Infer the canonical group for a stored entity record whose ``group_id`` is null.
 
     Menhir's namespace convention: logical ``default`` maps to physical ``""``; a named
@@ -164,6 +167,20 @@ def _stamp_canonical_self(node: Any, identity: Any) -> Any:
     return node
 
 
+async def _read_node_any_group(driver: object, uuid: object) -> EntityNode | None:
+    """Read one entity by uuid in ANY group, or None when no row exists.
+
+    Graphiti 1.0's `entity_node_ops.get_by_uuid` needs one group and reports a node of another
+    group as absent; the caller would then save the extracted node over it. The group check
+    that follows the read must see the stored group, so the read carries no group condition.
+    Driver errors propagate: a failed read is never "absent".
+    """
+    from menhir.infrastructure.graphiti_fulltext_ranking import load_entities_by_uuid
+
+    found = await load_entities_by_uuid(driver, [str(uuid)], None)
+    return found.get(str(uuid))
+
+
 async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) -> Any:
     """Return the persisted canonical self node, or a stamped *extracted* when none exists yet.
 
@@ -172,18 +189,14 @@ async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) 
     transient driver or database failure as "absent" would let a later successful write erase the
     canonical node's markers, provenance, flags and accumulated summary.
     """
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
     driver = getattr(clients, "driver", None)
     if driver is None:
         raise RuntimeError(
             "canonical-self resolution requires a graph driver; refusing to substitute the "
             "extracted node for an unread canonical node"
         )
-    try:
-        stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
-    except NodeNotFoundError:
+    stored = await _read_node_any_group(driver, extracted.uuid)
+    if stored is None:
         report_read("canonical_self_lookup", str(extracted.uuid), [])
         return _stamp_canonical_self(extracted, identity)
     report_read("canonical_self_lookup", str(extracted.uuid), [stored])
@@ -293,9 +306,6 @@ async def _existing_inferred_node(
     Same contract as ``_existing_canonical_node``; additionally a stored node holding the
     inferred uuid without inferred markers is refused rather than overwritten.
     """
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
     from menhir.domain.self_identity import is_inferred_self_attributes
 
     driver = getattr(clients, "driver", None)
@@ -304,9 +314,8 @@ async def _existing_inferred_node(
             "inferred-self resolution requires a graph driver; refusing to substitute the "
             "extracted node for an unread inferred node"
         )
-    try:
-        stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
-    except NodeNotFoundError:
+    stored = await _read_node_any_group(driver, extracted.uuid)
+    if stored is None:
         report_read("inferred_self_lookup", str(extracted.uuid), [])
         return _stamp_inferred_self(extracted, namespace, entity_types_enabled)
     report_read("inferred_self_lookup", str(extracted.uuid), [stored])

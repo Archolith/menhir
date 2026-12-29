@@ -7,8 +7,8 @@ walks up from the *calling file's directory*, not from the current directory. Ca
 Called from ``menhir/cli/__init__.py``, it reaches the source checkout. Neither is "the
 directory the operator ran the command in", and the two disagree with each other.
 
-``graphiti_core.helpers`` performs exactly such a bare ``load_dotenv()`` at import time. Any key
-the operator's ``.env`` leaves unset is then silently filled from a bystander file -- observed
+A dependency that calls a bare ``load_dotenv()`` at import time (``graphiti_core.helpers`` once did)
+silently fills any key the operator's ``.env`` leaves unset from a bystander file -- observed
 as ``GRAPHITI_EMBED_PROVIDER=openai`` appearing in a deployment whose ``.env`` said ``local``.
 
 Menhir therefore (1) always passes an explicit path: ``ENV_FILE`` if set, else the local

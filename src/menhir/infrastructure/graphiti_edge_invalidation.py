@@ -46,6 +46,7 @@ from menhir.domain.namespace import (
 )
 from menhir.domain.self_identity import GATE_APPROVED_HUMAN_SOURCES
 from menhir.infrastructure.graphiti_candidate_capture import report_read
+from menhir.infrastructure.graphiti_client_core import REQUIRED_GRAPHITI_FORK
 
 if TYPE_CHECKING:
     from graphiti_core.edges import EntityEdge
@@ -507,7 +508,7 @@ def invalidation_hook_kwargs(
     accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
     if "edge_invalidation_hook" not in params and not accepts_kwargs:
         raise RuntimeError(
-            "Menhir requires archolith-graphiti-core==0.31.2.post1 or later "
+            f"Menhir requires {REQUIRED_GRAPHITI_FORK} or later "
             "(Graphiti(edge_invalidation_hook=...)); the installed graphiti_core has no "
             "edge_invalidation_hook, so an agent episode could expire a user-stated edge. "
             "Reinstall Menhir's pinned dependencies."

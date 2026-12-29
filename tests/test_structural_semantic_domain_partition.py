@@ -36,11 +36,18 @@ class _Clients:
 def _stub_collect(monkeypatch, nodes):
     import graphiti_core.utils.maintenance.node_operations as node_operations
 
-    async def _stub(clients, extracted_nodes, existing_nodes_override, identity_properties=None):
-        del clients, existing_nodes_override
+    async def _stub(
+        clients,
+        extracted_nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
+        del clients, existing_nodes_override, identity_properties, entity_types, trace
         return [list(nodes) for _ in extracted_nodes]
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _stub)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _stub)
 
 
 # ---------------------------------------------------------------------------

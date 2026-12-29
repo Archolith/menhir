@@ -7,11 +7,9 @@ each ranking by key digest and ordinal; ``ReplayContext`` serves it.
 
 from __future__ import annotations
 
-import builtins
 import json
 
 import pytest
-from graphiti_core.fulltext_ranking import active_fulltext_ranking, fulltext_ranking_key
 from graphiti_core.search.search_filters import SearchFilters
 
 from menhir.domain.graphiti_observation import GraphitiObservation
@@ -19,6 +17,10 @@ from menhir.infrastructure.graphiti_candidate_capture import (
     CandidateCapture,
     capture_candidates,
     fulltext_ranking_key_sha256,
+)
+from menhir.infrastructure.graphiti_fulltext_ranking import (
+    active_fulltext_ranking,
+    fulltext_ranking_key,
 )
 from menhir.infrastructure.graphiti_observation_store import build_observation
 from menhir.infrastructure.graphiti_replay_serving import (
@@ -71,21 +73,55 @@ def test_rankings_are_inputs_and_do_not_change_the_universe_digest():
     assert plain.summary()["universe_sha256"] == ranked.summary()["universe_sha256"]
 
 
-def test_a_fork_without_the_seam_marks_the_capture_incomplete(monkeypatch):
-    real_import = builtins.__import__
+@pytest.mark.parametrize(
+    ("lane", "search_filter", "group_ids", "limit", "digest"),
+    [
+        (
+            "node",
+            SearchFilters(),
+            ["lme-x"],
+            20,
+            "ab33be81442e34b1d1461d9824b571ea9e13f47b9e9dc1d9051d00764ec80a6b",
+        ),
+        (
+            "edge",
+            SearchFilters(),
+            ["lme-x"],
+            20,
+            "d21dcc3d04df5e4b97c11577218379d6a94a26d78209f37bf5ba22df8b013d00",
+        ),
+        (
+            "edge",
+            SearchFilters(edge_uuids=["e1", "e2"]),
+            [""],
+            10,
+            "5b3e70e7f69ac3fc07c2b3743e23aeea7c9140382a532620c16667bd12cf81f2",
+        ),
+        (
+            "node",
+            SearchFilters(node_labels=["Person"]),
+            None,
+            40,
+            "0b18d0835c4090201dcaee262ba29b30d9889549082dce587714eb70980fb0f2",
+        ),
+    ],
+)
+def test_a_recording_made_on_graphiti_0321_keeps_its_key_digest(
+    lane: str,
+    search_filter: SearchFilters,
+    group_ids: list[str] | None,
+    limit: int,
+    digest: str,
+):
+    key = fulltext_ranking_key(lane, "the user's dog", search_filter, group_ids, limit)
+    assert fulltext_ranking_key_sha256(key) == digest
 
-    def no_seam(name, *args, **kwargs):
-        if name == "graphiti_core.fulltext_ranking":
-            raise ImportError(name)
-        return real_import(name, *args, **kwargs)
 
-    monkeypatch.setattr(builtins, "__import__", no_seam)
-    capture = CandidateCapture()
-    with capture_candidates(capture):
-        assert active_fulltext_ranking() is None
-    summary = capture.summary()
-    assert summary["status"] == "incomplete"
-    assert summary["incomplete_reasons"] == ["fork_lacks_fulltext_ranking"]
+def test_the_key_carries_the_null_property_filters_field_graphiti_0321_dumped():
+    assert "property_filters" in KEY["filter"]
+    assert KEY["filter"]["property_filters"] is None
+    without_filter = fulltext_ranking_key("node", "the user's dog", None, ["lme-x"], 20)
+    assert without_filter["filter"] is None
 
 
 def test_the_key_digest_names_every_key_field_and_keeps_no_query_text():

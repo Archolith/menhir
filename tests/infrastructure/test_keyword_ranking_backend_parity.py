@@ -1,7 +1,7 @@
 """Keyword search returns the SAME ordered results on Neo4j and FalkorDB.
 
 Each test seeds both databases at once, runs Graphiti's keyword search
-primitives through each backend's ``driver.search_interface``, and compares the
+primitives through each backend's ``driver.search_ops``, and compares the
 ordered results.  The database only narrows candidates with a substring filter;
 Menhir ranks them in Python, so the engine-independent order must agree.
 """
@@ -221,9 +221,7 @@ async def _items(driver: Any, spec: _SearchSpec) -> list[Any]:
     if lane == "edge":
         return await search_utils.edge_fulltext_search(driver, query, filters, group_ids, limit)
     if lane == "episode":
-        return await search_utils.episode_fulltext_search(
-            driver, query, filters, group_ids, limit
-        )
+        return await search_utils.episode_fulltext_search(driver, query, group_ids, limit)
     if lane == "community":
         return await search_utils.community_fulltext_search(driver, query, group_ids, limit)
     raise ValueError(f"unknown keyword lane: {lane!r}")
@@ -477,7 +475,7 @@ def test_every_record_rewritten_with_one_text_on_one_database_only(
 
 
 def test_facts_of_the_first_entity_are_found_after_a_falkor_restart(tmp_path: Path) -> None:
-    """FalkorDB 0.11 drops these from an indexed fact lookup that also matches the ends."""
+    """After a restart, the facts of the first entity are still found by an indexed lookup that also matches the ends."""
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
 

@@ -26,14 +26,10 @@ No LLM runs here. All writes are deterministic given a `TypedAssertion` value ob
 
 from __future__ import annotations
 
-import json
-from typing import Any, Callable
-
-from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
+from menhir.domain.typed_assertion import IDENTITY_VERSION
 from menhir.infrastructure.claim_reread_block import claim_reread_blocked_gate
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_fence import marker_absent_for_param_cypher
-from menhir.infrastructure.schema import get_scalar_state_activation_queries
 
 
 class ScalarStateActivationError(RuntimeError):
@@ -61,11 +57,10 @@ def _record_cypher(*, native: bool = False) -> str:
     now = dialect.now("assertion_now")
     valid_at = dialect.instant_parameter("valid_at")
     learned_at = dialect.instant_parameter("learned_at")
-    embedding = dialect.vector_or_null("$name_embedding")
-    # The read-marker key is a fixed prefix plus the caller's episode uuid, joined through the
-    # dialect so FalkorDB does not cut it off at its 512-byte '+' limit.
-    marker_key = dialect.join_text(["'scalar:'", "$episode_uuid"])
-    matched_marker_key = dialect.join_text(["'scalar:'", "coalesce($episode_uuid, '')"])
+    embedding = dialect.vector("$name_embedding")
+    # The read-marker key is a fixed prefix plus the caller's episode uuid.
+    marker_key = "('scalar:' + $episode_uuid)"
+    matched_marker_key = "('scalar:' + coalesce($episode_uuid, ''))"
     # P4 marker half of G-copy: $episode_uuid carries the grounding anchor (an :Episodic uuid or a
     # :TurnEvidence turn_id), so one check covers the episode and its source turn. A marked anchor
     # matches nothing: no head, no assertion, no rows (the repository maps that to "nothing written").

@@ -169,7 +169,7 @@ class Neo4jTransaction:
 
 
 #: Menhir queries properties and labels that do not exist yet on a fresh graph (e.g.
-#: ``processing_error`` before any episode has failed). Neo4j 5 reports each as an
+#: ``processing_error`` before any episode has failed). Neo4j reports each as an
 #: ``01N52`` "property key does not exist" notification classified UNRECOGNIZED, which the
 #: driver logs at WARNING -- dozens of lines on first boot, none actionable. Every other
 #: classification (DEPRECATION, PERFORMANCE, SECURITY, ...) stays on.

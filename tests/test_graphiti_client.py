@@ -11,6 +11,7 @@ from types import ModuleType
 import pytest
 from pydantic import BaseModel, Field
 from graphiti_core.driver.driver import GraphProvider
+from graphiti_core.llm_client import LLMClient
 from graphiti_core.nodes import EntityNode
 from graphiti_core.utils.maintenance.node_operations import _extract_entity_attributes
 
@@ -26,6 +27,7 @@ from menhir.infrastructure.graphiti_llm_adapter import (
     _openai_strict_json_schema,
 )
 import menhir.infrastructure.graphiti_client as graphiti_client_module
+from tests._graphiti_clients import make_clients
 
 
 class _DummyTemporalValue:
@@ -33,20 +35,53 @@ class _DummyTemporalValue:
         return "2026-03-06T12:00:00+00:00"
 
 
-class _DummyOpenAIGenericClient:
-    def __init__(self, *, config: object, client: object | None = None, max_tokens: int | None = None, **kwargs: object) -> None:
-        self.config = config
+class _DummyOpenAIGenericClient(LLMClient):
+    """LLMClient stand-in: Graphiti 1.0.1 accepts only a real LLMClient in LLMTransport."""
+
+    def __init__(
+        self,
+        *,
+        config: _DummyLLMConfig,
+        client: object | None = None,
+        max_tokens: int | None = None,
+        prompt_caching: bool = True,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(config)
         self.client = client
         self.max_tokens = max_tokens
+        self.prompt_caching = prompt_caching
         self.kwargs = kwargs
+
+    async def _generate_response(
+        self,
+        messages: list[object],
+        response_model: object | None = None,
+        max_tokens: int = 0,
+        model_size: object | None = None,
+        *,
+        model: str | None = None,
+    ) -> dict[str, object]:
+        return {}
 
 
 class _DummyLLMConfig:
-    def __init__(self, *, api_key: str, base_url: str, model: str, temperature: float = 1.0) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        model: str,
+        temperature: float = 1.0,
+        small_model: str | None = None,
+        max_tokens: int = 16384,
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.model = model
+        self.small_model = small_model
         self.temperature = temperature
+        self.max_tokens = max_tokens
 
 
 class _DummyOpenAIEmbedder:
@@ -92,9 +127,10 @@ class _DummyGraphiti:
         user: str | None = None,
         password: str | None = None,
         graph_driver: object,
-        llm_client: object,
+        llm_runtime: object,
         embedder: object,
         cross_encoder: object | None = None,
+        batch_edge_dedupe: bool = False,
         edge_expiry_hook: object | None = None,
         preserved_edge_attributes: object | None = None,
         **hook_kwargs: object,
@@ -107,9 +143,10 @@ class _DummyGraphiti:
         self.user = user
         self.password = password
         self.graph_driver = graph_driver
-        self.llm_client = llm_client
+        self.llm_runtime = llm_runtime
         self.embedder = embedder
         self.cross_encoder = cross_encoder
+        self.batch_edge_dedupe = batch_edge_dedupe
         self.hook_kwargs = hook_kwargs
         self.indices_calls = 0
         self.add_episode_calls: list[dict[str, object]] = []
@@ -228,8 +265,8 @@ def _stub_search_config(monkeypatch: pytest.MonkeyPatch) -> None:
             self.node_config = node_config
             self.limit = limit
 
-    search_config_module.NodeSearchMethod = _NodeSearchMethod
-    search_config_module.NodeReranker = _NodeReranker
+    search_config_module.SearchMethod = _NodeSearchMethod
+    search_config_module.Reranker = _NodeReranker
     search_config_module.NodeSearchConfig = _NodeSearchConfig
     search_config_module.SearchConfig = _SearchConfig
 
@@ -292,10 +329,10 @@ def test_graphiti_client_from_settings_builds_expected_dependencies(
         assert wrapper.client.graph_driver.uri == "bolt://db:7687"
         assert wrapper.client.graph_driver.user == "neo-user"
         assert wrapper.client.graph_driver.password == "secret"
-    assert wrapper.client.llm_client.config.base_url == "http://local-llm:1234/v1"
-    assert wrapper.client.llm_client.config.api_key == "local-key"
-    assert wrapper.client.llm_client.config.model == "chat-model"
-    assert wrapper.client.llm_client.client._inner is observed_client
+    assert wrapper.client.llm_runtime.client.config.base_url == "http://local-llm:1234/v1"
+    assert wrapper.client.llm_runtime.client.config.api_key == "local-key"
+    assert wrapper.client.llm_runtime.client.config.model == "chat-model"
+    assert wrapper.client.llm_runtime.client.client._inner is observed_client
     assert wrapper.client.embedder.config.base_url == "http://local-llm:1234/v1"
     assert wrapper.client.embedder.config.api_key == "local-key"
     assert wrapper.client.embedder.config.embedding_model == "embed-model"
@@ -344,7 +381,7 @@ def test_graphiti_client_pins_llm_temperature_to_zero(monkeypatch: pytest.Monkey
 
     wrapper = GraphitiClient.from_settings(settings)
 
-    llm_config = wrapper.client.llm_client.config
+    llm_config = wrapper.client.llm_runtime.client.config
     assert llm_config.temperature == 0, (
         f"LLMConfig temperature must be pinned to 0 to prevent stochastic entity "
         f"conflation (Graphiti default is 1). Got {llm_config.temperature}"
@@ -396,7 +433,7 @@ async def test_graphiti_client_uses_compatible_structured_output(
     class ResponsePayload(BaseModel):
         value: str
 
-    response = await wrapper.client.llm_client.generate_response(
+    response = await wrapper.client.llm_runtime.client.generate_response(
         [
             _DummyOpenAIMessage(role="system", content="Extract a value."),
             _DummyOpenAIMessage(role="user", content="hello"),
@@ -458,9 +495,9 @@ def test_graphiti_client_supports_openai_llm_with_local_embedder(monkeypatch: py
 
     wrapper = GraphitiClient.from_settings(settings)
 
-    assert wrapper.client.llm_client.config.base_url == "https://api.openai.com/v1"
-    assert wrapper.client.llm_client.config.api_key == "openai-key"
-    assert wrapper.client.llm_client.config.model == "gpt-5-mini"
+    assert wrapper.client.llm_runtime.client.config.base_url == "https://api.openai.com/v1"
+    assert wrapper.client.llm_runtime.client.config.api_key == "openai-key"
+    assert wrapper.client.llm_runtime.client.config.model == "gpt-5-mini"
     assert wrapper.client.embedder.config.base_url == "http://localhost:1235/v1"
     assert wrapper.client.embedder.config.api_key == "local-key"
     assert wrapper.client.embedder.config.embedding_model == "bge-base"
@@ -594,7 +631,9 @@ async def test_typed_node_attribute_extraction_uses_menhir_adapter() -> None:
     llm_client, completions = _make_adapter_client('{"favorite_food": "sushi"}')
     node = EntityNode(name="Ada", group_id="group", labels=["Entity", "Person"])
 
-    attributes = await _extract_entity_attributes(llm_client, node, None, None, PersonAttributes)
+    attributes = await _extract_entity_attributes(
+        node, None, None, PersonAttributes, clients=make_clients(llm_client, model="chat-model")
+    )
 
     assert attributes == {"favorite_food": "sushi"}
     assert "<<graphiti.attr_extraction.preamble.v1>>" in completions.calls[0]["messages"][0]["content"]
@@ -612,6 +651,7 @@ async def test_menhir_client_sends_strict_response_format() -> None:
         messages=[_DummyOpenAIMessage(role="user", content="hello")],
         response_model=ResponsePayload,
         max_tokens=64,
+        model=None,
     )
 
     assert response == {"value": "ok"}
@@ -636,6 +676,7 @@ async def test_menhir_request_guard_logs_request_and_response(
         response = await llm_client._generate_response(
             messages=[_DummyOpenAIMessage(role="user", content="hello")],
             max_tokens=64,
+            model=None,
         )
 
     assert response == {"ok": True}
@@ -657,6 +698,7 @@ async def test_menhir_request_guard_attaches_parse_failure_diagnostics(
         await llm_client._generate_response(
             messages=[_DummyOpenAIMessage(role="user", content="hello")],
             max_tokens=64,
+            model=None,
         )
 
     assert "Graphiti OpenAI-compatible request failed" in caplog.text
@@ -681,6 +723,7 @@ async def test_menhir_request_guard_attaches_empty_response_diagnostics() -> Non
                 _DummyOpenAIMessage(role="user", content="hello"),
             ],
             max_tokens=64,
+            model=None,
         )
 
     details = getattr(exc_info.value, "menhir_failure_details", None)
@@ -798,7 +841,7 @@ async def test_build_indices_and_constraints_runs_once_unless_forced() -> None:
             password="password",
             database="neo4j",
         ),
-        llm_client=object(),
+        llm_runtime=object(),
         embedder=object(),
     )
     wrapper = GraphitiClient(client=client)
@@ -967,7 +1010,7 @@ async def test_add_episode_uses_episode_uuid_for_telemetry_only_not_graphiti_pay
             password="password",
             database="neo4j",
         ),
-        llm_client=object(),
+        llm_runtime=object(),
         embedder=object(),
     )
     wrapper = GraphitiClient(client=client)
@@ -1006,7 +1049,7 @@ async def test_graphiti_client_delegates_episode_search_and_close() -> None:
             password="password",
             database="neo4j",
         ),
-        llm_client=object(),
+        llm_runtime=object(),
         embedder=object(),
     )
     wrapper = GraphitiClient(client=client)

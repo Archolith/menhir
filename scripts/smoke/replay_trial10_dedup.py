@@ -42,11 +42,17 @@ except ImportError:
 
 # ── Graphiti imports for the actual prompt builder ──
 
-from graphiti_core.prompts import dedupe_nodes
 from graphiti_core.prompts.dedupe_nodes import NodeResolutions
+from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
 
-# Import the Menhir anti-conflation patch
-from menhir.infrastructure.graphiti_resolution_policy import _DEDUP_ANTI_CONFLATION_EXAMPLE
+# Menhir's anti-conflation example, formerly exported as a private constant from
+# graphiti_resolution_policy; kept here so the patched variant still differs from stock.
+ANTI_CONFLATION_EXAMPLE = """\
+
+ENTITY: "the suburbs"
+EXISTING ENTITIES: [{{"candidate_id": 0, "name": "Chicago", "entity_types": ["Location"], "summary": "A city where someone lives"}}]
+Result: duplicate_candidate_id = -1 (a relative or descriptive location like "the suburbs", "downtown", "the countryside" is NEVER the same real-world object as a specific named city, even if a person moved from one to the other or they are geographically related)
+"""
 
 
 # ── Trial 10 exact context ──
@@ -116,18 +122,21 @@ def _messages_to_dicts(messages) -> list[dict[str, str]]:
 
 def build_stock_messages() -> list[dict[str, str]]:
     """Use Graphiti's actual dedupe_nodes.nodes() prompt builder."""
-    return _messages_to_dicts(dedupe_nodes.nodes(CONTEXT))
+    builder = get_prompt_builder(create_prompt_library(), "dedupe_nodes.nodes")
+    return _messages_to_dicts(builder(CONTEXT).as_messages())
 
 
 def build_patched_messages() -> list[dict[str, str]]:
-    """Stock prompt + the Menhir anti-conflation example injected at </EXAMPLE>."""
+    """Stock prompt + the anti-conflation example injected at </EXAMPLE>."""
     msgs = build_stock_messages()
     patched = False
     for msg in msgs:
-        if msg["role"] == "user" and "</EXAMPLE>" in msg["content"]:
+        # 1.0.1 moved the examples into the system message, and its stock prompt already holds
+        # a "the suburbs" example and rule, so the patched arm only repeats what stock now says.
+        if "</EXAMPLE>" in msg["content"]:
             msg["content"] = msg["content"].replace(
                 "</EXAMPLE>",
-                _DEDUP_ANTI_CONFLATION_EXAMPLE + "</EXAMPLE>",
+                ANTI_CONFLATION_EXAMPLE + "</EXAMPLE>",
             )
             patched = True
     if not patched:
@@ -374,4 +383,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    # No options: this gives --help without needing OPENAI_API_KEY.
+    argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0]).parse_args()
     asyncio.run(main())

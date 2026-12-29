@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import uuid as uuidlib
-from typing import Any, Callable
+from typing import Any
 
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.typed_assertion import (
-    IDENTITY_VERSION, AssertionRebindFenced, TypedAssertion, normalize_scalar,
+    IDENTITY_VERSION, AssertionRebindFenced,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -23,7 +21,6 @@ from menhir.infrastructure.schema_ddl import (
 
 from menhir.infrastructure.typed_assertion_models import (
     ScalarStateActivationError,
-    _RECORD_CYPHER,
 )
 
 class TypedAssertionReconciliationMixin:
@@ -80,7 +77,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
-        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
+        rebind_key = "$op + '::' + a.assertion_id"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
@@ -178,7 +175,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
-        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
+        rebind_key = "$op + '::' + a.assertion_id"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $original}})
@@ -221,26 +218,30 @@ class TypedAssertionReconciliationMixin:
             WITH n, refused_keys, collect(a) AS moved, collect(DISTINCT a.source_key) AS source_keys
             OPTIONAL MATCH (o:Entity {{uuid: $original}})
             WITH n, o, refused_keys, moved, source_keys
-            // drop O's owner edge to each moved claim (O may be gone), then merge N's below
+            // drop O's owner edge to each moved claim (O may be gone), then merge N's below.
+            // Every body imports the WHOLE outer row and carries all of it through its own WITH:
+            // FalkorDB 6 narrows a body below the row around the CALL and then drops the outer
+            // variables. Nodes stay plain variables and the numbers the CALLs return live in ONE
+            // list, `counts` (a node and a number in one list is refused by Neo4j).
             CALL {{
-                WITH o, moved
+                WITH n, o, refused_keys, moved, source_keys
                 UNWIND (CASE WHEN o IS NULL THEN [] ELSE moved END) AS m
                 OPTIONAL MATCH (o)-[old:HAS_ASSERTION]->(m)
                 FOREACH (_ IN CASE WHEN old IS NULL THEN [] ELSE [1] END | DELETE old)
                 RETURN count(m) AS unlinked
             }}
             FOREACH (m IN moved | MERGE (n)-[:HAS_ASSERTION]->(m))
-            WITH n, refused_keys, moved, source_keys
+            WITH n, refused_keys, moved, source_keys, [unlinked] AS counts
             // claims on another subject demoted to repeat/same_event of a moved claim are re-armed
             CALL {{
-                WITH moved
+                WITH n, refused_keys, moved, source_keys, counts
                 UNWIND moved AS m
                 MATCH (t:TypedAssertion {{count_target_id: m.assertion_id}})
                 WHERE t.count_status IN ['repeat', 'same_event'] AND t.subject_uuid <> m.subject_uuid
                   AND coalesce(t.namespace, '') = coalesce(m.namespace, '')
                 SET t.count_attempts = 0, t.count_decided_at = null, t.projection_pending = true
             }}
-            WITH n, refused_keys, moved, source_keys
+            WITH n, refused_keys, moved, source_keys, counts
             OPTIONAL MATCH (rc:ScalarReconcile {{operation_id: $op, operation_kind: 'ENTITY_SPLIT'}})
             WHERE $namespace IS NULL OR rc.receipt_key = $receipt_key
             FOREACH (_ IN CASE WHEN rc IS NULL OR size(moved) = 0 THEN [] ELSE [1] END |
@@ -319,12 +320,16 @@ class TypedAssertionReconciliationMixin:
             WITH refused_keys,
                  CASE WHEN refused_keys = 0 THEN records ELSE [] END AS records,
                  CASE WHEN refused_keys = 0 THEN claims ELSE [] END AS claims
-            // the ungrouped aggregate yields one row even when there is no claim to move
+            // the ungrouped aggregate yields one row even when there is no claim to move. Both
+            // bodies import the WHOLE outer row and carry all of it through their own WITH: a
+            // FalkorDB 6 body narrower than the row around the CALL drops the outer variables.
             CALL {{
-                WITH records, claims
+                WITH refused_keys, records, claims
                 UNWIND claims AS a
-                WITH a, head([x IN records WHERE x.assertion_id = a.assertion_id]) AS r
-                WITH a, r, r.from_uuid AS from_uuid, r.to_uuid AS to_uuid, r.source_key AS sk
+                WITH refused_keys, records, claims, a,
+                     head([x IN records WHERE x.assertion_id = a.assertion_id]) AS r
+                WITH refused_keys, records, claims, a, r,
+                     r.from_uuid AS from_uuid, r.to_uuid AS to_uuid, r.source_key AS sk
                 // unlink the current (to) owner's HAS_ASSERTION, move back to from_uuid, re-link it
                 OPTIONAL MATCH (:Entity {{uuid: to_uuid}})-[rel:HAS_ASSERTION]->(a)
                 DELETE rel
@@ -332,12 +337,12 @@ class TypedAssertionReconciliationMixin:
                 // CF-265: re-arm the moved-back occurrence so it is decided again under its original subject
                 FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
                     SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true)
-                WITH a, from_uuid, sk
+                WITH refused_keys, records, claims, a, from_uuid, sk
                 OPTIONAL MATCH (b:Entity {{uuid: from_uuid}})
                 FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END |
                     MERGE (b)-[:HAS_ASSERTION]->(a))
                 // move the head for this exact source_key back to from_uuid
-                WITH a, from_uuid, sk
+                WITH refused_keys, records, claims, a, from_uuid, sk
                 OPTIONAL MATCH (h:TypedAssertionHead {{source_key: sk}})
                 FOREACH (_ IN CASE WHEN h IS NULL THEN [] ELSE [1] END | SET h.subject_uuid = from_uuid)
                 RETURN collect(DISTINCT a) AS moved, collect(DISTINCT sk) AS source_keys,
@@ -345,7 +350,7 @@ class TypedAssertionReconciliationMixin:
             }}
             // CF-265: re-arm survivor rows demoted to repeats of a moved row (now another subject)
             CALL {{
-                WITH moved
+                WITH refused_keys, records, claims, moved, source_keys, from_uuids
                 UNWIND moved AS m
                 MATCH (t:TypedAssertion {{count_target_id: m.assertion_id}})
                 WHERE t.count_status IN ['repeat', 'same_event'] AND t.subject_uuid <> m.subject_uuid
@@ -490,12 +495,17 @@ class TypedAssertionReconciliationMixin:
                 WHERE h.identity_version IS NULL OR h.identity_version <> $v
                 RETURN count(h) AS incompatible_heads
             }
+            // counts carries every number the CALLs return, so the row around the next CALL stays
+            // as narrow as its body (see "Subquery width" in cypher_dialect.py).
+            WITH [incompatible_heads] AS counts
             CALL {
+                WITH counts
                 MATCH (a:TypedAssertion)
                 WHERE a.identity_version IS NULL OR a.identity_version <> $v
                 RETURN count(a) AS incompatible_assertions
             }
-            RETURN incompatible_heads, incompatible_assertions
+            WITH counts + [incompatible_assertions] AS counts
+            RETURN counts[0] AS incompatible_heads, counts[1] AS incompatible_assertions
             """,
             params={"v": IDENTITY_VERSION},
         )
@@ -554,20 +564,42 @@ class TypedAssertionReconciliationMixin:
         assertion log, its projections, and its scheduling cursors. Returns per-label deleted counts."""
         rows = self._execute(
             """
+            // Every body imports the row around it and every number a CALL returns is appended to
+            // ONE list, so the row stays as narrow as the bodies (see "Subquery width" in
+            // cypher_dialect.py); a wider outer row would let FalkorDB 6 narrow a body below it.
             CALL { MATCH (a:TypedAssertion) DETACH DELETE a RETURN count(a) AS assertions }
-            CALL { MATCH (h:TypedAssertionHead) DETACH DELETE h RETURN count(h) AS heads }
-            CALL { MATCH (r:AssertionRebind) DETACH DELETE r RETURN count(r) AS rebinds }
-            CALL { MATCH (rc:ScalarReconcile) DETACH DELETE rc RETURN count(rc) AS receipts }
-            CALL { MATCH (rr:ScalarProjectionRepair) DETACH DELETE rr
+            WITH [assertions] AS counts
+            CALL { WITH counts MATCH (h:TypedAssertionHead) DETACH DELETE h
+                   RETURN count(h) AS heads }
+            WITH counts + [heads] AS counts
+            CALL { WITH counts MATCH (r:AssertionRebind) DETACH DELETE r
+                   RETURN count(r) AS rebinds }
+            WITH counts + [rebinds] AS counts
+            CALL { WITH counts MATCH (rc:ScalarReconcile) DETACH DELETE rc
+                   RETURN count(rc) AS receipts }
+            WITH counts + [receipts] AS counts
+            CALL { WITH counts MATCH (rr:ScalarProjectionRepair) DETACH DELETE rr
                    RETURN count(rr) AS projection_repairs }
-            CALL { MATCH (v:Entity {view_kind: 'scalar_state'}) DETACH DELETE v RETURN count(v) AS views }
-            CALL { MATCH (hv:Entity {view_kind: 'scalar_history'}) DETACH DELETE hv
+            WITH counts + [projection_repairs] AS counts
+            CALL { WITH counts MATCH (v:Entity {view_kind: 'scalar_state'}) DETACH DELETE v
+                   RETURN count(v) AS views }
+            WITH counts + [views] AS counts
+            CALL { WITH counts MATCH (hv:Entity {view_kind: 'scalar_history'}) DETACH DELETE hv
                    RETURN count(hv) AS history_views }
-            CALL { MATCH (rm:TypedReadMarker) WHERE rm.marker_key STARTS WITH 'scalar:'
+            WITH counts + [history_views] AS counts
+            CALL { WITH counts MATCH (rm:TypedReadMarker) WHERE rm.marker_key STARTS WITH 'scalar:'
                    DETACH DELETE rm RETURN count(rm) AS read_markers }
-            CALL { MATCH (w:ScalarConsolidationWatermark) DETACH DELETE w RETURN count(w) AS scalar_marks }
-            CALL { MATCH (cw:CountingConsolidationWatermark) DETACH DELETE cw
+            WITH counts + [read_markers] AS counts
+            CALL { WITH counts MATCH (w:ScalarConsolidationWatermark) DETACH DELETE w
+                   RETURN count(w) AS scalar_marks }
+            WITH counts + [scalar_marks] AS counts
+            CALL { WITH counts MATCH (cw:CountingConsolidationWatermark) DETACH DELETE cw
                    RETURN count(cw) AS counting_marks }
+            WITH counts + [counting_marks] AS counts
+            WITH counts[0] AS assertions, counts[1] AS heads, counts[2] AS rebinds,
+                 counts[3] AS receipts, counts[4] AS projection_repairs,
+                 counts[5] AS views, counts[6] AS history_views, counts[7] AS read_markers,
+                 counts[8] AS scalar_marks, counts[9] AS counting_marks
             RETURN assertions, heads, rebinds, receipts, projection_repairs,
                    views + history_views AS views, read_markers,
                    scalar_marks + counting_marks AS watermarks

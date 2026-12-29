@@ -24,9 +24,18 @@ from graphiti_core.prompts.models import Message  # noqa: E402
 
 import menhir.infrastructure.graphiti_extraction_policy as patches  # noqa: E402
 from menhir.infrastructure.graphiti_llm_adapter import MenhirOpenAIGenericClient  # noqa: E402
+from tests._graphiti_clients import make_clients  # noqa: E402
 
 
 pytestmark = pytest.mark.unit
+
+_COMBINED_CONTEXT = {
+    "episode_content": "Alice uses Neo4j.",
+    "previous_episodes": [],
+    "entity_types": [],
+    "edge_types": [],
+    "strict_edge_types": False,
+}
 
 
 def _context(**changes) -> SimpleNamespace:
@@ -53,11 +62,11 @@ async def _response_through_adapter_and_proxy(
     adapter.structured_output_mode = mode
     adapter._generate_response = AsyncMock(return_value=payload)
     receipt = patches.begin_extraction_receipt("ep-1", "user: Alice uses Neo4j.")
-    proxy = patches._PayloadSanitizingLLMClient(SimpleNamespace(llm_client=adapter), receipt)
+    view = patches._SanitizingClientsView(make_clients(adapter), receipt)
     try:
-        response = await proxy.generate_response(
-            [Message(role="system", content="Extract entities and edges."),
-             Message(role="user", content="Alice uses Neo4j.")],
+        response = await view.complete_prompt(
+            "extract_nodes_and_edges.extract_message",
+            _COMBINED_CONTEXT,
             response_model=CombinedExtraction,
         )
         return response, receipt
@@ -272,15 +281,15 @@ async def test_hook_sanitizes_the_combined_payload_through_the_llm_proxy(monkeyp
         def __init__(self) -> None:
             self.llm_client = _FakeLLMClient()
 
-        def model_copy(self, *, update: dict) -> "_FakeClients":
-            copy = _FakeClients()
-            copy.llm_client = update["llm_client"]
-            return copy
+        async def complete_prompt(self, prompt_name, context, *, response_model=None, **kwargs):
+            return await self.llm_client.generate_response([], response_model=response_model)
 
     from graphiti_core.prompts.extract_nodes_and_edges import CombinedExtraction
 
     async def fake_extract(clients, episode, previous_episodes, **kwargs):
-        payload = await clients.llm_client.generate_response([], response_model=CombinedExtraction)
+        payload = await clients.complete_prompt(
+            "extract_nodes_and_edges.extract_message", {}, response_model=CombinedExtraction
+        )
         obj = CombinedExtraction(**payload)
         return list(obj.extracted_entities), list(obj.edges), {}
 

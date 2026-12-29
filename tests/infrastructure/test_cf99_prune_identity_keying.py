@@ -188,7 +188,7 @@ def test_defines_target_requires_its_own_owner_check(project_id: str | None) -> 
     for query, params in unlinks:
         assert params["paths"] == ["a.py"]
         assert "DELETE link" in query and "DELETE sym" not in query
-        assert "WHERE NOT coalesce(" in query
+        assert "AND NOT coalesce(" in query
         assert params["project_id"] == project_id
 
     joins = [(q, p) for q, p in neo.calls if "[:DEFINES]->(sym:" in q]
@@ -198,11 +198,11 @@ def test_defines_target_requires_its_own_owner_check(project_id: str | None) -> 
         joined = " ".join(query.split("[:DEFINES]->", 1)[1].split())
         if project_id:
             assert (
-                "WHERE (sym.structure_project_id = $project_id OR "
+                "AND (sym.structure_project_id = $project_id OR "
                 "sym.structure_project_id IS NULL AND sym.structure_project = $project)"
             ) in joined
         else:
-            assert "WHERE (sym.structure_project = $project)" in joined
+            assert "AND (sym.structure_project = $project)" in joined
             assert "structure_project_id" not in joined
 
 

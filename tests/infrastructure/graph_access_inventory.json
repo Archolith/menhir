@@ -665,10 +665,6 @@
   "src/menhir/infrastructure/falkor_backend/verbatim_replay.py": {
     "query": 3
   },
-  "src/menhir/infrastructure/falkor_edge_indexes.py": {
-    "construction": 1,
-    "query": 2
-  },
   "src/menhir/infrastructure/falkor_schema.py": {
     "construction": 3,
     "query": 22
@@ -693,11 +689,14 @@
     "graphiti": 2
   },
   "src/menhir/infrastructure/graphiti_client_search.py": {
-    "driver": 3,
+    "driver": 4,
     "query": 1
   },
   "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
     "driver": 2,
+    "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_fulltext_ranking.py": {
     "query": 2
   },
   "src/menhir/infrastructure/graphiti_keyword_search.py": {

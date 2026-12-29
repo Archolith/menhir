@@ -30,6 +30,8 @@ from tests.test_anchored_time_expiry import (  # noqa: E402
     _resolver,
 )
 
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 
@@ -58,7 +60,8 @@ async def _run_two_calls() -> tuple[dict, _Driver, object]:
             a_classified.set()
             await b_hooked.wait()  # B replaces the shared receipt's report first
             resolved, invalidated, _ = await resolve_extracted_edge(
-                _DedupeLLM([]), edges[0], [], [_other()], _episode(),
+                make_clients(FakeLLMClient(_DedupeLLM([]).reply_for)),
+                edges[0], [], [_other()], _episode(),
                 edge_expiry_hook=policy.MenhirEdgeExpiryHook())
             outcome["A"] = resolved
             return SimpleNamespace(episode=SimpleNamespace(uuid="ep-A"), edges=[resolved])

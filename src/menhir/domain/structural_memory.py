@@ -36,7 +36,7 @@ def legacy_structural_memory_cypher(variable: str = "n") -> str:
     # agent-written duplicate no longer says 'project-scan' there -- and without the list check it
     # would stop being recognised as structure and start surfacing in recall as if it were a memory.
     # The string check is kept for nodes written before `sources` existed.
-    # Callers embed this inside their own queries and EXISTS subqueries, where Neo4j 5 rejects a
+    # Callers embed this inside their own queries and EXISTS subqueries, where Neo4j rejects a
     # list variable that shadows an outer one (the timeline subject MATCH binds `s`); keep the
     # comprehension names unusual. tests/test_structural_memory_variable_names.py pins this.
     return (

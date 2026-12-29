@@ -12,9 +12,9 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt"]
 requires-python = ">=3.12"
 dependencies = [
-    # Archolith fork of Graphiti, synced to upstream v0.32.1, with native Menhir extension hooks.
+    # Archolith fork of Graphiti, synced to upstream v1.0.1, with native Menhir extension hooks.
     # Its distribution name differs from the graphiti_core import package.
-    "archolith-graphiti-core==0.32.1.post7",
+    "archolith-graphiti-core==1.0.1.post1",
     # credential detection on memory writes (domain/secret_scrub.py)
     "detect-secrets==1.5.0",
     # finish_in_thread.py shields a write from a cancelled scope; already locked via starlette
@@ -64,7 +64,7 @@ dependencies = [
 # Embedded FalkorDBLite runtime (#109; Linux/macOS/WSL; opt-in via MENHIR_GRAPH_BACKEND=falkor).
 # Pinned to the exact distribution qualified against Menhir's live A/B parity & startup suites.
 falkor = [
-    "falkordblite==0.11.0",
+    "falkordblite==1.0.0",
 ]
 
 [project.urls]

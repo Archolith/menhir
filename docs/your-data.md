@@ -362,7 +362,7 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
 - No tool deletes a single fact edge, a TODO, or a WorkArtifact.
 - **Deleted text can stay in the graph database's files.** After an erase no query returns the
   text, but Neo4j does not overwrite the old bytes: they were still in its store files,
-  transaction logs and full-text index in a test on Neo4j 5.26 Community. Someone who can read the
+  transaction logs and full-text index in a test on Neo4j 5.26 Community (not re-checked on 2026.11). Someone who can read the
   raw files could recover them. FalkorDB has not been checked (#1706).
 
 The sidecar is compacted hourly (`VACUUM`, then a WAL checkpoint), so content that a purge blanked

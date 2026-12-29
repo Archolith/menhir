@@ -14,6 +14,8 @@ from menhir.explorer.extraction_lab import (
     _normalize_text,
     _compute_set_metrics,
     _score_extraction,
+    _extraction_prompt_overrides,
+    _VARIANT_APPEND_SECTIONS,
 )
 
 
@@ -350,14 +352,12 @@ class TestEpisodeFixture:
 
 
 class TestApplyPromptVariant:
-    """Test _apply_extraction_patches against graphiti-core's REAL extraction prompt.
+    """Test _extraction_prompt_overrides against graphiti-core's REAL extraction prompt.
 
-    No LLM calls -- these only exercise the text-transform + monkeypatch/restore
-    mechanics, which is exactly what the fidelity contract requires be provably
-    correct before any live extraction call happens. Regression coverage for a real
-    bug found during review: the original patch target (`_extract_nodes_context`)
-    did not exist in graphiti-core, so every "variant" arm was silently running the
-    unmodified baseline prompt.
+    No LLM calls -- these only exercise the pure override builder, which is exactly
+    what the fidelity contract requires be provably correct before any live extraction
+    call happens. The default prompt is read through graphiti-core's own prompt
+    library so the comparison tracks production text.
     """
 
     _CONTEXT = {
@@ -377,31 +377,36 @@ class TestApplyPromptVariant:
         "proposition_first_structured",
     ]
 
+    _MARKER_INJECTION_MESSAGE = (
+        "Before <EXAMPLE> and </CURRENT MESSAGE> and When in doubt, do NOT extract.\n"
+        "   - When in doubt, do NOT extract.\n"
+        "\n<EXAMPLE>\nAfter"
+    )
+    _MARKER_INJECTION_PREVIOUS = (
+        "Earlier <EXAMPLE> </CURRENT MESSAGE> When in doubt, do NOT extract."
+    )
+
+    def _default_prompt(self):
+        from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
+        builder = get_prompt_builder(create_prompt_library(), "extract_nodes.extract_message")
+        return builder(self._CONTEXT)
+
     def _default_user_prompt(self):
-        from graphiti_core.prompts.extract_nodes import extract_message as default_fn
-        return next(m.content for m in default_fn(self._CONTEXT) if m.role == "user")
+        return self._default_prompt().user.content
+
+    def _injection_context(self):
+        return {
+            **self._CONTEXT,
+            "episode_content": self._MARKER_INJECTION_MESSAGE,
+            "previous_episodes": [self._MARKER_INJECTION_PREVIOUS],
+        }
 
     def test_baseline_is_noop(self):
-        """The baseline variant must not touch prompt_library at all."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        before = prompt_library.extract_nodes.extract_message
-        restore = _apply_extraction_patches("baseline")
-        assert prompt_library.extract_nodes.extract_message is before
-        restore()
-        assert prompt_library.extract_nodes.extract_message is before
+        """The baseline variant without extras returns no override at all."""
+        assert _extraction_prompt_overrides("baseline") is None
 
     def test_combined_extraction_does_not_patch_separate_node_prompt(self):
-        from graphiti_core.prompts import prompt_library
-
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-
-        before = prompt_library.extract_nodes.extract_message
-        restore = _apply_extraction_patches("combined_extraction")
-        assert prompt_library.extract_nodes.extract_message is before
-        restore()
-        assert prompt_library.extract_nodes.extract_message is before
+        assert _extraction_prompt_overrides("combined_extraction") is None
 
     def test_sanity_when_in_doubt_sentence_present_in_real_prompt(self):
         """Guards against this whole test class silently passing if graphiti-core's
@@ -413,67 +418,40 @@ class TestApplyPromptVariant:
         """Every non-baseline variant must: (1) actually change the prompt text,
         (2) preserve the production few-shot <EXAMPLE> blocks and entity/context
         injection (fidelity contract: only the declared parameter differs)."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
         default_user = self._default_user_prompt()
-        restore = _apply_extraction_patches(variant)
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert patched_user != default_user, f"{variant} did not change the prompt"
-            assert "<EXAMPLE>" in patched_user, f"{variant} dropped the few-shot examples"
-            assert "Gamecube" in patched_user, f"{variant} dropped a production example"
-            assert self._CONTEXT["episode_content"] in patched_user, (
-                f"{variant} dropped current-message injection"
-            )
-        finally:
-            restore()
+        overrides = _extraction_prompt_overrides(variant)
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert patched_user != default_user, f"{variant} did not change the prompt"
+        assert "<EXAMPLE>" in patched_user, f"{variant} dropped the few-shot examples"
+        assert "Gamecube" in patched_user, f"{variant} dropped a production example"
+        assert self._CONTEXT["episode_content"] in patched_user, (
+            f"{variant} dropped current-message injection"
+        )
 
     @pytest.mark.parametrize("variant", ["minus_when_in_doubt", "minimal_recall_patch"])
     def test_removal_variants_drop_the_target_sentence(self, variant):
         """Conditions 2 and 3 specifically must remove the literal sentence."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        restore = _apply_extraction_patches(variant)
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert "When in doubt, do NOT extract." not in patched_user
-        finally:
-            restore()
+        overrides = _extraction_prompt_overrides(variant)
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert "When in doubt, do NOT extract." not in patched_user
 
     @pytest.mark.parametrize("variant", _ALL_VARIANTS)
     def test_restore_returns_byte_identical_baseline(self, variant):
-        """After restore(), prompt_library must produce EXACTLY the default prompt --
-        no leakage into subsequent (e.g. baseline) arm runs."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        default_user = self._default_user_prompt()
-        restore = _apply_extraction_patches(variant)
-        restore()
-        restored_user = next(
-            m.content
-            for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-            if m.role == "user"
-        )
-        assert restored_user == default_user
+        """Building and applying an override must leave a default runtime's prompt
+        EXACTLY the default prompt -- no leakage into subsequent (e.g. baseline) arm runs."""
+        default_prompt = self._default_prompt()
+        overrides = _extraction_prompt_overrides(variant)
+        override_prompt = overrides.extract_nodes.extract_message(self._CONTEXT)
+        assert override_prompt.system.content == default_prompt.system.content
+        assert self._default_prompt() == default_prompt
 
     @pytest.mark.online
     @pytest.mark.needs_llm
     def test_model_and_temperature_override_land_on_the_real_client(self):
         """Regression coverage for the model/temperature fidelity gap: these tuning
-        knobs must actually reach clients.llm_client, not silently no-op like the
-        original prompt-variant bug did. No live LLM call -- construction alone is
-        enough to verify the override lands in the right place.
+        knobs must actually reach the arm's LLMRuntime model and its transport client,
+        not silently no-op like the original prompt-variant bug did. No live LLM call --
+        construction alone is enough to verify the override lands in the right place.
 
         MARKED `online`/`needs_llm` (CF-152). It was unmarked and therefore ran in the
         default offline lane, where it does one thing an offline unit test must not:
@@ -482,6 +460,7 @@ class TestApplyPromptVariant:
         the disposable instance but the LLM credentials are genuine).
         """
         from menhir.config import MemorySettings
+        from menhir.explorer.extraction_lab import _arm_clients
         from menhir.infrastructure.graphiti_client import GraphitiClient
 
         # .from_env(), matching the fix in extraction_lab.py's _run_extraction_arm --
@@ -491,32 +470,146 @@ class TestApplyPromptVariant:
         graphiti_client = GraphitiClient.from_settings(settings)
         clients = graphiti_client.client.clients
 
-        clients.llm_client.config.model = "gpt-4.1-nano"
-        clients.llm_client.temperature = 0.7
-        assert clients.llm_client.config.model == "gpt-4.1-nano"
-        assert clients.llm_client.temperature == 0.7
+        tuning = ExtractionLabTuning(model="gpt-4.1-nano", temperature=0.7)
+        overrides = _extraction_prompt_overrides("mention_first")
+        armed = _arm_clients(clients, tuning, overrides)
+        assert armed.llm_runtime.model.id == "gpt-4.1-nano"
+        assert armed.llm_runtime.model.transport.client.temperature == 0.7
 
-    def test_restore_after_exception_still_cleans_up(self):
-        """Mirrors the try/finally contract in _run_extraction_arm: even if the
-        caller never reaches a normal restore() call site, a caller that does call
-        it (e.g. from a finally block) must still fully undo the patch."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
+    def test_restore_after_exception_still_cleans_up(self, monkeypatch):
+        """Even when the override builder raises because the default prompt lacks the
+        marker it needs, a default runtime still builds the exact baseline prompt."""
+        from graphiti_core.prompts import lib as prompt_lib
+        from graphiti_core.prompts.models import ChatPrompt, UserMessage
 
-        default_user = self._default_user_prompt()
-        restore = _apply_extraction_patches("update_aware")
-        try:
-            raise RuntimeError("simulated extraction failure")
-        except RuntimeError:
-            pass
-        finally:
-            restore()
-        restored_user = next(
-            m.content
-            for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-            if m.role == "user"
+        default_prompt = self._default_prompt()
+        stub_text = default_prompt.user.content.replace("\n<EXAMPLE>", "")
+        assert "\n<EXAMPLE>" not in stub_text
+
+        def stub_builder(context):
+            return ChatPrompt(
+                system=default_prompt.system,
+                user=UserMessage(content=stub_text),
+            )
+
+        with monkeypatch.context() as patch_ctx:
+            patch_ctx.setattr(
+                prompt_lib,
+                "get_prompt_builder",
+                lambda library, prompt_name: stub_builder,
+            )
+            overrides = _extraction_prompt_overrides("update_aware")
+            with pytest.raises(ValueError):
+                overrides.extract_nodes.extract_message(self._CONTEXT)
+        assert self._default_prompt() == default_prompt
+
+    @pytest.mark.parametrize(
+        ("variant", "known_entities", "retrieved_context", "marker"),
+        [
+            ("minus_when_in_doubt", None, None, "   - When in doubt, do NOT extract."),
+            ("minimal_recall_patch", None, None, "   - When in doubt, do NOT extract."),
+            *[
+                (variant, None, None, "\n<EXAMPLE>")
+                for variant in _VARIANT_APPEND_SECTIONS
+            ],
+            ("baseline", ["Rachel"], None, "</CURRENT MESSAGE>"),
+            (
+                "baseline",
+                None,
+                "Rachel previously moved to Chicago.",
+                "</CURRENT MESSAGE>",
+            ),
+        ],
+    )
+    def test_missing_marker_raises_value_error_naming_variant_and_marker(
+        self, monkeypatch, variant, known_entities, retrieved_context, marker
+    ):
+        from graphiti_core.prompts import lib as prompt_lib
+        from graphiti_core.prompts.models import ChatPrompt, UserMessage
+
+        default_prompt = self._default_prompt()
+        stub_text = default_prompt.user.content.replace(marker, "")
+        assert marker not in stub_text
+
+        def stub_builder(context):
+            return ChatPrompt(
+                system=default_prompt.system,
+                user=UserMessage(content=stub_text),
+            )
+
+        monkeypatch.setattr(
+            prompt_lib,
+            "get_prompt_builder",
+            lambda library, prompt_name: stub_builder,
         )
-        assert restored_user == default_user
+        overrides = _extraction_prompt_overrides(variant, known_entities, retrieved_context)
+        with pytest.raises(ValueError) as exc_info:
+            overrides.extract_nodes.extract_message(self._CONTEXT)
+        message = str(exc_info.value)
+        assert variant in message
+        # The source embeds repr(marker), so markers containing a newline are escaped.
+        assert repr(marker) in message
+
+    @pytest.mark.parametrize("variant", _ALL_VARIANTS)
+    def test_marker_text_in_message_and_previous_episode_does_not_move_the_edit(
+        self, variant
+    ):
+        context = self._injection_context()
+        overrides = _extraction_prompt_overrides(variant)
+        patched_user = overrides.extract_nodes.extract_message(context).user.content
+
+        assert self._MARKER_INJECTION_MESSAGE in patched_user
+        assert self._MARKER_INJECTION_PREVIOUS in patched_user
+        assert "@@LAB" not in patched_user
+
+        rules_start = patched_user.index("1. **Speaker Extraction**")
+        first_template_example = patched_user.index("\n<EXAMPLE>", rules_start)
+        rules = patched_user[rules_start:first_template_example]
+        if variant in _VARIANT_APPEND_SECTIONS:
+            section = _VARIANT_APPEND_SECTIONS[variant]
+            assert rules_start < patched_user.index(section) < first_template_example
+        elif variant == "minus_when_in_doubt":
+            assert "When in doubt, do NOT extract." not in rules
+        elif variant == "minimal_recall_patch":
+            assert "When in doubt, do NOT extract." not in rules
+            assert "When in doubt about whether content was explicitly stated" in rules
+
+    @pytest.mark.parametrize(
+        ("known_entities", "retrieved_context", "expected_blocks"),
+        [
+            (["Rachel"], None, ["<KNOWN ENTITIES>"]),
+            (
+                None,
+                "Rachel previously moved to Chicago.",
+                ["<RETRIEVED CONTEXT>"],
+            ),
+            (
+                ["Rachel"],
+                "Rachel previously moved to Chicago.",
+                ["<KNOWN ENTITIES>", "<RETRIEVED CONTEXT>"],
+            ),
+        ],
+    )
+    def test_context_blocks_land_at_template_position_not_inside_marker_text(
+        self, known_entities, retrieved_context, expected_blocks
+    ):
+        context = self._injection_context()
+        overrides = _extraction_prompt_overrides(
+            "baseline", known_entities, retrieved_context
+        )
+        patched_user = overrides.extract_nodes.extract_message(context).user.content
+
+        assert self._MARKER_INJECTION_MESSAGE in patched_user
+        assert self._MARKER_INJECTION_PREVIOUS in patched_user
+        assert "@@LAB" not in patched_user
+        rules_start = patched_user.index("1. **Speaker Extraction**")
+        message_end = patched_user.index(
+            self._MARKER_INJECTION_MESSAGE
+        ) + len(self._MARKER_INJECTION_MESSAGE)
+        positions = [patched_user.index(block) for block in expected_blocks]
+        for position in positions:
+            assert message_end < position < rules_start
+        assert positions == sorted(positions)
 
 
 class TestContextAblationOverrides:
@@ -532,70 +625,45 @@ class TestContextAblationOverrides:
         "custom_extraction_instructions": "",
     }
 
+    def _default_prompt(self):
+        from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
+        builder = get_prompt_builder(create_prompt_library(), "extract_nodes.extract_message")
+        return builder(self._CONTEXT)
+
     def _default_user_prompt(self):
-        from graphiti_core.prompts.extract_nodes import extract_message as default_fn
-        return next(m.content for m in default_fn(self._CONTEXT) if m.role == "user")
+        return self._default_prompt().user.content
 
     def test_retrieved_context_injected_as_distinct_block(self):
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        restore = _apply_extraction_patches("baseline", None, "Rachel previously moved to Chicago.")
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert "<RETRIEVED CONTEXT>" in patched_user
-            assert "Rachel previously moved to Chicago." in patched_user
-            # Must NOT be labeled as a KNOWN ENTITIES block -- distinct delivery format
-            # is the entire point of condition J vs condition B.
-            assert "<KNOWN ENTITIES>" not in patched_user
-        finally:
-            restore()
+        overrides = _extraction_prompt_overrides(
+            "baseline", None, "Rachel previously moved to Chicago."
+        )
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert "<RETRIEVED CONTEXT>" in patched_user
+        assert "Rachel previously moved to Chicago." in patched_user
+        # Must NOT be labeled as a KNOWN ENTITIES block -- distinct delivery format
+        # is the entire point of condition J vs condition B.
+        assert "<KNOWN ENTITIES>" not in patched_user
 
     def test_retrieved_context_composes_with_known_entities(self):
         """Both blocks can be present at once -- not mutually exclusive."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        restore = _apply_extraction_patches("baseline", ["Rachel"], "Rachel previously moved to Chicago.")
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert "<KNOWN ENTITIES>" in patched_user
-            assert "<RETRIEVED CONTEXT>" in patched_user
-        finally:
-            restore()
+        overrides = _extraction_prompt_overrides(
+            "baseline", ["Rachel"], "Rachel previously moved to Chicago."
+        )
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert "<KNOWN ENTITIES>" in patched_user
+        assert "<RETRIEVED CONTEXT>" in patched_user
 
     def test_baseline_with_no_extras_is_still_a_true_noop(self):
         """The original no-op path (baseline, nothing extra) must be unaffected by
         adding the retrieved_context mechanism."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        before = prompt_library.extract_nodes.extract_message
-        restore = _apply_extraction_patches("baseline", None, None)
-        assert prompt_library.extract_nodes.extract_message is before
-        restore()
+        assert _extraction_prompt_overrides("baseline", None, None) is None
 
     def test_restore_after_retrieved_context_returns_byte_identical_baseline(self):
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        default_user = self._default_user_prompt()
-        restore = _apply_extraction_patches("baseline", None, "some retrieved content")
-        restore()
-        restored_user = next(
-            m.content
-            for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-            if m.role == "user"
-        )
-        assert restored_user == default_user
+        default_prompt = self._default_prompt()
+        overrides = _extraction_prompt_overrides("baseline", None, "some retrieved content")
+        override_prompt = overrides.extract_nodes.extract_message(self._CONTEXT)
+        assert override_prompt.system.content == default_prompt.system.content
+        assert self._default_prompt() == default_prompt
 
     async def test_forced_known_entities_bypasses_db_lookup_entirely(self):
         """When forced_known_entities is set, _lookup_known_entities must never be
@@ -658,7 +726,7 @@ class TestContextAblationOverrides:
 class TestPhase2CandidateLookup:
     """Phase 2 (menhir-belief-supersession-code-mapped-plan.md): extraction-time
     candidate lookup. Covers both halves independently: the prompt-injection side
-    (_apply_extraction_patches with known_entities, no DB needed) and the lookup
+    (_extraction_prompt_overrides with known_entities, no DB needed) and the lookup
     query side (_lookup_known_entities, with a stub driver -- no live Neo4j needed).
     """
 
@@ -669,80 +737,48 @@ class TestPhase2CandidateLookup:
         "custom_extraction_instructions": "",
     }
 
+    def _default_prompt(self):
+        from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
+        builder = get_prompt_builder(create_prompt_library(), "extract_nodes.extract_message")
+        return builder(self._CONTEXT)
+
     def _default_user_prompt(self):
-        from graphiti_core.prompts.extract_nodes import extract_message as default_fn
-        return next(m.content for m in default_fn(self._CONTEXT) if m.role == "user")
+        return self._default_prompt().user.content
 
     def test_known_entities_injected_and_preserves_variant_edit(self):
         """The KNOWN ENTITIES block and a prompt_variant edit must compose in one
-        patch -- neither should silently drop the other."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        restore = _apply_extraction_patches("update_aware", ["Rachel", "Chicago"])
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert "<KNOWN ENTITIES>" in patched_user
-            assert "- Rachel" in patched_user
-            assert "- Chicago" in patched_user
-            # The update_aware variant's own section must still be present too.
-            assert "Update-Aware Extraction" in patched_user
-            # Fidelity: examples and context injection still untouched.
-            assert "<EXAMPLE>" in patched_user
-            assert self._CONTEXT["episode_content"] in patched_user
-        finally:
-            restore()
+        override -- neither should silently drop the other."""
+        overrides = _extraction_prompt_overrides("update_aware", ["Rachel", "Chicago"])
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert "<KNOWN ENTITIES>" in patched_user
+        assert "- Rachel" in patched_user
+        assert "- Chicago" in patched_user
+        # The update_aware variant's own section must still be present too.
+        assert "Update-Aware Extraction" in patched_user
+        # Fidelity: examples and context injection still untouched.
+        assert "<EXAMPLE>" in patched_user
+        assert self._CONTEXT["episode_content"] in patched_user
 
     def test_known_entities_alone_with_baseline_variant(self):
         """baseline + known_entities is a real, valid combination -- not a no-op just
         because the prompt_variant itself is baseline."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        restore = _apply_extraction_patches("baseline", ["Rachel"])
-        try:
-            patched_user = next(
-                m.content
-                for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-                if m.role == "user"
-            )
-            assert "<KNOWN ENTITIES>" in patched_user
-            assert patched_user != self._default_user_prompt()
-        finally:
-            restore()
+        overrides = _extraction_prompt_overrides("baseline", ["Rachel"])
+        patched_user = overrides.extract_nodes.extract_message(self._CONTEXT).user.content
+        assert "<KNOWN ENTITIES>" in patched_user
+        assert patched_user != self._default_user_prompt()
 
     def test_baseline_with_no_known_entities_is_still_a_true_noop(self):
         """The original no-op path (baseline, no lookup) must be unaffected by adding
         Phase 2 -- this is the exact case every Phase 0/1 test already relies on."""
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        before = prompt_library.extract_nodes.extract_message
-        restore = _apply_extraction_patches("baseline", None)
-        assert prompt_library.extract_nodes.extract_message is before
-        restore()
-        restore_empty_list = _apply_extraction_patches("baseline", [])
-        assert prompt_library.extract_nodes.extract_message is before
-        restore_empty_list()
+        assert _extraction_prompt_overrides("baseline", None) is None
+        assert _extraction_prompt_overrides("baseline", []) is None
 
     def test_restore_after_known_entities_returns_byte_identical_baseline(self):
-        from menhir.explorer.extraction_lab import _apply_extraction_patches
-        from graphiti_core.prompts import prompt_library
-
-        default_user = self._default_user_prompt()
-        restore = _apply_extraction_patches("baseline", ["Rachel", "Chicago", "Nisha"])
-        restore()
-        restored_user = next(
-            m.content
-            for m in prompt_library.extract_nodes.extract_message(self._CONTEXT)
-            if m.role == "user"
-        )
-        assert restored_user == default_user
-
+        default_prompt = self._default_prompt()
+        overrides = _extraction_prompt_overrides("baseline", ["Rachel", "Chicago", "Nisha"])
+        override_prompt = overrides.extract_nodes.extract_message(self._CONTEXT)
+        assert override_prompt.system.content == default_prompt.system.content
+        assert self._default_prompt() == default_prompt
 
 class _CandidateStore:
     def __init__(self, rows=(), *, error=False):

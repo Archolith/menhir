@@ -57,10 +57,9 @@ class FolderSaveMixin:
             rows = self.neo4j.execute(
                 f"""
                 UNWIND $paths AS path
-                MATCH (f:Entity {{structure_path: path}})
+                MATCH (f:Entity {{structure_path: path}})-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                 WHERE {owner}
-                MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                WHERE {self._joined_symbol_owner(project_id)}
+                  AND {self._joined_symbol_owner(project_id)}
                 RETURN sym.structure_path AS symbol
                 """,
                 {**self._owner_params(project_name, project_id), "paths": files},
@@ -77,10 +76,9 @@ class FolderSaveMixin:
             rows = self.neo4j.execute(
                 f"""
                 UNWIND $paths AS path
-                MATCH (f:Entity {{structure_path: path}})
+                MATCH (f:Entity {{structure_path: path}})-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                 WHERE {owner}
-                MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                WHERE {self._joined_symbol_owner(project_id)}
+                  AND {self._joined_symbol_owner(project_id)}
                 RETURN path, count(sym) AS symbols
                 """,
                 {**self._owner_params(project_name, project_id), "paths": files},
@@ -180,10 +178,9 @@ class FolderSaveMixin:
             self.neo4j.execute(
                 f"""
                 UNWIND $paths AS path
-                MATCH (f:Entity {{structure_path: path}})
+                MATCH (f:Entity {{structure_path: path}})-[link:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                 WHERE {owner}
-                MATCH (f)-[link:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                WHERE NOT coalesce({self._joined_symbol_owner(project_id)}, false)
+                  AND NOT coalesce({self._joined_symbol_owner(project_id)}, false)
                 DELETE link
                 """,
                 {**self._owner_params(project_name, project_id), "paths": list(keep)},
@@ -191,10 +188,10 @@ class FolderSaveMixin:
             self.neo4j.execute(
                 f"""
                 UNWIND $files AS file
-                MATCH (f:Entity {{structure_path: file.path}})
+                MATCH (f:Entity {{structure_path: file.path}})-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                 WHERE {owner}
-                MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                WHERE {self._joined_symbol_owner(project_id)} AND NOT sym.structure_path IN file.keep
+                  AND {self._joined_symbol_owner(project_id)}
+                  AND NOT sym.structure_path IN file.keep
                 DETACH DELETE sym
                 """,
                 {

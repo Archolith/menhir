@@ -145,7 +145,7 @@ def test_backend_without_cypher_engine_is_detected() -> None:
 
 # --- 2. Dialect census ---------------------------------------------------------------------------
 
-#: Cypher constructs that FalkorDB 4.22 does not support, each checked live (#1221). The key names
+#: Cypher constructs that FalkorDB does not support, each checked live (#1221). The key names
 #: the construct in failure messages and the baseline; the pattern finds it in a string literal.
 #: `CALL db.indexes()` / `db.constraints()` are deliberately absent: FalkorDB supports both.
 #: Not listed because they are NOT differences (checked live): `;` inside a `//` comment and
@@ -268,7 +268,6 @@ _SHARED_CODE_BASELINE: dict[tuple[str, str], int] = {
     ("infrastructure/verifier_repository.py", "datetime("): 7,
     ("infrastructure/view_projection_repair.py", "datetime("): 12,
     ("infrastructure/view_write_repository_fact_provenance.py", "datetime("): 1,
-    ("infrastructure/view_write_repository_write.py", "datetime("): 2,
     ("infrastructure/work_artifact_repository.py", "EXISTS {"): 1,
     ("infrastructure/work_artifact_repository.py", "elementId("): 4,
 }

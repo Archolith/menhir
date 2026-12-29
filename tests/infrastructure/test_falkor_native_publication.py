@@ -155,8 +155,6 @@ def _install_providers(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 async def test_native_combined_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise the pinned extractor and provider fixtures even without the Linux runtime."""
     from datetime import UTC, datetime
-    from types import SimpleNamespace
-
     from graphiti_core.nodes import EpisodeType, EpisodicNode
     from menhir.infrastructure.graphiti_extraction_policy import (
         _run_graphiti_combined_extraction,
@@ -165,6 +163,7 @@ async def test_native_combined_extraction(monkeypatch: pytest.MonkeyPatch) -> No
     )
 
     from menhir.infrastructure.graphiti_llm_adapter import MenhirOpenAIGenericClient
+    from tests._graphiti_clients import make_clients
 
     calls = _install_providers(monkeypatch)
     now = datetime.now(UTC)
@@ -177,11 +176,8 @@ async def test_native_combined_extraction(monkeypatch: pytest.MonkeyPatch) -> No
         valid_at=now,
         created_at=now,
     )
-    clients = SimpleNamespace(
-        llm_client=MenhirOpenAIGenericClient(client=object()),
-        max_coroutines=1,
-        prompt_config=None,
-    )
+    # Graphiti 1.0 prompts run through ``GraphitiClients.llm_runtime`` (a real bundle).
+    clients = make_clients(MenhirOpenAIGenericClient(client=object()), max_coroutines=1)
     receipt = begin_extraction_receipt(ep.uuid, BODY, source_description="agent")
     try:
         nodes, edges, _ = await _run_graphiti_combined_extraction(

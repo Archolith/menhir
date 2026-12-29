@@ -318,7 +318,7 @@ async def _assert_native_vectors(store: Any, driver: Any, g: _Graph, vector: lis
     nodes = await node_similarity_search(driver, vector, SearchFilters(), group_ids=[g.ns], min_score=0.99)
     assert [node.uuid for node in nodes] == [g.ada]
     edges = await edge_similarity_search(
-        driver, vector, None, None, SearchFilters(), group_ids=[g.ns], min_score=0.99
+        driver, vector, SearchFilters(), group_ids=[g.ns], min_score=0.99
     )
     assert [edge.uuid for edge in edges] == [fact]
 
@@ -350,13 +350,14 @@ _COMMIT_FAILURE = (
 
 def _break(point: str, store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make one statement of the publish fail on the server."""
-    import graphiti_core.utils.bulk_utils as bulk
+    import graphiti_core.driver.operations.graph_ops as graph_ops
 
     if point == "graphiti_save":
-        async def broken(run: Any, *_a: Any, **_k: Any) -> None:
+        async def broken(run: Any, *_a: Any, **_k: Any) -> Any:
             await run(_RUNTIME_FAILURE, entity_edges=[{"uuid": "x"}])
+            return None
 
-        monkeypatch.setattr(bulk, "save_entity_edge_rows", broken)
+        monkeypatch.setattr(graph_ops, "save_entity_edge_row_records", broken)
     elif point == "commit":
         monkeypatch.setattr(pf, "_PUBLISH_COMMIT_CYPHER_NATIVE", _COMMIT_FAILURE)
         monkeypatch.setattr(pf, "LINK_CYPHER", _COMMIT_FAILURE)
@@ -1086,7 +1087,7 @@ async def _load_old_fact(driver: Any, g: _Graph) -> Any:
     """The Paris fact as an ingest loads it: live, before another writer changes it."""
     from graphiti_core.edges import EntityEdge
 
-    fact = await EntityEdge.get_by_uuid(driver, g.old_fact)
+    fact = await driver.entity_edge_ops.get_by_uuid(driver, g.old_fact, g.ns)
     assert fact.expired_at is None
     fact.fact_embedding = _OLD_VEC
     return fact
