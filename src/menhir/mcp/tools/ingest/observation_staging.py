@@ -240,6 +240,30 @@ def _needs_validation(record: UploadRecord) -> bool:
     return record.state is UploadState.SEALED and not record.apply
 
 
+def _stage_existing(
+    receiver: StagingReceiver, operation: str, principal: str, scope: str | None, **kwargs: _Arg
+) -> UploadRecord:
+    """Run under the same lock as _apply_begin so a claim cannot race an abort."""
+    receiver.sweep()
+    if operation == "put":
+        return _put(receiver, principal, scope, **kwargs)
+    current = receiver.status(principal=principal, namespace=scope, **kwargs)
+    if operation != "abort":
+        return current
+    # Once claimed, only apply can decide whether the upload is retryable or complete.
+    if (current.apply or {}).get("status") == "applying":
+        raise ReceiveError(
+            "observation.apply_in_progress",
+            "Cannot abort during publication. Retry apply after it finishes.",
+        )
+    if current.apply:
+        raise ReceiveError(
+            "observation.apply_finished",
+            "Cannot abort a completed observation. Repeat apply for its saved result.",
+        )
+    return receiver.abort(principal=principal, namespace=scope, **kwargs)
+
+
 def _stage(
     operation: str, principal: str, scope: str | None = None, **kwargs: _Arg
 ) -> dict[str, Any]:
@@ -256,29 +280,8 @@ def _stage(
             )
             needs_validation = False
         else:
-            receiver.sweep()
-            if operation == "abort":
-                # Use the same lock as _apply_begin. Once claimed, only apply
-                # can decide whether the upload is retryable or complete.
-                current = receiver.status(principal=principal, namespace=scope, **kwargs)
-                if (current.apply or {}).get("status") == "applying":
-                    raise ReceiveError(
-                        "observation.apply_in_progress",
-                        "Cannot abort during publication. Retry apply after it finishes.",
-                    )
-                if current.apply:
-                    raise ReceiveError(
-                        "observation.apply_finished",
-                        "Cannot abort a completed observation. Repeat apply for its saved result.",
-                    )
-                record = receiver.abort(principal=principal, namespace=scope, **kwargs)
-                needs_validation = False
-            elif operation == "put":
-                record = _put(receiver, principal, scope, **kwargs)
-                needs_validation = _needs_validation(record)
-            else:
-                record = receiver.status(principal=principal, namespace=scope, **kwargs)
-                needs_validation = _needs_validation(record)
+            record = _stage_existing(receiver, operation, principal, scope, **kwargs)
+            needs_validation = operation != "abort" and _needs_validation(record)
             already_validated = needs_validation and _read_validation_marker(receiver, record)[0]
 
     payload_digest: str | None = None

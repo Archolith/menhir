@@ -266,6 +266,15 @@ class _ChunkUploader:
             )
         return payload
 
+    def _abort_best_effort(
+        self, kind: Literal["snapshot", "observation"], identity: dict[str, str]
+    ) -> None:
+        """Free the receiver slot without masking the original failure."""
+        try:
+            self._call(f"abort_project_{kind}", identity)
+        except SnapshotUploadError:
+            pass
+
     def _send(
         self,
         handle: BinaryIO,
@@ -320,11 +329,7 @@ class _ChunkUploader:
                 if progress is not None:
                     progress(index + 1, total_chunks)
         except SnapshotUploadError:
-            # Free the receiver slot without masking the original failure.
-            try:
-                self._call(f"abort_project_{kind}", identity)
-            except SnapshotUploadError:
-                pass
+            self._abort_best_effort(kind, identity)
             raise
         # Every chunk was accepted, so the upload is SEALED on the server. A failing final
         # status call must not abort it (the pre-PR archive behaviour): the error propagates
@@ -332,10 +337,7 @@ class _ChunkUploader:
         final = self._call(f"get_project_{kind}_status", identity)
         state = str(final.get("state") or "UNKNOWN")
         if kind == "observation" and state != "VALIDATED":
-            try:
-                self._call(f"abort_project_{kind}", identity)
-            except SnapshotUploadError:
-                pass
+            self._abort_best_effort(kind, identity)
             raise SnapshotUploadError(
                 "sync.observation.unvalidated", "the server did not validate this observation"
             )
