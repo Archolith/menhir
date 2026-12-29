@@ -23,7 +23,8 @@
     "src/menhir/infrastructure/paths.py",
     "src/menhir/core/runtime_init.py",
     "src/menhir/infrastructure/erasure_subjects.py",
-    "src/menhir/infrastructure/graph_operations_erasure_watermark.py"
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/infrastructure/telemetry/failure_text.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/store.py#McpTelemetryStore",

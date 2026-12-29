@@ -10,6 +10,7 @@ from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.typed_assertion import (
     IDENTITY_VERSION, AssertionRebindFenced, TypedAssertion, normalize_scalar,
 )
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -79,6 +80,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
+        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
@@ -108,7 +110,7 @@ class TypedAssertionReconciliationMixin:
             // journal the per-op lineage entry (DB-unique on rebind_key = op + assertion_id), persist
             // the assertion's namespace so an unmerge can restore this op's rebinds scoped by silo.
             FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
-                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                MERGE (r:AssertionRebind {{rebind_key: {rebind_key}}})
                   ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
                                 r.from_uuid = $absorbed, r.to_uuid = $survivor,
                                 r.source_key = a.source_key, r.namespace = a.namespace,
@@ -176,6 +178,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
+        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $original}})
@@ -206,7 +209,7 @@ class TypedAssertionReconciliationMixin:
                  CASE WHEN refused_keys = 0 AND size(fresh) > 0 THEN fresh ELSE [null] END AS movable
             UNWIND movable AS a
             FOREACH (_ IN CASE WHEN a IS NULL THEN [] ELSE [1] END |
-                MERGE (r:AssertionRebind {{rebind_key: $op + '::' + a.assertion_id}})
+                MERGE (r:AssertionRebind {{rebind_key: {rebind_key}}})
                   ON CREATE SET r.merge_op_id = $op, r.assertion_id = a.assertion_id,
                                 r.from_uuid = $original, r.to_uuid = $new,
                                 r.source_key = a.source_key, r.namespace = a.namespace,
@@ -269,33 +272,77 @@ class TypedAssertionReconciliationMixin:
         head moves to those source_keys, and delete the op's :AssertionRebind records. `namespace`
         (C.4.4) further restricts to the rebind records of ONE silo (the record persists its
         namespace); None = all of the op's records (unchanged). Idempotent (a replay finds no records).
-        Returns {restored, source_keys, from_uuids}."""
+        A record whose claim no longer exists (erased) is deleted too and counts as nothing restored.
+        Returns {restored, source_keys, from_uuids}.
+
+        FENCE-CLOSED RULE: nothing moves and no record is deleted while ANY namespace of a matched
+        record or of its claim is under an erase; the call raises ``AssertionRebindFenced``. It is
+        ONE statement, in the shape of `rebind_assertions`: (1) collect the fence keys of the records
+        and their claims; (2) lock them in sorted order; (3) MATCH records and claims AGAIN, after
+        the locks; (4) write only if every locked fence is idle and every fresh key was locked. No
+        record => nothing is locked (no fence node is created)."""
         if not merge_op_id.strip():
             raise ValueError("restore_rebound_assertions requires a merge_op_id")
-        ns_pred = " AND r.namespace = $namespace" if namespace is not None else ""
+        ns_pred = " AND r0.namespace = $namespace" if namespace is not None else ""
+        ns_pred_again = ns_pred.replace("r0.", "r.")  # the same scope, for the match after the locks
+        now_expr = self._instant_expression(None)
         rows = self._execute(
             f"""
-            MATCH (r:AssertionRebind {{merge_op_id: $op}})
+            MATCH (r0:AssertionRebind {{merge_op_id: $op}})
             WHERE true{ns_pred}
-            MATCH (a:TypedAssertion {{assertion_id: r.assertion_id}})
-            WITH a, r, r.from_uuid AS from_uuid, r.to_uuid AS to_uuid, r.source_key AS sk
-            // unlink the current (to) owner's HAS_ASSERTION, move back to from_uuid, re-link it
-            OPTIONAL MATCH (:Entity {{uuid: to_uuid}})-[rel:HAS_ASSERTION]->(a)
-            DELETE rel
-            SET a.subject_uuid = from_uuid
-            // CF-265: re-arm the moved-back occurrence so it is decided again under its original subject
-            FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
-                SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true)
-            WITH a, r, from_uuid, sk
-            OPTIONAL MATCH (b:Entity {{uuid: from_uuid}})
-            FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END |
-                MERGE (b)-[:HAS_ASSERTION]->(a))
-            // move the head for this exact source_key back to from_uuid
-            WITH a, r, from_uuid, sk
-            OPTIONAL MATCH (h:TypedAssertionHead {{source_key: sk}})
-            FOREACH (_ IN CASE WHEN h IS NULL THEN [] ELSE [1] END | SET h.subject_uuid = from_uuid)
-            WITH collect(DISTINCT a) AS moved, collect(DISTINCT sk) AS source_keys,
-                 collect(DISTINCT from_uuid) AS from_uuids, collect(r) AS records
+            OPTIONAL MATCH (a0:TypedAssertion {{assertion_id: r0.assertion_id}})
+            // an erased claim adds no key (a null node would read as the default silo)
+            WITH collect(DISTINCT {fence_key_cypher("r0")}) AS record_keys,
+                 collect(DISTINCT CASE WHEN a0 IS NULL THEN null ELSE {fence_key_cypher("a0")} END) AS claim_keys
+            // lock every candidate fence in SORTED key order; no record => nothing is locked
+            UNWIND record_keys + claim_keys AS lock_key
+            WITH DISTINCT lock_key ORDER BY lock_key
+            {fence_lock_cypher("lock_key", nonce_param="rebind_nonce", now_expression=now_expr)}
+            WITH collect(f) AS locked_fences
+            WHERE size(locked_fences) > 0
+            // MATCH records and claims AGAIN, after the locks
+            OPTIONAL MATCH (r:AssertionRebind {{merge_op_id: $op}})
+            WHERE true{ns_pred_again}
+            OPTIONAL MATCH (a1:TypedAssertion {{assertion_id: r.assertion_id}})
+            WITH collect(DISTINCT r) AS records, collect(DISTINCT a1) AS claims,
+                 collect(locked_fences) AS lock_sets
+            WITH records, claims, head(lock_sets) AS locked_fences
+            WITH records, claims,
+                 [g IN locked_fences WHERE {fence_idle_cypher("g")} | g.namespace_key] AS open_keys,
+                 size([g IN locked_fences WHERE NOT ({fence_idle_cypher("g")}) | g.namespace_key]) AS closed
+            // a record or claim whose key was not locked is refused too (all-or-nothing)
+            WITH records, claims, closed
+                 + size([x IN records WHERE NOT ({fence_key_cypher("x")}) IN open_keys | x.assertion_id])
+                 + size([c IN claims WHERE NOT ({fence_key_cypher("c")}) IN open_keys | c.assertion_id])
+                 AS refused_keys
+            // refused => both lists are empty: nothing is written and the refusal reaches the caller
+            WITH refused_keys,
+                 CASE WHEN refused_keys = 0 THEN records ELSE [] END AS records,
+                 CASE WHEN refused_keys = 0 THEN claims ELSE [] END AS claims
+            // the ungrouped aggregate yields one row even when there is no claim to move
+            CALL {{
+                WITH records, claims
+                UNWIND claims AS a
+                WITH a, head([x IN records WHERE x.assertion_id = a.assertion_id]) AS r
+                WITH a, r, r.from_uuid AS from_uuid, r.to_uuid AS to_uuid, r.source_key AS sk
+                // unlink the current (to) owner's HAS_ASSERTION, move back to from_uuid, re-link it
+                OPTIONAL MATCH (:Entity {{uuid: to_uuid}})-[rel:HAS_ASSERTION]->(a)
+                DELETE rel
+                SET a.subject_uuid = from_uuid
+                // CF-265: re-arm the moved-back occurrence so it is decided again under its original subject
+                FOREACH (_ IN CASE WHEN a.operation IN {COUNTING_OCCURRENCE_OPS_CYPHER} AND a.count_status IS NOT NULL THEN [1] ELSE [] END |
+                    SET a.count_attempts = 0, a.count_decided_at = null, a.projection_pending = true)
+                WITH a, from_uuid, sk
+                OPTIONAL MATCH (b:Entity {{uuid: from_uuid}})
+                FOREACH (_ IN CASE WHEN b IS NULL THEN [] ELSE [1] END |
+                    MERGE (b)-[:HAS_ASSERTION]->(a))
+                // move the head for this exact source_key back to from_uuid
+                WITH a, from_uuid, sk
+                OPTIONAL MATCH (h:TypedAssertionHead {{source_key: sk}})
+                FOREACH (_ IN CASE WHEN h IS NULL THEN [] ELSE [1] END | SET h.subject_uuid = from_uuid)
+                RETURN collect(DISTINCT a) AS moved, collect(DISTINCT sk) AS source_keys,
+                       collect(DISTINCT from_uuid) AS from_uuids
+            }}
             // CF-265: re-arm survivor rows demoted to repeats of a moved row (now another subject)
             CALL {{
                 WITH moved
@@ -305,14 +352,18 @@ class TypedAssertionReconciliationMixin:
                   AND coalesce(t.namespace, '') = coalesce(m.namespace, '')
                 SET t.count_attempts = 0, t.count_decided_at = null, t.projection_pending = true
             }}
+            // every checked record is consumed, including those whose claim was erased
             FOREACH (r IN records | DELETE r)
-            RETURN size(moved) AS restored, source_keys, from_uuids
+            RETURN size(moved) AS restored, source_keys, from_uuids, refused_keys
             """,
-            params={"op": merge_op_id.strip(), "namespace": namespace},
+            params={"op": merge_op_id.strip(), "namespace": namespace,
+                    "rebind_nonce": uuidlib.uuid4().hex},
         )
         if not rows:
             return {"restored": 0, "source_keys": [], "from_uuids": []}
         row = rows[0]
+        if int(row.get("refused_keys", 0) or 0) > 0:
+            raise AssertionRebindFenced
         return {"restored": int(row.get("restored", 0) or 0),
                 "source_keys": [str(c) for c in (row.get("source_keys") or [])],
                 "from_uuids": [str(u) for u in (row.get("from_uuids") or [])]}

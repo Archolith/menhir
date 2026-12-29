@@ -78,7 +78,9 @@ def build_hook_services(
     if selected_graph_backend(settings) == "falkor" and backend_url:
         from menhir.cli._backend_context import BackendContextBuilder
 
-        client = BackendContextBuilder(backend_url, api_key=settings.api_key)
+        client = BackendContextBuilder(
+            backend_url, api_key=settings.api_key, client_name=settings.mcp_client_name
+        )
         return HookServices(
             settings=settings,
             neo4j=None,
@@ -160,7 +162,9 @@ def build_hook_services(
             try:
                 from menhir.cli._backend_context import BackendContextBuilder
 
-                context_builder = BackendContextBuilder(backend_url, api_key=settings.api_key)
+                context_builder = BackendContextBuilder(
+                    backend_url, api_key=settings.api_key, client_name=settings.mcp_client_name
+                )
             except Exception:
                 logger.debug("Backend context builder also unavailable", exc_info=True)
         if context_builder is None:

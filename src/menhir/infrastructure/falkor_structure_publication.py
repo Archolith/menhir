@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from menhir.infrastructure.cypher_dialect import FALKOR, CypherDialect
 from menhir.infrastructure.falkor_instant import encode_instant
 
 if TYPE_CHECKING:
@@ -146,6 +147,10 @@ def project_publication_plan(
 
     class Planner(StructureGraphWriter):
         _rows_per_statement = None  # every step is one more subquery in the single command
+
+        @property
+        def _dialect(self) -> CypherDialect:
+            return FALKOR  # the capture carries no engine marker; its statements run on FalkorDB
 
         @property
         def _edge_clock_expression(self) -> str:

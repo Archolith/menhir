@@ -6,6 +6,9 @@ xdist worker recomputes the same assignment from the same collected items.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 
 def parse_shard(value: str | None) -> tuple[int, int] | None:
     """Parse a ``"i/n"`` shard spec (1-based) or return None when unset/empty.
@@ -30,10 +33,20 @@ def parse_shard(value: str | None) -> tuple[int, int] | None:
     return (index, total)
 
 
-def select_shard_files(file_item_counts: dict[str, int], index: int, total: int) -> set[str]:
+def weigh_files(file_item_counts: dict[str, int], table: Mapping[str, Any]) -> dict[str, float]:
+    """Estimated seconds per file: its test count times its seconds per test in ``table``.
+
+    A file the table does not list (new, or too quick to list) gets the ``default`` rate.
+    """
+    rates, default = table["files"], table["default"]
+    return {path: count * rates.get(path, default) for path, count in file_item_counts.items()}
+
+
+def select_shard_files(file_weights: Mapping[str, float], index: int, total: int) -> set[str]:
     """Return the files assigned to shard ``index`` (1-based) out of ``total`` shards.
 
-    Deterministic greedy balance: sort files by (-count, path), assign each to the
+    A weight is a test count or estimated seconds (``weigh_files``).
+    Deterministic greedy balance: sort files by (-weight, path), assign each to the
     currently lightest shard, breaking ties toward the lowest shard number.
     """
     if total < 1:
@@ -42,9 +55,9 @@ def select_shard_files(file_item_counts: dict[str, int], index: int, total: int)
         raise ValueError(f"invalid shard index {index}: expected 1 <= i <= {total}")
 
     shards: list[set[str]] = [set() for _ in range(total)]
-    loads = [0] * total
-    for path in sorted(file_item_counts, key=lambda p: (-file_item_counts[p], p)):
+    loads = [0.0] * total
+    for path in sorted(file_weights, key=lambda p: (-file_weights[p], p)):
         target = min(range(total), key=lambda i: (loads[i], i))
         shards[target].add(path)
-        loads[target] += file_item_counts[path]
+        loads[target] += file_weights[path]
     return set(shards[index - 1])

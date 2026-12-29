@@ -107,7 +107,7 @@ def test_compose_neo4j_up_generates_a_compose_file_when_absent(tmp_path: Path) -
 
     compose_neo4j_up(tmp_path, run=_ok)
     written = (tmp_path / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "neo4j:5-community" in written
+    assert "neo4j:2026.11.0-community" in written
     # Credentials must match what setup writes into .env, or the generated stack is unusable.
     assert "NEO4J_AUTH: neo4j/password" in written
     assert '"7687:7687"' in written

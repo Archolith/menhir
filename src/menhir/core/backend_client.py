@@ -11,6 +11,7 @@ import httpx
 from menhir.config import MemorySettings
 from menhir.core.backend_config import resolve_backend_auth_key
 from menhir.core.backend_protocol import MemoryBackend
+from menhir.core.request_context import get_call_time_limit
 from menhir.domain.erased_write import (
     ERASE_IN_PROGRESS_CODE,
     ERASED_CODE,
@@ -21,6 +22,9 @@ from menhir.domain.session import MemorySession
 
 from .backend_client_ops import BackendClientOpsMixin
 from .backend_shared import _push_client_warning
+
+#: How much longer than the tool the HTTP read waits, so the tool's own limit ends the call.
+_READ_MARGIN_S = 5.0
 
 
 @lru_cache(maxsize=1)
@@ -169,6 +173,18 @@ class BackendClient(BackendClientOpsMixin, MemoryBackend):
         self._client = None
         await client.aclose()
 
+    def _call_timeout(self) -> dict[str, httpx.Timeout]:
+        """Wait for an answer as long as the calling tool may run (#1810).
+
+        A shorter wait gives up on a write the server then finishes. Connecting keeps the short
+        limit, so a server that is down is still noticed quickly.
+        """
+        limit = get_call_time_limit()
+        if limit is None:
+            return {}
+        read = max(self.timeout_s, limit + _READ_MARGIN_S)
+        return {"timeout": httpx.Timeout(self.timeout_s, read=read)}
+
     async def _request(
         self, operation: str, payload: dict[str, Any] | None = None
     ) -> Any:
@@ -179,6 +195,7 @@ class BackendClient(BackendClientOpsMixin, MemoryBackend):
             f"/api/internal/backend/{operation}",
             json=payload or {},
             headers=self._default_headers(),
+            **self._call_timeout(),
         )
         _raise_backend_refusal(response)
         response.raise_for_status()

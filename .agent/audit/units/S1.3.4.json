@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S1.3.4",
   "title": "Erasure fences, subjects & read veto",
-  "responsibility": "Seal and release the per-namespace erasure epoch fence, keep durable erasure subjects, suppress erased subjects on read with a fail-closed veto, keep the registry of text writers and the graph text inventory the erase must cover, and export subject data under the veto. Also owns the single-memory reads that withhold text while an erase covers the node, and the fields that say so.",
+  "responsibility": "Seal and release the per-namespace erasure epoch fence, keep durable erasure subjects, suppress erased subjects on read with a fail-closed veto, keep the registry of text writers and the graph text inventory the erase must cover, and export subject data under the veto. Also owns the single-memory reads that withhold text while an erase covers the node, and the fields that say so, and releasing a namespace's self entity after an erase so new text about it can be stored.",
   "parent": "S1.3",
   "risk": "high",
   "owns": [
@@ -14,17 +14,22 @@
     "src/menhir/infrastructure/withheld_memory.py",
     "src/menhir/mcp/withheld.py",
     "src/menhir/services/erasure_fence_registry.py",
+    "src/menhir/services/erasure_self_release.py",
     "src/menhir/services/subject_export.py"
   ],
   "watches": [
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/self_identity.py",
     "src/menhir/infrastructure/erased_key_records.py",
     "src/menhir/infrastructure/erasure_attempt_guard.py",
     "src/menhir/infrastructure/erasure_fence_attempts.py",
     "src/menhir/infrastructure/erasure_fence_loop_guard.py",
     "src/menhir/infrastructure/falkor_backend/exports_reads.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
     "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
     "src/menhir/infrastructure/falkor_instant.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
     "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
     "src/menhir/infrastructure/publish_fence.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
@@ -51,7 +56,11 @@
     "tests/test_withheld_memory.py",
     "tests/test_withheld_memory_online.py",
     "tests/test_withheld_receipts.py",
-    "tests/test_withheld_reads_online.py"
+    "tests/test_withheld_reads_online.py",
+    "tests/test_keep_self_entity_lift.py",
+    "tests/test_keep_self_entity_retry.py",
+    "tests/test_keep_self_entity_runtime.py",
+    "tests/test_keep_self_entity_startup.py"
   ],
   "invariants": [
     {
@@ -113,6 +122,14 @@
     {
       "id": "I16",
       "text": "src/menhir/infrastructure/erasure_fence_cypher.py: the module imports only `__future__` and builds Cypher text for the erasure fence; `erasure_fence.py` re-exports its names (1-6, 19). `fence_key_cypher(var)` takes the first non-null of `var.namespace` and `var.group_id` (else an empty string), trims it, and maps a blank result to `'default'` (16-23). `marker_native_match_cypher` emits an `OPTIONAL MATCH` of an `ErasureMarker` whose subject_uuid equals `var.<id_prop>` (default `uuid`), for the caller to follow with a null test (26-33). `fence_idle_match_cypher` emits an `OPTIONAL MATCH` of the `EvidenceNamespaceFence` node whose namespace_key equals `fence_key_cypher(var)`, and `fence_idle_cypher` is true when `size(erasing_ops)` coalesces to 0, which includes a missing fence node (36-48). Importers in src/menhir: `erasure_fence.py` (19), `src/menhir/infrastructure/base/graph_reads.py` (3), `src/menhir/infrastructure/base/graph_writes.py` (6) and `src/menhir/infrastructure/turn_evidence_repository_record.py` (14)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/erasure_self_release.py: `sealed_key_epochs` (89-101) gives each sealed namespace its own fence epoch. `survivor_epochs` (104-129) returns nothing when all sealed epochs are equal. Otherwise a sealed namespace's self ids get that namespace's epoch without a graph read, and any other item is left out unless it has exactly one namespace and this erase sealed it; the caller's default (the highest sealed epoch) applies to an item left out. `unsealed_survivor_epochs` (132-159) raises the epoch of the survivors' namespaces using the caller's namespace for an item the graph cannot place, and leaves out an item that still has no single namespace, so its history stays blocked."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/erasure_self_release.py: `release_self_subjects_for_op` (162-189) releases the self ids of every namespace named by the op's inventory and its stored request, and of the namespaces in `key_epochs`, each of those at its own epoch; it ignores missing or unreadable values, and never commits. The startup pass `run_self_release_pass` (192-225) reads the graph once before any SQLite write, skips namespaces with an epoch below 1, and releases each namespace in its own transaction; a failure is logged by exception type and does not raise. On cancellation `run_self_release_pass_async` (248-273) sets the stop flag, which the worker checks before each namespace, and waits up to `STOP_WAIT_S`."
     }
   ],
   "audits": [

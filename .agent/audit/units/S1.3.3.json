@@ -2,19 +2,23 @@
   "schema": 1,
   "id": "S1.3.3",
   "title": "Erasure coordination & namespace erase",
-  "responsibility": "Run the erase saga for one memory or a whole namespace (prepare, seal, delete the closure, release, purge sidecars, verify), report an honest outcome, compensate orphaned twins, purge turn evidence, and refuse or run the bench-only namespace rebuild erase. Also owns blanking a dependent View's text during an erase and the operator cleanup of Views retired by older erases. Retry and re-send of an unfinished erase are S1.3.6, refusing rewrites S1.3.7, and attempt ownership with checked deletes S1.3.8.",
+  "responsibility": "Run the erase saga for one memory or a whole namespace (prepare, seal, delete the closure, release, purge sidecars, verify), report an honest outcome, compensate orphaned twins, purge turn evidence, and refuse or run the bench-only namespace rebuild erase. Also owns blanking a dependent View's text during an erase, the operator cleanup of Views retired by older erases, erasing the same-namespace sibling versions of a typed claim and blocking its sources from being read again, locking entities an erase finds late, finding copies that earlier erases missed, and keeping the counts that surviving namespaces still owe. Retry and re-send of an unfinished erase are S1.3.6, refusing rewrites S1.3.7, attempt ownership with checked deletes S1.3.8, the stored result and erase status S1.3.9, and failure text and unmatched history S1.3.10.",
   "parent": "S1.3",
   "risk": "high",
   "owns": [
     "src/menhir/domain/erase_target.py",
     "src/menhir/domain/erasure.py",
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/erasure_late_locks.py",
+    "src/menhir/infrastructure/erasure_old_copies.py",
     "src/menhir/infrastructure/erasure_receipts.py",
     "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
     "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
     "src/menhir/infrastructure/memory_queries_erasure.py",
     "src/menhir/infrastructure/memory_queries_namespace_erase.py",
     "src/menhir/infrastructure/namespace_rebuild_erase.py",
+    "src/menhir/infrastructure/owed_counts_carry.py",
     "src/menhir/infrastructure/turn_evidence_repository_purge.py",
     "src/menhir/infrastructure/view_erase_blank.py",
     "src/menhir/infrastructure/view_erase_cleanup.py",
@@ -25,6 +29,7 @@
     "src/menhir/services/erasure_backfill.py",
     "src/menhir/services/erasure_compensation.py",
     "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/erasure_late_entities.py",
     "src/menhir/services/view_erase_cleanup.py"
   ],
   "watches": [
@@ -33,14 +38,21 @@
     "src/menhir/core/backend_runtime_data_ops_admin.py",
     "src/menhir/core/backend_runtime_data_ops_delete.py",
     "src/menhir/domain/candidate_write.py",
+    "src/menhir/domain/episode_nodes.py",
     "src/menhir/domain/legacy_snapshot.py",
     "src/menhir/domain/merge_snapshot.py",
+    "src/menhir/infrastructure/candidate_write_repository.py",
     "src/menhir/infrastructure/departed_subjects.py",
     "src/menhir/infrastructure/erasure_attempt_guard.py",
     "src/menhir/infrastructure/erasure_fence.py",
     "src/menhir/infrastructure/erasure_fence_attempts.py",
     "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+    "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
     "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+    "src/menhir/infrastructure/graph_operations_erasure_result.py",
     "src/menhir/infrastructure/graph_operations_graph_step.py",
     "src/menhir/infrastructure/graph_operations_namespace_block.py",
     "src/menhir/infrastructure/graphiti_observation_store.py",
@@ -48,14 +60,21 @@
     "src/menhir/infrastructure/memory_queries.py",
     "src/menhir/infrastructure/memory_queries_core.py",
     "src/menhir/infrastructure/namespace_erase_members.py",
+    "src/menhir/infrastructure/reversion_repository.py",
     "src/menhir/infrastructure/telemetry/erasure_denylist.py",
     "src/menhir/infrastructure/telemetry/erasure_inventory.py",
     "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/infrastructure/turn_evidence_repository_core.py",
+    "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+    "src/menhir/infrastructure/turn_evidence_repository_record.py",
+    "src/menhir/infrastructure/typed_assertion_models.py",
     "src/menhir/services/erasure_departed.py",
     "src/menhir/services/erasure_ended_mark.py",
     "src/menhir/services/erasure_lost_inventory.py",
     "src/menhir/services/erasure_request.py",
     "src/menhir/services/erasure_resend.py",
+    "src/menhir/services/erasure_result_outcome.py",
+    "src/menhir/services/erasure_self_release.py",
     "src/menhir/services/graphiti_reextract.py",
     "src/menhir/services/maintenance_scheduler.py",
     "src/menhir/services/merge_coordinator.py",
@@ -74,19 +93,35 @@
     "tests/e2e/test_e2e_21_erasure.py",
     "tests/services/test_content_operation_redaction.py",
     "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_claim_reread_block_online.py",
+    "tests/test_claim_reread_block_reply.py",
+    "tests/test_claim_reread_block_retirement.py",
+    "tests/test_claim_reread_block_scan.py",
+    "tests/test_counting_after_erase_online.py",
+    "tests/test_delete_memories_batch.py",
+    "tests/test_delete_memories_online.py",
     "tests/test_erase_blanks_view_text_online.py",
+    "tests/test_erase_keeps_owed_counts_online.py",
     "tests/test_erase_target_validation.py",
     "tests/test_erasure_backfill.py",
+    "tests/test_erasure_compensation.py",
     "tests/test_erasure_coordinator.py",
     "tests/test_erasure_coordinator_live.py",
+    "tests/test_erasure_entity_timing.py",
+    "tests/test_erasure_entity_timing_online.py",
     "tests/test_erasure_inflight_race.py",
     "tests/test_erasure_inflight_tombstone.py",
+    "tests/test_erasure_late_locks.py",
+    "tests/test_erasure_old_copies_online.py",
+    "tests/test_erasure_p4_lifecycle_gates.py",
     "tests/test_erasure_r0_namespace_online.py",
     "tests/test_erasure_r0_offline.py",
     "tests/test_erasure_r0_online.py",
+    "tests/test_erasure_saved_queries_reply.py",
     "tests/test_namespace_erase_subordinates.py",
     "tests/test_namespace_rebuild_erase_live.py",
     "tests/test_namespace_rebuild_erase_refusal.py",
+    "tests/test_typed_assertion_record_online.py",
     "tests/test_view_erase_blank.py",
     "tests/test_view_erase_cleanup.py",
     "tests/test_view_erase_cleanup_online.py"
@@ -126,7 +161,7 @@
     },
     {
       "id": "I9",
-      "text": "src/menhir/mcp/tools/ingest/delete_memories.py: bulk erase caps at MAX_IDS=100 and a 90 s budget (14-17) and defaults `dry_run` to True (23-25, 59-61). It refuses an empty list, more than 100 ids, or any invalid id before running anything (65-77), de-duplicates targets in order (78-82), and in a real run marks ids not started by the deadline `not_run` (89-99). The per-id ownership guard (101-115) refuses only an id proven to live in another namespace (reason `outside_namespace`); an id absent everywhere proceeds. A per-id exception becomes reason `error` without hiding the other results (126-132)."
+      "text": "src/menhir/mcp/tools/ingest/delete_memories.py: bulk erase caps at MAX_IDS=100 (17) and defaults `dry_run` to True (45, 81). It refuses an empty list, more than 100 ids, or any invalid id before running anything (85-98) and de-duplicates targets in order (99-103). It starts no new id after the lower of its 90 s budget and the call's time limit less a 10 s report margin (20-23, 107-111), and marks the ids not started `not_run` (133-145). The per-id ownership guard runs only when a namespace is given and refuses only an id proven to live in another namespace (reason `outside_namespace`); an id absent everywhere proceeds (115-121). Each id is bounded by the time left before the report margin, and one id's failure does not hide the other results (146-149). A failure before the erase was sent says nothing was erased; a timeout after it was sent is `outcome_unknown`; any other failure is `error` (160-174)."
     },
     {
       "id": "I10",
@@ -171,6 +206,30 @@
     {
       "id": "I20",
       "text": "src/menhir/infrastructure/erasure_receipts.py: `receipt_clause(deleted, flagged)` returns a Cypher FOREACH that merges `ErasurePurgeReceipt {op_id: $receipt_op, target_uuid: $node_uuid}` only when `$receipt_op` is not null and at least one of the two expressions coalesces to a non-empty list, and appends both lists to `receipt.deleted` and `receipt.flagged`; the two expression strings are interpolated into the query text unescaped (21-41). `read_receipt` matches every receipt node with the op_id, unions their `deleted` and `flagged` lists into sets through `_uuid_list` (None gives an empty list, a list, tuple or set gives its items as strings, any other value gives a one-item list) and removes deleted uuids from flagged, so a uuid in both is reported as deleted only (52-80). `clear_receipt` deletes the receipt nodes of that op_id and nothing else (83-86). The `Store` protocol needs only `execute(query, params)` (14-18). Importers in src/menhir: `erasure_fence.py` (`Store`, `read_receipt`, `clear_receipt`), `memory_queries_derived.py`, `memory_queries_erasure.py` and `memory_queries_namespace_erase.py` (`receipt_clause`), and `memory_queries_rederive.py` (`Store`)."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/claim_reread_block.py: `erased_assertion_set_block` (12-77) widens an erase to sibling versions of a typed claim. Siblings come from the heads of an assertion matched by its own id, and from the heads of assertions matched by subject, unless that head's CURRENT version has a different or null `subject_uuid`; a head with no CURRENT edge is kept (39-60); every sibling must be in `$namespace_key` (61-64). `claim_assertions` holds only direct matches and those siblings, so it is empty for an episode erase (15-19, 71-72). Used by `memory_queries_erasure.py`."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/claim_reread_block.py: `claim_reread_mark_block` (80-195) sets `claim_reread_blocked` and `claim_reread_blocked_op = $receipt_op` on the turns and episodes behind the erased claims, only those in `$namespace_key` and not in `$erased_uuids` (166-177, 188-193). `claim_reread_blocked_gate` (217-245) refuses a new claim from a marked source unless an assertion with the same `assertion_key` already exists; `typed_assertion_models.py` applies it when it records a scalar claim; the approval write in `candidate_write_repository.py` does not use it. The surviving claims of a marked turn are never retired (257-277). The turn-evidence readers of both backends filter marked sources with the predicates from this module, and `reread_blocked_sources_statement` (198-214) reads the marked ids back by receipt op."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/erasure_late_locks.py: `claim_late_entities` (93-113) classifies every late uuid before it writes. A uuid locked by another PREPARED op raises `LateEntityLockedError` with nothing written (52-68); one locked by any other op is returned as held and left untouched; a free uuid, or one this op already locks, is claimed and this op's HELD_ENTITY row for it is deleted (71-90). It never commits."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/services/erasure_late_entities.py: `claim_late_entities_step` (17-55) reads the derived preview outside any sidecar transaction, then writes the locks and the FLAGGED_UUID and HELD_ENTITY subject rows in one owned transaction (42-51). Only after it commits are the claimed uuids added to `derived['deletable']` (52), so the cascade never deletes a late entity it does not hold. `ErasureCoordinator._delete_memory_targets` calls it before the first cascade, only when the fence is an `ErasureFenceRepository` and the attempt passed an owned transaction."
+    },
+    {
+      "id": "I25",
+      "text": "src/menhir/infrastructure/erasure_old_copies.py: `mark_old_erasure_copies` (76-101) marks a copy only when the memory named in the copy is proven erased in the same namespace (49-68). While that memory's queue node exists, the proof is the node: `erased_at` older than one hour, or substage `deleted_by_user` with no `erased_at` at any age. Once no node is left, the proof is an erase marker sealed more than one hour ago. No queue node may link the copy (69-72), and no live memory may have the same name (33-42). The whole-graph search only reads and leaves out the live-name check; each write batch of at most 50 repeats the whole proof (92-100). It only sets `erasure_leftover_of`; `erasure_compensation.py` erases the marked copies."
+    },
+    {
+      "id": "I26",
+      "text": "src/menhir/infrastructure/owed_counts_carry.py: `reset_watermarks_cypher` (13-43) deletes every matched consolidation watermark, whichever of the four labels it has, and creates one `CountingConsolidationWatermark` with no owner for each matched watermark that has a `group_id` and still owes subjects, unless it belongs to the erased namespace; those go with their lists. It writes to the watermarks before it reads their lists, so it holds their locks (28-29). `drop_erased_owed_subjects_calls` (65-91) picks the watermarks to trim from an unlocked read, locks them, then recomputes their lists under the lock (84-89). `drop_absent_owed_subjects_statement` (46-62) trims only uuids with no entity left."
     }
   ],
   "audits": [

@@ -53,12 +53,15 @@ def _row(
     dims: int | None = 3,
     similarity: str = "cosine",
     quantized: Any = "absent",
+    kind: str | None = None,
 ) -> dict[str, Any]:
     config: dict[str, Any] = {"vector.similarity_function": similarity}
     if dims is not None:
         config["vector.dimensions"] = dims
     if quantized != "absent":
         config["vector.quantization.enabled"] = quantized
+    if kind is not None:
+        config["vector.quantization.type"] = kind
     return {
         "name": name or spec.name,
         "state": state,
@@ -195,6 +198,18 @@ def test_quantized_flag_and_margin() -> None:
     assert a is not None and not a.quantized and a.score_margin == EXACT_SCORE_MARGIN
 
 
+@pytest.mark.parametrize("kind", ["BINARY", "SCALAR", "binary"])
+def test_an_index_quantized_by_type_is_scanned_instead(kind: str) -> None:
+    # Neo4j 2026 reports the kind and no `enabled` key; its default, BINARY, can skip better rows.
+    catalog = _catalog_with(_row(ENTITY_NAME_EMBEDDING, kind=kind))
+    assert catalog.usable(ENTITY_NAME_EMBEDDING, 3) is None
+
+
+def test_an_index_with_quantization_type_none_is_exact() -> None:
+    status = _catalog_with(_row(ENTITY_NAME_EMBEDDING, kind="NONE")).usable(ENTITY_NAME_EMBEDDING, 3)
+    assert status is not None and not status.quantized and status.score_margin == EXACT_SCORE_MARGIN
+
+
 def test_catalog_ttl_invalidate_and_mark_unavailable() -> None:
     now = [100.0]
     catalog = VectorIndexCatalog(ttl_s=30.0, clock=lambda: now[0])
@@ -274,21 +289,19 @@ def test_ensure_relationship_spec_ddl_shape() -> None:
     assert "FOR (n:Entity) ON n.name_embedding" in node
 
 
-def test_ensure_retries_without_quantization_option() -> None:
-    execute = _Exec(create_failures={0: RuntimeError("unsupported option")})
+def test_ensure_never_falls_back_to_the_compressed_server_default() -> None:
+    execute = _Exec(create_failures={0: RuntimeError("temporary failure")})
     report = ensure_vector_indexes(execute, 8)
-    assert report[VECTOR_INDEX_SPECS[0].name] == "created"
-    first, second = execute.creates[0], execute.creates[1]
-    assert "quantization" in first
-    assert "quantization" not in second
-    assert VECTOR_INDEX_SPECS[0].name in second
+    assert report[VECTOR_INDEX_SPECS[0].name] == "error:RuntimeError"
+    assert all("`vector.quantization.enabled`: false" in ddl for ddl in execute.creates)
+    assert len(execute.creates) == len(VECTOR_INDEX_SPECS)
 
 
-def test_ensure_both_attempts_failing_reports_error_and_does_not_raise() -> None:
+def test_ensure_failing_reports_error_and_does_not_raise() -> None:
     execute = _Exec(fail_all_creates=True)
     report = ensure_vector_indexes(execute, 8)
     assert report == {spec.name: "error:ValueError" for spec in VECTOR_INDEX_SPECS}
-    assert len(execute.creates) == 2 * len(VECTOR_INDEX_SPECS)
+    assert len(execute.creates) == len(VECTOR_INDEX_SPECS)
 
 
 def test_ensure_unknown_dimensions_skips() -> None:
@@ -468,9 +481,16 @@ def test_sync_incomplete_at_cap_returns_none() -> None:
     assert [p["k"] for p in db.stats_calls] == [128, 256, 512, ANN_MAX_K]
 
 
-def test_sync_vector_query_error_returns_none_and_invalidates() -> None:
-    db = _SyncDb(show=[_row(EPISODIC_CONTENT_EMBEDDING)],
-                 stats=RuntimeError("Failed to invoke procedure `db.index.vector.queryNodes`"))
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed to invoke procedure `db.index.vector.queryNodes`",
+        "{neo4j_code: Neo.ClientError.Schema.IndexNotFound} {message: No such index 'x'}",
+        "Vector index 'x' has a configured dimensionality of 4, but the provided vector has dimension 2.",
+    ],
+)
+def test_sync_vector_query_error_returns_none_and_invalidates(message: str) -> None:
+    db = _SyncDb(show=[_row(EPISODIC_CONTENT_EMBEDDING)], stats=RuntimeError(message))
     rows, catalog = _run(db)
     assert rows is None
     assert catalog.needs_refresh()
@@ -686,12 +706,8 @@ class _FakeDriver:
 
 
 DELEGATED = (
-    "edge_fulltext_search",
-    "node_fulltext_search",
-    "episode_fulltext_search",
     "edge_bfs_search",
     "node_bfs_search",
-    "community_fulltext_search",
     "community_similarity_search",
     "get_embeddings_for_communities",
     "node_distance_reranker",

@@ -105,7 +105,10 @@ def test_adapter_bootstrap_runs_all_queries() -> None:
 
     assert result.success is True
     assert result.queries_executed == len(get_phase1_bootstrap_queries())
-    assert repo.executed == get_phase1_bootstrap_queries()
+    # The DDL runs first and in order; the one query after it reads index build progress.
+    *ddl, progress_read = repo.executed
+    assert ddl == get_phase1_bootstrap_queries()
+    assert progress_read.startswith("SHOW INDEXES")
 
 
 @pytest.mark.unit
@@ -177,6 +180,33 @@ def test_schema_readiness_rejects_the_wrong_constraint_shape() -> None:
     )
 
     assert adapter.phase_one_schema_ready() is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("reported", "ready"),
+    [("UNIQUENESS", True), ("NODE_PROPERTY_UNIQUENESS", True), ("NODE_KEY", False), ("", False)],
+)
+def test_both_cypher_versions_names_for_uniqueness_are_accepted(reported: str, ready: bool) -> None:
+    """Cypher 25, the default of a new Neo4j 2026 database, renamed the constraint type."""
+    from menhir.infrastructure.evidence_lifecycle_schema import (
+        EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS,
+        evidence_lifecycle_schema_ready,
+    )
+
+    stub = _StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))
+    rows = [{**row, "type": reported} for row in stub.constraints]
+    adapter = MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES), constraints=rows))
+    assert adapter.phase_one_schema_ready() is ready
+
+    lifecycle = [
+        {
+            "name": name, "type": reported, "entityType": entity_type,
+            "labelsOrTypes": list(labels), "properties": list(properties),
+        }
+        for name, _type, entity_type, labels, properties in EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS
+    ]
+    assert evidence_lifecycle_schema_ready(_StubIndexRepo([], constraints=lifecycle)) is ready
 
 
 @pytest.mark.unit

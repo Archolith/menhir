@@ -325,7 +325,7 @@ credentials, or production configuration.
   set -eu
   docker_config=$(mktemp -d)
   trap 'rmdir -- "$docker_config"' EXIT
-  image=neo4j@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
+  image=neo4j@sha256:cc4a557fe6ca37e102b27f2955cacc761d5eb7429d1c7d44da85f3cf28f80fea
   env -u DOCKER_HOST -u DOCKER_CONTEXT docker --config "$docker_config" \
     --host unix:///var/run/docker.sock run --rm --pull=never --init --network=none \
     --hostname localhost --user neo4j --cap-drop=ALL --security-opt=no-new-privileges \

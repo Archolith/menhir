@@ -70,11 +70,13 @@ EXACT_SCORE_MARGIN = 1e-4
 CACHE_TTL_S = 30.0
 
 
-def vector_index_ddl(spec: VectorIndexSpec, dimensions: int, *, quantization: bool | None) -> str:
-    """``CREATE VECTOR INDEX ... IF NOT EXISTS``; ``quantization=None`` leaves the server default."""
-    config = [f"`vector.dimensions`: {int(dimensions)}", "`vector.similarity_function`: 'cosine'"]
-    if quantization is not None:
-        config.append(f"`vector.quantization.enabled`: {'true' if quantization else 'false'}")
+def vector_index_ddl(spec: VectorIndexSpec, dimensions: int) -> str:
+    """``CREATE VECTOR INDEX ... IF NOT EXISTS`` for uncompressed vectors."""
+    config = [
+        f"`vector.dimensions`: {int(dimensions)}",
+        "`vector.similarity_function`: 'cosine'",
+        "`vector.quantization.enabled`: false",
+    ]
     return (
         f"CREATE VECTOR INDEX {spec.name} IF NOT EXISTS {spec.target()} "
         f"OPTIONS {{indexConfig: {{{', '.join(config)}}}}}"
@@ -113,7 +115,12 @@ def _status_from_row(row: Mapping[str, Any]) -> VectorIndexStatus:
     if similarity != "COSINE":
         # Euclidean scores are on another scale; never substitute them for cosine.
         state = f"UNUSABLE:{similarity or 'unknown'}"
-    # Absent key = a server older than quantization support, which stores full floats.
+    kind = str(config.get("vector.quantization.type") or "NONE").upper()
+    if state == "ONLINE" and kind != "NONE":
+        # Neo4j 2026 names the kind instead of `enabled` and defaults to BINARY, which leaves out
+        # rows that score above the lowest one returned: no margin proves such a result complete.
+        state = f"UNUSABLE:quantization {kind}"
+    # Absent key = no quantization support (older servers) or the `type` key above.
     quantized = bool(config.get("vector.quantization.enabled", False))
     return VectorIndexStatus(str(row.get("name")), state, dimensions, quantized)
 
@@ -294,9 +301,16 @@ def ann_result_complete(
 
 
 def is_vector_index_query_error(exc: BaseException) -> bool:
-    """A failed ``db.index.vector.query*`` call (index dropped, wrong dimension, still building)."""
+    """A failed ``db.index.vector.query*`` call.
+
+    Neo4j 2026.11 reports a dropped index as ``Schema.IndexNotFound`` and a wrong vector length as a
+    ``TypeError`` about "configured dimensionality"; neither text names the procedure.
+    """
     text = str(exc)
-    return "db.index.vector.query" in text or "ProcedureCallFailed" in text
+    return any(
+        sign in text
+        for sign in ("db.index.vector.query", "ProcedureCallFailed", "IndexNotFound", "configured dimensionality")
+    )
 
 
 def resolve_vector_dimensions(
@@ -321,7 +335,7 @@ def ensure_vector_indexes(
 
     An index already covering the label and property is kept whatever its name or dimension:
     replacing one is an operator decision. Creation asks for unquantized vectors so index scores
-    are exact, and retries with the server default where that option is not supported.
+    are exact; the server default (BINARY) would leave an index that searches never use.
     """
     report: dict[str, str] = {}
     try:
@@ -349,15 +363,12 @@ def ensure_vector_indexes(
 
 
 def _create(execute: Callable[[str], list[dict[str, Any]]], spec: VectorIndexSpec, dimensions: int) -> str:
-    last: Exception | None = None
-    for quantization in (False, None):
-        try:
-            execute(vector_index_ddl(spec, dimensions, quantization=quantization))
-            return "created"
-        except Exception as exc:
-            last = exc
-    logger.warning("Creating vector index %s failed; its searches will scan: %s", spec.name, last)
-    return f"error:{type(last).__name__}"
+    try:
+        execute(vector_index_ddl(spec, dimensions))
+    except Exception as exc:
+        logger.warning("Creating vector index %s failed; its searches will scan: %s", spec.name, exc)
+        return f"error:{type(exc).__name__}"
+    return "created"
 
 
 def finite_or_none(value: Any) -> float | None:

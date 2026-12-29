@@ -497,16 +497,18 @@ jobs:
     name: online-shard (${{ matrix.shard }})
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Files are split by the seconds recorded in tests/online_test_seconds.json; refresh it with
+    # scripts/online_test_seconds.py when the shards drift apart.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
     services:
       # One Neo4j per pytest-xdist worker (tests run unscoped DETACH DELETE; Community has one database).
       # Memory is capped because the runner host is memory-constrained.
       neo4j:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -520,7 +522,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       neo4j2:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -534,7 +536,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       neo4j3:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -655,6 +657,7 @@ jobs:
         env:
           MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
+          MENHIR_TEST_SHARD_SECONDS: tests/online_test_seconds.json
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
           MENHIR_TEST_NEO4J_USER: neo4j
@@ -663,7 +666,7 @@ jobs:
         run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
 
       - name: Run online timing tests serially
-        if: steps.scope.outputs.run == 'true' && matrix.shard == '1/4'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == '1/6'
         working-directory: menhir
         env:
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
@@ -721,7 +724,7 @@ jobs:
     timeout-minutes: 45
     services:
       neo4j:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_server_memory_heap_max__size: 512m

@@ -108,8 +108,8 @@ class TypedScalarPerceptionService:
         namespace's ONE stable self :Entity via `adapter.ensure_self_entity` (idempotent MERGE). The
         per-run cache collapses N per-decision lookups to one MERGE per namespace WITHOUT outliving a
         namespace wipe (a fresh seam per call). Fail-closed: any ensure failure skips self-binding for
-        that namespace (the subject falls through to ordinary binding -> advisory), never crashing
-        perception."""
+        that namespace and never crashes perception. For a real namespace `_resolve_subject` refuses
+        the lexical fallback and records an advisory (CF-131)."""
         cache: dict[str, str] = {}
 
         def _seam(ns: str | None) -> "tuple[str, str] | None":

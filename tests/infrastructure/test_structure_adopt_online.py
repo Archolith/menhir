@@ -49,7 +49,11 @@ def way_of_saving(request, monkeypatch):
 @pytest.fixture(params=["neo4j", "falkor"])
 def engine_repo(request, tmp_path):
     if request.param == "neo4j":
-        yield request.getfixturevalue("test_neo4j_repo")
+        repo = request.getfixturevalue("test_neo4j_repo")
+        # A real install has this index, and a delete can fail only when it is there (#1852).
+        repo.execute("CREATE INDEX entity_structure_role_idx IF NOT EXISTS FOR (n:Entity) ON (n.structure_role)")
+        repo.execute("CALL db.awaitIndexes(60)")
+        yield repo
         return
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository

@@ -27,6 +27,7 @@ anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx
 stored vector           ``x`` (a list of floats)        ``vecf32(x)``
 vector or NULL          ``x`` (a list or NULL)          ``CASE`` around ``vecf32(x)``
 cosine similarity       ``vector.similarity.cosine(x, y)``  ``(2 - vec.cosineDistance(x, vecf32(y))) / 2``
+text join               ``a + b + ...``                 guarded ``string.join(CASE..END, '')``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -106,6 +107,16 @@ def _param(name: str) -> str:
     if not _PARAM_NAME.fullmatch(name):
         raise ValueError(f"not a Cypher parameter name: {name!r}")
     return name
+
+
+_STRING_LITERAL = re.compile(r"'(?:[^'\\]|\\.)*'")
+_COALESCE_LITERAL = re.compile(r"coalesce\(.+,\s*'(?:[^'\\]|\\.)*'\)", re.DOTALL)
+
+
+def _provably_non_null(expr: str) -> bool:
+    """True when ``expr`` is a quoted string literal or ``coalesce(..., '<literal>')``."""
+    text = expr.strip()
+    return bool(_STRING_LITERAL.fullmatch(text) or _COALESCE_LITERAL.fullmatch(text))
 
 
 @dataclass(frozen=True)
@@ -240,6 +251,26 @@ class CypherDialect:
             right = self.vector(query)
             return f"(2 - vec.cosineDistance({stored}, {right})) / 2"
         return f"vector.similarity.cosine({stored}, {query})"
+
+    def join_text(self, parts: Sequence[str]) -> str:
+        """Join text expressions without FalkorDB's 512-byte ``+`` limit.
+
+        Bracket the result next to ``IN``, ``CONTAINS`` or ``ENDS WITH``: FalkorDB, unlike Neo4j,
+        binds those tighter than ``+``.
+
+        Neo4j keeps the ``+`` chain. FalkorDB uses ``string.join`` with an empty separator and
+        guards a nullable part inside the first argument as a NULL list (``string.join`` returns
+        NULL for a NULL list, but raises on a list holding NULL, so nothing relies on ``CASE``). A
+        part is provably non-null when it is a quoted string literal or ``coalesce(..., '<lit>')``.
+        """
+        if not self.native:
+            return " + ".join(parts)
+        joined_parts = f"[{', '.join(parts)}]"
+        guarded = [part for part in parts if not _provably_non_null(part)]
+        if not guarded:
+            return f"string.join({joined_parts}, '')"
+        condition = " OR ".join(f"{part} IS NULL" for part in guarded)
+        return f"string.join(CASE WHEN {condition} THEN null ELSE {joined_parts} END, '')"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

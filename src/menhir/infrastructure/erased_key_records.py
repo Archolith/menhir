@@ -24,6 +24,7 @@ from menhir.domain.namespace import (
     tenant_scope_cypher,
     tenant_scope_params,
 )
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.erasure_attempt_guard import (
     ErasureAttempt,
     ErasureUnsealedTargetError,
@@ -37,26 +38,37 @@ from menhir.infrastructure.namespace_erase_scope import _NAMESPACE_ERASE_START
 #: Keys selected, checked and recorded per ``run_checked`` round of a namespace erase.
 BATCH_SIZE = 1000
 
-_RETURN = f"{identity_cypher('n')} AS identity, {silo_key_cypher('n')} AS silo_key, null AS op"
+def _return_cypher(dialect: CypherDialect) -> str:
+    """The identity columns of one selected node, rendered for the engine that runs the select."""
+    return (
+        f"{identity_cypher('n', dialect=dialect)} AS identity, "
+        f"{silo_key_cypher('n')} AS silo_key, null AS op"
+    )
+
 
 #: Columns a candidate record is built from: the cluster id and the source its key starts with.
 _CANDIDATE_COLUMNS = (
     "n.candidate_cluster_id AS cluster_id, coalesce(n.candidate_source, n.source) AS source"
 )
 
-#: Candidate members of the namespace erase, paged by uuid: the key is composite, so one record
-#: per node is built in Python. Only the group_id term of the predicate can match an ``:Entity``.
-_CANDIDATE_NAMESPACE_SELECT = (
-    f"MATCH (n:Entity) WHERE ({_NAMESPACE_ERASE_START}) AND n.candidate_cluster_id IS NOT NULL "
-    f"AND toString(n.uuid) > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, {_RETURN} "
-    "ORDER BY cursor LIMIT $limit"
-)
 
-#: Candidate targets of a memory erase.
-_CANDIDATE_MEMORY_SELECT = (
-    "MATCH (n:Entity) WHERE n.uuid IN $uuids AND n.candidate_cluster_id IS NOT NULL "
-    f"RETURN {_CANDIDATE_COLUMNS}, {_RETURN}"
-)
+def _candidate_namespace_select(dialect: CypherDialect) -> str:
+    """Candidate members of the namespace erase, paged by uuid: the key is composite, so one
+    record per node is built in Python. Only the group_id term of the predicate can match an
+    ``:Entity``."""
+    return (
+        f"MATCH (n:Entity) WHERE ({_NAMESPACE_ERASE_START}) AND n.candidate_cluster_id IS NOT NULL "
+        f"AND toString(n.uuid) > $after RETURN n.uuid AS cursor, {_CANDIDATE_COLUMNS}, "
+        f"{_return_cypher(dialect)} ORDER BY cursor LIMIT $limit"
+    )
+
+
+def _candidate_memory_select(dialect: CypherDialect) -> str:
+    """Candidate targets of a memory erase."""
+    return (
+        "MATCH (n:Entity) WHERE n.uuid IN $uuids AND n.candidate_cluster_id IS NOT NULL "
+        f"RETURN {_CANDIDATE_COLUMNS}, {_return_cypher(dialect)}"
+    )
 
 #: (label, key property, memory-delete id property, key type)
 _KEYED = (
@@ -117,13 +129,14 @@ def _record_candidate_namespace_keys(
     cursor on, or that page would end the paging early.
     """
     scope = {"group_id": group_id, "namespace_key": namespace_key}
+    dialect = dialect_for(store)
     total = 0
     after = ""
     while True:
 
         def work(tx: FenceExecutor, after: str = after) -> tuple[int, str]:
             rows = tx.execute(
-                _CANDIDATE_NAMESPACE_SELECT,
+                _candidate_namespace_select(dialect),
                 params={**scope, "after": after, "limit": BATCH_SIZE},
             )
             if not rows:
@@ -156,6 +169,7 @@ def record_namespace_keys(
     logical_namespace = str(namespace or group_id).strip()
     namespace_key = normalize_namespace(logical_namespace)
     params: dict[str, Any] = {"group_id": group_id, "namespace_key": namespace_key}
+    dialect = dialect_for(store)
     total = _record_candidate_namespace_keys(store, attempt, group_id, namespace_key)
     for label, key_property, _, key_type in _KEYED:
         scope = _NAMESPACE_ERASE_START
@@ -166,7 +180,7 @@ def record_namespace_keys(
             params.update(tenant_scope_params(logical_namespace))
         select = (
             f"MATCH (n:{label}) WHERE ({scope}) AND toString(n.{key_property}) > $after "
-            f"RETURN n.{key_property} AS key, {_RETURN} ORDER BY key LIMIT $limit"
+            f"RETURN n.{key_property} AS key, {_return_cypher(dialect)} ORDER BY key LIMIT $limit"
         )
         after = ""
         while True:
@@ -217,6 +231,7 @@ def record_memory_keys(
     null-source row is checked but not recorded. Returns the number of keyed nodes seen.
     """
     scope = None if caller_namespace is None else normalize_namespace(caller_namespace)
+    dialect = dialect_for(store)
 
     def work(tx: FenceExecutor) -> int:
         found = [
@@ -224,13 +239,13 @@ def record_memory_keys(
             for label, key_property, id_property, key_type in _KEYED
             for row in tx.execute(
                 f"MATCH (n:{label}) WHERE n.{id_property} IN $uuids "
-                f"AND n.{key_property} IS NOT NULL RETURN n.{key_property} AS key, {_RETURN}",
+                f"AND n.{key_property} IS NOT NULL RETURN n.{key_property} AS key, {_return_cypher(dialect)}",
                 params={"uuids": uuids},
             )
         ]
         found += [
             (CANDIDATE_KEY, row)
-            for row in tx.execute(_CANDIDATE_MEMORY_SELECT, params={"uuids": uuids})
+            for row in tx.execute(_candidate_memory_select(dialect), params={"uuids": uuids})
         ]
         if not found:
             return 0

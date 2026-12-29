@@ -72,6 +72,9 @@ class StructureMixin:
     ) -> str | None:
         return self._structure.get_scan_fingerprint(project_name, project_id=project_id)
 
+    def get_scan_narrative_marker(self, project_name: str, *, project_id: str) -> str | None:
+        return self._structure.get_scan_narrative_marker(project_name, project_id=project_id)
+
     def nested_links_wrong(
         self, project_name: str, root_path: str, rel_paths: list[str], host: str
     ) -> bool:

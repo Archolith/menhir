@@ -20,7 +20,8 @@
     "src/menhir/cli/bootstrap.py",
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_policies.py",
-    "src/menhir/domain/recall.py"
+    "src/menhir/domain/recall.py",
+    "src/menhir/services/preference_recall.py"
   ],
   "entry_points": [
     "src/menhir/services/recall_service.py#RecallService.recall"

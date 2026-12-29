@@ -323,7 +323,7 @@ def _throwaway_neo4j(*, wait_s: float = 90.0, allow_external: bool = True):
 
     Fast path: if ``MENHIR_TEST_NEO4J_URI`` is set, reuse that Neo4j (with
     ``MENHIR_TEST_NEO4J_USER`` / ``MENHIR_TEST_NEO4J_PASSWORD``) and start nothing.
-    Otherwise start a disposable ``neo4j:5-community`` container on an ephemeral
+    Otherwise start a disposable ``neo4j:2026.11.0-community`` container on an ephemeral
     bolt port, wait until it accepts connections, and remove it on exit.
     """
     ext = os.getenv("MENHIR_TEST_NEO4J_URI")
@@ -354,7 +354,7 @@ def _throwaway_neo4j(*, wait_s: float = 90.0, allow_external: bool = True):
          "-p", f"127.0.0.1:{bolt}:7687",
          "-e", f"NEO4J_AUTH=neo4j/{password}",
          "-e", "NEO4J_server_memory_heap_max__size=512m",
-         "neo4j:5-community"],
+         "neo4j:2026.11.0-community"],
         capture_output=True, text=True,
     )
     if run.returncode != 0:

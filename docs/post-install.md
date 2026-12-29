@@ -50,9 +50,12 @@ The command is idempotent. It:
   follows runtime precedence (`process env > ENV_FILE > <home>/.env`), and `menhir setup` reads,
   writes, and inspects the same active configuration file. On a fresh interactive install (no
   existing active `.env` file and without `--compose-neo4j`), `menhir setup` asks which backend to
-  use: `falkor` for embedded FalkorDBLite with no Docker or Neo4j container, or `neo4j` for
-  Bolt/Docker. Any pre-existing `.env` file is conservatively preserved as Neo4j unless
-  `MENHIR_GRAPH_BACKEND` is already set; switching an existing backend warns that existing memories
+  use and suggests `neo4j` as the default on every platform: `neo4j` for Bolt/Docker, or the
+  experimental `falkor` for embedded FalkorDBLite with no Docker or Neo4j container. Neo4j is the
+  supported default; use Neo4j for data you depend on. FalkorDB ships experimental, and some
+  features differ between backends. A backend that is already configured is kept. Any pre-existing
+  `.env` file is conservatively preserved as Neo4j unless `MENHIR_GRAPH_BACKEND` is already set;
+  switching an existing backend warns that existing memories
   are not migrated and requires interactive confirmation. Conflicting shell overrides
   (`MENHIR_GRAPH_BACKEND` or `MENHIR_FALKOR_PATH` disagreeing with CLI flags) and `--compose-neo4j`
   against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
@@ -146,6 +149,22 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 (#423). Other gaps remain, including after a namespace erase (#895; see
 [what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet)).
 
+### Moving from Neo4j 5
+
+Menhir needs Neo4j 2026.11 or newer. Its first start upgrades a data volume made by Neo4j 5, and there is
+no way back, so make a backup first. With the container from the compose file, in a Linux, macOS or WSL
+shell:
+
+```bash
+docker stop menhir-neo4j
+mkdir -p neo4j-backup
+docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup" --entrypoint tar \
+  neo4j:5-community czf /backup/neo4j-data.tar.gz -C /data .
+```
+
+Then set `image: neo4j:2026.11.0-community` in the compose file and run `docker compose up -d`. Keep the
+backup until you have checked that your memories are there.
+
 ## 1b. Or do it in one step
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
@@ -156,7 +175,7 @@ are the same path taken manually.
 
 ## 2. Configure and verify the runtime
 
-Edit `.env` for one Neo4j 5.26+ + APOC instance and one supported LLM/embedding configuration. Never put
+Edit `.env` for one Neo4j 2026.11 + APOC instance and one supported LLM/embedding configuration. Never put
 real credentials in `.env.example` or an agent instruction file.
 
 Then run:
@@ -232,7 +251,19 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the hooks' environment.
+
+Hooks that go through a running server (FalkorDB with `MENHIR_BACKEND_URL` set, or Neo4j when recall
+falls back to the server) also send that name, which must be plain ASCII. On a server with a static
+API key, once any client has a pin or a tool list, the server refuses hooks whose name is not listed
+in `MENHIR_CLIENT_NAMESPACES`, `MENHIR_CLIENT_TOOLS` or `MENHIR_KNOWN_CLIENTS`.
+
+The server also refuses hooks whose name is in `MENHIR_CLIENT_TOOLS`, with or without an API key.
+Give those hooks their own `MENHIR_CLIENT_NAME`, add it to the server's `MENHIR_KNOWN_CLIENTS`, and
+pin it like the agent if the agent is pinned. Set the name only in the hooks' environment: in a
+`.env` the agent also reads, it can rename the agent and drop its tool list.
+
+Hooks honor an explicit `ENV_FILE`, otherwise they look for
 the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
 unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
 after expanding `~`. Use the same absolute path for the server and hooks.

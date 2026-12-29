@@ -277,11 +277,13 @@ class CorrelationSplitMixin:
             }}
             WITH o, picked_mention_count, picked_episode_count, other_mention_count,
                  // Every fact edge the rule moves, and the ids of every edge this split deletes.
+                 // coalesce() keeps FalkorDB off its relationship index, which answers an undirected
+                 // match in one direction only and would leave the incoming facts behind.
                  [(o)-[lf:RELATES_TO]-(lp:Entity) WHERE {fact_live} | lf.uuid] AS live_fact_uuids,
                  [(mx:Episodic)-[mmx:MENTIONS]->(o) WHERE mx.uuid IN $episode_uuids
                   | __MENTION_REL_ID__]
                  + [(o)-[fx:RELATES_TO]-(fpx:Entity) WHERE {fact_ids}
-                    AND fx.uuid IN $moved_fact_uuids | __FACT_REL_ID__]
+                    AND coalesce(fx.uuid, '') IN $moved_fact_uuids | __FACT_REL_ID__]
                      AS moved_rel_ids
             WHERE size(live_fact_uuids) = size($moved_fact_uuids)
               AND all(u IN live_fact_uuids WHERE u IN $moved_fact_uuids)
@@ -442,7 +444,8 @@ class CorrelationSplitMixin:
         query = f"""
             MATCH (low:Entity {{uuid: $low_uuid}})
             MATCH (high:Entity {{uuid: $high_uuid}})
-            SET low._merge_lock = true, high._merge_lock = true
+            // The label write also holds off new links: one of the two is deleted below.
+            SET low:Entity, high:Entity, low._merge_lock = true, high._merge_lock = true
             REMOVE low._merge_lock, high._merge_lock
             WITH low, high
             WITH CASE WHEN low.uuid = $original_uuid THEN low ELSE high END AS o,
@@ -461,8 +464,9 @@ class CorrelationSplitMixin:
                  [(n)-[x]-() | {rel_id}] AS known_rel_ids,
                  size([(men:Episodic)-[mnr:MENTIONS]->(n)
                        WHERE men.uuid IN $episode_uuids | mnr]) AS new_mentions,
+                 // coalesce(): see the split statement.
                  size([(n)-[fr:RELATES_TO]-(fp)
-                       WHERE fr.uuid IN $moved_fact_uuids
+                       WHERE coalesce(fr.uuid, '') IN $moved_fact_uuids
                          AND fp.uuid <> $original_uuid | fr]) AS new_facts,
                  size([(ren:Episodic)-[rsr:RETENTION_SOURCE]->(n)
                        WHERE ren.uuid IN $episode_uuids | rsr]) AS retention_removed,

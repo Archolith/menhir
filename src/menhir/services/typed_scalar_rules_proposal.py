@@ -107,6 +107,17 @@ class TypedScalarProposal:
         return normalize_scalar(self.value)
 
 
+# A whole JSON string is matched first and returned unchanged, so a quote's own ": +5" survives.
+_JSON_STRING_OR_PLUS_NUMBER_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(:\s*)\+(\d)')
+
+
+def _drop_leading_plus(match: re.Match[str]) -> str:
+    """Strip the '+' of a JSON-invalid signed number; a matched string literal stays verbatim."""
+    if match.group(1) is None:
+        return match.group(0)
+    return f"{match.group(1)}{match.group(2)}"
+
+
 def _parse_json_array(text: str) -> "tuple[list[dict], str | None]":
     """Deterministic parse of the model's JSON response; tolerant of code fences and a leading '+'
     on numbers (LLMs emit '+1', invalid JSON).
@@ -123,7 +134,7 @@ def _parse_json_array(text: str) -> "tuple[list[dict], str | None]":
     seam was added to remove, left open one level up. A truncated sample is not an abstention: it is
     k-1 effective samples, which at threshold=1.0 silently vetoes every claim in that pass."""
     text = re.sub(r"^```(?:json)?|```$", "", (text or "").strip(), flags=re.M).strip()
-    text = re.sub(r"(:\s*)\+(\d)", r"\1\2", text)
+    text = _JSON_STRING_OR_PLUS_NUMBER_RE.sub(_drop_leading_plus, text)
     try:
         # Preserve decimal tokens until their value_kind is known. Money keeps Decimal exactly;
         # other numeric kinds are converted back to their historical int/float representation in
@@ -186,7 +197,8 @@ def _expand_episode_envelopes(
                 continue
             row = dict(observation)
             supplied = row.get("episode")
-            if supplied is not None and supplied != index:
+            # JSON 0.0 parses as Decimal and booleans compare equal to 0/1; only a real int matches.
+            if supplied is not None and (type(supplied) is not int or supplied != index):
                 drop("episode_envelope_mismatch")
                 _unclean(index)
                 continue
@@ -400,6 +412,7 @@ def _clock_time_from_source(stated_span: str) -> str | None:
 
 _COUNT_WORDS: dict[str, int] = dict(_FREQUENCY_NUMBER_WORDS)
 _COUNT_WORDS.update({
+    "zero": 0,
     "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
     "seventeen": 17, "eighteen": 18, "nineteen": 19,
 })
@@ -430,6 +443,13 @@ _COUNT_NEGATIVE_DELTA_RE = re.compile(
 _COUNT_POSITIVE_DELTA_RE = re.compile(
     r"\b(?:added|gained|bought|increased|received)\b", re.IGNORECASE,
 )
+# A change verb whose clause runs on to the range: the range restates a move, not a bracket.
+_COUNT_CHANGE_RE = re.compile(
+    r"\b(?:went|gone|go|goes|going|moved|changed|switched|grew|grown|rose|risen|increased|"
+    r"jumped|climbed|expanded|dropped|fell|fallen|decreased|declined|shrank|reduced|cut)\b"
+    r"[^.;!?,]*$",
+    re.IGNORECASE,
+)
 
 
 def _count_token_value(token: str) -> int | Decimal:
@@ -438,6 +458,19 @@ def _count_token_value(token: str) -> int | Decimal:
         return _COUNT_WORDS[normalized]
     number = Decimal(normalized.replace(",", ""))
     return int(number) if number == number.to_integral_value() else number
+
+
+def _count_range_is_the_only_count(span: str, range_match: re.Match[str]) -> bool:
+    """True when no count token starts outside the matched range's endpoints."""
+    low_start, high_end = range_match.start("low"), range_match.end("high")
+    return all(low_start <= m.start() <= high_end for m in _COUNT_TOKEN_RE.finditer(span))
+
+
+def _count_range_restates_change(span: str, range_match: re.Match[str]) -> bool:
+    """True for a "from X to Y" range introduced by a change verb earlier in the same clause."""
+    if not range_match.group(0).lower().startswith("from"):
+        return False
+    return _COUNT_CHANGE_RE.search(span[:range_match.start()]) is not None
 
 
 def _count_value_from_source(stated_span: str, operation: str, model_value: Any) -> Any | None:
@@ -449,6 +482,11 @@ def _count_value_from_source(stated_span: str, operation: str, model_value: Any)
         if any(
             _joined_to_number(span, range_match.start(g), range_match.end(g)) for g in ("low", "high")
         ):
+            return None
+        # The source must state the range alone: a stray count or a "went from" reading is ambiguous.
+        if not _count_range_is_the_only_count(span, range_match):
+            return None
+        if _count_range_restates_change(span, range_match):
             return None
         return [
             _count_token_value(range_match.group("low")),

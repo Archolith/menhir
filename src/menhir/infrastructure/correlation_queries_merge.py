@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from menhir.domain import merge_delta as md
 from menhir.domain.retention import same_tenant_cypher
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.publish_fence import (
     COPY_NODE_KEY_CYPHER,
     CopyFenced,
@@ -22,6 +22,31 @@ from menhir.infrastructure.correlation_queries_core import (
 
 #: Abstention reason when the write admission refused the merge; ``fence_reason`` says why.
 MERGE_REFUSED_BY_FENCE = "MERGE_REFUSED_BY_ERASE_FENCE"
+
+
+def _mention_tokens_cypher(dialect: CypherDialect) -> str:
+    """The mirrored MENTIONS surface tokens, joined by ``$mention_sep``."""
+    if dialect.native:
+        return (
+            "[(ep:Episodic)-[am:MENTIONS]->(absorbed)\n"
+            "                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL\n"
+            "                  | string.join(CASE WHEN any(sf IN am.surfaces WHERE sf IS NULL)\n"
+            "                               THEN null ELSE ['a', ep.uuid] + am.surfaces END, $mention_sep)]\n"
+            "                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
+            "                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps\n"
+            "                  | string.join(CASE WHEN any(sf IN sm.surfaces WHERE sf IS NULL)\n"
+            "                               THEN null ELSE ['s', sp.uuid] + sm.surfaces END, $mention_sep)]"
+        )
+    return (
+        "[(ep:Episodic)-[am:MENTIONS]->(absorbed)\n"
+        "                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL\n"
+        "                  | reduce(tok = 'a' + $mention_sep + ep.uuid, "
+        "sf IN am.surfaces | tok + $mention_sep + sf)]\n"
+        "                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
+        "                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps\n"
+        "                  | reduce(tok = 's' + $mention_sep + sp.uuid, "
+        "sf IN sm.surfaces | tok + $mention_sep + sf)]"
+    )
 
 
 class CorrelationMergeMixin:
@@ -294,8 +319,9 @@ class CorrelationMergeMixin:
             MATCH (survivor:Entity {uuid: $survivor_uuid})
             MATCH (absorbed:Entity {uuid: $absorbed_uuid})
             // Lock both nodes before reading them: promotion takes no journal lock, and a scope read
-            // before its commit would be written back over it.
-            SET survivor._merge_lock = true, absorbed._merge_lock = true
+            // before its commit would be written back over it. The label write also holds off new
+            // links to the row deleted below (tests/test_neo4j_delete_locks.py).
+            SET absorbed:Entity, survivor._merge_lock = true, absorbed._merge_lock = true
             REMOVE survivor._merge_lock, absorbed._merge_lock
             WITH survivor, absorbed
             // Defense in depth (plan Phase 3): repeat the MUTABLE material predicates inside the
@@ -328,12 +354,7 @@ class CorrelationMergeMixin:
                  // MENTIONS surfaces the merge moves or appends to, one token per edge with surfaces
                  // (side, episode uuid, each surface, joined by $mention_sep); mirrors
                  // merge_snapshot.mention_surface_tokens.
-                 [(ep:Episodic)-[am:MENTIONS]->(absorbed)
-                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL
-                  | reduce(tok = 'a' + $mention_sep + ep.uuid, sf IN am.surfaces | tok + $mention_sep + sf)]
-                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)
-                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps
-                  | reduce(tok = 's' + $mention_sep + sp.uuid, sf IN sm.surfaces | tok + $mention_sep + sf)]
+                 __MENTION_TOKENS__
                      AS live_mention_tokens,
                  // Every relationship the absorbed node has NOW. Only these are deleted at the end,
                  // and the node by plain DELETE: a relationship committed by another writer after
@@ -523,6 +544,8 @@ class CorrelationMergeMixin:
                 "__REL_ID_X__", dialect.element_id("x"),
             ).replace(
                 "__NOW__", dialect.now("merge_now"),
+            ).replace(
+                "__MENTION_TOKENS__", _mention_tokens_cypher(dialect),
             ),
             params={
                 **dialect.now_params("merge_now"),

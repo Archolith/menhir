@@ -11,6 +11,9 @@ facts to other typed entities, plus the anchored self entity, and assert that:
 * one recall profile read reports ``"facts"`` in ``truncated`` and finishes in under a
   second.
 
+Both are wall-clock bounds, so they run in the serial ``timing`` lane, not beside other
+workers' databases on a two-core CI runner.
+
 All names are invented.
 """
 
@@ -33,6 +36,9 @@ from menhir.domain.compact_profile import (
     CompactProfile,
 )
 from menhir.domain.self_identity import self_uuid_for_namespace
+from menhir.infrastructure.evidence_lifecycle_schema import (
+    ensure_evidence_lifecycle_schema,
+)
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.services import recall_entity_profiles
 from menhir.services.entity_profile_service import run_entity_profile_recall
@@ -41,6 +47,8 @@ from menhir.services.recall_entity_profiles import (
     build_recall_profiles,
 )
 from tests._read_timing import fastest_async_read
+
+pytestmark = [pytest.mark.online, pytest.mark.timing]
 
 _NS = "default"
 #: MENTIONS edges seeded per entity, each from its own episode.
@@ -185,6 +193,9 @@ def _seed_facts(store: Any, tag: str, uuid: str) -> None:
 @pytest.fixture
 def scale_graph(store: Any) -> Iterator[list[str]]:
     """Three typed person entities, each with 10,000 mentions and 300 facts."""
+    # Startup creates this schema. Every mention looks up its namespace's erasure fence, which
+    # scans all fences without the unique constraint.
+    ensure_evidence_lifecycle_schema(store)
     tag = f"test-recall-profiles-scale-{uuidlib.uuid4()}"
     uuids = [f"{tag}-e{i}" for i in range(3)]
     _seed_entities(store, tag, uuids)
@@ -206,8 +217,16 @@ def _ranked(uuids: list[str]) -> list[SimpleNamespace]:
     ]
 
 
+def _erasure_records(store: Any) -> dict[str, int]:
+    """Counts of the erasure records every profile read consults, for the failure message."""
+    return {
+        label: int(store.execute(f"MATCH (n:{label}) RETURN count(n) AS c")[0]["c"])
+        for label in ("EvidenceNamespaceFence", "ErasureMarker")
+    }
+
+
 async def _complete_fan_out(
-    adapter: MemoryGraphAdapter, uuids: list[str]
+    store: Any, adapter: MemoryGraphAdapter, uuids: list[str]
 ) -> list[CompactProfile]:
     """Repeat the fan-out until one run builds every profile inside ``_FAN_OUT_LIMIT_S``.
 
@@ -227,11 +246,12 @@ async def _complete_fan_out(
         if returned == uuids and elapsed < _FAN_OUT_LIMIT_S:
             return profiles
         seen.append(f"{len(returned)} profile(s) in {elapsed:.2f}s")
-        assert time.perf_counter() < give_up, f"no run built every profile in time: {seen}"
+        assert time.perf_counter() < give_up, (
+            f"no run built every profile in time: {seen}; {_erasure_records(store)}"
+        )
         await asyncio.sleep(1.0)
 
 
-@pytest.mark.online
 @pytest.mark.timeout(120)  # the retries alone may take 30 s of the default 60
 async def test_recall_profiles_are_ranked_bounded_and_fast(
     store: Any, scale_graph: list[str]
@@ -242,13 +262,12 @@ async def test_recall_profiles_are_ranked_bounded_and_fast(
     # Warm the query-plan cache with the timed read path: Neo4j compiles each query shape once
     # per server (~3 s cold), and the budget is for warm serving.
     await run_entity_profile_recall(adapter, subject=scale_graph[-1], namespace=_NS)
-    profiles = await _complete_fan_out(adapter, scale_graph)
+    profiles = await _complete_fan_out(store, adapter, scale_graph)
     for profile in profiles:
         assert len(profile.relations) <= MAX_COMPACT_RELATIONS
         assert len(profile.names) <= MAX_COMPACT_NAMES
 
 
-@pytest.mark.online
 async def test_recall_profile_reports_truncated_facts_and_is_fast(
     store: Any, scale_graph: list[str]
 ) -> None:

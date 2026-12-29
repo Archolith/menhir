@@ -541,7 +541,7 @@
   },
   "src/menhir/infrastructure/falkor.py": {
     "construction": 9,
-    "driver": 4,
+    "driver": 5,
     "query": 6
   },
   "src/menhir/infrastructure/falkor_backend/__init__.py": {
@@ -665,6 +665,10 @@
   "src/menhir/infrastructure/falkor_backend/verbatim_replay.py": {
     "query": 3
   },
+  "src/menhir/infrastructure/falkor_edge_indexes.py": {
+    "construction": 1,
+    "query": 2
+  },
   "src/menhir/infrastructure/falkor_schema.py": {
     "construction": 3,
     "query": 22
@@ -695,6 +699,9 @@
   "src/menhir/infrastructure/graphiti_edge_invalidation.py": {
     "driver": 2,
     "query": 2
+  },
+  "src/menhir/infrastructure/graphiti_keyword_search.py": {
+    "query": 3
   },
   "src/menhir/infrastructure/graphiti_vector_search.py": {
     "driver": 1,
@@ -808,7 +815,7 @@
     "query": 2
   },
   "src/menhir/infrastructure/neo4j_backend/schema_structure.py": {
-    "query": 5,
+    "query": 6,
     "schema": 1,
     "transaction": 3
   },
@@ -883,8 +890,8 @@
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
-    "driver": 27,
-    "query": 14
+    "driver": 28,
+    "query": 15
   },
   "src/menhir/infrastructure/structure_queries_project.py": {
     "driver": 1,

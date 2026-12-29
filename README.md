@@ -360,15 +360,18 @@ Before you store anything, [`docs/your-data.md`](docs/your-data.md) lists what M
   pure Python and needs no compiler, but it fails under `--only-binary=:all:`. Allow it with
   `--no-binary=pyyaml`, or use 3.12-3.14, where every dependency has a wheel.
 - A graph store, one of:
-  - **Embedded FalkorDBLite**: no Docker and no database server. It comes with the
+  - **Embedded FalkorDBLite (experimental)**: no Docker and no database server. It comes with the
     `archolith-menhir[falkor]` extra and keeps the graph in one file in the state directory. It
     needs Linux with glibc 2.39 or newer, natively or under WSL2 (Debian 13, Ubuntu 24.04 and
     newer); macOS is untested. Native Windows and older Linux, Debian 12 and Ubuntu 22.04
-    included, must use Neo4j (`menhir setup` checks this). The extra pulls upstream FalkorDB and Redis
+    included, must use Neo4j (`menhir setup` checks this). FalkorDB ships experimental. Neo4j is
+    the supported default; use Neo4j for data you depend on. Some features differ between
+    backends. The extra pulls upstream FalkorDB and Redis
     binaries under their own licenses ([post-install](docs/post-install.md)).
-  - **Neo4j** 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and
-    dynamic labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need
-    Docker on the machine running `menhir` for that, and nothing else.
+  - **Neo4j** 2026.11 or newer with APOC. Neo4j 5 is no longer supported; an existing database
+    [upgrades one way](docs/post-install.md#moving-from-neo4j-5).
+    `menhir up --compose-neo4j` starts one for you; you need Docker on the machine running
+    `menhir` for that, and nothing else.
 - a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or OpenAI
 
 ### Install and start
@@ -659,9 +662,11 @@ and names the fix: create a clean virtual environment (or uninstall both `graphi
 `menhir setup` is the idempotent post-install step. It creates `.env` only when missing and,
 in a checkout, enables the repository-managed Git hooks without replacing a custom hooks path
 (outside a checkout there is no working tree, so that step reports itself skipped).
-Add `--backend falkor` for the embedded store or `--compose-neo4j` to target the root
-`docker-compose.yml` Neo4j, and `--provider local|openai` to write a consistent LLM provider
-block; re-running never overwrites a filled-in API key or password.
+On a fresh interactive run, setup suggests `neo4j` as the default backend and keeps a backend
+that is already configured. Add `--backend falkor` for the experimental embedded store or
+`--compose-neo4j` to target the root `docker-compose.yml` Neo4j, and `--provider local|openai`
+to write a consistent LLM provider block; re-running never overwrites a filled-in API key or
+password.
 Run `menhir setup --check` to audit without changing anything. Runtime, MCP client, optional agent
 hook, and Windows watchdog steps are listed in [`docs/post-install.md`](docs/post-install.md).
 
@@ -677,7 +682,7 @@ the same machine.
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `MENHIR_GRAPH_BACKEND` | `neo4j`, or `falkor` for the embedded store | `neo4j` |
+| `MENHIR_GRAPH_BACKEND` | `neo4j` (supported default), or `falkor` (experimental; some features differ) | `neo4j` |
 | `MENHIR_FALKOR_PATH` | Absolute path of the embedded graph file, with `falkor` | `menhir.rdb` in the state directory |
 | `NEO4J_URI` | Neo4j connection | `bolt://localhost:7687` |
 | `NEO4J_USER` | Neo4j user | `neo4j` |
@@ -695,7 +700,9 @@ telemetry, and experimental flags.
 
 With `MENHIR_GRAPH_BACKEND=falkor`, skip this step: Menhir opens the embedded graph file itself.
 
-The root compose file starts a local Neo4j 5 (5.26+) instance with APOC:
+The root compose file starts a local Neo4j 2026.11.0 instance with APOC. If its data volume was
+made by Neo4j 5, the first start upgrades it for good, so
+[back it up first](docs/post-install.md#moving-from-neo4j-5):
 
 ```bash
 docker compose up -d

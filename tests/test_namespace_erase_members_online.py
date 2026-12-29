@@ -4,8 +4,8 @@ Both engines (Neo4j through ``test_neo4j_repo``, FalkorDBLite per test), the rea
 real statements. Marked ``online``: CI runs them, they skip locally without infrastructure. Every
 node carries a per-test tag and the rig cleans up after itself.
 
-Scenario to test map: T1 ``test_the_list_covers_everything_*``; T2 ``test_a_node_added_after_listing_*``
-and ``test_a_node_without_identity_*``; T3 ``test_without_a_new_node_the_result_matches_no_members``;
+Scenario to test map: T1 ``test_the_list_covers_everything_*``; T2 ``test_a_node_without_identity_*``
+and ``test_namespace_erase_new_nodes_online.py``; T3 ``test_without_a_new_node_the_result_matches_no_members``;
 T4 ``test_retry_*``; T5 ``test_a_node_added_between_check_and_statement_*`` and
 ``test_three_changing_rounds_*``; T6 ``test_watermarks_and_read_markers_created_after_listing_*``;
 T8 ``test_the_list_and_the_error_hold_no_raw_text``.
@@ -250,93 +250,8 @@ def test_the_list_and_the_error_hold_no_raw_text(rig: _Rig) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
-# T2: a node added after the listing is refused and nothing else changes
+# T2: a node without identity (nodes with one: test_namespace_erase_new_nodes_online.py)
 # ---------------------------------------------------------------------------------------------
-_E = "group_id: $ns, namespace: $ns, test_tag: $tag"
-_WA = "MATCH (wa:WorkArtifact {artifact_uuid: $t + '-wa'}) CREATE (wa)-"
-#: label -> (which delete removes it, Cypher that adds one unlisted node of it to a ``_seed_all`` graph)
-_NEW_NODES: dict[str, tuple[str, str]] = {
-    "Episodic": ("delete", f"CREATE (:Episodic {{uuid: $u, {_E}}})"),
-    "Entity": ("delete", f"CREATE (:Entity {{uuid: $u, name: 'x', {_E}}})"),
-    "Todo": ("delete", "CREATE (:Todo {uuid: $u, namespace: $ns, title: 'x', test_tag: $tag})"),
-    "TodoLocation": (
-        "delete",
-        "MATCH (td:Todo {uuid: $t + '-todo'}) CREATE (td)-[:HAS_LOCATION]->"
-        "(:TodoLocation {ordinal: 9, project: 'p', path: 'z.py', kind: 'file', test_tag: $tag})",
-    ),
-    "WorkArtifact": ("delete", f"CREATE (:WorkArtifact {{artifact_uuid: $u, {_E}}})"),
-    "ArtifactSource": (
-        "delete", _WA + "[:EMBODIED_IN]->(:ArtifactSource {source_uuid: $u, namespace: $ns, test_tag: $tag})"),
-    "ArtifactLocation": (
-        "delete",
-        _WA + "[:HAS_LOCATION]->(:ArtifactLocation {ordinal: 9, project: 'p', path: 'z.md', kind: 'file', "
-        "test_tag: $tag})",
-    ),
-    "OpenQuestion": (
-        "delete", _WA + "[:HAS_OPEN_QUESTION]->(:OpenQuestion {question_uuid: $u, namespace: $ns, test_tag: $tag})"),
-    "ArtifactDeclaration": (
-        "delete",
-        _WA + "[:DECLARES]->(:ArtifactDeclaration {declaration_uuid: $u, namespace: $ns, test_tag: $tag})",
-    ),
-    "TypedAssertion": ("delete", f"CREATE (:TypedAssertion {{assertion_id: $u, assertion_key: $u, {_E}}})"),
-    "TypedAssertionHead": ("delete", f"CREATE (:TypedAssertionHead {{source_key: $u, {_E}}})"),
-    "TypedEventAssertion": ("delete", f"CREATE (:TypedEventAssertion {{assertion_id: $u, {_E}}})"),
-    "TypedEventAssertionHead": ("delete", f"CREATE (:TypedEventAssertionHead {{source_key: $u, {_E}}})"),
-    "DerivedRederiveRepair": (
-        "delete", f"CREATE (:DerivedRederiveRepair {{repair_key: $u, status: 'pending', {_E}}})"),
-    "EvidencePublicationIntent": ("delete", f"CREATE (:EvidencePublicationIntent {{intent_key: $u, {_E}}})"),
-    "CountingFlagState": (
-        "delete", "CREATE (:CountingFlagState {namespace_key: $u, group_id: $ns, test_tag: $tag})"),
-    "TurnEvidence": ("purge", "CREATE (:TurnEvidence {turn_id: $u, namespace: $ns, test_tag: $tag})"),
-    "TypedAssertion(purge)": ("purge", f"CREATE (:TypedAssertion {{assertion_id: $u, assertion_key: $u, {_E}}})"),
-    "TypedAssertionHead(purge)": (
-        "purge",
-        "MATCH (a:TypedAssertion {assertion_id: $t + '-as'}) "
-        f"CREATE (:TypedAssertionHead {{source_key: $u, {_E}}})-[:HAS_VERSION]->(a)",
-    ),
-    "TypedEventAssertion(purge)": ("purge", f"CREATE (:TypedEventAssertion {{assertion_id: $u, {_E}}})"),
-    "TypedEventAssertionHead(purge)": (
-        "purge",
-        "MATCH (a:TypedEventAssertion {assertion_id: $t + '-ev'}) "
-        f"CREATE (:TypedEventAssertionHead {{source_key: $u, {_E}}})-[:HAS_VERSION]->(a)",
-    ),
-    "OutsideAssertion": (
-        "purge",
-        "MATCH (turn:TurnEvidence {turn_id: $t + '-t1'}) CREATE (turn)-[:FOUNDS]->"
-        "(:TypedAssertion {assertion_id: $u, assertion_key: $u, namespace: $other, group_id: $other, "
-        "test_tag: $tag})",
-    ),
-    "AssertionRebind": (
-        "purge",
-        "CREATE (:AssertionRebind {rebind_key: $u, assertion_id: $t + '-out', namespace: $other, test_tag: $tag})",
-    ),
-    "ScalarProjectionRepair": (
-        "purge",
-        f"CREATE (:ScalarProjectionRepair {{repair_key: $u, operation_id: 'another-op:1', status: 'pending', {_E}}})",
-    ),
-    "ViewProjectionRepair": (
-        "purge",
-        f"CREATE (:ViewProjectionRepair {{repair_key: $u, operation_id: 'another-op:1', status: 'pending', {_E}}})",
-    ),
-}
-
-
-@pytest.mark.parametrize("label", sorted(_NEW_NODES))
-def test_a_node_added_after_listing_is_refused_and_the_graph_is_unchanged(rig: _Rig, label: str) -> None:
-    which, create = _NEW_NODES[label]
-    _seed_all(rig)
-    members = _list(rig)
-    _create(rig, create, u=f"{rig.tag}-new", t=rig.tag, other=f"{rig.tag}-other")
-    before = _graph(rig)
-    attempt = _attempt(rig, members)
-    with pytest.raises(ErasureUnlistedMembersError):
-        if which == "delete":
-            rig.adapter.delete_namespace(rig.ns, namespace=rig.ns, attempt=attempt)
-        else:
-            rig.adapter.purge_turn_evidence(rig.ns, attempt=attempt)
-    assert _graph(rig) == before
-
-
 def test_a_node_without_identity_is_refused_the_same_way(rig: _Rig) -> None:
     _seed(rig)
     members = _list(rig)

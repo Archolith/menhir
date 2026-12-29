@@ -21,6 +21,7 @@ _request_tier: ContextVar[str] = ContextVar("menhir_request_tier", default="")
 _request_tool_allowlist: ContextVar[frozenset[str] | None] = ContextVar(
     "menhir_request_tool_allowlist", default=None
 )
+_call_time_limit: ContextVar[float | None] = ContextVar("menhir_call_time_limit", default=None)
 
 
 def bind_request_session(session: MemorySession) -> Token[MemorySession | None]:
@@ -108,3 +109,17 @@ def reset_request_tool_allowlist(token: Token[frozenset[str] | None]) -> None:
 def get_request_tool_allowlist() -> frozenset[str] | None:
     """Return a policy allowlist, distinguishing unbound from deny-all."""
     return _request_tool_allowlist.get()
+
+
+def bind_call_time_limit(seconds: float) -> Token[float | None]:
+    """Bind how long the current MCP call may run, so an HTTP client under it waits as long."""
+    return _call_time_limit.set(seconds)
+
+
+def reset_call_time_limit(token: Token[float | None]) -> None:
+    _call_time_limit.reset(token)
+
+
+def get_call_time_limit() -> float | None:
+    """Return the current MCP call's limit in seconds, or None outside one."""
+    return _call_time_limit.get()

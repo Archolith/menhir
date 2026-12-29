@@ -26,6 +26,7 @@ from menhir.domain.ingest import (
     is_constraint_violation,
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.schema import reported_constraint_type
 from menhir.services.ingest_intake import IngestIntakeMixin
 
 pytestmark = pytest.mark.online
@@ -153,7 +154,7 @@ def test_constraint_exists_and_raw_duplicate_is_recognised_as_violation(env):
         "SHOW CONSTRAINTS YIELD name, type, labelsOrTypes, properties "
         "WHERE name = 'episodic_ingest_key_unique' RETURN type, labelsOrTypes, properties")
     assert len(rows) == 1
-    assert rows[0]["type"] == "UNIQUENESS"
+    assert reported_constraint_type(rows[0]["type"]) == "UNIQUENESS"
     assert list(rows[0]["labelsOrTypes"]) == ["Episodic"]
     assert list(rows[0]["properties"]) == ["ingest_key"]
 

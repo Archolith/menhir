@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from menhir.domain.secret_scrub import ensure_scrubbed
 from menhir.domain.truth.kinds import SOURCE_CONFIDENCE_AGENT
-from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for
 from menhir.infrastructure.project_identity_binding import NestedTarget
 from menhir.infrastructure.project_scanner import (
     ProjectScanResult,
@@ -498,8 +498,12 @@ class StructureWritesMixin:
         return edges
 
     @property
+    def _dialect(self) -> CypherDialect:
+        return dialect_for(self.neo4j)
+
+    @property
     def _edge_clock_expression(self) -> str:
-        return dialect_for(self.neo4j).now("now")
+        return self._dialect.now("now")
 
     def _write_edges_batch(
         self,

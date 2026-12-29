@@ -42,7 +42,7 @@
     },
     {
       "id": "I3",
-      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:407-414), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
+      "text": "Callers of log_recall_query are BaseJsonTool.render_recall_json (watched contracts_tool.py:409-416), which passes every JSON recall response to it before rendering (a payload with no query, as from read_flagged_memories, is not logged), and build_context (watched tools/recall/build_context.py:163-175), which calls it off the event loop with asyncio.to_thread and supplies items built from the packed memory_ids plus {'namespace': ...}. Both paths are logged, so build_context responses are in the query log like the JSON recall tools. recall_query_log.py imports menhir.config and menhir.mcp.telemetry inside the function."
     },
     {
       "id": "I4",
