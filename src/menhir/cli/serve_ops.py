@@ -2,7 +2,7 @@
 
 Extracted verbatim from `menhir/cli/__init__.py`; that package re-exports the public
 names (`serve`, `serve_watch`, `EXIT_PORT_IN_USE`, `EXIT_EMBEDDING_MISMATCH`,
-`STARTUP_GRACE_S`) so existing `from menhir.cli import ...` sites keep working.
+`EXIT_NEO4J_UNSUPPORTED`, `STARTUP_GRACE_S`) so existing `from menhir.cli import ...` sites keep working.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import typer
 
+from menhir.infrastructure.neo4j_version import Neo4jServerTooOld
 from menhir.infrastructure.logging_config import (
     build_logging_config,
     configure_logging,
@@ -31,6 +32,10 @@ EXIT_PORT_IN_USE = 3
 # embeddings stored in the graph" (dimension mismatch). Like EXIT_PORT_IN_USE it is
 # terminal: retrying cannot fix it, so `serve-watch` stops instead of crash-looping.
 EXIT_EMBEDDING_MISMATCH = 4
+
+# Distinct `serve` exit code meaning "the Neo4j server is older than the supported minimum".
+# Terminal too: a restart cannot upgrade the database server.
+EXIT_NEO4J_UNSUPPORTED = 5
 
 # Seconds a freshly-spawned `serve` child must survive before the watchdog claims
 # `.server.pid` for it. A redundant server exits near-instantly on port-in-use, so
@@ -184,6 +189,11 @@ def serve(
                 )
     except SystemExit:
         raise
+    except Neo4jServerTooOld as exc:
+        # Not an infra blip: the server answered and is unsupported. Nothing was changed.
+        logger.error("%s", exc)
+        print(f"menhir serve: {exc}", file=sys.stderr, flush=True)
+        raise SystemExit(EXIT_NEO4J_UNSUPPORTED) from None
     except Exception as exc:  # noqa: BLE001 — best-effort; never false-block on infra errors
         logger.debug("Embedding compatibility preflight skipped: %s", exc)
     else:
@@ -417,6 +427,14 @@ def serve_watch(
                     "serve-watch: embedding dimension mismatch — a restart cannot "
                     "fix this. Stopping. Repair the embeddings (see the banner above) "
                     "then start the server again."
+                )
+                break
+
+            if exit_code == EXIT_NEO4J_UNSUPPORTED:
+                logger.error(
+                    "serve-watch: this Neo4j server is not supported - a restart cannot "
+                    "fix this. Stopping. Upgrade Neo4j (see the message above), then "
+                    "start the server again."
                 )
                 break
 

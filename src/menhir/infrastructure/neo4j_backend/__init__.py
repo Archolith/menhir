@@ -7,12 +7,17 @@ and composes the mixins preserving the original public surface.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import (
     Any,
     ClassVar,
 )
 
 from menhir.infrastructure.graph_backend import GraphBackend
+from menhir.infrastructure.neo4j_version import (
+    require_supported_server,
+    require_supported_server_async,
+)
 
 from menhir.infrastructure.neo4j_backend.core import (
     _SUBJECT_EXPORT_NAMESPACE,
@@ -53,6 +58,7 @@ class Neo4jBackend(FactoriesMixin, ProjectionMixin, MemoryReadMixin, SchemaStruc
             uri, auth=(user, password), connection_timeout=5.0, **DRIVER_NOTIFICATION_CONFIG
         )
         try:
+            require_supported_server(driver)
             with driver.session() as session:
                 row = session.run("RETURN 1 AS ok").single()
                 return bool(row and row.get("ok") == 1)
@@ -77,13 +83,66 @@ class Neo4jBackend(FactoriesMixin, ProjectionMixin, MemoryReadMixin, SchemaStruc
 
         from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
+        class _GuardedSession:
+            """Async session that confirms the server version before its first statement."""
+
+            def __init__(self, driver: "MenhirNeo4jDriver", session: Any) -> None:
+                self._driver = driver
+                self._session = session
+
+            async def __aenter__(self) -> "_GuardedSession":
+                await self._driver._ensure_supported()
+                await self._session.__aenter__()
+                return self
+
+            async def __aexit__(self, *exc: Any) -> Any:
+                return await self._session.__aexit__(*exc)
+
+            def __getattr__(self, name: str) -> Any:
+                attr = getattr(self._session, name)
+                if name not in ("run", "execute_read", "execute_write", "begin_transaction"):
+                    return attr
+
+                async def guarded(*args: Any, **kwargs: Any) -> Any:
+                    await self._driver._ensure_supported()
+                    return await attr(*args, **kwargs)
+
+                return guarded
+
         class MenhirNeo4jDriver(Neo4jDriver):
             """Neo4jDriver whose searches run through Menhir's operations, one instance for life.
 
             ``clone`` is the base ``GraphDriver.clone`` (returns self), so a clone searches the same way.
+
+            The base constructor schedules an index build as a background task, so every statement
+            path here first reads the server version over the driver's own connection and refuses
+            a server older than the minimum (see ``neo4j_version``).
             """
 
             _menhir_search_ops: MenhirSearchOperations | None = None
+            _menhir_supported: bool = False
+
+            async def _ensure_supported(self) -> None:
+                if not self._menhir_supported:
+                    await require_supported_server_async(self.client)
+                    self._menhir_supported = True
+
+            async def build_indices_and_constraints(self, delete_existing: bool = False) -> None:
+                await self._ensure_supported()
+                await super().build_indices_and_constraints(delete_existing)
+
+            async def execute_query(self, cypher_query_: Any, **kwargs: Any) -> Any:
+                await self._ensure_supported()
+                return await super().execute_query(cypher_query_, **kwargs)
+
+            def session(self, database: str | None = None) -> Any:
+                return _GuardedSession(self, super().session(database))
+
+            @asynccontextmanager
+            async def transaction(self) -> Any:
+                await self._ensure_supported()
+                async with super().transaction() as tx:
+                    yield tx
 
             @property
             def search_ops(self) -> MenhirSearchOperations:

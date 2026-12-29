@@ -165,6 +165,8 @@ def tier_report(capabilities: object, settings: object, *, falkor_problem: str |
             bool(getattr(capabilities, "neo4j_ready", False)),
             "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
             if getattr(capabilities, "neo4j_status", "") == "unauthorized"
+            else "Neo4j is older than 2026.11 -- upgrade it (docs/post-install.md, 'Moving from Neo4j 5')"
+            if getattr(capabilities, "neo4j_status", "") == "unsupported_version"
             else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)",
         )
     )
@@ -623,7 +625,7 @@ def up(
                 load_dotenv(resolved_env, override=False)
 
             from menhir.config import MemorySettings
-            from menhir.core.runtime_preflight import probe_neo4j
+            from menhir.core.runtime_preflight import last_neo4j_detail, probe_neo4j
             from menhir.infrastructure import graph_backend
 
             settings = MemorySettings.from_env()
@@ -668,6 +670,8 @@ def up(
                     )
                     if status == "unauthorized":
                         typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
+                    elif status == "unsupported_version":
+                        typer.echo(f"[neo4j] {last_neo4j_detail()}", err=True)
                     elif status != "ok":
                         typer.echo("[neo4j] not answering yet", err=True)
 
