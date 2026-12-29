@@ -304,8 +304,10 @@ class MemorySettings(MemorySettingsValidationMixin, MemorySettingsEnvMixin):
     #: server's chat_template_kwargs); empty = nothing added.
     personal_memory_consolidation_chat_extra_body: str = ""
     #: Per-request timeout (seconds) for the personal-memory chat; 0 = the sync-chat default (30 s).
+    #: One call reads a page of up to 500 turns, and replies of 48 s were seen on real namespaces. A
+    #: timeout fails the namespace and its page is sent (and paid for) again on the next run.
     #: Raise it for a slow local server.
-    personal_memory_consolidation_chat_timeout_s: float = 0.0
+    personal_memory_consolidation_chat_timeout_s: float = 120.0
     # ScalarStateView typed-scalar shadow path (Piece C.4.3), gated inside the same consolidation job.
     # When on, the job also extracts typed
     # scalars, binds them to resolved entities, and persists :TypedAssertion + rebuilds ScalarStateViews
