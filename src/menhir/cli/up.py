@@ -10,26 +10,31 @@ from __future__ import annotations
 
 import io
 import logging
+import socket
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlparse
 
 import typer
 
 from menhir.cli.setup import SetupError, apply_setup, find_home
+from menhir.cli.up_error import UpError
+
+if TYPE_CHECKING:
+    from menhir.cli.neo4j_upgrade import StartResult
 
 DEFAULT_WAIT_TIMEOUT_S = 60.0
+_UPGRADE_WAIT_TIMEOUT_S = 600.0
 _POLL_INTERVAL_S = 2.0
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
-
-
-class UpError(RuntimeError):
-    """Raised when `menhir up` cannot continue safely."""
+_PROBE_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "127.0.0.1"}
 
 
 def neo4j_is_loopback(uri: str) -> bool:
@@ -37,23 +42,48 @@ def neo4j_is_loopback(uri: str) -> bool:
     return host in _LOOPBACK_HOSTS
 
 
+def ensure_compose_file(repo: Path) -> Path:
+    """The compose file in *repo*, writing the bundled one when it is missing."""
+
+    compose_file = repo / "docker-compose.yml"
+    if compose_file.is_file():
+        return compose_file
+    # Outside a checkout there is no repository compose file, so write the bundled one
+    # into the same directory `.env` lives in. Its credentials are COMPOSE_NEO4J_KEYS,
+    # which setup has already written to `.env`.
+    from menhir.cli.setup import _GENERATED_COMPOSE
+
+    try:
+        compose_file.write_text(_GENERATED_COMPOSE, encoding="utf-8", newline="\n")
+    except OSError as exc:
+        raise UpError(f"--compose-neo4j needs {compose_file}, which could not be written: {exc}") from exc
+    return compose_file
+
+
+def _never_started(compose: list[str], run: Callable[..., subprocess.CompletedProcess[str]]) -> bool:
+    """True when the Neo4j container was created but could not start, for example on a taken port.
+
+    Docker leaves such a container without a network and compose reuses it, so Neo4j would stop
+    seconds after the next start. Neo4j never ran in it, so replacing it loses nothing.
+    """
+    listed = run(
+        [*compose, "ps", "-a", "--status", "created", "-q", "neo4j"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return listed.returncode == 0 and bool((listed.stdout or "").strip())
+
+
 def compose_neo4j_up(repo: Path, *, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run) -> str:
     """Start the root compose file's Neo4j service. Returns a one-line description."""
 
-    compose_file = repo / "docker-compose.yml"
-    if not compose_file.is_file():
-        # Outside a checkout there is no repository compose file, so write the bundled one
-        # into the same directory `.env` lives in. Its credentials are COMPOSE_NEO4J_KEYS,
-        # which setup has already written to `.env`.
-        from menhir.cli.setup import _GENERATED_COMPOSE
-
-        try:
-            compose_file.write_text(_GENERATED_COMPOSE, encoding="utf-8", newline="\n")
-        except OSError as exc:
-            raise UpError(f"--compose-neo4j needs {compose_file}, which could not be written: {exc}") from exc
+    compose_file = ensure_compose_file(repo)
+    compose = ["docker", "compose", "-f", str(compose_file)]
     try:
+        recreate = ["--force-recreate"] if _never_started(compose, run) else []
         result = run(
-            ["docker", "compose", "-f", str(compose_file), "up", "-d", "neo4j"],
+            [*compose, "up", "-d", *recreate, "neo4j"],
             text=True,
             capture_output=True,
             check=False,
@@ -64,6 +94,64 @@ def compose_neo4j_up(repo: Path, *, run: Callable[..., subprocess.CompletedProce
         detail = (result.stderr or result.stdout or "").strip().splitlines()
         raise UpError("docker compose up failed: " + (detail[-1] if detail else f"exit {result.returncode}"))
     return f"docker compose up -d neo4j ({compose_file})"
+
+
+def _serve_bind(host: str | None, port: int | None) -> tuple[str, int]:
+    """The host and port `serve` would bind: the passed values, else the configured defaults."""
+    from menhir.config import MemorySettings
+
+    settings = MemorySettings.from_env()
+    return host or settings.api_host, port or settings.api_port
+
+
+def _port_in_use(host: str, port: int) -> bool:
+    """True when a connection to *host*:*port* is accepted; a wildcard bind is probed on loopback."""
+    target = _PROBE_HOSTS.get(host, host)
+    family = socket.AF_INET6 if ":" in target else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.settimeout(1.0)
+        return sock.connect_ex((target, port)) == 0
+
+
+def start_compose_neo4j(checkout: Path, *, host: str | None, port: int | None) -> StartResult:
+    """Start compose Neo4j through the guided upgrade flow and return its result."""
+    from menhir.cli.neo4j_upgrade import UpgradeEnv, guided_start
+    from menhir.config.graph_backend_config import resolve_env_file
+    from menhir.infrastructure.paths import state_dir
+
+    compose_file = ensure_compose_file(checkout)
+    menhir_host, menhir_port = _serve_bind(host, port)
+    env = UpgradeEnv(
+        state_dir=state_dir(),
+        env_file=resolve_env_file(checkout),
+        menhir_host=menhir_host,
+        menhir_port=menhir_port,
+        run=subprocess.run,
+        confirm=lambda question: typer.confirm(question, default=False),
+        is_tty=sys.stdin.isatty,
+        port_in_use=_port_in_use,
+        start=lambda: compose_neo4j_up(checkout),
+        say=typer.echo,
+        now=lambda: datetime.now(timezone.utc),
+    )
+    return guided_start(compose_file, env)
+
+
+def _check_upgrade_needed(checkout: Path) -> bool:
+    """--check: one read-only docker check; echo a sentence and return True when an upgrade waits."""
+    compose_file = checkout / "docker-compose.yml"
+    if not compose_file.is_file():
+        return False
+    from menhir.cli.neo4j_upgrade import check_report
+
+    try:
+        sentence = check_report(compose_file, subprocess.run)
+    except UpError:
+        return False  # docker missing or unavailable: keep today's --check output
+    if sentence is None:
+        return False
+    typer.echo(f"[neo4j] {sentence}")
+    return True
 
 
 def wait_for_neo4j(
@@ -630,6 +718,7 @@ def up(
             from menhir.infrastructure import graph_backend
 
             settings = MemorySettings.from_env()
+            upgrade_needed = False
 
             backend = graph_backend.selected_graph_backend(settings)
             if backend == "falkor":
@@ -642,6 +731,7 @@ def up(
                 typer.echo(_falkor_store_line(store_path, check=check))
             else:
                 # 2. Neo4j via the root compose file, only when asked and only for a loopback URI
+                upgraded = False
                 if compose_neo4j:
                     if not neo4j_is_loopback(settings.neo4j_uri):
                         raise UpError(
@@ -652,27 +742,42 @@ def up(
                         if write_line is not None:
                             typer.echo(write_line)
                         typer.echo("[neo4j] would run: docker compose up -d neo4j (skipped by --check)")
+                        upgrade_needed = _check_upgrade_needed(checkout)
                     else:
-                        typer.echo(f"[neo4j] {compose_neo4j_up(checkout)}")
+                        started = start_compose_neo4j(checkout, host=host, port=port)
+                        upgraded = started.upgraded
+                        typer.echo(f"[neo4j] {started.description}")
+                        if started.upgraded:
+                            typer.echo(
+                                f"[neo4j] backup is in {started.backup}; "
+                                "keep it until the memories have been checked."
+                            )
 
                 # 3. wait for Bolt (skipped under --check when we did not start anything)
                 if not check or not compose_neo4j:
+                    wait_s = max(wait_timeout, _UPGRADE_WAIT_TIMEOUT_S) if upgraded else wait_timeout
                     if check:
                         typer.echo(f"[neo4j] probing {settings.neo4j_uri} ...")
                     else:
-                        typer.echo(f"[neo4j] waiting up to {wait_timeout:.0f}s for {settings.neo4j_uri} ...")
+                        typer.echo(f"[neo4j] waiting up to {wait_s:.0f}s for {settings.neo4j_uri} ...")
                     connection = graph_backend.neo4j_connection_options(settings)
                     status = wait_for_neo4j(
                         uri=connection["uri"],
                         user=connection["user"],
                         password=connection["password"],
-                        timeout_s=wait_timeout if not check else 0.0,
+                        timeout_s=wait_s if not check else 0.0,
                         probe=probe_neo4j,
                     )
                     if status == "unauthorized":
                         typer.echo("[neo4j] reached, but it rejected NEO4J_USER/NEO4J_PASSWORD", err=True)
                     elif status == "unsupported_version":
                         typer.echo(f"[neo4j] {last_neo4j_detail()}", err=True)
+                        if neo4j_is_loopback(settings.neo4j_uri):
+                            typer.echo(
+                                "[neo4j] if this Neo4j comes from Menhir's docker-compose.yml, "
+                                "`menhir up --compose-neo4j` backs it up and upgrades it.",
+                                err=True,
+                            )
                     elif status != "ok":
                         typer.echo("[neo4j] not answering yet", err=True)
 
@@ -698,7 +803,7 @@ def up(
                     wait_timeout=wait_timeout,
                 )
                 typer.echo(next_step_hint(blocking, backend=backend, command=command))
-                raise typer.Exit(1 if blocking else 0)
+                raise typer.Exit(1 if blocking or upgrade_needed else 0)
             if blocking:
                 message = "menhir up: fix the MISS lines above and re-run."
                 if degraded and not cannot_start(capabilities):
@@ -737,10 +842,12 @@ __all__ = [
     "cannot_enrich",
     "cannot_start",
     "compose_neo4j_up",
+    "ensure_compose_file",
     "neo4j_is_loopback",
     "next_step_hint",
     "render_report",
     "report_readiness",
+    "start_compose_neo4j",
     "tier_report",
     "up",
     "wait_for_neo4j",

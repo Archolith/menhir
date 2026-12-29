@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from menhir.cli import app
 from menhir.cli import up as up_module
+from menhir.cli.neo4j_upgrade import StartResult
 from menhir.cli.up import (
     UpError,
     compose_neo4j_up,
@@ -135,8 +136,33 @@ def test_compose_neo4j_up_requires_docker(tmp_path: Path) -> None:
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     assert "docker compose up -d neo4j" in compose_neo4j_up(tmp_path, run=_ok)
-    assert seen[0][:3] == ["docker", "compose", "-f"]
-    assert seen[0][-3:] == ["up", "-d", "neo4j"]
+    assert seen[-1][:3] == ["docker", "compose", "-f"]
+    assert seen[-1][-3:] == ["up", "-d", "neo4j"]
+
+
+@pytest.mark.parametrize(
+    ("code", "listed", "want"),
+    [
+        (0, "85b322d863ef\n", ["up", "-d", "--force-recreate", "neo4j"]),
+        (0, "", ["up", "-d", "neo4j"]),
+        (1, "", ["up", "-d", "neo4j"]),
+    ],
+)
+def test_compose_neo4j_up_replaces_a_container_that_never_started(
+    tmp_path: Path, code: int, listed: str, want: list[str]
+) -> None:
+    """After a failed first start docker keeps a container with no network; reusing it kills Neo4j."""
+    (tmp_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    seen: list[list[str]] = []
+
+    def _run(cmd, **k):
+        seen.append(cmd)
+        is_ps = "ps" in cmd
+        return subprocess.CompletedProcess(cmd, code if is_ps else 0, stdout=listed if is_ps else "", stderr="")
+
+    compose_neo4j_up(tmp_path, run=_run)
+    assert seen[0][3:] == [str(tmp_path / "docker-compose.yml"), "ps", "-a", "--status", "created", "-q", "neo4j"]
+    assert seen[-1][-len(want):] == want
 
 
 def test_tier_report_names_the_env_keys_behind_each_miss() -> None:
@@ -212,7 +238,11 @@ def test_up_starts_compose_waits_and_hands_off_to_serve(
     (repo / "docker-compose.yml").write_text("services: {neo4j: {}}\n", encoding="utf-8")
     served: list[object] = []
     composed: list[Path] = []
-    monkeypatch.setattr(up_module, "compose_neo4j_up", lambda checkout: composed.append(checkout) or "started")
+    monkeypatch.setattr(
+        up_module,
+        "start_compose_neo4j",
+        lambda checkout, *, host, port: composed.append(checkout) or StartResult("started", False, None),
+    )
     monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
     monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
 
@@ -226,6 +256,56 @@ def test_up_starts_compose_waits_and_hands_off_to_serve(
     assert composed == [repo.resolve()]
     assert served == [{"host": None, "port": 8123}]
     assert "startup mode: full" in result.output
+
+
+def test_up_after_upgrade_waits_at_least_600s_and_names_the_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_env
+) -> None:
+    repo = _checkout(tmp_path)
+    (repo / "docker-compose.yml").write_text("services: {neo4j: {}}\n", encoding="utf-8")
+    backup = tmp_path / "menhir-backup-20261229T000000Z"
+    waits: list[float] = []
+    monkeypatch.setattr(
+        up_module,
+        "start_compose_neo4j",
+        lambda checkout, *, host, port: StartResult("started", True, backup),
+    )
+    monkeypatch.setattr(
+        up_module, "wait_for_neo4j", lambda **kw: waits.append(kw["timeout_s"]) or "ok"
+    )
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "ok")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(
+        app, ["up", "--repo", str(repo), "--compose-neo4j", "--wait-timeout", "30"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert waits == [600.0]
+    assert str(backup) in result.output
+    assert "keep it until the memories have been checked" in result.output
+
+
+def test_up_unsupported_version_points_compose_users_at_the_guided_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_env
+) -> None:
+    repo = _checkout(tmp_path)
+    monkeypatch.setattr("menhir.core.runtime_preflight.probe_neo4j", lambda *a: "unsupported_version")
+    monkeypatch.setattr("menhir.core.runtime_preflight.last_neo4j_detail", lambda: "Neo4j 5 is too old")
+    monkeypatch.setattr("menhir.core.collect_runtime_capabilities", lambda settings: _caps())
+
+    import menhir.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "serve", lambda **kw: None)
+
+    result = CliRunner().invoke(app, ["up", "--repo", str(repo)])
+
+    assert "[neo4j] Neo4j 5 is too old" in result.output
+    assert "`menhir up --compose-neo4j` backs it up and upgrades it" in result.output
 
 
 def test_up_refuses_compose_when_the_shell_pins_a_remote_neo4j(
@@ -251,7 +331,11 @@ def test_up_refuses_compose_when_the_shell_pins_a_remote_neo4j_without_check(
     monkeypatch.setenv("NEO4J_URI", "bolt://db.internal:7687")
     composed: list[Path] = []
     served: list[object] = []
-    monkeypatch.setattr(up_module, "compose_neo4j_up", lambda checkout: composed.append(checkout) or "started")
+    monkeypatch.setattr(
+        up_module,
+        "start_compose_neo4j",
+        lambda checkout, *, host, port: composed.append(checkout) or StartResult("started", False, None),
+    )
 
     import menhir.cli as cli_module
 
@@ -730,6 +814,7 @@ def test_up_check_says_it_would_write_a_missing_compose_file(
     repo = _checkout(tmp_path)
     compose_file = repo / "docker-compose.yml"
     _stub_all_ready_probe(monkeypatch)
+    monkeypatch.setattr("menhir.cli.neo4j_upgrade.check_report", lambda *a: None)
 
     missing = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--compose-neo4j"])
 
@@ -744,6 +829,51 @@ def test_up_check_says_it_would_write_a_missing_compose_file(
     assert present.exit_code == 0, present.output
     assert "[neo4j] would write:" not in present.output
     assert compose_file.read_text(encoding="utf-8") == "services: {neo4j: {}}\n"
+
+
+def test_up_check_reports_a_pending_upgrade_and_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    compose_file = repo / "docker-compose.yml"
+    compose_file.write_text("services: {neo4j: {}}\n", encoding="utf-8")
+    _stub_all_ready_probe(monkeypatch)
+    seen: list[tuple[Path, object]] = []
+    monkeypatch.setattr(
+        "menhir.cli.neo4j_upgrade.check_report",
+        lambda path, run: seen.append((path, run)) or "data from an older Neo4j was found",
+    )
+    started: list[object] = []
+    monkeypatch.setattr(
+        up_module, "start_compose_neo4j", lambda checkout, *, host, port: started.append(checkout)
+    )
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--compose-neo4j"])
+
+    assert result.exit_code == 1, result.output
+    assert "[neo4j] data from an older Neo4j was found" in result.output
+    assert "[neo4j] would run: docker compose up -d neo4j (skipped by --check)" in result.output
+    assert seen == [(compose_file.resolve(), subprocess.run)]
+    assert started == []
+
+
+def test_up_check_keeps_yesterdays_output_when_docker_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _isolate_check_env
+) -> None:
+    repo = _checkout(tmp_path)
+    (repo / "docker-compose.yml").write_text("services: {neo4j: {}}\n", encoding="utf-8")
+    _stub_all_ready_probe(monkeypatch)
+
+    def _no_docker(path: Path, run: object) -> str | None:
+        raise UpError("docker is not on PATH")
+
+    monkeypatch.setattr("menhir.cli.neo4j_upgrade.check_report", _no_docker)
+
+    result = CliRunner().invoke(app, ["up", "--check", "--repo", str(repo), "--compose-neo4j"])
+
+    assert result.exit_code == 0, result.output
+    assert "[neo4j] would run: docker compose up -d neo4j (skipped by --check)" in result.output
+    assert "data from an older Neo4j" not in result.output
 
 
 def test_up_check_says_it_would_create_a_missing_state_directory(
