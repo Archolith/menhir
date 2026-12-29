@@ -1,7 +1,7 @@
 ## 2026-12-28 - Neo4j 2026.11.0, and rescanning works after a file is removed
 
 - The compose files, `menhir up --compose-neo4j`, the release image and CI now use Neo4j 2026.11.0, and Neo4j 5 is
-  no longer supported. **Back up your database before you move it**: the upgrade is one-way. Steps:
+  no longer supported. **Back up your database before you move it**: the upgrade is one-way. Steps, and how to go back:
   `docs/post-install.md`, "Moving from Neo4j 5". A compose file that `menhir up` already wrote keeps its version
   until you change it.
 - Startup now recognises the name that new Neo4j 2026.11 databases give a uniqueness constraint. Without this,
