@@ -14,7 +14,7 @@ from typing import Any, Callable, TypeVar
 from menhir.infrastructure.erasure_fence import guard_fence_lock_query
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked as SagaOwnershipRevoked
 from menhir.infrastructure.graph_telemetry import log_graph_execution
-from menhir.infrastructure.neo4j_version import require_supported_server
+from menhir.infrastructure.neo4j_version import guard_connections
 from menhir.infrastructure.saga_revocation import REVOCATION as _revocation
 from menhir.infrastructure.saga_revocation import raise_if_revoked
 from menhir.infrastructure.saga_timeout import (
@@ -223,14 +223,7 @@ class Neo4jRepository:
                         disable_auto_commit_retries=True,
                         **DRIVER_NOTIFICATION_CONFIG,
                     )
-                    # Version first, over this connection's handshake: no statement is sent to a
-                    # server older than the minimum. A refusal or a connection failure leaves
-                    # _driver unset, so the next call checks again.
-                    try:
-                        require_supported_server(driver)
-                    except BaseException:
-                        driver.close()
-                        raise
+                    guard_connections(driver)
                     self._driver = driver
         return self._driver
 

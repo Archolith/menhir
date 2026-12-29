@@ -796,10 +796,9 @@
   },
   "src/menhir/infrastructure/neo4j_backend/__init__.py": {
     "construction": 2,
-    "driver": 4,
-    "graphiti": 1,
-    "query": 3,
-    "session": 2
+    "driver": 1,
+    "query": 2,
+    "session": 1
   },
   "src/menhir/infrastructure/neo4j_backend/backend_reads.py": {
     "query": 20,

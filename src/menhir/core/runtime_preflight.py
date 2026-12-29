@@ -90,7 +90,7 @@ _last_neo4j_status: str = NEO4J_UNKNOWN
 
 
 def probe_neo4j(uri: str, user: str, password: str) -> str:
-    """Return ``ok`` / ``unauthorized`` / ``unreachable`` for one connection attempt.
+    """Return ``ok`` / ``unauthorized`` / ``unsupported_version`` / ``unreachable`` for one attempt.
 
     The distinction matters for a first run: an unreachable server is worth waiting for (it
     may still be booting), a refused password never becomes right by waiting.

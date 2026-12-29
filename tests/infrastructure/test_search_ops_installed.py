@@ -206,6 +206,8 @@ class _NoConnectionClient:
 
     def __init__(self) -> None:
         self.touched: list[str] = []
+        # The version guard wraps the pool opener while building; that opens no connection.
+        self._pool = SimpleNamespace(opener=None)
 
     def __getattr__(self, name: str) -> Any:
         self.touched.append(name)

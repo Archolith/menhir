@@ -113,8 +113,7 @@ def _driver_raising(exc: Exception):
             return False
 
     class _Driver:
-        def get_server_info(self):
-            return type("_Info", (), {"agent": "Neo4j/2026.11.0"})()
+        _pool = type("_Pool", (), {"opener": None})()
 
         def session(self):
             return _Session()

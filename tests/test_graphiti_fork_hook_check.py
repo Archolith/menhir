@@ -6,6 +6,7 @@ refused the same way, before any publish."""
 from __future__ import annotations
 
 import inspect
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,7 +131,10 @@ def _stub_from_settings(monkeypatch: pytest.MonkeyPatch, graphiti_cls: type) -> 
     monkeypatch.setattr(graphiti_client_construction, "LLMRuntime", _Anything)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction._GRAPHITI_IMPORT_ERROR", None)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.Graphiti", graphiti_cls)
-    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _Anything)
+    class _Driver(_Anything):
+        client = SimpleNamespace(_pool=SimpleNamespace(opener=None))
+
+    monkeypatch.setattr("graphiti_core.driver.neo4j_driver.Neo4jDriver", _Driver)
     monkeypatch.setattr("menhir.infrastructure.graphiti_client_construction.build_async_openai_client", lambda **kw: object())
     settings = MemorySettings(
         neo4j_uri="bolt://db:7687",

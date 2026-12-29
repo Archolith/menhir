@@ -130,7 +130,7 @@ def test_driver_is_built_with_auto_commit_retries_disabled(monkeypatch):
     def _fake_driver(uri, **kwargs):
         captured["uri"] = uri
         captured.update(kwargs)
-        return SimpleNamespace(get_server_info=lambda: SimpleNamespace(agent="Neo4j/2026.11.0"))
+        return SimpleNamespace(_pool=SimpleNamespace(opener=None))
 
     monkeypatch.setattr(n4, "GraphDatabase", type("G", (), {"driver": staticmethod(_fake_driver)}))
     repo = n4.Neo4jRepository(uri="bolt://x", database="neo4j", user="u", password="p")

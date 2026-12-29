@@ -187,8 +187,6 @@ def serve(
                 logger.warning(
                     "failed to close graph store after embedding preflight", exc_info=True
                 )
-    except SystemExit:
-        raise
     except Neo4jServerTooOld as exc:
         # Not an infra blip: the server answered and is unsupported. Nothing was changed.
         logger.error("%s", exc)
