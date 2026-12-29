@@ -110,9 +110,8 @@ def test_cf185_synthetic_fallback_reaches_storage_with_the_prefix() -> None:
 def test_cf186_combined_extraction_schema_keeps_upstream_required_fields() -> None:
     """`{}` must fail validation, not validate as a successful zero-extraction.
 
-    Fork-native now: ``CombinedExtraction`` owns the required fields and the generic
-    malformed-row sanitizer; Menhir's receipt-scoped tolerance lives in the
-    ``mode="before"``-equivalent payload sanitation ahead of this validation.
+    ``CombinedExtraction`` in the fork owns the required fields. Menhir's receipt-scoped
+    tolerance runs on the payload before this validation.
     """
     pydantic = pytest.importorskip("pydantic")
     ene = pytest.importorskip("graphiti_core.prompts.extract_nodes_and_edges")
@@ -124,11 +123,9 @@ def test_cf186_combined_extraction_schema_keeps_upstream_required_fields() -> No
     assert props["extracted_entities"].get("description")
     assert props["edges"].get("description")
 
-    # Fork-native tolerance: the generic sanitizer supplies missing arrays as empty
-    # lists ahead of required-field checking, so the outward schema stays required.
-    empty = patched(**{})
-    assert empty.extracted_entities == []
-    assert empty.edges == []
+    with pytest.raises(pydantic.ValidationError) as excinfo:
+        patched(**{})
+    assert {error["loc"] for error in excinfo.value.errors()} == {("extracted_entities",), ("edges",)}
 
 
 def test_cf197_echo_edge_is_dropped_even_when_the_model_lists_user() -> None:

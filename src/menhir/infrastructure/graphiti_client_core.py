@@ -21,7 +21,7 @@ _ENTITY_TYPES_UNSUPPORTED_WARNED = False
 # entity_role values of the canonical ('self') and inferred ('inferred_self') self tiers.
 _SELF_ENTITY_ROLES = frozenset({"self", "inferred_self"})
 #: The Graphiti fork this package requires; every guard message names it from this constant.
-REQUIRED_GRAPHITI_FORK = "archolith-graphiti-core==0.32.1.post7"
+REQUIRED_GRAPHITI_FORK = "archolith-graphiti-core==1.0.1.post1"
 
 try:
     from graphiti_core import Graphiti

@@ -130,11 +130,11 @@ Concept id: `runtime.stack`
   The Falkor projection repository handles per-host upgrade reports, held work, quarantine, and
   generation checks. Cross-engine recovery and full operation parity still need verification.
   Arbitrary callback transactions fail before invocation.
-- `archolith-graphiti-core==0.32.1.post7` (Archolith soft fork of `getzep/graphiti`,
-  synced to upstream `v0.32.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
-  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post7` at
-  `54423afb35cb910dcfb1901a31ce52b8b08a29ba`; the locked PyPI wheel SHA-256 is
-  `541dca23f43286ed778da851d6fd1e00696b42927e89f747cbca160c9a29f565`.
+- `archolith-graphiti-core==1.0.1.post1` (Archolith soft fork of `getzep/graphiti`,
+  synced to upstream `v1.0.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
+  hooks without runtime monkeypatching. Published from fork tag `v1.0.1.post1` at
+  `e267e2ca6792a378f4392295c8d7d053bb290b14`; the locked PyPI wheel SHA-256 is
+  `418d5255f6e3290c467486f7179ab9a4ce9ad01d1213cb04ff55599337eaf1ea`.
 - llama.cpp (`llama-server`) via OpenAI-compatible API
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)
