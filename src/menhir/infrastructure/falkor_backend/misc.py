@@ -12,7 +12,6 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     turn_evidence_cursor_keys,
 )
-from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import FALKOR_NUL_REPLACEMENT
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 
@@ -54,7 +53,7 @@ class FalkorPersonalMemoryRepository:
             MERGE (w:ScalarConsolidationWatermark {group_id: k})
             WITH w, $cursor_at AS pos
             WITH w, pos, (w.cursor_at IS NULL OR w.perceiver_version IS NULL
-                          OR w.perceiver_version <> $pv OR pos > toString(w.cursor_at)
+                          OR w.perceiver_version <> $pv OR pos > w.cursor_at
                           OR (pos = w.cursor_at AND $cu > coalesce(w.cursor_uuid, ''))) AS forward
             SET w.cursor_at = CASE WHEN forward THEN pos ELSE w.cursor_at END,
                 w.cursor_uuid = CASE WHEN forward THEN $cu ELSE w.cursor_uuid END,
@@ -81,6 +80,7 @@ class FalkorPersonalMemoryRepository:
                     t.scalar_evaluated_at = $at
                 RETURN count(t) AS _stamped
             }}
+            RETURN _advanced, _stamped
             """
             params["evaluated"] = evaluated
             params.update(tenant_scope_params(stamped_namespace(namespace)))
@@ -100,7 +100,7 @@ def resolve_structural_entities_falkor(
     projects = [project] if isinstance(project, str) else project
     project_clause = "AND n.structure_project IN $projects" if projects is not None else ""
     limit_clause = "LIMIT $limit" if limit is not None else ""
-    suffix = FALKOR.join_text(["'/'", "candidate"])
+    suffix = "('/' + candidate)"
     rows = repo.execute(
         f"""
         UNWIND $paths AS reference
@@ -170,7 +170,7 @@ def create_anchor_edges_falkor(
     ]
     if not pairs:
         return 0
-    fact = FALKOR.join_text(["'Memory linked to code file: '", "struct.structure_path"])
+    fact = "('Memory linked to code file: ' + struct.structure_path)"
     rows = repo.execute(
         f"""
         UNWIND $pairs AS pair

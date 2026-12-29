@@ -1,7 +1,7 @@
 """Entity split and undo on BOTH graph engines, through the production repository.
 
 ``split_entity`` and ``undo_split_entity`` each run ONE fenced statement on the shared
-``CorrelationRepository``, so both engines must behave identically: Neo4j 5.26 and FalkorDBLite.
+``CorrelationRepository``, so both engines must behave identically: Neo4j and FalkorDBLite.
 Every test runs on both through the ``store`` fixture, builds invented nodes only, and compares the
 FULL captured state of the original node O and of the new node N (``capture_node_state``) before and
 after every refusal.

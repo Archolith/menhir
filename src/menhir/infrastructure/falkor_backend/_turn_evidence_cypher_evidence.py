@@ -16,23 +16,6 @@ from menhir.infrastructure.erasure_fence import (
 from menhir.infrastructure.falkor_backend.clock import falkor_now
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import _norm_instant
 
-def evaluation_receipt_cypher_falkor(te_in_keys: str) -> str:
-    """FalkorDBLite equivalent of ``turn_evidence_repository.evaluation_receipt_cypher``."""
-    return f"""
-    WITH count(*) AS _advanced
-    CALL {{
-        WITH _advanced
-        UNWIND $evaluated AS e
-        MATCH (t:TurnEvidence {{turn_id: e.turn_id}})
-        WHERE {te_in_keys} AND t.recorded_at = e.recorded_at
-        SET t.scalar_evaluated_perceiver_version = $pv,
-            t.scalar_evaluated_inputs_sha256 = e.inputs_sha256,
-            t.scalar_evaluated_receipt_version = $evaluation_receipt_version,
-            t.scalar_evaluated_at = $at
-        RETURN count(t) AS _stamped
-    }}
-"""
-
 
 def record_turn_evidence_falkor(repo: Any, params: dict[str, Any]) -> list[dict[str, Any]]:
     occ = _norm_instant(params.get("occurred_at"))

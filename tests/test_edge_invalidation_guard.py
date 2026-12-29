@@ -583,7 +583,7 @@ def test_derived_erase_statements_find_conflicts_by_endpoint_and_clear_ended_by(
 @pytest.mark.unit
 @pytest.mark.parametrize("dialect", [NEO4J, FALKOR], ids=["neo4j", "falkor"])
 def test_derived_erase_filters_bracket_a_concatenated_list(dialect):
-    # FalkorDB reads `x IN a + b` as `(x IN a) + b`, which WHERE takes as true: every row matches.
+    # Bracketed so the list is joined before the membership test.
     for text in (
         MemoryQueryRepository._derived_edge_call(dialect),
         MemoryQueryRepository._derived_edge_only_statement(dialect),

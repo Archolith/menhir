@@ -224,9 +224,8 @@ class StructureWritesMixin:
                     self.neo4j.execute(
                         f"""
                         UNWIND $paths AS path
-                        MATCH (f:Entity {{structure_path: path}})
+                        MATCH (f:Entity {{structure_path: path}})-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                         WHERE {owner}
-                        MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
                         DETACH DELETE sym
                         """,
                         {

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
@@ -625,10 +624,12 @@ class GraphStructureReads:
         rows = self._store.execute(
             """
             UNWIND $paths AS changed_path
+            // One MATCH: FalkorDB 6 loses rows when a one-node MATCH after UNWIND is followed by a
+            // second MATCH that travels from that node.
             MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
+                  -[:DEFINES]->(s:Entity {structure_role: 'symbol'})
             WHERE changed_path ENDS WITH '.py' AND f.structure_role <> 'test'
-            MATCH (f)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
-            WHERE s.symbol_kind <> 'class' AND NOT (s.name STARTS WITH '__' AND s.name ENDS WITH '__')
+              AND s.symbol_kind <> 'class' AND NOT (s.name STARTS WITH '__' AND s.name ENDS WITH '__')
             OPTIONAL MATCH (s)<-[:CALLS]-(caller:Entity {structure_role: 'symbol', structure_project: $p})
             RETURN changed_path AS path, s.name AS name, s.symbol_parent AS parent, count(caller) AS callers
             ORDER BY path, parent, name
@@ -863,7 +864,7 @@ class GraphStructureReads:
         # no copy of it -- and follows the same requested-plus-default rule as
         # list_todos/get_todo so this path cannot leak across silos.
         todo_namespaces = [namespace, _DEFAULT_TODO_NAMESPACE] if namespace else None
-        basename_suffix = dialect_for(self._store).join_text(["'/'", "l.path"])
+        basename_suffix = "('/' + l.path)"
         todo_rows = self._store.execute(
             f"""
             UNWIND $paths AS src_path
@@ -875,7 +876,7 @@ class GraphStructureReads:
                     // legitimate but underspecified declaration. Match it on
                     // basename only -- narrower than the old blanket ENDS WITH,
                     // which is what made an unrelated ref match any suffix.
-                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH ({basename_suffix}))
+                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH {basename_suffix})
                   )
               AND (l.project IS NULL OR l.project = $p)
               AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
@@ -901,14 +902,17 @@ class GraphStructureReads:
             if r.get("uuid")
         ]
 
-        # Function-level callers via intra-project CALLS edges
+        # Function-level callers via intra-project CALLS edges. One path in one MATCH: FalkorDB 6
+        # loses rows when a one-node MATCH after UNWIND is followed by a MATCH that travels from
+        # that node. (A single MATCH never reuses a link; caller_file.structure_path <> changed_path
+        # already excludes the only case that would.)
         fn_caller_rows = self._store.execute(
             """
             UNWIND $paths AS changed_path
             MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
-            MATCH (f)-[:DEFINES]->(callee_sym:Entity {structure_role: 'symbol'})
-            MATCH (caller_sym:Entity {structure_role: 'symbol', structure_project: $p})-[:CALLS]->(callee_sym)
-            MATCH (caller_file:Entity {structure_project: $p})-[:DEFINES]->(caller_sym)
+                  -[:DEFINES]->(callee_sym:Entity {structure_role: 'symbol'})
+                  <-[:CALLS]-(caller_sym:Entity {structure_role: 'symbol', structure_project: $p})
+                  <-[:DEFINES]-(caller_file:Entity {structure_project: $p})
             WHERE caller_file.structure_path <> changed_path
               AND NOT (caller_file.structure_path IN $paths)
             RETURN DISTINCT
@@ -917,7 +921,7 @@ class GraphStructureReads:
                 caller_file.structure_path AS caller_file,
                 callee_sym.name AS callee_name,
                 callee_sym.symbol_parent AS callee_class
-            ORDER BY caller_file.structure_path, caller_sym.name
+            ORDER BY caller_file, caller_name
             LIMIT $limit
             """,
             {"p": project, "paths": file_paths, "limit": _sq._FUNCTION_CALLER_CAP + 1},

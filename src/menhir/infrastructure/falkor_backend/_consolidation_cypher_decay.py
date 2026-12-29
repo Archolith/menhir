@@ -117,7 +117,7 @@ def fetch_decay_candidates_falkor(
                coalesce(n.decay_exempt, false) AS decay_exempt,
                {canonical_tenant_cypher("n")} AS namespace,
                coalesce(toInteger(n.rehydration_count), 0) AS rehydration_count,
-               CASE WHEN n.target_date IS NOT NULL AND toString(n.target_date) < $today
+               CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
                     THEN true ELSE false END AS target_date_passed,
                n.created_at AS created_at,
                fence_key AS fence_key,

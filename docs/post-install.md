@@ -61,9 +61,10 @@ The command is idempotent. It:
   against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
   writes `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
   `MENHIR_STATE_DIR` / `WORKSPACE_ROOT/.agent` / `~/.menhir`, outside the Git checkout), validates
-  platform support (`Linux glibc >= 2.39` and WSL2; macOS is offered with a warning as not tested
-  or supported; native Windows and older Linux must use Neo4j), and offers to install and verify
-  `falkordblite==0.11.0` when missing or mismatched
+  platform support (`Linux glibc >= 2.34` and WSL2; macOS is offered with a warning as not tested
+  or supported, and falkordblite 1.0.0 has macOS wheels for Apple silicon only; native Windows,
+  Intel Macs and older Linux must use Neo4j), and offers to install and verify
+  `falkordblite==1.0.0` when missing or mismatched
   (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
 - configures `core.hooksPath=.githooks` so the repository's pre-push protection is active;
 - preserves an existing `.env` and refuses to replace a different Git hooks path without
@@ -85,10 +86,10 @@ applies to that process. To save it for future sessions, pass the same path with
 
 ### Optional FalkorDBLite extra and third-party licenses
 
-`archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
+`archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Valkey native binaries.
 Installing the optional `archolith-menhir[falkor]` extra pulls upstream `falkordblite` (BSD-3-Clause
-wrapper) from PyPI, which includes upstream Redis (`RSALv2` / `SSPL-1.0` / `AGPL-3.0-only`) and
-FalkorDB (`SSPL-1.0` / `AGPL-3.0-only`) binaries under their respective licenses.
+wrapper) from PyPI, which includes upstream Valkey (BSD-3-Clause) and FalkorDB
+(`SSPL-1.0` / `AGPL-3.0-only`) binaries. The wheel's `NOTICE` lists them and the libraries they bundle.
 
 ## Configuration across upgrades and opt-outs
 

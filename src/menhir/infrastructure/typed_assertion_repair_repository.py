@@ -8,7 +8,6 @@ from typing import Any
 
 from menhir.domain.exact_json import dumps_exact
 from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
-from menhir.infrastructure.cypher_dialect import dialect_for
 
 
 def _scalar_value_json(value: Any) -> str:
@@ -321,7 +320,7 @@ class TypedAssertionRepairMixin:
         if not keys:
             return {"target_present": target_present, "stranded": 0}
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
-        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a0.assertion_id"])
+        rebind_key = "($op + '::' + a0.assertion_id)"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion)

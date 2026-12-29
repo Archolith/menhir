@@ -180,7 +180,7 @@ enforced only by the offline test job, so a release cut without green CI can ski
 
 Use `falkor:<absolute .rdb path>` in either graph position. Keep the embedded
 store offline while you take its snapshot and run replay. Install the embedded
-driver with `python -m pip install falkordblite==0.11.0` on Linux. These commands
+driver with `python -m pip install falkordblite==1.0.0` on Linux. These commands
 use the default embedded graph named `menhir`.
 
 - Create an empty destination with `menhir ingest-replay-init /absolute/target.rdb`.

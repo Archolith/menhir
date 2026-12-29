@@ -29,7 +29,7 @@ def fetch_session_entities_falkor(
         clauses.append("n.session_id = $session_id")
         params["session_id"] = session_id
     if max_age_hours > 0:
-        clauses.append("n.created_at IS NOT NULL AND toString(n.created_at) < $cutoff")
+        clauses.append("n.created_at IS NOT NULL AND n.created_at < $cutoff")
         params["cutoff"] = falkor_cutoff(hours=max_age_hours)
     gate = row_erasure_gate_cypher("n", "n") if leave_out_erasing else ""
     return repo.execute(
@@ -109,7 +109,7 @@ def delete_entities_returning_uuids_falkor(
         clauses.append("n.scope = $scope")
         params["scope"] = require_scope
     if require_expired_ttl:
-        clauses.append("n.ttl_expires IS NOT NULL AND toString(n.ttl_expires) < $now")
+        clauses.append("n.ttl_expires IS NOT NULL AND n.ttl_expires < $now")
         params["now"] = falkor_now()
     protection_expr = (
         _harmful_allowed_scalar("n") if protect_retention else non_derived_view_cypher("n")
@@ -178,7 +178,7 @@ def fetch_ttl_expired_session_uuids_falkor(
         f"""
         MATCH (n:Entity)
         WHERE n.scope = 'SESSION'
-          AND n.ttl_expires IS NOT NULL AND toString(n.ttl_expires) < $now
+          AND n.ttl_expires IS NOT NULL AND n.ttl_expires < $now
           {sess_clause}
         WITH n, ({_harmful_allowed_scalar("n")}) AS _harmful_ok
         WHERE _harmful_ok

@@ -1,4 +1,4 @@
-"""One place for the Cypher that differs between Neo4j 5 and FalkorDB 4.22 (#1216, #1158).
+"""One place for the Cypher that differs between Neo4j 2026.11 and FalkorDB 6.4 (#1216, #1158).
 
 Write a query once and render each construct below through the dialect of the repository that
 runs it (``dialect_for(repo)``). Every renderer here returns an expression or a label list, except
@@ -6,13 +6,13 @@ runs it (``dialect_for(repo)``). Every renderer here returns an expression or a 
 copier registry); a write stays inside the function the registry names.
 
 Each construct is checked on both engines by ``tests/infrastructure/test_cypher_dialect_live.py``
-(FalkorDB 4.22.1 via FalkorDBLite 0.11.0; Neo4j 5.26). The upstream FalkorDB reports for each gap
+(FalkorDB 6.4 via FalkorDBLite 1.0.0; Neo4j 2026.11). The upstream FalkorDB reports for each gap
 are tracked in #1217.
 
 Constructs with a renderer:
 
 ======================  ==============================  ======================================
-construct               Neo4j                           FalkorDB 4.22
+construct               Neo4j 2026.11                   FalkorDB 6.4
 ======================  ==============================  ======================================
 element identity        ``elementId(x)``                ``toString(id(x))``
 current instant         ``datetime()``                  ``$<param>`` bound to the encoded instant
@@ -22,12 +22,8 @@ now plus or minus secs  ``datetime() + duration(..)``   ``$<param>`` bound to th
 stored instant type     ``x IS :: ZONED DATETIME ...``  same type test as string (validate shape separately)
 string type check       ``x IS :: STRING NOT NULL``     ``x IS NOT NULL AND typeOf(x) = 'String'``
 dynamic label set       ``:$($param)``                  validated literal labels
-string or NULL          ``toStringOrNull(x)``           ``toString(x)`` (NULL in, NULL out)
-anchored regex match    ``x =~ $<param>``               ``size(string.matchRegEx(x, $<param>)) > 0``
-stored vector           ``x`` (a list of floats)        ``vecf32(x)``
-vector or NULL          ``x`` (a list or NULL)          ``CASE`` around ``vecf32(x)``
+stored vector           ``x`` (a list of floats)        ``vecf32(x)`` (NULL stays NULL)
 cosine similarity       ``vector.similarity.cosine(x, y)``  ``(2 - vec.cosineDistance(x, vecf32(y))) / 2``
-text join               ``a + b + ...``                 guarded ``string.join(CASE..END, '')``
 remove known keys       ``FOREACH`` over ``keys(x)``    static ``REMOVE x.`a`, x.`b```
 keep only known keys    ``FOREACH`` over ``keys(x)``    ``SET x = {`a`: x.`a`, ...}``
 ======================  ==============================  ======================================
@@ -48,8 +44,22 @@ Differences with no renderer, because the query's shape has to change, not one e
   Read the keys first, then use ``remove_keys`` or ``keep_only_keys``.
 * plain ``DELETE n`` on a node that still has relationships: Neo4j refuses, FalkorDB detaches.
   Do not rely on the refusal as a guard.
-* ``x IN a + b``: FalkorDB reads it as ``(x IN a) + b``, a list that ``WHERE`` takes as true, so
-  the filter matches every row. Write ``x IN (a + b)``.
+
+Shapes FalkorDB 6 gets wrong, which a shared query must avoid (found on 6.4.1; Neo4j runs all
+of them correctly):
+
+* Subquery width: a ``CALL { ... }`` body, and every ``WITH`` segment inside it, must carry at
+  least as many variables as the row around the ``CALL``. Otherwise a filter in the body can run
+  before the step that binds its variable ("Variable X not found"). Import and carry the whole
+  outer row, or pack the outer row into one list first.
+* Split match: ``WITH``/``UNWIND``, then ``MATCH (n ...)`` on its own, then a ``MATCH`` that
+  travels from ``n``, silently loses the incoming rows. Put both patterns in one ``MATCH``, or a
+  ``WITH`` between them.
+* A pattern list (pattern comprehension) filtered on its relationship, such as
+  ``[(a)-[r]->(b) WHERE type(r) = $t | ...]``, can come back empty when another pattern list
+  shares its projection. Lists filtered only on nodes are not affected. Give the
+  relationship-filtered list its own ``WITH``. ``tests/infrastructure/test_falkor_query_shapes.py``
+  checks this and the split match across ``src/menhir``.
 
 Not differences (checked live, do not adapt): a ``;`` inside a ``//`` comment, and
 ``NOT x IN list`` precedence and NULL handling, behave the same on both engines.
@@ -107,16 +117,6 @@ def _param(name: str) -> str:
     if not _PARAM_NAME.fullmatch(name):
         raise ValueError(f"not a Cypher parameter name: {name!r}")
     return name
-
-
-_STRING_LITERAL = re.compile(r"'(?:[^'\\]|\\.)*'")
-_COALESCE_LITERAL = re.compile(r"coalesce\(.+,\s*'(?:[^'\\]|\\.)*'\)", re.DOTALL)
-
-
-def _provably_non_null(expr: str) -> bool:
-    """True when ``expr`` is a quoted string literal or ``coalesce(..., '<literal>')``."""
-    text = expr.strip()
-    return bool(_STRING_LITERAL.fullmatch(text) or _COALESCE_LITERAL.fullmatch(text))
 
 
 @dataclass(frozen=True)
@@ -182,11 +182,6 @@ class CypherDialect:
         """Read an already-bound UTC ISO timestamp expression (e.g. ``row.valid_at``) as the stored instant."""
         return expr if self.native else f"datetime({expr})"
 
-    def range_operand(self, expr: str) -> str:
-        """Wrap ``expr`` for a range comparison: FalkorDB range comparisons on an indexed text
-        property return wrong rows."""
-        return f"toString({expr})" if self.native else expr
-
     def is_stored_instant_type(self, expr: str) -> str:
         """Test the storage type, not the format of an ISO string on FalkorDB."""
         if self.native:
@@ -211,66 +206,29 @@ class CypherDialect:
             return ":" + ":".join(literal_identifier(v) for v in values), {}
         return f":$(${_param(param)})", {param: list(values)}
 
-    def to_string_or_null(self, expr: str) -> str:
-        """``expr`` as a string, or NULL when it has no string form (a list, NULL, ...)."""
-        return f"toString({expr})" if self.native else f"toStringOrNull({expr})"
-
-    def regex_matches(self, expr: str, param: str) -> str:
-        """True when ``expr`` matches the regex bound to ``param``.
-
-        Neo4j's ``=~`` matches the whole string; FalkorDB's ``string.matchRegEx`` finds a match
-        anywhere. Anchor the pattern with ``^...$`` so both read it the same way.
-        """
-        placeholder = f"${_param(param)}"
-        if self.native:
-            return f"size(string.matchRegEx({expr}, {placeholder})) > 0"
-        return f"{expr} =~ {placeholder}"
-
     def vector(self, expr: str) -> str:
         """A list of floats as the engine stores an embedding.
 
         FalkorDB needs ``vecf32`` for a property its vector functions and indexes read; Neo4j stores
-        the list. ``vecf32(NULL)`` is an error, so use ``vector_or_null`` for a nullable value.
+        the list. ``vecf32(NULL)`` is NULL on FalkorDB 6.4, so a nullable value needs no guard.
         """
         return f"vecf32({expr})" if self.native else expr
 
-    def vector_or_null(self, expr: str) -> str:
-        """``vector(expr)``, or NULL when ``expr`` is NULL."""
-        if self.native:
-            return f"CASE WHEN {expr} IS NULL THEN null ELSE {self.vector(expr)} END"
-        return expr
-
     def cosine_similarity(self, stored: str, query: str) -> str:
-        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale.
+        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale, rounded to 6 decimals.
 
-        Neo4j reports that scale directly. FalkorDB's ``vec.cosineDistance`` is ``1 - cos``, so
-        convert it; ``stored`` must already be a vector expression on that engine, so wrap a
-        plain-list property with ``vector()`` first.
+        Both engines round to 6 decimals: scores that tie mathematically can differ by about
+        1e-8 on FalkorDB, which breaks the tie by score instead of by uuid. A NULL vector gives
+        NULL. Neo4j reports the scale directly. FalkorDB's ``vec.cosineDistance`` is
+        ``1 - cos``, so convert it; ``stored`` must already be a vector expression on that
+        engine, so wrap a plain-list property with ``vector()`` first.
         """
         if self.native:
             right = self.vector(query)
-            return f"(2 - vec.cosineDistance({stored}, {right})) / 2"
-        return f"vector.similarity.cosine({stored}, {query})"
-
-    def join_text(self, parts: Sequence[str]) -> str:
-        """Join text expressions without FalkorDB's 512-byte ``+`` limit.
-
-        Bracket the result next to ``IN``, ``CONTAINS`` or ``ENDS WITH``: FalkorDB, unlike Neo4j,
-        binds those tighter than ``+``.
-
-        Neo4j keeps the ``+`` chain. FalkorDB uses ``string.join`` with an empty separator and
-        guards a nullable part inside the first argument as a NULL list (``string.join`` returns
-        NULL for a NULL list, but raises on a list holding NULL, so nothing relies on ``CASE``). A
-        part is provably non-null when it is a quoted string literal or ``coalesce(..., '<lit>')``.
-        """
-        if not self.native:
-            return " + ".join(parts)
-        joined_parts = f"[{', '.join(parts)}]"
-        guarded = [part for part in parts if not _provably_non_null(part)]
-        if not guarded:
-            return f"string.join({joined_parts}, '')"
-        condition = " OR ".join(f"{part} IS NULL" for part in guarded)
-        return f"string.join(CASE WHEN {condition} THEN null ELSE {joined_parts} END, '')"
+            raw = f"(2 - vec.cosineDistance({stored}, {right})) / 2"
+            return f"round(({raw}) * 1000000.0) / 1000000.0"
+        raw = f"vector.similarity.cosine({stored}, {query})"
+        return f"round(({raw}) * 1000000.0) / 1000000.0"
 
     def remove_keys(self, variable: str, keys: Sequence[str]) -> str:
         """Remove the named properties from ``variable``.

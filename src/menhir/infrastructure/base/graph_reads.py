@@ -79,7 +79,7 @@ MATCH (prior:TurnEvidence)
 WHERE {fence_key_cypher("prior")} = {fence_key_cypher("current")}
       AND prior.session_id = current.session_id
       AND prior.turn_id <> current.turn_id
-      AND {dialect.range_operand("prior.recorded_at")} < {dialect.range_operand("current.recorded_at")}
+      AND prior.recorded_at < current.recorded_at
       AND prior.role IN ['user', 'assistant']
       AND prior.text IS NOT NULL AND trim(prior.text) <> ''
 {marker_native_match_cypher("prior", "_emp", id_prop="turn_id")}

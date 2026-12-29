@@ -117,12 +117,12 @@ def _location_owner(n: str) -> str:
     )
 
 
-def _location_key(n: str, dialect: CypherDialect = NEO4J) -> str:
+def _location_key(n: str) -> str:
     parts = [_location_owner(n)]
     for field in _LOCATION_FIELDS:
         parts.append(f"'{KEY_SEP}'")
         parts.append(f"coalesce(toString({n}.{field}), '{NULL_PART}')")
-    return dialect.join_text(parts)
+    return "(" + " + ".join(parts) + ")"
 
 
 def identity_cypher(var: str = "n", *, dialect: CypherDialect = NEO4J) -> str:
@@ -133,7 +133,7 @@ def identity_cypher(var: str = "n", *, dialect: CypherDialect = NEO4J) -> str:
     if not var or not var.isidentifier():
         raise ValueError(f"var must be a Cypher identifier, got {var!r}")
     uuid = _text_or_null(f"{var}.uuid")
-    uuid_expr = dialect.join_text(["'uuid|'", uuid])
+    uuid_expr = f"('uuid|' + {uuid})"
     whens = [f"WHEN {uuid} IS NOT NULL THEN {uuid_expr}"]
     for label, props in _KEYED_LABELS:
         if label in _RAW_KEY_LABELS:
@@ -141,13 +141,13 @@ def identity_cypher(var: str = "n", *, dialect: CypherDialect = NEO4J) -> str:
         else:
             key = _first_text(f"{var}.{prop}" for prop in props)
         head = f"'{label}|'"
-        whens.append(f"WHEN {var}:{label} AND {key} IS NOT NULL THEN {dialect.join_text([head, key])}")
+        whens.append(f"WHEN {var}:{label} AND {key} IS NOT NULL THEN ({head} + {key})")
     for label in _LOCATION_LABELS:
         owner = _location_owner(var)
         head = f"'{label}|'"
         whens.append(
             f"WHEN {var}:{label} AND {owner} IS NOT NULL THEN "
-            f"{dialect.join_text([head, _location_key(var, dialect)])}"
+            f"({head} + {_location_key(var)})"
         )
     ns = _NAMESPACE_KEY_EXPRESSION.format(n=var)
     watermark = " OR ".join(f"{var}:{label}" for label in WATERMARK_LABELS)
@@ -155,7 +155,7 @@ def identity_cypher(var: str = "n", *, dialect: CypherDialect = NEO4J) -> str:
         f"CASE WHEN {ns} IN ['', '\\u0000null', '::nul::null'] "
         f"THEN 'default' ELSE {ns} END"
     )
-    watermark_expr = dialect.join_text(["'Watermarks|'", watermark_value])
+    watermark_expr = f"('Watermarks|' + {watermark_value})"
     whens.append(f"WHEN {watermark} THEN {watermark_expr}")
     return "CASE " + " ".join(whens) + " ELSE null END"
 

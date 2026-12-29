@@ -100,7 +100,7 @@ def test_close_stale_todos_default_is_sixty_days() -> None:
     assert "stale_count" not in result
     query, params = stub.calls[0]
     assert "$cutoff" in query
-    assert "toString(n.created_at) <= $cutoff" in query
+    assert "n.created_at <= $cutoff" in query
     assert params["tenant_namespaces"] is None
 
 
@@ -131,7 +131,7 @@ def test_close_stale_todos_dry_run_previews_without_closing() -> None:
     assert len(stub.calls) == 1
     query, params = stub.calls[0]
     assert "SET n.status" not in query
-    assert "toString(n.created_at) <= $cutoff" in query
+    assert "n.created_at <= $cutoff" in query
     assert params["tenant_namespaces"] == ["beta"]
     assert "n.namespace IN $tenant_namespaces" in query
 

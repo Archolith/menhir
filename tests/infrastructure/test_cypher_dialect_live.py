@@ -150,11 +150,11 @@ def test_vector_stores_the_list_and_reads_it_back(store: Any, tag: str) -> None:
     assert [float(x) for x in rows[0]["v"]] == [0.5, -0.25]
 
 
-def test_vector_or_null_stores_a_vector_and_clears_on_null(store: Any, tag: str) -> None:
+def test_vector_stores_a_vector_and_clears_on_null(store: Any, tag: str) -> None:
     d = dialect_for(store)
     write = (
         "MERGE (n:DialectProbe {dialect_tag: $t}) "
-        f"SET n.v = {d.vector_or_null('$v')}, n.w = {d.vector_or_null('row.v')} "
+        f"SET n.v = {d.vector('$v')}, n.w = {d.vector('row.v')} "
         "RETURN n.v AS v, n.w AS w"
     )
     for value in ([0.5, -0.25], None):
@@ -212,18 +212,34 @@ def test_instant_value_binds_what_instant_parameter_reads(store: Any, tag: str) 
     assert rows[0]["same"] is True
 
 
-def test_regex_matches_an_anchored_pattern_against_the_whole_string(store: Any, tag: str) -> None:
-    d = dialect_for(store)
+def test_regex_equals_tilde_an_anchored_pattern_matches_the_whole_string(store: Any, tag: str) -> None:
     store.execute(
         "CREATE (:DialectProbe {dialect_tag: $t, hit: 'src/app.py', miss: 'see src/app.py now'})",
         params={"t": tag},
     )
     rows = store.execute(
-        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN "
-        f"{d.regex_matches('n.hit', 'rx')} AS hit, {d.regex_matches('n.miss', 'rx')} AS miss",
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.hit =~ $rx AS hit, n.miss =~ $rx AS miss",
         params={"t": tag, "rx": r"^src/[a-z]+\.py$"},
     )
     assert rows[0] == {"hit": True, "miss": False}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["src/menhir/foo.py", "see foo.py now", "Node.js", "docs/plans", "CI/CD", "first line\nsrc/menhir/foo", "Charles"],
+)
+def test_ineligible_path_regex_agrees_with_python_on_both_engines(store: Any, tag: str, name: str) -> None:
+    import re
+
+    from menhir.infrastructure.correlation_queries import CorrelationRepository
+
+    pattern = CorrelationRepository._INELIGIBLE_PATH_REGEX
+    store.execute("CREATE (:DialectProbe {dialect_tag: $t, name: $name})", params={"t": tag, "name": name})
+    rows = store.execute(
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN n.name =~ $rx AS hit",
+        params={"t": tag, "rx": pattern},
+    )
+    assert rows[0]["hit"] is bool(re.compile(pattern).fullmatch(name))
 
 
 def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:
@@ -239,16 +255,15 @@ def test_labels_create_a_node_with_every_label(store: Any, tag: str) -> None:
     assert sorted(rows[0]["labels"]) == ["DialectExtra", "DialectProbe"]
 
 
-def test_to_string_or_null_stringifies_and_nulls(store: Any, tag: str) -> None:
-    d = dialect_for(store)
+def test_tostringornull_stringifies_and_nulls(store: Any, tag: str) -> None:
     store.execute(
         "CREATE (:DialectProbe {dialect_tag: $t, s: 'x', i: 7})",
         params={"t": tag},
     )
     rows = store.execute(
-        f"MATCH (n:DialectProbe {{dialect_tag: $t}}) RETURN "
-        f"{d.to_string_or_null('n.s')} AS s, {d.to_string_or_null('n.i')} AS i, "
-        f"{d.to_string_or_null('n.missing')} AS missing",
+        "MATCH (n:DialectProbe {dialect_tag: $t}) RETURN "
+        "toStringOrNull(n.s) AS s, toStringOrNull(n.i) AS i, "
+        "toStringOrNull(n.missing) AS missing",
         params={"t": tag},
     )
     assert rows[0] == {"s": "x", "i": "7", "missing": None}

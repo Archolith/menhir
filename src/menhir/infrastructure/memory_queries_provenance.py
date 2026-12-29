@@ -1123,9 +1123,8 @@ class MemoryProvenanceMixin(MemoryQueryBase):
             UNWIND $uuids AS id
             CALL {{
               WITH id
-              MATCH (n:Entity {{uuid: id}}) WHERE {tenant_scope_cypher('n')}
-              MATCH (epi:Episodic)-[:MENTIONS]->(n)
-              WHERE {tenant_scope_cypher('epi')}
+              MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity {{uuid: id}})
+              WHERE ({tenant_scope_cypher('n')}) AND ({tenant_scope_cypher('epi')})
               RETURN epi AS epi, null AS anchor
               UNION
               WITH id
@@ -1175,9 +1174,8 @@ class MemoryProvenanceMixin(MemoryQueryBase):
                 UNWIND $uuids AS id
                 CALL {{
                     WITH id
-                    MATCH (n:Entity {{uuid:id}}) WHERE {tenant_scope_cypher('n')}
-                    MATCH (epi:Episodic)-[:MENTIONS]->(n)
-                    WHERE {tenant_scope_cypher('epi')}
+                    MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity {{uuid:id}})
+                    WHERE ({tenant_scope_cypher('n')}) AND ({tenant_scope_cypher('epi')})
                     {episode_receipt}
                     UNION
                     WITH id

@@ -63,7 +63,7 @@ _STALE_ANCHORS_MATCH_NATIVE = f"""
 MATCH (sem:Entity)-[a:ANCHORED_TO]->(f:Entity)
 WHERE f.structure_role IN {_STALE_ROLES}
   AND f.structure_dirty = true
-  AND a.created_at IS NOT NULL AND toString(f.dirty_at) > toString(a.created_at)
+  AND a.created_at IS NOT NULL AND f.dirty_at > a.created_at
   AND ($project IS NULL OR f.structure_project = $project)
   AND {tenant_scope_cypher("sem")}
 WITH sem, a, f, NOT {memory_retired_cypher("sem", native=True)} AS _sem_active

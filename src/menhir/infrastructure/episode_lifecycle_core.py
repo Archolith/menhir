@@ -311,7 +311,7 @@ class _EpisodeGraphTime:
     @property
     def _within_enrichment_window_expression(self) -> str:
         return (
-            "toString(n.processing_started_at) > $episode_oldest_start" if self._dialect.native
+            "n.processing_started_at > $episode_oldest_start" if self._dialect.native
             else "datetime() < n.processing_started_at + duration({seconds: $max_enrichment_seconds})"
         )
 
@@ -345,7 +345,7 @@ class _EpisodeGraphTime:
 
     @staticmethod
     def _native_not_marked_query(query: str) -> str:
-        """Rewrite EPISODE_NOT_MARKED on MATCH (n:Episodic...) queries for FalkorDB 4.22.1."""
+        """Rewrite EPISODE_NOT_MARKED on MATCH (n:Episodic...) queries for FalkorDB."""
         if EPISODE_NOT_MARKED not in query:
             return query
         rewritten = re.sub(

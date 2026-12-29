@@ -500,6 +500,10 @@ jobs:
     # Files are split by the seconds recorded in tests/online_test_seconds.json; refresh it with
     # scripts/online_test_seconds.py when the shards drift apart.
     timeout-minutes: 35
+    # Every shard sets the same value: "true" when the whole online suite ran (no test selection),
+    # which is when online-tests below requires the FalkorDB subquery check.
+    outputs:
+      full: ${{ steps.full.outputs.full }}
     strategy:
       fail-fast: false
       matrix:
@@ -573,6 +577,20 @@ jobs:
         working-directory: menhir
         run: bash .github/scripts/pr_scope.sh online
 
+      # A full run is one that runs tests and has no selection. Only a full run reaches every
+      # subquery, so only a full run is held to the FalkorDB subquery check (online-tests below).
+      - name: Note whether this is a full run
+        id: full
+        env:
+          SCOPE_RUN: ${{ steps.scope.outputs.run }}
+          SCOPE_SELECTION: ${{ steps.scope.outputs.selection }}
+        run: |
+          if [ "$SCOPE_RUN" = "true" ] && [ -z "$SCOPE_SELECTION" ]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "full=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
         if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@v5
@@ -599,7 +617,7 @@ jobs:
       # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
         if: steps.scope.outputs.run == 'true'
-        run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
+        run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==1.0.0"
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;
@@ -658,12 +676,32 @@ jobs:
           MENHIR_TEST_SELECTION: ${{ steps.scope.outputs.selection }}
           MENHIR_TEST_SHARD: ${{ matrix.shard }}
           MENHIR_TEST_SHARD_SECONDS: tests/online_test_seconds.json
+          # Each pytest process writes the FalkorDB subqueries it ran here (tests/_falkor_query_log.py).
+          MENHIR_FALKOR_QUERY_LOG: ${{ runner.temp }}/falkor-queries
           MENHIR_TEST_NEO4J_URI: ${{ env.TEST_NEO4J_URI }}
           MENHIR_TEST_NEO4J_URIS: ${{ env.TEST_NEO4J_URIS }}
           MENHIR_TEST_NEO4J_USER: neo4j
           MENHIR_TEST_NEO4J_PASSWORD: testpassword
           MENHIR_TEST_NEO4J_DATABASE: neo4j
         run: pytest -m "online and not needs_llm and not timing" --run-online -v -rs -n 3 --dist loadfile
+
+      # The artifact name cannot hold the "/" of "1/6". A full run fails here when the recorder
+      # wrote nothing, so a shard cannot pass without its file.
+      - name: Name this shard's FalkorDB query artifact
+        id: queries
+        if: steps.full.outputs.full == 'true'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: echo "name=falkor-queries-${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the FalkorDB queries this shard ran
+        if: steps.full.outputs.full == 'true'
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: ${{ steps.queries.outputs.name }}
+          path: ${{ runner.temp }}/falkor-queries
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Run online timing tests serially
         if: steps.scope.outputs.run == 'true' && matrix.shard == '1/6'
@@ -695,6 +733,44 @@ jobs:
             echo "::error::online-shard result was '${{ needs.online-shard.result }}', expected 'success'"
             exit 1
           fi
+
+      # FalkorDB rejects some CALL { ... } subqueries only when they run, and finished query text
+      # exists only at runtime. A full run (every shard says so) must therefore have run every
+      # subquery in src/menhir on FalkorDB; scripts/falkor_query_coverage.py compares the two.
+      # An affected-only or docs-only run skips the check: it did not run every test.
+      - name: Decide whether the FalkorDB subquery check applies
+        id: falkor
+        env:
+          FULL: ${{ needs.online-shard.outputs.full }}
+        run: |
+          case "$FULL" in
+            true | false) echo "full=$FULL" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::online-shard reported no 'full' value ('$FULL'), so the FalkorDB subquery check cannot be skipped safely"; exit 1 ;;
+          esac
+
+      - name: Checkout menhir
+        if: steps.falkor.outputs.full == 'true'
+        uses: actions/checkout@v4
+
+      - name: Download the FalkorDB queries every shard ran
+        if: steps.falkor.outputs.full == 'true'
+        uses: https://data.forgejo.org/forgejo/download-artifact@v4
+        with:
+          pattern: falkor-queries-*
+          path: ${{ runner.temp }}/falkor-queries
+
+      # One directory per artifact (the files are named by process id, so merging could overwrite).
+      - name: Require every FalkorDB subquery to have run
+        if: steps.falkor.outputs.full == 'true'
+        env:
+          EXPECTED_SHARDS: 6 # the online-shard matrix size
+        run: |
+          found=$(find "$RUNNER_TEMP/falkor-queries" -mindepth 1 -maxdepth 1 -type d | wc -l)
+          if [ "$found" -ne "$EXPECTED_SHARDS" ]; then
+            echo "::error::found $found FalkorDB query artifacts, expected $EXPECTED_SHARDS"
+            exit 1
+          fi
+          python3 scripts/falkor_query_coverage.py "$RUNNER_TEMP/falkor-queries"
 
   # The black-box stdio E2E campaign (tests/e2e). This is the gate that exercises the
   # SHIPPED shape: a wheel built from the candidate, installed non-editable into a clean

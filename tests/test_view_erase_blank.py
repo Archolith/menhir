@@ -319,8 +319,7 @@ def test_falkor_turn_purge_writes_one_view_in_one_statement() -> None:
     assert query.index("AS was_current") < query.index("SET v.episode_uuids")
     assert "REMOVE v.turn_evidence_uuid" in query
     assert (
-        "MERGE (rr:ViewProjectionRepair {repair_key: string.join(CASE WHEN $repair_key_prefix IS NULL "
-        "OR view_uuid IS NULL THEN null ELSE [$repair_key_prefix, view_uuid] END, '')})"
+        "MERGE (rr:ViewProjectionRepair {repair_key: ($repair_key_prefix + view_uuid)})"
     ) in query
     assert query.count("WHEN was_current AND NOT was_retired") == 2
     assert query.count(blank) == 1

@@ -47,7 +47,7 @@ __all__ = ["STEP_COST_KB", "SaveStep", "plan_folder_saves", "save_steps"]
 
 #: Neo4j transaction memory one step may take, in KB: about 2,000 functions with their calls.
 STEP_COST_KB = 55_000
-#: Measured on Neo4j 5 (`.agent/reference/menhir-code-graph-accuracy-record.md`).
+#: Measured on Neo4j 5, not re-checked on 2026.11 (`.agent/reference/menhir-code-graph-accuracy-record.md`).
 _SYMBOL_KB, _FILE_KB, _LINK_KB = 22, 17, 2
 
 #: Part of every digest. Raise it when the rows saved for an unchanged scan change.

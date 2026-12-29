@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import importlib.util
 import os
+import re
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -17,7 +18,7 @@ SETUP_BACKENDS = ("falkor", "neo4j")
 VALID_GRAPH_BACKENDS = frozenset(SETUP_BACKENDS)
 
 #: Qualified embedded FalkorDBLite distribution version.
-FALKOR_REQUIRED_VERSION = "0.11.0"
+FALKOR_REQUIRED_VERSION = "1.0.0"
 FALKOR_EXTRA_SPEC = f"falkordblite=={FALKOR_REQUIRED_VERSION}"
 
 
@@ -258,6 +259,23 @@ def validate_backend_options(
         )
     if effective_backend == "falkor":
         _validate_falkor_shell(falkor_path)
+
+
+def require_current_falkor_runtime() -> None:
+    """Refuse an installed FalkorDBLite older than the qualified one, before it opens a file.
+
+    Menhir's statements are written for the FalkorDB 6 engine; an older one can answer them wrongly.
+    """
+    try:
+        installed = importlib.metadata.version("falkordblite")
+    except importlib.metadata.PackageNotFoundError:
+        return  # the import error names the missing extra
+    numbers = tuple(int(part) for part in re.findall(r"\d+", installed)[:3])
+    if numbers < tuple(int(part) for part in FALKOR_REQUIRED_VERSION.split(".")):
+        raise RuntimeError(
+            f"falkordblite {installed} is no longer supported; Menhir needs {FALKOR_REQUIRED_VERSION}. "
+            f"Run: pip install '{FALKOR_EXTRA_SPEC}'"
+        )
 
 
 def falkor_runtime_status() -> tuple[bool, str | None]:

@@ -695,7 +695,7 @@ def test_a_blank_turn_id_falls_through_to_the_turn_key_in_the_text() -> None:
 def test_the_identity_keeps_the_raw_text_and_does_not_trim_it() -> None:
     text = " ".join(identity_cypher("n").split())
     assert "ELSE toString(n.uuid) END" in text
-    assert "THEN 'uuid|' + CASE" in text and "THEN trim(" not in text
+    assert "THEN ('uuid|' + CASE" in text and "THEN trim(" not in text
 
 
 def test_the_location_owner_is_the_smallest_non_blank_key_and_is_rendered_once() -> None:
@@ -706,7 +706,7 @@ def test_the_location_owner_is_the_smallest_non_blank_key_and_is_rendered_once()
     owner = module._location_owner("n")
     assert owner.startswith("reduce(own_min = null, own_k IN [(o)-[:HAS_LOCATION]->(n) |")
     assert "own_k < own_min" in owner and module.blank_text_cypher("o.uuid") in owner
-    assert module._location_key("n").startswith(owner)
+    assert module._location_key("n").startswith("(" + owner)
     assert text.count(owner) == 4  # the TodoLocation and ArtifactLocation WHEN and key, from one function
 
 
@@ -731,10 +731,10 @@ def test_the_listing_sends_the_parameters_the_namespace_delete_sends_for_a_blank
 # Re-pinned for #895: the namespace delete also removes check notes, evidence, rebinds and read markers.
 # Re-pinned for #1656: a surviving namespace keeps the counts it still has to rebuild.
 # Re-pinned for #1787: the reset also matches the FalkorDB key of messages with no namespace.
-# Re-pinned for the FalkorDB 512-byte text join fix: the repair key uses string.join on FalkorDB.
+# Re-pinned for FalkorDB 6.4: text joins are plain, parenthesised `+` on both databases.
 _PINNED_DELETE_DIGESTS = {
-    "neo4j/namespace-delete": "c6f4651b8fd79ec078c81d0351874ff520a432e476c001c1eab188e99ee89e93",
-    "falkor/namespace-delete": "ece479ca86dc31927d875817a285500c686e93b46afc6668afb9305c23d2527a",
+    "neo4j/namespace-delete": "687861efd0418586e7dcdb14e1aaadab0c220be7a40be33c171a31905773c558",
+    "falkor/namespace-delete": "b836aa4d8d38ac999c4063c4616128c484f95a935e4f8455eb76a2274560ce25",
     "neo4j/turn-purge": "0c5a17f86f07d481bc7006559053189a5cd1815254bb0493acf6d6cd567a196a",
     "falkor/turn-purge": "51e0de232759d8d8fa780bcd0c6fdac4dc362038c04da1343b7e48f1a1cb6037",
 }

@@ -304,7 +304,7 @@ class MemoryErasureMixin(MemoryQueryBase):
         A note filed against the erased memory or against a leftover raw capture of it still
         names it. ``scoped`` adds the caller's silo filters to both the raw-capture and the note
         match, so a scoped erase leaves another namespace's nodes alone. Every list concatenation
-        stays bracketed: FalkorDB misparses ``x IN a + b``.
+        stays bracketed, so the list is joined before the membership test.
         """
         rc_filter = cls._ABSENT_RAW_CAPTURE_NS_FILTER  # exactly what the raw-capture pass deletes
         note_filter = "n.memory_uuid IN memory_uuids"
@@ -682,9 +682,9 @@ class MemoryErasureMixin(MemoryQueryBase):
                   }"""
         )
         derived_cleanup = self._derived_edge_call(dialect) + self._derived_entity_call(dialect)
-        # Read-marker keys: FalkorDB's "+" is unsafe at 512 bytes, so the dialect joins the text.
+        # Read-marker keys: one per erased record kind.
         read_marker_keys = ", ".join(
-            dialect.join_text([f"'{kind}:'", "$node_uuid"]) for kind in ("scalar", "event")
+            f"('{kind}:' + $node_uuid)" for kind in ("scalar", "event")
         )
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         rows = self._execute_erasure(

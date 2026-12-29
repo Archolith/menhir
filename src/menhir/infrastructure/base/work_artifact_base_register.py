@@ -152,11 +152,11 @@ class RegisterMixin(ABC):
                     "artifact_uuid": artifact_uuid,
                 }
 
-        locator = self._dialect.join_text([
-            "coalesce(toString(s.locator_repository), '')", "'|'",
-            "coalesce(toString(s.medium), '')", "'|'",
-            "coalesce(toString(s.locator_path), '')",
-        ])
+        locator = (
+            "(coalesce(toString(s.locator_repository), '') + '|'"
+            " + coalesce(toString(s.medium), '') + '|'"
+            " + coalesce(toString(s.locator_path), ''))"
+        )
         claimed = tx.execute(
             """
             MATCH (s:ArtifactSource)
@@ -255,11 +255,11 @@ class RegisterMixin(ABC):
         )
 
         def work(tx: FenceExecutor) -> list[dict[str, Any]]:
-            locator = self._dialect.join_text([
-                "coalesce(toString(occupied.locator_repository), '')", "'|'",
-                "coalesce(toString(occupied.medium), '')", "'|'",
-                "coalesce(toString(occupied.locator_path), '')",
-            ])
+            locator = (
+                "(coalesce(toString(occupied.locator_repository), '') + '|'"
+                " + coalesce(toString(occupied.medium), '') + '|'"
+                " + coalesce(toString(occupied.locator_path), ''))"
+            )
             return tx.execute(
                 """
                 MATCH (a:WorkArtifact {artifact_uuid: $artifact_uuid})

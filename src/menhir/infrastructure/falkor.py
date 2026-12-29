@@ -25,9 +25,8 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
+from menhir.config.graph_backend_config import require_current_falkor_runtime
 from menhir.domain.episode_nodes import graphiti_episode_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR
-from menhir.infrastructure.falkor_edge_indexes import rebuild_edge_indexes
 from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
@@ -72,14 +71,14 @@ def repair_key_expression(
     """Cypher counterpart of repair_key, using trusted owner expressions, never user text."""
     namespace_value = (
         f"CASE WHEN {namespace} IS NULL THEN 'N' "
-        f"ELSE {FALKOR.join_text([chr(39) + 'V' + chr(39), namespace])} END"
+        f"ELSE ('V' + {namespace}) END"
     )
     parts = [
         "'fn1:'", operation, "'\u001f'", kind, "'\u001f'", namespace_value,
     ]
     if subject is not None:
         parts += ["'\u001f'", subject]
-    return f"({FALKOR.join_text(parts)})"
+    return "(" + " + ".join(parts) + ")"
 
 
 class NamespaceFenceLocks:
@@ -276,7 +275,6 @@ async def _run_composed_publish(
     async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
         return (await session.run(query, **params)).data()  # type: ignore[attr-defined]
 
-    await repo.graphiti_schema_settled()
     async with repo.fence_locks.hold_async([namespace_key]):
         capture = PublishCapture(repo, _clean_params)
         result = await func(capture, *args, **kwargs)
@@ -470,6 +468,7 @@ class FalkorLiteRepository:
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
+                require_current_falkor_runtime()
                 self._acquire_file_lock()
                 try:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
@@ -484,8 +483,6 @@ class FalkorLiteRepository:
                         db.client.execute_command(
                             "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
                         )
-                        # Before anyone else can use this server: loaded edge indexes miss some edges.
-                        rebuild_edge_indexes(db, self.database)
                     except BaseException:
                         with contextlib.suppress(Exception):  # keep the first error
                             db.close()
@@ -601,10 +598,9 @@ class FalkorLiteRepository:
     async def graphiti_schema_settled(self) -> None:
         """Wait for the index build Graphiti's driver starts when it is created.
 
-        A composed publish that overlaps that first build is not safe on falkordblite 0.11.0:
-        in a local probe 5 of 20 such commands crashed the server and 3 more missed nodes they
-        had just written, while 20 of 20 passed once the build had finished. Its errors are
-        Graphiti's to report; this only orders the publish after it.
+        ``core/bootstrap.py`` calls this when Graphiti's client failed to build: the driver can
+        still be sending index commands, and startup must not go on while it does. The publish
+        path no longer waits. Its errors are Graphiti's to report; this only orders startup after it.
         """
         task = getattr(self._driver, "_init_task", None)
         if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():

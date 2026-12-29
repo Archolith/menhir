@@ -130,8 +130,8 @@ def mutable_eligibility_cypher(
     `absorbed` are Cypher variable names chosen by this codebase, never user input.
 
     ``native`` emits the FalkorDB form of the retired and retention terms (pattern comprehensions
-    instead of ``EXISTS {}``). FalkorDB 4.22 evaluates those in a ``RETURN``/``WITH`` projection but
-    not inside ``WHERE``, so a caller must project the fragment and filter on the result (#1215).
+    instead of ``EXISTS {}``). FalkorDB evaluates those in a ``RETURN``/``WITH`` projection but
+    not inside ``WHERE`` (measured on 4.22, not re-checked on 6.4), so a caller must project the fragment and filter on the result (#1215).
     """
     clauses = []
     for var in (survivor, absorbed):

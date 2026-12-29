@@ -84,11 +84,11 @@ class DerivedRederiveMixin(MemoryQueryBase):
     ) -> dict[str, Any] | None:
         dialect = FALKOR if native else NEO4J
         edge_match = self._rederive_edge_match(dialect)
-        name_expr = dialect.join_text([
+        name_expr = "(" + " + ".join([
             "coalesce(startNode(r).name, '?')", "' '",
             "coalesce(r.name, 'RELATES_TO')", "' '",
             "coalesce(endNode(r).name, '?')",
-        ])
+        ]) + ")"
         item_params: dict[str, Any] = {"item_uuid": item_uuid, **tenant_scope_params(namespace)}
         if item_kind == "fact":
             rows = self.neo4j.execute(

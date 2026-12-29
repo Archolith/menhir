@@ -19,7 +19,6 @@ from menhir.domain.artifact_reconciliation import (
 )
 from menhir.domain.work_artifact import ArtifactMedium
 from menhir.infrastructure.base.work_artifact_base import BaseWorkArtifactRepository
-from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 from menhir.infrastructure.falkor_atomic import FalkorWritePlan, compose_atomic_write
 from menhir.infrastructure.falkor_backend.clock import falkor_now
@@ -276,11 +275,15 @@ class FalkorWorkArtifactRepository(BaseWorkArtifactRepository):
         return updated
 
     def artifact_reconciliation_preflight(self) -> dict[str, int]:
-        raw_locator = FALKOR.join_text([
-            "trim(coalesce(toString(s.locator_repository), ''))", "'|'",
-            "coalesce(toString(s.medium), 'markdown')", "'|'",
-            "trim(coalesce(toString(s.locator_path), ''))",
-        ])
+        raw_locator = (
+            "("
+            + " + ".join([
+                "trim(coalesce(toString(s.locator_repository), ''))", "'|'",
+                "coalesce(toString(s.medium), 'markdown')", "'|'",
+                "trim(coalesce(toString(s.locator_path), ''))",
+            ])
+            + ")"
+        )
         rows = self._repo.execute(
             """
             CALL { MATCH (s:ArtifactSource) RETURN count(s) AS sources }

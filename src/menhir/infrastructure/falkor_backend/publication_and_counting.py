@@ -530,7 +530,10 @@ class FalkorCountDecisionRepository:
             if na <= 0.0 or nb <= 0.0:
                 return None
             # Match Neo4j vector.similarity.cosine(): (1 + raw_cosine) / 2 in [0.0, 1.0].
-            return max(0.0, min(1.0, (1.0 + (dot / (na * nb))) / 2.0))
+            score = max(0.0, min(1.0, (1.0 + (dot / (na * nb))) / 2.0))
+            # Round half away from zero like Cypher's round() on this non-negative score, so
+            # ties match the graph queries instead of breaking on ~1e-8 float noise.
+            return math.floor(score * 1000000.0 + 0.5) / 1000000.0
 
         out: list[dict[str, Any]] = []
         for p in payload:
@@ -600,7 +603,7 @@ class FalkorCountDecisionRepository:
     ) -> list[dict[str, Any]]:
         cooled = cooldown_s is not None
         cooled_clause = (
-            " AND (a.count_decided_at IS NULL OR toString(a.count_decided_at) < $cutoff) "
+            " AND (a.count_decided_at IS NULL OR a.count_decided_at < $cutoff) "
             if cooled
             else ""
         )
@@ -655,7 +658,7 @@ class FalkorCountDecisionRepository:
             WITH a, count(t) AS live_targets
             WHERE a.count_status IS NULL
                OR (coalesce(a.count_attempts, 0) < $max
-                   AND (a.count_decided_at IS NULL OR toString(a.count_decided_at) < $cutoff)
+                   AND (a.count_decided_at IS NULL OR a.count_decided_at < $cutoff)
                    AND (a.count_status = 'uncertain'
                         OR (a.count_status IN ['repeat', 'same_event'] AND live_targets = 0)))
             RETURN DISTINCT a.namespace AS namespace
@@ -798,7 +801,7 @@ def nominate_retire_candidates_falkor(
            toString(n.created_at) AS created_at,
            ({recency} IS NOT NULL AND {recency} < $idle_cutoff
             AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count) AS idle,
-           CASE WHEN n.target_date IS NOT NULL AND toString(n.target_date) < $today
+           CASE WHEN n.target_date IS NOT NULL AND n.target_date < $today
                 THEN true ELSE false END AS target_date_passed
     ORDER BY {recency} ASC, n.uuid
     LIMIT $scan_cap

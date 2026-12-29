@@ -330,8 +330,8 @@ class ViewWriteVersionMixin:
                 UNWIND $guard_fence_keys AS gk
                 WITH gk ORDER BY gk
                 MERGE (gf:EvidenceNamespaceFence {{namespace_key: gk}})
-                ON CREATE SET gf.generation = 0, gf.created_at = datetime($now)
-                SET gf.lock_nonce = $operation_id, gf.locked_at = datetime($now)
+                ON CREATE SET gf.generation = 0, gf.created_at = {self._instant_expression('now')}
+                SET gf.lock_nonce = $operation_id, gf.locked_at = {self._instant_expression('now')}
                 RETURN count(gf) AS guard_fences_locked
             }}
             OPTIONAL MATCH (live_turn:TurnEvidence {{turn_id: $guarded_turn}})

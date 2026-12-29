@@ -62,8 +62,9 @@ def test_compose_gates_every_write_on_the_guards_and_checks_counts() -> None:
         "mx_p0": {"u": "t-1"}, "mx_p1": {"q": "q-1", "u": "t-1"},
     }
     assert "$mx_p0.u" in query and "$mx_p1.q" in query and "$u" not in query
-    assert "WITH coalesce(mx_c0, mx_c1) AS mx_veto" in query
-    assert query.count("WHERE mx_veto IS NULL") == 3  # the branch gate, then one per step
+    assert "WITH coalesce(mx_seed[0], mx_seed[1]) AS mx_veto" in query
+    assert query.count("WHERE mx_veto IS NULL") == 1  # the branch gate
+    assert query.count("WHERE mx_acc[0] IS NULL") == 2  # one per step
     assert "mx_veto IS NOT NULL OR (mx_ran = 1 AND mx_s1 >= 1)" in query
     assert "sum(mx_i1_seen) AS mx_o1_seen" in query
     # A guard that yields other than one row fails closed instead of letting writes through.

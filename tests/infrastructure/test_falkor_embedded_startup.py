@@ -13,11 +13,12 @@ import pytest
 from menhir.cli import up as cli_up
 from menhir.cli._backend_context import BackendContextBuilder
 from menhir.cli.bootstrap import build_hook_services
-from menhir.config import MemorySettings
+from menhir.config import MemorySettings, graph_backend_config
 from menhir.core import runtime as core_runtime
 from menhir.core import runtime_preflight
 from menhir.core.runtime import start_runtime, stop_runtime
 from menhir.infrastructure import graph_backend
+from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import (
     build_graph_backend,
     initialize_embedded_graph_snapshot,
@@ -51,6 +52,31 @@ def test_settings_from_env_loads_graph_backend_and_defaults_to_neo4j(
     assert resolve_falkor_db_path(falkor_settings) == db_file.resolve()
     # Canonical Falkor graph name is decoupled from NEO4J_DATABASE.
     assert resolve_falkor_database(falkor_settings) == "menhir"
+
+
+@pytest.mark.parametrize(
+    ("installed", "refused"), [("0.11.0", True), ("0.14.0", True), ("1.0.0", False), ("1.0.1", False)]
+)
+def test_an_older_falkor_runtime_is_refused(
+    monkeypatch: pytest.MonkeyPatch, installed: str, refused: bool
+) -> None:
+    monkeypatch.setattr(graph_backend_config.importlib.metadata, "version", lambda _name: installed)
+    if not refused:
+        graph_backend_config.require_current_falkor_runtime()
+        return
+    with pytest.raises(RuntimeError, match=f"falkordblite {installed} is no longer supported"):
+        graph_backend_config.require_current_falkor_runtime()
+
+
+def test_an_older_falkor_runtime_is_refused_before_the_file_is_touched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("redislite.falkordb_client")
+    monkeypatch.setattr(graph_backend_config.importlib.metadata, "version", lambda _name: "0.11.0")
+    store = FalkorLiteRepository(path=tmp_path / "old.rdb")
+    with pytest.raises(RuntimeError, match="no longer supported"):
+        store.execute("RETURN 1 AS ok")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_selected_graph_backend_fails_closed_on_invalid_value() -> None:
