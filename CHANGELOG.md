@@ -1,3 +1,7 @@
+## 2026-12-29 - Graphiti fork 1.0.1.post1: Menhir now runs on Graphiti 1.0.1
+
+- `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==1.0.1.post1`, fork commit `e267e2ca`. Pins, docs and release checks updated.
+
 ## 2026-12-28 - Graphiti fork 0.32.1.post7: date comparisons in the Graphiti fork are right on FalkorDB
 
 - `pyproject.toml`, `uv.lock`: `archolith-graphiti-core==0.32.1.post7`, fork commit `54423afb`. Pins, docs and release checks updated.

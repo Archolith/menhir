@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "archolith-graphiti-core"
-version = "0.32.1.post7"
+version = "1.0.1.post1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -66,9 +66,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7a/84/df31a9bd245f0454bc386374bda6335aff29d98f1f868f569e6543460578/archolith_graphiti_core-0.32.1.post7.tar.gz", hash = "sha256:e05d7a29c9b5677220ad1799365db3bf423f1220db5292d993c9ac9eb8f8c814", size = 7555773, upload-time = "2026-12-28T01:12:51.768Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d9/e2/28f11b17a5844b80747446bed6b0e048f7f83dffb16d04779b7d4b1e2755/archolith_graphiti_core-1.0.1.post1.tar.gz", hash = "sha256:064e62b97c55ab835cda6278f965a5eadf03f87224486e11f4a30451ceb034e3", size = 3320999, upload-time = "2026-12-29T14:36:55.052Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ca/e1/eae57a9ddfc5c2d1d0f74fcd23dadabd6d6106ec0d5c74728bb919304de4/archolith_graphiti_core-0.32.1.post7-py3-none-any.whl", hash = "sha256:541dca23f43286ed778da851d6fd1e00696b42927e89f747cbca160c9a29f565", size = 531808, upload-time = "2026-12-28T01:12:49.491Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/cc/4e7831da06d9b205952e7bea2aa6c5737febed112ce0fc7ca6bf157ffe47/archolith_graphiti_core-1.0.1.post1-py3-none-any.whl", hash = "sha256:418d5255f6e3290c467486f7179ab9a4ce9ad01d1213cb04ff55599337eaf1ea", size = 484247, upload-time = "2026-12-29T14:36:53.211Z" },
 ]
 
 [[package]]
@@ -134,7 +134,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4.0,<5" },
-    { name = "archolith-graphiti-core", specifier = "==0.32.1.post7" },
+    { name = "archolith-graphiti-core", specifier = "==1.0.1.post1" },
     { name = "archolith-mcp-framework", specifier = "==0.2.0" },
     { name = "archolith-oauth", specifier = "==0.3.1" },
     { name = "detect-secrets", specifier = "==1.5.0" },
