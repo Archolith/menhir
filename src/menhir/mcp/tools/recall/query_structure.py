@@ -1392,7 +1392,11 @@ def _format_overview(data: dict) -> str:
             "  (nested repos are scanned as their own projects; query them by name)"
         )
 
-    cov = data.get("coverage") or {}
+    _append_overview_coverage(lines, data.get("coverage") or {})
+    return "\n".join(lines)
+
+
+def _append_overview_coverage(lines: list[str], cov: dict) -> None:
     if cov.get("known") or _save_under_way(cov):
         lines.append("")
         lines.append("Coverage:")
@@ -1416,7 +1420,6 @@ def _format_overview(data: dict) -> str:
             lines.append(f"  functions: {to_fill}")
         elif folders := _chosen_folders(cov):
             lines.append(f"  functions: only those in {folders}. {_ADD_FOLDER}")
-    return "\n".join(lines)
 
 
 def _format_unknown_project(project: str, projects: list[dict]) -> str:
