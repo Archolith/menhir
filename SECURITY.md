@@ -52,7 +52,8 @@ These are deliberate and documented, so please do not report them as findings:
   the entities and fact edges only it supports and blanks shared ones for re-derivation. Data
   with no recorded provenance is left in place and the reply says `erased_incomplete`, and a
   model-written paraphrase of the erased memory is not yet checked for in re-derived text.
-  Deleting the namespace removes everything in it; see the README's known limitations.
+  Deleting the namespace removes the most but still leaves some history text behind; see
+  [what deletion does not remove yet](docs/your-data.md#what-deletion-does-not-remove-yet).
 - **Stored memory content reaches the LLM unsanitized.** The contradiction check and the
   edge-fact repair / compression paths pass stored content into prompts without
   sanitization, so content written into memory can influence those LLM calls. This is a

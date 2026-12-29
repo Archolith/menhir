@@ -63,8 +63,8 @@ and bind both into release authority when dependencies or models change.
 
 ## Audit procedure
 
-1. Compare the `MemorySettings` defaults and environment aliases in
-   `src/menhir/config/settings_model.py` with the table above.
+1. Compare the `MemorySettings` defaults in `src/menhir/config/settings_model.py` and the
+   environment aliases in `src/menhir/config/settings_model_env.py` with the table above.
 2. Check `.env.example` for every public operator-facing setting. Do not read or publish a
    real `.env` as repository documentation.
 3. Regenerate `sbom.json` from the clean release build environment using the procedure in

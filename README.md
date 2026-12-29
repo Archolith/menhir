@@ -791,14 +791,17 @@ listed in [turning off a default](docs/default-features.md):
     re-derived text.
   - Text that reached another memory through an older chain of merges, or through a duplicate
     merge, can stay there if it was rewritten along the way (#902). Erases that ran before the fix
-    are not repaired, so a compressed summary saved earlier can still repeat the erased text.
+    are not repaired, so a compressed or woken-up memory saved earlier can still repeat the erased
+    text.
   - Older processed copies of an erased memory can stay when their name was changed, when they
     are copies of captured messages, when a namespace erase left them, or when the erase kept no
-    record (#883).
-  - Claims erased before the fix can still be read again from their source turn (#903). New
-    erases mark that turn and stop the reread.
+    record (#883). The cleanup also waits about an hour, and keeps a copy whose name matches a
+    live memory.
+  - Claims erased before the fix can still be read again from their source turn (#903). Erasing
+    a claim or an entity now marks that turn and stops the reread. The turn and its text stay stored.
   - Erasing a namespace now purges history text of items that already left it, but not history
-    that cannot be matched to a namespace (#895).
+    that cannot be matched to a namespace (#895). A snapshot of a merge or delete still
+    unfinished during the erase is also left until a later erase of the same namespace.
 
   `delete_namespace` removes a namespace's memories, TODOs and WorkArtifacts, but refuses
   `default`. To remove data from `default`, page its ids with `list_namespace_memories` and erase
