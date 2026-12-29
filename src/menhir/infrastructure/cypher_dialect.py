@@ -51,6 +51,19 @@ Differences with no renderer, because the query's shape has to change, not one e
 * ``x IN a + b``: FalkorDB reads it as ``(x IN a) + b``, a list that ``WHERE`` takes as true, so
   the filter matches every row. Write ``x IN (a + b)``.
 
+Shapes FalkorDB 6 gets wrong, which a shared query must avoid (found on 6.4.1; Neo4j runs all
+of them correctly):
+
+* Subquery width: a ``CALL { ... }`` body, and every ``WITH`` segment inside it, must carry at
+  least as many variables as the row around the ``CALL``. Otherwise a filter in the body can run
+  before the step that binds its variable ("Variable X not found"). Import and carry the whole
+  outer row, or pack the outer row into one list first.
+* Split match: ``WITH``/``UNWIND``, then ``MATCH (n ...)`` on its own, then a ``MATCH`` that
+  travels from ``n``, silently loses the incoming rows. Put both patterns in one ``MATCH``, or a
+  ``WITH`` between them.
+* Two pattern lists (pattern comprehensions) in one projection silently lose data. Give each its
+  own ``WITH``.
+
 Not differences (checked live, do not adapt): a ``;`` inside a ``//`` comment, and
 ``NOT x IN list`` precedence and NULL handling, behave the same on both engines.
 """

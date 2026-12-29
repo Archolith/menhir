@@ -321,6 +321,7 @@ CALL {{ WITH gate
 }}
 WITH gate, {actual}
 WHERE coalesce({actual}=$snapshot{index},false)
+WITH gate
 """
                 )
             else:
@@ -333,11 +334,13 @@ CALL {{ WITH gate
 }}
 WITH gate, {actual}
 WHERE {actual}=0
+WITH gate
 """
                 )
-    parts.append("WITH 0 AS stage_initial")
+    # stage_initial carries every count so far as one list: the row around a CALL must stay as
+    # narrow as the narrowest scope inside it (see "Subquery width" in cypher_dialect.py).
+    parts.append("WITH [0] AS stage_initial")
     checks: list[str] = []
-    previous = "stage_initial"
     for index, step in enumerate(steps):
         name, result, alias = f"step{index}", f"stage{index}", f"rows{index}"
         parameters[name] = dict(step.params)
@@ -346,16 +349,19 @@ WHERE {actual}=0
         # aggregate row (sum over zero rows is 0) instead of ending the whole pipeline.
         parts.append(
             f"""
-CALL {{ WITH {previous}
-    CALL {{ WITH {previous} WITH {previous} WHERE {previous}>=0 {body}
+CALL {{ WITH stage_initial
+    CALL {{ WITH stage_initial WITH stage_initial WHERE stage_initial[0]>=0 {body}
         RETURN {step.count_expression} AS {alias} }}
     RETURN sum({alias}) AS {result}
 }}
+WITH stage_initial + [{result}] AS stage_initial
 """
         )
         if step.required is not None:
             checks.append(f"{result}={step.required}")
-        previous = result
+    parts.append(
+        "WITH " + ", ".join(f"stage_initial[{index + 1}] AS stage{index}" for index in range(len(steps)))
+    )
     guard = " AND ".join(checks) if checks else "true"
     # A zero step is a native execution error, which rolls back every preceding write.
     parts.append(
@@ -636,22 +642,23 @@ class FalkorCommandPlan:
         if not self.steps:
             raise ValueError("a command requires at least one write step")
         parameters: dict[str, object] = {}
-        guard_parts = ["WITH 1 AS mx_seed"]
-        vetoes: list[str] = []
+        # mx_seed holds the guards' answers and, later, mx_acc the veto and every count, each as
+        # one list: the row around a CALL must stay as narrow as the narrowest scope inside it
+        # (see "Subquery width" in cypher_dialect.py).
+        guard_parts = ["WITH [] AS mx_seed"]
         for index, guard in enumerate(self.guards):
             name = f"mx_g{index}"
             parameters[name] = dict(guard.params)
             body = _bind_parameters(guard.query, guard.params, name)
-            carried = "".join(", " + previous for previous in vetoes)
             guard_parts.append(
                 f"CALL {{ WITH mx_seed {body} }}\n"
-                f"WITH mx_seed{carried}, collect([veto]) AS mx_v{index}\n"
+                f"WITH mx_seed, collect([veto]) AS mx_v{index}\n"
                 # One guard row, or the guard itself is wrong: fail closed, write nothing.
-                f"WITH mx_seed{carried}, CASE WHEN size(mx_v{index}) = 1 THEN mx_v{index}[0][0] "
-                f"ELSE 'guard_cardinality' END AS mx_c{index}"
+                f"WITH mx_seed + [CASE WHEN size(mx_v{index}) = 1 THEN mx_v{index}[0][0] "
+                f"ELSE 'guard_cardinality' END] AS mx_seed"
             )
-            vetoes.append(f"mx_c{index}")
-        veto = f"coalesce({', '.join(vetoes)})" if vetoes else "null"
+        answers = ", ".join(f"mx_seed[{index}]" for index in range(len(self.guards)))
+        veto = f"coalesce({answers})" if answers else "null"
         guard_parts.append(f"WITH {veto} AS mx_veto")
         checks: list[str] = []
         retryable_checks: list[str] = []
@@ -660,8 +667,12 @@ class FalkorCommandPlan:
         step_parts: list[str] = []
         results: list[str] = []
         for index, step in enumerate(self.steps):
-            step_parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
+            step_results = [stage] + [f"mx_o{index}_{name}" for name, _ in step.outputs]
+            step_parts.append(
+                self._step_part(index, step, parameters)
+                + f"\nWITH mx_acc + [{', '.join(step_results)}] AS mx_acc"
+            )
             results.append(stage)
             vetoed.append(f"0 AS {stage}")
             for name, _ in step.outputs:
@@ -676,10 +687,10 @@ class FalkorCommandPlan:
         # the range check below roll it back instead; with no row there is no group and the
         # branch yields nothing, which interpret() reports as an unknown outcome.
         unpack = [
-            "WITH mx_veto, collect([" + ", ".join(results) + "]) AS mx_all",
+            "WITH mx_acc[0] AS mx_veto, collect(mx_acc) AS mx_all",
             "WITH mx_veto, size(mx_all) AS mx_ran, "
             + ", ".join(
-                f"mx_all[0][{position}] AS {result}" for position, result in enumerate(results)
+                f"mx_all[0][{position}] AS {result}" for position, result in enumerate(results, start=1)
             ),
         ]
         checks.insert(0, "mx_ran = 1")
@@ -706,6 +717,7 @@ class FalkorCommandPlan:
             "UNION ALL",
             guards,
             "WITH mx_veto WHERE mx_veto IS NULL",
+            "WITH [mx_veto] AS mx_acc",
             *step_parts,
             *unpack,
             "RETURN " + ", ".join(columns),
@@ -735,10 +747,10 @@ class FalkorCommandPlan:
         # The inner CALL isolates the step: a write that matches nothing still yields one
         # aggregate row (a sum over no rows is 0) instead of ending the pipeline before the
         # postconditions are checked. The veto gate is compose()'s branch filter; the WHERE on
-        # mx_veto here is always true where the step runs, a second guard, not the gate.
+        # the veto here is always true where the step runs, a second guard, not the gate.
         return (
-            f"CALL {{ WITH mx_veto\n"
-            f"    CALL {{ WITH mx_veto WITH mx_veto WHERE mx_veto IS NULL {body}\n"
+            f"CALL {{ WITH mx_acc\n"
+            f"    CALL {{ WITH mx_acc WITH mx_acc WHERE mx_acc[0] IS NULL {body}\n"
             f"        RETURN {', '.join(inner)} }}\n"
             f"    RETURN {', '.join(outer)} }}"
         )
@@ -803,13 +815,16 @@ def is_statement_timeout(error: BaseException) -> bool:
     return type(error).__name__ == "ResponseError" and str(error) == STATEMENT_TIMEOUT_TEXT
 
 
-#: Server rejections of a statement that were probed on falkordblite 0.11.0 and observed to
+#: Server rejections of a statement that were probed on engine 6.4 and observed to
 #: leave no trace of the same command's writes; anything else stays ambiguous.
 _STATEMENT_REJECTED_PATTERNS = (
-    re.compile(r"errMsg: Invalid input .+?: expected .+ line: \d+, .*", re.DOTALL),
+    re.compile(
+        r"(?:Invalid input .+?: expected .+|Unexpected clause following \w+), errCtx: .*, pos \d+",
+        re.DOTALL,
+    ),
     re.compile(r"Unknown function '[^'\s]+'"),
     re.compile(r"'[^'\s]+' not defined"),
-    re.compile(re.escape("Missing parameters")),
+    re.compile(r"Parameter \S+ not found"),
     re.compile(r"unique constraint violation on node of type [^'\s]+"),
     re.compile(
         r"mandatory constraint violation: node with label [^'\s]+ missing property [^'\s]+"
@@ -822,7 +837,7 @@ _STATEMENT_REJECTED_PATTERNS = (
             "Property values can only be of primitive types or arrays of primitive types"
         )
     ),
-    re.compile(re.escape("Cannot merge node using null property value")),
+    re.compile(r"Cannot merge node using null property value for key '[^'\s]+'"),
 )
 
 
