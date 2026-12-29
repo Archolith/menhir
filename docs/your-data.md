@@ -1,6 +1,7 @@
 # Your data in Menhir
 
-Menhir stores memories in Neo4j and keeps a local SQLite telemetry sidecar next to it. This page
+Menhir stores memories in Neo4j, or in an embedded FalkorDB file (experimental, see
+[the README](../README.md#install-and-start)), and keeps a local SQLite telemetry sidecar next to it. This page
 lists every store, how long it is kept, and how to remove it. Erasure is incomplete today: see
 [What deletion does not remove yet](#what-deletion-does-not-remove-yet).
 
@@ -11,6 +12,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | State directory | `MENHIR_STATE_DIR`, else `WORKSPACE_ROOT/.agent`, else `~/.menhir` |
 | Telemetry sidecar (SQLite) | `MENHIR_MCP_TELEMETRY_DB`, else `<state dir>/mcp_telemetry.db` |
 | Neo4j | `NEO4J_URI`, default `bolt://localhost:7687`. The bundled compose file keeps data in the `neo4j_data` volume. |
+| Embedded FalkorDB (only with `MENHIR_GRAPH_BACKEND=falkor`) | `MENHIR_FALKOR_PATH`, default `menhir.rdb` in the state directory. Where this page says Neo4j, the same data is in this file. |
 | Log files | `MENHIR_LOG_DIR`, default `<cwd>/logs` |
 | OAuth state | the `oauth_as_dir` setting, else `MENHIR_OAUTH_AS_DIR`, else the state directory |
 | Secrets (`.env`) | `ENV_FILE`, else `./.env`, else `<state dir>/.env` |

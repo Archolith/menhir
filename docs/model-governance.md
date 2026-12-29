@@ -29,13 +29,13 @@ listed environment variables.
 | Role | Setting | Environment override | Code default |
 |---|---|---|---|
 | Chat provider | `chat_provider` | `LLM_CHAT_PROVIDER` / `MEMORY_CHAT_PROVIDER` | `local` |
-| Local chat model | `local_llm_chat_model` | `LOCAL_LLM_CHAT_MODEL` | `qwen3.5-35b-a3b` |
-| Local embedding model | `local_llm_embed_model` | `LOCAL_LLM_EMBED_MODEL` | empty |
+| Local chat model | `local_llm_chat_model` | `LOCAL_LLM_CHAT_MODEL` / `LLAMA_CHAT_MODEL` | `qwen3.5-35b-a3b` |
+| Local embedding model | `local_llm_embed_model` | `LOCAL_LLM_EMBED_MODEL` / `LLAMA_EMBED_MODEL` | empty |
 | OpenAI chat model | `openai_chat_model` | `OPENAI_CHAT_MODEL` | `gpt-6-luna` |
 | OpenAI embedding model | `openai_embed_model` | `OPENAI_EMBED_MODEL` | `text-embedding-3-small` |
 | Graphiti extraction provider | `graphiti_provider` | `GRAPHITI_LLM_PROVIDER` / `MEMORY_GRAPHITI_PROVIDER` / `GRAPHITI_PROVIDER` | `local` |
 | Graphiti embedding provider | `graphiti_embed_provider` | `GRAPHITI_EMBED_PROVIDER` / `MEMORY_GRAPHITI_EMBED_PROVIDER` | inherits extraction provider |
-| Graphiti reranker provider | `graphiti_reranker_provider` | `GRAPHITI_RERANKER_PROVIDER` | inherits extraction provider |
+| Graphiti reranker provider | `graphiti_reranker_provider` | `GRAPHITI_RERANKER_PROVIDER` / `MEMORY_GRAPHITI_RERANKER_PROVIDER` | inherits extraction provider |
 | Recall cross-encoder (local ONNX, default on) | `recall_rerank_model_dir` | `MENHIR_RECALL_RERANK_MODEL_DIR` | empty: the server downloads `cross-encoder/ms-marco-MiniLM-L6-v2` @233902d2 into the Hugging Face cache (`MENHIR_RECALL_RERANK_AUTO_DOWNLOAD`, default true; cache location `MENHIR_RECALL_RERANK_CACHE_DIR`, else `HF_HOME`); only a model whose sha256 is in `PINNED_MODELS` (`services/cross_encoder_rerank.py`) loads |
 | Anchored-time resolver model | `anchored_time_resolver_model` | `MENHIR_ANCHORED_TIME_MODEL` | empty; inherits the ingest chat model |
 | Anchored-time attach check model | `anchored_time_attach_model` | `MENHIR_ANCHORED_TIME_ATTACH_MODEL` | empty; inherits the resolver model |
@@ -51,11 +51,11 @@ its generation. AI and graph client versions in that artifact are:
 
 | Library | Version |
 |---|---:|
-| `openai` | 2.45.0 |
+| `openai` | 2.54.0 |
 | `archolith-graphiti-core` | 1.0.1.post1 |
-| `joserfc` | 1.7.7 |
-| `neo4j` | 6.2.0 |
-| `pydantic` | 2.14.3 |
+| `joserfc` | 1.8.0 |
+| `neo4j` | 6.3.1 |
+| `pydantic` | 2.14.4 |
 
 Those are SBOM observations, not substitutes for source dependency pins or a live release
 manifest. Review `pyproject.toml`, regenerate the SBOM from the release build environment,
