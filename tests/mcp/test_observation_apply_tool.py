@@ -132,9 +132,17 @@ async def test_cancel_scope_during_decode_does_not_dispatch(
     loop = asyncio.get_running_loop()
     decode = observation_staging.decode_observation
     scope = anyio.CancelScope()
+    cancel_ran = threading.Event()
+
+    def cancel_on_loop() -> None:
+        scope.cancel()
+        cancel_ran.set()
 
     def cancel_during_decode(payload: bytes) -> dict[str, Any]:
-        loop.call_soon_threadsafe(scope.cancel)
+        loop.call_soon_threadsafe(cancel_on_loop)
+        # Required because Python 3.13 hands over an already finished thread without a loop pass,
+        # so a cancel that is only queued would land after the apply is dispatched.
+        assert cancel_ran.wait(timeout=10)
         return decode(payload)
 
     with monkeypatch.context() as patch:
