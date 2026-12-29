@@ -217,6 +217,10 @@ class FakeDocker:
             return self._compose_config(argv)
         if "up" in argv:
             return self._compose_up(argv)
+        if argv[-6:] == ["ps", "-a", "--status", "created", "-q", _SERVICE]:
+            found = self._service_container()
+            created = found is not None and not found.running and found.started_at == _ZERO_TIME
+            return _completed(argv, 0, stdout=f"{found.id}\n" if found and created else "")
         raise AssertionError(f"unexpected compose command: {argv}")
 
     def _compose_config(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1383,6 +1387,7 @@ def test_user_failed_up_with_a_created_container_asks_once_and_starts(
     assert len(world.questions) == 1
     assert result.upgraded is True
     assert not _has_call(world.fake, "start")
+    assert "--force-recreate" in world.fake.up_calls[-1]
 
 
 def test_neo4j_5_that_ran_later_than_a_2026_11_container_still_asks(

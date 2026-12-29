@@ -1324,7 +1324,7 @@ def _announce(facts: DataFacts, folder: Path, env: UpgradeEnv) -> None:
     if version == _UNKNOWN_VERSION:
         env.say(
             f"if this data is already on Neo4j {_MIN_VERSION_TEXT}, "
-            f"`docker compose -f {facts.target.compose_file} up -d neo4j` starts it without a backup."
+            f"`docker compose -f {facts.target.compose_file} up -d --force-recreate neo4j` starts it without a backup."
         )
 
 

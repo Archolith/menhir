@@ -60,13 +60,30 @@ def ensure_compose_file(repo: Path) -> Path:
     return compose_file
 
 
+def _never_started(compose: list[str], run: Callable[..., subprocess.CompletedProcess[str]]) -> bool:
+    """True when the Neo4j container was created but could not start, for example on a taken port.
+
+    Docker leaves such a container without a network and compose reuses it, so Neo4j would stop
+    seconds after the next start. Neo4j never ran in it, so replacing it loses nothing.
+    """
+    listed = run(
+        [*compose, "ps", "-a", "--status", "created", "-q", "neo4j"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    return listed.returncode == 0 and bool((listed.stdout or "").strip())
+
+
 def compose_neo4j_up(repo: Path, *, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run) -> str:
     """Start the root compose file's Neo4j service. Returns a one-line description."""
 
     compose_file = ensure_compose_file(repo)
+    compose = ["docker", "compose", "-f", str(compose_file)]
     try:
+        recreate = ["--force-recreate"] if _never_started(compose, run) else []
         result = run(
-            ["docker", "compose", "-f", str(compose_file), "up", "-d", "neo4j"],
+            [*compose, "up", "-d", *recreate, "neo4j"],
             text=True,
             capture_output=True,
             check=False,

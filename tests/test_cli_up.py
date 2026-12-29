@@ -136,8 +136,33 @@ def test_compose_neo4j_up_requires_docker(tmp_path: Path) -> None:
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     assert "docker compose up -d neo4j" in compose_neo4j_up(tmp_path, run=_ok)
-    assert seen[0][:3] == ["docker", "compose", "-f"]
-    assert seen[0][-3:] == ["up", "-d", "neo4j"]
+    assert seen[-1][:3] == ["docker", "compose", "-f"]
+    assert seen[-1][-3:] == ["up", "-d", "neo4j"]
+
+
+@pytest.mark.parametrize(
+    ("code", "listed", "want"),
+    [
+        (0, "85b322d863ef\n", ["up", "-d", "--force-recreate", "neo4j"]),
+        (0, "", ["up", "-d", "neo4j"]),
+        (1, "", ["up", "-d", "neo4j"]),
+    ],
+)
+def test_compose_neo4j_up_replaces_a_container_that_never_started(
+    tmp_path: Path, code: int, listed: str, want: list[str]
+) -> None:
+    """After a failed first start docker keeps a container with no network; reusing it kills Neo4j."""
+    (tmp_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    seen: list[list[str]] = []
+
+    def _run(cmd, **k):
+        seen.append(cmd)
+        is_ps = "ps" in cmd
+        return subprocess.CompletedProcess(cmd, code if is_ps else 0, stdout=listed if is_ps else "", stderr="")
+
+    compose_neo4j_up(tmp_path, run=_run)
+    assert seen[0][3:] == [str(tmp_path / "docker-compose.yml"), "ps", "-a", "--status", "created", "-q", "neo4j"]
+    assert seen[-1][-len(want):] == want
 
 
 def test_tier_report_names_the_env_keys_behind_each_miss() -> None:
