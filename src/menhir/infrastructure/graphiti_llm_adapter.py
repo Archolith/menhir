@@ -34,7 +34,7 @@ except ImportError as exc:
 
     raise ImportError(
         "graphiti_core.errors is missing GraphitiRequestTooLargeError. Menhir requires "
-        f"{REQUIRED_GRAPHITI_FORK}; an older graphiti-core install may have "
+        f"{REQUIRED_GRAPHITI_FORK}; another graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."
