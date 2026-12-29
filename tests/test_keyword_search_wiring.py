@@ -699,3 +699,10 @@ async def test_the_edge_scan_fallback_runs_the_base_similarity_search_once(
     assert len(override_calls) == 1
     assert base_calls[0] is driver and override_calls[0] is driver
     assert driver.calls == []
+
+
+def test_entity_lane_uses_measured_mean_field_lengths() -> None:
+    from menhir.infrastructure.graphiti_keyword_search import ENTITY_LANE
+
+    assert ENTITY_LANE.fields == ("name", "summary")
+    assert ENTITY_LANE.mean_lengths == (2.4, 32.0)

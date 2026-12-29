@@ -172,7 +172,9 @@ ENTITY_LANE = _Lane(
     match="MATCH (n:Entity)",
     variable="n",
     fields=("name", "summary"),
-    mean_lengths=(7.0, 60.0),
+    # Average name and summary length in tokens, measured on a real database; the
+    # summary average counts only summaries that are not empty.
+    mean_lengths=(2.4, 32.0),
     filters=_entity_filters,
     return_clause=get_entity_node_return_query,
     hydrate=_hydrate_entity,
@@ -462,8 +464,8 @@ async def _run_search(
 ) -> list[KeywordItem]:
     sink = search_step_sink()
     validate_group_ids(group_ids)
-    query_terms, selecting = keyword_ranking.select_terms(query)
-    if group_ids == [] or limit <= 0 or not selecting:
+    terms = keyword_ranking.select_terms(query)
+    if group_ids == [] or limit <= 0 or not terms:
         _emit_lane_record(
             sink, lane, query, search_filter, group_ids, limit,
             total=0, candidates=0, items=(), ranked=(),
@@ -472,7 +474,7 @@ async def _run_search(
         return []
     provider = driver.provider
     scope, params = _scope(lane, search_filter, group_ids, provider)
-    needles = keyword_ranking.database_needles(selecting)
+    needles = keyword_ranking.database_needles(terms)
     async with limiter.hold():
         started = _tick(sink)
         total = await _total(driver, _count_query(scope), params)
@@ -485,8 +487,7 @@ async def _run_search(
         ranked_at = _tick(sink)
         ranked = await asyncio.to_thread(
             keyword_ranking.rank,
-            query_terms,
-            selecting,
+            terms,
             candidates,
             total,
             lane.mean_lengths,

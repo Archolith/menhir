@@ -137,8 +137,13 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
-def select_terms(query: str) -> tuple[list[str], list[str]]:
-    """Return distinct query terms (capped at 128) and the selecting terms."""
+def select_terms(query: str) -> list[str]:
+    """Return the terms to search for and to score.
+
+    Terms are distinct, in query order, capped at 128 distinct query terms before
+    stop words are dropped. Stop words are removed unless the query holds only
+    stop words, in which case every term is kept.
+    """
     query_terms: list[str] = []
     seen: set[str] = set()
     for term in tokenize(query):
@@ -148,12 +153,8 @@ def select_terms(query: str) -> tuple[list[str], list[str]]:
         query_terms.append(term)
         if len(query_terms) == _MAX_QUERY_TERMS:
             break
-    if not query_terms:
-        return [], []
-    selecting = [term for term in query_terms if term not in STOP]
-    if not selecting:
-        selecting = list(query_terms)
-    return query_terms, selecting
+    terms = [term for term in query_terms if term not in STOP]
+    return terms or query_terms
 
 
 def _longest_safe_fragment(term: str) -> str:
@@ -206,14 +207,14 @@ def _field_texts(record: tuple[object, ...], field_count: int) -> tuple[str, ...
 def _collect_candidates(
     records: Sequence[tuple[object, ...]],
     field_count: int,
-    selecting: set[str],
+    terms: set[str],
 ) -> list[_Candidate]:
-    """Records holding at least one selecting term in some field."""
+    """Records holding at least one search term in some field."""
     candidates: list[_Candidate] = []
     for record in records:
         fields = _field_texts(record, field_count)
         tokens = [tokenize(field) for field in fields]
-        if not any(selecting.intersection(field_tokens) for field_tokens in tokens):
+        if not any(terms.intersection(field_tokens) for field_tokens in tokens):
             continue
         candidates.append(
             (
@@ -266,22 +267,22 @@ def _score_candidate(
 
 
 def rank(
-    query_terms: Sequence[str],
-    selecting: Sequence[str],
+    terms: Sequence[str],
     records: Sequence[tuple[object, ...]],
     total: int,
     mean_lengths: Sequence[float],
     limit: int,
 ) -> list[tuple[str, float]]:
-    """Rank candidates by BM25 over fields and terms.
+    """Rank candidates by BM25 over fields and ``terms``.
 
+    ``terms`` (from ``select_terms``) both select the candidates and score them.
     Tie-breaks are field texts ascending in field order, then uuid ascending.
     """
     if limit <= 0:
         return []
     field_count = len(mean_lengths)
-    terms = list(dict.fromkeys(query_terms))
-    candidates = _collect_candidates(records, field_count, set(selecting))
+    terms = list(dict.fromkeys(terms))
+    candidates = _collect_candidates(records, field_count, set(terms))
     if not candidates:
         return []
     n_docs = max(total, len(candidates))
