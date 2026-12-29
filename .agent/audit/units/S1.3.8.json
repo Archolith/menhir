@@ -47,6 +47,7 @@
     "tests/test_erasure_repair_row_fence_online.py",
     "tests/test_namespace_erase_members.py",
     "tests/test_namespace_erase_members_online.py",
+    "tests/test_namespace_erase_new_nodes_online.py",
     "tests/test_saga_complete_erasure.py",
     "tests/test_typed_assertion_erase_online.py"
   ],
