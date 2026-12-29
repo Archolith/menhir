@@ -128,6 +128,11 @@ def strip_harness_blocks(text: str) -> str:
     for match in _HARNESS_TAG_RE.finditer(text):
         is_close = bool(match.group(1))
         name = match.group(2).lower()
+        if match.group().endswith("/>"):
+            if not stack:
+                chunks.extend((text[cursor:match.start()], " "))
+                cursor = match.end()
+            continue
         if stack:
             if not is_close:
                 stack.append(name)

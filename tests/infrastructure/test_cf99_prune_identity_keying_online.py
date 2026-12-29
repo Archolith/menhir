@@ -229,6 +229,15 @@ def test_foreign_defines_edges_never_authorize_symbol_pruning(
         """,
         {"tag": tag},
     )
+    _seed(repo, tag, name=tag, project_id=theirs, paths=["a.py"], role="file")
+    repo.execute(
+        """
+        MATCH (f:Entity {cf99_tag: $tag, structure_role: 'file', structure_project_id: $theirs}),
+              (s:Entity {cf99_tag: $tag, structure_path: 'a.py::foreign'})
+        CREATE (f)-[:DEFINES]->(s)
+        """,
+        {"tag": tag, "theirs": theirs},
+    )
     writer = StructureGraphWriter(neo4j=repo)
     assert writer.stored_symbol_paths(tag, mine, ["a.py"]) == {"a.py::owned", "a.py::legacy"}
     assert writer.stored_symbol_counts(tag, mine, ["a.py"]) == {"a.py": 2}
@@ -249,6 +258,18 @@ def test_foreign_defines_edges_never_authorize_symbol_pruning(
     if operation == "folder":
         expected.add("a.py::owned")
     assert {row["path"] for row in rows} == expected
+    if operation != "retire":
+        links = repo.execute(
+            """
+            MATCH (f:Entity {cf99_tag: $tag})-[:DEFINES]->(s:Entity)
+            RETURN f.structure_project_id AS pid, s.structure_path AS path
+            """,
+            {"tag": tag},
+        )
+        expected_links = {(theirs, "a.py::foreign")}
+        if operation == "folder":
+            expected_links.add((None if legacy_file else mine, "a.py::owned"))
+        assert {(row["pid"], row["path"]) for row in links} == expected_links
 
 
 def test_a_foreign_function_cannot_hide_a_truncated_file(repo: _Repo, tag: str) -> None:

@@ -183,6 +183,14 @@ def test_defines_target_requires_its_own_owner_check(project_id: str | None) -> 
     writer.stored_symbol_paths("proj", project_id, ["a.py"])
     writer.stored_symbol_counts("proj", project_id, ["a.py"])
 
+    unlinks = [(q, p) for q, p in neo.calls if "[link:DEFINES]" in q]
+    assert len(unlinks) == (4 if project_id else 2)
+    for query, params in unlinks:
+        assert params["paths"] == ["a.py"]
+        assert "DELETE link" in query and "DELETE sym" not in query
+        assert "WHERE NOT coalesce(" in query
+        assert params["project_id"] == project_id
+
     joins = [(q, p) for q, p in neo.calls if "[:DEFINES]->(sym:" in q]
     assert len(joins) == (10 if project_id else 5)
     for query, params in joins:

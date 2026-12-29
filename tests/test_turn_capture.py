@@ -301,6 +301,16 @@ def test_machine_text_under_nesting_is_never_captured(prompt):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("block", [
+    "<command-args/>",
+    "<task-notification><command-args/></task-notification>",
+    "<task-notification><command-args id='x' />I have 30 goats.</task-notification>",
+])
+def test_self_closing_tags_keep_the_user_text_after_the_block(block):
+    assert _captured_text(block + " I have 20 coins.") == "I have 20 coins."
+
+
+@pytest.mark.unit
 def test_nested_block_keeps_surrounding_user_text():
     """Catches over-eager stripping that swallows the words the user typed around a block."""
     prompt = (

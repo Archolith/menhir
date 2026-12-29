@@ -101,6 +101,7 @@ class EntityReadMixin:
                    coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty,
                    properties(n)['folders_total'] AS folders_total,
                    properties(n)['folders_pending'] AS folders_pending,
+                   properties(n)['structure_revision'] AS structure_revision,
                    properties(n)['scanner_schema'] AS scanner_schema
             ORDER BY name
             """,
@@ -120,6 +121,7 @@ class EntityReadMixin:
                 "indexed_dirty": bool(r.get("indexed_dirty")),
                 "folders_total": int(r.get("folders_total") or 0),
                 "folders_pending": int(r.get("folders_pending") or 0),
+                "structure_revision": r.get("structure_revision"),
                 "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
                 "last_write": (
                     {

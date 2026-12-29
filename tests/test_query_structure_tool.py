@@ -1100,6 +1100,7 @@ def test_list_structure_projects_rows_carry_host_and_index_fields(engine: str) -
             "files_eligible": 2, "files_indexed": 1, "partial_index": False,
             "files_unfollowed_imports": None, "bound_host": _OTHER_HOST,
             "indexed_commit": "abcdef0123456789", "indexed_dirty": True,
+            "structure_revision": 42,
         },
         {
             "name": "unset", "description": "", "lw_by": None, "lw_source": None,
@@ -1117,6 +1118,8 @@ def test_list_structure_projects_rows_carry_host_and_index_fields(engine: str) -
     assert listed["bound"]["bound_host"] == _OTHER_HOST
     assert listed["bound"]["indexed_commit"] == "abcdef0123456789"
     assert listed["bound"]["indexed_dirty"] is True
+    assert listed["bound"]["structure_revision"] == 42
+    assert listed["unset"]["structure_revision"] is None
     assert listed["unset"]["bound_host"] == ""
     assert listed["unset"]["indexed_commit"] == ""
     assert listed["unset"]["indexed_dirty"] is False
@@ -1126,6 +1129,7 @@ def test_list_structure_projects_rows_carry_host_and_index_fields(engine: str) -
         "coalesce(pi.bound_host, '') AS bound_host",
         "coalesce(properties(n)['indexed_commit'], '') AS indexed_commit",
         "coalesce(properties(n)['indexed_dirty'], false) AS indexed_dirty",
+        "properties(n)['structure_revision'] AS structure_revision",
     ):
         assert needle in query, needle
 
@@ -1146,7 +1150,7 @@ def test_a_project_that_is_still_being_saved_gives_no_all_clear(query_type: str,
                      "coverage": coverage, "contains_repos": []},
     }[query_type]
     out = _run_text(_backend(_projects(**coverage), data), query_type=query_type, project="p1", path="a.py")
-    assert "12 of 40 folders" in out
+    assert out.count("12 of 40 folders") == 1
     assert ("not stored yet" if first_scan else "still show the previous scan") in out
     assert "fully indexed" not in out and "100/100" not in out and "cap dropped" not in out
 
@@ -1176,6 +1180,38 @@ def test_unindexed_path_keeps_its_error_and_one_save_warning() -> None:
     raw = asyncio.run(_make_tool(backend).execute(query_type="blast_radius", project="p1", path="ghost.py"))
     error_of(raw, code="not_indexed")
     assert text_of(raw).count("12 of 40 folders still show the previous scan") == 1
+
+
+@pytest.mark.parametrize("finishing", [False, True])
+def test_query_retries_when_a_save_starts_or_finishes(finishing: bool) -> None:
+    complete = _projects()
+    partial = _projects(partial_index=True, folders_total=40, folders_pending=12)
+    before, after = (partial, complete) if finishing else (complete, partial)
+    backend = MagicMock()
+    backend.query_structure = AsyncMock(side_effect=[
+        before, [{"path": "stale.py", "role": "file"}], after,
+        [{"path": "current.py", "role": "file"}], after,
+    ])
+    out = _run(backend, query_type="files", project="p1")
+    assert "current.py" in out and "stale.py" not in out
+    assert ("12 of 40 folders" in out) == (not finishing)
+
+
+def test_a_continuously_changing_revision_cannot_give_an_all_clear() -> None:
+    backend = MagicMock()
+    backend.query_structure = AsyncMock(side_effect=[
+        _projects(structure_revision=0), [], _projects(structure_revision=1), [],
+        _projects(structure_revision=2), [], _projects(structure_revision=3),
+    ])
+    raw = asyncio.run(_make_tool(backend).execute(query_type="files", project="p1"))
+    error_of(raw, code="not_indexed")
+    assert "kept changing" in text_of(raw)
+
+
+def test_file_descriptions_cannot_suppress_the_coverage_warning() -> None:
+    data = [{"path": "a.py", "role": "file", "description": "the parser is only partially indexed"}]
+    out = _run(_backend(_projects(partial_index=True, files_indexed=40), data), query_type="files", project="p1")
+    assert "40/100 files" in out
 
 
 def test_complete_file_matches_keep_their_original_output() -> None:

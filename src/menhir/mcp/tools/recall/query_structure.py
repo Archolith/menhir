@@ -287,11 +287,33 @@ class QueryStructureTool(BaseTextTool):
             raise McpToolRefusal("project name is required for this query type.")
 
         projects = await backend.query_structure("", "projects")
-        known_projects = {str(p.get("name", "")) for p in projects}
-        if project not in known_projects:
-            raise McpToolRefusal(_format_unknown_project(project, projects), code="not_found")
+        # A save can start or finish between the listing and the answer. Retry against the
+        # newer listing, including misses, without ever returning an unstable all-clear.
+        for _ in range(3):
+            meta = next((p for p in projects if p.get("name") == project), None)
+            if meta is None:
+                raise McpToolRefusal(_format_unknown_project(project, projects), code="not_found")
+            miss = None
+            try:
+                answer = await self._project_answer(query_type, project, path, backend, namespace, projects, meta)
+            except McpToolRefusal as exc:
+                if exc.code != "not_indexed":
+                    raise
+                miss = exc
+            projects = await backend.query_structure("", "projects")
+            current = next((p for p in projects if p.get("name") == project), None)
+            if current == meta:
+                if miss is not None:
+                    raise miss
+                return answer
+        raise McpToolRefusal(
+            "The project index kept changing during this query. Retry after the scan finishes.",
+            code="not_indexed",
+        )
 
-        _meta = next((p for p in projects if str(p.get("name", "")) == project), {})
+    async def _project_answer(
+        self, query_type: str, project: str, path: str, backend, namespace: str, projects: list, _meta: dict,
+    ) -> str:
 
         # #679: answer for the stored spelling and say so, rather than letting `src\a.py` or
         # `./src/a.py` miss the index and read as "nothing depends on this".
@@ -300,10 +322,7 @@ class QueryStructureTool(BaseTextTool):
         path, rewrites = _normalize_for_query(query_type, path, root)
         notes = _rewrite_notes(rewrites, root)
 
-        # Coverage for THIS project, derived from the listing already fetched above rather
-        # than a second round trip. Every completeness-sensitive answer below is qualified
-        # with it, because "not in the index" only means "does not exist" when the index is
-        # known complete.
+        # Use the same coverage for matches and misses.
         coverage = {
             "known": _meta.get("files_indexed") is not None,
             "files_eligible": _meta.get("files_eligible"),
@@ -317,7 +336,10 @@ class QueryStructureTool(BaseTextTool):
             paths = [p.strip() for p in path.split(",") if p.strip()]
             if paths and (link_gap := _link_gap_clause(paths)):
                 coverage["import_link_gap"] = link_gap
-        neg = _negative_qualifier(coverage)
+        # Rich answers report their own coverage. Other formats share a single warning,
+        # independent of any descriptions or filenames in the returned data.
+        warning = _incomplete_warning(coverage)
+        neg = "" if warning else _negative_qualifier(coverage)
 
         other_host_note = _other_host_note(_meta, project)
         stale_root = _root_missing(projects, project)
@@ -329,21 +351,26 @@ class QueryStructureTool(BaseTextTool):
 
         try:
             text = await self._dispatch(
-                query_type, project, path, backend, namespace, neg=neg
+                query_type, project, path, backend, namespace, neg=neg, incomplete=coverage if warning else None,
             )
         except McpToolRefusal as refusal:
             if refusal.code == "not_indexed":
+                if query_type == "affected_tests":
+                    # The selector includes coverage in its own refusal.
+                    warning = ""
                 # The stale banner and path-rewrite notes explain a miss; keep them with it.
                 raise McpToolRefusal(
-                    stale_banner + notes + _warn_if_incomplete(str(refusal), coverage),
+                    stale_banner + notes + str(refusal) + warning,
                     code=refusal.code, hint=refusal.hint,
                 ) from refusal
             raise
         except ValueError as e:
             raise McpToolRefusal(str(e), code="invalid_argument") from e
-        if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _import_gaps(coverage)):
+        if query_type in _LISTED_IMPORT_TYPES and (not neg or neg not in text) and (gap := _import_gaps(coverage)):
             text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
-        return stale_banner + notes + _warn_if_incomplete(text, coverage)
+        if query_type in {"overview", "blast_radius", "affected_tests"}:
+            warning = ""
+        return stale_banner + notes + text + warning
 
     async def _dispatch(
         self,
@@ -354,6 +381,7 @@ class QueryStructureTool(BaseTextTool):
         namespace: str = "",
         *,
         neg: str = "",
+        incomplete: dict | None = None,
     ) -> str:
             """`neg` is the coverage qualifier appended to every 'nothing found' message.
 
@@ -364,7 +392,7 @@ class QueryStructureTool(BaseTextTool):
             """
             if query_type == "overview":
                 result = await backend.query_structure(project, "overview")
-                return _format_overview(result)
+                return _format_overview(_with_incomplete_coverage(result, incomplete))
 
             if query_type == "files":
                 kwargs = {"path_filter": path} if path else {}
@@ -479,6 +507,7 @@ class QueryStructureTool(BaseTextTool):
                     "blast_radius",
                     {"file_paths": file_paths, "namespace": namespace or None},
                 )
+                result = _with_incomplete_coverage(result, incomplete)
                 return _format_blast_radius(_scope_unfollowed(result, file_paths), project)
 
             if query_type == "affected_tests":
@@ -488,6 +517,7 @@ class QueryStructureTool(BaseTextTool):
                 result = await backend.query_structure(
                     project, "affected_tests", {"file_paths": file_paths}
                 )
+                result = _with_incomplete_coverage(result, incomplete)
                 return _format_affected_tests(_scope_unfollowed(result, file_paths), neg=neg)
 
             if query_type == "symbols":
@@ -738,17 +768,22 @@ def _negative_qualifier(coverage: dict | None) -> str:
     return " (project fully indexed)"
 
 
-def _warn_if_incomplete(text: str, coverage: dict) -> str:
-    """A nonempty result can omit matches too. Keep any more specific warning already shown."""
+def _with_incomplete_coverage(data: dict, incomplete: dict | None) -> dict:
+    """Preserve result-specific details when the listing reports a partial save."""
+    if not incomplete:
+        return data
+    return {**data, "coverage": {**(data.get("coverage") or {}), **incomplete}}
+
+
+def _incomplete_warning(coverage: dict) -> str:
+    """A nonempty result can omit matches too."""
     if saving := _save_under_way(coverage):
-        if saving in text:
-            return text
-        return f"{text}\n\nNOTE: {saving}. Results may be incomplete or out of date."
-    if not coverage.get("partial_index") or "only partially indexed" in text or "PARTIAL —" in text:
-        return text
+        return f"\n\nNOTE: {saving}. Results may be out of date. A missing match is not evidence of absence."
+    if not coverage.get("partial_index"):
+        return ""
     indexed, eligible = coverage.get("files_indexed"), coverage.get("files_eligible")
     ratio = f" ({indexed}/{eligible} files)" if indexed is not None and eligible is not None else ""
-    return f"{text}\n\nNOTE: This project is only partially indexed{ratio}. Results may be incomplete."
+    return f"\n\nNOTE: This project is only partially indexed{ratio}. A missing match is not evidence of absence."
 
 
 def _save_under_way(coverage: dict) -> str | None:
@@ -1049,9 +1084,10 @@ def _append_blast_affected_tests(data: dict, lines: list[str]) -> None:
             "\nAffected tests: none found within the depth limit -- not evidence of absence."
         )
     else:
-        lines.append(
-            "\nAffected tests: none found" + _negative_qualifier(data.get("coverage"))
-        )
+        # The blast-radius header already explains incomplete coverage.
+        cov = data.get("coverage") or {}
+        qualifier = "" if _incomplete_warning(cov) else _negative_qualifier(cov)
+        lines.append("\nAffected tests: none found" + qualifier)
 
 
 def _append_blast_cross_project_and_callers(data: dict, lines: list[str]) -> None:
@@ -1157,6 +1193,9 @@ def _format_affected_tests_no_files(data: dict, neg: str) -> str:
         )
     else:
         lines.append(f"No specific tests found for the changed files.{neg}")
+    if missing or data.get("depth_truncated"):
+        if warning := _incomplete_warning(data.get("coverage") or {}):
+            lines.append(warning)
     no_runner = data.get("no_runner_files") or []
     if data.get("test_commands") or not no_runner:
         lines.append("Recommendation: run full test suite.")
@@ -1354,12 +1393,13 @@ def _format_overview(data: dict) -> str:
         )
 
     cov = data.get("coverage") or {}
-    if cov.get("known"):
+    if cov.get("known") or _save_under_way(cov):
         lines.append("")
         lines.append("Coverage:")
-        lines.append(f"  discovered: {cov.get('files_discovered')}")
-        lines.append(f"  eligible:   {cov.get('files_eligible')}")
-        lines.append(f"  indexed:    {cov.get('files_indexed')}")
+        if cov.get("known"):
+            lines.append(f"  discovered: {cov.get('files_discovered')}")
+            lines.append(f"  eligible:   {cov.get('files_eligible')}")
+            lines.append(f"  indexed:    {cov.get('files_indexed')}")
         if saving := _save_under_way(cov):
             lines.append(
                 f"  STILL BEING SAVED — {saving}. Negative structural answers for this project "

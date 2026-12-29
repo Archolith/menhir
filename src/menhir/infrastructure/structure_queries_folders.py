@@ -175,6 +175,19 @@ class FolderSaveMixin:
         if not keep:
             return
         for owner in self._owner_arms("f", project_id):
+            # A stale link to another project's symbol belongs to this file. Only unlink it,
+            # even when that other symbol has the same path as one we intend to keep.
+            self.neo4j.execute(
+                f"""
+                UNWIND $paths AS path
+                MATCH (f:Entity {{structure_path: path}})
+                WHERE {owner}
+                MATCH (f)-[link:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                WHERE NOT coalesce({self._joined_symbol_owner(project_id)}, false)
+                DELETE link
+                """,
+                {**self._owner_params(project_name, project_id), "paths": list(keep)},
+            )
             self.neo4j.execute(
                 f"""
                 UNWIND $files AS file
