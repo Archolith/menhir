@@ -61,7 +61,7 @@ Copy this template and fill it in before implementation:
 ## Risks
 - Architectural risks
 - Product-boundary risks
-- Migration or backward-compatibility risks
+- Migration risks: first check whether a release ever shipped the old version (`dependency_migrations.md`)
 - Testing risks
 
 ## Invariants
