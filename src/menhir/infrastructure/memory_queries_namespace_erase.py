@@ -754,9 +754,9 @@ class NamespaceEraseMixin(MemoryQueryBase):
             )
             + "\n            " + scalar_repair_foreach
         ) if members else ""
-        # Read-marker keys: FalkorDB's "+" is unsafe at 512 bytes, so the dialect joins the text.
-        scalar_marker_key = self._dialect.join_text(["'scalar:'", "k"])
-        event_marker_key = self._dialect.join_text(["'event:'", "k"])
+        # Read-marker keys: one per erased record kind.
+        scalar_marker_key = "('scalar:' + k)"
+        event_marker_key = "('event:' + k)"
         # legacy event-history data cleanup, kept after the lane was archived so erasure stays complete
         def statement(predicate: str) -> str:
             return (

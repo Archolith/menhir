@@ -385,7 +385,7 @@ def _apply_view_writes(
                     v.last_accessed = $now
                 REMOVE v.ss_view_key_current)
             FOREACH (_ IN CASE WHEN was_current AND NOT was_retired THEN [1] ELSE [] END |
-                MERGE (rr:ViewProjectionRepair {{repair_key: {FALKOR.join_text(["$repair_key_prefix", "view_uuid"])}}})
+                MERGE (rr:ViewProjectionRepair {{repair_key: ($repair_key_prefix + view_uuid)}})
                 ON CREATE SET rr.operation_id = $operation_id,
                               rr.operation_kind = 'TURN_EVIDENCE_NAMESPACE_PURGE',
                               rr.view_uuid = view_uuid,

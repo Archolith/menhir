@@ -27,7 +27,6 @@ from menhir.domain.work_artifact import (
     namespace_compatibility_cypher,
     normalize_declarations,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence_attempts import FenceExecutor
 
 
@@ -251,9 +250,8 @@ class DeclarationMixin(ABC):
         who can say which was meant.
         """
         needle = raw_target.strip().lower()
-        dialect = dialect_for(self.neo4j)
-        needle_full = dialect.join_text(["'/'", "$needle", "'.md'"])
-        needle_md = dialect.join_text(["$needle", "'.md'"])
+        needle_full = "('/' + $needle + '.md')"
+        needle_md = "($needle + '.md')"
         rows = self.neo4j.execute(
             """
             MATCH (a:WorkArtifact {artifact_uuid: $uuid})
@@ -266,8 +264,8 @@ class DeclarationMixin(ABC):
             WITH t, collect(toLower(coalesce(s.locator_path, ''))) AS paths
             WHERE toLower(t.title) = $needle
                OR any(p IN paths WHERE p = $needle
-                      OR p ENDS WITH ({needle_full})
-                      OR p = ({needle_md}))
+                      OR p ENDS WITH {needle_full}
+                      OR p = {needle_md}))
             RETURN DISTINCT t.artifact_uuid AS artifact_uuid
             LIMIT 5
             """,

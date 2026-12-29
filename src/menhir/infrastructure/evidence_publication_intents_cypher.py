@@ -220,7 +220,7 @@ def claim_pending_cypher(dialect: CypherDialect) -> str:
     return f"""
             MATCH (i:EvidencePublicationIntent)
             WHERE i.status = 'PENDING'
-               OR (i.status = 'CLAIMED' AND {dialect.range_operand('i.lease_expires_at')} <= {lapsed_by})
+               OR (i.status = 'CLAIMED' AND i.lease_expires_at <= {lapsed_by})
             WITH i ORDER BY i.created_at, i.intent_key LIMIT $limit
             SET i.lease_generation = CASE
                     WHEN i.lease_token = $lease_token THEN i.lease_generation

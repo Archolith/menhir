@@ -633,7 +633,8 @@ class FalkorCommandPlan:
         it writes (``WITH count(x) AS c CREATE ...``) gets one row back from the aggregation and
         writes anyway. A branch filtered off at the top never reaches its steps, and FalkorDB
         does not run them; a subquery that receives no row is not a safe gate either, because
-        FalkorDB 4.22 crashes on a ``CALL { ... UNION ... }`` that writes inside it.
+        FalkorDB 4.22 crashed on a ``CALL { ... UNION ... }`` that writes inside it (measured on
+        4.22, not re-checked on 6.4), so the query keeps its shape.
 
         The guards' text is therefore sent and read twice; their parameters are bound once. The
         first branch only reads, and FalkorDB runs the branches in order, so the second branch's

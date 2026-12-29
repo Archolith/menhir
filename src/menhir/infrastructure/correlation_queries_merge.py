@@ -299,7 +299,7 @@ class CorrelationMergeMixin:
         # audit entry, bridge the absorbed node's edges onto the survivor, then delete it. FOREACH
         # bridges over the (possibly empty) neighbor list without gating the row, so the merge always
         # reaches the final DELETE and RETURN even when the absorbed node had no bridgeable neighbors.
-        # FalkorDB 4.22 differs in four places, each swapped in below (#1215): relationship identity
+        # FalkorDB differs in four places, each swapped in below (#1215): relationship identity
         # is id() not elementId(), there is no datetime(), no `IS :: STRING`, and the retired and
         # retention terms are pattern comprehensions that it evaluates in a projection but not in
         # WHERE -- so the mutable predicates are projected into `mutation_eligible` and then filtered,

@@ -234,7 +234,7 @@ class CorrelationSplitMixin:
         picks = sorted({str(ep) for ep in episode_uuids if ep})
         label_text, label_params = dialect.labels("split_labels", list(labels))
         how = dialect.now("split_now")
-        embedding = dialect.vector_or_null("$name_embedding")
+        embedding = dialect.vector("$name_embedding")
         picked_live = live_mentions_where(
             same_tenant_cypher("pe", "o"), dialect=dialect, episode="pe"
         )

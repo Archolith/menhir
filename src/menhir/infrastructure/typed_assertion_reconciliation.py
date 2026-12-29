@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import uuid as uuidlib
-from typing import Any, Callable
+from typing import Any
 
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.typed_assertion import (
-    IDENTITY_VERSION, AssertionRebindFenced, TypedAssertion, normalize_scalar,
+    IDENTITY_VERSION, AssertionRebindFenced,
 )
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.erasure_fence import fence_lock_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
@@ -23,7 +21,6 @@ from menhir.infrastructure.schema_ddl import (
 
 from menhir.infrastructure.typed_assertion_models import (
     ScalarStateActivationError,
-    _RECORD_CYPHER,
 )
 
 class TypedAssertionReconciliationMixin:
@@ -80,7 +77,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
-        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
+        rebind_key = "($op + '::' + a.assertion_id)"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
@@ -178,7 +175,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
-        rebind_key = dialect_for(self._neo4j).join_text(["$op", "'::'", "a.assertion_id"])
+        rebind_key = "($op + '::' + a.assertion_id)"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $original}})

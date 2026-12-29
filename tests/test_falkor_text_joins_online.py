@@ -1,8 +1,8 @@
-"""Online parity tests for FalkorDB 4.22.1's 512-byte ``+`` text buffer.
+"""Online parity tests for long text joined with ``+`` (FalkorDB 4.22 cut it at 512 bytes).
 
-FalkorDB joins strings with ``+`` in a 512-byte buffer and returns wrong text when the left side
-is 512 bytes of UTF-8. Each test renders its statement through ``dialect_for(store)`` and checks
-the same engine-independent value, computed in Python, on both Neo4j and FalkorDB.
+FalkorDB 4.22 joined strings with `+` in a 512-byte buffer and returned wrong text when the left side
+was 512 bytes of UTF-8. 6.4 does not; this checks the same engine-independent value, computed in
+Python, on both Neo4j and FalkorDB.
 """
 
 from __future__ import annotations
@@ -66,12 +66,12 @@ def _single_row(store: Any, query: str, params: dict[str, Any]) -> dict[str, Any
 def _joined(
     store: Any, dialect: CypherDialect, parts: list[str], params: dict[str, Any]
 ) -> Any:
-    query = f"RETURN {dialect.join_text(parts)} AS joined"
+    query = f"RETURN ({' + '.join(parts)}) AS joined"
     return _single_row(store, query, params)["joined"]
 
 
 @pytest.mark.parametrize("n_bytes", _BYTE_LENGTHS)
-def test_join_text_left_side_and_total_of_n_bytes(store: Any, n_bytes: int) -> None:
+def test_plain_plus_left_side_and_total_of_n_bytes(store: Any, n_bytes: int) -> None:
     dialect = dialect_for(store)
     right = _RIGHT_TEXT
     left = _utf8_text(n_bytes)

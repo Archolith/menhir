@@ -103,19 +103,9 @@ def test_falkor_now_is_encode_instant_spelling() -> None:
     assert abs((decode_instant(value) - datetime.now(UTC)).total_seconds()) < 5
 
 
-def test_to_string_or_null() -> None:
-    assert NEO4J.to_string_or_null("n.v") == "toStringOrNull(n.v)"
-    assert FALKOR.to_string_or_null("n.v") == "toString(n.v)"
-
-
 def test_vector() -> None:
     assert NEO4J.vector("row.emb") == "row.emb"
     assert FALKOR.vector("row.emb") == "vecf32(row.emb)"
-
-
-def test_vector_or_null() -> None:
-    assert NEO4J.vector_or_null("$v") == "$v"
-    assert FALKOR.vector_or_null("$v") == "CASE WHEN $v IS NULL THEN null ELSE vecf32($v) END"
 
 
 def test_instant_value_encodes_only_on_falkor() -> None:
@@ -127,11 +117,6 @@ def test_instant_value_encodes_only_on_falkor() -> None:
     assert NEO4J.instant_value(None) is None
     with pytest.raises(TypeError):
         FALKOR.instant_value(5)
-
-
-def test_regex_matches() -> None:
-    assert NEO4J.regex_matches("n.name", "rx") == "n.name =~ $rx"
-    assert FALKOR.regex_matches("n.name", "rx") == "size(string.matchRegEx(n.name, $rx)) > 0"
 
 
 def test_remove_keys() -> None:

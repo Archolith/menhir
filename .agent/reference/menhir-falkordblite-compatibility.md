@@ -7,6 +7,10 @@ artifact_status: COMPLETE
 
 # Menhir #109: FalkorDBLite compatibility results
 
+> **History.** This record was measured on FalkorDB 4.22.1 with `falkordblite==0.11.0`. Menhir 0.4
+> supports only FalkorDB 6.4 (`falkordblite==1.0.0`) and Neo4j 2026.11, and a gap listed below may
+> be fixed there. Read each finding as "measured on 4.22, not re-checked".
+
 Measured 2026-11-04 from the `feat/109-flat-file-graph` worktree, based on `63d707e7`.
 Issue: https://github.com/Archolith/menhir/issues/109. Broader first-run experience: #461.
 

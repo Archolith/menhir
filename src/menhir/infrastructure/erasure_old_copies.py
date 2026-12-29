@@ -27,8 +27,6 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
     names have no index, and one scan per candidate would hold up FalkorDB's writers.
     """
     cutoff = dialect.instant_parameter("cutoff")
-    erased_at = dialect.range_operand("n['erased_at']")
-    sealed_at = dialect.range_operand("m.sealed_at")
     listed = "e.uuid IN $uuids AND " if only_listed else ""
     namesakes = f"""
         // A caller can choose a name, so a live memory with the same one may own this copy.
@@ -46,14 +44,14 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
           AND e['erasure_leftover_of'] IS NULL
           AND e.name STARTS WITH 'episode-'
         WITH e, right(e.name, 36) AS owner_id
-        WHERE e.name ENDS WITH ({dialect.join_text(["'-'", "owner_id"])}) AND e.uuid <> owner_id
+        WHERE e.name ENDS WITH ('-' + owner_id) AND e.uuid <> owner_id
         OPTIONAL MATCH (n:Episodic)
         WHERE n.uuid = owner_id
         WITH e, owner_id, n,
              (n IS NOT NULL
               AND (n['erased_at'] IS NOT NULL
                    OR coalesce(n.processing_substage, '') = 'deleted_by_user')
-              AND (n['erased_at'] IS NULL OR {erased_at} < {cutoff})
+              AND (n['erased_at'] IS NULL OR n['erased_at'] < {cutoff})
               AND {fence_key_cypher("n")} = {fence_key_cypher("e")}) AS owner_erased
         WITH e, owner_id, count(n) AS owners,
              sum(CASE WHEN owner_erased THEN 1 ELSE 0 END) AS erased_owners
@@ -63,7 +61,7 @@ def _proven_copies_cypher(dialect: CypherDialect, *, only_listed: bool) -> str:
         WITH e, owner_id, owners,
              (m IS NOT NULL
               AND m.namespace_key = {fence_key_cypher("e")}
-              AND {sealed_at} < {cutoff}) AS marker_proves
+              AND m.sealed_at < {cutoff}) AS marker_proves
         WITH e, owner_id, owners, sum(CASE WHEN marker_proves THEN 1 ELSE 0 END) AS markers
         WHERE owners > 0 OR markers > 0
         OPTIONAL MATCH (q:Episodic)

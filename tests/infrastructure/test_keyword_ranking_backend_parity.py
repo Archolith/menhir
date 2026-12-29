@@ -475,7 +475,7 @@ def test_every_record_rewritten_with_one_text_on_one_database_only(
 
 
 def test_facts_of_the_first_entity_are_found_after_a_falkor_restart(tmp_path: Path) -> None:
-    """FalkorDB 0.11 drops these from an indexed fact lookup that also matches the ends."""
+    """After a restart, the facts of the first entity are still found by an indexed lookup that also matches the ends."""
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
 

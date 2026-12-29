@@ -165,13 +165,6 @@ docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup" --ent
 Then set `image: neo4j:2026.11.0-community` in the compose file and run `docker compose up -d`. Keep the
 backup until you have checked that your memories are there.
 
-### Moving from an older FalkorDBLite
-
-Menhir needs `falkordblite` 1.0.0 (FalkorDB 6) and refuses to start on an older one. The new engine
-opens the existing database file and saves it in its own format, so there is no way back. Stop Menhir
-and copy the file named by `MENHIR_FALKOR_PATH` first, then run `pip install falkordblite==1.0.0` and
-start Menhir. Keep the copy until you have checked that your memories are there.
-
 ## 1b. Or do it in one step
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root

@@ -274,7 +274,7 @@ def require_current_falkor_runtime() -> None:
     if numbers < tuple(int(part) for part in FALKOR_REQUIRED_VERSION.split(".")):
         raise RuntimeError(
             f"falkordblite {installed} is no longer supported; Menhir needs {FALKOR_REQUIRED_VERSION}. "
-            f"Back up the database file, then run: pip install '{FALKOR_EXTRA_SPEC}'"
+            f"Run: pip install '{FALKOR_EXTRA_SPEC}'"
         )
 
 

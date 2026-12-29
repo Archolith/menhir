@@ -25,8 +25,8 @@ ABSORBED_BLOCK_SEPARATOR_CYPHER = json.dumps(ABSORBED_BLOCK_SEPARATOR)
 
 #: #902: the uuids whose text goes from holder ``h``: the cut set, and every memory whose block in
 #: ``h`` carries the text of one of them (``absorbed_via``, ``<source>><carrier>``).
-def _holder_cut(dialect: CypherDialect) -> str:
-    c_gt = dialect.join_text(["c", "'>'"])
+def _holder_cut() -> str:
+    c_gt = "(c + '>')"
     return (
         "(cut_uuids + [v IN coalesce(h.absorbed_via, []) "
         f"WHERE any(c IN cut_uuids WHERE v STARTS WITH ({c_gt})) | split(v, '>')[1]])"
@@ -34,8 +34,8 @@ def _holder_cut(dialect: CypherDialect) -> str:
 
 
 #: Whether ``h`` took in the text of ``u``, directly or inside another memory's block.
-def _absorbed(dialect: CypherDialect) -> str:
-    gt_u = dialect.join_text(["'>'", "u"])
+def _absorbed() -> str:
+    gt_u = "('>' + u)"
     return (
         "(u IN coalesce(h.absorbed_from, []) "
         f"OR any(v IN coalesce(h.absorbed_via, []) WHERE v ENDS WITH ({gt_u})))"
@@ -46,8 +46,8 @@ def _absorbed_block_cut(expr: str, dialect: CypherDialect) -> str:
     """Cypher: ``expr`` with every absorbed block whose source is in :func:`_holder_cut` removed
     (null stays null)."""
     sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
-    holder_cut = _holder_cut(dialect)
-    u_paren = dialect.join_text(["u", "')'"])
+    holder_cut = _holder_cut()
+    u_paren = "(u + ')')"
     if dialect.native:
         kept = (
             f"[p IN tail(split({expr}, {sep})) "
@@ -65,10 +65,10 @@ def _absorbed_block_cut(expr: str, dialect: CypherDialect) -> str:
     )
 
 
-def _has_block(expr: str, dialect: CypherDialect) -> str:
+def _has_block(expr: str) -> str:
     """Cypher: whether ``expr`` holds the absorbed block of ``u``. Never true for ``h`` itself: a
     block headed by its own id is an older copy, and cutting it leaves ``h``'s own words."""
-    sep_u_paren = dialect.join_text([ABSORBED_BLOCK_SEPARATOR_CYPHER, "u", "')'"])
+    sep_u_paren = f"({ABSORBED_BLOCK_SEPARATOR_CYPHER} + u + ')')"
     return (
         f"(coalesce(u <> h.uuid, true) AND "
         f"coalesce({expr}, '') CONTAINS ({sep_u_paren}))"
@@ -115,12 +115,12 @@ class DerivedErasureMixin(MemoryQueryBase):
     def _render_erasure(template: str, dialect: CypherDialect) -> str:
         """Fill the engine-specific slots of a derived-erasure template (#1220)."""
         sep = ABSORBED_BLOCK_SEPARATOR_CYPHER
-        c_gt = dialect.join_text(["c", "'>'"])
-        sep_u_paren = dialect.join_text([sep, "u", "')'"])
-        holder_cut = _holder_cut(dialect)
-        absorbed = _absorbed(dialect)
-        in_content = _has_block("h.content", dialect)
-        in_original = _has_block("h.original_content", dialect)
+        c_gt = "(c + '>')"
+        sep_u_paren = f"({sep} + u + ')')"
+        holder_cut = _holder_cut()
+        absorbed = _absorbed()
+        in_content = _has_block("h.content")
+        in_original = _has_block("h.original_content")
         content_restates = f"({absorbed} OR {in_original}) AND NOT {in_content}"
         original_restorable = (
             "((h.freshness = 'COMPRESSED' OR h IN restating) "
@@ -158,14 +158,12 @@ class DerivedErasureMixin(MemoryQueryBase):
                 "__CUT__(h.original_content)",
                 _absorbed_block_cut("h.original_content", dialect),
             )
-            .replace("__REPAIR_KEY_H__", dialect.join_text(["$node_uuid", r"'\u001f'", "h.uuid"]))
+            .replace("__REPAIR_KEY_H__", r"($node_uuid + '\u001f' + h.uuid)")
             .replace(
                 "__REPAIR_KEY_X__",
-                dialect.join_text([
-                    "$node_uuid", r"'\u001f'", f"coalesce(x.uuid, {dialect.element_id('x')})"
-                ]),
+                f"($node_uuid + '\\u001f' + coalesce(x.uuid, {dialect.element_id('x')}))",
             )
-            .replace("__REPAIR_KEY_E__", dialect.join_text(["$node_uuid", r"'\u001f'", "e.uuid"]))
+            .replace("__REPAIR_KEY_E__", r"($node_uuid + '\u001f' + e.uuid)")
         )
 
     @classmethod
@@ -332,7 +330,7 @@ class DerivedErasureMixin(MemoryQueryBase):
         // CF-331: a conflict record copies its kept and cause facts. It goes when either edge
         // was deleted or scrubbed, when an erased episode caused it (the cause edge may never
         // have persisted), or when one of its endpoint entities is erased (#895).
-        // The brackets are required: FalkorDB reads `x IN a + b` as `(x IN a) + b`, always true.
+        // Bracketed so the list is joined before the membership test.
         WITH edges_deleted_uuids, edges_flagged_uuids
         OPTIONAL MATCH (c:EdgeInvalidationConflict)
         WHERE (c.kept_edge_uuid IN (edges_deleted_uuids + edges_flagged_uuids)
@@ -464,7 +462,7 @@ class DerivedErasureMixin(MemoryQueryBase):
         ).replace("__ENDED_BY_NS_FILTER__", ended_by_filter)
         anchor = cls._DERIVED_ENTITY_RETURN_ANCHOR
         assert body.count(anchor) == 1, "the entity RETURN anchor must occur exactly once"
-        # Brackets are required: FalkorDB reads `x IN a + b` as `(x IN a) + b`, always true.
+        # Bracketed so the list is joined before the membership test.
         flagged = (
             "[u IN (entities_flagged_uuids"
             " + [h IN holders WHERE NOT h.uuid IN entities_flagged_uuids | h.uuid])"
@@ -532,8 +530,8 @@ class DerivedErasureMixin(MemoryQueryBase):
              [e IN doomed | e.uuid] AS entities_deleted_uuids,
              [e IN shared | e.uuid] AS entities_flagged_uuids
     """
-    # Match each candidate in its own row. Falkor 4.22 can report a candidate as shared
-    # when the relationship pattern is nested inside a list filter over all candidates.
+    # Match each candidate in its own row. Falkor 4.22 could report a candidate as shared
+    # (not re-checked on 6.4) when the relationship pattern is nested inside a list filter over all candidates.
     _NATIVE_DERIVED_ENTITY_MATCH = _DERIVED_ENTITY_CANDIDATES + """
         UNWIND CASE WHEN size(cands) = 0 THEN [null] ELSE cands END AS e
         OPTIONAL MATCH (e)-[r:RELATES_TO]-(:Entity)
@@ -664,7 +662,7 @@ class DerivedErasureMixin(MemoryQueryBase):
             # over the cascade's computed lists otherwise.
             "__CUT_SET__",
             "[x IN $erased_uuids + entities_deleted_uuids + entities_flagged_uuids"
-            " | " + dialect.to_string_or_null("x") + "]",
+            " | toStringOrNull(x)]",
         ),
     ), dialect)
 

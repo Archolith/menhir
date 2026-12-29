@@ -51,7 +51,7 @@ def claim_counting_namespace_falkor(
         SET w.last_claim_attempt_at = $now
         WITH w
         WHERE w.owner IS NULL OR w.lease_expires_at IS NULL
-              OR toString(w.lease_expires_at) < $now OR w.owner = $run_id
+              OR w.lease_expires_at < $now OR w.owner = $run_id
         SET w.incarnation = coalesce(w.incarnation, $new_inc), w.owner = $run_id,
             w.epoch = coalesce(w.epoch, 0) + 1,
             w.lease_expires_at = $lease_expires

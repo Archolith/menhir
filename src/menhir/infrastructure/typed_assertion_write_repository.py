@@ -445,10 +445,10 @@ class TypedAssertionWriteMixin:
         assertion_silo_key = silo_key_cypher("a")
         ns_pred = f" AND {assertion_silo_key} IN $namespaces" if namespaces is not None else ""
         due_ns_pred = f" AND {silo_key_cypher('due')} IN $namespaces" if namespaces is not None else ""
-        due_valid_at = dialect.range_operand("due.valid_at")
-        due_recorded_at = dialect.range_operand("due.recorded_at")
-        valid_at = dialect.range_operand("a.valid_at")
-        recorded_at = dialect.range_operand("a.recorded_at")
+        due_valid_at = "due.valid_at"
+        due_recorded_at = "due.recorded_at"
+        valid_at = "a.valid_at"
+        recorded_at = "a.recorded_at"
         activation_key = (
             repair_key_expression("a.assertion_id", "'TIME_ACTIVATION'", assertion_silo_key, "a.subject_uuid")
             if dialect.native

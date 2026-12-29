@@ -18,7 +18,7 @@ Neo4j is a separate service that a new user must install and run before Menhir s
 give a zero-config local graph instead.
 
 The compatibility work found real gaps. FalkorDB has no callback transaction with rollback
-(`MULTI`/`EXEC` does not roll back), some Cypher differs from Neo4j 5, and there is no native
+(`MULTI`/`EXEC` does not roll back), some Cypher differs from Neo4j, and there is no native
 Windows wheel. Its 2026-11-04 decision blocked production enablement; the 2026-11-05 review
 allowed one internal Linux path through the existing repository and Graphiti seams instead of
 more standalone proofs. That path now runs queued ingestion, enrichment and recall on one shared
@@ -35,7 +35,7 @@ graph, and setup can choose it.
 
 ## Decision
 
-1. **Neo4j 5 stays the default.** `resolve_effective_backend` falls back to `neo4j`
+1. **Neo4j stays the default.** `resolve_effective_backend` falls back to `neo4j`
    (`config/graph_backend_config.py`). Native Windows and Linux below glibc 2.34 must use Neo4j;
    setup refuses Falkor there (`cli/cli_setup_falkor.py`). macOS is offered with a warning as
    untested.

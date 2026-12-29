@@ -76,7 +76,7 @@ class CorrelationSnapshotMixin:
         so a crash midway left a bare node that every rerun then SKIPPED -- permanently half-restored.
         One statement removes that failure mode entirely: it all lands or none of it does.
 
-        Neo4j 5.26 dynamic labels (``:$(...)``) and dynamic relationship types (``-[r:$(t)]->``) let
+        Neo4j dynamic labels (``:$(...)``) and dynamic relationship types (``-[r:$(t)]->``) let
         this stay fully parameterized -- no string interpolation of graph identifiers, so a label or
         type from a snapshot cannot inject Cypher.
 
@@ -123,7 +123,7 @@ class CorrelationSnapshotMixin:
                 del absorbed_properties["name_embedding"]
                 params["absorbed_name_embedding"] = name_embedding
                 restore_name_embedding = "a.name_embedding = vecf32($absorbed_name_embedding),\n                "
-            # FalkorDB 4.22 has no dynamic relationship types (#1215): one restore block per type,
+            # FalkorDB has no dynamic relationship types (#1215): one restore block per type,
             # each type a validated literal so a snapshot value can never inject Cypher.
             groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
             params.update(rel_params)

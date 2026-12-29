@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
@@ -865,7 +864,7 @@ class GraphStructureReads:
         # no copy of it -- and follows the same requested-plus-default rule as
         # list_todos/get_todo so this path cannot leak across silos.
         todo_namespaces = [namespace, _DEFAULT_TODO_NAMESPACE] if namespace else None
-        basename_suffix = dialect_for(self._store).join_text(["'/'", "l.path"])
+        basename_suffix = "('/' + l.path)"
         todo_rows = self._store.execute(
             f"""
             UNWIND $paths AS src_path
@@ -877,7 +876,7 @@ class GraphStructureReads:
                     // legitimate but underspecified declaration. Match it on
                     // basename only -- narrower than the old blanket ENDS WITH,
                     // which is what made an unrelated ref match any suffix.
-                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH ({basename_suffix}))
+                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH {basename_suffix})
                   )
               AND (l.project IS NULL OR l.project = $p)
               AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}

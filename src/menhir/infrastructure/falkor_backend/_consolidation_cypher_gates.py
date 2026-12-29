@@ -19,7 +19,6 @@ from menhir.domain.recall import adjacency_edge_pattern
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import RETENTION_SOURCE_RELATIONSHIP, same_tenant_cypher
 from menhir.infrastructure.cypher import memory_recency_cypher, non_derived_view_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.falkor_atomic import FalkorCommandPlan
 from menhir.infrastructure.falkor_backend.clock import falkor_cutoff, falkor_now
 from menhir.infrastructure.publish_fence import COPY_NODE_KEY_CYPHER
@@ -53,7 +52,7 @@ def _decay_delete_gate_match() -> str:
           AND NOT coalesce(n.decay_exempt, false)
           AND coalesce(n.type, 'SEMANTIC') = $read_type
           AND ($requires_target_date = false
-               OR (n.target_date IS NOT NULL AND toString(n.target_date) < $today))
+               OR (n.target_date IS NOT NULL AND n.target_date < $today))
           AND {recency} IS NOT NULL AND {recency} < $cutoff
           AND {recency} <= $read_recency
           AND coalesce(toInteger(n.edge_count), 0) < $max_edge_count
@@ -65,15 +64,9 @@ def _decay_delete_gate_match() -> str:
 
 def _decay_gate_signature() -> str:
     return (
-        "CASE WHEN inc IS NULL THEN null ELSE "
-        + FALKOR.join_text([
-            "type(inc)",
-            "'|'",
-            "CASE WHEN startNode(inc) = n THEN 'out' ELSE 'in' END",
-            "'|'",
-            "coalesce(peer.uuid, peer.name, toString(id(peer)))",
-        ])
-        + " END"
+        "CASE WHEN inc IS NULL THEN null ELSE ("
+        "type(inc) + '|' + CASE WHEN startNode(inc) = n THEN 'out' ELSE 'in' END"
+        " + '|' + coalesce(peer.uuid, peer.name, toString(id(peer)))) END"
     )
 
 

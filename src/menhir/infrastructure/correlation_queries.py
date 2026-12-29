@@ -18,7 +18,7 @@ from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import same_tenant_cypher, source_retention_protected_cypher
 from menhir.infrastructure.cypher import non_derived_view_cypher
-from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect, dialect_for, literal_identifier
+from menhir.infrastructure.cypher_dialect import CypherDialect, dialect_for, literal_identifier
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.neo4j import SAGA_MUTATION_TIMEOUT_S
@@ -100,13 +100,10 @@ class CorrelationRepository(
         r")$"
     )
 
-    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + (
-        f"({NEO4J.regex_matches('n.name', 'ineligible_path_regex')})"
-    )
+    # `=~` must match the whole name on both engines: FalkorDB matches anywhere, so the pattern is
+    # anchored with ^...$.
+    _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
 
     @property
     def _ineligible_role_predicate(self) -> str:
-        dialect = dialect_for(self._neo4j)
-        return self._INELIGIBLE_ROLE_BASE + (
-            f"({dialect.regex_matches('n.name', 'ineligible_path_regex')})"
-        )
+        return self._INELIGIBLE_ROLE_PREDICATE

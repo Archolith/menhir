@@ -337,11 +337,11 @@ class FlaggedLookupMixin(MemoryQueryBase):
             params["source"] = source
         preview = spec["preview"]
         if kind == "typed_assertion":
-            preview = self._dialect.join_text([
+            preview = "(" + " + ".join([
                 "coalesce(n.subject_display, '')", "' '",
                 "coalesce(n.attribute, '')", "' = '",
                 "coalesce(toString(n.value), '')",
-            ])
+            ]) + ")"
         query = (
             f"MATCH (n:{spec['label']}) WHERE " + " AND ".join(where)
             + twin_clause

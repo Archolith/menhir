@@ -187,8 +187,9 @@ class CleanupMixin:
         *keep* holds `mechanism:project` keys. The relationship only: the other project keeps its node.
         """
         deleted = 0
-        reference_key = self._dialect.join_text(
-            ["coalesce(toString(r.mechanism), '')", "':'", "coalesce(toString(target.structure_project), '')"]
+        reference_key = (
+            "(coalesce(toString(r.mechanism), '') + ':'"
+            " + coalesce(toString(target.structure_project), ''))"
         )
         for owner in self._owner_arms("p", project_id):
             rows = self.neo4j.execute(
@@ -196,7 +197,7 @@ class CleanupMixin:
                 MATCH (p:Entity {{structure_path: '.', structure_role: 'project'}})
                       -[r:CALLS {{source: 'project-scan'}}]->(target)
                 WHERE {owner}
-                  AND NOT (({reference_key}) IN $keep)
+                  AND NOT ({reference_key} IN $keep)
                 DELETE r
                 RETURN count(*) AS deleted
                 """,
