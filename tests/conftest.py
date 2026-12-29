@@ -484,6 +484,8 @@ def test_neo4j_repo(isolated_telemetry_db, _session_neo4j_repo):
     must SKIP, never silently retarget prod.
     """
     repo = _session_neo4j_repo
+    # Tests that open their own repository can leave nodes behind, and this test may count them all.
+    repo.execute("MATCH (n) DETACH DELETE n")
     yield repo
 
     # Scratch instance: leave it empty for the next test. The driver stays open for the next test;
