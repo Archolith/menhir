@@ -797,11 +797,11 @@ listed in [turning off a default](docs/default-features.md):
     are copies of captured messages, when a namespace erase left them, or when the erase kept no
     record (#883). The cleanup also waits about an hour, and keeps a copy whose name matches a
     live memory.
-  - Claims erased before the fix can still be read again from their source turn (#903). New
-    erases mark that turn and stop the reread. The marked turn and its text stay stored.
+  - Claims erased before the fix can still be read again from their source turn (#903). Erasing
+    a claim or an entity now marks that turn and stops the reread. The turn and its text stay stored.
   - Erasing a namespace now purges history text of items that already left it, but not history
     that cannot be matched to a namespace (#895). A snapshot of a merge or delete still
-    unfinished during the erase is also left until a later erase.
+    unfinished during the erase is also left until a later erase of the same namespace.
 
   `delete_namespace` removes a namespace's memories, TODOs and WorkArtifacts, but refuses
   `default`. To remove data from `default`, page its ids with `list_namespace_memories` and erase

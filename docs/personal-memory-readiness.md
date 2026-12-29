@@ -133,8 +133,8 @@ there if it was rewritten along the way (#902). Erases that ran before the fix a
 a compressed or woken-up memory saved earlier can still repeat the erased text. Older processed
 copies of an erased memory can stay when their name was changed, when they are copies of captured
 messages, when a namespace erase left them, or when the erase kept no record (#883). Claims erased
-before the fix can still be read again from their source turn (#903); new erases mark that turn and
-stop the reread.
+before the fix can still be read again from their source turn (#903); erasing a claim or an entity now marks that turn and
+stops the reread.
 
 Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most.
 It now purges history text of items that already left the namespace, but it leaves history that
