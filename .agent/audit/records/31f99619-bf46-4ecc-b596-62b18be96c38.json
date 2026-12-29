@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "review_uuid": "31f99619-bf46-4ecc-b596-62b18be96c38",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T22:50:24Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "f9fb0b58b9815a757a21c390fc216cd988c38a35",
+  "unit": "S1.1.6",
+  "end_to_end_path": null,
+  "audits": [
+    "A04",
+    "A05"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "cc756c93-9054-42d4-adf4-67785615ec77",
+  "supersedes_review_uuid": "cc756c93-9054-42d4-adf4-67785615ec77",
+  "scope_notes": "S1.1.6 Windows offline extraction tests and source review. Shared post-fix runs. Production reachability gap tracked in unit as #1283. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A04",
+      "verdict": "fail",
+      "notes": "Windows rejected os.link on initial claim. All 47 offline cases failed before extraction or contention could complete."
+    },
+    {
+      "audit": "A05",
+      "verdict": "fail",
+      "notes": "The hard link error prevented lease recovery and cleanup cases from reaching their assertions."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner.py",
+        "blob": "7eee4a2a07f9607fc40d198b93261a3acbac30f1"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/__init__.py",
+        "blob": "2f99c2e5853f781641d46a15b457f4fe406d4441"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/canonical_view.py",
+        "blob": "65ba0734893c982c32f42466e9bf228cf090fc30"
+      },
+      {
+        "path": "src/menhir/snapshot/extract_worker.py",
+        "blob": "6d6a460d6a5b46c661a12c0edbf34ea86bab09bb"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_lease.py",
+        "blob": "4c100e27f9a47136f87e64aae7f27a0f9928d864"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_writer.py",
+        "blob": "78df163ef8be981990cced321e048e124920cd6c"
+      },
+      {
+        "path": "src/menhir/snapshot/promotion.py",
+        "blob": "bea50a7b3f11a29091c9c6aa2abd9fb030d9e247"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/shadow_scan.py",
+        "blob": "b478e5d9f3337f6c5790768dff8cfceecc39472a"
+      },
+      {
+        "path": "src/menhir/snapshot/snapshot_structure.py",
+        "blob": "5da0540d31718594388e2ee46db79609cef4af45"
+      },
+      {
+        "path": "src/menhir/snapshot/view_root.py",
+        "blob": "45ab452cdd6e369f900f04c3393a93c6fe569da9"
+      },
+      {
+        "path": "tests/snapshot/test_canonical_view_online.py",
+        "blob": "1f9a6b371e4fcf17a40c387c548d9e0c16faa79d"
+      },
+      {
+        "path": "tests/snapshot/test_extract_worker.py",
+        "blob": "d6a5b5ef49fba09c22e11e97b7d7a17e14799cbe"
+      },
+      {
+        "path": "tests/snapshot/test_extraction_lease.py",
+        "blob": "6e4d75882fe1e0847a1ba2ccef3a40c4fbc4514a"
+      },
+      {
+        "path": "tests/snapshot/test_extraction_lease_torn_files.py",
+        "blob": "299e633ea64d24b8f8fd911fcded7b94f307de46"
+      },
+      {
+        "path": "tests/snapshot/test_extraction_writer.py",
+        "blob": "c3a8ced88dbf3451286d89f5d4842cfba7b01b4d"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_promotion_online.py",
+        "blob": "6d7d408d8b5dc6cb4771f62264144cca87923853"
+      },
+      {
+        "path": "tests/snapshot/test_root_sweep_online.py",
+        "blob": "957956a4765e92ec5720ed131982d90168204aae"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_shadow_scan.py",
+        "blob": "f11862061dc12a16f7add73358bae322ac7bdc49"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_structure_online.py",
+        "blob": "d8cb2be8ff5c20cc1188d47b97012815d327d437"
+      },
+      {
+        "path": "tests/snapshot/test_view_cas_and_sweep_both_engines_online.py",
+        "blob": "09f3dad1f147a2e60ffa0122c5800f7c1baf64ad"
+      },
+      {
+        "path": "tests/snapshot/test_view_root_online.py",
+        "blob": "20fd9e54f35ff11d31167f926844c3ea93a73886"
+      },
+      {
+        "path": "tests/snapshot/test_worker_memory_ceiling.py",
+        "blob": "1176b04be6f4394f405d3ecab3f3d3457f708f20"
+      }
+    ],
+    "unit_definition_digest": "1517ec6773f3e2e86792aa3a687ded42fdd912da34c98b94c977e2aa4a82825f",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/archive_plan.py",
+      "src/menhir/snapshot/bundler.py",
+      "src/menhir/snapshot/observation.py",
+      "src/menhir/snapshot/observation_scan.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/protocol.py",
+      "src/menhir/snapshot/protocol_digest.py",
+      "src/menhir/snapshot/receive.py",
+      "src/menhir/snapshot/sync_scope.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows local temporary roots, offline extraction workers and fake lease clocks"
+    ],
+    "contracts_checked": [
+      "Windows rejected os.link on initial claim. All 47 offline cases failed before extraction or contention could complete.",
+      "The hard link error prevented lease recovery and cleanup cases from reaching their assertions."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/snapshot/test_canonical_view_online.py tests/snapshot/test_extract_worker.py tests/snapshot/test_extraction_lease.py tests/snapshot/test_extraction_lease_torn_files.py tests/snapshot/test_extraction_writer.py tests/snapshot/test_promotion_online.py tests/snapshot/test_root_sweep_online.py tests/snapshot/test_shadow_scan.py tests/snapshot/test_snapshot_structure_online.py tests/snapshot/test_view_cas_and_sweep_both_engines_online.py tests/snapshot/test_view_root_online.py tests/snapshot/test_worker_memory_ceiling.py (47 WinError 5 failures, 101 skipped)",
+        "result": "fail"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "31f99619-bf46-4ecc-b596-62b18be96c38/F01",
+      "audit": "A04",
+      "summary": "P2 should fix. Lease publication requires a hard link even on Windows filesystems where exclusive rename is available but link creation is denied.",
+      "status": "open",
+      "resolution_review_uuid": null
+    }
+  ],
+  "unknowns": [
+    "No production extraction or promotion caller found. No live graph certification. Windows does not exercise POSIX hard links or RLIMIT_AS."
+  ],
+  "linked_review_path": null
+}

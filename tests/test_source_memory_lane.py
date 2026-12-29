@@ -506,7 +506,7 @@ async def test_ingest_step_skips_evidence_projections(
 
 @pytest.mark.asyncio
 async def test_ingest_step_swallows_embedder_errors(
-    stub_graphiti_client, stub_memory_graph_adapter
+    stub_graphiti_client, stub_memory_graph_adapter, caplog
 ) -> None:
     from menhir.services.enrichment_steps import embed_episode_content
 
@@ -522,6 +522,8 @@ async def test_ingest_step_swallows_embedder_errors(
     )
     # Must not raise: enrichment continues.
     await embed_episode_content(ctx)
+    assert "embedder exploded" not in caplog.text
+    assert "RuntimeError" in caplog.text
     assert stub_memory_graph_adapter.episode_embeddings_written == {}
 
 

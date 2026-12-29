@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "review_uuid": "ff1bb770-ff2f-4e87-a023-610d18e738df",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T22:45:26Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "fb96dc62e9305d0ff92d54d8afc2cb7c072a76e2",
+  "unit": "S1.1.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A05",
+    "A08"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "75e4d25a-23c8-4dea-8c16-2994250fc263",
+  "supersedes_review_uuid": "75e4d25a-23c8-4dea-8c16-2994250fc263",
+  "scope_notes": "S1.1.5 snapshot and observation staging through backend dispatch. Shared offline test run. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A05",
+      "verdict": "fail",
+      "notes": "Record write and blob touch ran outside rollback after claiming a directory. Both injected filesystem failures escaped."
+    },
+    {
+      "audit": "A08",
+      "verdict": "fail",
+      "notes": "The staging tools translate ReceiveError but record and blob allocation exposed an OSError instead."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "a4845ce5740cf49779c886dc2565527bb1302888"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "b2853e9d0b36c96d49e81cabf230d81072f9a3a9"
+      },
+      {
+        "path": "src/menhir/snapshot/receive_records.py",
+        "blob": "63ca27319bd4e9fbe430818b663804c0dee1f934"
+      },
+      {
+        "path": "tests/mcp/test_observation_apply_tool.py",
+        "blob": "31d48efb92b6bcb91115db3d00bd854d2c830280"
+      },
+      {
+        "path": "tests/mcp/test_observation_staging_tools.py",
+        "blob": "4c8440157719243adcfd77d21f61b3a740f741e0"
+      },
+      {
+        "path": "tests/mcp/test_snapshot_staging_tools.py",
+        "blob": "525202d684dc2bd1e227dc7d63ddce5e729c7ed5"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_root_sweep_online.py",
+        "blob": "957956a4765e92ec5720ed131982d90168204aae"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "ed515a8a9717a2269737623e6dce1795179353c1"
+      },
+      {
+        "path": "tests/snapshot/test_staged_bytes_held_accounting.py",
+        "blob": "d05e9d0974a85fd3d621d4e22f0c56660e52c8bd"
+      },
+      {
+        "path": "tests/snapshot/test_staging_reservation_race.py",
+        "blob": "ebe9436cf36ac40186666613d7af7ddd0d82880c"
+      },
+      {
+        "path": "tests/snapshot/test_staging_state_machine.py",
+        "blob": "2e2018bc718a1da9aed40a981ca58aa4eae4ace7"
+      }
+    ],
+    "unit_definition_digest": "7bb40767b108c866a1c5ab33e243d26b8b6686b284a0e0f2c49e8cb03210957a",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows temporary staging roots, fake clocks and offline MCP sessions"
+    ],
+    "contracts_checked": [
+      "Record write and blob touch ran outside rollback after claiming a directory. Both injected filesystem failures escaped.",
+      "The staging tools translate ReceiveError but record and blob allocation exposed an OSError instead."
+    ],
+    "test_results": [
+      {
+        "command": "Local test_begin_rolls_back_only_its_own_failed_reservation against pre-fix code, injected record and blob errors (2 failed)",
+        "result": "fail"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "ff1bb770-ff2f-4e87-a023-610d18e738df/F01",
+      "audit": "A05",
+      "summary": "P2 should fix. Record or blob creation failure leaves an unreturned staging directory or quota reservation and propagates a raw filesystem error.",
+      "status": "open",
+      "resolution_review_uuid": null
+    }
+  ],
+  "unknowns": [
+    "Live root sweep tests skipped. No live backend, power-loss or cross-host publication certification. Rollback depends on filesystem allowing removal."
+  ],
+  "linked_review_path": null
+}

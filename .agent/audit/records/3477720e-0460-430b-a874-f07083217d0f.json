@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "review_uuid": "3477720e-0460-430b-a874-f07083217d0f",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T22:37:34Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "ae60e494f1df3ce72e93df09b83e6600efd03716",
+  "unit": "S1.1.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A05",
+    "A08"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "38a989de-b1d7-42ac-ac80-94156b639542",
+  "supersedes_review_uuid": "38a989de-b1d7-42ac-ac80-94156b639542",
+  "scope_notes": "S1.1.4 client review. Offline transport only. Broad run before fix, focused rerun after. Results shared across records. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Read errors now reach the existing abort path. Both abort outcomes retain sync.source.unreadable. Failure to retrieve status after sealing still leaves the upload staged."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Missing files now produce the same typed error as open failures before any request. Chunk size and count follow the negotiated plan."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "a75d7b50d5f130ab24a2c0079849ab646617de13"
+      },
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "09d4c2525a1f641c37728d8dee11d747020edad0"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_digest.py",
+        "blob": "4a9ac352be80b9fd5a959f4f3497d110bf2c7717"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_records.py",
+        "blob": "61293ceb48c7c6390dd5609e392f962c150f5e86"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "0a9532af130e7d8ea51923e4e2429cf9768a5ae3"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_observation_upload.py",
+        "blob": "da2be06881d86b0b59f2b1b510eb0e6d8dc04aa1"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_s1_snapshot_hardening.py",
+        "blob": "8f49f93f5f76fd76e75285841a6de1ff8a7f8450"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_protocol.py",
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_envelope.py",
+        "blob": "6476ef5b3c3b4213eb96a9ea1840c55aa5683e23"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_offline.py",
+        "blob": "b434bc68ba5fe03fff2efb6452628a7a3a062ca6"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      },
+      {
+        "path": "tests/test_observation_scan.py",
+        "blob": "558d09f21e83b7aa567c345b780473dae294b472"
+      }
+    ],
+    "unit_definition_digest": "938982314a2e2b4ad454ea87d15257dde9d11b2fc60d4df074cb8e9cef25603d",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/receive.py"
+    ],
+    "configurations": [
+      "Windows, offline CLI and mock transport"
+    ],
+    "contracts_checked": [
+      "Read errors now reach the existing abort path. Both abort outcomes retain sync.source.unreadable. Failure to retrieve status after sealing still leaves the upload staged.",
+      "Missing files now produce the same typed error as open failures before any request. Chunk size and count follow the negotiated plan."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/snapshot/test_hostile_corpus.py tests/snapshot/test_hostile_manifest.py tests/snapshot/test_limit_boundaries.py tests/snapshot/test_observation_upload.py tests/snapshot/test_receiver_and_bundler_guards.py tests/snapshot/test_s1_snapshot_hardening.py tests/snapshot/test_secret_filter_814.py tests/snapshot/test_snapshot_bundler.py tests/snapshot/test_snapshot_protocol.py tests/snapshot/test_sync_cli.py tests/snapshot/test_upload_client_envelope.py tests/snapshot/test_upload_client_offline.py tests/snapshot/test_upload_security.py tests/test_observation_scan.py (baseline 539 passed, 10 failed, 7 skipped)",
+        "result": "fail"
+      },
+      {
+        "command": "python -m pytest -q tests/snapshot/test_upload_client_offline.py tests/snapshot/test_upload_client_envelope.py tests/snapshot/test_upload_security.py tests/snapshot/test_observation_upload.py (45 passed)",
+        "result": "pass"
+      },
+      {
+        "command": "Retry 10 setup failures under a short workspace basetemp. Deep path passed, 8 hard link and 1 junction setup failures remained.",
+        "result": "fail"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "38a989de-b1d7-42ac-ac80-94156b639542/F01",
+      "audit": "A05",
+      "summary": "P2 should fix. Local archive stat and read errors escape the upload error contract. A mid-transfer read failure leaves the partial reservation until expiry.",
+      "status": "resolved",
+      "resolution_review_uuid": "3477720e-0460-430b-a874-f07083217d0f"
+    }
+  ],
+  "unknowns": [
+    "Windows sandbox denied hard links in eight extraction tests and junction setup in one observation test. Seven skipped tests have no execution credit. No live upload."
+  ],
+  "linked_review_path": null
+}

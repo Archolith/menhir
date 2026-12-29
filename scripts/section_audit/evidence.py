@@ -386,8 +386,12 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
             for item in _list_value(diags, rel, ident, evidence, "test_results"):
                 if isinstance(item, dict):
                     for key in sorted(item):
-                        if key not in {"command", "result"}:
+                        if key not in {"command", "result", "verification"}:
                             _diag(diags, rel, ident, key, "Remove unexpected test-result field")
+                    if "verification" in item:
+                        allowed = {"pass": ("verified-local", "verified-ci"), "not_run": ("blocked",)}
+                        if item["verification"] not in allowed.get(str(item.get("result")), ()):
+                            _diag(diags, rel, ident, "verification", "Verification must agree with the test result")
                 if not isinstance(item, dict) or not _is_nonempty_str(item.get("command")) or item.get("result") not in ("pass", "fail", "not_run"):
                     _diag(diags, rel, ident, item.get("command") if isinstance(item, dict) else item, "Each test result needs a command and a result of pass, fail or not_run")
 

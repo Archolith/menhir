@@ -740,8 +740,10 @@ def test_a_first_capped_scan_keeps_an_unread_files_symbols() -> None:
         params for query, params in neo.calls if "DETACH DELETE sym" in query
     ]
     assert deletes
-    assert all("a.py" not in params.get("paths", []) for params in deletes)
-    assert any("b.py" in params.get("paths", []) for params in deletes)
+    deleted_paths = {file["path"] for params in deletes for file in params["files"]}
+    assert "a.py" not in deleted_paths and "b.py" in deleted_paths
+    unlinks = [params["paths"] for query, params in neo.calls if "DELETE link" in query]
+    assert unlinks and all(set(paths) == deleted_paths for paths in unlinks)
     marks = [
         params
         for query, params in neo.calls

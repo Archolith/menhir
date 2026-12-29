@@ -48,7 +48,10 @@ def _scrub_dict(value: dict[object, object]) -> object:
     items = [(_scrub_value(k), _scrub_value(v)) for k, v in value.items()]
     if all(nk is k and nv is v for (nk, nv), (k, v) in zip(items, value.items(), strict=True)):
         return value
-    return dict(items)
+    cleaned = dict(items)
+    if len(cleaned) != len(items):
+        raise ValueError("Redacted dictionary key collision")
+    return cleaned
 
 
 def _scrub_sequence(value: list[object] | tuple[object, ...] | set[object] | frozenset[object]) -> object:
@@ -89,9 +92,9 @@ def scrub_read_result(value: _T) -> _T:
         return value
     try:
         return cast(_T, _scrub_value(value))
-    except Exception as exc:
-        logger.exception("Credential scan failed; withholding read result")
-        raise PayloadScrubFailed(WITHHELD_MESSAGE) from exc
+    except Exception as exc:  # noqa: BLE001 - withhold unchecked output
+        logger.error("Credential scan failed (%s); withholding read result", type(exc).__name__)
+        raise PayloadScrubFailed(WITHHELD_MESSAGE) from None
 
 
 def scrub_recall_result(result: RecallResult) -> RecallResult:
@@ -105,8 +108,8 @@ def scrub_recall_result(result: RecallResult) -> RecallResult:
         if resolve_policy() == "off":
             return result
         return cast(RecallResult, _scrub_value(result))
-    except Exception:
-        logger.exception("Recall credential scan failed; withholding text-bearing output")
+    except Exception as exc:  # noqa: BLE001 - withhold unchecked output
+        logger.error("Recall credential scan failed (%s); withholding text-bearing output", type(exc).__name__)
         note = WITHHELD_NOTE  # the existing note is unscanned text, so it is dropped too
         return replace(
             result, query="", results=[], source_memories=None, authority_layer=None,

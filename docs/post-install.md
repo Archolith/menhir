@@ -363,9 +363,12 @@ ingest refuses it; it is updated only by sending a newer observation. Ordering
 is never-backwards: an observation whose scan start is not after the last
 applied one is refused as stale, so re-send a fresh scan rather than an older
 preview.
+
 ### Send a source archive
 
-**Plain `menhir sync` sends source files.** To preview that separate workflow locally, run
+**Plain `menhir sync` sends source files for temporary storage.**
+
+To preview a source archive locally, run
 
 ```powershell
 menhir sync . --check
@@ -410,11 +413,11 @@ The content check is a backstop, not a guarantee: it recognises the common ways 
 written, but not every encoding. What you add to `.menhir-sync` is the real decision, so list
 config or data only when you know what is in it.
 
-Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
-`MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only
-when `MENHIR_SNAPSHOT_RECEIVE_MODE` is set (default off, which leaves the receive tools
-unregistered). An accepted upload is only staged on the server: nothing is extracted or written to
-the graph yet.
+Plain `menhir sync` uploads the archive to `MENHIR_BACKEND_URL` using `MENHIR_OPERATOR_KEY`
+if the plan passes the checks. The server keeps the archive tools disabled by default.
+For source archives, `MENHIR_SNAPSHOT_RECEIVE_MODE` enables staging when set to
+`receive`, `staging`, `shadow` or `write`. A `SEALED` receipt confirms transfer.
+The server leaves the ZIP unopened and never updates the graph from it.
 
 `menhir sync --send-observation` (and the standalone `menhir-scanner --send-observation`) targets the
 agent-tier observation tools, so an agent key is enough: it uses `MENHIR_AGENT_KEY`, then (CLI only)

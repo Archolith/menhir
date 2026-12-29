@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "review_uuid": "97b937d6-773e-4ba9-8bbf-24aa1711595c",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A04",
+    "A05",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c",
+  "supersedes_review_uuid": "ecb7c7d0-8a63-41dc-bf02-bcc15b16e02c",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "The sanitizing client rejects a non-object combined extraction response with CombinedExtractionShapeError before treating it as a fact payload. The extraction hook returns None without an active receipt."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "The concurrent task fixture isolates extraction receipts. The caller opens a receipt in enrichment_steps_failure and clears it on the failure and stamping paths."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "The extraction receipt is cleared on add_episode failure and timeout. test_graphiti_combined_extraction_closure.py also checks that the wait_for boundary preserves a successful receipt."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_combined_extraction_shape_483.py exercises malformed responses. The combined extraction patch suite checks isolation and no-receipt behavior."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/edge_containment.py",
+        "blob": "2bdf2c0e90131ee284445d7cd2645b42d254bac1"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "98408ed5c8c6a5d0c0ce160754c89b2d50aa395f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_construction.py",
+        "blob": "aaf5087b0e90b1394616422982f042f1ff49e346"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_core.py",
+        "blob": "0efe6ce24452a75c6cdbb731cb013e3038ca59ca"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy.py",
+        "blob": "48ef902259e6cf458bfd185c4fee45a18e28a8b8"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+        "blob": "a5c898011db44f304992a2615a5ed61812cdeedc"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+        "blob": "53fe8736e84ab8f675a87fe6a492d89975f9775d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+        "blob": "1500d6336dcd93ae7b8967a8ecc6de738b457fd0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+        "blob": "94387b0373a4573d7624c3e46e59868af77c7c1e"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+        "blob": "4db4cce3dd012903c32f2f52ad83936c792ec7c1"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+        "blob": "3c645d585eb42eaa74fb42d8f3d99ae055afa4a0"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+        "blob": "344ca072f4c9c777dd5ad989c00e51531fab3faa"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+        "blob": "03659be2f5a94f1d92d6037ff98cdf32032ce71b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "52417dcb7b8a8d1a86ae0e0337ede01226ffdcd5"
+      },
+      {
+        "path": "src/menhir/infrastructure/model_profiles.py",
+        "blob": "9cea6ecc86dad40ebd8283c1dfb58c0fc235a4bc"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "0eedb9ba89cfc488e9cfe68840a394759ae54c46"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "87fd24d5b6641797b2dc094cbbbe2130891491f5"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "a519e2161933ded01b92ed40fbfc01f350075ca9"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "c365ec2c8ef70a14714ae663bcb9399811e417cb"
+      },
+      {
+        "path": "tests/infrastructure/test_edge_containment.py",
+        "blob": "ff5cb9148de8ef2c14cd0829bd9307f6831324cb"
+      },
+      {
+        "path": "tests/infrastructure/test_edge_containment_polarity.py",
+        "blob": "a24ac29ef23cd059c2a25d774be6bf42178de5cc"
+      },
+      {
+        "path": "tests/infrastructure/test_edge_containment_subject.py",
+        "blob": "317d2ffb5245562624555e35689339146324dfe5"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "4565dac333f79e84265e19dd2dd4dc3e1117ad62"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_closure.py",
+        "blob": "b358ea69a4fdb534e4a675140f1c905f71ad1755"
+      },
+      {
+        "path": "tests/test_graphiti_combined_extraction_patch.py",
+        "blob": "e6f3848cd4c0cf8b3830668ce941bbe7546a4005"
+      }
+    ],
+    "unit_definition_digest": "88fd6559bd19edc7771547b4a7630bba0c609d4ec49933ebd9352c5b1100aa26",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_client_construction.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_anchored_time.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+      "src/menhir/infrastructure/graphiti_llm_adapter.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Graphiti combined-extraction policy / A02, A04, A05, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_edge_containment.py (20 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_edge_containment_polarity.py (26 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_edge_containment_subject.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_combined_extraction_shape_483.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_graphiti_combined_extraction_closure.py (131 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_graphiti_combined_extraction_patch.py (11 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [],
+  "linked_review_path": null
+}

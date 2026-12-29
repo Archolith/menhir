@@ -62,6 +62,7 @@ from menhir.services.enrichment_steps_context import (
 )
 from menhir.services.enrichment_steps_finalize import _coverage_receipt
 from menhir.services.enrichment_steps_helpers import (
+    claimed_namespace,
     failure_details_from_exception,
     link_extraction_outcome,
 )
@@ -111,7 +112,7 @@ async def handle_enrichment_failure(
             "Skipping failed finalization after ownership lost episode_id=%s worker=%s error=%s",
             ctx.episode_uuid,
             ctx.worker_id,
-            exc,
+            error_type,
         )
     else:
         _report_enrichment_failure(
@@ -150,6 +151,7 @@ def _report_enrichment_failure(
         details={"error_type": type(exc).__name__},
     )
     record_mcp_event(
+        namespace=claimed_namespace(ctx),
         kind="background",
         operation="episode_enrichment",
         payload={
@@ -179,7 +181,7 @@ def _report_enrichment_failure(
         namespace=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
         gate_epoch=ctx.failure_text_epoch,
     )
-    logger.exception("Background enrichment failed episode_id=%s", ctx.episode_uuid)
+    logger.error("Background enrichment failed episode_id=%s error=%s", ctx.episode_uuid, error_type)
 
 # ---------------------------------------------------------------------------
 # Dual-path helper — timeout-bounded Graphiti add_episode

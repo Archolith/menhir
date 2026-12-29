@@ -281,6 +281,11 @@ Direction:
 
 ## Package Map
 
+The section audit CLI uses `scripts/section_audit/verification.py` to attach
+local test outcomes or matching GitHub Actions evidence to pinned snapshots.
+Only explicit environment blocks request GitHub access. Validation and
+coverage stay offline and use the recorded Git blobs.
+
 Concept id: `runtime.packages`
 
 `scripts/backfill_legacy_retention.py` inventories historical episode flags and source-to-entity

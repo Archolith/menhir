@@ -61,11 +61,13 @@ def _rel(start, end, rel_type="RELATES_TO", **props):
 
 
 @pytest.fixture
-def sidecar(tmp_path) -> Path:
+def sidecar(tmp_path, request) -> Path:
     """A telemetry DB with the erasure-subject table and one content table populated."""
     from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 
-    db_path = tmp_path / "telemetry.db"
+    directory = tmp_path / getattr(request, "param", "")
+    directory.mkdir(exist_ok=True)
+    db_path = directory / "telemetry.db"
     ErasureSubjectStore(db_path)._ensure_ready()
     with sqlite3.connect(db_path) as conn:
         conn.execute(
@@ -503,3 +505,120 @@ def test_a_failure_partway_through_leaves_no_bundle(tmp_path, sidecar, monkeypat
         )
 
     assert not out.exists(), "a partial bundle survived a mid-export failure"
+
+@pytest.mark.parametrize("sidecar", ["project#archive", "notes%20archive"], indirect=True)
+def test_special_path_keeps_erasure_checks_and_readonly_mode(tmp_path, sidecar):
+    from contextlib import closing
+
+    from menhir.services.subject_export import _connect_readonly
+
+    _record_live_erasure(sidecar, "NAMESPACE", "doomed")
+    with pytest.raises(ExportRefused, match="live, unpurged erasure"):
+        export_subject_data(
+            _FakeNeo4j([_node("node-1", namespace="doomed")]),
+            output_dir=tmp_path / "refused",
+            telemetry_db_path=sidecar,
+            namespace="doomed",
+        )
+    assert not (tmp_path / "refused" / "manifest.json").exists()
+    assert not (tmp_path / "project").exists()
+    assert not (tmp_path / "notes archive").exists()
+
+    manifest = export_subject_data(
+        _FakeNeo4j([_node("node-1")]), output_dir=tmp_path / "bundle", telemetry_db_path=sidecar
+    )
+    assert manifest["sidecar_rows"]["lifecycle_actions"] == 2
+    with closing(_connect_readonly(sidecar)) as conn, pytest.raises(sqlite3.OperationalError, match="readonly"):
+        conn.execute("CREATE TABLE should_not_exist (x INTEGER)")
+
+
+
+def test_reusing_a_bundle_cannot_mix_old_sidecars_with_a_scoped_manifest(tmp_path, sidecar):
+    out = tmp_path / "bundle"
+    graph = _FakeNeo4j([_node("node-1")])
+    export_subject_data(graph, output_dir=out, telemetry_db_path=sidecar)
+    (out / "operator.txt").write_text("keep")
+    before = {path.name: path.read_bytes() for path in out.iterdir()}
+    assert "sidecar_recall_receipts.jsonl" in before
+    _record_live_erasure(sidecar, "NODE_UUID", "node-1")
+
+    with pytest.raises(ExportRefused, match="new output directory"):
+        export_subject_data(
+            graph, output_dir=out, telemetry_db_path=sidecar, namespace="default"
+        )
+
+    assert {path.name: path.read_bytes() for path in out.iterdir()} == before
+    fresh = tmp_path / "fresh"
+    export_subject_data(graph, output_dir=fresh, telemetry_db_path=sidecar, namespace="default")
+    assert not (fresh / "sidecar_recall_receipts.jsonl").exists()
+    assert not (fresh / "sidecar_lifecycle_actions.jsonl").exists()
+
+
+def test_destination_created_during_export_is_preserved(tmp_path, sidecar, monkeypatch):
+    out = tmp_path / "bundle"
+    rename = Path.rename
+
+    def concurrent_writer(path, target):
+        if target == out:
+            out.mkdir()
+            (out / "operator.txt").write_text("keep")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", concurrent_writer)
+    with pytest.raises(ExportRefused, match="already exists"):
+        export_subject_data(_FakeNeo4j(), output_dir=out, telemetry_db_path=sidecar)
+
+    assert list(out.iterdir()) == [out / "operator.txt"]
+    assert (out / "operator.txt").read_text() == "keep"
+    assert not list(tmp_path.glob(".bundle.partial-*"))
+
+
+@pytest.mark.parametrize(
+    "kind", ["NODE_UUID", "DERIVED_UUID", "FLAGGED_UUID", "DEPARTED_UUID", "EPISODE_UUID"]
+)
+def test_export_follows_the_live_uuid_veto(tmp_path, sidecar, kind):
+    from menhir.infrastructure.erasure_subjects import suppressed_node_uuids
+
+    _record_live_erasure(sidecar, kind, "node-1")
+    assert suppressed_node_uuids(sidecar, ["node-1"]) == {"node-1"}
+    first = _node("node-1")
+    if kind == "EPISODE_UUID":
+        first["labels"] = ["Episodic"]
+    graph = _FakeNeo4j([first, _node("node-2")], [_rel("node-1", "node-2")])
+    out = tmp_path / "bundle"
+    export_subject_data(graph, output_dir=out, telemetry_db_path=sidecar)
+    assert [r["uuid"] for r in _lines(out / "graph_nodes.jsonl")] == ["node-2"]
+    assert not _lines(out / "graph_relationships.jsonl")
+    assert [r["node_uuid"] for r in _lines(out / "sidecar_lifecycle_actions.jsonl")] == [None]
+
+
+@pytest.mark.parametrize("namespace,erasing", [("alpha", False), (None, True), ("alpha", True)])
+def test_merge_snapshot_requires_both_parties_in_scope_and_unsuppressed(
+    tmp_path, sidecar, namespace, erasing
+):
+    from contextlib import closing
+
+    with closing(sqlite3.connect(sidecar)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE merge_audit (survivor_uuid TEXT, absorbed_uuid TEXT, "
+            "survivor_namespace TEXT, absorbed_namespace TEXT, snapshot_json TEXT)"
+        )
+        conn.executemany(
+            "INSERT INTO merge_audit VALUES ('node-1', 'node-2', ?, ?, ?)",
+            [
+                ("alpha", "alpha", "keep"),
+                ("alpha", "beta", "mixed"),
+                ("beta", "alpha", "reverse"),
+                ("alpha", None, "unknown"),
+            ],
+        )
+    if erasing:
+        _record_live_erasure(sidecar, "NAMESPACE", "beta")
+    out = tmp_path / "bundle"
+    export_subject_data(
+        _FakeNeo4j([_node("node-1", namespace="alpha")]),
+        output_dir=out,
+        telemetry_db_path=sidecar,
+        namespace=namespace,
+    )
+    assert [r["snapshot_json"] for r in _lines(out / "sidecar_merge_audit.jsonl")] == ["keep"]

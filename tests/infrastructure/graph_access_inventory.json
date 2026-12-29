@@ -885,8 +885,8 @@
     "query": 8
   },
   "src/menhir/infrastructure/structure_queries_folders.py": {
-    "driver": 13,
-    "query": 13
+    "driver": 14,
+    "query": 14
   },
   "src/menhir/infrastructure/structure_queries_index.py": {
     "construction": 6,
@@ -907,8 +907,8 @@
     "query": 4
   },
   "src/menhir/infrastructure/structure_queries_writes.py": {
-    "driver": 13,
-    "query": 9
+    "driver": 12,
+    "query": 8
   },
   "src/menhir/infrastructure/structure_write_fence.py": {
     "query": 12

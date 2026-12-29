@@ -222,8 +222,7 @@ def _upload(plan: BundlePlan, *, settings: MemorySettings) -> None:
         echo("                the server does not consider this upload complete")
         raise typer.Exit(code=1)
     echo("")
-    echo("The snapshot is staged on the server. Nothing has been extracted or written to the")
-    echo("graph: that arrives with later phases of the snapshot plan.")
+    echo("The server stored the archive temporarily. It leaves the ZIP unopened and the graph unchanged.")
 
 
 def _observation(

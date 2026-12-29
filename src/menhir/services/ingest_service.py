@@ -102,6 +102,9 @@ class IngestService(IngestQueueMixin, IngestWorkerMixin, IngestIntakeMixin):
     _session_llm_call_times: dict[str, deque[float]] = field(
         default_factory=dict, init=False, repr=False
     )
+    #: Countdown to the next sweep that reclaims expired session windows, so the O(keys) sweep is
+    #: paid over at least that many reservations (see `_reclaim_expired_session_windows`).
+    _session_llm_prune_countdown: int = field(default=0, init=False, repr=False)
     _session_llm_budget_lock: asyncio.Lock = field(
         default_factory=asyncio.Lock, init=False, repr=False
     )

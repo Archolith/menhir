@@ -120,11 +120,15 @@ class AdoptMixin:
             # moves and the delete would otherwise be deleted with the row. It must write a label: from
             # Neo4j 2026.11 a property write no longer holds off new links.
             _DUPLICATES + "    SET old:Entity, old.structure_role = old.structure_role\n",
-            # A name-keyed edge write can link both file rows to one live symbol, so keep that one.
+            # A stale DEFINES edge can cross projects. Only remove the loser's own symbols,
+            # preserving any that a name-keyed edge write also linked to the kept row.
             _DUPLICATES
             + """
     MATCH (old)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
-    WHERE NOT (kept)-[:DEFINES]->(s)
+    WHERE s.structure_project = old.structure_project
+      AND (s.structure_project_id = old.structure_project_id
+           OR (s.structure_project_id IS NULL AND old.structure_project_id IS NULL))
+      AND NOT (kept)-[:DEFINES]->(s)
     DETACH DELETE s
 """,
             # A memory anchored to the losing row stays stale if that row was marked changed.

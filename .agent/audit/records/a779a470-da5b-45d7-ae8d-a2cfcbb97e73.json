@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "review_uuid": "a779a470-da5b-45d7-ae8d-a2cfcbb97e73",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.6",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "X02"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251",
+  "supersedes_review_uuid": "c9ee4395-46ab-488d-b6cb-2c5a5c8a5251",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "proves_self_subject uses the declared node identity. A self-like name alone stays unresolved in bind_canonical_self. Only the selected node can become the canonical endpoint."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "bind_canonical_self rejects multiple proving nodes and a canonical UUID held by a non-proving node before rewriting endpoints. The extraction policy handles ambiguous candidates."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_self_binding.py and the endpoint collision fixtures exercise competing candidates and self-like aliases. The inferred tier has separate coverage."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "bind_canonical_self compares group_id to namespace_to_group_id before rewriting. test_declared_subject_from_another_physical_group_is_refused sends a proj-b node under proj-a and checks the original UUID survives. The named namespace case covers the matching path."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/self_identity.py",
+        "blob": "86c6e12400703ec39dca8419741eab87271431a2"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_self.py",
+        "blob": "e66e3fde9e17669f5aa05678e9f15fb0d01ce807"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_self_binding.py",
+        "blob": "03659be2f5a94f1d92d6037ff98cdf32032ce71b"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "52417dcb7b8a8d1a86ae0e0337ede01226ffdcd5"
+      },
+      {
+        "path": "src/menhir/infrastructure/self_binding.py",
+        "blob": "fe5ddcbadb102dab9fe5a0318d133b3f9123b094"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "87fd24d5b6641797b2dc094cbbbe2130891491f5"
+      },
+      {
+        "path": "src/menhir/services/typed_scalar_rules_binding.py",
+        "blob": "02bb2ded33eb0c6d7a5b7a2928b197ad0194f00c"
+      },
+      {
+        "path": "tests/test_canonical_self_automatic_memory.py",
+        "blob": "8324b00ff90a3d7e34cf59bab690dd1296898ac4"
+      },
+      {
+        "path": "tests/test_inferred_self_tier.py",
+        "blob": "cbe2bae7320eaaf42f085df3ba343678bbf6e324"
+      },
+      {
+        "path": "tests/test_self_binding.py",
+        "blob": "1d2d99dcb678c7c368a07ad3419a0ac23e8120cd"
+      },
+      {
+        "path": "tests/test_self_binding_corpus.py",
+        "blob": "8aa371c7661010c4dcdd20c7a898845bde2ae57c"
+      },
+      {
+        "path": "tests/test_self_endpoint_collision.py",
+        "blob": "0da5a5df76aa8921290d75b9aae3bd50c04c6fdf"
+      },
+      {
+        "path": "tests/test_self_identity_producer_census.py",
+        "blob": "0db02ef6c6d6e2db9d3d201fcbe9e356803ea3cc"
+      },
+      {
+        "path": "tests/test_self_resolver_bypass.py",
+        "blob": "7dfff5a458f863b832ee94e4513c635cdb5ae757"
+      }
+    ],
+    "unit_definition_digest": "e4194651d2aae99aa8927d2f1174052b53ebc38cb10e9f6bce30915d8555650a",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/domain/recall_provenance.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/erasure_subjects.py",
+      "src/menhir/infrastructure/graphiti_client_core.py",
+      "src/menhir/infrastructure/graphiti_edge_invalidation.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_clients.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_core.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_endpoints.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_instructions.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_payload.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_repair_context.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/entity_profile_service.py",
+      "src/menhir/services/erasure_self_release.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/recall_entity_profiles.py",
+      "src/menhir/services/recall_pipeline_core.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/replaced_value_match.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/split_suggestion_service.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Canonical self binding / A02, A03, A11, X02"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_canonical_self_automatic_memory.py (29 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_inferred_self_tier.py (84 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_self_binding.py (54 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_self_binding_corpus.py (65 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_self_endpoint_collision.py (13 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_self_identity_producer_census.py (2 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_self_resolver_bypass.py (19 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

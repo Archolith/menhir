@@ -8,6 +8,7 @@ modify source.
 
 | File | What it is |
 |---|---|
+| [BLOCKERS.md](BLOCKERS.md) | Open section audit checks and the evidence needed to clear each one. |
 | `PROBE.md` | Location and usage of the canonical mechanical probe (`projects/ctharvey/cth.auditprobe`) and its synthetic test suite. |
 | `PROBE-PROTOCOL.md` | The rule binding report sections to probe checks. |
 | `MODULE-MAP.md` | The 11-module partition, exhaustive and disjoint. |
@@ -236,7 +237,37 @@ the report instead.
    the review actually read with `--evidence` (not files only grepped), so the
    fingerprint covers what was reviewed. A record names a `unit` or an
    `end_to_end_path`, never both; each `test_results` item is
-   `{command, result}` with `pass`, `fail` or `not_run`.
+   `{command, result}` with `pass`, `fail` or `not_run` and an optional `verification` field.
+
+### Before filing a blocked test
+
+Run the exact pytest node locally on a clean checkout of the reviewed commit.
+Pass the observed outcome to snapshot. Use `--local-result pass` for a local
+pass (`verified-local`) or `--local-result fail` for a real failure. Neither
+looks up CI. The command records the attempt you report. It does not run pytest.
+
+When the environment prevents execution, use `blocked` with the required job
+name prefix. For example, after Windows denies junction creation, run
+
+```sh
+python -m scripts.section_audit --ref HEAD snapshot S1.1.4 --audit A07 --test tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file --local-result blocked --ci-job "offline-shard (windows-latest, py3.12,"
+```
+
+The authenticated GitHub CLI searches the ten most recent completed tests
+runs. A successful same-repository job must show the exact passed node and
+a single checkout SHA. For a different SHA the Git blobs must match for
+every snapshot file, including the test, static imports, package initializers,
+shared conftests and their direct imports, tracked pytest settings, lockfile
+and workflow. Add `--evidence PATH` for dynamic dependencies, fixture internals,
+service configuration and test data. Check the actual backend and version
+before giving credit for a live test.
+
+Review the returned test result. `verified-ci` includes the job URL and tested
+commit. A matching failed assertion remains a failure. If evidence is missing
+or ambiguous, check `unknowns` and keep the test blocked until verified.
+The reviewer still decides the audit verdict. A passing node only covers
+its own assertions. Preserve the evidence files when filing so later changes
+make the review stale.
 
 ### Filing a finding
 

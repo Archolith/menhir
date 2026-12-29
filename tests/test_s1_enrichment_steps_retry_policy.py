@@ -442,3 +442,45 @@ async def test_detached_ingest_write_task_is_retained_until_done() -> None:
     await task
     await asyncio.sleep(0)
     assert task not in mod._INGEST_WRITE_TASKS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recorded", [False, True])
+async def test_failure_logs_omit_private_exception_details(recorded, monkeypatch, caplog) -> None:
+    from menhir.services import enrichment_steps_failure as step
+
+    caplog.set_level("INFO", logger=step.logger.name)
+    ctx = SimpleNamespace(
+        episode_uuid="ep-1", worker_id="worker", started=perf_counter(), claimed={"namespace": "audit-project"},
+        graph_adapter=MagicMock(), claim_fence=None, failure_text_epoch=None,
+        processing_attempts=1, get_queue_depth=lambda: 0,
+    )
+    ctx.graph_adapter.mark_episode_failed.return_value = recorded
+    monkeypatch.setattr(step, "_coverage_receipt", MagicMock(return_value=None))
+    for name in ("record_lifecycle_event", "record_mcp_event", "record_failure_event"):
+        monkeypatch.setattr(step, name, MagicMock())
+
+    try:
+        raise RuntimeError("PRIVATE_ENRICHMENT_MARKER")
+    except RuntimeError as exc:
+        await step.handle_enrichment_failure(ctx, exc)
+
+    assert step.record_failure_event.call_count == int(recorded)
+    if recorded:
+        assert step.record_mcp_event.call_args.kwargs.get("namespace") == "audit-project"
+    assert "PRIVATE_ENRICHMENT_MARKER" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "ep-1" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_repair_logs_omit_private_exception_details(caplog) -> None:
+    from menhir.services.enrichment_steps import _repair_synthetic_edge_facts
+
+    caplog.set_level("DEBUG", logger="menhir.services.enrichment_steps")
+    adapter = _Adapter()
+    llm = SimpleNamespace(repair_edge_facts=AsyncMock(side_effect=RuntimeError("PRIVATE_ENRICHMENT_MARKER")))
+    await _repair_synthetic_edge_facts(_ctx(llm, adapter), [_synthetic("e1")], "content")
+    assert adapter.updates[0]["fact_source"] == "synthetic_fallback"
+    assert "PRIVATE_ENRICHMENT_MARKER" not in caplog.text
+    assert "RuntimeError" in caplog.text
