@@ -46,7 +46,7 @@ services:
 
   # --- Phase 2: throwaway Neo4j (uncomment to enable full mode) ---
   # neo4j-test:
-  #   image: neo4j:5-community
+  #   image: neo4j:2026.11.0-community
   #   container_name: menhir-test-neo4j
   #   restart: unless-stopped
   #   environment:

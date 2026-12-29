@@ -5,7 +5,7 @@
 #   Tear down: docker compose -f docker-compose.benchmark.yml down -v
 services:
   neo4j-bench:
-    image: neo4j:5-community
+    image: neo4j:2026.11.0-community
     container_name: menhir-bench-neo4j
     environment:
       NEO4J_AUTH: neo4j/benchthrowaway # gitleaks:allow — local benchmark credential

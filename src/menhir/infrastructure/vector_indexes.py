@@ -113,7 +113,12 @@ def _status_from_row(row: Mapping[str, Any]) -> VectorIndexStatus:
     if similarity != "COSINE":
         # Euclidean scores are on another scale; never substitute them for cosine.
         state = f"UNUSABLE:{similarity or 'unknown'}"
-    # Absent key = a server older than quantization support, which stores full floats.
+    kind = str(config.get("vector.quantization.type") or "NONE").upper()
+    if state == "ONLINE" and kind != "NONE":
+        # Neo4j 2026 names the kind instead of `enabled` and defaults to BINARY, which leaves out
+        # rows that score above the lowest one returned: no margin proves such a result complete.
+        state = f"UNUSABLE:quantization {kind}"
+    # Absent key = no quantization support (older servers) or the `type` key above.
     quantized = bool(config.get("vector.quantization.enabled", False))
     return VectorIndexStatus(str(row.get("name")), state, dimensions, quantized)
 
@@ -294,9 +299,16 @@ def ann_result_complete(
 
 
 def is_vector_index_query_error(exc: BaseException) -> bool:
-    """A failed ``db.index.vector.query*`` call (index dropped, wrong dimension, still building)."""
+    """A failed ``db.index.vector.query*`` call.
+
+    Neo4j 2026.11 reports a dropped index as ``Schema.IndexNotFound`` and a wrong vector length as a
+    ``TypeError`` about "configured dimensionality"; neither text names the procedure.
+    """
     text = str(exc)
-    return "db.index.vector.query" in text or "ProcedureCallFailed" in text
+    return any(
+        sign in text
+        for sign in ("db.index.vector.query", "ProcedureCallFailed", "IndexNotFound", "configured dimensionality")
+    )
 
 
 def resolve_vector_dimensions(

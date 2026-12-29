@@ -60,13 +60,14 @@ class RetireMixin:
         """Delete the retired rows without links. Only after a complete scan, as its last prune.
 
         Two statements: the first write-locks every retired row, so on Neo4j a link that committed first is
-        seen by the second and a later one waits. Plain DELETE, so a link can never be removed here.
+        seen by the second and a later one waits. It must write a label: from Neo4j 2026.11 a property
+        write no longer holds off new links. Plain DELETE, so a link can never be removed here.
         """
         collected = 0
         for owner in self._owner_arms("n", project_id):
             params = self._owner_params(project_name, project_id)
             match = f"MATCH (n:Entity {{structure_role: '{REMOVED_FILE_ROLE}'}}) WHERE {owner}"
-            self.neo4j.execute(f"{match} SET n.structure_role = '{REMOVED_FILE_ROLE}'", params)
+            self.neo4j.execute(f"{match} SET n:Entity, n.structure_role = '{REMOVED_FILE_ROLE}'", params)
             rows = self.neo4j.execute(
                 f"{match} AND NOT (n)--() DELETE n RETURN count(*) AS deleted", params
             )

@@ -124,6 +124,7 @@ async def test_default_install_creates_all_vector_indexes_once(seeded) -> None:
         assert config["vector.similarity_function"] == "COSINE"
         # Unquantized, so index scores are exact and the completeness margin can be tight.
         assert config.get("vector.quantization.enabled", False) is False
+        assert config.get("vector.quantization.type", "NONE") == "NONE"
     # An upgrade restart: nothing new, every index reported as it stands.
     assert set(ensure_vector_indexes(repo.execute, DIM).values()) == {"online"}
 
