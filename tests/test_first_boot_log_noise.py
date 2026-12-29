@@ -80,6 +80,22 @@ def test_unknown_property_key_notifications_are_dropped_for_every_driver(caplog:
     assert any("deprecated feature" in m for m in messages)
 
 
+def test_only_the_call_scope_deprecation_is_dropped(caplog: pytest.LogCaptureFixture) -> None:
+    from menhir.infrastructure.logging_config import install_neo4j_notification_filter
+
+    install_neo4j_notification_filter()
+    target = logging.getLogger("neo4j.notifications")
+    template = "Received notification from DBMS server: %s for query: %r"
+    status = "<GqlStatusObject gql_status='01N00', status_description='warn: feature deprecated. {}'>"
+    call_scope = "CALL subquery without a variable scope clause is deprecated. Use CALL (n) { ... }"
+    with caplog.at_level(logging.WARNING, logger="neo4j.notifications"):
+        target.warning(template, status.format(call_scope), "MATCH (n) CALL { WITH n RETURN 1 AS x } RETURN x")
+        target.warning(template, status.format("Something else is deprecated."), "MATCH (n) CALL { WITH n RETURN 1 AS x } RETURN x")
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 1
+    assert "Something else is deprecated" in messages[0]
+
+
 def test_configure_logging_installs_the_equivalent_index_filter_process_wide(caplog: pytest.LogCaptureFixture) -> None:
     from menhir.infrastructure.logging_config import EquivalentIndexFilter, install_neo4j_notification_filter
 
