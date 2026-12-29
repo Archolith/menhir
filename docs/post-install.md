@@ -153,8 +153,19 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 ### Moving from Neo4j 5
 
 Menhir needs Neo4j 2026.11 or newer. Its first start converts a data volume made by Neo4j 5, and Neo4j cannot
-convert it back, so make a backup first. The commands are for a Linux, macOS or WSL shell and use the container
-from the compose file; use your own container's name if it is different.
+convert it back, so make a backup first.
+
+For the compose container, `menhir up --compose-neo4j` does steps 2-4 below for you: it stops, backs up and
+upgrades. Stop Menhir and anything that restarts it first. It must run in a terminal; there is no yes-flag, and it
+asks first with the default answer No. It needs free disk space for the data plus the state directory. The backup
+goes to a new folder `menhir-backup-<UTC time>` next to the state directory (for example beside `~/.menhir`),
+holding `neo4j-data.tar.gz`, `state/`, the compose file and `.env`. The backup holds all your memories and keys,
+so keep it private (mode 0700). The command never deletes or restores anything, and running the same command
+again after a stop is safe. Keep the backup until you have checked that your memories are there.
+
+The manual steps below remain for every other setup: your own Neo4j, a bind mount with another container, or an
+enterprise or variable image. They are for a Linux, macOS or WSL shell and use the container from the compose
+file; use your own container's name if it is different.
 
 1. Stop Menhir, and anything that restarts it (a service or watchdog). Do not start the new Menhir version until
    step 5: it refuses to start on a Neo4j older than 2026.11.
@@ -188,8 +199,11 @@ operator key.
 #### Going back to the old version
 
 This returns to the moment of the backup; anything saved since then is lost. Stop Menhir, then replace the
-database with the backup. The second command reads the whole backup first, then **deletes the current
-database**:
+database with the backup. When the backup came from `menhir up --compose-neo4j`, use its
+`menhir-backup-<UTC time>` folder in place of `menhir-backup`: the folder is beside the state directory, so use
+`-v "$HOME/menhir-backup-<UTC time>:/backup:ro"` in the first command and
+`cp -a "$HOME/menhir-backup-<UTC time>/state" ~/.menhir` in the second. The second command reads the whole backup
+first, then **deletes the current database**:
 
 ```bash
 docker stop -t 120 menhir-neo4j
@@ -207,7 +221,8 @@ cp -a menhir-backup/state ~/.menhir
 
 Then install the Menhir version you had before (`pip install archolith-menhir==0.3.22`, or check out its tag),
 set the compose file back to its old image (`neo4j:5-community` in 0.3.22), run `docker compose up -d` and start
-Menhir. If you changed a client policy for the new version, put the old policy file and
+Menhir. Do not run the new version's `menhir up --compose-neo4j` before that `docker compose up -d`: the
+2026.11 container still exists until then, so the restored data would be converted again without a question. If you changed a client policy for the new version, put the old policy file and
 `MENHIR_CLIENT_POLICY_DIGEST` back too.
 
 ## 1b. Or do it in one step
