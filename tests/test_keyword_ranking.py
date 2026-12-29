@@ -25,10 +25,10 @@ def _rank(
     mean_lengths: tuple[float, ...] = (1.0,),
     limit: int = 10,
 ) -> list[tuple[str, float]]:
-    query_terms, selecting = select_terms(query)
+    terms = select_terms(query)
     if total is None:
         total = len(records)
-    return rank(query_terms, selecting, records, total, mean_lengths, limit)
+    return rank(terms, records, total, mean_lengths, limit)
 
 
 def test_tokenize_keeps_apostrophe_dotted_decimal_and_snake_case() -> None:
@@ -90,32 +90,32 @@ def test_tokenize_connector_needs_the_matching_base_on_both_sides() -> None:
 
 
 def test_select_terms_deduplicates_and_drops_stopwords() -> None:
-    assert select_terms("The alpha beta alpha") == (
-        ["the", "alpha", "beta"],
-        ["alpha", "beta"],
-    )
+    assert select_terms("The alpha beta alpha") == ["alpha", "beta"]
 
 
 def test_select_terms_keeps_all_terms_when_every_term_is_a_stopword() -> None:
-    assert select_terms("the and of") == (["the", "and", "of"], ["the", "and", "of"])
+    assert select_terms("the and of") == ["the", "and", "of"]
 
 
 @pytest.mark.parametrize("query", ["", "   ... !? --"])
 def test_select_terms_empty_and_punctuation_only_queries_return_nothing(query: str) -> None:
-    assert select_terms(query) == ([], [])
+    assert select_terms(query) == []
 
 
 def test_select_terms_caps_distinct_terms_at_128() -> None:
     query = " ".join(f"term{index}" for index in range(130))
-    terms, selecting = select_terms(query)
     expected = [f"term{index}" for index in range(128)]
-    assert terms == expected
-    assert selecting == expected
+    assert select_terms(query) == expected
+
+
+def test_select_terms_cap_applies_before_stopwords_are_dropped() -> None:
+    query = " ".join(["the", "and"] + [f"term{index}" for index in range(130)])
+    assert select_terms(query) == [f"term{index}" for index in range(126)]
 
 
 def test_select_terms_cap_counts_distinct_terms_only() -> None:
     query = "dup " * 200 + " ".join(f"term{index}" for index in range(130))
-    terms, _selecting = select_terms(query)
+    terms = select_terms(query)
     assert len(terms) == 128
     assert terms[0] == "dup"
     assert terms[-1] == "term126"
@@ -130,9 +130,9 @@ def test_database_needles_splits_on_unsafe_sigma_and_dotted_i() -> None:
 
 
 def test_database_needles_empty_i_rule_and_deduplication() -> None:
-    _terms, selecting = select_terms("k\u0130")
-    assert selecting == ["ki\u0307"]
-    assert database_needles(selecting) == ["k"]
+    terms = select_terms("k\u0130")
+    assert terms == ["ki\u0307"]
+    assert database_needles(terms) == ["k"]
     assert database_needles(["\u03c3", "\u03c2", "ok"]) == ["", "ok"]
     assert database_needles(["abc\u03c3d", "safe", "abc", "safe"]) == ["abc", "safe"]
 
@@ -225,17 +225,33 @@ def test_rank_scores_bm25_over_fields_and_terms() -> None:
     assert out[0][1] == pytest.approx(expected)
 
 
-def test_rank_scores_stopwords_but_does_not_select_on_them() -> None:
-    query_terms, selecting = select_terms("the alpha")
+def test_rank_stopword_adds_nothing_to_the_score_and_never_selects() -> None:
     records = [
         ("only-stopword", "the"),
         ("with-stopword", "the alpha"),
-        ("plain", "alpha"),
+        ("plain", "alpha beta"),
     ]
-    out = rank(query_terms, selecting, records, 3, (2.0,), 10)
+    out = _rank("the alpha", records, total=3, mean_lengths=(2.0,))
     scores = dict(out)
     assert "only-stopword" not in scores
-    assert scores["with-stopword"] > scores["plain"]
+    assert scores["with-stopword"] == pytest.approx(scores["plain"])
+
+
+def test_rank_stopword_does_not_reverse_the_order_of_two_rows() -> None:
+    records = [
+        ("has-stopword", "the alpha"),
+        ("no-stopword", "beta filler"),
+    ]
+    out = _rank("the alpha beta", records, total=10, mean_lengths=(2.0,))
+    assert [uuid for uuid, _ in out] == ["no-stopword", "has-stopword"]
+    assert out[0][1] == pytest.approx(out[1][1])
+
+
+def test_rank_all_stopword_query_still_selects_and_scores() -> None:
+    records = [("a", "the"), ("b", "of"), ("c", "alpha")]
+    out = _rank("the and of", records, mean_lengths=(1.0,))
+    assert sorted(uuid for uuid, _ in out) == ["a", "b"]
+    assert all(score > 0 for _, score in out)
 
 
 def test_rank_treats_non_str_fields_as_empty() -> None:
