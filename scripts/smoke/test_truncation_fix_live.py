@@ -152,4 +152,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    # No options: this gives --help without needing OPENAI_API_KEY.
+    argparse.ArgumentParser(description=(__doc__ or "").splitlines()[1]).parse_args()
     asyncio.run(main())

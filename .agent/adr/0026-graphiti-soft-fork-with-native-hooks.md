@@ -114,3 +114,48 @@ traceable.
 
 This ADR does not choose the 1.x seams, schedule Release B, or decide which graph engine Graphiti
 runs on (ADR 0027).
+
+## Amendment 2026-12-28: hooks that moved into Menhir, hooks that stayed
+
+The decision above stands. Two seams that the decision lists as fork hooks no longer live in the
+fork. The rest do. This section records where each one is checked in the code.
+
+- **Full-text ranking is Menhir's.** The fork has no `graphiti_core.fulltext_ranking` module and
+  Menhir imports none. The ranker is `infrastructure/graphiti_keyword_search.py`, which ranks the
+  entity, fact, episode and community keyword lanes in Python after the database narrows the
+  candidates. The replay seam that records and serves those rankings is
+  `infrastructure/graphiti_fulltext_ranking.py` (`FulltextRanking`, `fulltext_ranking`,
+  `ranked_fulltext_lane`), bound by `capture_candidates` in `graphiti_candidate_capture.py`.
+  `tests/test_fulltext_ranking_search_path.py` covers the path.
+- **Vector search is Menhir's too, through `SearchOperations`.** Graphiti routes its search
+  primitives through the driver's `search_ops`. Both drivers Menhir builds override that property
+  with one `MenhirSearchOperations` instance for the driver's life
+  (`infrastructure/graphiti_vector_search.py`; `neo4j_backend/__init__.py` and `falkor.py`). It
+  answers the two vector searches from a Neo4j vector index when that is usable and hands the rest,
+  and every vector search it cannot answer from the index, to the stock base class. The four
+  keyword lanes go to `graphiti_keyword_search`.
+- **Hooks that remain in the fork.** `Graphiti(...)` still takes `single_episode_extraction_hook`,
+  `identity_gate_hook`, `candidate_filter_hook`, `node_pre_resolution_hook`, `edge_expiry_hook`,
+  `edge_invalidation_hook`, `preserved_edge_attributes` and `batch_edge_dedupe`.
+  `add_episode(...)` still takes `publish_fence`, `new_episode_uuid`, `resolution_trace`,
+  `uuid_seed`, `uuid_seed_preserve` and `prompt_attributes`. The two tuples
+  `FORK_HOOK_PARAMETERS` and `FORK_PUBLISH_PARAMETERS` in
+  `infrastructure/graphiti_client_core.py` are the list. Menhir also still imports
+  `graphiti_core.identity_gate`, `graphiti_core.node_pre_resolution`,
+  `graphiti_core.extraction_routing`, `graphiti_core.llm_client.request_guard`,
+  `graphiti_core.ingestion.change_set` and `graphiti_core.nodes.set_entity_record_group_id_resolver`.
+- **Start-up refuses a package without them.** Two guards, both in the fork's own contract:
+  `graphiti_client_core.py` raises `ImportError` at import when the installed `graphiti_core` lacks
+  `GraphitiRequestTooLargeError` (the mixed-install case), and `require_graphiti_fork_hooks` raises
+  `RuntimeError` at client construction when `Graphiti.__init__` or `add_episode` lacks any name in
+  the two tuples above. `import` of `menhir.infrastructure.graphiti_client` fails first;
+  construction fails second. `tests/test_graphiti_fork_contract.py` covers the import guards and
+  `tests/test_graphiti_fork_hook_check.py` covers the hook check.
+- **Groups are explicit, and the empty string is a real group.** `''` is Graphiti's default group
+  partition and is kept as sent: never widened to every group, never dropped
+  (`domain/namespace.py`, `_GRAPHITI_DEFAULT_GROUP_ID`). An empty allowlist `[]` authorizes nothing
+  and reads nothing. The fork's `search` refuses `group_ids=None`, so an unscoped read does not
+  reach it: Menhir runs its own lane, `_unscoped_search` in
+  `infrastructure/graphiti_client_search.py`, which calls Graphiti's `edge_search` and `node_search`
+  directly with no group ids over every group. `_real_search` dispatches on the three cases, and
+  `tests/test_search_unscoped_group_ids.py` plus `tests/test_search_group_ids_parity.py` cover them.

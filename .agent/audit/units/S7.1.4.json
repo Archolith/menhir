@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "S7.1.4",
   "title": "Vector indexes and Graphiti vector search",
-  "responsibility": "Vector index specs, catalog and status handling, the ANN query loop with exact-rescore completeness checks, index creation, and the Graphiti search interface that routes similarity searches through the indexes. Owns src/menhir/infrastructure/vector_indexes.py and graphiti_vector_search.py.",
+  "responsibility": "Vector index specs, catalog and status handling, the ANN query loop with exact-rescore completeness checks, index creation, and the Graphiti search operations (`MenhirSearchOperations`) that route similarity searches through the indexes. Owns src/menhir/infrastructure/vector_indexes.py and graphiti_vector_search.py.",
   "parent": "S7.1",
   "risk": "medium",
   "owns": [
@@ -22,7 +22,7 @@
     "src/menhir/infrastructure/vector_indexes.py#index_backed_rows_sync",
     "src/menhir/infrastructure/vector_indexes.py#ann_result_complete",
     "src/menhir/infrastructure/vector_indexes.py#ensure_vector_indexes",
-    "src/menhir/infrastructure/graphiti_vector_search.py#MenhirSearchInterface"
+    "src/menhir/infrastructure/graphiti_vector_search.py#MenhirSearchOperations"
   ],
   "tests": [
     "tests/test_vector_indexes_574.py",
@@ -55,11 +55,11 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/infrastructure/graphiti_vector_search.py: node_similarity_search (161-196) uses an index only when group_ids != [], the vector is non-empty and active_candidate_capture() is None (173); edge_similarity_search (198-243) additionally requires no endpoint arguments (211) and an edge filter that is not selective (`not _edge_filter_is_selective`, 73-80, 217); both otherwise fall back to the stock search_utils primitives."
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: node_similarity_search (161-196) uses an index only when group_ids != [], the vector is non-empty and active_candidate_capture() is None (173); edge_similarity_search (198-243) additionally requires no endpoint arguments (211) and an edge filter that is not selective (`not _edge_filter_is_selective`, 73-80, 217); both otherwise fall back to the base SearchOperations methods."
     },
     {
       "id": "I8",
-      "text": "src/menhir/infrastructure/graphiti_vector_search.py: _StockDriverView (48-58) has search_interface set to None, and _stock (61-66) resolves a stock primitive by name; ten primitives are delegated to stock (86-95)."
+      "text": "src/menhir/infrastructure/graphiti_vector_search.py: `MenhirSearchOperations` subclasses Graphiti's `SearchOperations` and hands every primitive it does not answer to the base class, so ten primitives are delegated to stock (86-95)."
     }
   ],
   "audits": [

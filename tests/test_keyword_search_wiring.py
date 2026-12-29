@@ -157,14 +157,14 @@ def _scripted(
 
 
 async def _node_search(
-    interface: Any,
+    operations: Any,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
 ) -> list[Any]:
-    return await interface.node_fulltext_search(
+    return await operations.node_fulltext_search(
         driver,
         query,
         SearchFilters() if search_filter is None else search_filter,
@@ -174,14 +174,14 @@ async def _node_search(
 
 
 async def _edge_search(
-    interface: Any,
+    operations: Any,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
 ) -> list[Any]:
-    return await interface.edge_fulltext_search(
+    return await operations.edge_fulltext_search(
         driver,
         query,
         SearchFilters() if search_filter is None else search_filter,
@@ -191,13 +191,13 @@ async def _edge_search(
 
 
 async def _episode_search(
-    interface: Any,
+    operations: Any,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
 ) -> list[Any]:
-    return await interface.episode_fulltext_search(
+    return await operations.episode_fulltext_search(
         driver,
         query,
         None if group_ids is None else list(group_ids),
@@ -206,14 +206,14 @@ async def _episode_search(
 
 
 async def _community_search(
-    interface: Any,
+    operations: Any,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
 ) -> list[Any]:
-    return await interface.community_fulltext_search(
+    return await operations.community_fulltext_search(
         driver,
         query,
         None if group_ids is None else list(group_ids),
@@ -481,8 +481,8 @@ async def _turns(count: int = 30) -> None:
 
 async def test_the_limiter_runs_four_searches_at_a_time() -> None:
     gate = _Gate()
-    interface = MenhirSearchOperations()
-    tasks = [asyncio.create_task(_node_search(interface, gate)) for _ in range(5)]
+    operations = MenhirSearchOperations()
+    tasks = [asyncio.create_task(_node_search(operations, gate)) for _ in range(5)]
     await _turns()
     assert gate.started == 4
     gate.release.set()
@@ -492,14 +492,14 @@ async def test_the_limiter_runs_four_searches_at_a_time() -> None:
 
 async def test_a_cancelled_search_releases_its_slot() -> None:
     gate = _Gate()
-    interface = MenhirSearchOperations()
-    parked = [asyncio.create_task(_node_search(interface, gate)) for _ in range(4)]
+    operations = MenhirSearchOperations()
+    parked = [asyncio.create_task(_node_search(operations, gate)) for _ in range(4)]
     await _turns()
     assert gate.started == 4
     parked[0].cancel()
     with pytest.raises(asyncio.CancelledError):
         await parked[0]
-    extra = asyncio.create_task(_node_search(interface, gate))
+    extra = asyncio.create_task(_node_search(operations, gate))
     await _turns()
     assert gate.started == 5
     gate.release.set()
@@ -507,16 +507,16 @@ async def test_a_cancelled_search_releases_its_slot() -> None:
 
 
 async def test_an_error_propagates_unchanged_and_releases_the_slot() -> None:
-    interface = MenhirSearchOperations()
+    operations = MenhirSearchOperations()
     for _attempt in range(5):
         with pytest.raises(RuntimeError, match="database is down"):
-            await asyncio.wait_for(_node_search(interface, _Failing()), timeout=5)
+            await asyncio.wait_for(_node_search(operations, _Failing()), timeout=5)
 
 
-def test_one_interface_searches_from_two_event_loops() -> None:
-    interface = MenhirSearchOperations()
-    first = asyncio.run(_node_search(interface, _scripted("node")))
-    second = asyncio.run(_node_search(interface, _scripted("node")))
+def test_one_operations_object_searches_from_two_event_loops() -> None:
+    operations = MenhirSearchOperations()
+    first = asyncio.run(_node_search(operations, _scripted("node")))
+    second = asyncio.run(_node_search(operations, _scripted("node")))
     assert [node.uuid for node in first] == [node.uuid for node in second] == ["u1"]
 
 
@@ -625,7 +625,7 @@ def _falkor_offline_pieces(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]
         monkeypatch.setitem(sys.modules, name, module)
 
 
-def test_falkor_graphiti_driver_installs_the_search_interface(
+def test_falkor_graphiti_driver_installs_the_search_operations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -666,6 +666,35 @@ async def test_the_scan_fallback_runs_the_base_similarity_search_once(
         driver, [0.1, 0.2], SearchFilters(), ["g"], 5, 0.5
     )
     assert out == "stock-node"
+    assert len(base_calls) == 1
+    assert len(override_calls) == 1
+    assert base_calls[0] is driver and override_calls[0] is driver
+    assert driver.calls == []
+
+
+async def test_the_edge_scan_fallback_runs_the_base_similarity_search_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_calls: list[Any] = []
+    override_calls: list[Any] = []
+    override_impl = MenhirSearchOperations.edge_similarity_search
+
+    async def base(_ops: Any, driver: Any, *args: Any, **kwargs: Any) -> str:
+        base_calls.append(driver)
+        return "stock-edge"
+
+    async def override(_ops: Any, driver: Any, *args: Any, **kwargs: Any) -> Any:
+        override_calls.append(driver)
+        return await override_impl(_ops, driver, *args, **kwargs)
+
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", base)
+    monkeypatch.setattr(MenhirSearchOperations, "edge_similarity_search", override)
+    operations = MenhirSearchOperations()
+    driver = _KeywordDriver(provider=GraphProvider.FALKORDB)
+    out = await operations.edge_similarity_search(
+        driver, [0.1, 0.2], SearchFilters(), ["g"], 5, 0.5
+    )
+    assert out == "stock-edge"
     assert len(base_calls) == 1
     assert len(override_calls) == 1
     assert base_calls[0] is driver and override_calls[0] is driver

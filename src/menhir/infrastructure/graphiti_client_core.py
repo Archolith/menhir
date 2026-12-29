@@ -20,6 +20,8 @@ logger = logging.getLogger("menhir.infrastructure.graphiti_client")
 _ENTITY_TYPES_UNSUPPORTED_WARNED = False
 # entity_role values of the canonical ('self') and inferred ('inferred_self') self tiers.
 _SELF_ENTITY_ROLES = frozenset({"self", "inferred_self"})
+#: The Graphiti fork this package requires; every guard message names it from this constant.
+REQUIRED_GRAPHITI_FORK = "archolith-graphiti-core==0.32.1.post7"
 
 try:
     from graphiti_core import Graphiti
@@ -48,13 +50,13 @@ except ImportError as exc:
             raise
         raise ImportError(
             f"graphiti_core is broken or incomplete ({exc}). Menhir requires "
-            "archolith-graphiti-core==0.32.1.post7, which shares the graphiti_core package with "
+            f"{REQUIRED_GRAPHITI_FORK}, which shares the graphiti_core package with "
             "upstream graphiti-core. Use a fresh virtual environment or uninstall both "
             "graphiti-core distributions before reinstalling Menhir (see docs/post-install.md)."
         ) from exc
     raise ImportError(
         "graphiti_core is missing GraphitiRequestTooLargeError. Menhir requires "
-        "archolith-graphiti-core==0.32.1.post7; an older graphiti-core install may have "
+        f"{REQUIRED_GRAPHITI_FORK}; an older graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."
@@ -199,7 +201,7 @@ def require_graphiti_fork_hooks(graphiti_cls: Any) -> None:
             "import package and may have replaced or shadowed archolith-graphiti-core, or the "
             "fork predates the publish fence. Fix: reinstall the fork in a clean virtual "
             "environment (uninstall graphiti-core and archolith-graphiti-core, then install "
-            "archolith-graphiti-core==0.32.1.post7)."
+            f"{REQUIRED_GRAPHITI_FORK})."
         )
 
 
@@ -217,8 +219,8 @@ def edge_expiry_hook_kwargs(enabled: bool, graphiti_cls: Any) -> dict[str, Any]:
         params = {}
     if "edge_expiry_hook" not in params:
         raise RuntimeError(
-            "MENHIR_ANCHORED_TIME_RESOLVER=true requires archolith-graphiti-core==0.30.2.post3 "
-            "or later (Graphiti(edge_expiry_hook=...)); the installed graphiti_core has no "
+            f"MENHIR_ANCHORED_TIME_RESOLVER=true requires {REQUIRED_GRAPHITI_FORK} or later "
+            "(Graphiti(edge_expiry_hook=...)); the installed graphiti_core has no "
             "edge_expiry_hook. Reinstall Menhir's pinned dependencies or turn the flag off."
         )
     return {"edge_expiry_hook": MenhirEdgeExpiryHook()}
@@ -243,15 +245,15 @@ def preserved_edge_attributes_kwargs(
     if "preserved_edge_attributes" not in params:
         if expiry_enabled:
             raise RuntimeError(
-                "MENHIR_ANCHORED_TIME_RESOLVER=true requires archolith-graphiti-core==0.30.2.post6 "
-                "or later (Graphiti(preserved_edge_attributes=...)); without it a restatement "
+                f"MENHIR_ANCHORED_TIME_RESOLVER=true requires {REQUIRED_GRAPHITI_FORK} or later "
+                "(Graphiti(preserved_edge_attributes=...)); without it a restatement "
                 "can expire a stored ended fact. Reinstall Menhir's pinned dependencies or "
                 "turn the flag off."
             )
         logger.warning(
             "Installed graphiti_core has no preserved_edge_attributes; the anchored-time "
-            "contract may be dropped by restatements. Upgrade to archolith-graphiti-core"
-            "==0.30.2.post6 or later."
+            "contract may be dropped by restatements. Upgrade to "
+            f"{REQUIRED_GRAPHITI_FORK} or later."
         )
         return {}
     from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES

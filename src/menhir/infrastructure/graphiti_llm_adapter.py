@@ -28,9 +28,13 @@ try:
 except ImportError as exc:
     if "cannot import name 'GraphitiRequestTooLargeError'" not in str(exc):
         raise
+    # Imported here so the guard keeps its own message; graphiti_client_core never imports
+    # this module, so it is not a cycle.
+    from menhir.infrastructure.graphiti_client_core import REQUIRED_GRAPHITI_FORK
+
     raise ImportError(
         "graphiti_core.errors is missing GraphitiRequestTooLargeError. Menhir requires "
-        "archolith-graphiti-core==0.32.1.post7; an older graphiti-core install may have "
+        f"{REQUIRED_GRAPHITI_FORK}; an older graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."

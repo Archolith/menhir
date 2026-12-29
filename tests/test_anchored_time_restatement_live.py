@@ -4,7 +4,7 @@ Episode 1 saves and persists a stamped, ended trip. Episode 2 restates it (no an
 result for the mention, or a resolver-error report) through Graphiti's real
 ``resolve_extracted_edge`` with ``preserved_attributes=PRESERVED_EDGE_ATTRIBUTES``; after the
 save the edge is still live and still carries its contract and stamp. Episode 3 contradicts it
-inside the window and expires it. Needs archolith-graphiti-core 0.30.2.post6.
+inside the window and expires it. Needs the fork's preserved_edge_attributes hook (see REQUIRED_GRAPHITI_FORK).
 """
 from __future__ import annotations
 

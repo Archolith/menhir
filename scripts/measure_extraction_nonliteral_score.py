@@ -249,12 +249,49 @@ class _ScoringLLM:
         return resp
 
 
-class _ClientsView:
-    def __init__(self, inner: Any, llm: Any) -> None:
-        self._inner, self.llm_client = inner, llm
+class _ScoringClientsView:
+    """Per-call clients view that sends the extended schema on the actual request.
+
+    Graphiti 1.0.1 takes every prompt's model and schema from ``clients.llm_runtime`` and
+    sends it through ``clients.complete_prompt``, so swapping ``clients.llm_client`` is a
+    silent no-op. Like ``_SanitizingClientsView``, this view overrides ``complete_prompt``:
+    it resolves the prompt through the production runtime but calls the scoring client,
+    which swaps in the extended schema before delegating to the production client.
+    """
+
+    def __init__(self, clients: Any, llm: _ScoringLLM) -> None:
+        self._clients = clients
+        self._llm = llm
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+        return getattr(self._clients, name)
+
+    async def complete_prompt(
+        self,
+        prompt_name: Any,
+        context: dict[str, Any],
+        *,
+        response_model: Any = None,
+        model_size: Any = None,
+        attribute_extraction: bool = False,
+        max_tokens: int | None = None,
+    ) -> Any:
+        from graphiti_core.llm_client.config import ModelSize
+        from graphiti_core.prompts.lib import resolve_response_model
+
+        runtime = self._clients.llm_runtime
+        resolved_schema = resolve_response_model(prompt_name, response_model)
+        model = runtime.resolve_model(prompt_name)
+        messages = runtime.resolve_builder(prompt_name, model)(context).as_messages()
+        return await self._llm.generate_response(
+            messages,
+            response_model=resolved_schema,
+            max_tokens=max_tokens if max_tokens is not None else model.max_tokens,
+            model_size=model_size if model_size is not None else ModelSize.medium,
+            prompt_name=prompt_name,
+            attribute_extraction=attribute_extraction,
+            model=model.id,
+        )
 
 
 async def _extract_one(base_clients: Any, row: dict[str, Any], arm: str) -> dict[str, Any]:
@@ -284,17 +321,21 @@ async def _extract_one(base_clients: Any, row: dict[str, Any], arm: str) -> dict
                 for i, line in enumerate(row.get("context", []))]
     try:
         _nodes, edges, _ = await pol._run_graphiti_combined_extraction(
-            _ClientsView(base_clients, llm), episode, previous, None, None, None, receipt)
+            _ScoringClientsView(base_clients, llm), episode, previous, None, None, None, receipt)
     finally:
         pol.clear_extraction_receipt()
+    first = next((r["nonliteral"] for r in llm.raw if r.get("nonliteral")), None)
+    if not isinstance(first, dict) or "score" not in first:
+        raise RuntimeError(
+            f"no nonliteral score was captured for {row['id']}; the extended schema did not "
+            "reach the request or the model omitted it")
     marker = endpoint.marker if endpoint else None
     facts = [str(getattr(e, "fact", "")).replace(marker, "User") if marker else str(getattr(e, "fact", ""))
              for e in edges]
-    first = next((r["nonliteral"] for r in llm.raw if r.get("nonliteral")), None) or {}
     extra = ({"p_sincere": float(first.get("p_sincere", 1.0)), "literal_claim": first.get("literal_claim"),
               "knowledge": first.get("knowledge")} if SCHEMA["active"] == "v2" else {})
     return {**row, **extra, "schema": SCHEMA["active"], "arm": arm,
-            "score": float(first.get("score", 0.0)), "kinds": first.get("kinds", []),
+            "score": float(first["score"]), "kinds": first.get("kinds", []),
             "llm_calls": len(llm.raw), "facts": facts,
             "rule_in_prompt": SARCASM_RULE_HEAD in getattr(llm, "prompt", ""),
             "marker_present": bool(marker)}

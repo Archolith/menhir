@@ -6,8 +6,8 @@ from importlib.metadata import PackageNotFoundError, version
 
 from menhir.env_file import install_dotenv_guard
 
-# Before anything can import graphiti_core: its helpers module calls a bare load_dotenv()
-# at import, which reads a .env found by walking up from site-packages, not from cwd.
+# Before anything can import graphiti_core: graphiti_core up to 0.32.x called a bare
+# load_dotenv() at import (1.0.1 does not); the guard stays for any dependency that does.
 install_dotenv_guard()
 
 try:

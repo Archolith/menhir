@@ -61,7 +61,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/infrastructure/neo4j_backend/__init__.py: Neo4jBackend sets cypher_engine to 'neo4j' (62), installs MenhirSearchInterface as the driver's search_interface in build_graphiti_driver (75-87), and _probe_connection (43-60) uses connection_timeout=5.0 and raises RuntimeError when GraphDatabase is None (50-51)."
+      "text": "src/menhir/infrastructure/neo4j_backend/__init__.py: Neo4jBackend sets cypher_engine to 'neo4j' (62), installs MenhirSearchOperations as the driver's search_ops in build_graphiti_driver (75-87), and _probe_connection (43-60) uses connection_timeout=5.0 and raises RuntimeError when GraphDatabase is None (50-51)."
     },
     {
       "id": "I3",
