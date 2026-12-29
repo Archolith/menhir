@@ -265,7 +265,7 @@ class DeclarationMixin(ABC):
             WHERE toLower(t.title) = $needle
                OR any(p IN paths WHERE p = $needle
                       OR p ENDS WITH {needle_full}
-                      OR p = {needle_md}))
+                      OR p = {needle_md})
             RETURN DISTINCT t.artifact_uuid AS artifact_uuid
             LIMIT 5
             """,
