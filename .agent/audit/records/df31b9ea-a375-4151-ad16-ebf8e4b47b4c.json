@@ -1,0 +1,483 @@
+{
+  "schema": 1,
+  "review_uuid": "df31b9ea-a375-4151-ad16-ebf8e4b47b4c",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T23:14:24Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "0ed5679ff72560e67da5258e20d00ec7b85d0d9c",
+  "unit": "S1.1.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A04",
+    "A05",
+    "A06",
+    "A09",
+    "A10",
+    "A12",
+    "A13",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "f6524808-4201-422a-ae80-26d9b52c6595",
+  "supersedes_review_uuid": "f6524808-4201-422a-ae80-26d9b52c6595",
+  "scope_notes": "S1.1.1 incremental review against linked evidence. Only ingest_queue.py changed. Sweep logging and session budget diagnostics changed without altering enqueue, storage, eligibility or replay behavior. Caller set, taxonomy and unit definition unchanged. Shared targeted rerun. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "POST /memory checks tier and namespace before queue_episode and create_pending_episode. MCP registers both add tools and document ingestion. CLI ingest-wiki calls ingest_document. Explicit valid_at selects the temporal path."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "On uniqueness loss the pending writer rereads the winner in the admitted namespace and checks its digest. Idempotent submit tests cover conflict, absent winner and no-key failure. Blocking work runs off-loop."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "Unavailable lease leaves a recoverable PENDING episode with a warning. Intake status tests exercise follower recovery. Document timeout reports uncertainty and failed replay preserves the ID."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Digest uses normalized request fields including explicit store_only, excluding session identity. Replay checks for conflict before reusing the ID. Projection depends on a landed link."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Bootstrap configures the nonnegative queue token budget. Preflight checks prepared content at four characters per estimated token. Issue 876 tests exercise a reduced limit."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Episode and statement limits are 48000 characters, diff 50000 and key 256. Prepared text gets a second length check after expansion. Document waits are bounded."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Both MCP add tools exercise shared key normalization and replay conflict behavior. Separate temporal and queued gate exception paths have paired regression coverage."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "The documented temporal exception to episode idempotency matches the valid_at bypass test. Document replay retains its stable digest on retry."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "agent_quoted is provenance only. User authority requires admission and failures downgrade. Refused or failed links and store_only writes do not trigger projection."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Pending creation uses execute_copy_fenced with new text or source checks and a scoped INGEST_KEY. Write admission and temporal tests exercise active erasure and cited markers."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Blank, None and default share key scope. A distinct namespace gets a distinct key. Temporal tests cover blank and explicit namespace forwarding."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Naive occurrence times receive UTC and HTTP rejects invalid timestamps before queueing. Extraction receives reference_time. Temporal cutoff tests distinguish future evidence from current authority."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "a75d7b50d5f130ab24a2c0079849ab646617de13"
+      },
+      {
+        "path": "src/menhir/cli/output.py",
+        "blob": "15211664497bedd22fa7b477e6a8e43e8cadc703"
+      },
+      {
+        "path": "src/menhir/cli/wiki_ingest.py",
+        "blob": "f2b07c5167433e0e9acddf496d330ccbb54bc597"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "14d3c73b5b95c9906016ce02104dafe64627ec07"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/core/bootstrap.py",
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb"
+      },
+      {
+        "path": "src/menhir/core/ingest_guard.py",
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/preference_input.py",
+        "blob": "3f2e5625b33d5c03c6b6c0ddc7f450bb7b9d1ff9"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "c184c8034d06d63ec332baf2db8ae621ee1afb35"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/logging_config.py",
+        "blob": "2445778ac271885156de8c13930535903c8e3b36"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/preference_scopes.py",
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "49662fbc307f96a1222c83ba29f68f44515993d3"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "ac797e7d72ef3d140e61def727be627ff7515543"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "baf2919f65e88ebd355eb3ea41ce0ac234d4550f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "e1465c985b002ecc3b7e82d0557c0da90fd16c00"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "0eedb9ba89cfc488e9cfe68840a394759ae54c46"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "a3de695a8889ab9c4966662b8acb124f0ac9b1d1"
+      },
+      {
+        "path": "src/menhir/services/evidence_projection.py",
+        "blob": "c2cd4b09eea9050ed39902cec443e3c7e35a735b"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "src/menhir/services/ingest_limits.py",
+        "blob": "42681a51ceb6834c25eeaf3e48a7eb8b6a1b785f"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "7ebdc929292a96e4bc6d21d892710397cbb05715"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/domain/test_admission_gate.py",
+        "blob": "6b8adc4222faedf854754251f0c3474065f25ff6"
+      },
+      {
+        "path": "tests/mcp/test_add_memory_idempotency.py",
+        "blob": "1695a67075f584b19bfdd2f70670942996a74b0a"
+      },
+      {
+        "path": "tests/mcp/test_add_memory_role.py",
+        "blob": "c5e12ae66201aab091b4761d28f28e6146eab07b"
+      },
+      {
+        "path": "tests/mcp/test_cf84_add_memory_description.py",
+        "blob": "43eed342cf54ec7a2f76bcc8efcc9ebdce4e3160"
+      },
+      {
+        "path": "tests/services/test_cf80_admission_link_failure_is_visible.py",
+        "blob": "4131a1b94107e1b25e9829b3f631766057037a41"
+      },
+      {
+        "path": "tests/services/test_ingest_intake_validation.py",
+        "blob": "e227157946e6ab4d64e45c1d33bc425bdd71199b"
+      },
+      {
+        "path": "tests/services/test_intake_admission_projection.py",
+        "blob": "725bc18f9e3c743d5c27babb2ec51c6a463886b4"
+      },
+      {
+        "path": "tests/test_add_memory_unrecallable_warning.py",
+        "blob": "62b7294efaeb5b0460475831aad3428e2143e57e"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_api_routes.py",
+        "blob": "92e9f6336f230922e9624963c1cc3a376c7c0066"
+      },
+      {
+        "path": "tests/test_belief_commit_capture.py",
+        "blob": "5aa99296edd81cd277c91c3495f837700903c834"
+      },
+      {
+        "path": "tests/test_cli_ingest.py",
+        "blob": "2c3a95c87c21bf0e8125675677584b1512b8bbfd"
+      },
+      {
+        "path": "tests/test_episode_admission_endpoint.py",
+        "blob": "2ce9427336d6c87b1553e77508c08d8cbf07dcc9"
+      },
+      {
+        "path": "tests/test_episode_admission_link.py",
+        "blob": "cf226b6c39a6ce7cb3c03a46373039628293e42d"
+      },
+      {
+        "path": "tests/test_erased_ingest_callers.py",
+        "blob": "4e7c52833b8eb781c650a2a8eecf3e9e23fdb34f"
+      },
+      {
+        "path": "tests/test_idempotent_episode_submit.py",
+        "blob": "01f40effd42425c0e074bf5eb93ff4599630d525"
+      },
+      {
+        "path": "tests/test_idempotent_episode_submit_live.py",
+        "blob": "109e3330bea27585b133b76ac07aa5a373142656"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_document_tool.py",
+        "blob": "f18ce14a346966c5eb4a7bf9aac76ba99406ef40"
+      },
+      {
+        "path": "tests/test_ingest_gate.py",
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90"
+      },
+      {
+        "path": "tests/test_ingest_intake_event_loop.py",
+        "blob": "bfb8ed4067f20871d36ecf91b8a76df37134a193"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_issue_876_preflight_budget.py",
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd"
+      },
+      {
+        "path": "tests/test_occurred_at.py",
+        "blob": "434c45181362e71fc878a3480e6277c2c6fbf493"
+      },
+      {
+        "path": "tests/test_s1_scrub_writers_and_errors.py",
+        "blob": "bec5404f65b712ec28faed4c515ffcd08dda26c0"
+      },
+      {
+        "path": "tests/test_s3_f3_temporal_cutoffs.py",
+        "blob": "d4333904faa225f217e9e20397d49f506dccc5f0"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_store_only_ingest.py",
+        "blob": "b6b3557e7ec5eada0a9b618069501dd02af14a20"
+      },
+      {
+        "path": "tests/test_store_only_ingest_live.py",
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9"
+      },
+      {
+        "path": "tests/test_temporal_repository.py",
+        "blob": "7740b7f6ef65ab1939bfd85c5f63a931b807ea6c"
+      },
+      {
+        "path": "tests/test_write_admission.py",
+        "blob": "f8b046a11edb0b32eba4d56477b243de8c45a5a6"
+      }
+    ],
+    "unit_definition_digest": "1f2ee8ddbd62d08bb0cf3c7c1f8768b8b9bc90fa3ca717da039be689c1acf8d4",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/request_context.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/build_report_queries.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Windows offline pytest, stub adapters, controlled clocks and injected failures"
+    ],
+    "contracts_checked": [
+      "POST /memory checks tier and namespace before queue_episode and create_pending_episode. MCP registers both add tools and document ingestion. CLI ingest-wiki calls ingest_document. Explicit valid_at selects the temporal path.",
+      "On uniqueness loss the pending writer rereads the winner in the admitted namespace and checks its digest. Idempotent submit tests cover conflict, absent winner and no-key failure. Blocking work runs off-loop.",
+      "Unavailable lease leaves a recoverable PENDING episode with a warning. Intake status tests exercise follower recovery. Document timeout reports uncertainty and failed replay preserves the ID.",
+      "Digest uses normalized request fields including explicit store_only, excluding session identity. Replay checks for conflict before reusing the ID. Projection depends on a landed link.",
+      "Bootstrap configures the nonnegative queue token budget. Preflight checks prepared content at four characters per estimated token. Issue 876 tests exercise a reduced limit.",
+      "Episode and statement limits are 48000 characters, diff 50000 and key 256. Prepared text gets a second length check after expansion. Document waits are bounded.",
+      "Both MCP add tools exercise shared key normalization and replay conflict behavior. Separate temporal and queued gate exception paths have paired regression coverage.",
+      "The documented temporal exception to episode idempotency matches the valid_at bypass test. Document replay retains its stable digest on retry.",
+      "agent_quoted is provenance only. User authority requires admission and failures downgrade. Refused or failed links and store_only writes do not trigger projection.",
+      "Pending creation uses execute_copy_fenced with new text or source checks and a scoped INGEST_KEY. Write admission and temporal tests exercise active erasure and cited markers.",
+      "Blank, None and default share key scope. A distinct namespace gets a distinct key. Temporal tests cover blank and explicit namespace forwarding.",
+      "Naive occurrence times receive UTC and HTTP rejects invalid timestamps before queueing. Extraction receives reference_time. Temporal cutoff tests distinguish future evidence from current authority."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_intake_status_880_879.py tests/test_s1_scrub_writers_and_errors.py tests/test_issue_876_preflight_budget.py tests/test_ingest_document_idempotency.py tests/test_idempotent_episode_submit.py tests/services/test_intake_admission_projection.py (132 passed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend and multi-process behavior unverified. No production caller established for _belief_commit_context."
+  ],
+  "linked_review_path": null
+}

@@ -69,3 +69,15 @@ def test_redacted_dict_key_collision_fails_closed():
 def test_non_colliding_credential_dict_key_redacted_without_loss():
     out = scrub_payload({GITHUB: "first", "plain": "second"})
     assert out == {"[REDACTED:GitHub Token]": "first", "plain": "second"}
+
+
+def test_payload_failure_keeps_detector_details_private(monkeypatch, caplog):
+    def boom(_text):
+        raise RuntimeError("PRIVATE_SCAN_MARKER")
+
+    monkeypatch.setattr(payload_scrub, "redact", boom)
+    with pytest.raises(PayloadScrubFailed) as failure:
+        scrub_payload({"text": "data"})
+    assert "PRIVATE_SCAN_MARKER" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert failure.value.__suppress_context__

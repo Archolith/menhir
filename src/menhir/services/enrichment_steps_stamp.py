@@ -114,9 +114,9 @@ async def stamp_and_finalize(
                 )
             except FenceLost:
                 raise  # the worker requeues; never swallowed as a best-effort failure
-            except Exception:
+            except Exception as failure:  # noqa: BLE001 - best effort, log type only
                 logger.debug(
-                    "link_self_tiers failed episode_id=%s", ctx.episode_uuid, exc_info=True
+                    "link_self_tiers failed episode_id=%s error=%s", ctx.episode_uuid, type(failure).__name__
                 )
 
     if not extracted_nodes and not extracted_edges:
@@ -224,6 +224,7 @@ async def stamp_and_finalize(
         duration_ms = int((perf_counter() - ctx.started) * 1000)
         # Record as successful empty extraction with a reason receipt
         record_mcp_event(
+            namespace=claimed_namespace(ctx),
             kind="background",
             operation="episode_enrichment",
             payload={
@@ -299,9 +300,9 @@ async def stamp_and_finalize(
         )
     except FenceLost:
         raise
-    except Exception:
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
         logger.warning(
-            "Edge fact repair failed (best-effort) episode_id=%s", ctx.episode_uuid, exc_info=True
+            "Edge fact repair failed (best-effort) episode_id=%s error=%s", ctx.episode_uuid, type(failure).__name__
         )
     # Best-effort structural anchoring
     await asyncio.to_thread(_fence_check, ctx)
@@ -340,9 +341,9 @@ async def stamp_and_finalize(
                 )
             except FenceLost:
                 raise
-            except Exception:
+            except Exception as failure:  # noqa: BLE001 - best effort, log type only
                 logger.warning(
-                    "Correlation check failed for node=%s (best-effort)", node.uuid, exc_info=True
+                    "Correlation check failed for node=%s (best-effort) error=%s", node.uuid, type(failure).__name__
                 )
                 continue
             # One conflict per node is queued; later pairs are fallbacks for a pair that is
@@ -363,8 +364,8 @@ async def stamp_and_finalize(
                 )
     except FenceLost:
         raise
-    except Exception:
-        logger.warning("Correlation check failed (best-effort)", exc_info=True)
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
+        logger.warning("Correlation check failed (best-effort) error=%s", type(failure).__name__)
     # #655: persist conflicts found at write time instead of waiting for consolidation.
     if conflict_pairs and ctx.lifecycle_service is not None:
         flagged: set[str] = set()
@@ -376,10 +377,10 @@ async def stamp_and_finalize(
                 recorded = await ctx.lifecycle_service.record_conflict_pair(source_uuid, target_uuid)
             except FenceLost:
                 raise
-            except Exception:
+            except Exception as failure:  # noqa: BLE001 - best effort, log type only
                 logger.warning(
-                    "Conflict queue write failed for %s <-> %s (best-effort)",
-                    source_uuid, target_uuid, exc_info=True,
+                    "Conflict queue write failed for %s <-> %s (best-effort) error=%s",
+                    source_uuid, target_uuid, type(failure).__name__,
                 )
                 continue
             # updated == 0: one side is gone or protected, so nothing was written.
@@ -416,14 +417,15 @@ async def stamp_and_finalize(
                 )
             except FenceLost:
                 raise
-            except Exception:
+            except Exception as failure:  # noqa: BLE001 - best effort, log type only
                 logger.warning(
-                    "Rehydrate node failed (best-effort) node=%s episode_id=%s",
-                    node_uuid, ctx.episode_uuid, exc_info=True,
+                    "Rehydrate node failed (best-effort) node=%s episode_id=%s error=%s",
+                    node_uuid, ctx.episode_uuid, type(failure).__name__,
                 )
                 continue
             rehydrate_duration_ms = int((perf_counter() - rehydrate_started) * 1000)
             record_mcp_event(
+                namespace=claimed_namespace(ctx),
                 kind="background",
                 operation="rehydration",
                 payload={
@@ -476,6 +478,7 @@ async def stamp_and_finalize(
     )
     duration_ms = int((perf_counter() - ctx.started) * 1000)
     record_mcp_event(
+        namespace=claimed_namespace(ctx),
         kind="background",
         operation="episode_enrichment",
         payload={

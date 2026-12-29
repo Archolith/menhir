@@ -115,11 +115,11 @@ class TemporalRepository:
                     namespace=namespace,
                 )
                 effective_source = verdict.effective_source
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 -- any evidence failure downgrades the source
                 # Fail closed: any gate evaluation error downgrades to agent_inference
                 logger_temp.warning(
                     "Admission gate evaluation failed for TEMPORAL (namespace=%s): %s; downgrading to agent_inference",
-                    namespace, e, exc_info=True,
+                    namespace, type(e).__name__,
                 )
                 effective_source = "agent_inference"
                 verdict = evaluate_user_tier_claim(
@@ -222,12 +222,12 @@ class TemporalRepository:
                     "Admission audit refused for TEMPORAL (namespace=%s): %s",
                     namespace, fenced.reason,
                 )
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 -- the temporal write is already durable
                 # WARNING, not DEBUG: a dropped verdict is a gap in the audit trail (#604).
                 logger_temp.warning(
                     "Failed to record admission audit for TEMPORAL (namespace=%s, reason=%s); "
-                    "the audit record may be missing (non-fatal)",
-                    namespace, verdict.reason, exc_info=True,
+                    "the audit record may be missing (non-fatal, %s)",
+                    namespace, verdict.reason, type(exc).__name__,
                 )
 
         return {

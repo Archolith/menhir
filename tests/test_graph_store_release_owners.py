@@ -291,7 +291,12 @@ def test_turn_capture_close_releases_store_when_save_fails(
     with caplog.at_level(logging.DEBUG, logger="menhir.cli.turn_capture"):
         close()
 
-    assert _warned(caplog, "menhir capture: graph store close failed")
+    assert _warned(caplog, "menhir capture: graph store close failed (OSError)")
+    assert all(
+        record.exc_info is None and "disk full" not in record.getMessage()
+        for record in caplog.records
+        if record.name == "menhir.cli.turn_capture"
+    )
     _assert_released(repo, calls, repo_path)
 
 
@@ -462,5 +467,10 @@ def test_turn_capture_open_releases_store_when_adapter_build_fails(
     ):
         turn_capture._open_recorder()
 
-    assert _debugged(caplog, "menhir capture: graph store release failed")
+    assert _debugged(caplog, "menhir capture: graph store release failed (OSError)")
+    assert all(
+        record.exc_info is None and "disk full" not in record.getMessage()
+        for record in caplog.records
+        if record.name == "menhir.cli.turn_capture"
+    )
     _assert_released(repo, calls, repo_path)

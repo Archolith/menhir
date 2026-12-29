@@ -1,0 +1,421 @@
+{
+  "schema": 1,
+  "review_uuid": "03444423-bdaa-4e6c-8f66-7dc2d5613e4b",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T17:34:26Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "42696f99f6691c955a219e4658ec9fb6b7d83d71",
+  "unit": "S1.1.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A08",
+    "A09",
+    "A10",
+    "A12",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "970a47c9-09b1-439f-9f26-aca8b2f8b98e",
+  "supersedes_review_uuid": "970a47c9-09b1-439f-9f26-aca8b2f8b98e",
+  "scope_notes": "S1.1.2 turn capture and episode admission. Offline review. Post-fix records share the same test run. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "cli/hook.py routes the capture event to run_capture. Local adapter or remote backend records a turn, while the admission endpoint and intake link episodes before projection."
+    },
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "The shared payload bounds raw text and encoded metadata. Writers reject blank text and unsupported roles and retain an 8000-character prefix while hashing the full scrubbed turn."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "ADMITTED_ON matches existing endpoints and never synthesizes missing nodes. Projection requires user role and declarant and preserves agent_quoted source."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "Write admission locks the namespace fence and merges by scoped turn key with ON CREATE fields. Projection merges on the turn under the fence. Historical identity tests distinguish retries from separate prompts."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "A pending projection can be found after creation and returned on retry. A refused link cannot enqueue a projection. Timeout does not imply rollback."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "Both recorders share payload preparation and write_turn_evidence. Historical key tests exercise both adapter boundaries. Empty turn IDs are treated as absent by the CLI."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "Workspace precedes MENHIR_TURN_NAMESPACE. A configured client pin overrides both and the Falkor backend URL selects remote capture, exercised with a pinned HTTP recorder."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "Triage skips opening the store for discarded prompts. Deadline bounds the wait to five seconds by default. Payload limits are 48000 characters and 16 KiB metadata. Context reads clamp to one through four."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "CLI and script wrapper stripping have separate implementations. A single parity test exercises both but changing only one would diverge on nested input. Shared payload validation avoids duplicating writer limits."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Role inference requires one exact trimmed match in the same namespace and excludes agent-quoted evidence. Fallback is the declared role or unknown. Producer declarations remain a trust assumption."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "Turn write admission checks erased keys and marker state. Link and projection guard against active erasure and endpoint markers. Offline erasure read and write suites exercised refusal."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Admission compares both endpoint scopes even without a pin. Projection inherits turn scope. Context reads receive namespace. Global internal UUID lookup alone does not authorize a link."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Record time drives processing order. Projection uses occurred_at with recorded_at fallback as reference time. This path stages PENDING evidence and does not select a current fact."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "scripts/hooks/menhir_turn_evidence_common.py",
+        "blob": "4198d2c350c060b5c90406e672d786dc13ae476c"
+      },
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support.py",
+        "blob": "0072e7757cf6624a5746223052f872b20a98bf46"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "a75d7b50d5f130ab24a2c0079849ab646617de13"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/turn_capture.py",
+        "blob": "49d8ef81aaa0e1fe88e3e50b3ba80b981f1fa422"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "09e16fd47e6dd10b0b11646bd29b1d7f102238fd"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_evidence_payload.py",
+        "blob": "bc7de98c2dcc5ca675641a25d816d23eb657ce71"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "c184c8034d06d63ec332baf2db8ae621ee1afb35"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "8e9d7da6efaa2de05f47c7a2639f6908e3608d98"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py",
+        "blob": "41013882161166a9fb967350b735ada3ff91ebca"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "eb0e240948676280debaa41d1b86c85dbd1faf59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "5976b0ee0926e86b6c3aa24c898c0ffc9ee6fed7"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+        "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/services/evidence_projection.py",
+        "blob": "c2cd4b09eea9050ed39902cec443e3c7e35a735b"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "eaa76716a6d1106ecb99f1d4ec8fbf3f0b0ab42d"
+      },
+      {
+        "path": "tests/domain/test_turn_evidence_historical_namespace_seeds.py",
+        "blob": "930f2950a7ddce3eabeaf6d8d9fcb8e17399043b"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_embedded_startup.py",
+        "blob": "72e6baeff3aee2146646f52bf4568fd4abb42fff"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier3.py",
+        "blob": "64d6684664c0dbf841a54091460ea81fa1de084f"
+      },
+      {
+        "path": "tests/infrastructure/test_turn_evidence_erasure_reads.py",
+        "blob": "099d409028187edb8f5f933ca461cb0454b3a49e"
+      },
+      {
+        "path": "tests/infrastructure/test_turn_evidence_write_erasure_fence.py",
+        "blob": "c6800a2dc4d7f77123896e5c0e3a6cf4c1c56748"
+      },
+      {
+        "path": "tests/services/test_cf80_admission_link_failure_is_visible.py",
+        "blob": "4131a1b94107e1b25e9829b3f631766057037a41"
+      },
+      {
+        "path": "tests/services/test_intake_admission_projection.py",
+        "blob": "725bc18f9e3c743d5c27babb2ec51c6a463886b4"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_agent_quoted_repeat_evidence.py",
+        "blob": "92b22bf2516560fa87690d429cd52f2746c5abfc"
+      },
+      {
+        "path": "tests/test_backend_record_turn_evidence.py",
+        "blob": "f6989c6488b43e87e39fbcb3beaeb92ab4c1c493"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_codex_turn_evidence.py",
+        "blob": "82c90b41947ad12df8c8a5b96ddcddd9da075c1b"
+      },
+      {
+        "path": "tests/test_episode_admission_endpoint.py",
+        "blob": "2ce9427336d6c87b1553e77508c08d8cbf07dcc9"
+      },
+      {
+        "path": "tests/test_episode_admission_endpoint_live.py",
+        "blob": "b7b04facab9f02e3f08b794faf9d205358af7ccf"
+      },
+      {
+        "path": "tests/test_episode_admission_link.py",
+        "blob": "cf226b6c39a6ce7cb3c03a46373039628293e42d"
+      },
+      {
+        "path": "tests/test_evidence_projection.py",
+        "blob": "9a583a279a8b1e74bdd3915ae582c8000f1c12f0"
+      },
+      {
+        "path": "tests/test_evidence_projection_live.py",
+        "blob": "bc94c9eb7bdf6a0f486173dd69be89d882838fd9"
+      },
+      {
+        "path": "tests/test_memory_admission_hook.py",
+        "blob": "c62cd8f06bd9e9645339a24aeab57258f5938ce7"
+      },
+      {
+        "path": "tests/test_opencode_turn_evidence.py",
+        "blob": "4fde4af2a4eadab33953c381968774a997f037ae"
+      },
+      {
+        "path": "tests/test_turn_capture.py",
+        "blob": "de0741baaa6770dc56e8f674669ee5745eb851c9"
+      },
+      {
+        "path": "tests/test_turn_evidence.py",
+        "blob": "c07848cee45c2bb2b941091b5cf847d265cdd34d"
+      },
+      {
+        "path": "tests/test_turn_evidence_discovery_live.py",
+        "blob": "ad27371ab13ac5c81dc54e980bf728df526337d0"
+      },
+      {
+        "path": "tests/test_turn_evidence_discovery_offline.py",
+        "blob": "707d3daa08fbf079a0910e0abdf44754de8dc5c8"
+      },
+      {
+        "path": "tests/test_turn_evidence_historical_identity.py",
+        "blob": "2b03310ded24f1a1f508a572519435399627b6e9"
+      },
+      {
+        "path": "tests/test_turn_role_extraction_policy.py",
+        "blob": "333fa0146e3a8cf8a09071728e5b5c2bdcee907a"
+      },
+      {
+        "path": "tests/test_turn_role_ingest.py",
+        "blob": "5a0d9dd0a06fe67c7d6abac2024aa178d4cdc9e5"
+      },
+      {
+        "path": "tests/test_turn_role_lifecycle_live.py",
+        "blob": "d14f928c8663045dc28e31ff509c5e1709bfb46d"
+      },
+      {
+        "path": "tests/test_turn_role_resolution.py",
+        "blob": "f73daf3ae33cd4b129d9da76cf7f5f86407c0fcc"
+      },
+      {
+        "path": "tests/test_turn_role_wiring.py",
+        "blob": "a1c75cdc5b068f6a6f72041256bd8826dcf9a4a8"
+      },
+      {
+        "path": "tests/test_turn_stash.py",
+        "blob": "4a0a0f5254213e3a613b8a41a5517797b4cdaccc"
+      }
+    ],
+    "unit_definition_digest": "4ff12da6874b7d824e4f291a52c16fa36c5ac78f6057e99abf16e0fd40a7f740",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_data_ops_queue.py",
+      "src/menhir/domain/self_identity.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/misc.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/personal_memory_queries.py",
+      "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline tests, fake graph stores, namespace pin and capture stderr probes"
+    ],
+    "contracts_checked": [
+      "cli/hook.py routes the capture event to run_capture. Local adapter or remote backend records a turn, while the admission endpoint and intake link episodes before projection.",
+      "The shared payload bounds raw text and encoded metadata. Writers reject blank text and unsupported roles and retain an 8000-character prefix while hashing the full scrubbed turn.",
+      "ADMITTED_ON matches existing endpoints and never synthesizes missing nodes. Projection requires user role and declarant and preserves agent_quoted source.",
+      "Write admission locks the namespace fence and merges by scoped turn key with ON CREATE fields. Projection merges on the turn under the fence. Historical identity tests distinguish retries from separate prompts.",
+      "A pending projection can be found after creation and returned on retry. A refused link cannot enqueue a projection. Timeout does not imply rollback.",
+      "Both recorders share payload preparation and write_turn_evidence. Historical key tests exercise both adapter boundaries. Empty turn IDs are treated as absent by the CLI.",
+      "Workspace precedes MENHIR_TURN_NAMESPACE. A configured client pin overrides both and the Falkor backend URL selects remote capture, exercised with a pinned HTTP recorder.",
+      "Triage skips opening the store for discarded prompts. Deadline bounds the wait to five seconds by default. Payload limits are 48000 characters and 16 KiB metadata. Context reads clamp to one through four.",
+      "CLI and script wrapper stripping have separate implementations. A single parity test exercises both but changing only one would diverge on nested input. Shared payload validation avoids duplicating writer limits.",
+      "Role inference requires one exact trimmed match in the same namespace and excludes agent-quoted evidence. Fallback is the declared role or unknown. Producer declarations remain a trust assumption.",
+      "Turn write admission checks erased keys and marker state. Link and projection guard against active erasure and endpoint markers. Offline erasure read and write suites exercised refusal.",
+      "Admission compares both endpoint scopes even without a pin. Projection inherits turn scope. Context reads receive namespace. Global internal UUID lookup alone does not authorize a link.",
+      "Record time drives processing order. Projection uses occurred_at with recorded_at fallback as reference time. This path stages PENDING evidence and does not select a current fact."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_turn_evidence.py tests/test_turn_capture.py tests/test_turn_stash.py tests/test_cf165_turn_evidence_direct.py tests/test_backend_record_turn_evidence.py tests/test_codex_turn_evidence.py tests/test_opencode_turn_evidence.py tests/test_agent_quoted_evidence.py tests/test_agent_quoted_repeat_evidence.py tests/test_evidence_projection.py tests/test_evidence_projection_live.py tests/test_memory_admission_hook.py tests/test_turn_role_extraction_policy.py tests/test_turn_role_ingest.py tests/test_turn_role_lifecycle_live.py tests/test_turn_role_resolution.py tests/test_turn_role_wiring.py tests/infrastructure/test_falkor_tier3.py tests/domain/test_turn_evidence_historical_namespace_seeds.py tests/infrastructure/test_turn_evidence_erasure_reads.py tests/infrastructure/test_turn_evidence_write_erasure_fence.py tests/services/test_cf80_admission_link_failure_is_visible.py tests/test_episode_admission_endpoint.py tests/test_episode_admission_endpoint_live.py tests/test_episode_admission_link.py tests/test_turn_evidence_discovery_live.py tests/test_turn_evidence_discovery_offline.py tests/test_turn_evidence_historical_identity.py tests/services/test_intake_admission_projection.py (531 passed, 51 skipped before the final stdin guard)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest tests/test_turn_capture.py tests/infrastructure/test_falkor_embedded_startup.py -k turn_capture (36 passed, 1 skipped after guard)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No live backend or concurrent process certification. Host emission of self-closing command-args remains unconfirmed."
+  ],
+  "linked_review_path": null
+}

@@ -1,0 +1,231 @@
+{
+  "schema": 1,
+  "review_uuid": "f21202b0-382f-4c55-81bc-093563fa5698",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "fe3a5451-0b3c-4484-8e5c-02c776de6782",
+  "supersedes_review_uuid": "fe3a5451-0b3c-4484-8e5c-02c776de6782",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "The preflight path bounds compose_episode_body before Graphiti extraction. Small diffs fit unchanged, a diff is dropped when the content consumes the budget and oversized content is rejected."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "IngestWorkerMixin checks the session gate before extraction. A spent window follows the pending retry path. The finalize path uses the backend publish fence for a claimed write."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_issue_876_preflight_budget.py exercises the configured budget and boundary where no diff fits. test_905_906_878_publish_ready.py checks the READY transition."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/graphiti_observation.py",
+        "blob": "92f9d2a013db1aceb21e6dcf26444ac4476ac3f8"
+      },
+      {
+        "path": "src/menhir/domain/ingest_contract_versions.py",
+        "blob": "b155022d6760e48826cfee5173f182030345d8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/__init__.py",
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents.py",
+        "blob": "e5073ddd751f865c17d98fd392e1e5f728ce2eb9"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+        "blob": "7221fb234290f3d3586b09beaad7d804ee6a6c52"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_models.py",
+        "blob": "1173b2f5e3d8015508ecfa247834831156e8d5a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/finish_in_thread.py",
+        "blob": "e76684ae95c56def6d552df65590823f0a35b93e"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py",
+        "blob": "82e7b07a46eb99ebd23493177c1990a934123715"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_request_log.py",
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/services/correlation_service.py",
+        "blob": "b187465425eee068344df5477d047a3b04aa1738"
+      },
+      {
+        "path": "src/menhir/services/embedding_identity.py",
+        "blob": "65d75fed93bbcaa60ca82b6faa8b8d6a0f8ccd07"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps.py",
+        "blob": "415a453440ec7d0112485fba3a22a60b6b2c888d"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_early.py",
+        "blob": "84acc957f185d4a5fbad2f9d7c9db8b578774709"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "0eedb9ba89cfc488e9cfe68840a394759ae54c46"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "87fd24d5b6641797b2dc094cbbbe2130891491f5"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d0f79199efe82290adc2396ec6defcdc28aded84"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "a3de695a8889ab9c4966662b8acb124f0ac9b1d1"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_repair.py",
+        "blob": "771bbfc44e42e91578affa57ef7a1b48ccc10f83"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "a519e2161933ded01b92ed40fbfc01f350075ca9"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "0774ad749025363f4c63b0ad8efc48833a7d194f"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "c365ec2c8ef70a14714ae663bcb9399811e417cb"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "a016093b13f01d3d1e7bff51d29b3de22160e9e0"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "4565dac333f79e84265e19dd2dd4dc3e1117ad62"
+      },
+      {
+        "path": "tests/test_issue_876_preflight_budget.py",
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd"
+      },
+      {
+        "path": "tests/test_llm_budget_execution_count.py",
+        "blob": "03eda27d69e91c529dc60d65f34be32f62653969"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_structural_anchoring.py",
+        "blob": "502abbe8bb938beb7650dcf91c98fdd97af2c093"
+      }
+    ],
+    "unit_definition_digest": "e8180504cd7b40622dbcfbdd9d34972c03111691686ae40e220c1ab90631df02",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/services/failure_text.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Enrichment pipeline steps / A02, A03, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_905_906_878_publish_ready.py (29 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_combined_extraction_shape_483.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_issue_876_preflight_budget.py (37 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_llm_budget_execution_count.py (9 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_services_pipeline.py (76 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_structural_anchoring.py (61 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [],
+  "linked_review_path": null
+}

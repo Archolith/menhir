@@ -403,6 +403,7 @@ def test_duplicate_rows_on_one_path_merge_into_b(
     """One row survives a duplicate pair, owning both rows' anchors and file references."""
     suffix = uuid.uuid4().hex[:10]
     name = f"c2-adopt-dup-{suffix}"
+    foreign_name = f"c2-foreign-{suffix}"
     a_id, b_id, c_id = (f"c2-{tag}-{suffix}" for tag in ("a", "b", "c"))
     placeholder_id = f"c2-inferred-{suffix}"
     root = (tmp_path / "proj").resolve()
@@ -483,7 +484,18 @@ def test_duplicate_rows_on_one_path_merge_into_b(
             extra = _seed_row(
                 engine_repo, name, "core.py::extra", project_id=a_id, role="symbol"
             )
-            for target in (extra, str(shared[0]["uuid"])):
+            # A stale cross-project edge does not give A ownership of C's symbol.
+            _bound_identity(engine_repo, c_id, str(tmp_path / "foreign"))
+            foreign_file = _seed_row(engine_repo, foreign_name, "core.py", project_id=c_id)
+            foreign_symbol = _seed_row(
+                engine_repo, foreign_name, "core.py::extra", project_id=c_id, role="symbol"
+            )
+            engine_repo.execute(
+                "MATCH (f:Entity {uuid: $file}), (s:Entity {uuid: $symbol}) "
+                "CREATE (f)-[:DEFINES]->(s)",
+                {"file": foreign_file, "symbol": foreign_symbol},
+            )
+            for target in (extra, str(shared[0]["uuid"]), foreign_symbol):
                 engine_repo.execute(
                     "MATCH (old:Entity {uuid: $old}), (sym:Entity {uuid: $sym}) "
                     "CREATE (old)-[:DEFINES]->(sym)",
@@ -492,6 +504,8 @@ def test_duplicate_rows_on_one_path_merge_into_b(
 
             _publish_through_adapter(engine_repo, root, name, b_claim)
 
+            foreign = _defined_symbols(engine_repo, foreign_file)
+            assert [(s["uuid"], s["id"]) for s in foreign] == [(foreign_symbol, c_id)]
             symbols = engine_repo.execute(
                 "MATCH (s:Entity {structure_project: $p, structure_role: 'symbol'}) "
                 "RETURN s.structure_path AS path, s.structure_project_id AS id",
@@ -506,7 +520,7 @@ def test_duplicate_rows_on_one_path_merge_into_b(
             assert len(survivors) == 1, survivors
             assert survivors[0]["id"] == b_id
     finally:
-        _drop_names(engine_repo, [name], [a_id, b_id, c_id, placeholder_id])
+        _drop_names(engine_repo, [name, foreign_name], [a_id, b_id, c_id, placeholder_id])
         _drop_seeded(engine_repo, seeded)
 
 

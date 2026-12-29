@@ -93,8 +93,7 @@ async def test_a_refused_attach_call_does_not_execute_and_returns_budget(caplog)
     )
 
 
-async def test_chat_backend_call_is_counted_but_not_refused_in_report_only_mode() -> None:
-    """The real ChatBackend (providers.py) announces report_only: counted past the cap, never refused."""
+def _chat_backend() -> tuple[prov.OpenAIStyleChatBackend, _Transport]:
     transport = _Transport()
     backend = prov.OpenAIStyleChatBackend(
         provider=prov.ProviderConfig(
@@ -111,6 +110,12 @@ async def test_chat_backend_call_is_counted_but_not_refused_in_report_only_mode(
             )
         ),
     )
+    return backend, transport
+
+
+async def test_chat_backend_call_is_counted_but_not_refused_in_report_only_mode() -> None:
+    """The real ChatBackend (providers.py) announces report_only: counted past the cap, never refused."""
+    backend, transport = _chat_backend()
     q = _queue(max_calls=50, window_s=900)
     worker = _Worker(max_per_job=1, session=q)
     _under_budget(worker, "ep-1", "session-A")
@@ -123,3 +128,33 @@ async def test_chat_backend_call_is_counted_but_not_refused_in_report_only_mode(
     assert transport.executed == 2
     assert worker._job_llm_call_counts["ep-1"] == 2
     assert len(q._session_llm_call_times["session-A"]) == 2
+
+
+async def test_report_only_overflow_keeps_latest_session_calls(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend, transport = _chat_backend()
+    q = _queue(max_calls=2, window_s=60)
+    worker = _Worker(max_per_job=10, session=q)
+    _under_budget(worker, "ep-1", "session-A")
+    now = 100
+    monkeypatch.setattr("menhir.services.ingest_queue.monotonic", lambda: now)
+
+    with caplog.at_level(logging.WARNING):
+        for now in (100, 110, 150, 159):
+            await backend.create_chat_completion(
+                system_prompt="s", user_prompt="u", operation="op", max_tokens=8, temperature=0.0
+            )
+
+    assert transport.executed == 4
+    assert sum("Session LLM budget WOULD refuse" in r.getMessage() for r in caplog.records) == 2
+    assert list(q._session_llm_call_times["session-A"]) == [150, 159]
+
+    # The first two calls expired. The two measured overruns still fill the window.
+    now = 170
+    assert await q._check_session_budget("ep-2", "session-A") == 40
+    assert not q.reserve_session_llm_call("session-A")
+    assert list(q._session_llm_call_times["session-A"]) == [150, 159]
+    now = 210
+    assert q.reserve_session_llm_call("session-A")
+    assert list(q._session_llm_call_times["session-A"]) == [159, 210]

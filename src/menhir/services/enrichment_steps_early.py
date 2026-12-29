@@ -170,6 +170,7 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
             return True
         duration_ms = int((perf_counter() - ctx.started) * 1000)
         record_mcp_event(
+            namespace=claimed_namespace(ctx),
             kind="background",
             operation="episode_enrichment",
             payload={

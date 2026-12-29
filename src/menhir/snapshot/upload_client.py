@@ -266,6 +266,15 @@ class _ChunkUploader:
             )
         return payload
 
+    def _abort_best_effort(
+        self, kind: Literal["snapshot", "observation"], identity: dict[str, str]
+    ) -> None:
+        """Free the receiver slot without masking the original failure."""
+        try:
+            self._call(f"abort_project_{kind}", identity)
+        except SnapshotUploadError:
+            pass
+
     def _send(
         self,
         handle: BinaryIO,
@@ -297,7 +306,13 @@ class _ChunkUploader:
 
             sent = 0
             for index in range(total_chunks):
-                data = handle.read(negotiated)
+                try:
+                    data = handle.read(negotiated)
+                except OSError as exc:
+                    # Use the same abort path as a short read, before the upload seals.
+                    raise SnapshotUploadError(
+                        "sync.source.unreadable", "the bundle could not be read for upload"
+                    ) from exc
                 if len(data) != min(size - sent, negotiated):
                     raise SnapshotUploadError("sync.source.changed", "upload size changed during transfer")
                 self._call(
@@ -314,11 +329,7 @@ class _ChunkUploader:
                 if progress is not None:
                     progress(index + 1, total_chunks)
         except SnapshotUploadError:
-            # Free the receiver slot without masking the original failure.
-            try:
-                self._call(f"abort_project_{kind}", identity)
-            except SnapshotUploadError:
-                pass
+            self._abort_best_effort(kind, identity)
             raise
         # Every chunk was accepted, so the upload is SEALED on the server. A failing final
         # status call must not abort it (the pre-PR archive behaviour): the error propagates
@@ -326,10 +337,7 @@ class _ChunkUploader:
         final = self._call(f"get_project_{kind}_status", identity)
         state = str(final.get("state") or "UNKNOWN")
         if kind == "observation" and state != "VALIDATED":
-            try:
-                self._call(f"abort_project_{kind}", identity)
-            except SnapshotUploadError:
-                pass
+            self._abort_best_effort(kind, identity)
             raise SnapshotUploadError(
                 "sync.observation.unvalidated", "the server did not validate this observation"
             )
@@ -359,7 +367,12 @@ class SnapshotUploader(_ChunkUploader):
         `chunk_bytes` is a REQUEST. What the server returns from `begin` is what is used, because
         the server places bytes by `index * chunk_bytes` and only it knows its own ceiling.
         """
-        size = archive.stat().st_size
+        try:
+            size = archive.stat().st_size
+        except OSError as exc:
+            raise SnapshotUploadError(
+                "sync.source.unreadable", "the bundle could not be read for upload"
+            ) from exc
         try:
             begun = self._call(
                 "begin_project_snapshot",

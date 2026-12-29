@@ -29,6 +29,18 @@ def test_relation_said_gets_r_key() -> None:
     assert surface == '{"k":"person","r":"brother","s":"my brother"}'
 
 
+@pytest.mark.parametrize("separator", ["\u2010", "\u2011", " - "])
+def test_in_law_surface_preserves_name_and_omits_possessive_role(separator: str) -> None:
+    recorder = SurfaceRecorder()
+    name = separator.join(("my brother", "in", "law"))
+    relative = name + "\u2019s wife"
+    recorder.record(_FakeExtractedNode(name, ["Person"]), "first")
+    recorder.record(_FakeExtractedNode(relative, ["Person"]), "second")
+    surfaces = recorder.surfaces_by_uuid()
+    assert json.loads(surfaces["first"][0]) == {"k": "person", "s": name, "r": "brother-in-law"}
+    assert json.loads(surfaces["second"][0]) == {"k": "person", "s": relative}
+
+
 def test_plain_name_has_no_r_key() -> None:
     recorder = SurfaceRecorder()
     recorder.record(_FakeExtractedNode("Sam", ["Entity", "Person"]), "uuid-1")

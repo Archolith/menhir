@@ -705,3 +705,13 @@ def test_from_link_with_a_missing_retention_source_raises_and_does_not_mark_read
             asyncio.run(finalize_from_link(_ctx(adapter)))
     adapter.record_retention_sources.assert_called_once()
     adapter.mark_episode_ready.assert_not_called()
+
+
+def test_enrichment_telemetry_uses_claimed_namespace() -> None:
+    adapter = _adapter(_repo_artifact(
+        extraction_outcome="policy_empty", policy_empty_reason="claimless_question", completed=True,
+    ))
+    ctx = _ctx(adapter, {"namespace": "audit-project"})
+    with patch("menhir.services.enrichment_steps_stamp.record_mcp_event") as event:
+        assert asyncio.run(finalize_from_link(ctx)) is True
+    assert event.call_args.kwargs.get("namespace") == "audit-project"

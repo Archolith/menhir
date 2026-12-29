@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "review_uuid": "6f7c1a1d-9696-481b-9594-7532a89707a5",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-29T04:45:32Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "bc532edbb621fbe58c4b96c674a7930756f2355e",
+  "unit": "S1.1.4",
+  "end_to_end_path": null,
+  "audits": [
+    "A07"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "9877f7b8-47af-4d0a-bbc5-0d5619c15872",
+  "supersedes_review_uuid": "9877f7b8-47af-4d0a-bbc5-0d5619c15872",
+  "scope_notes": "Follow-up on observation scan privacy. Retain the earlier secret and approval checks. The eight lease-dependent cases passed after the Windows lease fix (0903b85f-6086-458f-a942-6b646f3f8543). SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "The real Windows junction was excluded. Only real/a.py appeared and omitted_files was zero. The test asserts junction creation succeeded before scanning. Prior secret refusals and exact-byte approvals still apply."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/cli/sync.py",
+        "blob": "09d4c2525a1f641c37728d8dee11d747020edad0"
+      },
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner.py",
+        "blob": "7eee4a2a07f9607fc40d198b93261a3acbac30f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner_core.py",
+        "blob": "e742594821216ac2fdf149ec4395e51b4e8eb913"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner_selection.py",
+        "blob": "89615e435f3a4c11fbac7fc4d422ad4840b8d824"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/bundler.py",
+        "blob": "fe68ee111cfba32c8d4311518c75c091044e7dfd"
+      },
+      {
+        "path": "src/menhir/snapshot/observation.py",
+        "blob": "18613735574cb85716a99e4da5bd37b7f9c453df"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/policy.py",
+        "blob": "b9a3397d7ae3c631b17689e177ee48d09edd55ea"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_digest.py",
+        "blob": "4a9ac352be80b9fd5a959f4f3497d110bf2c7717"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol_records.py",
+        "blob": "61293ceb48c7c6390dd5609e392f962c150f5e86"
+      },
+      {
+        "path": "src/menhir/snapshot/sync_scope.py",
+        "blob": "70c16b09a18eaf8c7950bf0ca03b981374b35ca6"
+      },
+      {
+        "path": "src/menhir/snapshot/upload_client.py",
+        "blob": "0a9532af130e7d8ea51923e4e2429cf9768a5ae3"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_corpus.py",
+        "blob": "d74cc6be09a71df9bdd03ae61ae14d9c2012b9a5"
+      },
+      {
+        "path": "tests/snapshot/test_hostile_manifest.py",
+        "blob": "ca53fefb400491dd7bd79d366996fcafd7bc954c"
+      },
+      {
+        "path": "tests/snapshot/test_limit_boundaries.py",
+        "blob": "a5bccefd52468a8ff8314d790f291b601bd330d8"
+      },
+      {
+        "path": "tests/snapshot/test_secret_filter_814.py",
+        "blob": "0c190aa150cb6edce7458004e6faab32a4d3aaf7"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_bundler.py",
+        "blob": "31011602f9b845b48e0a4145f671ebd8bbf981b0"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_protocol.py",
+        "blob": "1c075d2ce0c35fad7a270a7a043350c2428a9602"
+      },
+      {
+        "path": "tests/snapshot/test_sync_cli.py",
+        "blob": "53d842654828796ec5a65142494dc6c21422ca83"
+      },
+      {
+        "path": "tests/snapshot/test_upload_client_offline.py",
+        "blob": "b434bc68ba5fe03fff2efb6452628a7a3a062ca6"
+      },
+      {
+        "path": "tests/snapshot/test_upload_security.py",
+        "blob": "3755d3201f3b4aaed7adf2b7ff19ccdade883982"
+      },
+      {
+        "path": "tests/test_observation_scan.py",
+        "blob": "558d09f21e83b7aa567c345b780473dae294b472"
+      }
+    ],
+    "unit_definition_digest": "938982314a2e2b4ad454ea87d15257dde9d11b2fc60d4df074cb8e9cef25603d",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/__init__.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/extract_worker.py",
+      "src/menhir/snapshot/extraction_writer.py",
+      "src/menhir/snapshot/receive.py"
+    ],
+    "configurations": [
+      "Windows latest, Python 3.12, offline shard 1/2, PR #1760 merge 8933d01a89f50d171920786cec9fce5dffe3c447. Base e2927ae047 is an ancestor of head 96a724e9232fe75e9d7aea1ff3a8cdab7d82402c. Git diff from that head to the reviewed checkout is empty for the test, observation_scan.py, observation.py, protocol.py and project_scan* modules."
+    ],
+    "contracts_checked": [
+      "A directory junction must neither duplicate a real file in the observation nor increment omitted_files."
+    ],
+    "test_results": [
+      {
+        "command": "Windows CI https://github.com/Archolith/menhir/actions/runs/52146025803/job/161245994583 at 2026-12-27T17:42:19.1096746Z [gw2] PASSED tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Local junction creation remains restricted. Windows execution evidence comes from CI. No live upload exercised."
+  ],
+  "linked_review_path": null
+}

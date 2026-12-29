@@ -1,0 +1,279 @@
+{
+  "schema": 1,
+  "review_uuid": "91b40c85-87d7-4712-a8ad-d0f1ed6356f5",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A03",
+    "A05",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "02f3661e-cab7-412e-986f-dbc9cbb4f978",
+  "supersedes_review_uuid": "02f3661e-cab7-412e-986f-dbc9cbb4f978",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "In falkor_publish._compose a missing guard or a step count above the allowed limit stops dispatch before send. The recording fake tests verify no send for either refusal."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "dispatch_publish settles interrupted sends before returning and propagates cancellation. The fake dispatch tests cover committed callbacks, negative settlement, unknown outcome and the bounded wait."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_falkor_publish.py checks individual veto reasons, callbacks after committed settlement and cancellation during saturation. Neo4j claim and refund assertions require a live backend."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_replay_receipt.py",
+        "blob": "79b45ff479f415ab07ff2575a85277469f55800b"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "f2e45cc80c5f8756424d8d87cd91f34f00956014"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_instant.py",
+        "blob": "464e821ae25637559024189a2bdf45a579bca92d"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_publish.py",
+        "blob": "1ac662b6884496d00dc1107b2bf8fe9054e2fef5"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "98408ed5c8c6a5d0c0ce160754c89b2d50aa395f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_replay_serving.py",
+        "blob": "10c155aa155a93cd64330f321aca2ba400e3d9d5"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/own_thread.py",
+        "blob": "aa4436c2c2ab9d36477faf935b2bb5bb61b623de"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/saga_revocation.py",
+        "blob": "c07dc622e9e545f455bea4b8339ab92f9d1572c9"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d0f79199efe82290adc2396ec6defcdc28aded84"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "c365ec2c8ef70a14714ae663bcb9399811e417cb"
+      },
+      {
+        "path": "src/menhir/services/lifecycle_decay.py",
+        "blob": "a6955f8b4fa6d04d89397eaf5f70c743a00a38e6"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor.py",
+        "blob": "626ce1e56ea299f3fbf16c0ecdb5d8b67f78ecf3"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_native_publication.py",
+        "blob": "3d01b3bcadf83c4baa396ad56b53f303d78c3897"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "48be35585c9980ece4fb989eb66abee69e07c579"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_publish.py",
+        "blob": "97f025ac7dea00b8a90fbd6c6e4e44001bdeefe9"
+      },
+      {
+        "path": "tests/test_erasure_r2_post_publish_online.py",
+        "blob": "8a32763b4e13de82a5292059ca2a566d3d375c50"
+      },
+      {
+        "path": "tests/test_fact_ended_by.py",
+        "blob": "1a3c18a7c0b3b99e592511b0b319530ce38e11a7"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop.py",
+        "blob": "25dd2cfa1d08fbaf4c1be2e331f4f78afceb8fe0"
+      },
+      {
+        "path": "tests/test_fence_lock_off_event_loop_online.py",
+        "blob": "f5f1706a7d628072294dac7e3281e2febe56d431"
+      },
+      {
+        "path": "tests/test_menhir_publish_fence_online.py",
+        "blob": "229eb70417fa76e6b1c447f3f0a629c0e5ed69ad"
+      }
+    ],
+    "unit_definition_digest": "bcef489d28b60bc8aa075a8b6c88bf07e0962efac9b516ee6ca9df1d3a45421c",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/extensions.py",
+      "src/menhir/infrastructure/anchored_time_persist.py",
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_decay.py",
+      "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/correlation_queries_merge.py",
+      "src/menhir/infrastructure/correlation_queries_snapshots.py",
+      "src/menhir/infrastructure/correlation_queries_split.py",
+      "src/menhir/infrastructure/dns_cache.py",
+      "src/menhir/infrastructure/episode_lifecycle_core.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/erase_refusal.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/fact_ended_by.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_decay.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_gates.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_observation_store.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/mention_surfaces.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/scalar_projection_materializer.py",
+      "src/menhir/infrastructure/scalar_view_repository.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/typed_assertion_write_repository.py",
+      "src/menhir/infrastructure/view_query_repository.py",
+      "src/menhir/infrastructure/view_write_repository_anchors.py",
+      "src/menhir/infrastructure/view_write_repository_core.py",
+      "src/menhir/infrastructure/view_write_repository_fact_provenance.py",
+      "src/menhir/infrastructure/view_write_repository_write.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/counting_consolidation_core.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_rebuild.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/derived_rederive.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/enrichment_steps_finalize.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/enrichment_steps_stamp.py",
+      "src/menhir/services/erasure_self_release.py",
+      "src/menhir/services/event_fold.py",
+      "src/menhir/services/failure_counter_bridge.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/instability_counter_bridge.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/maintenance_scheduler_runloop.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/scalar_consolidation.py",
+      "src/menhir/services/scalar_state_service_core.py",
+      "src/menhir/services/scalar_state_service_rebuild.py",
+      "src/menhir/services/scalar_state_service_reconcile.py",
+      "src/menhir/services/scalar_state_service_repair.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/typed_scalar_persistence.py",
+      "src/menhir/services/typed_scalar_service.py",
+      "src/menhir/services/unmerge_coordinator.py",
+      "src/menhir/services/verifier_sync.py",
+      "src/menhir/services/view_projection_repair.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Protocol-2 publish fence / A03, A05, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor.py (48 passed, 7 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_native_publication.py (3 passed, 3 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_one_command_publish_live.py (0 passed, 87 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_publish.py (26 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_r2_post_publish_online.py (0 passed, 6 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_fact_ended_by.py (43 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_fence_lock_off_event_loop.py (21 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_fence_lock_off_event_loop_online.py (0 passed, 3 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_menhir_publish_fence_online.py (4 passed, 25 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend transaction behavior was not certified.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

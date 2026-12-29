@@ -63,6 +63,25 @@ def session_budget_key(episode_uuid: str, session_id: str | None) -> str:
     return session_id or f"episode:{episode_uuid}"
 
 
+_SESSION_WINDOW_PRUNE_FLOOR = 64
+
+
+def _reclaim_expired_session_windows(
+    ledger: dict[str, deque[float]], countdown: int, now: float, window_s: float
+) -> int:
+    """Under the ledger lock, remove only windows whose newest debit has expired.
+
+    Space sweeps by at least the number of surviving keys for amortized constant work.
+    Return the number of ledger operations until the next sweep.
+    """
+    if countdown > 1:
+        return countdown - 1
+    expired = [key for key, calls in ledger.items() if not calls or now - calls[-1] >= window_s]
+    for key in expired:
+        del ledger[key]
+    return max(_SESSION_WINDOW_PRUNE_FLOOR, len(ledger))
+
+
 class IngestQueueMixin:
     def configure(
         self,
@@ -265,8 +284,8 @@ class IngestQueueMixin:
         if reenable is not None:
             try:
                 revoked = await asyncio.to_thread(reenable, limit=limit)
-            except Exception:
-                logger.exception("Verbatim-skip re-enable sweep failed; retried next pass")
+            except Exception as exc:  # noqa: BLE001 - a failed sweep must not stall recovery
+                logger.error("Verbatim-skip re-enable sweep failed (%s); retried next pass", type(exc).__name__)
             else:
                 if revoked:
                     logger.warning("Re-enabled %d verbatim-skipped client episodes", len(revoked))
@@ -315,9 +334,9 @@ class IngestQueueMixin:
         retry_after_s = self._session_window_retry_after(budget_key)
         if retry_after_s is not None:
             logger.warning(
-                "LLM session budget exceeded for key %s (%d calls in %ds). "
+                "LLM session budget exceeded for episode %s (%d calls in %ds). "
                 "Episode queued for retry in %.1fs.",
-                budget_key,
+                episode_uuid,
                 len(self._session_llm_call_times.get(budget_key, ())),
                 self._budget_settings_window_s,
                 retry_after_s,
@@ -335,35 +354,70 @@ class IngestQueueMixin:
         stays as the pre-attempt gate -- refusing to START work whose budget is already spent is
         cheaper than refusing it mid-extraction, and it keeps the existing retry-after behaviour
         that requeues the episode rather than failing it.
+
+        A key with no ledger gets none created: the check is a read, so a key that never spent a
+        call leaves no entry behind for the sweep to have to reclaim.
         """
-        now = monotonic()
         window_s = self._budget_settings_window_s
         with self._session_llm_call_lock:
-            calls = self._session_llm_call_times.setdefault(budget_key, deque())
+            now = monotonic()
+            self._session_llm_prune_countdown = _reclaim_expired_session_windows(
+                self._session_llm_call_times,
+                getattr(self, "_session_llm_prune_countdown", 0),
+                now,
+                window_s,
+            )
+            calls = self._session_llm_call_times.get(budget_key)
             while calls and now - calls[0] >= window_s:
                 calls.popleft()
+            if not calls:
+                # Fully expired (or never existed): drop the residue and admit the session.
+                self._session_llm_call_times.pop(budget_key, None)
+                return None
             if len(calls) >= self._budget_settings_max_calls:
                 return max(1.0, window_s - (now - calls[0]))
         return None
 
-    def reserve_session_llm_call(self, budget_key: str) -> bool:
-        """Reserve ONE model call against the session window. False means refuse the call.
+    def reserve_session_llm_call(self, budget_key: str, *, report_only: bool = False) -> bool:
+        """Return whether this call fits the session budget.
+
+        An over-limit report-only call still runs, so record it and return False for logging.
+        Enforced refusals leave the window unchanged.
 
         Called from the LLM usage callback on `phase="started"`, so the ledger counts CALLS.
 
         Thread-safe by construction rather than by convention: `graphiti_client` dispatches model
         calls through `asyncio.to_thread`, so this runs on worker threads as well as the loop.
-        The critical section is a deque trim and a length compare -- microseconds -- which is why
-        a threading lock briefly held from the event loop is acceptable here.
+        The critical section is a deque trim, a length compare and -- once per sweep period -- the
+        expired-window reclamation, which is why a threading lock briefly held from the event loop
+        is acceptable here. Time is sampled inside the lock so the reservation, the trim and the
+        sweep all judge expiry against the same instant.
         """
-        now = monotonic()
         window_s = self._budget_settings_window_s
         with self._session_llm_call_lock:
-            calls = self._session_llm_call_times.setdefault(budget_key, deque())
+            now = monotonic()
+            # Reclaim BEFORE taking this key's deque: the sweep may drop the very key being
+            # reserved, and a deque read first would then be an orphan this append disappears
+            # into -- losing a live debit.
+            self._session_llm_prune_countdown = _reclaim_expired_session_windows(
+                self._session_llm_call_times,
+                getattr(self, "_session_llm_prune_countdown", 0),
+                now,
+                window_s,
+            )
+            calls = self._session_llm_call_times.get(budget_key)
             while calls and now - calls[0] >= window_s:
                 calls.popleft()
-            if len(calls) >= self._budget_settings_max_calls:
+            if calls is not None and len(calls) >= self._budget_settings_max_calls:
+                if report_only:
+                    # Only the latest N calls determine when a new slot opens.
+                    while len(calls) >= self._budget_settings_max_calls:
+                        calls.popleft()
+                    calls.append(now)
                 return False
+            if calls is None:
+                calls = deque()
+                self._session_llm_call_times[budget_key] = calls
             calls.append(now)
         return True
 

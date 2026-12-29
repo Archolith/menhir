@@ -220,19 +220,7 @@ class StructureWritesMixin:
         else:
             # Incremental — only delete symbols for files that changed
             if changed_paths:
-                for owner in self._owner_arms("f", project_id):
-                    self.neo4j.execute(
-                        f"""
-                        UNWIND $paths AS path
-                        MATCH (f:Entity {{structure_path: path}})-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                        WHERE {owner}
-                        DETACH DELETE sym
-                        """,
-                        {
-                            **self._owner_params(project_name, project_id),
-                            "paths": list(changed_paths),
-                        },
-                    )
+                self.delete_symbols_not_in(project_name, project_id, {path: [] for path in changed_paths})
             symbols_to_write = [s for s in symbols if s.file_path in changed_paths]
 
         # Mark the files whose symbols a cap left out. A changed file that is whole again loses the

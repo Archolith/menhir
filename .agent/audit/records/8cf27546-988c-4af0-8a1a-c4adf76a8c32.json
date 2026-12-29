@@ -1,0 +1,299 @@
+{
+  "schema": 1,
+  "review_uuid": "8cf27546-988c-4af0-8a1a-c4adf76a8c32",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-29T01:00:38Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "11e9b460df26a6bcd9c4cb170edd89c939cd1c7d",
+  "unit": "S1.2.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A07",
+    "X02"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "4d9e7d0f-3708-4735-9476-9b24ee5e288e",
+  "supersedes_review_uuid": "4d9e7d0f-3708-4735-9476-9b24ee5e288e",
+  "scope_notes": "S1.2.2 enrichment pipeline. Shared offline verification. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Ordinary logs retain operation and exception class without exception text. Recorded and lost claim, embedding and repair tests exclude private markers. Separately governed failure records retain their existing contract."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "All five pipeline background MCP events now pass claimed_namespace(ctx), including preflight, failure, empty, rehydration and successful completion. Named success and failure tests verify the supplied scope."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/graphiti_observation.py",
+        "blob": "92f9d2a013db1aceb21e6dcf26444ac4476ac3f8"
+      },
+      {
+        "path": "src/menhir/domain/ingest_contract_versions.py",
+        "blob": "b155022d6760e48826cfee5173f182030345d8e5"
+      },
+      {
+        "path": "src/menhir/infrastructure/__init__.py",
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents.py",
+        "blob": "e5073ddd751f865c17d98fd392e1e5f728ce2eb9"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+        "blob": "7221fb234290f3d3586b09beaad7d804ee6a6c52"
+      },
+      {
+        "path": "src/menhir/infrastructure/evidence_publication_intents_models.py",
+        "blob": "1173b2f5e3d8015508ecfa247834831156e8d5a7"
+      },
+      {
+        "path": "src/menhir/infrastructure/finish_in_thread.py",
+        "blob": "e76684ae95c56def6d552df65590823f0a35b93e"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_candidate_capture.py",
+        "blob": "82e7b07a46eb99ebd23493177c1990a934123715"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+        "blob": "ae0f832b3272e4761d49f9b23eddc270cd68ba86"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_helpers.py",
+        "blob": "16315ec32d6a86b8330b158e2bc633ca1f72a41d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_request_log.py",
+        "blob": "85fba0b9a4e36d6e66701562f8f10941df531f48"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/recorders.py",
+        "blob": "98b2d1b88ca85ab02fdae76f008ad95daaf21ee7"
+      },
+      {
+        "path": "src/menhir/services/correlation_service.py",
+        "blob": "b187465425eee068344df5477d047a3b04aa1738"
+      },
+      {
+        "path": "src/menhir/services/embedding_identity.py",
+        "blob": "65d75fed93bbcaa60ca82b6faa8b8d6a0f8ccd07"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps.py",
+        "blob": "415a453440ec7d0112485fba3a22a60b6b2c888d"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_context.py",
+        "blob": "aa59eb41e0f648f0c8bed09f111d937ef23951ce"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_early.py",
+        "blob": "7622e82c41699f8e1f69ae920b173bad20e9efe0"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_extraction.py",
+        "blob": "066c973ada28d8016ed47ee79d9c16019d801456"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "3de45e2ddbfc0767dac02d0eb70f40f787626609"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_finalize.py",
+        "blob": "d606dc811ed4506e7f6742f3b44092b39afed0f8"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_helpers.py",
+        "blob": "0aab376f7257709f02cb993284d2afc0d14ee1c2"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_repair.py",
+        "blob": "5e7924f344eab0092abf0bfc84d15e9dcce5e406"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_stamp.py",
+        "blob": "b399ec487525f9dc94fd07bf17e67c453c0267fe"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_stage_contracts.py",
+        "blob": "c8644a8400b98ce990e9c8701200c3f4b185480e"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "tests/infrastructure/test_publish_fence_namespace_binding.py",
+        "blob": "314de9d24bfb86e835d7695f1e7d603eee9489be"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_attempt_ownership_fences.py",
+        "blob": "7dcb1e6c61b6ed2a62cd6c969365a4b62422c550"
+      },
+      {
+        "path": "tests/test_combined_extraction_shape_483.py",
+        "blob": "4565dac333f79e84265e19dd2dd4dc3e1117ad62"
+      },
+      {
+        "path": "tests/test_content_free_failure_text.py",
+        "blob": "c29e3157a95529f231c61684b145966ac3ff8f26"
+      },
+      {
+        "path": "tests/test_enrichment_failures.py",
+        "blob": "f8d0e39dbd8e613aa723c5b1c708ec19b2c59421"
+      },
+      {
+        "path": "tests/test_erasure_compensation.py",
+        "blob": "69111ffceee144ae27e66bd29977f3a5c80eca5c"
+      },
+      {
+        "path": "tests/test_evidence_publication_intents.py",
+        "blob": "43243d41e6a052dea8261f8be287165e2e906602"
+      },
+      {
+        "path": "tests/test_failure_text.py",
+        "blob": "a6109d2cc3f4bd869858588e778eccb1acb9dd2c"
+      },
+      {
+        "path": "tests/test_fence_chain_and_reason_classification.py",
+        "blob": "db4ecc2c74502e84cd5db4098a3d2f62d8780b2f"
+      },
+      {
+        "path": "tests/test_graphiti_coverage_receipt.py",
+        "blob": "a4da24f0c85c35ba54583be11f612f2dda4de0c2"
+      },
+      {
+        "path": "tests/test_graphiti_replay_receipt.py",
+        "blob": "3550b038a56d057946d9e73cc88ca91e1936a35e"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_issue_876_preflight_budget.py",
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd"
+      },
+      {
+        "path": "tests/test_menhir_publish_fence_online.py",
+        "blob": "229eb70417fa76e6b1c447f3f0a629c0e5ed69ad"
+      },
+      {
+        "path": "tests/test_pending_episode_queue_fence.py",
+        "blob": "1d9eae81550821c00cd6f2c8381312caa4dc284c"
+      },
+      {
+        "path": "tests/test_replay_p4a_capture.py",
+        "blob": "eb6a73d28bad9b1beeac782f9986314344ec002b"
+      },
+      {
+        "path": "tests/test_replay_p4b_serving.py",
+        "blob": "44fb4a09ddf7ddb10a05fe1c1c651db20cf90c62"
+      },
+      {
+        "path": "tests/test_s1_enrichment_steps_retry_policy.py",
+        "blob": "db2eb2a6e33edca92f3cf2481b290ec45eecd8d4"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_source_memory_lane.py",
+        "blob": "be769ffe803cbcf51eaa5e6407ad1b67bc73b21a"
+      },
+      {
+        "path": "tests/test_structural_anchoring.py",
+        "blob": "502abbe8bb938beb7650dcf91c98fdd97af2c093"
+      },
+      {
+        "path": "tests/test_verbatim_skip_worker.py",
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73"
+      }
+    ],
+    "unit_definition_digest": "e8180504cd7b40622dbcfbdd9d34972c03111691686ae40e220c1ab90631df02",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/services/failure_text.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline Python tests, synthetic errors and named episode claims"
+    ],
+    "contracts_checked": [
+      "Ordinary logs retain operation and exception class without exception text. Recorded and lost claim, embedding and repair tests exclude private markers. Separately governed failure records retain their existing contract.",
+      "All five pipeline background MCP events now pass claimed_namespace(ctx), including preflight, failure, empty, rehydration and successful completion. Named success and failure tests verify the supplied scope."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_publish_fence_namespace_binding.py tests/test_905_906_878_publish_ready.py tests/test_attempt_ownership_fences.py tests/test_combined_extraction_shape_483.py tests/test_content_free_failure_text.py tests/test_enrichment_failures.py tests/test_erasure_compensation.py tests/test_evidence_publication_intents.py tests/test_failure_text.py tests/test_fence_chain_and_reason_classification.py tests/test_graphiti_coverage_receipt.py tests/test_graphiti_replay_receipt.py tests/test_heartbeat_lease_renewal.py tests/test_issue_876_preflight_budget.py tests/test_menhir_publish_fence_online.py tests/test_pending_episode_queue_fence.py tests/test_replay_p4a_capture.py tests/test_replay_p4b_serving.py tests/test_s1_enrichment_steps_retry_policy.py tests/test_services_pipeline.py tests/test_source_memory_lane.py tests/test_structural_anchoring.py tests/test_verbatim_skip_worker.py (540 passed, 39 skipped)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "4d9e7d0f-3708-4735-9476-9b24ee5e288e/F01",
+      "audit": "A07",
+      "summary": "P2 should fix. Pipeline logs include provider or driver error text and tracebacks.",
+      "status": "resolved",
+      "resolution_review_uuid": "8cf27546-988c-4af0-8a1a-c4adf76a8c32"
+    },
+    {
+      "finding_id": "4d9e7d0f-3708-4735-9476-9b24ee5e288e/F02",
+      "audit": "X02",
+      "summary": "P2 should fix. Background enrichment events omit the claimed namespace, assigning named activity to default telemetry.",
+      "status": "resolved",
+      "resolution_review_uuid": "8cf27546-988c-4af0-8a1a-c4adf76a8c32"
+    }
+  ],
+  "unknowns": [
+    "Live publication and cross-process database behavior unverified. Optional evidence publication intents tested by injection only."
+  ],
+  "linked_review_path": null
+}

@@ -46,6 +46,7 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.hosted_repository_registry import (
     ensure_hosted_repository_schema,
     host_repository,
+    unhost_repository,
 )
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.structure_write_fence import IdentityClaim
@@ -153,6 +154,7 @@ def _remote_apply(
     *,
     principal: str = "tester",
     upload_id: str = "u1",
+    client_root: str = "/client/par",
 ) -> dict[str, Any]:
     """Scan the same dir as an observation, encode/decode it, and apply it remotely."""
     _host_remote_repository(repo)
@@ -163,7 +165,7 @@ def _remote_apply(
         adapter,
         observation,
         host_label="laptop",
-        root_path="/client/par",
+        root_path=client_root,
         name=name,
         scan_started_at=scan_started_at,
         principal=principal,
@@ -413,9 +415,10 @@ def _collision_same_root(repo: Any, adapter: MemoryGraphAdapter, tmp_path: Path)
     assert claim.host == "remote:laptop", "remote identity host starts with remote:"
 
     result = _remote_apply(
-        adapter, repo, root, REMOTE_COLLISION_NAME, time.time_ns()
+        adapter, repo, root, REMOTE_COLLISION_NAME, time.time_ns(), client_root=COLLISION_ROOT
     )
     assert result["applied"] is True
+    assert result["project_id"] == claim.project_id
     assert result["project_id"] != local_id
 
     after_root = _project_root(repo, LOCAL_COLLISION_NAME)
@@ -473,3 +476,71 @@ def test_older_after_newer_is_stale_neo4j(test_neo4j_repo, tmp_path):
 
 def test_older_after_newer_is_stale_falkor(falkor_repo, tmp_path):
     _older_after_newer_is_stale(falkor_repo, MemoryGraphAdapter(falkor_repo), tmp_path)
+
+
+def _checkout_lifecycle(repo: Any, adapter: MemoryGraphAdapter, tmp_path: Path) -> None:
+    """One operator, two dashboard checkouts, a fork and an ordinary rescan."""
+    fork = "https://example.com/fork/dashboard.git"
+    _host_remote_repository(repo)
+    host_repository(repo, fork, hosted_by="p3b-test")
+    roots = [tmp_path / folder / "dashboard" for folder in ("a", "b")]
+    for root, symbol in zip(roots, ("left_only", "right_only"), strict=True):
+        root.mkdir(parents=True)
+        (root / "app.py").write_text(f"def {symbol}(): return 1\n", encoding="utf-8")
+        (root / "keep.py").write_text("def keep(): return 2\n", encoding="utf-8")
+
+    def publish(index: int, name: str, step: int, remote: str) -> dict[str, Any]:
+        scan = scan_observation(roots[index])
+        scan.indexed_repository = remote
+        return apply_observation(
+            adapter, decode_observation(encode_observation(scan)),
+            host_label="laptop", root_path=f"/client/{index}/dashboard", name=name,
+            scan_started_at=started + step, principal="tester", upload_id=f"upload-{step}",
+        )
+
+    def symbols(name: str) -> str:
+        return json.dumps(adapter.query_structure(name, "symbols", path=""), default=str)
+
+    started = time.time_ns()
+    left = publish(0, "dashboard", 0, REMOTE_URL)
+    assert left["applied"], left
+    second_host = settle_remote_checkout(
+        adapter, host_label="desktop", root_path="/client/0/dashboard", repository=REMOTE_URL
+    )
+    second_root = settle_remote_checkout(
+        adapter, host_label="laptop", root_path="/worktree/dashboard", repository=REMOTE_URL
+    )
+    assert len({left["project_id"], second_host.project_id, second_root.project_id}) == 3
+    before = _structure_snapshot(repo, "dashboard")
+    collision = publish(1, "dashboard", 1, fork)
+    assert collision["code"] == "observation.name_owned", collision
+    assert _structure_snapshot(repo, "dashboard") == before
+    right = publish(1, "dashboard-fork", 2, fork)
+    assert right["applied"] and right["project_id"] != left["project_id"]
+    assert "left_only" in symbols("dashboard") and "right_only" not in symbols("dashboard")
+    other = _structure_snapshot(repo, "dashboard-fork")
+    assert "right_only" in symbols("dashboard-fork") and "left_only" not in symbols("dashboard-fork")
+
+    # A different origin cannot take over an existing binding, even when both are hosted.
+    assert publish(0, "dashboard", 3, fork)["code"] == "observation.unhosted"
+    assert _structure_snapshot(repo, "dashboard") == before
+    (roots[0] / "app.py").unlink()
+    updated = publish(0, "dashboard", 4, REMOTE_URL)
+    assert updated["applied"] and updated["project_id"] == left["project_id"]
+    assert "left_only" not in symbols("dashboard") and "keep" in symbols("dashboard")
+    assert _structure_snapshot(repo, "dashboard-fork") == other
+
+    unhost_repository(repo, REMOTE_URL)
+    assert publish(0, "dashboard", 5, REMOTE_URL)["code"] == "observation.unhosted"
+    assert _structure_snapshot(repo, "dashboard-fork") == other
+    refreshed = publish(1, "dashboard-fork", 6, fork)
+    assert refreshed["applied"] and refreshed["project_id"] == right["project_id"]
+    assert "right_only" in symbols("dashboard-fork")
+
+
+def test_checkout_lifecycle_neo4j(test_neo4j_repo, tmp_path: Path) -> None:
+    _checkout_lifecycle(test_neo4j_repo, _neo4j_adapter(test_neo4j_repo), tmp_path)
+
+
+def test_checkout_lifecycle_falkor(falkor_repo, tmp_path: Path) -> None:
+    _checkout_lifecycle(falkor_repo, MemoryGraphAdapter(falkor_repo), tmp_path)

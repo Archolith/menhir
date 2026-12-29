@@ -80,7 +80,7 @@
     },
     {
       "id": "I7",
-      "text": "src/menhir/domain/payload_scrub.py: `_walk` redacts only string leaves of dicts, lists, tuples, sets and frozensets, leaves keys and non-string leaves alone, and rebuilds namedtuple and set subclasses with their own type (24-37); `scrub_payload` returns the value untouched under policy off and converts any detector exception into PayloadScrubFailed(WITHHELD_MESSAGE) after logging without the value (40-48). resolve_policy() is called outside that try (42), so an invalid MENHIR_SECRET_POLICY raises a bare ValueError rather than PayloadScrubFailed."
+      "text": "src/menhir/domain/payload_scrub.py: With scrubbing enabled, `_walk` redacts string values and string dictionary keys in nested containers. Non-string keys and non-string leaves are preserved. If two keys collide after redaction or the detector fails, `scrub_payload` raises PayloadScrubFailed and withholds the output. Policy off returns the input unchanged. Policy resolution precedes the scan, so invalid configuration raises ValueError."
     },
     {
       "id": "I8",

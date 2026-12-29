@@ -1,4 +1,4 @@
-"""#99 -- what the prune predicate actually deletes, against a REAL Neo4j.
+"""#99 -- what the prune predicate actually deletes, against a REAL Neo4j and FalkorDB.
 
 The offline half asserts that the writer EMITS an identity-keyed predicate. It cannot assert that
 the predicate selects the right nodes, because the recorder never executes anything: a mutation
@@ -38,8 +38,20 @@ class _Repo:
             return [dict(r) for r in session.run(query, params or {})]
 
 
-@pytest.fixture
-def repo():
+@pytest.fixture(params=["neo4j", "falkor"])
+def repo(request, tmp_path):
+    if request.param == "falkor":
+        pytest.importorskip("redislite.falkordb_client")
+        from menhir.infrastructure.falkor import FalkorLiteRepository
+
+        falkor = FalkorLiteRepository(tmp_path / "cf99.rdb")
+        try:
+            # A real install looks files up through this index.
+            falkor.execute("CREATE INDEX FOR (n:Entity) ON (n.structure_path)")
+            yield falkor
+        finally:
+            falkor.close()
+        return
     from neo4j import GraphDatabase
 
     uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
@@ -205,3 +217,88 @@ def test_symbol_full_replace_is_identity_scoped(repo, tag):
 
     assert _surviving(repo, tag, mine) == []
     assert _surviving(repo, tag, theirs) == ["a.py::f"]
+
+
+@pytest.mark.parametrize("operation", ["retire", "incremental", "folder"])
+@pytest.mark.parametrize("legacy_file", [False, True])
+def test_foreign_defines_edges_never_authorize_symbol_pruning(
+    repo: _Repo, tag: str, operation: str, legacy_file: bool
+) -> None:
+    mine, theirs = str(uuid.uuid4()), str(uuid.uuid4())
+    _seed(repo, tag, name=tag, project_id=None if legacy_file else mine, paths=["a.py"], role="file")
+    for name, pid, symbol in (
+        (tag + "-old", mine, "owned"),
+        (tag, None, "legacy"),
+        (tag, theirs, "foreign"),
+        (tag + "-other", None, "unrelated"),
+    ):
+        _seed(repo, tag, name=name, project_id=pid, paths=[f"a.py::{symbol}"], role="symbol")
+    repo.execute(
+        """
+        MATCH (f:Entity {cf99_tag: $tag, structure_role: 'file'}),
+              (s:Entity {cf99_tag: $tag, structure_role: 'symbol'})
+        CREATE (f)-[:DEFINES]->(s)
+        """,
+        {"tag": tag},
+    )
+    _seed(repo, tag, name=tag, project_id=theirs, paths=["a.py"], role="file")
+    repo.execute(
+        """
+        MATCH (f:Entity {cf99_tag: $tag, structure_role: 'file', structure_project_id: $theirs}),
+              (s:Entity {cf99_tag: $tag, structure_path: 'a.py::foreign'})
+        CREATE (f)-[:DEFINES]->(s)
+        """,
+        {"tag": tag, "theirs": theirs},
+    )
+    writer = StructureGraphWriter(neo4j=repo)
+    assert writer.stored_symbol_paths(tag, mine, ["a.py"]) == {"a.py::owned", "a.py::legacy"}
+    assert writer.stored_symbol_counts(tag, mine, ["a.py"]) == {"a.py": 2}
+    if operation == "retire":
+        writer._retire_rows(tag, mine, "n.structure_role = 'file'", {})
+    elif operation == "incremental":
+        writer._write_symbols(
+            [], [], tag, project_id=mine, session_id="s", user_id="u",
+            now="2026-09-16T00:00:00Z", changed_paths={"a.py"},
+        )
+    else:
+        writer.delete_symbols_not_in(tag, mine, {"a.py": ["a.py::owned"]})
+    rows = repo.execute(
+        "MATCH (s:Entity {cf99_tag: $tag, structure_role: 'symbol'}) RETURN s.structure_path AS path",
+        {"tag": tag},
+    )
+    expected = {"a.py::foreign", "a.py::unrelated"}
+    if operation == "folder":
+        expected.add("a.py::owned")
+    assert {row["path"] for row in rows} == expected
+    if operation != "retire":
+        links = repo.execute(
+            """
+            MATCH (f:Entity {cf99_tag: $tag})-[:DEFINES]->(s:Entity)
+            RETURN f.structure_project_id AS pid, s.structure_path AS path
+            """,
+            {"tag": tag},
+        )
+        expected_links = {(theirs, "a.py::foreign")}
+        if operation == "folder":
+            expected_links.add((None if legacy_file else mine, "a.py::owned"))
+        assert {(row["pid"], row["path"]) for row in links} == expected_links
+
+
+def test_a_foreign_function_cannot_hide_a_truncated_file(repo: _Repo, tag: str) -> None:
+    mine, theirs = str(uuid.uuid4()), str(uuid.uuid4())
+    _seed(repo, tag, name=tag, project_id=mine, paths=["a.py"], role="file")
+    _seed(repo, tag, name=tag, project_id=theirs, paths=["a.py::other"], role="symbol")
+    writer = StructureGraphWriter(neo4j=repo)
+    for pid in (theirs, mine):
+        if pid == mine:
+            _seed(repo, tag, name=tag + "-old", project_id=mine, paths=["a.py::own"], role="symbol")
+        repo.execute(
+            """
+            MATCH (f:Entity {cf99_tag: $tag, structure_role: 'file'}),
+                  (s:Entity {cf99_tag: $tag, structure_role: 'symbol', structure_project_id: $pid})
+            SET f.symbols_truncated = true
+            CREATE (f)-[:DEFINES]->(s)
+            """,
+            {"tag": tag, "pid": pid},
+        )
+        assert writer.files_with_functions_left_out(tag, ["a.py"]) == (["a.py"] if pid == theirs else [])

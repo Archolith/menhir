@@ -1,0 +1,364 @@
+{
+  "schema": 1,
+  "review_uuid": "7f77ed60-c6fc-479f-9289-e0695a2d1190",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.1.2",
+  "end_to_end_path": null,
+  "audits": [
+    "A06",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "970a47c9-09b1-439f-9f26-aca8b2f8b98e",
+  "supersedes_review_uuid": "970a47c9-09b1-439f-9f26-aca8b2f8b98e",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A06",
+      "verdict": "fail",
+      "notes": "Both strip_harness_blocks implementations track nested wrappers through the matching close. The 98 paired checks preserved user attribution across both producers. A self-closing child can still discard genuine trailing text."
+    },
+    {
+      "audit": "A11",
+      "verdict": "fail",
+      "notes": "test_turn_capture.py checks nested, truncated and mismatched wrappers in both producers. Self-closing children are a coverage gap. The focused test audit identified this omission."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": ".agent/adr/0001-conversation-turn-capture-surface.md",
+        "blob": "dac337ced4672893f3119323dd2d3d0677f7cae4"
+      },
+      {
+        "path": "scripts/hooks/menhir_turn_evidence_common.py",
+        "blob": "4198d2c350c060b5c90406e672d786dc13ae476c"
+      },
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support.py",
+        "blob": "0072e7757cf6624a5746223052f872b20a98bf46"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/turn_capture.py",
+        "blob": "6f8f16ab9a77ac054bdc81c12ec29f0611a307f1"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/namespace.py",
+        "blob": "09e16fd47e6dd10b0b11646bd29b1d7f102238fd"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_evidence_payload.py",
+        "blob": "bc7de98c2dcc5ca675641a25d816d23eb657ce71"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_reads.py",
+        "blob": "c184c8034d06d63ec332baf2db8ae621ee1afb35"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/graph_writes.py",
+        "blob": "ae2b440050d280c984fcd961bd5eb84270b9ffda"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+        "blob": "8e9d7da6efaa2de05f47c7a2639f6908e3608d98"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_core.py",
+        "blob": "41013882161166a9fb967350b735ada3ff91ebca"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_evidence.py",
+        "blob": "eb0e240948676280debaa41d1b86c85dbd1faf59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "5976b0ee0926e86b6c3aa24c898c0ffc9ee6fed7"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository.py",
+        "blob": "687d611a289177cf967b23929fbe05cdfef29545"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+        "blob": "4c95c82277fc5e6fa789e5b7d0e5aeaa60b46f18"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/services/evidence_projection.py",
+        "blob": "c2cd4b09eea9050ed39902cec443e3c7e35a735b"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "2fe77b51b85a3528866e55bab80f71bc17a8dae5"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_tier3.py",
+        "blob": "64d6684664c0dbf841a54091460ea81fa1de084f"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_agent_quoted_repeat_evidence.py",
+        "blob": "92b22bf2516560fa87690d429cd52f2746c5abfc"
+      },
+      {
+        "path": "tests/test_backend_record_turn_evidence.py",
+        "blob": "f6989c6488b43e87e39fbcb3beaeb92ab4c1c493"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_codex_turn_evidence.py",
+        "blob": "82c90b41947ad12df8c8a5b96ddcddd9da075c1b"
+      },
+      {
+        "path": "tests/test_evidence_projection.py",
+        "blob": "9a583a279a8b1e74bdd3915ae582c8000f1c12f0"
+      },
+      {
+        "path": "tests/test_evidence_projection_live.py",
+        "blob": "bc94c9eb7bdf6a0f486173dd69be89d882838fd9"
+      },
+      {
+        "path": "tests/test_memory_admission_hook.py",
+        "blob": "c62cd8f06bd9e9645339a24aeab57258f5938ce7"
+      },
+      {
+        "path": "tests/test_opencode_turn_evidence.py",
+        "blob": "4fde4af2a4eadab33953c381968774a997f037ae"
+      },
+      {
+        "path": "tests/test_turn_capture.py",
+        "blob": "7c0bdd33f0881f1e489f64ac1cad915e9dcc72f1"
+      },
+      {
+        "path": "tests/test_turn_evidence.py",
+        "blob": "c07848cee45c2bb2b941091b5cf847d265cdd34d"
+      },
+      {
+        "path": "tests/test_turn_role_extraction_policy.py",
+        "blob": "333fa0146e3a8cf8a09071728e5b5c2bdcee907a"
+      },
+      {
+        "path": "tests/test_turn_role_ingest.py",
+        "blob": "5a0d9dd0a06fe67c7d6abac2024aa178d4cdc9e5"
+      },
+      {
+        "path": "tests/test_turn_role_lifecycle_live.py",
+        "blob": "d14f928c8663045dc28e31ff509c5e1709bfb46d"
+      },
+      {
+        "path": "tests/test_turn_role_resolution.py",
+        "blob": "f73daf3ae33cd4b129d9da76cf7f5f86407c0fcc"
+      },
+      {
+        "path": "tests/test_turn_role_wiring.py",
+        "blob": "a1c75cdc5b068f6a6f72041256bd8826dcf9a4a8"
+      },
+      {
+        "path": "tests/test_turn_stash.py",
+        "blob": "4a0a0f5254213e3a613b8a41a5517797b4cdaccc"
+      }
+    ],
+    "unit_definition_digest": "4ff12da6874b7d824e4f291a52c16fa36c5ac78f6057e99abf16e0fd40a7f740",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_data_ops_queue.py",
+      "src/menhir/domain/self_identity.py",
+      "src/menhir/domain/truth/admission_gate.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/consolidation_queries_maintenance.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_counting.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/consolidation.py",
+      "src/menhir/infrastructure/falkor_backend/factories.py",
+      "src/menhir/infrastructure/falkor_backend/misc.py",
+      "src/menhir/infrastructure/falkor_backend/publication_and_counting.py",
+      "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/personal_memory_queries.py",
+      "src/menhir/infrastructure/turn_evidence_repository_claims.py",
+      "src/menhir/infrastructure/turn_evidence_repository_occurrences.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/services/counting_consolidation_decide.py",
+      "src/menhir/services/counting_consolidation_run.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "TurnEvidence capture and episode admission / A06, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_tier3.py (0 passed, 11 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_agent_quoted_evidence.py (15 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_agent_quoted_repeat_evidence.py (4 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_backend_record_turn_evidence.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_cf165_turn_evidence_direct.py (1 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_codex_turn_evidence.py (10 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_evidence_projection.py (16 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_evidence_projection_live.py (0 passed, 12 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_memory_admission_hook.py (28 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_opencode_turn_evidence.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_capture.py (29 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_evidence.py (75 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_role_extraction_policy.py (31 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_role_ingest.py (31 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_role_lifecycle_live.py (0 passed, 7 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_role_resolution.py (59 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_role_wiring.py (15 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_turn_stash.py (41 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "7f77ed60-c6fc-479f-9289-e0695a2d1190/F01",
+      "audit": "A06",
+      "status": "open",
+      "resolution_review_uuid": null,
+      "summary": "P3 backlog. A self-closing command-args child in a system-reminder block can leave the wrapper stack open and suppress following user text in both capture producers. Host emission unconfirmed. Check preservation of trailing text without admitting wrapper contents."
+    }
+  ],
+  "unknowns": [
+    "No evidence the supported hosts emit self-closing command-args tags.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

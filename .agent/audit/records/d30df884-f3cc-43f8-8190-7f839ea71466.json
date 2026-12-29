@@ -1,0 +1,272 @@
+{
+  "schema": 1,
+  "review_uuid": "d30df884-f3cc-43f8-8190-7f839ea71466",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "cf2d5d0a7c126ffe7b216edbe0ed234a8f88a8f3",
+  "unit": "S1.1.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A11",
+    "A13"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "14d30f23-3142-4679-bf03-e2099e36c3ae",
+  "supersedes_review_uuid": "14d30f23-3142-4679-bf03-e2099e36c3ae",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "payload_scrub._walk transforms string keys and nested values, raising on a key collision. scrub_payload converts detector exceptions into PayloadScrubFailed. Covered by test_nested_structures_are_scrubbed and test_redacted_dict_key_collision_fails_closed."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "With scrubbing enabled, ScrubbingAPIRoute calls _scrub_response, which withholds a failed scan. scrub_recall_result drops query, ranked results, source memories, authority and trace on failure. test_detector_failure_withholds and test_scan_failure_withholds_text exercise the failure branches."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_non_colliding_credential_dict_key_redacted_without_loss and test_redacted_key_collision_withholds_response distinguish retaining safe fields from silently overwriting a key. test_cli_prints_no_secret_stored_in_kind_or_type checks rendered scan output."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Checked the corrected _walk rule against payload_scrub.py and the redacted dictionary key collision and non-collision tests. Policy off bypasses the walk."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_core.py",
+        "blob": "5c7b61cdadd8694356525c05aa3c84cff8a49ba2"
+      },
+      {
+        "path": "src/menhir/api/routes_support_core.py",
+        "blob": "e2eaded59a5f5be31adf0f627df25758d55048c2"
+      },
+      {
+        "path": "src/menhir/api/scrub_route.py",
+        "blob": "ca87d696aae1d5ec621c52c638b1d5342b1711c6"
+      },
+      {
+        "path": "src/menhir/cli/hook.py",
+        "blob": "e35816e0b09155f193f4a7081419e16fda2fa4e6"
+      },
+      {
+        "path": "src/menhir/cli/secrets_cmd.py",
+        "blob": "ea28f029183b0fb994582b406554ad3fc951b5a7"
+      },
+      {
+        "path": "src/menhir/core/backend_scrub.py",
+        "blob": "81bfddfbf03eab03c6d139f2131ef4af050bcadc"
+      },
+      {
+        "path": "src/menhir/domain/payload_scrub.py",
+        "blob": "bcaa4b7ff8bd18dda3abab1c1c4ac1bd86aa3308"
+      },
+      {
+        "path": "src/menhir/domain/recall_secret_guard.py",
+        "blob": "b6ca4bed07d7c6b4fab02cf25703f2208bcb36e8"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/infrastructure/base/artifact_create.py",
+        "blob": "115c96d047c41cfaba10d02b43b43f76427e70c8"
+      },
+      {
+        "path": "src/menhir/infrastructure/candidate_repository.py",
+        "blob": "e31e02b3552abdcf2c33ff7f05fec4cc984eadae"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+        "blob": "d6fa9c2fd6b2b36a6abd2edbf89fc3f392091267"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+        "blob": "5976b0ee0926e86b6c3aa24c898c0ffc9ee6fed7"
+      },
+      {
+        "path": "src/menhir/infrastructure/secret_scan_queries.py",
+        "blob": "d7a0d94b75022ece3882da7e785d5dc975612720"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_index.py",
+        "blob": "688ac3c5aa2a145aaf08672d8b5808679ec224ae"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "483433bdc7138037f3a6a225de4ca8aa347cd84f"
+      },
+      {
+        "path": "src/menhir/infrastructure/todo_repository_create.py",
+        "blob": "bb1b29090067f2f189001722b7099eb3a2dd2ccb"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_record.py",
+        "blob": "d749f6b3e8d27d4aecb4fa9d2bde98e130470e0b"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/services/candidate_service.py",
+        "blob": "24a95d1b8582114ffc465c4efa26f02e657c0f7f"
+      },
+      {
+        "path": "src/menhir/services/recall_pipeline_run.py",
+        "blob": "29ef48e9ad5984fd3397af5e10a0cdea50ceed12"
+      },
+      {
+        "path": "src/menhir/services/secret_scan.py",
+        "blob": "b607e3e966ba0a490bb288a04437e4e7a542c95d"
+      },
+      {
+        "path": "tests/test_api_response_scrub.py",
+        "blob": "3d48644146d6a317561c9c6bd2f386dce9931e30"
+      },
+      {
+        "path": "tests/test_backend_scrub.py",
+        "blob": "42e0337508f17c8e8b745b82d4de370569a34646"
+      },
+      {
+        "path": "tests/test_hook_secret_scrub.py",
+        "blob": "8e88865504e77ebea29dae51b0e333639a6fe688"
+      },
+      {
+        "path": "tests/test_payload_scrub.py",
+        "blob": "dad0bd0ba6145a48683c1e7f06f200aba87bb8ed"
+      },
+      {
+        "path": "tests/test_recall_secret_guard.py",
+        "blob": "8c5a2979e273af1a7b1044021a43b012b8ef7623"
+      },
+      {
+        "path": "tests/test_secret_scan.py",
+        "blob": "eaa819c4e53b9399412a95a1024c82fa7286a9a1"
+      },
+      {
+        "path": "tests/test_secret_scrub_writers.py",
+        "blob": "08f3d827f80592821279be57fd61ff70ce364948"
+      }
+    ],
+    "unit_definition_digest": "9dc8a368fc92ff0aefb136675ba6eedfc163c58624152e6112055447e38edeab",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_core.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/_backend_context.py",
+      "src/menhir/cli/hook.py",
+      "src/menhir/core/backend_runtime_data_ops_ingest.py",
+      "src/menhir/domain/preference_input.py",
+      "src/menhir/domain/structured_candidate.py",
+      "src/menhir/domain/turn_evidence_payload.py",
+      "src/menhir/infrastructure/base/artifact_create.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/candidate_write_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/structure_queries_core.py",
+      "src/menhir/infrastructure/structure_queries_index.py",
+      "src/menhir/infrastructure/structure_queries_writes.py",
+      "src/menhir/infrastructure/telemetry/recall_store_query_log.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_record.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/enrichment_steps_extraction.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/entity_profile_service.py",
+      "src/menhir/services/entity_split_service.py",
+      "src/menhir/services/ingest_apply.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/merge_proposal_service.py",
+      "src/menhir/services/name_embedding.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/retire_judge.py",
+      "src/menhir/services/source_embedding_write.py",
+      "src/menhir/services/timeline_service.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Secret scrubbing, scanning and blocking / A02, A03, A11, A13"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_api_response_scrub.py (15 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_backend_scrub.py (9 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_hook_secret_scrub.py (7 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_payload_scrub.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_recall_secret_guard.py (5 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_secret_scan.py (14 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_secret_scrub_writers.py (14 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "The dictionary checks cover enabled policy on structured JSON. Production configuration was not inspected."
+  ],
+  "linked_review_path": null
+}
