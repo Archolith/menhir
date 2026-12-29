@@ -597,7 +597,7 @@ jobs:
       # [installed] variant of test_decision_timeline_scope_conformance runs here instead of skipping.
       - name: Install dependencies
         if: steps.scope.outputs.run == 'true'
-        run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==0.11.0"
+        run: uv pip install --system -e ./menhir ./menhir/examples pytest pytest-asyncio pytest-xdist pytest-timeout "falkordblite==1.0.0"
 
       # Existing graph-backed Beacon tests use the same isolated revision as the
       # offline job. Beacon-specific release acceptance is deferred with #120;

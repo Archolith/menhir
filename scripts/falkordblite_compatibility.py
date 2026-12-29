@@ -31,7 +31,7 @@ def required_versions() -> dict[str, str]:
     prefix = "archolith-graphiti-core=="
     pins = [dep.removeprefix(prefix) for dep in project["project"]["dependencies"] if dep.startswith(prefix)]
     require(len(pins) == 1, "expected one exact Graphiti fork pin in pyproject.toml")
-    return {"archolith-graphiti-core": pins[0], "falkordblite": "0.11.0"}
+    return {"archolith-graphiti-core": pins[0], "falkordblite": "1.0.0"}
 
 
 def check(name: str, work: Callable[[], object]) -> dict[str, object]:
@@ -288,7 +288,7 @@ def main() -> int:
             {
                 "name": "native_platform",
                 "status": "FAIL",
-                "detail": "0.11.0 has no native Windows wheel; Linux results do not qualify Windows",
+                "detail": "1.0.0 has no native Windows wheel; Linux results do not qualify Windows",
             }
         )
     else:

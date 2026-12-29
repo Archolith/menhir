@@ -25,6 +25,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
+from menhir.config.graph_backend_config import require_current_falkor_runtime
 from menhir.domain.episode_nodes import graphiti_episode_cypher
 from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.falkor_edge_indexes import rebuild_edge_indexes
@@ -470,6 +471,7 @@ class FalkorLiteRepository:
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
+                require_current_falkor_runtime()
                 self._acquire_file_lock()
                 try:
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.

@@ -203,8 +203,8 @@ def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to
     assert "MENHIR_GRAPH_BACKEND=falkor" not in (repo / ".env").read_text(encoding="utf-8")
 
     # 3. Confirming the switch proceeds cleanly.
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     res_confirm = CliRunner().invoke(
         app,
         ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"],
@@ -233,7 +233,7 @@ def test_cli_setup_recovers_incomplete_falkor_runtime_and_detects_version_mismat
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
     # Rerun without --backend: backend is already falkor in .env, so setup still detects
-    # the mismatched version (0.9.0 != 0.11.0) and offers installation.
+    # the mismatched version (0.9.0 != 1.0.0) and offers installation.
     res = CliRunner().invoke(
         app,
         ["setup", "--repo", str(repo), "--no-git-hooks"],
@@ -262,8 +262,8 @@ def test_cli_setup_existing_falkor_install_is_not_prompted_and_stays_falkor(
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
     monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     monkeypatch.setattr(
         typer,
         "prompt",
@@ -549,10 +549,10 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
 @pytest.mark.parametrize(
     ("platform_name", "libc_ver", "expect_supported"),
     [
-        ("linux", ("glibc", "2.39"), True),
-        ("linux", ("glibc", "2.38"), False),
+        ("linux", ("glibc", "2.34"), True),
+        ("linux", ("glibc", "2.33"), False),
         ("linux", ("", ""), False),
-        ("linux", ("glibc", "2.39-0ubuntu8"), True),
+        ("linux", ("glibc", "2.35-0ubuntu3"), True),
         ("win32", ("", ""), False),
     ],
 )
@@ -584,8 +584,8 @@ def test_noninteractive_backend_switch_requires_explicit_flag(
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
     monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -748,8 +748,8 @@ def test_cli_setup_macos_offers_falkor_with_untested_warning(
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
     monkeypatch.setattr(cli_setup.sys, "platform", "darwin")
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 

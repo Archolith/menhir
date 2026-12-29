@@ -362,11 +362,11 @@ Before you store anything, [`docs/your-data.md`](docs/your-data.md) lists what M
 - A graph store, one of:
   - **Embedded FalkorDBLite (experimental)**: no Docker and no database server. It comes with the
     `archolith-menhir[falkor]` extra and keeps the graph in one file in the state directory. It
-    needs Linux with glibc 2.39 or newer, natively or under WSL2 (Debian 13, Ubuntu 24.04 and
-    newer); macOS is untested. Native Windows and older Linux, Debian 12 and Ubuntu 22.04
-    included, must use Neo4j (`menhir setup` checks this). FalkorDB ships experimental. Neo4j is
+    needs Linux with glibc 2.34 or newer, natively or under WSL2 (Debian 12, Ubuntu 22.04 and
+    newer); macOS is untested. Native Windows and older Linux must use Neo4j (`menhir setup`
+    checks this). FalkorDB ships experimental. Neo4j is
     the supported default; use Neo4j for data you depend on. Some features differ between
-    backends. The extra pulls upstream FalkorDB and Redis
+    backends. The extra pulls upstream FalkorDB and Valkey
     binaries under their own licenses ([post-install](docs/post-install.md)).
   - **Neo4j** 2026.11 or newer with APOC. Neo4j 5 is no longer supported; an existing database
     [upgrades one way](docs/post-install.md#moving-from-neo4j-5).

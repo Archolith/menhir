@@ -36,14 +36,14 @@ graph, and setup can choose it.
 ## Decision
 
 1. **Neo4j 5 stays the default.** `resolve_effective_backend` falls back to `neo4j`
-   (`config/graph_backend_config.py`). Native Windows and Linux below glibc 2.39 must use Neo4j;
+   (`config/graph_backend_config.py`). Native Windows and Linux below glibc 2.34 must use Neo4j;
    setup refuses Falkor there (`cli/cli_setup_falkor.py`). macOS is offered with a warning as
    untested.
 2. **FalkorDBLite is opt-in.** It comes from the optional `falkor` extra with an exact
    `falkordblite` pin, is selected by `menhir setup --backend falkor` or
    `MENHIR_GRAPH_BACKEND=falkor`, and setup checks the installed version with
    `falkor_runtime_status`. Menhir
-   ships no FalkorDB or Redis binaries and builds no custom wheels; the licenses of what the
+   ships no FalkorDB or Valkey binaries and builds no custom wheels; the licenses of what the
    extra pulls in are listed in `docs/post-install.md` (owner decision 2026-12-07, project
    memory).
 3. **It runs inside Menhir through the same seams as Neo4j.** `FalkorLiteRepository`
