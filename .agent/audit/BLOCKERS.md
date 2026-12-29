@@ -23,6 +23,22 @@ The [S1.1.4 review](records/9877f7b8-47af-4d0a-bbc5-0d5619c15872.json) predates 
 
 The [S1.1.6 review](records/d28f9397-2c5d-4467-9eab-807ab80df5aa.json) distinguishes source inspection from live execution. The 25 lease races verified local file ownership only.
 
+### S1.1.6 A01 recheck at `afbf53f6f` (2026-12-28)
+
+The registered archive tools call `StagingReceiver.put_chunk`, which sets `SEALED` on the final chunk
+(`src/menhir/snapshot/receive.py:565`). The upload client reads status and returns an upload receipt
+(`upload_client.py:332-349`). No production caller was found for `run_extraction`, `shadow_scan` or
+`promote_snapshot`. Only `promote_snapshot` calls `publish_root` in production source.
+
+Four offline tests passed in `tests/mcp/test_snapshot_staging_tools.py` and
+`tests/snapshot/test_snapshot_receive.py` covering registration, the staging import and call boundary,
+the MCP upload round trip and the receiver's terminal state.
+
+The [December decision](../plans/menhir-mcp-snapshot-ingest-2026-09-16.md) supersedes the archive
+milestones. The [proposed observation path](../plans/menhir-snapshot-wiring-to-working-sync-2026-09-20.md)
+skips archive extraction. Keep A01 blocked pending an approved scope decision for the archive path
+or evidence that a supported archive upload reaches the canonical view.
+
 ## Maintenance
 
 Before adding an environment blocker, [check the exact test in CI](README.md#before-filing-a-blocked-test) with the pinned snapshot. Record the result or the lookup limitation.
