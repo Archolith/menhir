@@ -7,7 +7,6 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 | Unit | Check | What remains unverified | Evidence needed to clear the blocker |
 | --- | --- | --- | --- |
 | S1.1.6 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
-| S1.1.6 | X02 | Caller and project binding across staging and publication | Trace the principal and namespace into the selected project. Use separate projects and scopes to verify that neither can publish into or retrieve the other's view. |
 
 ## Resolved checks
 
@@ -16,6 +15,7 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 | S1.1.4 | A07 | 2026-12-28 | Pass | [Review](records/6f7c1a1d-9696-481b-9594-7532a89707a5.json) and [Windows CI](https://github.com/Archolith/menhir/actions/runs/52146025803/job/161245994583) confirm that only real/a.py appeared and the junction added zero omitted files. |
 | S1.1.6 | A01 | 2026-12-28 | Pass within approved scope | [Review](records/1e13079d-5d18-48df-94f8-42a77576dc8a.json) traces plain sync to the sealed receipt. The owner excluded server-side archive processing before release. |
 | S1.1.6 | A09 | 2026-12-28 | Pass | [Review](records/bcf734a0-59bc-4e93-8223-5fb602298419.json) verifies the staging-only archive controls after the owner excluded server-side ZIP processing before release. |
+| S1.1.6 | X02 | 2026-12-29 | Pass | [Review](records/735b5653-5737-4dcd-9cea-ae4505cb9622.json) verifies separate checkout identities, scoped updates, reads and cleanup for the supported observation path. |
 
 ## Evidence and follow-up
 
@@ -46,6 +46,20 @@ retained tools after switching off, and sealed uploads in every enabled mode inc
 the `staging` spelling. The tests fail if staging opens the ZIP, calls the extraction
 worker, requests a backend or invokes promotion. All 68 focused offline tests passed.
 The A09 verdict covers only this boundary.
+
+### S1.1.6 X02 resolution at `e11e07117` (2026-12-29)
+
+Two checkouts can have the same folder name. Each needs a distinct structure name.
+A second checkout claiming an occupied name was refused, and a different repository
+could not take over an existing checkout. Tests verified the same root on different
+hosts and preserved the second project's graph when a file disappeared from the first.
+Unhosting stops new observations for that repository and retains the stored projects.
+
+The [original finding](records/b48c05c5-bf0a-40f1-9eda-37a20d20d662.json) concerned a stale
+`DEFINES` link to another project's symbol. The writer now checks the symbol's ownership
+before counting or deleting it. [CI on the reviewed commit](https://github.com/Archolith/menhir/actions/runs/52464392940)
+tested the graph behavior. Separate offline tests covered principal and namespace checks
+at staging. The review covers project organization and makes no tenant isolation claim.
 
 ## Maintenance
 
