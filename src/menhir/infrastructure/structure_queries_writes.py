@@ -227,6 +227,7 @@ class StructureWritesMixin:
                         MATCH (f:Entity {{structure_path: path}})
                         WHERE {owner}
                         MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                        WHERE {self._joined_symbol_owner(project_id)}
                         DETACH DELETE sym
                         """,
                         {

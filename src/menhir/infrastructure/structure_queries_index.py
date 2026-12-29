@@ -309,6 +309,9 @@ class IndexMixin:
             MATCH (f:Entity {structure_project: $project, structure_path: path})
             WHERE f.symbols_truncated = true
             OPTIONAL MATCH (f)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
+            WHERE s.structure_project_id = f.structure_project_id
+               OR ((s.structure_project_id IS NULL OR f.structure_project_id IS NULL)
+                   AND s.structure_project = $project)
             WITH path, count(s) AS functions
             WHERE functions = 0
             RETURN path
@@ -550,6 +553,14 @@ class IndexMixin:
             f"{alias}.structure_project_id = $project_id",
             f"{alias}.structure_project_id IS NULL AND {alias}.structure_project = $project",
         )
+
+    def _joined_symbol_owner(self, project_id: str | None) -> str:
+        """A DEFINES edge does not establish ownership of its target.
+
+        Keep separate indexed lookups for the file. For a symbol reached by traversal,
+        either arm may match regardless of whether the file itself is legacy.
+        """
+        return "(" + " OR ".join(self._owner_arms("sym", project_id)) + ")"
 
     def _owner_params(self, project_name: str, project_id: str | None) -> dict[str, Any]:
         """The parameters both arms read. Values stay parameterised; only the predicate is spliced."""

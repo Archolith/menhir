@@ -34,6 +34,7 @@ class RetireMixin:
                 MATCH (n:Entity)
                 WHERE {owner} AND {condition}
                 MATCH (n)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                WHERE {self._joined_symbol_owner(project_id)}
                 DETACH DELETE sym
                 """,
                 values,

@@ -60,6 +60,7 @@ class FolderSaveMixin:
                 MATCH (f:Entity {{structure_path: path}})
                 WHERE {owner}
                 MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                WHERE {self._joined_symbol_owner(project_id)}
                 RETURN sym.structure_path AS symbol
                 """,
                 {**self._owner_params(project_name, project_id), "paths": files},
@@ -79,6 +80,7 @@ class FolderSaveMixin:
                 MATCH (f:Entity {{structure_path: path}})
                 WHERE {owner}
                 MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                WHERE {self._joined_symbol_owner(project_id)}
                 RETURN path, count(sym) AS symbols
                 """,
                 {**self._owner_params(project_name, project_id), "paths": files},
@@ -179,7 +181,7 @@ class FolderSaveMixin:
                 MATCH (f:Entity {{structure_path: file.path}})
                 WHERE {owner}
                 MATCH (f)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
-                WHERE NOT sym.structure_path IN file.keep
+                WHERE {self._joined_symbol_owner(project_id)} AND NOT sym.structure_path IN file.keep
                 DETACH DELETE sym
                 """,
                 {

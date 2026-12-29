@@ -181,6 +181,18 @@ def test_adopt_statements_exclude_bound_identities() -> None:
         )
 
 
+def test_adoption_deletes_only_symbols_owned_by_the_losing_row() -> None:
+    (delete,) = [
+        _compact(query) for query in AdoptMixin._adopt_statements() if "DETACH DELETE s" in query
+    ]
+    assert delete.endswith(
+        "WHERE s.structure_project = old.structure_project "
+        "AND (s.structure_project_id = old.structure_project_id "
+        "OR (s.structure_project_id IS NULL AND old.structure_project_id IS NULL)) "
+        "AND NOT (kept)-[:DEFINES]->(s) DETACH DELETE s"
+    )
+
+
 def test_adopt_statement_order_merges_duplicates_before_stamping() -> None:
     statements = AdoptMixin._adopt_statements()
     compacted = [_compact(query) for query in statements]
