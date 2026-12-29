@@ -19,6 +19,16 @@ SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "menhir"
 # Every entry must name one of the three kinds: BOUNDED, NEO4J-ONLY or NOT-TEXT.
 ALLOWED: dict[tuple[str, str, int], str] = {
     (
+        "infrastructure/correlation_queries_snapshots.py",
+        "counts[2] + counts[4]",
+        1,
+    ): "NOT-TEXT: adds two edge counts.",
+    (
+        "infrastructure/correlation_queries_snapshots.py",
+        "counts[3] + counts[5]",
+        1,
+    ): "NOT-TEXT: adds two edge counts.",
+    (
         "infrastructure/memory_queries_erasure.py",
         r"$operation_id + '\u001f'",
         1,

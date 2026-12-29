@@ -13,6 +13,7 @@ from typing import Any
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER
 from menhir.domain.namespace import normalize_namespace, tenant_scope_cypher, tenant_scope_params
+from menhir.infrastructure.cypher_dialect import NEO4J
 
 _OCCURRENCE_FIELDS = """
        a.assertion_id AS assertion_id, a.subject_uuid AS subject_uuid,
@@ -231,7 +232,7 @@ class CountDecisionRepository:
               AND a.assertion_id <> p.id AND a.count_key_embedding IS NOT NULL
               AND a.count_key_embed_version = $ev
               AND size(a.count_key_embedding) = size(p.vec)
-            WITH p, a, vector.similarity.cosine(a.count_key_embedding, p.vec) AS cos
+            WITH p, a, """ + NEO4J.cosine_similarity("a.count_key_embedding", "p.vec") + """ AS cos
             WHERE cos IS NOT NULL AND cos >= $min
             WITH p, a, cos ORDER BY cos DESC, a.assertion_id ASC
             WITH p, collect({a: a, cos: cos})[0..$per] AS hits

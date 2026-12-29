@@ -530,7 +530,10 @@ class FalkorCountDecisionRepository:
             if na <= 0.0 or nb <= 0.0:
                 return None
             # Match Neo4j vector.similarity.cosine(): (1 + raw_cosine) / 2 in [0.0, 1.0].
-            return max(0.0, min(1.0, (1.0 + (dot / (na * nb))) / 2.0))
+            score = max(0.0, min(1.0, (1.0 + (dot / (na * nb))) / 2.0))
+            # Round half away from zero like Cypher's round() on this non-negative score, so
+            # ties match the graph queries instead of breaking on ~1e-8 float noise.
+            return math.floor(score * 1000000.0 + 0.5) / 1000000.0
 
         out: list[dict[str, Any]] = []
         for p in payload:

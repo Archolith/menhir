@@ -20,6 +20,7 @@ from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.infrastructure import graphiti_vector_search as gvs
 from menhir.infrastructure import vector_indexes as vi
+from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
 from menhir.infrastructure.vector_indexes import (
@@ -114,6 +115,44 @@ def test_min_score_none_means_no_threshold() -> None:
     # With a threshold of 0.99 this would be complete; without one it must not be.
     assert _complete(lowest_index_score=0.55, margin=0.02, min_score=0.99, exact_scores=[])
     assert not _complete(lowest_index_score=0.55, margin=0.02, min_score=None, exact_scores=[])
+
+
+def test_incomplete_when_limit_th_row_ties_bound() -> None:
+    # 0.55 + 0.02 = 0.57 exactly; a tied unseen row could win the uuid tie-break, so the tie asks
+    # for more candidates instead of being accepted (closes audit finding b72a06bf/F01).
+    assert not _complete(
+        lowest_index_score=0.55, margin=0.02, min_score=0.1, exact_scores=[0.9, 0.8, 0.57], limit=3
+    )
+
+
+def test_complete_when_limit_th_row_strictly_above_bound() -> None:
+    # One 6-decimal unit above the bound 0.57 (the float-noise guard keeps 0.55 + 0.02 at 0.57).
+    assert _complete(
+        lowest_index_score=0.55, margin=0.02, min_score=0.1, exact_scores=[0.9, 0.8, 0.570001], limit=3
+    )
+
+
+def test_bound_is_rounded_up_to_six_decimals() -> None:
+    # 0.5555551 + 0.02 = 0.5755551 rounds UP to 0.575556, not down to 0.575555.
+    assert not _complete(
+        lowest_index_score=0.5555551,
+        margin=0.02,
+        min_score=0.1,
+        exact_scores=[0.9, 0.8, 0.575556],
+        limit=3,
+    )
+    assert _complete(
+        lowest_index_score=0.5555551,
+        margin=0.02,
+        min_score=0.1,
+        exact_scores=[0.9, 0.8, 0.575557],
+        limit=3,
+    )
+
+
+def test_min_score_test_uses_rounded_up_bound() -> None:
+    # Rounded-up bound 0.575556 <= min_score: no unseen row can pass the scan's strict '>'.
+    assert _complete(lowest_index_score=0.5555551, margin=0.02, min_score=0.575556, exact_scores=[])
 
 
 # ---------------------------------------------------------------------------
@@ -929,7 +968,11 @@ async def test_node_search_index_path_omits_group_clause_when_group_ids_none(
     query = driver.calls[2][0]
     assert "n.group_id IN $group_ids" not in query
     # No filters: no WHERE between the index call's WITH and the rescore WITH.
-    assert " WITH n WITH n, vector.similarity.cosine(n.name_embedding, $search_vector) AS score " in query
+    assert (
+        " WITH n WITH n, "
+        + NEO4J.cosine_similarity("n.name_embedding", "$search_vector")
+        + " AS score "
+    ) in query
     assert "group_ids" not in driver.calls[2][1]
 
 

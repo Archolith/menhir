@@ -31,9 +31,8 @@ class RetireMixin:
             values = {**self._owner_params(project_name, project_id), **params}
             self.neo4j.execute(
                 f"""
-                MATCH (n:Entity)
-                WHERE {owner} AND {condition}
-                MATCH (n)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                MATCH (n:Entity)-[:DEFINES]->(sym:Entity {{structure_role: 'symbol'}})
+                WHERE {owner} AND ({condition})
                 DETACH DELETE sym
                 """,
                 values,

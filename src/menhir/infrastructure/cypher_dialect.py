@@ -61,8 +61,11 @@ of them correctly):
 * Split match: ``WITH``/``UNWIND``, then ``MATCH (n ...)`` on its own, then a ``MATCH`` that
   travels from ``n``, silently loses the incoming rows. Put both patterns in one ``MATCH``, or a
   ``WITH`` between them.
-* Two pattern lists (pattern comprehensions) in one projection silently lose data. Give each its
-  own ``WITH``.
+* A pattern list (pattern comprehension) filtered on its relationship, such as
+  ``[(a)-[r]->(b) WHERE type(r) = $t | ...]``, can come back empty when another pattern list
+  shares its projection. Lists filtered only on nodes are not affected. Give the
+  relationship-filtered list its own ``WITH``. ``tests/infrastructure/test_falkor_query_shapes.py``
+  checks this and the split match across ``src/menhir``.
 
 Not differences (checked live, do not adapt): a ``;`` inside a ``//`` comment, and
 ``NOT x IN list`` precedence and NULL handling, behave the same on both engines.
@@ -254,16 +257,20 @@ class CypherDialect:
         return expr
 
     def cosine_similarity(self, stored: str, query: str) -> str:
-        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale.
+        """Cosine similarity on Neo4j's ``(1 + cos) / 2`` scale, rounded to 6 decimals.
 
-        Neo4j reports that scale directly. FalkorDB's ``vec.cosineDistance`` is ``1 - cos``, so
-        convert it; ``stored`` must already be a vector expression on that engine, so wrap a
-        plain-list property with ``vector()`` first.
+        Both engines round to 6 decimals: scores that tie mathematically can differ by about
+        1e-8 on FalkorDB, which breaks the tie by score instead of by uuid. A NULL vector gives
+        NULL. Neo4j reports the scale directly. FalkorDB's ``vec.cosineDistance`` is
+        ``1 - cos``, so convert it; ``stored`` must already be a vector expression on that
+        engine, so wrap a plain-list property with ``vector()`` first.
         """
         if self.native:
             right = self.vector(query)
-            return f"(2 - vec.cosineDistance({stored}, {right})) / 2"
-        return f"vector.similarity.cosine({stored}, {query})"
+            raw = f"(2 - vec.cosineDistance({stored}, {right})) / 2"
+            return f"round(({raw}) * 1000000.0) / 1000000.0"
+        raw = f"vector.similarity.cosine({stored}, {query})"
+        return f"round(({raw}) * 1000000.0) / 1000000.0"
 
     def join_text(self, parts: Sequence[str]) -> str:
         """Join text expressions without FalkorDB's 512-byte ``+`` limit.

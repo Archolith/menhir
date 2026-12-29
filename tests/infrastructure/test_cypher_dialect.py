@@ -237,9 +237,12 @@ def test_shared_repositories_follow_cypher_engine_marker_not_isinstance() -> Non
 
 
 def test_cosine_similarity() -> None:
-    assert NEO4J.cosine_similarity("n.v", "$q") == "vector.similarity.cosine(n.v, $q)"
+    # Both engines round to 6 decimals so mathematically tied scores compare equal.
+    assert NEO4J.cosine_similarity("n.v", "$q") == (
+        "round((vector.similarity.cosine(n.v, $q)) * 1000000.0) / 1000000.0"
+    )
     assert FALKOR.cosine_similarity("n.v", "$q") == (
-        "(2 - vec.cosineDistance(n.v, vecf32($q))) / 2"
+        "round(((2 - vec.cosineDistance(n.v, vecf32($q))) / 2) * 1000000.0) / 1000000.0"
     )
 
 

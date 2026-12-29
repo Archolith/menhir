@@ -33,6 +33,7 @@ from graphiti_core.search.search_filters import (
 )
 
 from menhir.infrastructure import graphiti_keyword_search as keyword_search
+from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_fulltext_ranking import (
     load_entities_by_uuid,
@@ -302,8 +303,8 @@ class MenhirSearchOperations(SearchOperations):
                 ann_call(ENTITY_NAME_EMBEDDING, "n", "search_vector")
                 + " WITH n"
                 + _where(filter_queries)
-                + " WITH n, vector.similarity.cosine(n.name_embedding, $search_vector) AS score "
-                "WHERE score > $min_score RETURN "
+                + " WITH n, " + NEO4J.cosine_similarity("n.name_embedding", "$search_vector")
+                + " AS score WHERE score > $min_score RETURN "
                 + get_entity_node_return_query(driver.provider)
                 + ", score ORDER BY score DESC, n.uuid ASC LIMIT $limit"
             )
@@ -373,8 +374,9 @@ class MenhirSearchOperations(SearchOperations):
                 # e is bound: this projects its endpoints, it does not search.
                 + " MATCH (n:Entity)-[e]->(m:Entity)"
                 + _where(filter_queries)
-                + " WITH DISTINCT e, n, m, vector.similarity.cosine(e.fact_embedding, $search_vector) AS score "
-                "WHERE score > $min_score RETURN "
+                + " WITH DISTINCT e, n, m, "
+                + NEO4J.cosine_similarity("e.fact_embedding", "$search_vector")
+                + " AS score WHERE score > $min_score RETURN "
                 + get_entity_edge_return_query(driver.provider)
                 + ", score ORDER BY score DESC, e.uuid ASC LIMIT $limit"
             )
