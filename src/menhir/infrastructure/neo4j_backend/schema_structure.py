@@ -30,7 +30,7 @@ class SchemaStructureMixin:
     """Schema bootstrap and structure publication delegates."""
 
     def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
-        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS, reported_constraint_type
 
         required = _required_index_names(require_graphiti)
         rows = self._store.execute(
@@ -61,7 +61,7 @@ class SchemaStructureMixin:
         )
         actual_constraints = {
             str(row.get("name") or ""): (
-                str(row.get("type") or ""),
+                reported_constraint_type(row.get("type")),
                 str(row.get("entityType") or ""),
                 tuple(str(value) for value in (row.get("labelsOrTypes") or [])),
                 tuple(str(value) for value in (row.get("properties") or [])),

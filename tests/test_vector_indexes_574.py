@@ -329,21 +329,19 @@ def test_ensure_relationship_spec_ddl_shape() -> None:
     assert "FOR (n:Entity) ON n.name_embedding" in node
 
 
-def test_ensure_retries_without_quantization_option() -> None:
-    execute = _Exec(create_failures={0: RuntimeError("unsupported option")})
+def test_ensure_never_falls_back_to_the_compressed_server_default() -> None:
+    execute = _Exec(create_failures={0: RuntimeError("temporary failure")})
     report = ensure_vector_indexes(execute, 8)
-    assert report[VECTOR_INDEX_SPECS[0].name] == "created"
-    first, second = execute.creates[0], execute.creates[1]
-    assert "quantization" in first
-    assert "quantization" not in second
-    assert VECTOR_INDEX_SPECS[0].name in second
+    assert report[VECTOR_INDEX_SPECS[0].name] == "error:RuntimeError"
+    assert all("`vector.quantization.enabled`: false" in ddl for ddl in execute.creates)
+    assert len(execute.creates) == len(VECTOR_INDEX_SPECS)
 
 
-def test_ensure_both_attempts_failing_reports_error_and_does_not_raise() -> None:
+def test_ensure_failing_reports_error_and_does_not_raise() -> None:
     execute = _Exec(fail_all_creates=True)
     report = ensure_vector_indexes(execute, 8)
     assert report == {spec.name: "error:ValueError" for spec in VECTOR_INDEX_SPECS}
-    assert len(execute.creates) == 2 * len(VECTOR_INDEX_SPECS)
+    assert len(execute.creates) == len(VECTOR_INDEX_SPECS)
 
 
 def test_ensure_unknown_dimensions_skips() -> None:

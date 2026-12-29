@@ -188,9 +188,11 @@ class FolderSaveMixin:
     def delete_directories(self, project_name: str, paths: list[str], project_id: str | None) -> None:
         """Delete folders that are gone, and retire one that a memory or todo points at (#910)."""
         for owner in self._owner_arms("d", project_id):
-            # A folder that comes back finds its row again, and must not look saved.
+            # A folder that comes back finds its row again, and must not look saved. Writing the
+            # label holds off new links to the row until the delete below commits.
             self.neo4j.execute(
-                f"MATCH (d:Entity) WHERE {owner} AND d.structure_path IN $paths SET d.folder_digest = null",
+                f"MATCH (d:Entity) WHERE {owner} AND d.structure_path IN $paths "
+                "SET d:Entity, d.folder_digest = null",
                 {**self._owner_params(project_name, project_id), "paths": paths},
             )
         self._retire_rows(
