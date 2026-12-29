@@ -46,7 +46,7 @@ EARLIER = datetime(2026, 3, 1, 12, 0, 0, 123456, tzinfo=UTC)
 
 #: The write that locks a retired row, as the collector's first statement issues it. The retire
 #: statement also sets structure_role to removed_file, and is told apart by clearing file_mtime.
-_COLLECT_LOCK = "SET n.structure_role = 'removed_file'"
+_COLLECT_LOCK = "SET n:Entity, n.structure_role = 'removed_file'"
 
 
 @pytest.fixture(params=["whole", "by folder"], autouse=True)
@@ -61,7 +61,11 @@ def way_of_saving(request, monkeypatch):
 @pytest.fixture(params=["neo4j", "falkor"])
 def engine_repo(request, tmp_path):
     if request.param == "neo4j":
-        yield request.getfixturevalue("test_neo4j_repo")
+        repo = request.getfixturevalue("test_neo4j_repo")
+        # A real install has this index, and a delete can fail only when it is there (#1852).
+        repo.execute("CREATE INDEX entity_structure_role_idx IF NOT EXISTS FOR (n:Entity) ON (n.structure_role)")
+        repo.execute("CALL db.awaitIndexes(60)")
+        yield repo
         return
     pytest.importorskip("redislite.falkordb_client")
     from menhir.infrastructure.falkor import FalkorLiteRepository
@@ -615,6 +619,37 @@ def test_an_unlinked_removed_file_and_its_symbols_are_collected(engine_repo, tmp
         assert _symbols(engine_repo, other_uuid) == ["pkg/other.py::omega"]
     finally:
         _drop_names(engine_repo, [name], [project_id])
+
+
+def test_a_removed_file_is_collected_when_the_role_index_is_used(engine_repo, tmp_path) -> None:
+    """Neo4j's role index still returns a row this transaction retired and then deleted (#1852)."""
+    name, project_id = _fresh("c4-index")
+    root = (tmp_path / "proj").resolve()
+    for rel in ("orphan.py", "pkg/orphan2.py", "pkg/other.py"):
+        _write_file(root, rel, "def omega():\n    return 2\n")
+    claim = _identity(engine_repo, project_id, root)
+    stranger = f"{project_id}-stranger"
+    _identity(engine_repo, stranger, (tmp_path / "theirs").resolve())
+    try:
+        _publish_tree(engine_repo, root, name, claim)
+        # Retired rows from before identity stamps, and of another project with the same name.
+        for path, owner in (("legacy.py", None), ("theirs.py", stranger)):
+            engine_repo.execute(
+                """CREATE (n:Entity {uuid: $uuid, structure_project: $p, structure_path: $path,
+                structure_role: 'removed_file', name: $path}) SET n.structure_project_id = $owner""",
+                {"uuid": str(uuid.uuid4()), "p": name, "path": path, "owner": owner},
+            )
+        (root / "orphan.py").unlink()
+        (root / "pkg/orphan2.py").unlink()
+
+        _publish_tree(engine_repo, root, name, claim)
+
+        for gone in ("orphan.py", "pkg/orphan2.py", "legacy.py"):
+            assert _rows_at(engine_repo, name, gone) == [], gone
+        assert len(_rows_at(engine_repo, name, "pkg/other.py")) == 1
+        assert len(_rows_at(engine_repo, name, "theirs.py")) == 1, "another project's row is not ours"
+    finally:
+        _drop_names(engine_repo, [name], [project_id, stranger])
 
 
 def test_a_removed_file_row_is_collected_once_its_memory_is_gone(engine_repo, tmp_path) -> None:

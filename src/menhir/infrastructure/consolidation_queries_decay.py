@@ -393,7 +393,8 @@ class DecayMixin:
         query = f"""
             MATCH (n:Entity {{uuid: $node_uuid}})
             WHERE {harmful_automatic_mutation_allowed_cypher("n")}
-            SET n._decay_delete_lock = true
+            // The label write also holds off new links, which the gate below compares.
+            SET n:Entity, n._decay_delete_lock = true
             REMOVE n._decay_delete_lock
             WITH n
             // Re-check under the lock: a concurrent rehydrate or recall may have changed the node.

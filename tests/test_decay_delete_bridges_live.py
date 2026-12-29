@@ -482,3 +482,37 @@ def test_a_change_committed_while_the_delete_waits_for_the_lock_refuses_it(
     assert _exists(live_repo, ids["n"])
     assert _bridges(live_repo, ids["n"]) == []
     assert coord.journal.get(results[0]["op_id"])["state"] == "COMMITTED"
+
+
+def test_a_link_written_before_the_delete_took_its_lock_refuses_it(live_repo, tag):
+    """The gate cannot see an uncommitted link, so the lock itself must wait for it.
+
+    From Neo4j 2026.11 a property write does not wait for one, and the delete destroyed the link.
+    """
+    ids = _seed(live_repo, tag, {"n": _removed(), "a": dict(_LIVE)})
+    gate = {**_GATE, **_read(live_repo, ids["n"])}
+    linked, proceed = threading.Event(), threading.Event()
+
+    def link(tx):
+        tx.execute(
+            "MATCH (n:Entity {uuid:$n}), (a:Entity {uuid:$a}) CREATE (a)-[:RELATES_TO]->(n)",
+            {"n": ids["n"], "a": ids["a"]},
+        )
+        linked.set()
+        proceed.wait(30)
+
+    rival = threading.Thread(target=lambda: live_repo.execute_write(link))
+    rival.start()
+    assert linked.wait(30)
+    results: list[dict] = []
+    deleter = threading.Thread(target=lambda: results.append(
+        ConsolidationRepository(live_repo).bridge_and_delete(ids["n"], **gate)))
+    deleter.start()
+    time.sleep(2.0)
+    proceed.set()
+    rival.join(60)
+    deleter.join(60)
+
+    assert len(results) == 1 and results[0]["deleted"] == 0
+    assert _exists(live_repo, ids["n"])
+    assert _edges_between(live_repo, ids["a"], ids["n"]) == 1

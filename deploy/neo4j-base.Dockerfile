@@ -1,18 +1,10 @@
 # Menhir production Neo4j image. The upstream database image is fixed by
-# digest; OS packages with available security fixes are upgraded to exact
-# versions. Publish and deploy only the scanned output digest.
-FROM neo4j:5.26-community@sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
+# digest. When Debian has security fixes the image lacks, upgrade those packages
+# here to exact versions (none on 2026-12-28). Publish and deploy only the scanned output digest.
+FROM neo4j:2026.11.0-community@sha256:cc4a557fe6ca37e102b27f2955cacc761d5eb7429d1c7d44da85f3cf28f80fea
 
-LABEL org.opencontainers.image.base.digest="sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d" \
-      org.opencontainers.image.title="Menhir Neo4j 5.26.30 patched release image" \
+LABEL org.opencontainers.image.base.digest="sha256:cc4a557fe6ca37e102b27f2955cacc761d5eb7429d1c7d44da85f3cf28f80fea" \
+      org.opencontainers.image.title="Menhir Neo4j 2026.11.0 release image" \
       org.opencontainers.image.vendor="Archolith"
 
-USER root
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y \
-        libssl3t64=3.5.7-1~deb13u2 \
-        linux-libc-dev=6.12.107-1 \
-        openssl=3.5.7-1~deb13u2 \
-        openssl-provider-legacy=3.5.7-1~deb13u2 \
-    && rm -rf /var/lib/apt/lists/*
 USER neo4j

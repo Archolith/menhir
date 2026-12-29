@@ -465,7 +465,8 @@ class CorrelationSplitMixin:
         query = f"""
             MATCH (low:Entity {{uuid: $low_uuid}})
             MATCH (high:Entity {{uuid: $high_uuid}})
-            SET low._merge_lock = true, high._merge_lock = true
+            // The label write also holds off new links: one of the two is deleted below.
+            SET low:Entity, high:Entity, low._merge_lock = true, high._merge_lock = true
             REMOVE low._merge_lock, high._merge_lock
             WITH low, high
             WITH CASE WHEN low.uuid = $original_uuid THEN low ELSE high END AS o,

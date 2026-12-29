@@ -117,8 +117,9 @@ class AdoptMixin:
         return [
             _MOVE_OWN_ROWS,
             # Lock the losing rows before their links are read: on Neo4j a link committed between the
-            # moves and the delete would otherwise be deleted with the row.
-            _DUPLICATES + "    SET old.structure_role = old.structure_role\n",
+            # moves and the delete would otherwise be deleted with the row. It must write a label: from
+            # Neo4j 2026.11 a property write no longer holds off new links.
+            _DUPLICATES + "    SET old:Entity, old.structure_role = old.structure_role\n",
             # A name-keyed edge write can link both file rows to one live symbol, so keep that one.
             _DUPLICATES
             + """

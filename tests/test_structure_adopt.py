@@ -237,7 +237,7 @@ def test_the_losing_rows_are_locked_after_the_move_before_any_link_read() -> Non
     locks = [
         i
         for i, query in enumerate(compacted)
-        if "SET old.structure_role = old.structure_role" in query
+        if "SET old:Entity, old.structure_role = old.structure_role" in query
     ]
     assert len(locks) == 1
     markers = (

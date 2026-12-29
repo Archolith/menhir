@@ -9,7 +9,7 @@ This harness pushes Menhir's projection extension runtime as hard as one machine
 ```bash
 # A disposable Neo4j, for example on a test box (bind it to localhost only):
 docker run -d --name menhir-projection-stress -p 127.0.0.1:17727:7687 \
-  -e NEO4J_AUTH=neo4j/testpassword neo4j:5-community
+  -e NEO4J_AUTH=neo4j/testpassword neo4j:2026.11.0-community
 
 python scripts/projection_stress/run.py --uri bolt://127.0.0.1:17727 --password testpassword --profile smoke
 python scripts/projection_stress/run.py --uri bolt://127.0.0.1:17727 --password testpassword --profile full
