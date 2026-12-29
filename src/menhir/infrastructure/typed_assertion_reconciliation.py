@@ -77,7 +77,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")  # the same scope, for the match after the locks
         rebind_nonce = uuidlib.uuid4().hex
-        rebind_key = "($op + '::' + a.assertion_id)"
+        rebind_key = "$op + '::' + a.assertion_id"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $absorbed}})
@@ -175,7 +175,7 @@ class TypedAssertionReconciliationMixin:
         ns_pred = self._CLAIM_IN_NAMESPACE if namespace is not None else ""
         ns_pred_again = ns_pred.replace("a0.", "a1.")
         now_expr = self._instant_expression(None)
-        rebind_key = "($op + '::' + a.assertion_id)"
+        rebind_key = "$op + '::' + a.assertion_id"
         rows = self._execute(
             f"""
             MATCH (a0:TypedAssertion {{subject_uuid: $original}})

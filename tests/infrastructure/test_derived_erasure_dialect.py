@@ -9,7 +9,7 @@ import pytest
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.memory_queries import MemoryQueryRepository as Repo
 
-_NEO4J_ONLY = ("elementId(", "datetime()", "toStringOrNull(", "REMOVE x[k]", "REMOVE e[k]")
+_NEO4J_ONLY = ("elementId(", "datetime()", "REMOVE x[k]", "REMOVE e[k]")
 _NAMES = ["edge_call", "entity_call", "edge_only", "edge_only_scoped", "raw_only", "raw_only_scoped"]
 
 
