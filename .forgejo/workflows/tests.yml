@@ -497,7 +497,8 @@ jobs:
     name: online-shard (${{ matrix.shard }})
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Files are split by test count, not duration, so one shard can draw most of the slow files.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -506,7 +507,7 @@ jobs:
       # One Neo4j per pytest-xdist worker (tests run unscoped DETACH DELETE; Community has one database).
       # Memory is capped because the runner host is memory-constrained.
       neo4j:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -520,7 +521,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       neo4j2:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -534,7 +535,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       neo4j3:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_PLUGINS: '["apoc"]'
@@ -721,7 +722,7 @@ jobs:
     timeout-minutes: 45
     services:
       neo4j:
-        image: neo4j:5-community
+        image: neo4j:2026.11.0-community
         env:
           NEO4J_AUTH: neo4j/testpassword
           NEO4J_server_memory_heap_max__size: 512m

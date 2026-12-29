@@ -319,8 +319,9 @@ class CorrelationMergeMixin:
             MATCH (survivor:Entity {uuid: $survivor_uuid})
             MATCH (absorbed:Entity {uuid: $absorbed_uuid})
             // Lock both nodes before reading them: promotion takes no journal lock, and a scope read
-            // before its commit would be written back over it.
-            SET survivor._merge_lock = true, absorbed._merge_lock = true
+            // before its commit would be written back over it. The label write also holds off new
+            // links to the row deleted below (tests/test_neo4j_delete_locks.py).
+            SET absorbed:Entity, survivor._merge_lock = true, absorbed._merge_lock = true
             REMOVE survivor._merge_lock, absorbed._merge_lock
             WITH survivor, absorbed
             // Defense in depth (plan Phase 3): repeat the MUTABLE material predicates inside the

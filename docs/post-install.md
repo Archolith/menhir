@@ -149,6 +149,22 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 (#423). Other gaps remain, including after a namespace erase (#895; see
 [what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet)).
 
+### Moving from Neo4j 5
+
+Menhir needs Neo4j 2026.11 or newer. Its first start upgrades a data volume made by Neo4j 5, and there is
+no way back, so make a backup first. With the container from the compose file, in a Linux, macOS or WSL
+shell:
+
+```bash
+docker stop menhir-neo4j
+mkdir -p neo4j-backup
+docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup" --entrypoint tar \
+  neo4j:5-community czf /backup/neo4j-data.tar.gz -C /data .
+```
+
+Then set `image: neo4j:2026.11.0-community` in the compose file and run `docker compose up -d`. Keep the
+backup until you have checked that your memories are there.
+
 ## 1b. Or do it in one step
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
@@ -159,7 +175,7 @@ are the same path taken manually.
 
 ## 2. Configure and verify the runtime
 
-Edit `.env` for one Neo4j 5.26+ + APOC instance and one supported LLM/embedding configuration. Never put
+Edit `.env` for one Neo4j 2026.11 + APOC instance and one supported LLM/embedding configuration. Never put
 real credentials in `.env.example` or an agent instruction file.
 
 Then run:

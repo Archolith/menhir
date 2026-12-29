@@ -44,7 +44,7 @@ case "$action" in
               -p ${BOLT_PORT}:7687 -p ${HTTP_PORT}:7474 \
               --tmpfs /data --tmpfs /logs \
               --restart unless-stopped \
-              neo4j:5-community >/dev/null && echo started"
+              neo4j:2026.11.0-community >/dev/null && echo started"
         echo "Test Neo4j on ${OVM_HOST}:${BOLT_PORT}. Point tests with:"
         echo "  MENHIR_TEST_NEO4J_URI=bolt://${OVM_HOST}:${BOLT_PORT} pytest --run-online"
         ;;

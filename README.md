@@ -368,9 +368,10 @@ Before you store anything, [`docs/your-data.md`](docs/your-data.md) lists what M
     the supported default; use Neo4j for data you depend on. Some features differ between
     backends. The extra pulls upstream FalkorDB and Redis
     binaries under their own licenses ([post-install](docs/post-install.md)).
-  - **Neo4j** 5.26 (LTS) or newer with APOC (queries use `CALL () {}` scoped subqueries and
-    dynamic labels, which need 5.26). `menhir up --compose-neo4j` starts one for you; you need
-    Docker on the machine running `menhir` for that, and nothing else.
+  - **Neo4j** 2026.11 or newer with APOC. Neo4j 5 is no longer supported; an existing database
+    [upgrades one way](docs/post-install.md#moving-from-neo4j-5).
+    `menhir up --compose-neo4j` starts one for you; you need Docker on the machine running
+    `menhir` for that, and nothing else.
 - a local OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM) or OpenAI
 
 ### Install and start
@@ -699,7 +700,9 @@ telemetry, and experimental flags.
 
 With `MENHIR_GRAPH_BACKEND=falkor`, skip this step: Menhir opens the embedded graph file itself.
 
-The root compose file starts a local Neo4j 5 (5.26+) instance with APOC:
+The root compose file starts a local Neo4j 2026.11.0 instance with APOC. If its data volume was
+made by Neo4j 5, the first start upgrades it for good, so
+[back it up first](docs/post-install.md#moving-from-neo4j-5):
 
 ```bash
 docker compose up -d

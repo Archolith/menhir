@@ -30,6 +30,8 @@ These instructions apply to the entire repository.
 - Treat stale structural anchors and incomplete indexes as inconclusive until current code is checked.
 <!-- /beacon -->
 - Use `.agent/workflows/feature_planning.md` before a semi-large or cross-cutting change.
+- Before writing a migration or keeping support for an older library or database, follow
+  `.agent/workflows/dependency_migrations.md`: check first whether a release ever shipped the old version.
 - Use `.agent/workflows/code_conventions.md` for code style and `.agent/maintenance.md` for changelog and
   closeout requirements.
 - Before changing an MCP tool, agent-facing text, setup or connection flow, a default, or user docs, read
