@@ -8,8 +8,9 @@ them itself and hands everything else -- and every vector search it cannot answe
 * The two vector searches come from a Neo4j vector index when that is safe (see
   ``vector_indexes``).
 * The four keyword searches (entity, fact, episode, community) are ranked by Menhir, identically
-  on Neo4j and on FalkorDB (see ``graphiti_keyword_search``), and share a limiter of four
-  concurrent searches per operations instance.
+  on Neo4j and on FalkorDB (see ``graphiti_keyword_search``), with Neo4j's BM25 formula over
+  whole-database word counts this instance keeps in memory (see ``keyword_statistics``). They
+  share a limiter of four concurrent searches per operations instance.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from menhir.infrastructure.graphiti_fulltext_ranking import (
     ranked_fulltext_lane,
 )
 from menhir.infrastructure.graphiti_keyword_search import KeywordSearchLimiter
+from menhir.infrastructure.keyword_statistics import KeywordStatistics
 from menhir.infrastructure.search_step_records import (
     SearchStepRecord,
     emit_search_step,
@@ -122,10 +124,21 @@ class MenhirSearchOperations(SearchOperations):
     def __init__(self) -> None:
         self._catalog = VectorIndexCatalog()
         self._keyword_limiter = KeywordSearchLimiter()
+        self._keyword_statistics = KeywordStatistics()
 
     @property
     def catalog(self) -> VectorIndexCatalog:
         return self._catalog
+
+    async def warm_keyword_statistics(self, driver: GraphDriver) -> None:
+        """Count the whole database's words for the entity and fact lanes, one after the other."""
+        await self._keyword_statistics.warm(
+            driver, (keyword_search.ENTITY_LANE, keyword_search.FACT_LANE)
+        )
+
+    async def close_keyword_statistics(self) -> None:
+        """Stop the statistics builds this instance started on the running loop."""
+        await self._keyword_statistics.close()
 
     async def node_fulltext_search(
         self,
@@ -142,7 +155,8 @@ class MenhirSearchOperations(SearchOperations):
         return await ranked_fulltext_lane(
             "node", query, search_filter, group_ids, limit,
             live=lambda: keyword_search.node_fulltext_search(
-                driver, query, search_filter, group_ids, limit, limiter=self._keyword_limiter
+                driver, query, search_filter, group_ids, limit,
+                limiter=self._keyword_limiter, statistics=self._keyword_statistics,
             ),
             load=lambda uuids: load_entities_by_uuid(driver, uuids, group_ids),
         )
@@ -162,7 +176,8 @@ class MenhirSearchOperations(SearchOperations):
         return await ranked_fulltext_lane(
             "edge", query, search_filter, group_ids, limit,
             live=lambda: keyword_search.edge_fulltext_search(
-                driver, query, search_filter, group_ids, limit, limiter=self._keyword_limiter
+                driver, query, search_filter, group_ids, limit,
+                limiter=self._keyword_limiter, statistics=self._keyword_statistics,
             ),
             load=lambda uuids: load_facts_by_uuid(driver, uuids, group_ids),
         )
@@ -176,7 +191,8 @@ class MenhirSearchOperations(SearchOperations):
     ) -> list[Any]:
         """Episode keyword search, ranked by Menhir on both providers."""
         return await keyword_search.episode_fulltext_search(
-            driver, query, SearchFilters(), group_ids, limit, limiter=self._keyword_limiter
+            driver, query, SearchFilters(), group_ids, limit,
+            limiter=self._keyword_limiter, statistics=self._keyword_statistics,
         )
 
     async def community_fulltext_search(
@@ -188,7 +204,8 @@ class MenhirSearchOperations(SearchOperations):
     ) -> list[Any]:
         """Community keyword search, ranked by Menhir on both providers."""
         return await keyword_search.community_fulltext_search(
-            driver, query, group_ids, limit, limiter=self._keyword_limiter
+            driver, query, group_ids, limit,
+            limiter=self._keyword_limiter, statistics=self._keyword_statistics,
         )
 
     async def _usable(self, driver: Any, spec: VectorIndexSpec, vector: list[float]) -> VectorIndexStatus | None:

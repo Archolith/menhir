@@ -3,7 +3,8 @@
 Each test seeds both databases at once, runs Graphiti's keyword search
 primitives through each backend's ``driver.search_ops``, and compares the
 ordered results.  The database only narrows candidates with a substring filter;
-Menhir ranks them in Python, so the engine-independent order must agree.
+Menhir ranks them in Python following Neo4j's Lucene BM25 formula with counts
+over the whole database, so the engine-independent order must agree.
 """
 
 from __future__ import annotations
@@ -26,11 +27,20 @@ from graphiti_core.search.search_filters import (
 
 from menhir.domain import keyword_ranking
 from menhir.infrastructure.graph_backend import build_graph_backend
+from menhir.infrastructure.search_step_records import (
+    SearchStepRecord,
+    search_step_sink,
+    set_search_step_sink,
+)
 
 pytestmark = [pytest.mark.online]
 
 _CREATED_AT = "2025-03-01T12:00:00+00:00"
 _BMP_BATCH = 4096
+_NODE_FULLTEXT_INDEX = (
+    "CREATE FULLTEXT INDEX node_name_and_summary IF NOT EXISTS "
+    "FOR (n:Entity) ON EACH [n.name, n.summary, n.group_id]"
+)
 
 _SearchSpec = tuple[str, str, SearchFilters | None, list[str] | None, int]
 
@@ -1037,3 +1047,93 @@ def test_search_scored_default_and_empty_groups_returns_same_order(
         ordered.append([uuid for uuid, _name, _score in results])
     assert ordered[0] == ordered[1]
     assert ordered[0][0] != f"weak-{ns}"
+
+
+def test_stop_words_and_a_repeated_word_give_the_same_order_on_both_databases(
+    stores: tuple[Any, Any], ns: str
+) -> None:
+    neo4j, _falkor = stores
+    texts = [
+        ("the zebra herd", "the zebra of the herd"),
+        ("zebra of the herd", "zebra herd of zebra"),
+        ("zebra zebra", "the herd of the zebra"),
+        ("the quiet herd", "of the zebra"),
+        ("zebra of the herd", "the zebra"),
+        ("the zebra zebra herd herd", "the of the zebra"),
+    ]
+    uuids = [f"zebra-entity-{index}-{ns}" for index in range(len(texts))]
+    for store in stores:
+        for uuid, (name, summary) in zip(uuids, texts):
+            _entity(
+                store,
+                uuid=uuid,
+                name=name,
+                summary=summary,
+                group_id=ns,
+                tag=ns,
+            )
+    _native_instants(neo4j, ns)
+    pairs = _run(stores, _spec("node", "the zebra of the zebra herd", group_ids=[ns]))
+    results = _assert_same_uuids(pairs)
+    assert sorted(results[0]) == sorted(uuids)
+
+
+def test_entity_scores_equal_neo4j_fulltext_scores_on_clean_data(
+    stores: tuple[Any, Any], ns: str
+) -> None:
+    """Menhir's entity scores match Neo4j's Lucene BM25 scores.
+
+    Needs clean data: no other row may hold the query words, because Neo4j scores with counts
+    over the whole database, and Menhir matches those counts only then.
+    """
+    neo4j, _falkor = stores
+    group = uuidlib.uuid4().hex
+    query = "quartz lantern meadow"
+    texts = [
+        ("quartz lantern", "meadow quartz quartz lantern"),
+        ("quartz quartz quartz", "meadow"),
+        ("lantern meadow", "quartz lantern meadow meadow"),
+        ("meadow lantern quartz", "quartz"),
+        ("quartz", "lantern meadow lantern meadow lantern"),
+        ("lantern", "meadow quartz meadow"),
+    ]
+    for index, (name, summary) in enumerate(texts):
+        _entity(
+            neo4j,
+            uuid=f"score-entity-{index}-{ns}",
+            name=name,
+            summary=summary,
+            group_id=group,
+            tag=ns,
+        )
+    _native_instants(neo4j, ns)
+    # Neo4j's index counts rows that were deleted or updated until it merges them away, which
+    # shifts its scores. An index built after the writes holds the live rows only.
+    neo4j.execute("DROP INDEX node_name_and_summary IF EXISTS")
+    neo4j.execute(_NODE_FULLTEXT_INDEX)
+    neo4j.execute("CALL db.awaitIndexes(300)")
+    rows = neo4j.execute(
+        "CALL db.index.fulltext.queryNodes('node_name_and_summary', $q) YIELD node, score "
+        "WHERE node.group_id = $group RETURN node.uuid AS uuid, score",
+        params={"q": query, "group": group},
+    )
+    neo4j_scores = {str(row["uuid"]): float(row["score"]) for row in rows}
+    assert len(neo4j_scores) == len(texts)
+    captured: list[SearchStepRecord] = []
+    previous = search_step_sink()
+    set_search_step_sink(captured.append)
+    try:
+        pairs = _run(stores, _spec("node", query, group_ids=[group]))
+    finally:
+        set_search_step_sink(previous)
+    menhir_uuids = [item.uuid for item in pairs[0][0]]
+    assert captured and isinstance(captured[0], SearchStepRecord)
+    record = captured[0]
+    assert record.lane == "keyword_entity"
+    assert [result[0] for result in record.results] == menhir_uuids
+    menhir_scores = {
+        uuid: score for uuid, _text_hash, score in record.results if score is not None
+    }
+    assert set(menhir_scores) == set(neo4j_scores)
+    for uuid, expected in neo4j_scores.items():
+        assert menhir_scores[uuid] == pytest.approx(expected, abs=1e-3)

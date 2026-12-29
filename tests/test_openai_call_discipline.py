@@ -78,6 +78,8 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
         2, "graph reads and a wait for a profile slot, no OpenAI call"),
     INFRA + "falkor_publish.py": (
         1, "bound on the settle barrier read after an interrupted Falkor publish (#1483); no OpenAI call"),
+    INFRA + "keyword_statistics.py": (
+        1, "bound on one page read of the keyword word counts; no OpenAI call"),
 }
 
 

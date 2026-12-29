@@ -9,7 +9,7 @@ import asyncio
 from contextlib import suppress
 from menhir.infrastructure.graph_backend import release_runtime_graph_store, runtime_graph_backend
 from menhir.infrastructure.telemetry import record_lifecycle_event
-from .runtime_support import _state
+from .runtime_support import _graphiti_search_driver, _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_scheduler import _stop_scheduler
 from menhir.services.unmatched_history_clear import STOP_WAIT_S, wait_out
@@ -30,6 +30,17 @@ async def _resolve_backend_or_release_store(built: object) -> object | None:
 
 def _clear_runtime_state() -> None:
     _state.clear_all()
+
+
+async def _close_keyword_statistics(built: object) -> None:
+    """Stop the keyword statistics builds before the drivers close; a failure only warns."""
+    try:
+        found = _graphiti_search_driver(built)
+        close = getattr(found[1], "close_keyword_statistics", None) if found else None
+        if close is not None:
+            await close()
+    except Exception as error:  # noqa: BLE001 - cleanup must still close the drivers
+        logger.warning("Closing the keyword statistics failed (%s)", type(error).__name__)
 
 
 async def _cleanup_built_artifacts(built: object) -> None:
@@ -67,6 +78,7 @@ async def _cleanup_built_artifacts(built: object) -> None:
                 state="failed",
             )
             logger.exception("recall_service shutdown failed")
+    await _close_keyword_statistics(built)
     if hasattr(built, "graphiti_client"):
         try:
             await built.graphiti_client.close()
@@ -128,6 +140,15 @@ async def _stop_self_release_task() -> None:
     _state.self_release_task = None
 
 
+async def _stop_keyword_warm_task() -> None:
+    """Cancel the background keyword statistics warm-up and give it a bounded time to stop."""
+    task = _state.keyword_warm_task
+    if isinstance(task, asyncio.Task) and not task.done():
+        task.cancel()
+        await wait_out(task, STOP_WAIT_S + 1.0)
+    _state.keyword_warm_task = None
+
+
 async def _shutdown_runtime() -> None:
     built = _state.built
     try:
@@ -137,7 +158,11 @@ async def _shutdown_runtime() -> None:
             with suppress(asyncio.CancelledError):
                 await orphan_task
             _state.orphan_recovery_task = None
-        await asyncio.gather(_stop_unmatched_history_clear_task(), _stop_self_release_task())
+        await asyncio.gather(
+            _stop_unmatched_history_clear_task(),
+            _stop_self_release_task(),
+            _stop_keyword_warm_task(),
+        )
         await _stop_scheduler()
         await _cleanup_built_artifacts(built)
     finally:

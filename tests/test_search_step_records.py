@@ -78,7 +78,8 @@ async def test_recording_is_off_by_default() -> None:
     driver = _scripted("node")
     found = await _node_search(MenhirSearchOperations(), driver)
     assert [node.uuid for node in found] == ["u1"]
-    assert len(driver.calls) == 3
+    # Candidates and rows: the scoped count is telemetry and runs only when a sink is set.
+    assert len(driver.calls) == 2
 
 
 def test_the_record_helpers_hash_instead_of_keeping_text() -> None:

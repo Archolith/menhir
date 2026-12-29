@@ -712,6 +712,9 @@
   "src/menhir/infrastructure/ingest_receipt_inventory.py": {
     "query": 2
   },
+  "src/menhir/infrastructure/keyword_statistics.py": {
+    "query": 2
+  },
   "src/menhir/infrastructure/memory_graph_adapter.py": {
     "construction": 1,
     "driver": 2,

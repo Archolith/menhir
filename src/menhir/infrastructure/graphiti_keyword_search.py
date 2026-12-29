@@ -4,14 +4,19 @@ Graphiti's stock full-text lanes let each engine's BM25 index pick and order the
 same query can return different rows in a different order on Neo4j and on FalkorDB. Here the
 database only narrows the candidates -- a case-insensitive substring filter over the searched
 fields -- and ``menhir.domain.keyword_ranking`` ranks them in Python, so both engines send the
-same logical query and return the same rows in the same order.
+same logical query and return the same rows in the same order. The ranking follows Neo4j's own
+formula (Lucene BM25), scored with counts over the whole database: ``keyword_statistics`` keeps
+them in memory, and a search first asks it for them, before it takes a limiter slot.
 
-One search holds a slot of the caller's limiter across its three steps:
+One search then holds a slot of the caller's limiter across its steps:
 
-A. the count of the rows the match and its filters select, and the candidate rows over that same
-   match and those same filters whose searched fields hold a query needle;
+A. the candidate rows over the scoped match and filters whose searched fields hold a query
+   needle (and, on the entity lane, a stop word of the query as a whole word). A scoped count
+   of the rows is read only when a step record is wanted, as telemetry;
 B. the rows for the ranked uuids, over the same match and filters, so a uuid whose row left the
    scope between the two reads is dropped rather than returned.
+
+Everything a search returns is scoped. Only the row count and the statistics pages read unscoped.
 
 Only the string type test differs by provider: ``cypher_dialect.is_string_not_null`` guards
 ``toLower`` so that a stored list or number reads as an empty field instead of failing the query.
@@ -53,7 +58,12 @@ from graphiti_core.search.search_filters import (
 )
 from menhir.domain import keyword_ranking
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher
-from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J, CypherDialect
+from menhir.infrastructure.cypher_dialect import CypherDialect
+from menhir.infrastructure.keyword_statistics import (
+    KeywordStatistics,
+    dialect_for_provider,
+    text_field as _text_field,
+)
 from menhir.infrastructure.search_step_records import (
     SearchStepRecord,
     emit_search_step,
@@ -114,13 +124,14 @@ class _Lane:
     match: str
     variable: str
     fields: tuple[str, ...]
-    mean_lengths: tuple[float, ...]
     filters: Callable[[SearchFilters | None, GraphProvider], tuple[list[str], dict[str, object]]]
     return_clause: Callable[[GraphProvider], str]
     hydrate: Callable[[Mapping[str, object], GraphProvider], KeywordItem]
     #: What is bound, and required, after the indexed conditions and before the filter's.
     bind: str = ""
     required: tuple[str, ...] = ()
+    #: Whether a query's stop words also select rows (Neo4j's index does for entities).
+    match_stop_words: bool = False
 
 
 def _entity_filters(
@@ -172,12 +183,10 @@ ENTITY_LANE = _Lane(
     match="MATCH (n:Entity)",
     variable="n",
     fields=("name", "summary"),
-    # Average name and summary length in tokens, measured on a real database; the
-    # summary average counts only summaries that are not empty.
-    mean_lengths=(2.4, 32.0),
     filters=_entity_filters,
     return_clause=get_entity_node_return_query,
     hydrate=_hydrate_entity,
+    match_stop_words=True,
 )
 
 FACT_LANE = _Lane(
@@ -185,7 +194,6 @@ FACT_LANE = _Lane(
     match="MATCH ()-[e:RELATES_TO]->()",
     variable="e",
     fields=("name", "fact"),
-    mean_lengths=(7.0, 60.0),
     filters=_fact_filters,
     return_clause=get_entity_edge_return_query,
     hydrate=_hydrate_fact,
@@ -201,7 +209,6 @@ EPISODE_LANE = _Lane(
     match="MATCH (e:Episodic)",
     variable="e",
     fields=("source_description", "content"),
-    mean_lengths=(7.0, 60.0),
     filters=_group_only_filters,
     return_clause=_constant_clause(EPISODIC_NODE_RETURN),
     hydrate=_hydrate_episode,
@@ -212,25 +219,14 @@ COMMUNITY_LANE = _Lane(
     match="MATCH (c:Community)",
     variable="c",
     fields=("name",),
-    mean_lengths=(7.0,),
     filters=_group_only_filters,
     return_clause=_constant_clause(COMMUNITY_NODE_RETURN),
     hydrate=_hydrate_community,
 )
 
 
-def dialect_for_provider(provider: GraphProvider) -> CypherDialect:
-    """The Cypher dialect of the provider that will run the query."""
-    return FALKOR if provider == GraphProvider.FALKORDB else NEO4J
-
-
 def _where(conditions: Sequence[str]) -> str:
     return " WHERE " + " AND ".join(conditions) if conditions else ""
-
-
-def _text_field(expression: str, dialect: CypherDialect) -> str:
-    """The field as text: a stored value that is not a string reads as an empty field."""
-    return f"CASE WHEN {dialect.is_string_not_null(expression)} THEN {expression} ELSE '' END"
 
 
 @dataclass(frozen=True)
@@ -277,8 +273,19 @@ def _count_query(scope: _Scope) -> str:
     return f"{scope.match()} RETURN count({scope.lane.variable}) AS total"
 
 
-def _candidates_query(scope: _Scope, dialect: CypherDialect) -> str:
-    """The candidate rows: stored text is never concatenated or cut up in Cypher."""
+def _stop_word_spellings(stop_words: Sequence[str]) -> list[dict[str, str]]:
+    """Each stop word as the four whole-word spellings the filter tests, passed as parameters."""
+    return [
+        {"whole": word, "first": f"{word} ", "last": f" {word}", "middle": f" {word} "}
+        for word in stop_words
+    ]
+
+
+def _candidates_query(scope: _Scope, dialect: CypherDialect, *, stop_words: bool = False) -> str:
+    """The candidate rows: stored text is never concatenated or cut up in Cypher.
+
+    With ``stop_words`` a row is also a candidate when a field holds a stop word as a whole word.
+    """
     lane = scope.lane
     names = _field_names(lane)
     raws = ", ".join(
@@ -287,11 +294,19 @@ def _candidates_query(scope: _Scope, dialect: CypherDialect) -> str:
     )
     lowered = ", ".join(f"toLower({name}) AS {name}l" for name in names)
     contains = " OR ".join(f"{name}l CONTAINS x" for name in names)
+    condition = f"any(x IN $needles WHERE {contains})"
+    if stop_words:
+        whole = " OR ".join(
+            f"{name}l = s.whole OR {name}l STARTS WITH s.first "
+            f"OR {name}l ENDS WITH s.last OR {name}l CONTAINS s.middle"
+            for name in names
+        )
+        condition += f" OR any(s IN $stop_words WHERE {whole})"
     return (
         f"{scope.match()} "
         f"WITH {lane.variable}, {raws} "
         f"WITH {lane.variable}, {', '.join(names)}, {lowered} "
-        f"WHERE any(x IN $needles WHERE {contains}) "
+        f"WHERE {condition} "
         f"RETURN {lane.variable}.uuid AS uuid, {', '.join(names)}"
     )
 
@@ -447,10 +462,13 @@ async def _search(
     group_ids: list[str] | None,
     limit: int,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     """One keyword search, its failure recorded under the lane's name."""
     async with record_search_failure(lane.name, driver):
-        return await _run_search(driver, lane, query, search_filter, group_ids, limit, limiter)
+        return await _run_search(
+            driver, lane, query, search_filter, group_ids, limit, limiter, statistics
+        )
 
 
 async def _run_search(
@@ -461,6 +479,7 @@ async def _run_search(
     group_ids: list[str] | None,
     limit: int,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     sink = search_step_sink()
     validate_group_ids(group_ids)
@@ -474,24 +493,33 @@ async def _run_search(
         return []
     provider = driver.provider
     scope, params = _scope(lane, search_filter, group_ids, provider)
-    needles = keyword_ranking.database_needles(terms)
+    needles = keyword_ranking.database_needles(terms.match)
+    stop_words = lane.match_stop_words and bool(terms.stop)
+    candidate_params: dict[str, object] = {**params, "needles": needles}
+    if stop_words:
+        candidate_params["stop_words"] = _stop_word_spellings(terms.stop)
+    # The whole-database counts come first: waiting for a build must not hold a limiter slot.
+    lane_statistics = await statistics.get(driver, lane)
     async with limiter.hold():
         started = _tick(sink)
-        total = await _total(driver, _count_query(scope), params)
+        # The scoped count is telemetry only: without a sink it is not run.
+        total = 0 if sink is None else await _total(driver, _count_query(scope), params)
         candidates = await _candidates(
             driver,
             lane,
-            _candidates_query(scope, dialect_for_provider(provider)),
-            {**params, "needles": needles},
+            _candidates_query(scope, dialect_for_provider(provider), stop_words=stop_words),
+            candidate_params,
         )
         ranked_at = _tick(sink)
         ranked = await asyncio.to_thread(
-            keyword_ranking.rank,
-            terms,
-            candidates,
-            total,
-            lane.mean_lengths,
-            len(candidates),
+            partial(
+                keyword_ranking.rank,
+                terms,
+                candidates,
+                lane_statistics,
+                len(candidates),
+                match_stop_words=lane.match_stop_words,
+            )
         )
         ranking_ms = _since_ms(ranked_at)
         uuids = _ranked_uuids(ranked, limit)
@@ -525,9 +553,12 @@ async def node_fulltext_search(
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     """Entities ranked by keyword over their name and summary."""
-    return await _search(driver, ENTITY_LANE, query, search_filter, group_ids, limit, limiter)
+    return await _search(
+        driver, ENTITY_LANE, query, search_filter, group_ids, limit, limiter, statistics
+    )
 
 
 async def edge_fulltext_search(
@@ -538,9 +569,12 @@ async def edge_fulltext_search(
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     """Facts ranked by keyword over the relationship's name and fact."""
-    return await _search(driver, FACT_LANE, query, search_filter, group_ids, limit, limiter)
+    return await _search(
+        driver, FACT_LANE, query, search_filter, group_ids, limit, limiter, statistics
+    )
 
 
 async def episode_fulltext_search(
@@ -551,9 +585,12 @@ async def episode_fulltext_search(
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     """Episodes ranked by keyword over their source description and content."""
-    return await _search(driver, EPISODE_LANE, query, search_filter, group_ids, limit, limiter)
+    return await _search(
+        driver, EPISODE_LANE, query, search_filter, group_ids, limit, limiter, statistics
+    )
 
 
 async def community_fulltext_search(
@@ -563,6 +600,9 @@ async def community_fulltext_search(
     limit: int = RELEVANT_SCHEMA_LIMIT,
     *,
     limiter: KeywordSearchLimiter,
+    statistics: KeywordStatistics,
 ) -> list[KeywordItem]:
     """Communities ranked by keyword over their name."""
-    return await _search(driver, COMMUNITY_LANE, query, None, group_ids, limit, limiter)
+    return await _search(
+        driver, COMMUNITY_LANE, query, None, group_ids, limit, limiter, statistics
+    )

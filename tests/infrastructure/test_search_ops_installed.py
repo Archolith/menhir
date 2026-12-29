@@ -525,6 +525,8 @@ class _Scripted:
             return [_Rec(row) for row in self.show], None, None
         if "AS total" in cypher:
             return [_Rec({"total": self.total})], None, None
+        if "$after" in cypher:  # a whole-database statistics page: one short page ends it
+            return [_Rec(row) for row in self.candidates], None, None
         if "$needles" in cypher:
             return [_Rec(row) for row in self.candidates], None, None
         if "$ranked_uuids" in cypher:
@@ -600,16 +602,27 @@ async def _keyword_call(lane: str, driver: Any) -> list[Any]:
     return await search_utils.community_fulltext_search(driver, "alpha beta", ["g"], 5)
 
 
+def _is_statistics_statement(query: str, params: dict[str, Any]) -> bool:
+    """The whole-database count or a statistics page: both read without a tenant scope."""
+    return "$after" in query or ("AS total" in query and "tenant_namespaces" not in params)
+
+
+def _search_statements(calls: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
+    """The search's own statements: the statistics reads taken out."""
+    return [call for call in calls if not _is_statistics_statement(*call)]
+
+
 def _menhir_keyword_evidence(calls: list[tuple[str, dict[str, Any]]]) -> bool:
-    """Menhir's three keyword steps, and none of Graphiti's fulltext index statements."""
-    if len(calls) != 3:
+    """Menhir's two scoped keyword steps (the count runs only with a step sink), and none of
+    Graphiti's fulltext index statements."""
+    own = _search_statements(calls)
+    if len(own) != 2:
         return False
-    count, candidates, rows = (query for query, _ in calls)
+    candidates, rows = (query for query, _ in own)
     return (
-        "AS total" in count
-        and "$needles" in candidates
+        "$needles" in candidates
         and "$ranked_uuids" in rows
-        and all(marker not in query for query in (count, candidates, rows)
+        and all(marker not in query for query in (candidates, rows)
                 for marker in _STOCK_FULLTEXT_MARKERS)
     )
 
@@ -623,15 +636,22 @@ async def _assert_keyword_lane(driver: Any, lane: str) -> None:
 
     assert [item.uuid for item in found] == [candidate["uuid"]]
     prefix, markers = _KEYWORD_LANES[lane]
-    count_query, candidates_query, rows_query = scripted.queries()
-    assert count_query.startswith(prefix) and "AS total" in count_query
+    own = _search_statements(scripted.calls)
+    statistics = [call for call in scripted.calls if call not in own]
+    candidates_query, rows_query = (query for query, _ in own)
+    assert candidates_query.startswith(prefix)
     assert "$needles" in candidates_query and "$ranked_uuids" in rows_query
     for marker in markers:
         assert marker in candidates_query
     for query in scripted.queries():
         for stock_marker in _STOCK_FULLTEXT_MARKERS:
             assert stock_marker not in query
-    assert all(params["tenant_namespaces"] == ["g"] for params in scripted.params())
+    assert all(params["tenant_namespaces"] == ["g"] for _, params in own)
+    # Every lane reads its whole-database statistics first (the count, then pages), unscoped.
+    assert scripted.calls[: len(statistics)] == statistics
+    assert statistics[0][0].startswith(prefix.removesuffix(" WHERE"))
+    assert "AS total" in statistics[0][0]
+    assert all("tenant_namespaces" not in params for _, params in statistics)
     assert _menhir_keyword_evidence(scripted.calls)
 
     # With the search_ops override removed, Graphiti's stock operations send one fulltext

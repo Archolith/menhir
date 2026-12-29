@@ -1,7 +1,8 @@
 """Offline tests for keyword search ranked by Menhir through the driver's search operations.
 
 No database and no network: every driver is a scripted fake that dispatches on the statement
-text, as in ``tests/test_vector_indexes_574.py``.
+text, as in ``tests/test_vector_indexes_574.py``. A stub statistics object answers the keyword
+search for whole-database counts, so the recorded driver calls are the search's own statements.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ import inspect
 import re
 import sys
 import types
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,8 +24,17 @@ from graphiti_core.driver.driver import GraphProvider
 from graphiti_core.driver.operations.search_ops import SearchOperations
 from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import SearchFilters
+from menhir.domain.keyword_ranking import LaneStatistics, StatisticsBuilder
+from menhir.infrastructure import graphiti_keyword_search as keyword_search
+from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
 from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
+from menhir.infrastructure.keyword_statistics import KeywordStatistics, count_query, page_query
+from menhir.infrastructure.search_step_records import (
+    SearchStepRecord,
+    search_step_sink,
+    set_search_step_sink,
+)
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
@@ -108,10 +119,10 @@ class _KeywordDriver:
 
     @property
     def search_ops(self) -> MenhirSearchOperations:
-        """One operations instance per driver, as the real drivers install."""
+        """One stub-statistics operations instance per driver, as the real drivers install."""
         ops = self._search_ops
         if ops is None:
-            ops = self._search_ops = MenhirSearchOperations()
+            ops = self._search_ops = _StubSearchOperations()
         return ops
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
@@ -129,6 +140,52 @@ class _KeywordDriver:
 
     def params(self) -> list[dict[str, Any]]:
         return [kwargs for _, kwargs in self.calls]
+
+
+class _StubStatistics:
+    """Whole-database statistics built from fixed rows, never touching the driver."""
+
+    def __init__(self, rows: int = 3) -> None:
+        self.rows = rows
+        self.lanes: list[Any] = []
+
+    async def get(self, driver: Any, lane: Any) -> LaneStatistics:
+        self.lanes.append(lane)
+        builder = StatisticsBuilder(len(lane.fields))
+        builder.add(
+            [
+                (f"doc{index}", *("alpha beta" for _ in lane.fields))
+                for index in range(self.rows)
+            ]
+        )
+        return builder.build()
+
+
+_STUB_STATISTICS = _StubStatistics()
+
+
+class _StubSearchOperations(MenhirSearchOperations):
+    """Operations whose keyword lanes read the stub statistics instead of the driver."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._keyword_statistics = _statistics_for(None)
+
+
+def _statistics_for(statistics: Any) -> Any:
+    return _STUB_STATISTICS if statistics is None else statistics
+
+
+@contextmanager
+def _step_sink() -> Iterator[list[SearchStepRecord]]:
+    """Install a search step sink for the block, restoring the previous one after."""
+    records: list[SearchStepRecord] = []
+    previous = search_step_sink()
+    set_search_step_sink(records.append)
+    try:
+        yield records
+    finally:
+        set_search_step_sink(previous)
 
 
 _SCRIPTS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
@@ -157,13 +214,16 @@ def _scripted(
 
 
 async def _node_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
+    *,
+    statistics: Any = None,
 ) -> list[Any]:
+    operations._keyword_statistics = _statistics_for(statistics)
     return await operations.node_fulltext_search(
         driver,
         query,
@@ -174,13 +234,16 @@ async def _node_search(
 
 
 async def _edge_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
+    *,
+    statistics: Any = None,
 ) -> list[Any]:
+    operations._keyword_statistics = _statistics_for(statistics)
     return await operations.edge_fulltext_search(
         driver,
         query,
@@ -191,12 +254,15 @@ async def _edge_search(
 
 
 async def _episode_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
+    *,
+    statistics: Any = None,
 ) -> list[Any]:
+    operations._keyword_statistics = _statistics_for(statistics)
     return await operations.episode_fulltext_search(
         driver,
         query,
@@ -206,13 +272,16 @@ async def _episode_search(
 
 
 async def _community_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
     limit: int = 5,
     search_filter: Any = None,
+    *,
+    statistics: Any = None,
 ) -> list[Any]:
+    operations._keyword_statistics = _statistics_for(statistics)
     return await operations.community_fulltext_search(
         driver,
         query,
@@ -253,11 +322,26 @@ async def test_both_providers_send_the_same_logical_queries(lane: str) -> None:
     for provider in (GraphProvider.NEO4J, GraphProvider.FALKORDB):
         driver = _scripted(lane, provider=provider)
         await _LANES[lane](MenhirSearchOperations(), driver)
-        assert len(driver.calls) == 3  # count, candidates, rows
+        assert len(driver.calls) == 2  # candidates, rows; no step sink so no count
         sent[provider] = driver.calls
     neo4j, falkor = sent[GraphProvider.NEO4J], sent[GraphProvider.FALKORDB]
     assert [query for query, _ in neo4j] != [query for query, _ in falkor]
     assert [(_logical(q), p) for q, p in neo4j] == [(_logical(q), p) for q, p in falkor]
+
+
+async def test_the_scoped_count_runs_only_when_a_step_sink_is_set() -> None:
+    driver = _scripted("node")
+    await _node_search(MenhirSearchOperations(), driver)
+    assert [query for query in driver.queries() if "AS total" in query] == []
+
+    recorded = _scripted("node")
+    with _step_sink():
+        await _node_search(MenhirSearchOperations(), recorded)
+    count, candidates, rows = recorded.queries()
+    assert all(
+        query.startswith("MATCH (n:Entity) WHERE n.group_id IN $tenant_namespaces")
+        for query in recorded.queries()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -267,14 +351,15 @@ async def test_both_providers_send_the_same_logical_queries(lane: str) -> None:
 
 async def test_node_filters_and_group_scope_every_statement() -> None:
     driver = _scripted("node")
-    found = await _node_search(
-        MenhirSearchOperations(),
-        driver,
-        search_filter=SearchFilters(node_labels=["Entity"]),
-    )
+    with _step_sink():
+        found = await _node_search(
+            MenhirSearchOperations(),
+            driver,
+            search_filter=SearchFilters(node_labels=["Entity"]),
+        )
     assert [node.uuid for node in found] == ["u1"]
-    count_query, candidates_query, rows_query = driver.queries()
-    for query in (count_query, candidates_query, rows_query):
+    count_query_text, candidates_query, rows_query = driver.queries()
+    for query in (count_query_text, candidates_query, rows_query):
         assert query.startswith("MATCH (n:Entity) WHERE n.group_id IN $tenant_namespaces AND ")
         assert " AND n:Entity " in query
     assert "$needles" in candidates_query and "$ranked_uuids" in rows_query
@@ -292,10 +377,11 @@ async def test_edge_filters_and_group_scope_every_statement() -> None:
         edge_source_node_uuids=["s1"],
         edge_target_node_uuids=["t1"],
     )
-    found = await _edge_search(MenhirSearchOperations(), driver, search_filter=search_filter)
+    with _step_sink():
+        found = await _edge_search(MenhirSearchOperations(), driver, search_filter=search_filter)
     assert [edge.uuid for edge in found] == ["e1"]
-    count_query, candidates_query, rows_query = driver.queries()
-    for query in (count_query, candidates_query, rows_query):
+    count_query_text, candidates_query, rows_query = driver.queries()
+    for query in (count_query_text, candidates_query, rows_query):
         # Only the indexed conditions may come before the ends are bound: see FACT_LANE.
         before, after = query.split(" WITH e, startNode(e) AS n, endNode(e) AS m WHERE ", 1)
         assert before.startswith(
@@ -317,7 +403,7 @@ async def test_edge_filters_and_group_scope_every_statement() -> None:
 async def test_group_ids_none_has_no_group_condition() -> None:
     driver = _scripted("node")
     await _node_search(MenhirSearchOperations(), driver, group_ids=None)
-    assert len(driver.calls) == 3
+    assert len(driver.calls) == 2
     for query, params in driver.calls:
         assert "$tenant_namespaces" not in query
         assert "tenant_namespaces" not in params
@@ -327,10 +413,58 @@ async def test_group_ids_none_has_no_group_condition() -> None:
 async def test_group_ids_are_bound_raw_without_alias_expansion(lane: str) -> None:
     driver = _scripted(lane)
     await _LANES[lane](MenhirSearchOperations(), driver, group_ids=["default"])
-    assert len(driver.calls) == 3
+    assert len(driver.calls) == 2
     for params in driver.params():
         assert params["tenant_namespaces"] == ["default"]
         assert "group_ids" not in params
+
+
+async def test_unscoped_statements_are_only_the_statistics_count_and_pages() -> None:
+    driver = _StatisticsDriver()
+    statistics = KeywordStatistics()
+    with _step_sink():
+        found = await _node_search(
+            MenhirSearchOperations(), driver, statistics=statistics
+        )
+    assert [node.uuid for node in found] == ["u1"]
+    expected_statistics = [
+        count_query(keyword_search.ENTITY_LANE),
+        page_query(keyword_search.ENTITY_LANE, NEO4J),
+    ]
+    unscoped = [
+        (query, params)
+        for query, params in driver.calls
+        if "$tenant_namespaces" not in query
+    ]
+    assert [query for query, _ in unscoped] == expected_statistics
+    assert all("tenant_namespaces" not in params for _, params in unscoped)
+    assert unscoped[0][0] == count_query(keyword_search.ENTITY_LANE)
+    assert unscoped[1][0] == page_query(keyword_search.ENTITY_LANE, NEO4J)
+    assert [query for query, _ in driver.calls[:2]] == expected_statistics
+    for query, params in driver.calls[2:]:
+        assert "n.group_id IN $tenant_namespaces" in query
+        assert params["tenant_namespaces"] == ["g"]
+
+
+class _StatisticsDriver:
+    """Answers the statistics count and page, then the scoped search statements."""
+
+    provider = GraphProvider.NEO4J
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
+        self.calls.append((query, kwargs))
+        if "count(" in query:
+            return [_Rec({"total": 1})], None, None
+        if "uuid > $after" in query:
+            return [], None, None
+        if "$needles" in query:
+            return [_Rec({"uuid": "u1", "f1": "alpha beta", "f2": "text"})], None, None
+        if "$ranked_uuids" in query:
+            return [_Rec(entity_row("u1"))], None, None
+        raise AssertionError(f"unexpected statement: {query}")
 
 
 # ---------------------------------------------------------------------------
@@ -361,7 +495,7 @@ async def test_a_search_with_nothing_to_do_makes_no_call(
 # 4. Ranked order, missing rows, duplicate rows, the limit
 # ---------------------------------------------------------------------------
 
-#: total 3, mean lengths (7, 60): u3 > u2 > u1 on BM25.
+#: u3 > u2 > u1 on BM25 over the stub whole-database statistics.
 _RANKED_CANDIDATES = [
     {"uuid": "u1", "f1": "alpha", "f2": ""},
     {"uuid": "u2", "f1": "alpha beta", "f2": ""},
@@ -416,10 +550,11 @@ async def test_the_limit_cuts_the_ranked_uuids_before_the_row_read() -> None:
 
 async def test_episode_search_ranks_on_the_description_and_the_content() -> None:
     driver = _scripted("episode")
-    found = await _episode_search(MenhirSearchOperations(), driver)
+    with _step_sink():
+        found = await _episode_search(MenhirSearchOperations(), driver)
     assert [episode.uuid for episode in found] == ["p1"]
-    count_query, candidates_query, rows_query = driver.queries()
-    assert count_query.startswith(
+    count_query_text, candidates_query, rows_query = driver.queries()
+    assert count_query_text.startswith(
         "MATCH (e:Episodic) WHERE e.group_id IN $tenant_namespaces"
     )
     assert "e.source_description" in candidates_query and "e.content" in candidates_query
@@ -436,10 +571,11 @@ async def test_episode_search_ranks_on_the_description_and_the_content() -> None
 
 async def test_community_search_ranks_on_the_name_only() -> None:
     driver = _scripted("community")
-    found = await _community_search(MenhirSearchOperations(), driver)
+    with _step_sink():
+        found = await _community_search(MenhirSearchOperations(), driver)
     assert [community.uuid for community in found] == ["c1"]
-    count_query, candidates_query, rows_query = driver.queries()
-    assert count_query.startswith(
+    count_query_text, candidates_query, rows_query = driver.queries()
+    assert count_query_text.startswith(
         "MATCH (c:Community) WHERE c.group_id IN $tenant_namespaces"
     )
     assert "c.name" in candidates_query and "summary" not in candidates_query
@@ -447,7 +583,55 @@ async def test_community_search_ranks_on_the_name_only() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6. The per-operations limiter
+# 6. Stop words select entity candidates and nothing else
+# ---------------------------------------------------------------------------
+
+
+async def test_entity_stop_words_add_the_whole_word_test_and_its_parameter() -> None:
+    driver = _scripted("node")
+    await _node_search(MenhirSearchOperations(), driver, query="the alpha")
+    candidates_query, rows_query = driver.queries()
+    assert "any(x IN $needles WHERE" in candidates_query
+    assert " OR any(s IN $stop_words WHERE " in candidates_query
+    for test in (
+        "f1l = s.whole",
+        "f1l STARTS WITH s.first",
+        "f1l ENDS WITH s.last",
+        "f1l CONTAINS s.middle",
+        "f2l = s.whole",
+        "f2l STARTS WITH s.first",
+        "f2l ENDS WITH s.last",
+        "f2l CONTAINS s.middle",
+    ):
+        assert test in candidates_query
+    assert driver.params()[0]["stop_words"] == [
+        {"whole": "the", "first": "the ", "last": " the", "middle": " the "}
+    ]
+    assert "stop_words" not in rows_query and "stop_words" not in driver.params()[1]
+
+
+@pytest.mark.parametrize(
+    ("lane", "query"),
+    [
+        ("node", "alpha beta"),
+        ("edge", "the alpha"),
+        ("episode", "the alpha"),
+        ("community", "the alpha"),
+    ],
+)
+async def test_a_query_without_mixed_entity_stop_words_carries_no_stop_word_clause(
+    lane: str, query: str
+) -> None:
+    driver = _scripted(lane)
+    await _LANES[lane](MenhirSearchOperations(), driver, query)
+    for statement, params in driver.calls:
+        assert "stop_words" not in statement
+        assert "s.whole" not in statement
+        assert "stop_words" not in params
+
+
+# ---------------------------------------------------------------------------
+# 7. The per-operations limiter
 # ---------------------------------------------------------------------------
 
 
@@ -461,7 +645,7 @@ class _Gate:
         self.started = 0
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
-        if "AS total" in query:
+        if "$needles" in query:
             self.started += 1
         await self.release.wait()
         return [], None, None
@@ -472,6 +656,23 @@ class _Failing:
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:
         raise RuntimeError("database is down")
+
+
+class _GatedStatistics(_StubStatistics):
+    """Statistics whose first read waits until the test releases it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self._first = True
+
+    async def get(self, driver: Any, lane: Any) -> LaneStatistics:
+        if self._first:
+            self._first = False
+            self.entered.set()
+            await self.release.wait()
+        return await super().get(driver, lane)
 
 
 async def _turns(count: int = 30) -> None:
@@ -493,17 +694,39 @@ async def test_the_limiter_runs_four_searches_at_a_time() -> None:
 async def test_a_cancelled_search_releases_its_slot() -> None:
     gate = _Gate()
     operations = MenhirSearchOperations()
-    parked = [asyncio.create_task(_node_search(operations, gate)) for _ in range(4)]
+    parked = [asyncio.create_task(_node_search(operations, gate)) for _ in range(5)]
     await _turns()
     assert gate.started == 4
     parked[0].cancel()
     with pytest.raises(asyncio.CancelledError):
         await parked[0]
-    extra = asyncio.create_task(_node_search(operations, gate))
     await _turns()
     assert gate.started == 5
     gate.release.set()
-    await asyncio.gather(*parked[1:], extra)
+    await asyncio.gather(*parked[1:])
+
+
+async def test_a_search_waiting_for_a_statistics_build_holds_no_limiter_slot() -> None:
+    statistics = _GatedStatistics()
+    operations = MenhirSearchOperations()
+    waiting_gate = _Gate()
+    waiting = asyncio.create_task(
+        _node_search(operations, waiting_gate, statistics=statistics)
+    )
+    await statistics.entered.wait()
+    others_gate = _Gate()
+    others = [
+        asyncio.create_task(_node_search(operations, others_gate, statistics=statistics))
+        for _ in range(4)
+    ]
+    await _turns()
+    assert others_gate.started == 4
+    others_gate.release.set()
+    await asyncio.gather(*others)
+    statistics.release.set()
+    waiting_gate.release.set()
+    assert await waiting == []
+    assert waiting_gate.started == 1
 
 
 async def test_an_error_propagates_unchanged_and_releases_the_slot() -> None:
@@ -521,7 +744,7 @@ def test_one_operations_object_searches_from_two_event_loops() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 7. The replay hook observes the call once, outside the keyword ranking
+# 8. The replay hook observes the call once, outside the keyword ranking
 # ---------------------------------------------------------------------------
 
 
@@ -533,13 +756,13 @@ async def test_a_bound_ranking_hook_observes_a_node_search_once() -> None:
             driver, "alpha beta", SearchFilters(), ["g"], 5
         )
     assert [node.uuid for node in found] == ["u1"]
-    assert len(driver.calls) == 3
+    assert len(driver.calls) == 2  # candidates, rows; no step sink so no count
     rankings = capture.ranking_items()
     assert len(rankings) == 1 and rankings[0]["uuids"] == ["u1"]
 
 
 # ---------------------------------------------------------------------------
-# 8. The FalkorDB driver wiring
+# 9. The FalkorDB driver wiring
 # ---------------------------------------------------------------------------
 
 
@@ -701,8 +924,14 @@ async def test_the_edge_scan_fallback_runs_the_base_similarity_search_once(
     assert driver.calls == []
 
 
-def test_entity_lane_uses_measured_mean_field_lengths() -> None:
-    from menhir.infrastructure.graphiti_keyword_search import ENTITY_LANE
-
-    assert ENTITY_LANE.fields == ("name", "summary")
-    assert ENTITY_LANE.mean_lengths == (2.4, 32.0)
+def test_only_the_entity_lane_matches_stop_words_and_no_lane_has_mean_lengths() -> None:
+    lanes = (
+        keyword_search.ENTITY_LANE,
+        keyword_search.FACT_LANE,
+        keyword_search.EPISODE_LANE,
+        keyword_search.COMMUNITY_LANE,
+    )
+    assert keyword_search.ENTITY_LANE.fields == ("name", "summary")
+    assert keyword_search.ENTITY_LANE.match_stop_words is True
+    assert all(lane.match_stop_words is False for lane in lanes[1:])
+    assert all(not hasattr(lane, "mean_lengths") for lane in lanes)
