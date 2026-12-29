@@ -989,7 +989,7 @@ def _announce(facts: DataFacts, folder: Path, env: UpgradeEnv) -> None:
     """U3.3: say what was found, that it cannot be undone and where the backup goes."""
     version = _describe_versions(facts.containers)
     env.say(f"found existing Neo4j data for {facts.target.compose_file}: {version}.")
-    env.say(f"starting Neo4j {NEW_NEO4J_IMAGE} on it converts the data, and that cannot be undone.")
+    env.say(f"starting {NEW_NEO4J_IMAGE} on it converts the data, and that cannot be undone.")
     env.say(f"the backup goes to {folder}; it holds all memories and keys.")
     env.say("Menhir must be stopped while the upgrade runs.")
     if version == _UNKNOWN_VERSION:
