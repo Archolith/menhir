@@ -159,6 +159,16 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "structure_name_lock_unique",
 )
 
+def reported_constraint_type(value: object) -> str:
+    """A ``SHOW CONSTRAINTS`` type under one name, whichever Cypher version the database defaults to.
+
+    A new Neo4j 2026 database defaults to Cypher 25, which reports ``NODE_PROPERTY_UNIQUENESS``;
+    Cypher 5 reports the same constraint as ``UNIQUENESS``.
+    """
+    name = str(value or "")
+    return "UNIQUENESS" if name == "NODE_PROPERTY_UNIQUENESS" else name
+
+
 # Name, constraint type, entity type, labels/types, ordered properties. Index names alone are not
 # sufficient readiness evidence: Neo4j permits an ordinary RANGE index to use the prospective
 # constraint name, and SHOW INDEXES would then make startup skip the uniqueness DDL.
