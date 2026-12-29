@@ -147,8 +147,10 @@ weekday, status, boolean) are English patterns, and values stored before 0.3.1 a
 [source grounding by scalar kind](personal-memory-readiness.md#known-limitation-source-grounding-by-scalar-kind)).
 Erasing a memory deletes the entities and fact edges only it supports and blanks shared ones for
 re-derivation; data with no recorded provenance is left and the reply says `erased_incomplete`
-(#423). Other gaps remain, including after a namespace erase (#895; see
-[what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet)).
+(#423). Other gaps remain: merged text that was rewritten can stay in another memory (#902), some
+older processed copies can stay (#883), claims erased before the fix can be read again (#903), and a
+namespace erase leaves history that cannot be matched to a namespace (#895). See
+[what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet).
 
 ### Moving from Neo4j 5
 
