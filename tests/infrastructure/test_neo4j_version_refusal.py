@@ -1,10 +1,10 @@
 """A Neo4j server older than 2026.11 is refused before any statement is sent.
 
-Every place that opens a driver reads the server's version over the handshake and raises
+Every driver reads the server's version from each new connection's handshake and raises
 ``Neo4jServerTooOld`` (or, in preflight, reports ``unsupported_version``) without touching the
 database. These tests cover that refusal on each path -- the sync repository, the Graphiti
 async driver, ``menhir up``/preflight, and ``menhir serve`` -- and finish with a source guard:
-a new driver construction cannot appear without importing the version helper.
+a new driver construction cannot appear without calling the version guard.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ import tokenize
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
-import neo4j
 import pytest
 from neo4j.exceptions import ServiceUnavailable
 
@@ -75,93 +75,45 @@ def test_check_server_agent_accepts_the_minimum_and_newer(agent: str) -> None:
     assert check_server_agent(agent) is None
 
 
-# ---------------------------------------------------------------- sync repository fakes
+# ---------------------------------------------------------------- fake Bolt connections
 
 
-class _Record:
-    def __init__(self, row: dict[str, Any]) -> None:
-        self._row = row
+class _Servers:
+    """What answers behind the address: one agent (or error) per new connection, last one repeats.
 
-    def data(self) -> dict[str, Any]:
-        return dict(self._row)
+    The drivers and their pools are the real ones. Only the network step is replaced.
+    """
 
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *answers: str | Exception | None) -> None:
+        self._answers = list(answers)
+        self.sync: list[MagicMock] = []
+        self.asynchronous: list[AsyncMock] = []
 
-class _Transaction:
-    def __init__(self, driver: "_Driver") -> None:
-        self._driver = driver
+        def _open(*args: object, **kwargs: object) -> MagicMock:
+            connection = MagicMock()
+            connection.server_info = SimpleNamespace(agent=self._next())
+            self.sync.append(connection)
+            return connection
 
-    def run(self, statement: object, **params: Any) -> list[_Record]:
-        return self._driver.session().run(statement, **params)
+        async def _open_async(*args: object, **kwargs: object) -> AsyncMock:
+            connection = AsyncMock()
+            connection.server_info = SimpleNamespace(agent=self._next())
+            self.asynchronous.append(connection)
+            return connection
 
-    def commit(self) -> None:
-        pass
+        monkeypatch.setattr("neo4j._sync.io._pool.Bolt.open", _open)
+        monkeypatch.setattr("neo4j._async.io._pool.AsyncBolt.open", _open_async)
 
-    def rollback(self) -> None:
-        pass
-
-
-class _Session:
-    def __init__(self, driver: "_Driver") -> None:
-        self._driver = driver
-
-    def __enter__(self) -> "_Session":
-        return self
-
-    def __exit__(self, *exc: object) -> bool:
-        return False
-
-    def run(self, statement: object, **params: Any) -> list[_Record]:
-        self._driver.statements.append(str(statement))
-        return [_Record(row) for row in self._driver.rows]
-
-    def begin_transaction(self, **options: Any) -> _Transaction:
-        return _Transaction(self._driver)
+    def _next(self) -> str | None:
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
-class _Driver:
-    """A fake sync driver: one reported server agent, recording statements, sessions and closes."""
-
-    def __init__(self, agent: str | None, *, rows: list[dict[str, Any]] | None = None) -> None:
-        self.agent = agent
-        self.rows = list(rows or [])
-        self.statements: list[str] = []
-        self.sessions = 0
-        self.closes = 0
-
-    def get_server_info(self) -> SimpleNamespace:
-        return SimpleNamespace(agent=self.agent)
-
-    def session(self, database: str | None = None) -> _Session:
-        self.sessions += 1
-        return _Session(self)
-
-    def close(self) -> None:
-        self.closes += 1
-
-
-class _HandshakeFails(_Driver):
-    """A driver whose version handshake fails as an unreachable server does."""
-
-    def __init__(self) -> None:
-        super().__init__(agent=None)
-
-    def get_server_info(self) -> SimpleNamespace:
-        raise ServiceUnavailable("Connection refused")
-
-
-class _GraphDatabase:
-    """``neo4j.GraphDatabase`` stand-in handing out prepared drivers in order."""
-
-    def __init__(self, *drivers: _Driver) -> None:
-        self._drivers = list(drivers)
-        self.created: list[_Driver] = []
-        self.calls: list[dict[str, Any]] = []
-
-    def driver(self, uri: str, auth: tuple[str, str], **config: Any) -> _Driver:
-        self.calls.append({"uri": uri, "auth": auth, **config})
-        driver = self._drivers.pop(0)
-        self.created.append(driver)
-        return driver
+def _assert_only_closed(connection: MagicMock | AsyncMock) -> None:
+    """Nothing but ``close`` was called on a refused connection."""
+    assert [name for name, _, _ in connection.mock_calls] == ["close"]
 
 
 def _repository() -> Neo4jRepository:
@@ -174,134 +126,53 @@ def _repository() -> Neo4jRepository:
 def test_repository_refuses_an_old_server_before_running_any_statement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    refused = [_Driver("Neo4j/5.26.35"), _Driver("Neo4j/5.26.35")]
-    database = _GraphDatabase(*refused)
-    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", database)
+    servers = _Servers(monkeypatch, "Neo4j/5.26.35")
     repo = _repository()
 
     with pytest.raises(Neo4jServerTooOld):
         repo.execute("RETURN 1")
-    assert repo._driver is None
-
     with pytest.raises(Neo4jServerTooOld):
         repo.execute_write(lambda tx: tx.execute("X"))
-    assert repo._driver is None
 
-    assert [driver.statements for driver in refused] == [[], []], "no statement reached the server"
-    assert all(driver.sessions == 0 for driver in refused)
-    assert all(driver.closes == 1 for driver in refused), "a refused driver is closed again"
-    assert len(database.created) == 2
+    assert len(servers.sync) == 2, "a refusal is not retried"
+    for connection in servers.sync:
+        _assert_only_closed(connection)
 
 
 # ---------------------------------------------------------------- 3. connection failure vs version
 
 
-def test_connection_failure_propagates_then_an_old_server_is_refused_by_version(
+def test_connection_failure_keeps_its_own_error_then_an_old_server_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    unreachable = _HandshakeFails()
-    old = _Driver("Neo4j/5.26.35")
-    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", _GraphDatabase(unreachable, old))
-    repo = _repository()
+    _Servers(monkeypatch, ServiceUnavailable("Connection refused"), "Neo4j/5.26.35")
+    driver = _repository()._get_driver()
 
     with pytest.raises(ServiceUnavailable):
-        repo.execute("RETURN 1")
-    assert repo._driver is None
-    assert unreachable.closes == 1
-
-    with pytest.raises(Neo4jServerTooOld) as refusal:
-        repo.execute("RETURN 1")
-    assert not isinstance(refusal.value, ServiceUnavailable)
-    assert "5.26.35" in str(refusal.value)
-    assert repo._driver is None
-    assert old.statements == []
-    assert old.sessions == 0
-    assert old.closes == 1
+        driver.verify_connectivity()
+    with pytest.raises(Neo4jServerTooOld, match="5.26.35"):
+        driver.verify_connectivity()
 
 
-# ---------------------------------------------------------------- 4. supported server after refusal
+# ---------------------------------------------------------------- 4. the server is replaced
 
 
-def test_repository_uses_the_next_server_when_it_is_supported(
+def test_repository_checks_every_new_connection_not_only_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    old = _Driver("Neo4j/5.26.35")
-    supported = _Driver("Neo4j/2026.11.0", rows=[{"n": 1}])
-    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", _GraphDatabase(old, supported))
-    repo = _repository()
+    servers = _Servers(monkeypatch, "Neo4j/2026.11.0", "Neo4j/5.26.35", "Neo4j/2026.11.0")
+    pool = _repository()._get_driver()._pool
 
+    assert pool.opener("address", None, None) is servers.sync[0]
     with pytest.raises(Neo4jServerTooOld):
-        repo.execute("RETURN 1 AS n")
-    assert repo._driver is None
-    assert old.statements == []
+        pool.opener("address", None, None)
+    assert pool.opener("address", None, None) is servers.sync[2]
 
-    rows = repo.execute("RETURN 1 AS n")
-    assert rows == [{"n": 1}]
-    assert repo._driver is supported
-    assert supported.statements == ["RETURN 1 AS n"]
+    servers.sync[0].close.assert_not_called()
+    _assert_only_closed(servers.sync[1])
 
 
 # ---------------------------------------------------------------- 5. Graphiti async driver
-
-
-class _FakeAsyncTransaction:
-    def __init__(self, client: "_FakeAsyncClient") -> None:
-        self._client = client
-        self.commits = 0
-        self.rollbacks = 0
-
-    async def run(self, statement: str, **kwargs: Any) -> None:
-        self._client.statements.append(statement)
-
-    async def commit(self) -> None:
-        self.commits += 1
-
-    async def rollback(self) -> None:
-        self.rollbacks += 1
-
-
-class _FakeAsyncSession:
-    def __init__(self, client: "_FakeAsyncClient") -> None:
-        self._client = client
-
-    async def __aenter__(self) -> "_FakeAsyncSession":
-        return self
-
-    async def __aexit__(self, *exc: object) -> bool:
-        return False
-
-    async def run(self, statement: str, **kwargs: Any) -> None:
-        self._client.statements.append(statement)
-
-    async def begin_transaction(self) -> _FakeAsyncTransaction:
-        transaction = _FakeAsyncTransaction(self._client)
-        self._client.transactions.append(transaction)
-        return transaction
-
-
-class _FakeAsyncClient:
-    """The async neo4j client stand-in: one server agent, every statement and close recorded."""
-
-    def __init__(self, agent: str) -> None:
-        self.agent = agent
-        self.statements: list[str] = []
-        self.server_info_reads = 0
-        self.closes = 0
-        self.transactions: list[_FakeAsyncTransaction] = []
-
-    async def get_server_info(self) -> SimpleNamespace:
-        self.server_info_reads += 1
-        return SimpleNamespace(agent=self.agent)
-
-    async def execute_query(self, statement: str, **kwargs: Any) -> None:
-        self.statements.append(statement)
-
-    def session(self, database: str | None = None) -> _FakeAsyncSession:
-        return _FakeAsyncSession(self)
-
-    async def close(self) -> None:
-        self.closes += 1
-
 
 _STORE = SimpleNamespace(
     uri="bolt://localhost:7687",
@@ -311,87 +182,55 @@ _STORE = SimpleNamespace(
 )
 
 
-def _install_fake_async_client(monkeypatch: pytest.MonkeyPatch, client: _FakeAsyncClient) -> list[dict[str, Any]]:
-    """Replace ``neo4j.AsyncGraphDatabase.driver`` so building the driver opens no connection."""
-    created: list[dict[str, Any]] = []
-
-    def _driver(uri: str, *, auth: Any = None, **config: Any) -> _FakeAsyncClient:
-        created.append({"uri": uri, "auth": auth, **config})
-        return client
-
-    monkeypatch.setattr(neo4j.AsyncGraphDatabase, "driver", _driver)
-    return created
-
-
-async def _refusal_paths(driver: Any) -> None:
-    """Every statement path of a fresh Menhir driver must refuse an old server."""
-    init_task = driver._init_task
-    assert init_task is not None, "the constructor schedules an index build when a loop is running"
-
-    with pytest.raises(Neo4jServerTooOld):
-        await init_task
-    with pytest.raises(Neo4jServerTooOld):
-        await driver.build_indices_and_constraints()
-    with pytest.raises(Neo4jServerTooOld):
-        await driver.execute_query("RETURN 1 AS ok")
-    with pytest.raises(Neo4jServerTooOld):
-        async with driver.session() as session:
-            await session.run("RETURN 2 AS ok")
-    with pytest.raises(Neo4jServerTooOld):
-        async with driver.transaction() as tx:
-            await tx.run("RETURN 3 AS ok")
-
-
 def test_graphiti_driver_refuses_an_old_server_on_every_statement_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _FakeAsyncClient("Neo4j/5.26.35")
-    created = _install_fake_async_client(monkeypatch, client)
+    servers = _Servers(monkeypatch, "Neo4j/5.26.35")
+
+    async def _statement(tx: Any) -> None:
+        await tx.run("RETURN 4 AS ok")
 
     async def _scenario() -> None:
         driver = Neo4jBackend(_STORE).build_graphiti_driver()
-        await _refusal_paths(driver)
+        assert driver._init_task is not None, "the constructor schedules an index build"
+        with pytest.raises(Neo4jServerTooOld):
+            await driver._init_task
+        with pytest.raises(Neo4jServerTooOld):
+            await driver.build_indices_and_constraints()
+        with pytest.raises(Neo4jServerTooOld):
+            await driver.execute_query("RETURN 1 AS ok")
+        with pytest.raises(Neo4jServerTooOld):
+            async with driver.session() as session:
+                await session.run("RETURN 2 AS ok")
+        with pytest.raises(Neo4jServerTooOld):
+            async with driver.transaction() as tx:
+                await tx.run("RETURN 3 AS ok")
+        with pytest.raises(Neo4jServerTooOld):
+            async with driver.session() as session:
+                await session.execute_write(_statement)
 
     asyncio.run(_scenario())
 
-    assert len(created) == 1
-    assert client.server_info_reads == 5
-    assert client.statements == [], "no statement reached the old server"
-    assert client.transactions == []
+    assert len(servers.asynchronous) >= 6
+    for connection in servers.asynchronous:
+        _assert_only_closed(connection)
 
 
-async def _supported_path(client: _FakeAsyncClient) -> tuple[Any, list[str]]:
-    driver = Neo4jBackend(_STORE).build_graphiti_driver()
-    init_task = driver._init_task
-    assert init_task is not None, "the constructor schedules an index build when a loop is running"
-    await init_task
-    scheduled = list(client.statements)
-
-    await driver.build_indices_and_constraints()
-    await driver.execute_query("RETURN 1 AS ok", params={})
-    async with driver.session() as session:
-        await session.run("RETURN 2 AS ok")
-    async with driver.transaction() as tx:
-        await tx.run("RETURN 3 AS ok")
-    return driver, scheduled
-
-
-def test_graphiti_driver_runs_every_statement_path_on_a_supported_server(
+def test_graphiti_driver_checks_every_new_connection_not_only_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _FakeAsyncClient("Neo4j/2026.11.0")
-    _install_fake_async_client(monkeypatch, client)
+    servers = _Servers(monkeypatch, "Neo4j/2026.11.0", "Neo4j/5.26.35")
+    pool = Neo4jBackend(_STORE).build_graphiti_driver().client._pool
 
-    driver, scheduled = asyncio.run(_supported_path(client))
+    async def _scenario() -> None:
+        assert await pool.opener("address", None, None) is servers.asynchronous[0]
+        with pytest.raises(Neo4jServerTooOld):
+            await pool.opener("address", None, None)
 
-    assert scheduled, "the background index build scheduled by the constructor must reach the server"
-    assert len(client.statements) == 2 * len(scheduled) + 3
-    assert client.statements.count("RETURN 1 AS ok") == 1
-    assert client.statements.count("RETURN 2 AS ok") == 1
-    assert client.statements.count("RETURN 3 AS ok") == 1
-    assert [transaction.commits for transaction in client.transactions] == [1]
-    assert [transaction.rollbacks for transaction in client.transactions] == [0]
-    assert driver._menhir_supported is True
+    asyncio.run(_scenario())
+
+    servers.asynchronous[0].close.assert_not_called()
+    _assert_only_closed(servers.asynchronous[1])
 
 
 # ---------------------------------------------------------------- 6. preflight, tier report, wait
@@ -400,9 +239,7 @@ def test_graphiti_driver_runs_every_statement_path_on_a_supported_server(
 def test_probe_neo4j_reports_unsupported_version_and_records_the_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    old = _Driver("Neo4j/5.26.35")
-    database = _GraphDatabase(old)
-    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", database)
+    servers = _Servers(monkeypatch, "Neo4j/5.26.35")
 
     status = rp.probe_neo4j("bolt://localhost:7687", "neo4j", "pw")
 
@@ -411,9 +248,8 @@ def test_probe_neo4j_reports_unsupported_version_and_records_the_refusal(
     assert "5.26.35" in detail
     assert "2026.11.0" in detail
     assert "Moving from Neo4j 5" in detail
-    assert old.statements == []
-    assert old.sessions == 0
-    assert old.closes == 1
+    assert len(servers.sync) == 1
+    _assert_only_closed(servers.sync[0])
 
 
 def test_preflight_reports_the_refusal_and_up_does_not_wait_for_it(
@@ -425,7 +261,7 @@ def test_preflight_reports_the_refusal_and_up_does_not_wait_for_it(
         local_llm_chat_model="m",
         local_llm_embed_model="e",
     )
-    monkeypatch.setattr("menhir.infrastructure.neo4j.GraphDatabase", _GraphDatabase(_Driver("Neo4j/5.26.35")))
+    _Servers(monkeypatch, "Neo4j/5.26.35")
     monkeypatch.setattr(rp, "check_graphiti_dependency", lambda: True)
     monkeypatch.setattr(rp, "expected_graphiti_embedding_dimension", lambda settings: None)
     monkeypatch.setattr(rp, "check_llama_connectivity", lambda **kwargs: True)
@@ -530,9 +366,6 @@ def test_serve_stops_when_the_embedding_preflight_refuses_an_old_server(
 
 
 _SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
-_VERSION_MODULE = "menhir.infrastructure.neo4j_version"
-_VERSION_FILE = "menhir/infrastructure/neo4j_version.py"
-_GRAPHITI_SUBCLASS_FILE = "menhir/infrastructure/neo4j_backend/__init__.py"
 _EXPECTED_CONSTRUCTING_FILES = {
     "menhir/infrastructure/neo4j.py",
     "menhir/infrastructure/neo4j_backend/__init__.py",
@@ -574,14 +407,14 @@ def _code_only(text: str) -> str:
     return "".join(characters)
 
 
-def _imports_version_guard(path: Path) -> bool:
+def _calls_version_guard(path: Path) -> bool:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == _VERSION_MODULE:
-            return True
-        if isinstance(node, ast.Import) and any(alias.name == _VERSION_MODULE for alias in node.names):
-            return True
-    return False
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in ("guard_connections", "guard_connections_async")
+        for node in ast.walk(tree)
+    )
 
 
 def test_every_driver_construction_is_behind_the_version_guard() -> None:
@@ -593,13 +426,11 @@ def test_every_driver_construction_is_behind_the_version_guard() -> None:
             if line.lstrip().startswith("class ") or not _DRIVER_CONSTRUCTION.search(line):
                 continue
             constructing.add(relative)
-            if relative in (_VERSION_FILE, _GRAPHITI_SUBCLASS_FILE):
-                continue
-            if not _imports_version_guard(path):
+            if not _calls_version_guard(path):
                 offenders.append(f"{relative}:{number}: {line.strip()}")
 
     assert not offenders, (
-        f"these files construct a Neo4j driver without importing {_VERSION_MODULE}:\n"
+        "these files construct a Neo4j driver without calling guard_connections:\n"
         + "\n".join(offenders)
     )
     assert constructing == _EXPECTED_CONSTRUCTING_FILES

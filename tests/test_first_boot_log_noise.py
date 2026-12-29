@@ -27,7 +27,7 @@ def test_menhir_drivers_disable_unrecognized_notifications_only(monkeypatch: pyt
         @staticmethod
         def driver(uri, **kwargs):
             seen.update(kwargs)
-            return SimpleNamespace(get_server_info=lambda: SimpleNamespace(agent="Neo4j/2026.11.0"))
+            return SimpleNamespace(_pool=SimpleNamespace(opener=None))
 
     import menhir.infrastructure.neo4j as neo4j_module
 

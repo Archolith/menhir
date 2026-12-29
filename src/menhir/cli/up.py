@@ -78,7 +78,8 @@ def wait_for_neo4j(
 ) -> str:
     """Poll Neo4j until it answers, refuses the credentials, or ``timeout_s`` elapses.
 
-    Returns the last probe outcome (``ok`` / ``unauthorized`` / ``unreachable``). A refused
+    Returns the last probe outcome (``ok`` / ``unauthorized`` / ``unsupported_version`` /
+    ``unreachable``). A refused
     password ends the wait at once: no amount of waiting makes it right. The first probe is
     immediate.
     """
@@ -165,7 +166,7 @@ def tier_report(capabilities: object, settings: object, *, falkor_problem: str |
             bool(getattr(capabilities, "neo4j_ready", False)),
             "NEO4J_USER / NEO4J_PASSWORD were rejected by the server -- fix the credentials"
             if getattr(capabilities, "neo4j_status", "") == "unauthorized"
-            else "Neo4j is older than 2026.11 -- upgrade it (docs/post-install.md, 'Moving from Neo4j 5')"
+            else "Neo4j is not 2026.11 or newer -- upgrade it (docs/post-install.md, 'Moving from Neo4j 5')"
             if getattr(capabilities, "neo4j_status", "") == "unsupported_version"
             else "NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD (or `menhir up --compose-neo4j`)",
         )

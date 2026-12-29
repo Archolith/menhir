@@ -1,15 +1,19 @@
 """Refuse a Neo4j server older than the supported minimum before any statement is sent.
 
-The version is the server's own, read from the driver handshake (``get_server_info().agent``,
-e.g. ``Neo4j/2026.11.0``). Every place that opens a Neo4j driver calls one of the two
-``require_*`` functions below before its first statement. A connection failure is not a version
-failure: the driver's own exception propagates unchanged.
+The version is the server's own, read from each connection's handshake (``server_info.agent``,
+e.g. ``Neo4j/2026.11.0``). Every place that creates a Neo4j driver passes it to one of the two
+``guard_*`` functions below. The check is per connection, not per driver: the server behind an
+address can be replaced while Menhir runs, and the driver then reconnects and retries on its own.
+A connection failure is not a version failure: the driver's own exception propagates unchanged.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from neo4j import AsyncDriver, Driver
 
 MIN_NEO4J_VERSION: tuple[int, int] = (2026, 11)
 _MIN_TEXT = "2026.11.0"
@@ -47,11 +51,39 @@ def check_server_agent(agent: object) -> None:
         raise Neo4jServerTooOld(text.split("/", 1)[1].strip())
 
 
-def require_supported_server(driver: Any) -> None:
-    """Read the server version over ``driver`` (handshake only, no Cypher) and check it."""
-    check_server_agent(getattr(driver.get_server_info(), "agent", None))
+def guard_connections(driver: Driver) -> None:
+    """Make ``driver`` refuse every connection to an unsupported server, before any statement.
+
+    Wraps the pool's connection opener, which is private to the driver package; without it this
+    raises instead of leaving the driver unguarded.
+    """
+    pool = driver._pool  # noqa: SLF001 - the driver has no public per-connection hook
+    open_connection = pool.opener
+
+    def opener(address: object, auth_manager: object, deadline: object) -> object:
+        connection = open_connection(address, auth_manager, deadline)
+        try:
+            check_server_agent(connection.server_info.agent)
+        except BaseException:
+            connection.close()
+            raise
+        return connection
+
+    pool.opener = opener
 
 
-async def require_supported_server_async(driver: Any) -> None:
-    """Async twin of :func:`require_supported_server` for the async driver."""
-    check_server_agent(getattr(await driver.get_server_info(), "agent", None))
+def guard_connections_async(driver: AsyncDriver) -> None:
+    """Async twin of :func:`guard_connections`."""
+    pool = driver._pool  # noqa: SLF001 - the driver has no public per-connection hook
+    open_connection = pool.opener
+
+    async def opener(address: object, auth_manager: object, deadline: object) -> object:
+        connection = await open_connection(address, auth_manager, deadline)
+        try:
+            check_server_agent(connection.server_info.agent)
+        except BaseException:
+            await connection.close()
+            raise
+        return connection
+
+    pool.opener = opener

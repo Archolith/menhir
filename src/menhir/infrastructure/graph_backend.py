@@ -1324,7 +1324,9 @@ def runtime_graph_backend(artifacts: Any) -> GraphBackend | None:
 
 def graph_driver_errors() -> tuple[type[BaseException], ...]:
     """Return the backend driver/transport error classes caught by CLI commands."""
-    errors: list[type[BaseException]] = [OSError]
+    from menhir.infrastructure.neo4j_version import Neo4jServerTooOld
+
+    errors: list[type[BaseException]] = [OSError, Neo4jServerTooOld]
     try:
         from neo4j.exceptions import DriverError, Neo4jError
 
