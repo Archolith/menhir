@@ -1,4 +1,4 @@
-## 2026-12-28 - Retire server-side source archive processing
+## 2026-12-28 - Verify source archive staging
 
-- `docs/post-install.md` directs remote indexing to local scans. Legacy source uploads remain staging-only in every enabled mode.
-- `tests/mcp/test_archive_receive_modes.py` checks the staging boundary and runtime disablement with a real ZIP.
+- `docs/post-install.md` describes temporary storage and the meaning of a sealed upload.
+- `tests/mcp/test_archive_receive_modes.py` checks that source archives stay unopened in every enabled mode and that disabling staging blocks further calls.

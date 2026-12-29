@@ -335,8 +335,7 @@ preview.
 
 ### Send a source archive
 
-**Plain `menhir sync` sends source files for temporary storage.** To update a remote
-project's searchable structure, [scan locally and send metadata](#send-structural-metadata-only).
+**Plain `menhir sync` sends source files for temporary storage.**
 
 To preview a source archive locally, run
 
@@ -385,9 +384,9 @@ config or data only when you know what is in it.
 
 Plain `menhir sync` uploads the archive to `MENHIR_BACKEND_URL` using `MENHIR_OPERATOR_KEY`
 if the plan passes the checks. The server keeps the archive tools disabled by default.
-Set `MENHIR_SNAPSHOT_RECEIVE_MODE=receive` to enable staging. The legacy values `staging`,
-`shadow` and `write` have the same effect for source archives. A `SEALED` receipt confirms
-transfer. The server leaves the ZIP unopened and never updates the graph from it.
+For source archives, `MENHIR_SNAPSHOT_RECEIVE_MODE` enables staging when set to
+`receive`, `staging`, `shadow` or `write`. A `SEALED` receipt confirms transfer.
+The server leaves the ZIP unopened and never updates the graph from it.
 
 `menhir sync --send-observation` (and the standalone `menhir-scanner --send-observation`) targets the
 agent-tier observation tools, so an agent key is enough: it uses `MENHIR_AGENT_KEY`, then (CLI only)
