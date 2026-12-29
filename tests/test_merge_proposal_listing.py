@@ -559,3 +559,38 @@ def test_journal_read_failure_raises(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError):
         list_merge_proposals(adapter, namespace="default", limit=10)
+
+
+def test_no_visible_person_makes_no_namespace_read() -> None:
+    """Proposals whose sides are all non-person never reach the namespace read."""
+    _record_pending([("abs", "surv", json.dumps({"reason": "x"}))])
+    adapter = _FakeAdapter(
+        persons={"surv": "organization", "abs": "organization"},
+        namespaces={"surv": "default", "abs": "default"},
+        proposals=[_mention_row("abs", "surv")],
+    )
+
+    assert list_merge_proposals(adapter, namespace="default", limit=10)["proposals"] == []
+    assert "fetch_node_namespaces" not in adapter.calls
+
+
+def test_visible_persons_alone_are_sent_to_namespace_read() -> None:
+    """A visible pair is still listed, and a hidden entity's uuid is not asked about."""
+    seen: list[list[str]] = []
+    adapter = _FakeAdapter(
+        persons={"surv": "person", "abs": "person", "org": "organization"},
+        namespaces={"surv": "default", "abs": "default", "org": "default"},
+        proposals=[_mention_row("abs", "surv"), _mention_row("org", "surv")],
+    )
+    original = adapter.fetch_node_namespaces
+
+    def spy(uuids):
+        seen.append(list(uuids))
+        return original(uuids)
+
+    adapter.fetch_node_namespaces = spy  # type: ignore[method-assign]
+
+    result = list_merge_proposals(adapter, namespace="default", limit=10)
+
+    assert [r["absorbed_uuid"] for r in result["proposals"]] == ["abs"]
+    assert seen and all("org" not in batch for batch in seen)
