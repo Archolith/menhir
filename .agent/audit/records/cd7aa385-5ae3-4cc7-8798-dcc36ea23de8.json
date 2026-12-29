@@ -1,0 +1,479 @@
+{
+  "schema": 1,
+  "review_uuid": "cd7aa385-5ae3-4cc7-8798-dcc36ea23de8",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-29T01:00:39Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "11e9b460df26a6bcd9c4cb170edd89c939cd1c7d",
+  "unit": "S1.2.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A05",
+    "A07",
+    "A15"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "fe2ef99e-5a5f-44a2-a4a6-074e5b22bbde",
+  "supersedes_review_uuid": "fe2ef99e-5a5f-44a2-a4a6-074e5b22bbde",
+  "scope_notes": "Incremental recheck of linked review. Only an added linked READY telemetry regression changed in the prior evidence. No queue behavior change. Caller set, taxonomy and unit definition unchanged. Shared targeted rerun. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "The same worker retries recovery on its next idle timeout. Two deterministic polls show OSError recovery and propagation of cancellation. Shutdown cancels workers before offloading lease release."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Heartbeat and recovery diagnostics retain operation and error type. Neither captured driver text nor the session marker appears in tested logs. The session refusal message omits the caller key."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Idle recovery reports the next poll and error type. Renewal and legacy heartbeat logs distinguish failures from lost claims. The budget message retains the retry classifier marker."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "46fef72375c35e239b9665e1eb42a07bc9042668"
+      },
+      {
+        "path": "src/menhir/core/bootstrap.py",
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb"
+      },
+      {
+        "path": "src/menhir/core/runtime_init.py",
+        "blob": "b43a6468bd205a6a8429c50f54ed2babbfec1c9e"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/episode_nodes.py",
+        "blob": "50da42624d240d750470910c63e9d751c1f5aa6b"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_coverage_receipt.py",
+        "blob": "522b60cc1c9deaf60023253e65a6c0d93f0eff18"
+      },
+      {
+        "path": "src/menhir/domain/graphiti_replay_receipt.py",
+        "blob": "79b45ff479f415ab07ff2575a85277469f55800b"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/recall_visibility.py",
+        "blob": "3e40bd897bacca0b74995a220ecd7b3e9983bd9f"
+      },
+      {
+        "path": "src/menhir/domain/structural_memory.py",
+        "blob": "f911a4c7c7ccc2b9275cb6bc97ff267fe9c104bc"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/domain/verbatim_skip_status.py",
+        "blob": "c10c36268b131837bb31fa44af43293a687f682e"
+      },
+      {
+        "path": "src/menhir/infrastructure/__init__.py",
+        "blob": "8671dd720b5119772e1cc3c0ed71ac5d99d50b9a"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle.py",
+        "blob": "982106ab5db0e9ae57d3ae4f665d35ba46a0c833"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_claim.py",
+        "blob": "db0d28e9cae5e9eb639de3cb2d9bcbeeaba744c1"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_core.py",
+        "blob": "16e3b2bf4c56e0f52076091d0442bdbb2773bf65"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+        "blob": "e867f9393e65c96e152ac8f59f1ed9206f4cee4b"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "d124437cc3d0ee2d418a0ed58cc67665ff6d999a"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_ready.py",
+        "blob": "4f25014cf203ac1571f2b1e4575ce2d3ca366f2d"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py",
+        "blob": "62354305cd94ad2071f67a7b4253f5a44634b9d6"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_maintenance.py",
+        "blob": "00bc83e924463d13f610b93dc3f11235fc2f692e"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_repository.py",
+        "blob": "2fcf2bbb1349d70379917d86572e56ea75ec5ca2"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_stamping.py",
+        "blob": "1edcf66b70f21101999b0281265aa4daeaacc713"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "da2b11fdb72e01b9a545bd09040888d0efbee390"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+        "blob": "01a28154ac023d80937c28049570d958e7051f59"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+        "blob": "5768e7509306c33a3e4ac596eb20ba36bedee967"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_receipt_fields.py",
+        "blob": "138432aa7f129f01819b81ec13a2d9c39cd5fb49"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+        "blob": "e1456aacd650c394f9d5973256854fab75abe6da"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+        "blob": "563e0ca02654cc1e4d456ec85f416148638413f0"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+        "blob": "4efde4bbe267e5f79d6b63f1d00d4b5d7efc8b9b"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+        "blob": "7b1813aa84e9a879983f3b8bca92a1bfd4bf18e8"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_core.py",
+        "blob": "dfc6aad17c412a1f6a4aa6c556a4c9ec8cc8b16e"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_episode.py",
+        "blob": "2c847f734ffdb9dc058086c66feeba9dedad0cc1"
+      },
+      {
+        "path": "src/menhir/mcp/formatters_queue.py",
+        "blob": "9ca79fe8acfd1f3da45786c9a3a1eb5fe7a2ba03"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/__init__.py",
+        "blob": "55767179c09ee59667f9fb1571f39275a7b79af9"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "ac797e7d72ef3d140e61def727be627ff7515543"
+      },
+      {
+        "path": "src/menhir/mcp/tool_profiles.py",
+        "blob": "27e15774922839bc889ef4873055b1f557fe184a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/__init__.py",
+        "blob": "9b6abd12336e4085cb9c22bc0fa301ce73cfa7cb"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/force_reenrich.py",
+        "blob": "c40cddf627339fbe91acc94abd8e080148c757d4"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/force_release_lease.py",
+        "blob": "42989ddb60f2067311c67dd15dfb283434050a2d"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+        "blob": "19a67b673b7611ffe7b56650922c7a76565724a1"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+        "blob": "ae09eb77996cb4c48cbe2d998a5203933fd590da"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+        "blob": "51d434f9853d805f66aa28e1ed4e980fdbb9a0ad"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/watch_enrichment.py",
+        "blob": "41c6822c6dde871230b4464e6a08439cfd948f51"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/ingest_gate.py",
+        "blob": "52a57c0690c24712bf848de6883b1d89f12881dc"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "32a742afd98f687ede2a36c2c4af45595a45df05"
+      },
+      {
+        "path": "src/menhir/services/ingest_service.py",
+        "blob": "60a390ea16dd470844545536d7f499f0c768e819"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "bfee6382184d3e384098a5cb266ce043a7b351ca"
+      },
+      {
+        "path": "src/menhir/services/scheduler_lease.py",
+        "blob": "d4e9e6a90f1551de47828a22699ffa42ee8f89df"
+      },
+      {
+        "path": "tests/mcp/test_error_contract_ops.py",
+        "blob": "8f280aae54b328174b44157b48869b6a3e7381ed"
+      },
+      {
+        "path": "tests/test_905_906_878_publish_ready.py",
+        "blob": "69bc63e29e47359e241adf0860d4ef9d8e5672f7"
+      },
+      {
+        "path": "tests/test_anchored_time_attach_budget_count.py",
+        "blob": "658e19ec4310408dcebb2919431618253cede5c7"
+      },
+      {
+        "path": "tests/test_budget_refusal_disposition.py",
+        "blob": "76d98378448900ae4c42aec62525a5cdcbd72c07"
+      },
+      {
+        "path": "tests/test_cf208_heartbeat_loop_stays_cancellable.py",
+        "blob": "1502c2625c72e88b7a5ef8c0aae8ce3f72d0945e"
+      },
+      {
+        "path": "tests/test_cf251_session_budget_refusal_is_retryable.py",
+        "blob": "87d715c37a1ebf0d0652ada58a04d61a2778ed36"
+      },
+      {
+        "path": "tests/test_cf261_verbatim_skip_reporters.py",
+        "blob": "54a4e6655e7815e88d1f4bd063e449e32eebe201"
+      },
+      {
+        "path": "tests/test_cf79_llm_budgets_reach_every_thread.py",
+        "blob": "59faa3188782ec020d630342618cb9b79d7fd2ba"
+      },
+      {
+        "path": "tests/test_enrichment_failures.py",
+        "blob": "f8d0e39dbd8e613aa723c5b1c708ec19b2c59421"
+      },
+      {
+        "path": "tests/test_enrichment_lease_gate.py",
+        "blob": "70359ad8f9f8a46626e8be5e2771a4dc2dcf27f7"
+      },
+      {
+        "path": "tests/test_episode_lifecycle.py",
+        "blob": "d701b84d6987a6557a33e59ee350e8e898d8c9a1"
+      },
+      {
+        "path": "tests/test_graphiti_coverage_receipt.py",
+        "blob": "a4da24f0c85c35ba54583be11f612f2dda4de0c2"
+      },
+      {
+        "path": "tests/test_graphiti_coverage_receipt_live.py",
+        "blob": "146d93d60922bf1b435efa4b6da48bfd69ff7307"
+      },
+      {
+        "path": "tests/test_graphiti_replay_receipt.py",
+        "blob": "3550b038a56d057946d9e73cc88ca91e1936a35e"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal.py",
+        "blob": "a6c645e7db65295e37a098e3600d68caf25b9a9f"
+      },
+      {
+        "path": "tests/test_heartbeat_lease_renewal_live.py",
+        "blob": "43a27e4fd6640432999523d66340700c1cb01ab1"
+      },
+      {
+        "path": "tests/test_high_wave1_remediation.py",
+        "blob": "72c1e834fdb9bb52e50b365d10905090b2346c71"
+      },
+      {
+        "path": "tests/test_high_wave4_pin_scope.py",
+        "blob": "5ac1f7752c4a8a76463daee4e0670fbe89296926"
+      },
+      {
+        "path": "tests/test_ingest_gate.py",
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90"
+      },
+      {
+        "path": "tests/test_ingest_session_window_cleanup.py",
+        "blob": "52c491f69eb214ef9d4a9c1b88642a6058d77352"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_llm_budget_execution_count.py",
+        "blob": "03eda27d69e91c529dc60d65f34be32f62653969"
+      },
+      {
+        "path": "tests/test_llm_budget_report_only.py",
+        "blob": "c4839bc0492c52edb76f669a9cd156057f70d24d"
+      },
+      {
+        "path": "tests/test_mcp_server.py",
+        "blob": "7b7b84dd86f9002ad11081ad4f8118ca7b89b386"
+      },
+      {
+        "path": "tests/test_pending_episode_queue_fence.py",
+        "blob": "1d9eae81550821c00cd6f2c8381312caa4dc284c"
+      },
+      {
+        "path": "tests/test_queue_health_surfacing.py",
+        "blob": "074607141b26e2cc9a949a71c038a6bbdfbbc474"
+      },
+      {
+        "path": "tests/test_regression_state_machines.py",
+        "blob": "d74f4dc0810c3dfd09dc0465904a6156b1146034"
+      },
+      {
+        "path": "tests/test_s1_lifecycle_admin_ops_scope.py",
+        "blob": "3d161e6cc91e1738591046dd8588c63634b5f110"
+      },
+      {
+        "path": "tests/test_transient_exhausted_recovery_live.py",
+        "blob": "008f72fac27b6044b865fab8c541a5c093ac5495"
+      },
+      {
+        "path": "tests/test_verbatim_skip_status.py",
+        "blob": "f18598c492853047980d95a63ff6d1f9add8ab6d"
+      },
+      {
+        "path": "tests/test_verbatim_skip_worker.py",
+        "blob": "486e8d3c8ac28cad918e1ed9399b6483588a4c73"
+      }
+    ],
+    "unit_definition_digest": "1fd2e9ef69ebe97de21906d1266ebd1c9356298782dbf280d84bab34fba36106",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/episode_lifecycle_self.py",
+      "src/menhir/infrastructure/episode_lifecycle_twins.py",
+      "src/menhir/infrastructure/erasure_old_copies.py",
+      "src/menhir/infrastructure/falkor.py",
+      "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "src/menhir/infrastructure/falkor_backend/queries.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/falkor_backend/verbatim_replay.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graphiti_receipt_fields.py",
+      "src/menhir/infrastructure/graphiti_replay_serving.py",
+      "src/menhir/infrastructure/ingest_receipt_inventory.py",
+      "src/menhir/infrastructure/memory_graph_adapter.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+      "src/menhir/infrastructure/memory_queries_episode_search.py",
+      "src/menhir/infrastructure/memory_queries_overview.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/factories.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/timeline_read_guards.py",
+      "src/menhir/mcp/formatters.py",
+      "src/menhir/mcp/formatters_memory.py",
+      "src/menhir/mcp/formatters_warnings.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/mcp/tools/ops/get_episode_trace.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_failures.py",
+      "src/menhir/services/enrichment_steps_context.py",
+      "src/menhir/services/enrichment_steps_early.py",
+      "src/menhir/services/graphiti_reextract.py",
+      "src/menhir/services/graphiti_replay.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/ingest_models.py",
+      "src/menhir/services/ingest_stage_contracts.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_pending.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_conflicts.py",
+      "src/menhir/services/source_embedding_write.py"
+    ],
+    "configurations": [
+      "Offline Python tests, synthetic errors and named episode claims"
+    ],
+    "contracts_checked": [
+      "The same worker retries recovery on its next idle timeout. Two deterministic polls show OSError recovery and propagation of cancellation. Shutdown cancels workers before offloading lease release.",
+      "Heartbeat and recovery diagnostics retain operation and error type. Neither captured driver text nor the session marker appears in tested logs. The session refusal message omits the caller key.",
+      "Idle recovery reports the next poll and error type. Renewal and legacy heartbeat logs distinguish failures from lost claims. The budget message retains the retry classifier marker."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_intake_status_880_879.py tests/test_s1_scrub_writers_and_errors.py tests/test_issue_876_preflight_budget.py tests/test_ingest_document_idempotency.py tests/test_idempotent_episode_submit.py tests/services/test_intake_admission_projection.py tests/test_905_906_878_publish_ready.py tests/test_enrichment_lease_gate.py tests/test_ingest_session_window_cleanup.py (185 passed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No live backend, cross-process database contention or online transient exhaustion certification."
+  ],
+  "linked_review_path": null
+}

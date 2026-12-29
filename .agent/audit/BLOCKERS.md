@@ -1,6 +1,6 @@
 # Section audit blockers
 
-Reviewed through S1.2.1 on 2026-12-28. Each row tracks one open blocked verdict. The registry reports these as unknown. Stale reviews and confirmed defects are tracked separately.
+Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict. The registry reports these as unknown. Stale reviews and confirmed defects are tracked separately.
 
 ## Open checks
 
