@@ -137,8 +137,8 @@ def _coverage_receipt(
             settings_sha256=getattr(ctx, "result_settings_sha256", "") or None,
             chat_model=chat_model_name(getattr(ctx, "graphiti_client", None)),
         )
-    except (ValueError, AttributeError):
-        logger.debug("coverage receipt not built episode_id=%s", ctx.episode_uuid, exc_info=True)
+    except (ValueError, AttributeError) as failure:
+        logger.debug("coverage receipt not built episode_id=%s error=%s", ctx.episode_uuid, type(failure).__name__)
         return None
 
 
@@ -285,8 +285,8 @@ def _commit_ready(
     if digest is not None:
         try:
             observation_store.add_subjects(namespace, digest, written)
-        except Exception:  # noqa: BLE001 - best effort; the source subject already covers the text
-            logger.debug("observation subject index failed digest=%s", digest, exc_info=True)
+        except Exception as failure:  # noqa: BLE001 - best effort; the source subject already covers the text
+            logger.debug("observation subject index failed digest=%s error=%s", digest, type(failure).__name__)
     return True
 
 
@@ -295,8 +295,8 @@ def _discard_staged(digest: str | None) -> None:
         return
     try:
         observation_store.delete(digest)
-    except Exception:  # noqa: BLE001 - an unnamed row; erasure still reaches it
-        logger.debug("staged observation delete failed digest=%s", digest, exc_info=True)
+    except Exception as failure:  # noqa: BLE001 - an unnamed row; erasure still reaches it
+        logger.debug("staged observation delete failed digest=%s error=%s", digest, type(failure).__name__)
 
 
 def _replay_finalize_checks(replay: Any, reason: str | None, capture: Any) -> None:

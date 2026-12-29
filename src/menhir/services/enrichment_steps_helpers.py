@@ -208,9 +208,9 @@ def _compensate_if_erased(ctx: EnrichmentContext, resolved_episode_uuid: str) ->
         compensate_erased_enrichment(
             ctx.graph_adapter, ctx.episode_uuid, str(resolved_episode_uuid)
         )
-    except Exception:
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
         logger.warning(
-            "Erasure compensation check failed episode_id=%s", ctx.episode_uuid, exc_info=True
+            "Erasure compensation check failed episode_id=%s error=%s", ctx.episode_uuid, type(failure).__name__
         )
 
 

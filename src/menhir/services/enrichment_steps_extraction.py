@@ -389,10 +389,9 @@ async def embed_episode_content(ctx: EnrichmentContext) -> None:
             expected_content=stored_content,
             embedding_input_sha256=sha256(content.encode("utf-8")).hexdigest(),
         )
-    except Exception as exc:  # never fail, delay, or requeue enrichment for this lane
+    except Exception as exc:  # noqa: BLE001 - embedding failure must not requeue enrichment
         logger.warning(
-            "Source-memory episode embedding skipped episode_id=%s: %s: %s",
+            "Source-memory episode embedding skipped episode_id=%s: %s",
             ctx.episode_uuid,
-            exc.__class__.__name__,
-            exc,
+            type(exc).__name__,
         )

@@ -94,8 +94,8 @@ async def _repair_synthetic_edge_facts(
                 "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
             )
             repaired = [None] * len(synthetic_edges)
-        except Exception:
-            logger.debug("Edge fact repair LLM call failed", exc_info=True)
+        except Exception as failure:  # noqa: BLE001 - best effort, log type only
+            logger.debug("Edge fact repair LLM call failed error=%s", type(failure).__name__)
             repaired = [None] * len(synthetic_edges)
 
     # Build bulk update list
@@ -273,7 +273,7 @@ def _anchor_to_structural_entities(
             )
     except GraphOperationNotImplemented:
         raise
-    except Exception:
-        logger.debug("Structural anchoring failed (non-fatal) episode=%s", ctx.episode_uuid, exc_info=True)
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
+        logger.debug("Structural anchoring failed (non-fatal) episode=%s error=%s", ctx.episode_uuid, type(failure).__name__)
 
     return counts
