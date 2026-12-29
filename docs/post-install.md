@@ -153,18 +153,47 @@ re-derivation; data with no recorded provenance is left and the reply says `eras
 ### Moving from Neo4j 5
 
 Menhir needs Neo4j 2026.11 or newer. Its first start upgrades a data volume made by Neo4j 5, and there is
-no way back, so make a backup first. With the container from the compose file, in a Linux, macOS or WSL
-shell:
+no way back, so make a backup first.
+
+1. Stop Menhir. Do not start the new Menhir version until step 4: it does not check the Neo4j version, so it
+   would start on Neo4j 5 and change the database there.
+2. Back up both places Menhir keeps data. The database, with the container from the compose file, in a
+   Linux, macOS or WSL shell:
+
+   ```bash
+   docker stop menhir-neo4j
+   mkdir -p neo4j-backup
+   docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup" --entrypoint tar \
+     neo4j:5-community czf /backup/neo4j-data.tar.gz -C /data .
+   ```
+
+   And the state directory (`MENHIR_STATE_DIR`, default `~/.menhir`), because the new version also clears
+   some old records there. The copy can contain your `.env` with its keys, so keep it private:
+
+   ```bash
+   cp -a ~/.menhir menhir-state-backup
+   ```
+
+3. Set `image: neo4j:2026.11.0-community` in the compose file and run `docker compose up -d`.
+4. Upgrade and start Menhir. Keep both backups until you have checked that your memories are there.
+
+If Menhir runs in a container and you recreate it, its host name changes and `query_structure` lists your
+projects as `OTHER HOST`. Run `ingest_project` with `identity_action="adopt"` and the project id it lists.
+
+#### Going back to the old version
+
+This returns to the moment of the backup; anything saved since then is lost. Stop Menhir, then replace the
+database with the backup. The second command **deletes the current database**:
 
 ```bash
 docker stop menhir-neo4j
-mkdir -p neo4j-backup
-docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup" --entrypoint tar \
-  neo4j:5-community czf /backup/neo4j-data.tar.gz -C /data .
+docker run --rm --volumes-from menhir-neo4j -v "$PWD/neo4j-backup:/backup:ro" --entrypoint sh \
+  neo4j:5-community -c 'test -s /backup/neo4j-data.tar.gz && find /data -mindepth 1 -delete &&
+  tar xzf /backup/neo4j-data.tar.gz -C /data'
 ```
 
-Then set `image: neo4j:2026.11.0-community` in the compose file and run `docker compose up -d`. Keep the
-backup until you have checked that your memories are there.
+Set the compose file back to its old image (`neo4j:5-community` in 0.3.22), run `docker compose up -d`, put the
+saved state directory back, and install and start the Menhir version you had before.
 
 ## 1b. Or do it in one step
 
