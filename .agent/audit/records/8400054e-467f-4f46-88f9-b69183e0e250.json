@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "review_uuid": "8400054e-467f-4f46-88f9-b69183e0e250",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-29T05:52:43Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "92abcefd1961e9038ec57253e1c1e565df9193da",
+  "unit": "S1.1.5",
+  "end_to_end_path": null,
+  "audits": [
+    "A01",
+    "A07",
+    "A09",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "7590c874-1c31-421f-b33b-cc9a036eeeee",
+  "supersedes_review_uuid": "7590c874-1c31-421f-b33b-cc9a036eeeee",
+  "scope_notes": "Differential recheck after helper extraction. Retain the prior review for unchanged evidence and findings. The existing-upload helper remains inside the apply lock. Sweep, put, status, refusal for claimed uploads and validation-marker ordering are unchanged. SME: unavailable. Checked source and focused tests directly.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "verdict": "pass",
+      "notes": "MCP tool registration adds both staging families when staging_enabled permits it. Endpoint guards recheck the mode before dispatch. Snapshot work runs via a serialized worker."
+    },
+    {
+      "audit": "A07",
+      "verdict": "pass",
+      "notes": "Session user supplies the principal. Foreign ownership returns not found. Status exposes progress and stable codes without blob content or local staging paths."
+    },
+    {
+      "audit": "A09",
+      "verdict": "pass",
+      "notes": "MENHIR_SNAPSHOT_RECEIVE_MODE resolves invalid and missing values to OFF. The legacy staging spelling maps to RECEIVE. Both registration and invocation use accepts_uploads."
+    },
+    {
+      "audit": "A12",
+      "verdict": "pass",
+      "notes": "Both staging families share the receiver and quota logic. Central begin rollback avoids two tool-specific cleanup paths. Observation claims require additional serialization."
+    },
+    {
+      "audit": "A13",
+      "verdict": "pass",
+      "notes": "Begin reserves a quota slot without allocating the entire declared payload. SEALED indicates complete bytes. Observation validation and explicit apply are separate transitions."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "Envelope validation checks host, root, name and timestamp before reservation. Decode precedes publication. Invalid payloads receive a refusal, not a successful graph verdict."
+    },
+    {
+      "audit": "A15",
+      "verdict": "pass",
+      "notes": "Failure codes distinguish digest mismatch, lost bytes and unavailable staging storage. Sweep reports counts only and allocation failures omit raw paths."
+    },
+    {
+      "audit": "X01",
+      "verdict": "pass",
+      "notes": "This layer stages incoming project bytes and does not read existing memories for reuse. Abort and expiry drop blobs. Graph-side erasure enforcement is outside this receiver."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Pinned scope and principal are checked on owned loads. Cross-namespace tests cover status, put, abort and apply. Unpinned callers remain subject to ownership."
+    },
+    {
+      "audit": "X03",
+      "verdict": "pass",
+      "notes": "Scan start is positive integer provenance passed to the backend. Staging TTL uses the receiver clock and updated_at. Staging does not decide present truth."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/config/snapshot_mode.py",
+        "blob": "57b833f6e535e9a806689dd57932a45ef8a9cbe0"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/tools/__init__.py",
+        "blob": "d09a141714d9e853075f21fe4a14a651d5a88cd5"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_envelope.py",
+        "blob": "d2144097910c5c9988c9893c96b0c3e04edb9b57"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/receive_records.py",
+        "blob": "63ca27319bd4e9fbe430818b663804c0dee1f934"
+      },
+      {
+        "path": "tests/mcp/test_observation_apply_tool.py",
+        "blob": "31d48efb92b6bcb91115db3d00bd854d2c830280"
+      },
+      {
+        "path": "tests/mcp/test_observation_staging_tools.py",
+        "blob": "4c8440157719243adcfd77d21f61b3a740f741e0"
+      },
+      {
+        "path": "tests/mcp/test_snapshot_staging_tools.py",
+        "blob": "525202d684dc2bd1e227dc7d63ddce5e729c7ed5"
+      },
+      {
+        "path": "tests/snapshot/test_receiver_and_bundler_guards.py",
+        "blob": "fc3da9728826ed7299efccc425ac89a9d8d7fab6"
+      },
+      {
+        "path": "tests/snapshot/test_root_sweep_online.py",
+        "blob": "957956a4765e92ec5720ed131982d90168204aae"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_provenance.py",
+        "blob": "5cb9334c22ab0a313b41bbc698ac7cd5ca21d9ac"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_receive.py",
+        "blob": "3d96c3e2e21f83413ba5665a11d825c6e0709060"
+      },
+      {
+        "path": "tests/snapshot/test_staged_bytes_held_accounting.py",
+        "blob": "d05e9d0974a85fd3d621d4e22f0c56660e52c8bd"
+      },
+      {
+        "path": "tests/snapshot/test_staging_reservation_race.py",
+        "blob": "ebe9436cf36ac40186666613d7af7ddd0d82880c"
+      },
+      {
+        "path": "tests/snapshot/test_staging_state_machine.py",
+        "blob": "2e2018bc718a1da9aed40a981ca58aa4eae4ace7"
+      }
+    ],
+    "unit_definition_digest": "7bb40767b108c866a1c5ab33e243d26b8b6686b284a0e0f2c49e8cb03210957a",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/mcp/served_metadata.py",
+      "src/menhir/mcp/tools/__init__.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows Python 3.12, offline, temporary Git repositories and state, in-process MCP transport"
+    ],
+    "contracts_checked": [
+      "Differential recheck after helper extraction. Retain the prior review for unchanged evidence and findings. The existing-upload helper remains inside the apply lock. Sweep, put, status, refusal for claimed uploads and validation-marker ordering are unchanged."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/snapshot/test_archive_staging_receipt.py tests/snapshot/test_sync_cli.py tests/mcp/test_archive_receive_modes.py tests/mcp/test_snapshot_staging_tools.py tests/snapshot/test_snapshot_receive.py tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file --tb=short",
+        "result": "pass",
+        "verification": "verified-local"
+      },
+      {
+        "command": "python -m pytest -q tests/mcp/test_observation_staging_tools.py tests/mcp/test_observation_apply_tool.py tests/snapshot/test_observation_upload.py tests/snapshot/test_upload_client_envelope.py tests/snapshot/test_upload_client_offline.py",
+        "result": "pass",
+        "verification": "verified-local"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No live transport or graph verification."
+  ],
+  "linked_review_path": null
+}

@@ -6,7 +6,6 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 
 | Unit | Check | What remains unverified | Evidence needed to clear the blocker |
 | --- | --- | --- | --- |
-| S1.1.6 | A01 | Production reachability, tracked under [#1283](https://github.com/Archolith/menhir/issues/1283) | Trace a supported entry point through extraction to promotion and demonstrate the resulting canonical view, or record an approved scope exclusion. |
 | S1.1.6 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
 | S1.1.6 | X02 | Caller and project binding across staging and publication | Trace the principal and namespace into the selected project. Use separate projects and scopes to verify that neither can publish into or retrieve the other's view. |
 
@@ -15,6 +14,7 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 | Unit | Check | Date | Verdict | Evidence |
 | --- | --- | --- | --- | --- |
 | S1.1.4 | A07 | 2026-12-28 | Pass | [Review](records/6f7c1a1d-9696-481b-9594-7532a89707a5.json) and [Windows CI](https://github.com/Archolith/menhir/actions/runs/52146025803/job/161245994583) confirm that only real/a.py appeared and the junction added zero omitted files. |
+| S1.1.6 | A01 | 2026-12-28 | Pass within approved scope | [Review](records/1e13079d-5d18-48df-94f8-42a77576dc8a.json) traces plain sync to the sealed receipt. The owner excluded server-side archive processing before release. |
 | S1.1.6 | A09 | 2026-12-28 | Pass | [Review](records/bcf734a0-59bc-4e93-8223-5fb602298419.json) verifies the staging-only archive controls after the owner excluded server-side ZIP processing before release. |
 
 ## Evidence and follow-up
@@ -23,21 +23,17 @@ The [S1.1.4 review](records/9877f7b8-47af-4d0a-bbc5-0d5619c15872.json) predates 
 
 The [S1.1.6 review](records/d28f9397-2c5d-4467-9eab-807ab80df5aa.json) distinguishes source inspection from live execution. The 25 lease races verified local file ownership only.
 
-### S1.1.6 A01 recheck at `afbf53f6f` (2026-12-28)
+### S1.1.6 A01 resolution at `92abcefd1` (2026-12-28)
 
-The registered archive tools call `StagingReceiver.put_chunk`, which sets `SEALED` on the final chunk
-(`src/menhir/snapshot/receive.py:565`). The upload client reads status and returns an upload receipt
-(`upload_client.py:332-349`). No production caller was found for `run_extraction`, `shadow_scan` or
-`promote_snapshot`. Only `promote_snapshot` calls `publish_root` in production source.
+The supported source archive path ends at temporary storage. The owner excluded ZIP
+extraction, scanning and canonical publication before release. This settles the reachability
+question for this review. [#1283](https://github.com/Archolith/menhir/issues/1283) also
+covers separate concerns and stays open.
 
-Four offline tests passed in `tests/mcp/test_snapshot_staging_tools.py` and
-`tests/snapshot/test_snapshot_receive.py` covering registration, the staging import and call boundary,
-the MCP upload round trip and the receiver's terminal state.
-
-The [December decision](../plans/menhir-mcp-snapshot-ingest-2026-09-16.md) supersedes the archive
-milestones. The [proposed observation path](../plans/menhir-snapshot-wiring-to-working-sync-2026-09-20.md)
-skips archive extraction. Keep A01 blocked pending an approved scope decision for the archive path
-or evidence that a supported archive upload reaches the canonical view.
+The in-process CLI test runs plain sync through the registered begin, chunk and status tools.
+The receiver returns `SEALED` and the CLI reports temporary storage. Source inspection found
+no supported caller for `run_extraction`, `shadow_scan` or `promote_snapshot`. No live
+publication, rollback or cross-project verification is claimed.
 
 ### S1.1.6 A09 resolution at `3bb39ea2c` (2026-12-28)
 
