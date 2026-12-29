@@ -8,7 +8,6 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 | --- | --- | --- | --- |
 | S1.1.6 | A01 | Production reachability, tracked under [#1283](https://github.com/Archolith/menhir/issues/1283) | Trace a supported entry point through extraction to promotion and demonstrate the resulting canonical view, or record an approved scope exclusion. |
 | S1.1.6 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
-| S1.1.6 | A09 | Receive mode controls after staging | Exercise the production path in off, receive, shadow and write modes. Verify that only shadow and write extract archives and only write can publish. |
 | S1.1.6 | X02 | Caller and project binding across staging and publication | Trace the principal and namespace into the selected project. Use separate projects and scopes to verify that neither can publish into or retrieve the other's view. |
 
 ## Resolved checks
@@ -16,6 +15,7 @@ Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict.
 | Unit | Check | Date | Verdict | Evidence |
 | --- | --- | --- | --- | --- |
 | S1.1.4 | A07 | 2026-12-28 | Pass | [Review](records/6f7c1a1d-9696-481b-9594-7532a89707a5.json) and [Windows CI](https://github.com/Archolith/menhir/actions/runs/52146025803/job/161245994583) confirm that only real/a.py appeared and the junction added zero omitted files. |
+| S1.1.6 | A09 | 2026-12-28 | Pass | [Review](records/bcf734a0-59bc-4e93-8223-5fb602298419.json) verifies the staging-only archive controls after the owner excluded server-side ZIP processing before release. |
 
 ## Evidence and follow-up
 
@@ -39,22 +39,17 @@ milestones. The [proposed observation path](../plans/menhir-snapshot-wiring-to-w
 skips archive extraction. Keep A01 blocked pending an approved scope decision for the archive path
 or evidence that a supported archive upload reaches the canonical view.
 
-### S1.1.6 A09 recheck at `bacf94a60` (2026-12-28)
+### S1.1.6 A09 resolution at `3bb39ea2c` (2026-12-28)
 
-The archive tools enforce `accepts_uploads` at registration and on every endpoint call.
-With `off`, none registered and all four refused calls with `disabled`. In each of
-`receive`, `shadow` and `write`, a one-file ZIP from the Menhir bundler reached `SEALED`.
-Switching to `off` then blocked begin, chunk, status and abort on retained tool instances.
-Restoring the original mode showed the upload was still sealed.
+The pre-release design excludes server-side extraction, scanning and publication of source archives.
+The [supported archive workflow](../../docs/post-install.md#send-a-source-archive) ends at
+temporary storage. Local scanning and observation application follow a separate contract.
 
-The 20 tests in `tests/mcp/test_snapshot_staging_tools.py` and four standalone offline
-mode cases passed. The cases used temporary Git and staging directories and a synthetic
-operator session. No live backend was used.
-
-A09 remains blocked. Only `src/menhir/config/snapshot_mode.py` defines `extracts_archives`
-and `writes_graph`, and no production archive handler consumes them. The observed state
-cannot establish that extraction is restricted to shadow and write or publication to
-write. The separate observation apply endpoint does not process these ZIP uploads.
+The five cases in `tests/mcp/test_archive_receive_modes.py` check registration, calls on
+retained tools after switching off, and sealed uploads in every enabled mode including
+the `staging` spelling. The tests fail if staging opens the ZIP, calls the extraction
+worker, requests a backend or invokes promotion. All 68 focused offline tests passed.
+The A09 verdict covers only this boundary.
 
 ## Maintenance
 
