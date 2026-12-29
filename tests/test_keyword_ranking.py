@@ -8,8 +8,12 @@ import pytest
 
 from menhir.domain import keyword_ranking
 from menhir.domain.keyword_ranking import (
+    FieldStatistics,
+    LaneStatistics,
+    StatisticsBuilder,
     database_needles,
     rank,
+    rounded_length,
     select_terms,
     tokenize,
 )
@@ -17,18 +21,28 @@ from menhir.domain.keyword_ranking import (
 pytestmark = pytest.mark.unit
 
 
+def _statistics(
+    records: list[tuple[object, ...]],
+    field_count: int = 1,
+) -> LaneStatistics:
+    builder = StatisticsBuilder(field_count)
+    builder.add(records)
+    return builder.build()
+
+
 def _rank(
     query: str,
     records: list[tuple[object, ...]],
     *,
-    total: int | None = None,
-    mean_lengths: tuple[float, ...] = (1.0,),
+    statistics: LaneStatistics | None = None,
+    field_count: int = 1,
     limit: int = 10,
+    match_stop_words: bool = False,
 ) -> list[tuple[str, float]]:
     terms = select_terms(query)
-    if total is None:
-        total = len(records)
-    return rank(terms, records, total, mean_lengths, limit)
+    if statistics is None:
+        statistics = _statistics(records, field_count)
+    return rank(terms, records, statistics, limit, match_stop_words=match_stop_words)
 
 
 def test_tokenize_keeps_apostrophe_dotted_decimal_and_snake_case() -> None:
@@ -90,35 +104,64 @@ def test_tokenize_connector_needs_the_matching_base_on_both_sides() -> None:
 
 
 def test_select_terms_deduplicates_and_drops_stopwords() -> None:
-    assert select_terms("The alpha beta alpha") == ["alpha", "beta"]
+    terms = select_terms("The alpha beta alpha")
+    assert terms.match == ("alpha", "beta")
+    assert terms.stop == ("the",)
+    assert dict(terms.counts) == {"the": 1, "alpha": 2, "beta": 1}
 
 
 def test_select_terms_keeps_all_terms_when_every_term_is_a_stopword() -> None:
-    assert select_terms("the and of") == ["the", "and", "of"]
+    terms = select_terms("the and of")
+    assert terms.match == ("the", "and", "of")
+    assert terms.stop == ()
+    assert dict(terms.counts) == {"the": 1, "and": 1, "of": 1}
 
 
 @pytest.mark.parametrize("query", ["", "   ... !? --"])
 def test_select_terms_empty_and_punctuation_only_queries_return_nothing(query: str) -> None:
-    assert select_terms(query) == []
+    terms = select_terms(query)
+    assert terms.match == ()
+    assert terms.stop == ()
+    assert dict(terms.counts) == {}
+    assert not terms
 
 
 def test_select_terms_caps_distinct_terms_at_128() -> None:
     query = " ".join(f"term{index}" for index in range(130))
-    expected = [f"term{index}" for index in range(128)]
-    assert select_terms(query) == expected
+    expected = tuple(f"term{index}" for index in range(128))
+    terms = select_terms(query)
+    assert terms.match == expected
+    assert terms.stop == ()
+    assert tuple(terms.counts) == expected
 
 
 def test_select_terms_cap_applies_before_stopwords_are_dropped() -> None:
     query = " ".join(["the", "and"] + [f"term{index}" for index in range(130)])
-    assert select_terms(query) == [f"term{index}" for index in range(126)]
+    terms = select_terms(query)
+    assert terms.match == tuple(f"term{index}" for index in range(126))
+    assert terms.stop == ("the", "and")
+    assert len(terms.counts) == 128
 
 
 def test_select_terms_cap_counts_distinct_terms_only() -> None:
     query = "dup " * 200 + " ".join(f"term{index}" for index in range(130))
     terms = select_terms(query)
-    assert len(terms) == 128
-    assert terms[0] == "dup"
-    assert terms[-1] == "term126"
+    assert len(terms.match) == 128
+    assert terms.match[0] == "dup"
+    assert terms.match[-1] == "term126"
+    assert terms.counts["dup"] == 200
+
+
+def test_select_terms_cap_keeps_counting_repeats_of_kept_words() -> None:
+    words = [f"term{index}" for index in range(130)]
+    query = " ".join(words + ["term0", "term127", "term128", "term0"])
+    terms = select_terms(query)
+    assert terms.match == tuple(f"term{index}" for index in range(128))
+    assert terms.stop == ()
+    assert terms.counts["term0"] == 3
+    assert terms.counts["term127"] == 2
+    assert "term128" not in terms.counts
+    assert len(terms.counts) == 128
 
 
 def test_database_needles_splits_on_unsafe_sigma_and_dotted_i() -> None:
@@ -131,8 +174,8 @@ def test_database_needles_splits_on_unsafe_sigma_and_dotted_i() -> None:
 
 def test_database_needles_empty_i_rule_and_deduplication() -> None:
     terms = select_terms("k\u0130")
-    assert terms == ["ki\u0307"]
-    assert database_needles(terms) == ["k"]
+    assert terms.match == ("ki\u0307",)
+    assert database_needles(terms.match) == ["k"]
     assert database_needles(["\u03c3", "\u03c2", "ok"]) == ["", "ok"]
     assert database_needles(["abc\u03c3d", "safe", "abc", "safe"]) == ["abc", "safe"]
 
@@ -146,6 +189,22 @@ def test_database_needles_uses_extendable_unsafe_chars(monkeypatch: pytest.Monke
     assert database_needles(["axbcd"]) == ["bcd"]
 
 
+def test_rounded_length_matches_lucene_rounding() -> None:
+    # Expected values come from v = L - 24, s = v.bit_length() - 4,
+    # 24 + ((v >> s) << s); lengths below 40 stay exact.
+    expected = [
+        (39, 39),
+        (40, 40),
+        (41, 40),
+        (55, 54),
+        (56, 56),
+        (100, 96),
+        (1000, 984),
+    ]
+    for length, rounded in expected:
+        assert rounded_length(length) == rounded
+
+
 def test_common_term_scores_below_rare_term() -> None:
     records = [
         ("common-1", "common"),
@@ -153,7 +212,7 @@ def test_common_term_scores_below_rare_term() -> None:
         ("common-3", "common"),
         ("rare", "rare"),
     ]
-    out = _rank("common rare", records, mean_lengths=(1.0,))
+    out = _rank("common rare", records)
     assert [uuid for uuid, _ in out] == ["rare", "common-1", "common-2", "common-3"]
     scores = dict(out)
     assert scores["rare"] > scores["common-1"]
@@ -166,12 +225,17 @@ def test_rank_order_is_stable_when_records_are_shuffled_and_uuids_change() -> No
         ("u3", "beta gamma"),
         ("u4", "alpha gamma gamma"),
     ]
-    baseline = _rank("alpha beta gamma", records, mean_lengths=(3.0,))
-    shuffled = _rank("alpha beta gamma", list(reversed(records)), mean_lengths=(3.0,))
+    statistics = _statistics(records)
+    baseline = _rank("alpha beta gamma", records, statistics=statistics)
+    shuffled = _rank(
+        "alpha beta gamma",
+        list(reversed(records)),
+        statistics=statistics,
+    )
     assert shuffled == baseline
 
     renamed = [(f"new-{uuid}", *fields) for uuid, *fields in records]
-    renamed_out = _rank("alpha beta gamma", renamed, mean_lengths=(3.0,))
+    renamed_out = _rank("alpha beta gamma", renamed, statistics=statistics)
     assert [score for _, score in renamed_out] == pytest.approx(
         [score for _, score in baseline]
     )
@@ -180,9 +244,30 @@ def test_rank_order_is_stable_when_records_are_shuffled_and_uuids_change() -> No
     ]
 
 
+def test_rank_scores_are_independent_of_record_order() -> None:
+    records = [
+        ("first", "alpha alpha", "beta"),
+        ("second", "absent", "beta beta"),
+        ("third", "alpha", "absent"),
+    ]
+    statistics = LaneStatistics(
+        fields=(
+            FieldStatistics(10, 2.0, {hash("alpha"): 3, hash("beta"): 2}),
+            FieldStatistics(10, 2.0, {hash("beta"): 4}),
+        )
+    )
+    baseline = dict(_rank("alpha beta", records, statistics=statistics))
+    reversed_scores = dict(
+        _rank("alpha beta", list(reversed(records)), statistics=statistics)
+    )
+    assert reversed_scores.keys() == baseline.keys()
+    for uuid, score in baseline.items():
+        assert reversed_scores[uuid] == pytest.approx(score)
+
+
 def test_rank_falls_back_to_uuid_for_equal_texts() -> None:
     records = [("b", "alpha"), ("a", "alpha")]
-    out = _rank("alpha", records, mean_lengths=(1.0,))
+    out = _rank("alpha", records)
     assert [uuid for uuid, _ in out] == ["a", "b"]
     assert out[0][1] == out[1][1]
 
@@ -192,30 +277,38 @@ def test_rank_breaks_score_ties_by_field_texts_in_field_order() -> None:
         ("a", "b", "alpha"),
         ("z", "a", "alpha"),
     ]
-    out = _rank("alpha", records, mean_lengths=(1.0, 1.0))
+    out = _rank("alpha", records, field_count=2)
     assert [uuid for uuid, _ in out] == ["z", "a"]
 
 
 def test_rank_total_below_candidate_count_uses_candidate_count() -> None:
     records = [("a", "alpha"), ("b", "beta"), ("c", "gamma")]
-    low = _rank("alpha beta gamma", records, total=0, mean_lengths=(1.0,))
-    normal = _rank("alpha beta gamma", records, total=3, mean_lengths=(1.0,))
+    low = _rank(
+        "alpha beta gamma",
+        records,
+        statistics=LaneStatistics((FieldStatistics(0, 1.0, {}),)),
+    )
+    normal = _rank(
+        "alpha beta gamma",
+        records,
+        statistics=LaneStatistics((FieldStatistics(3, 1.0, {}),)),
+    )
     assert low == normal
     assert len(low) == 3
 
 
 def test_rank_scores_bm25_over_fields_and_terms() -> None:
     records = [("doc", "alpha alpha", "beta")]
-    out = _rank(
-        "alpha beta",
-        records,
-        total=4,
-        mean_lengths=(2.0, 1.0),
-        limit=1,
+    statistics = LaneStatistics(
+        fields=(
+            FieldStatistics(4, 2.0, {hash("alpha"): 1}),
+            FieldStatistics(4, 1.0, {hash("beta"): 1}),
+        )
     )
+    out = _rank("alpha beta", records, statistics=statistics, limit=1)
     idf = math.log(1.0 + (4 - 1 + 0.5) / (1 + 0.5))
-    norm_alpha = 1.2 * (1.0 - 0.75 + 0.75 * 2.0 / 2.0)
-    norm_beta = 1.2 * (1.0 - 0.75 + 0.75 * 1.0 / 1.0)
+    norm_alpha = 1.2 * (0.25 + 0.75 * rounded_length(2) / 2.0)
+    norm_beta = 1.2 * (0.25 + 0.75 * rounded_length(1) / 1.0)
     expected = math.fsum(
         [
             idf * 2.0 / (2.0 + norm_alpha),
@@ -225,33 +318,177 @@ def test_rank_scores_bm25_over_fields_and_terms() -> None:
     assert out[0][1] == pytest.approx(expected)
 
 
-def test_rank_stopword_adds_nothing_to_the_score_and_never_selects() -> None:
+def test_rank_bm25_uses_whole_database_statistics() -> None:
+    records = [
+        ("d1", "alpha alpha beta"),
+        ("d2", "alpha gamma"),
+    ]
+    statistics = LaneStatistics(
+        fields=(
+            FieldStatistics(
+                100,
+                4.0,
+                {hash("alpha"): 50, hash("beta"): 10},
+            ),
+        )
+    )
+    out = dict(_rank("alpha beta", records, statistics=statistics))
+    idf_alpha = math.log(1.0 + (100 - 50 + 0.5) / (50 + 0.5))
+    idf_beta = math.log(1.0 + (100 - 10 + 0.5) / (10 + 0.5))
+    norm_d1 = 1.2 * (0.25 + 0.75 * rounded_length(3) / 4.0)
+    norm_d2 = 1.2 * (0.25 + 0.75 * rounded_length(2) / 4.0)
+    expected_d1 = math.fsum(
+        [
+            2.0 * idf_alpha / (2.0 + norm_d1),
+            1.0 * idf_beta / (1.0 + norm_d1),
+        ]
+    )
+    expected_d2 = idf_alpha / (1.0 + norm_d2)
+    assert out["d1"] == pytest.approx(expected_d1)
+    assert out["d2"] == pytest.approx(expected_d2)
+    assert out["d1"] > out["d2"]
+
+
+def test_rank_repeated_query_word_counts_twice() -> None:
+    records = [("doc", "alpha alpha beta")]
+    statistics = LaneStatistics(
+        fields=(
+            FieldStatistics(
+                4,
+                3.0,
+                {hash("alpha"): 1, hash("beta"): 1},
+            ),
+        )
+    )
+    terms = select_terms("alpha alpha beta")
+    assert terms.counts["alpha"] == 2
+    out = _rank("alpha alpha beta", records, statistics=statistics)
+    idf = math.log(1.0 + (4 - 1 + 0.5) / (1 + 0.5))
+    norm = 1.2 * (0.25 + 0.75 * rounded_length(3) / 3.0)
+    expected = math.fsum(
+        [
+            2.0 * idf * 2.0 / (2.0 + norm),
+            1.0 * idf * 1.0 / (1.0 + norm),
+        ]
+    )
+    assert out[0][1] == pytest.approx(expected)
+
+
+def test_rank_stopword_scores_and_selects_only_with_match_stop_words() -> None:
     records = [
         ("only-stopword", "the"),
         ("with-stopword", "the alpha"),
         ("plain", "alpha beta"),
     ]
-    out = _rank("the alpha", records, total=3, mean_lengths=(2.0,))
+    statistics = LaneStatistics(
+        fields=(
+            FieldStatistics(
+                3,
+                2.0,
+                {hash("the"): 2, hash("alpha"): 2},
+            ),
+        )
+    )
+    out = _rank("the alpha", records, statistics=statistics)
     scores = dict(out)
     assert "only-stopword" not in scores
-    assert scores["with-stopword"] == pytest.approx(scores["plain"])
+    idf = math.log(1.0 + (3 - 2 + 0.5) / (2 + 0.5))
+    norm = 1.2 * (0.25 + 0.75 * rounded_length(2) / 2.0)
+    assert scores["plain"] == pytest.approx(idf / (1.0 + norm))
+    assert scores["with-stopword"] == pytest.approx(
+        math.fsum([idf / (1.0 + norm), idf / (1.0 + norm)])
+    )
+    assert scores["with-stopword"] > scores["plain"]
+
+    with_stops = dict(
+        _rank("the alpha", records, statistics=statistics, match_stop_words=True)
+    )
+    assert set(with_stops) == {"only-stopword", "with-stopword", "plain"}
+    norm_one = 1.2 * (0.25 + 0.75 * rounded_length(1) / 2.0)
+    assert with_stops["only-stopword"] == pytest.approx(idf / (1.0 + norm_one))
 
 
-def test_rank_stopword_does_not_reverse_the_order_of_two_rows() -> None:
+def test_rank_stopword_lifts_row_holding_it() -> None:
     records = [
         ("has-stopword", "the alpha"),
         ("no-stopword", "beta filler"),
     ]
-    out = _rank("the alpha beta", records, total=10, mean_lengths=(2.0,))
-    assert [uuid for uuid, _ in out] == ["no-stopword", "has-stopword"]
-    assert out[0][1] == pytest.approx(out[1][1])
+    statistics = LaneStatistics((FieldStatistics(10, 2.0, {}),))
+    out = _rank("the alpha beta", records, statistics=statistics)
+    assert [uuid for uuid, _ in out] == ["has-stopword", "no-stopword"]
+    idf = math.log(1.0 + (10 - 1 + 0.5) / (1 + 0.5))
+    norm = 1.2 * (0.25 + 0.75 * rounded_length(2) / 2.0)
+    assert out[0][1] == pytest.approx(2.0 * idf / (1.0 + norm))
+    assert out[1][1] == pytest.approx(idf / (1.0 + norm))
+    assert out[0][1] > out[1][1]
 
 
 def test_rank_all_stopword_query_still_selects_and_scores() -> None:
     records = [("a", "the"), ("b", "of"), ("c", "alpha")]
-    out = _rank("the and of", records, mean_lengths=(1.0,))
+    out = _rank("the and of", records)
     assert sorted(uuid for uuid, _ in out) == ["a", "b"]
     assert all(score > 0 for _, score in out)
+
+
+def test_rank_missing_statistics_fall_back_to_live_candidate_counts() -> None:
+    records = [
+        ("a", "alpha alpha beta"),
+        ("b", "alpha gamma"),
+    ]
+    statistics = LaneStatistics((FieldStatistics(0, 0.0, {}),))
+    out = dict(_rank("alpha beta", records, statistics=statistics))
+    idf_alpha = math.log(1.0 + (2 - 2 + 0.5) / (2 + 0.5))
+    idf_beta = math.log(1.0 + (2 - 1 + 0.5) / (1 + 0.5))
+    norm_a = 1.2 * (0.25 + 0.75 * rounded_length(3) / 2.5)
+    norm_b = 1.2 * (0.25 + 0.75 * rounded_length(2) / 2.5)
+    expected_a = math.fsum(
+        [
+            2.0 * idf_alpha / (2.0 + norm_a),
+            idf_beta / (1.0 + norm_a),
+        ]
+    )
+    expected_b = idf_alpha / (1.0 + norm_b)
+    assert out["a"] == pytest.approx(expected_a)
+    assert out["b"] == pytest.approx(expected_b)
+    built = dict(_rank("alpha beta", records, statistics=_statistics(records)))
+    assert built.keys() == out.keys()
+    for uuid, score in out.items():
+        assert built[uuid] == pytest.approx(score)
+
+
+def test_rank_stale_statistics_are_raised_by_live_candidate_counts() -> None:
+    records = [
+        ("a", "alpha"),
+        ("b", "alpha"),
+        ("c", "alpha"),
+    ]
+    statistics = LaneStatistics(
+        fields=(FieldStatistics(1, 1.0, {hash("alpha"): 1}),)
+    )
+    out = dict(_rank("alpha", records, statistics=statistics))
+    idf = math.log(1.0 + (3 - 3 + 0.5) / (3 + 0.5))
+    norm = 1.2 * (0.25 + 0.75 * rounded_length(1) / 1.0)
+    for uuid in ("a", "b", "c"):
+        assert out[uuid] == pytest.approx(idf / (1.0 + norm))
+
+
+def test_statistics_builder_uses_int_keys_and_drops_single_row_words() -> None:
+    records = [
+        ("a", "shared unique", "left left"),
+        ("b", "shared other", "right left"),
+    ]
+    builder = StatisticsBuilder(2)
+    builder.add(records)
+    statistics = builder.build()
+    for field in statistics.fields:
+        assert all(isinstance(key, int) for key in field.frequencies)
+    first, second = statistics.fields
+    assert first.documents == 2
+    assert first.mean_length == pytest.approx(2.0)
+    assert dict(first.frequencies) == {hash("shared"): 2}
+    assert second.documents == 2
+    assert second.mean_length == pytest.approx(2.0)
+    assert dict(second.frequencies) == {hash("left"): 2}
 
 
 def test_rank_treats_non_str_fields_as_empty() -> None:
@@ -260,7 +497,7 @@ def test_rank_treats_non_str_fields_as_empty() -> None:
         ("string", "alpha", 7),
         ("non-str", 123, None),
     ]
-    out = _rank("alpha", records, mean_lengths=(1.0, 1.0))
+    out = _rank("alpha", records, field_count=2)
     assert [uuid for uuid, _ in out] == ["mixed", "string"]
     assert out[0][1] == pytest.approx(out[1][1])
 

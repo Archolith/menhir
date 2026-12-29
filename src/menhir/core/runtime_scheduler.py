@@ -17,7 +17,7 @@ from menhir.services import MaintenanceScheduler
 from menhir.services.embedding_identity import embedder_model_name
 from menhir.services.unmatched_history_clear import run_unmatched_history_clear_async
 from menhir.services.erasure_self_release import run_self_release_pass_async
-from .runtime_support import _state
+from .runtime_support import _graphiti_search_driver, _state
 from menhir.core.runtime_core import logger
 from menhir.core.runtime_saga import _record_projection_report
 from menhir.core.runtime_startup import _run_initial_structure_scan, _run_startup_artifact_reconcile
@@ -301,6 +301,29 @@ async def _run_unmatched_history_clear_in_background(built: object) -> None:
         current = asyncio.current_task()
         if _state.unmatched_history_clear_task is current:
             _state.unmatched_history_clear_task = None
+
+
+async def _run_keyword_warm_in_background(built: object) -> None:
+    """Count the whole database's words once, so the first keyword search need not wait for it."""
+    started_at = perf_counter()
+    try:
+        found = _graphiti_search_driver(built)
+        warm = getattr(found[1], "warm_keyword_statistics", None) if found else None
+        if warm is None:
+            return
+        await warm(found[0])
+        logger.info(
+            "[post-init done] keyword_statistics elapsed_ms=%d",
+            int((perf_counter() - started_at) * 1000),
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.warning("keyword statistics warm-up failed in background — skipping", exc_info=True)
+    finally:
+        current = asyncio.current_task()
+        if _state.keyword_warm_task is current:
+            _state.keyword_warm_task = None
 
 
 async def _run_self_release_in_background(built: object) -> None:

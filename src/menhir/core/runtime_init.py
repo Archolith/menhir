@@ -27,11 +27,11 @@ from menhir.core.runtime_saga import (
 )
 from menhir.core.runtime_scheduler import (
     _start_scheduler, _run_orphan_recovery_in_background, _run_unmatched_history_clear_in_background,
-    _run_self_release_in_background,
+    _run_self_release_in_background, _run_keyword_warm_in_background,
 )
 from menhir.core.runtime_shutdown import (
     _cleanup_built_artifacts, _shutdown_runtime, _stop_unmatched_history_clear_task,
-    _stop_self_release_task,
+    _stop_self_release_task, _stop_keyword_warm_task,
 )
 
 
@@ -55,6 +55,17 @@ def _start_self_release(built: object) -> None:
         )
     except Exception:
         logger.warning("self release pass did not start", exc_info=True)
+
+
+def _start_keyword_warm(built: object) -> None:
+    """Start the keyword statistics warm-up; a failure to start warns and never fails startup."""
+    try:
+        _state.keyword_warm_task = asyncio.create_task(
+            _run_keyword_warm_in_background(built),
+            name="menhir-keyword-statistics-warm",
+        )
+    except Exception:
+        logger.warning("keyword statistics warm-up did not start", exc_info=True)
 
 
 async def _initialize_services(
@@ -229,6 +240,7 @@ async def _initialize_services(
         if _state.built is not built:
             await _stop_unmatched_history_clear_task()
             await _stop_self_release_task()
+            await _stop_keyword_warm_task()
             await _cleanup_built_artifacts(built)
         raise
     if candidate_readonly:
@@ -252,6 +264,7 @@ async def _initialize_services(
     )
     _start_unmatched_history_clear(built)
     _start_self_release(built)
+    _start_keyword_warm(built)
     logger.info(
         "[init done] session=%s, orphan_recovery=background",
         session.session_id,

@@ -19,6 +19,7 @@ from graphiti_core.search import search_utils
 from graphiti_core.search.search_filters import SearchFilters
 
 from menhir.domain.graphiti_observation import GraphitiObservation
+from menhir.domain.keyword_ranking import FieldStatistics, LaneStatistics
 from menhir.infrastructure.graphiti_candidate_capture import (
     CandidateCapture,
     capture_candidates,
@@ -102,6 +103,14 @@ def _row(lane: str, uuid: str, *, group_id: str = "g") -> dict[str, Any]:
     return _fact_row(uuid, group_id=group_id)
 
 
+class _EmptyStatistics:
+    """Whole-database statistics that know nothing: ranking falls back to the live counts."""
+
+    async def get(self, _driver: Any, _lane: Any) -> LaneStatistics:
+        empty = FieldStatistics(documents=0, mean_length=0.0, frequencies={})
+        return LaneStatistics(fields=(empty, empty))
+
+
 class _LaneDriver:
     """A fake Neo4j driver carrying a real ``MenhirSearchOperations`` as its search interface.
 
@@ -134,6 +143,9 @@ class _LaneDriver:
         ops = self._search_ops
         if ops is None:
             ops = self._search_ops = MenhirSearchOperations()
+            # The whole-database statistics read their own statements; these tests script the
+            # search's three, so the statistics are a fixed, empty set (live counts apply).
+            ops._keyword_statistics = _EmptyStatistics()  # type: ignore[assignment]
         return ops
 
     async def execute_query(self, query: str, **kwargs: Any) -> tuple[list[Any], None, None]:

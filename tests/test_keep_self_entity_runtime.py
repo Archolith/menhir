@@ -49,6 +49,7 @@ async def _run_init(
     *,
     settings: MemorySettings,
     built: object,
+    candidate_readonly: bool = False,
 ) -> tuple[object, object]:
     session = SimpleNamespace(session_id="session-self-release")
 
@@ -73,11 +74,29 @@ async def _run_init(
     monkeypatch.setattr(
         "menhir.services.cross_encoder_rerank.preload_for_settings", lambda *a, **k: None
     )
-    return await runtime_mod._initialize_services(candidate_readonly=False)
+    return await runtime_mod._initialize_services(candidate_readonly=candidate_readonly)
+
+
+def _built_with_search_ops(
+    settings: MemorySettings, search_ops: object, *, close: object | None = None
+) -> SimpleNamespace:
+    built = _built(settings)
+    graphiti_client = SimpleNamespace(
+        client=SimpleNamespace(driver=SimpleNamespace(search_ops=search_ops))
+    )
+    if close is not None:
+        graphiti_client.close = close
+    built.graphiti_client = graphiti_client
+    return built
 
 
 async def _drain_tasks() -> None:
-    for name in ("self_release_task", "unmatched_history_clear_task", "orphan_recovery_task"):
+    for name in (
+        "self_release_task",
+        "unmatched_history_clear_task",
+        "orphan_recovery_task",
+        "keyword_warm_task",
+    ):
         task = getattr(runtime_mod._state, name)
         if isinstance(task, asyncio.Task) and not task.done():
             task.cancel()
@@ -180,6 +199,218 @@ async def test_shutdown_cancels_the_self_release_task(
 
         assert cancelled.is_set()
         assert runtime_mod._state.self_release_task is None
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_writable_runtime_starts_the_keyword_warm_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = MemorySettings(benchmark_mode=False)
+    built = _built(settings)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls: list[object] = []
+
+    async def _fake_runner(_built: object) -> None:
+        calls.append(_built)
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(runtime_init, "_run_self_release_in_background", AsyncMock())
+    monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_runner)
+    try:
+        runtime_mod._state.clear_all()
+        await asyncio.wait_for(
+            _run_init(monkeypatch, settings=settings, built=built), timeout=2.0
+        )
+
+        task = runtime_mod._state.keyword_warm_task
+        assert isinstance(task, asyncio.Task)
+        assert task.get_name() == "menhir-keyword-statistics-warm"
+        assert not task.done()
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        assert calls == [built]
+    finally:
+        release.set()
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("candidate_readonly", "benchmark_mode"),
+    [(True, False), (False, True)],
+)
+async def test_non_serving_modes_never_start_the_keyword_warm(
+    monkeypatch: pytest.MonkeyPatch,
+    candidate_readonly: bool,
+    benchmark_mode: bool,
+) -> None:
+    settings = MemorySettings(benchmark_mode=benchmark_mode)
+    built = _built(settings)
+    if candidate_readonly:
+        built.graph_adapter = SimpleNamespace(backend=object())
+    started: list[object] = []
+
+    async def _fake_runner(_built: object) -> None:
+        started.append(_built)
+
+    monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_runner)
+    try:
+        runtime_mod._state.clear_all()
+        await _run_init(
+            monkeypatch,
+            settings=settings,
+            built=built,
+            candidate_readonly=candidate_readonly,
+        )
+        await asyncio.sleep(0)
+
+        assert runtime_mod._state.keyword_warm_task is None
+        assert started == []
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_failing_keyword_warm_is_a_warning_not_a_startup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings = MemorySettings(benchmark_mode=False)
+
+    async def _boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("keyword warm exploded")
+
+    built = _built_with_search_ops(
+        settings, SimpleNamespace(warm_keyword_statistics=_boom)
+    )
+    monkeypatch.setattr(runtime_init, "_run_self_release_in_background", AsyncMock())
+    try:
+        runtime_mod._state.clear_all()
+        with caplog.at_level(logging.WARNING):
+            resolved_built, resolved_session = await _run_init(
+                monkeypatch, settings=settings, built=built
+            )
+            task = runtime_mod._state.keyword_warm_task
+            assert isinstance(task, asyncio.Task)
+            await asyncio.wait_for(task, timeout=2.0)
+
+        assert resolved_built is built
+        assert resolved_session.session_id == "session-self-release"
+        assert task.done() and not task.cancelled()
+        assert runtime_mod._state.keyword_warm_task is None
+        assert any(
+            "keyword statistics warm-up failed" in record.message for record in caplog.records
+        )
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_keyword_warm_returns_when_the_graphiti_client_has_no_driver(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings = MemorySettings(benchmark_mode=False)
+    built = _built(settings)
+    built.graphiti_client = SimpleNamespace(client=SimpleNamespace())
+    monkeypatch.setattr(runtime_init, "_run_self_release_in_background", AsyncMock())
+    try:
+        runtime_mod._state.clear_all()
+        with caplog.at_level(logging.WARNING):
+            resolved_built, _resolved_session = await _run_init(
+                monkeypatch, settings=settings, built=built
+            )
+            task = runtime_mod._state.keyword_warm_task
+            assert isinstance(task, asyncio.Task)
+            await asyncio.wait_for(task, timeout=2.0)
+        assert resolved_built is built
+        assert task.done() and not task.cancelled()
+        assert runtime_mod._state.keyword_warm_task is None
+        assert not any(
+            "keyword statistics warm-up failed" in record.message for record in caplog.records
+        )
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_shutdown_cancels_the_keyword_warm_and_closes_statistics_before_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = MemorySettings(benchmark_mode=False)
+    cancelled = asyncio.Event()
+    calls: list[str] = []
+
+    async def _fake_warm(_built: object) -> None:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def _close_keyword_statistics() -> None:
+        calls.append("close_keyword_statistics")
+
+    async def _close_client() -> None:
+        calls.append("graphiti_client.close")
+
+    search_ops = SimpleNamespace(close_keyword_statistics=_close_keyword_statistics)
+    built = _built_with_search_ops(settings, search_ops, close=_close_client)
+    monkeypatch.setattr(runtime_init, "_run_self_release_in_background", AsyncMock())
+    monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_warm)
+    monkeypatch.setattr(runtime_shutdown, "_stop_scheduler", AsyncMock())
+    try:
+        runtime_mod._state.clear_all()
+        await _run_init(monkeypatch, settings=settings, built=built)
+        assert isinstance(runtime_mod._state.keyword_warm_task, asyncio.Task)
+
+        await asyncio.wait_for(runtime_mod._shutdown_runtime(), timeout=5.0)
+
+        assert cancelled.is_set()
+        assert runtime_mod._state.keyword_warm_task is None
+        assert calls == ["close_keyword_statistics", "graphiti_client.close"]
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_stopping_the_keyword_warm_task_cancels_and_clears_the_state() -> None:
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def _runner() -> None:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    runtime_mod._state.clear_all()
+    task = asyncio.create_task(_runner())
+    runtime_mod._state.keyword_warm_task = task
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        await asyncio.wait_for(runtime_shutdown._stop_keyword_warm_task(), timeout=5.0)
+
+        assert cancelled.is_set()
+        assert task.cancelled()
+        assert runtime_mod._state.keyword_warm_task is None
     finally:
         await _drain_tasks()
         runtime_mod._state.clear_all()

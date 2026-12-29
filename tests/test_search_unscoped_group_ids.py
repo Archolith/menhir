@@ -104,6 +104,8 @@ class _StubDriver:
     def _rows_for(self, query: str, kwargs: dict[str, Any]) -> list[dict[str, Any]]:
         if "AS total" in query:  # the Menhir keyword lane's count
             return [{"total": 2}]
+        if "$after" in query:  # the whole-database statistics page (one short page ends it)
+            return self._candidates(query)
         if "$needles" in query:  # the keyword lane's candidate rows
             return self._candidates(query)
         if "$ranked_uuids" in query:  # the keyword lane's ranked rows
