@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "bom-ref": "Authlib==1.9.1",
+      "bom-ref": "Authlib==1.10.0",
       "description": "The ultimate Python library in building OAuth and OpenID Connect servers and clients.",
       "externalReferences": [
         {
@@ -41,107 +41,15 @@
             "acknowledgement": "declared",
             "id": "BSD-3-Clause"
           }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: BSD License"
-          }
         }
       ],
       "name": "Authlib",
-      "purl": "pkg:pypi/authlib@1.9.1",
+      "purl": "pkg:pypi/authlib@1.10.0",
       "type": "library",
-      "version": "1.9.1"
+      "version": "1.10.0"
     },
     {
-      "bom-ref": "Jinja2==3.1.6",
-      "description": "A very fast and expressive template engine.",
-      "externalReferences": [
-        {
-          "comment": "from packaging metadata Project-URL: Chat",
-          "type": "chat",
-          "url": "https://discord.gg/pallets"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Documentation",
-          "type": "documentation",
-          "url": "https://jinja.palletsprojects.com/"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Source",
-          "type": "other",
-          "url": "https://github.com/pallets/jinja/"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Donate",
-          "type": "other",
-          "url": "https://palletsprojects.com/donate"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Changes",
-          "type": "release-notes",
-          "url": "https://jinja.palletsprojects.com/changes/"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: BSD License"
-          }
-        }
-      ],
-      "name": "Jinja2",
-      "purl": "pkg:pypi/jinja2@3.1.6",
-      "type": "library",
-      "version": "3.1.6"
-    },
-    {
-      "bom-ref": "MarkupSafe==3.0.4",
-      "description": "Safely add untrusted strings to HTML/XML markup.",
-      "externalReferences": [
-        {
-          "comment": "from packaging metadata Project-URL: Chat",
-          "type": "chat",
-          "url": "https://discord.gg/pallets"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Documentation",
-          "type": "documentation",
-          "url": "https://markupsafe.palletsprojects.com/"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Source",
-          "type": "other",
-          "url": "https://github.com/pallets/markupsafe/"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Donate",
-          "type": "other",
-          "url": "https://palletsprojects.com/donate"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Changes",
-          "type": "release-notes",
-          "url": "https://markupsafe.palletsprojects.com/page/changes/"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "id": "BSD-3-Clause"
-          }
-        }
-      ],
-      "name": "MarkupSafe",
-      "purl": "pkg:pypi/markupsafe@3.0.4",
-      "type": "library",
-      "version": "3.0.4"
-    },
-    {
-      "bom-ref": "PyJWT==2.15.0",
+      "bom-ref": "PyJWT==2.15.1",
       "description": "JSON Web Token implementation in Python",
       "externalReferences": [
         {
@@ -165,12 +73,12 @@
           "value": "crypto"
         }
       ],
-      "purl": "pkg:pypi/pyjwt@2.15.0",
+      "purl": "pkg:pypi/pyjwt@2.15.1",
       "type": "library",
-      "version": "2.15.0"
+      "version": "2.15.1"
     },
     {
-      "bom-ref": "PyYAML==6.0.3",
+      "bom-ref": "PyYAML==6.0.5",
       "description": "YAML parser and emitter for Python",
       "externalReferences": [
         {
@@ -218,12 +126,12 @@
         }
       ],
       "name": "PyYAML",
-      "purl": "pkg:pypi/pyyaml@6.0.3",
+      "purl": "pkg:pypi/pyyaml@6.0.5",
       "type": "library",
-      "version": "6.0.3"
+      "version": "6.0.5"
     },
     {
-      "bom-ref": "Pygments==2.20.0",
+      "bom-ref": "Pygments==2.21.1",
       "description": "Pygments is a syntax highlighting package written in Python.",
       "externalReferences": [
         {
@@ -261,12 +169,12 @@
         }
       ],
       "name": "Pygments",
-      "purl": "pkg:pypi/pygments@2.20.0",
+      "purl": "pkg:pypi/pygments@2.21.1",
       "type": "library",
-      "version": "2.20.0"
+      "version": "2.21.1"
     },
     {
-      "bom-ref": "aiofile==3.11.1",
+      "bom-ref": "aiofile==3.14.0",
       "description": "Asynchronous file operations.",
       "externalReferences": [
         {
@@ -284,12 +192,12 @@
         }
       ],
       "name": "aiofile",
-      "purl": "pkg:pypi/aiofile@3.11.1",
+      "purl": "pkg:pypi/aiofile@3.14.0",
       "type": "library",
-      "version": "3.11.1"
+      "version": "3.14.0"
     },
     {
-      "bom-ref": "annotated-doc==0.0.4",
+      "bom-ref": "annotated-doc==0.0.7",
       "description": "Document parameters, class attributes, return types, and variables inline, with Annotated.",
       "externalReferences": [
         {
@@ -327,12 +235,12 @@
         }
       ],
       "name": "annotated-doc",
-      "purl": "pkg:pypi/annotated-doc@0.0.4",
+      "purl": "pkg:pypi/annotated-doc@0.0.7",
       "type": "library",
-      "version": "0.0.4"
+      "version": "0.0.7"
     },
     {
-      "bom-ref": "annotated-types==0.7.0",
+      "bom-ref": "annotated-types==0.8.0",
       "description": "Reusable constraint types to use with typing.Annotated",
       "externalReferences": [
         {
@@ -360,12 +268,12 @@
         }
       ],
       "name": "annotated-types",
-      "purl": "pkg:pypi/annotated-types@0.7.0",
+      "purl": "pkg:pypi/annotated-types@0.8.0",
       "type": "library",
-      "version": "0.7.0"
+      "version": "0.8.0"
     },
     {
-      "bom-ref": "anyio==4.15.1",
+      "bom-ref": "anyio==4.16.0",
       "description": "High-level concurrency and networking framework on top of asyncio or Trio",
       "externalReferences": [
         {
@@ -398,9 +306,9 @@
         }
       ],
       "name": "anyio",
-      "purl": "pkg:pypi/anyio@4.15.1",
+      "purl": "pkg:pypi/anyio@4.16.0",
       "type": "library",
-      "version": "4.15.1"
+      "version": "4.16.0"
     },
     {
       "bom-ref": "archolith-graphiti-core==1.0.1.post1",
@@ -505,35 +413,7 @@
       "version": "26.1.0"
     },
     {
-      "bom-ref": "backoff==2.2.1",
-      "description": "Function decoration for backoff and retry",
-      "externalReferences": [
-        {
-          "comment": "from packaging metadata Project-URL: Repository",
-          "type": "vcs",
-          "url": "https://github.com/litl/backoff"
-        },
-        {
-          "comment": "from packaging metadata: Home-page",
-          "type": "website",
-          "url": "https://github.com/litl/backoff"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "backoff",
-      "purl": "pkg:pypi/backoff@2.2.1",
-      "type": "library",
-      "version": "2.2.1"
-    },
-    {
-      "bom-ref": "beartype==0.22.9",
+      "bom-ref": "beartype==0.23.1",
       "description": "Unbearably fast near-real-time pure-Python runtime-static type-checker.",
       "externalReferences": [
         {
@@ -568,25 +448,15 @@
             "acknowledgement": "declared",
             "id": "MIT"
           }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "declared license of 'beartype'",
-            "text": {
-              "content": "MIT License\n\nCopyright (c) 2014-2025 Beartype authors.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
-              "contentType": "text/plain"
-            }
-          }
         }
       ],
       "name": "beartype",
-      "purl": "pkg:pypi/beartype@0.22.9",
+      "purl": "pkg:pypi/beartype@0.23.1",
       "type": "library",
-      "version": "0.22.9"
+      "version": "0.23.1"
     },
     {
-      "bom-ref": "cachetools==7.1.4",
+      "bom-ref": "cachetools==8.0.5",
       "description": "Extensible memoizing collections and decorators",
       "externalReferences": [
         {
@@ -629,12 +499,12 @@
         }
       ],
       "name": "cachetools",
-      "purl": "pkg:pypi/cachetools@7.1.4",
+      "purl": "pkg:pypi/cachetools@8.0.5",
       "type": "library",
-      "version": "7.1.4"
+      "version": "8.0.5"
     },
     {
-      "bom-ref": "caio==0.9.25",
+      "bom-ref": "caio==1.0.0",
       "description": "Asynchronous file IO for Linux MacOS or Windows.",
       "externalReferences": [
         {
@@ -643,13 +513,21 @@
           "url": "https://github.com/mosquito/caio/"
         }
       ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        }
+      ],
       "name": "caio",
-      "purl": "pkg:pypi/caio@0.9.25",
+      "purl": "pkg:pypi/caio@1.0.0",
       "type": "library",
-      "version": "0.9.25"
+      "version": "1.0.0"
     },
     {
-      "bom-ref": "certifi==2026.10.23",
+      "bom-ref": "certifi==2026.11.20",
       "description": "Python package for providing Mozilla's CA Bundle.",
       "externalReferences": [
         {
@@ -678,12 +556,12 @@
         }
       ],
       "name": "certifi",
-      "purl": "pkg:pypi/certifi@2026.10.23",
+      "purl": "pkg:pypi/certifi@2026.11.20",
       "type": "library",
-      "version": "2026.10.23"
+      "version": "2026.11.20"
     },
     {
-      "bom-ref": "cffi==2.1.0",
+      "bom-ref": "cffi==2.1.1",
       "description": "Foreign Function Interface for Python calling C code.",
       "externalReferences": [
         {
@@ -726,12 +604,12 @@
         }
       ],
       "name": "cffi",
-      "purl": "pkg:pypi/cffi@2.1.0",
+      "purl": "pkg:pypi/cffi@2.1.1",
       "type": "library",
-      "version": "2.1.0"
+      "version": "2.1.1"
     },
     {
-      "bom-ref": "charset-normalizer==3.4.9",
+      "bom-ref": "charset-normalizer==3.5.3",
       "description": "The Real First Universal Charset Detector. Open, modern and actively maintained alternative to Chardet.",
       "externalReferences": [
         {
@@ -764,12 +642,12 @@
         }
       ],
       "name": "charset-normalizer",
-      "purl": "pkg:pypi/charset-normalizer@3.4.9",
+      "purl": "pkg:pypi/charset-normalizer@3.5.3",
       "type": "library",
-      "version": "3.4.9"
+      "version": "3.5.3"
     },
     {
-      "bom-ref": "click==8.4.2",
+      "bom-ref": "click==8.5.1",
       "description": "Composable command line interface toolkit",
       "externalReferences": [
         {
@@ -807,9 +685,9 @@
         }
       ],
       "name": "click",
-      "purl": "pkg:pypi/click@8.4.2",
+      "purl": "pkg:pypi/click@8.5.1",
       "type": "library",
-      "version": "8.4.2"
+      "version": "8.5.1"
     },
     {
       "bom-ref": "colorama==0.4.6",
@@ -835,7 +713,7 @@
       "version": "0.4.6"
     },
     {
-      "bom-ref": "cryptography==50.0.1",
+      "bom-ref": "cryptography==50.0.2",
       "description": "cryptography is a package which provides cryptographic recipes and primitives to Python developers.",
       "externalReferences": [
         {
@@ -871,12 +749,12 @@
         }
       ],
       "name": "cryptography",
-      "purl": "pkg:pypi/cryptography@50.0.1",
+      "purl": "pkg:pypi/cryptography@50.0.2",
       "type": "library",
-      "version": "50.0.1"
+      "version": "50.0.2"
     },
     {
-      "bom-ref": "cyclopts==4.21.0",
+      "bom-ref": "cyclopts==5.8.1",
       "description": "Intuitive, easy CLIs based on type hints.",
       "externalReferences": [
         {
@@ -899,9 +777,9 @@
         }
       ],
       "name": "cyclopts",
-      "purl": "pkg:pypi/cyclopts@4.21.0",
+      "purl": "pkg:pypi/cyclopts@5.8.1",
       "type": "library",
-      "version": "4.21.0"
+      "version": "5.8.1"
     },
     {
       "bom-ref": "detect-secrets==1.5.0",
@@ -1057,7 +935,7 @@
       "version": "0.18.0"
     },
     {
-      "bom-ref": "email-validator==2.3.0",
+      "bom-ref": "email-validator==2.4.0",
       "description": "A robust email address syntax and deliverability validation library.",
       "externalReferences": [
         {
@@ -1075,12 +953,12 @@
         }
       ],
       "name": "email-validator",
-      "purl": "pkg:pypi/email-validator@2.3.0",
+      "purl": "pkg:pypi/email-validator@2.4.0",
       "type": "library",
-      "version": "2.3.0"
+      "version": "2.4.0"
     },
     {
-      "bom-ref": "exceptiongroup==1.3.1",
+      "bom-ref": "exceptiongroup==1.3.2",
       "description": "Backport of PEP 654 (exception groups)",
       "externalReferences": [
         {
@@ -1108,12 +986,12 @@
         }
       ],
       "name": "exceptiongroup",
-      "purl": "pkg:pypi/exceptiongroup@1.3.1",
+      "purl": "pkg:pypi/exceptiongroup@1.3.2",
       "type": "library",
-      "version": "1.3.1"
+      "version": "1.3.2"
     },
     {
-      "bom-ref": "fastapi==0.139.0",
+      "bom-ref": "fastapi==0.168.4",
       "description": "FastAPI framework, high performance, easy to learn, fast to code, ready for production",
       "externalReferences": [
         {
@@ -1151,12 +1029,12 @@
         }
       ],
       "name": "fastapi",
-      "purl": "pkg:pypi/fastapi@0.139.0",
+      "purl": "pkg:pypi/fastapi@0.168.4",
       "type": "library",
-      "version": "0.139.0"
+      "version": "0.168.4"
     },
     {
-      "bom-ref": "fastmcp==3.4.11",
+      "bom-ref": "fastmcp==3.4.17",
       "description": "The fast, Pythonic way to build MCP servers and clients.",
       "externalReferences": [
         {
@@ -1184,12 +1062,12 @@
         }
       ],
       "name": "fastmcp",
-      "purl": "pkg:pypi/fastmcp@3.4.11",
+      "purl": "pkg:pypi/fastmcp@3.4.17",
       "type": "library",
-      "version": "3.4.11"
+      "version": "3.4.17"
     },
     {
-      "bom-ref": "fastmcp-slim==3.4.11",
+      "bom-ref": "fastmcp-slim==3.4.17",
       "description": "The dependency-slim FastMCP package.",
       "externalReferences": [
         {
@@ -1255,12 +1133,12 @@
           "value": "tasks"
         }
       ],
-      "purl": "pkg:pypi/fastmcp-slim@3.4.11",
+      "purl": "pkg:pypi/fastmcp-slim@3.4.17",
       "type": "library",
-      "version": "3.4.11"
+      "version": "3.4.17"
     },
     {
-      "bom-ref": "filelock==4.3.0",
+      "bom-ref": "filelock==4.7.0",
       "description": "A platform independent file lock.",
       "externalReferences": [
         {
@@ -1298,12 +1176,12 @@
         }
       ],
       "name": "filelock",
-      "purl": "pkg:pypi/filelock@4.3.0",
+      "purl": "pkg:pypi/filelock@4.7.0",
       "type": "library",
-      "version": "4.3.0"
+      "version": "4.7.0"
     },
     {
-      "bom-ref": "flatbuffers==25.12.19",
+      "bom-ref": "flatbuffers==26.12.11",
       "description": "The FlatBuffers serialization format for Python",
       "externalReferences": [
         {
@@ -1326,12 +1204,6 @@
         {
           "license": {
             "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: Apache Software License"
-          }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
             "name": "declared license of 'flatbuffers'",
             "text": {
               "content": "Apache 2.0",
@@ -1341,9 +1213,9 @@
         }
       ],
       "name": "flatbuffers",
-      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "purl": "pkg:pypi/flatbuffers@26.12.11",
       "type": "library",
-      "version": "25.12.19"
+      "version": "26.12.11"
     },
     {
       "bom-ref": "fsspec==2026.9.0",
@@ -1379,8 +1251,50 @@
       "version": "2026.9.0"
     },
     {
-      "bom-ref": "griffelib==2.1.0",
+      "bom-ref": "griffelib==2.5.0",
       "description": "Signatures for entire Python programs. Extract the structure, the frame, the skeleton of your project, to generate API documentation or find breaking changes in your API.",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://mkdocstrings.github.io/griffe"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/mkdocstrings/griffe/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Discussions",
+          "type": "other",
+          "url": "https://github.com/mkdocstrings/griffe/discussions"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Funding",
+          "type": "other",
+          "url": "https://github.com/sponsors/pawamoy"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Gitter",
+          "type": "other",
+          "url": "https://gitter.im/mkdocstrings/griffe"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Changelog",
+          "type": "release-notes",
+          "url": "https://mkdocstrings.github.io/griffe/changelog"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Repository",
+          "type": "vcs",
+          "url": "https://github.com/mkdocstrings/griffe"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://mkdocstrings.github.io/griffe"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -1390,9 +1304,9 @@
         }
       ],
       "name": "griffelib",
-      "purl": "pkg:pypi/griffelib@2.1.0",
+      "purl": "pkg:pypi/griffelib@2.5.0",
       "type": "library",
-      "version": "2.1.0"
+      "version": "2.5.0"
     },
     {
       "bom-ref": "h11==0.16.0",
@@ -1418,7 +1332,7 @@
       "version": "0.16.0"
     },
     {
-      "bom-ref": "hf-xet==1.8.0",
+      "bom-ref": "hf-xet==1.8.2",
       "description": "Fast transfer of large files with the Hugging Face Hub.",
       "externalReferences": [
         {
@@ -1451,12 +1365,12 @@
         }
       ],
       "name": "hf-xet",
-      "purl": "pkg:pypi/hf-xet@1.8.0",
+      "purl": "pkg:pypi/hf-xet@1.8.2",
       "type": "library",
-      "version": "1.8.0"
+      "version": "1.8.2"
     },
     {
-      "bom-ref": "holidays==0.106",
+      "bom-ref": "holidays==0.111",
       "description": "Open World Holidays Framework",
       "externalReferences": [
         {
@@ -1484,9 +1398,9 @@
         }
       ],
       "name": "holidays",
-      "purl": "pkg:pypi/holidays@0.106",
+      "purl": "pkg:pypi/holidays@0.111",
       "type": "library",
-      "version": "0.106"
+      "version": "0.111"
     },
     {
       "bom-ref": "httpcore==1.0.9",
@@ -1522,7 +1436,7 @@
       "version": "1.0.9"
     },
     {
-      "bom-ref": "httpcore2==2.16.0",
+      "bom-ref": "httpcore2==2.18.1",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -1550,12 +1464,12 @@
         }
       ],
       "name": "httpcore2",
-      "purl": "pkg:pypi/httpcore2@2.16.0",
+      "purl": "pkg:pypi/httpcore2@2.18.1",
       "type": "library",
-      "version": "2.16.0"
+      "version": "2.18.1"
     },
     {
-      "bom-ref": "httpx==0.28.1",
+      "bom-ref": "httpx==0.29.0",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1585,18 +1499,12 @@
             "acknowledgement": "declared",
             "id": "BSD-3-Clause"
           }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: BSD License"
-          }
         }
       ],
       "name": "httpx",
-      "purl": "pkg:pypi/httpx@0.28.1",
+      "purl": "pkg:pypi/httpx@0.29.0",
       "type": "library",
-      "version": "0.28.1"
+      "version": "0.29.0"
     },
     {
       "bom-ref": "httpx-sse==0.4.3",
@@ -1622,7 +1530,7 @@
       "version": "0.4.3"
     },
     {
-      "bom-ref": "httpx2==2.16.0",
+      "bom-ref": "httpx2==2.18.1",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1650,12 +1558,12 @@
         }
       ],
       "name": "httpx2",
-      "purl": "pkg:pypi/httpx2@2.16.0",
+      "purl": "pkg:pypi/httpx2@2.18.1",
       "type": "library",
-      "version": "2.16.0"
+      "version": "2.18.1"
     },
     {
-      "bom-ref": "huggingface_hub==2.4.0",
+      "bom-ref": "huggingface_hub==2.8.0",
       "description": "Client library to download and publish models, datasets and other repos on the huggingface.co hub",
       "externalReferences": [
         {
@@ -1679,12 +1587,12 @@
         }
       ],
       "name": "huggingface_hub",
-      "purl": "pkg:pypi/huggingface-hub@2.4.0",
+      "purl": "pkg:pypi/huggingface-hub@2.8.0",
       "type": "library",
-      "version": "2.4.0"
+      "version": "2.8.0"
     },
     {
-      "bom-ref": "idna==3.18",
+      "bom-ref": "idna==3.22",
       "description": "Internationalized Domain Names in Applications (IDNA)",
       "externalReferences": [
         {
@@ -1712,9 +1620,9 @@
         }
       ],
       "name": "idna",
-      "purl": "pkg:pypi/idna@3.18",
+      "purl": "pkg:pypi/idna@3.22",
       "type": "library",
-      "version": "3.18"
+      "version": "3.22"
     },
     {
       "bom-ref": "jaraco.classes==3.4.0",
@@ -1774,7 +1682,7 @@
       "version": "6.1.2"
     },
     {
-      "bom-ref": "jaraco.functools==4.5.0",
+      "bom-ref": "jaraco.functools==4.6.0",
       "description": "Functools like those found in stdlib",
       "externalReferences": [
         {
@@ -1792,18 +1700,33 @@
         }
       ],
       "name": "jaraco.functools",
-      "purl": "pkg:pypi/jaraco.functools@4.5.0",
+      "purl": "pkg:pypi/jaraco.functools@4.6.0",
       "type": "library",
-      "version": "4.5.0"
+      "version": "4.6.0"
     },
     {
-      "bom-ref": "jiter==0.19.0",
+      "bom-ref": "jiter==0.21.0",
       "description": "Fast iterable JSON parser.",
       "externalReferences": [
         {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://pydantic.dev/docs/jiter/"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/pydantic/jiter"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://pydantic.dev/docs/jiter/"
+        },
+        {
           "comment": "from packaging metadata: Home-page",
           "type": "website",
-          "url": "https://github.com/pydantic/jiter/"
+          "url": "https://pydantic.dev/docs/jiter/"
         }
       ],
       "licenses": [
@@ -1815,12 +1738,12 @@
         }
       ],
       "name": "jiter",
-      "purl": "pkg:pypi/jiter@0.19.0",
+      "purl": "pkg:pypi/jiter@0.21.0",
       "type": "library",
-      "version": "0.19.0"
+      "version": "0.21.0"
     },
     {
-      "bom-ref": "joserfc==1.7.7",
+      "bom-ref": "joserfc==1.8.0",
       "description": "The ultimate Python library for JOSE RFCs, including JWS, JWE, JWK, JWA, JWT",
       "externalReferences": [
         {
@@ -1859,9 +1782,9 @@
         }
       ],
       "name": "joserfc",
-      "purl": "pkg:pypi/joserfc@1.7.7",
+      "purl": "pkg:pypi/joserfc@1.8.0",
       "type": "library",
-      "version": "1.7.7"
+      "version": "1.8.0"
     },
     {
       "bom-ref": "jsonref==1.1.0",
@@ -2045,7 +1968,7 @@
       "version": "25.7.0"
     },
     {
-      "bom-ref": "markdown-it-py==4.2.0",
+      "bom-ref": "markdown-it-py==4.4.0",
       "description": "Python port of markdown-it. Markdown parsing, done right!",
       "externalReferences": [
         {
@@ -2068,9 +1991,9 @@
         }
       ],
       "name": "markdown-it-py",
-      "purl": "pkg:pypi/markdown-it-py@4.2.0",
+      "purl": "pkg:pypi/markdown-it-py@4.4.0",
       "type": "library",
-      "version": "4.2.0"
+      "version": "4.4.0"
     },
     {
       "bom-ref": "mcp==1.30.0",
@@ -2134,7 +2057,7 @@
       "version": "0.1.2"
     },
     {
-      "bom-ref": "more-itertools==11.1.0",
+      "bom-ref": "more-itertools==11.2.1",
       "description": "More routines for operating on iterables, beyond itertools",
       "externalReferences": [
         {
@@ -2157,12 +2080,12 @@
         }
       ],
       "name": "more-itertools",
-      "purl": "pkg:pypi/more-itertools@11.1.0",
+      "purl": "pkg:pypi/more-itertools@11.2.1",
       "type": "library",
-      "version": "11.1.0"
+      "version": "11.2.1"
     },
     {
-      "bom-ref": "neo4j==6.2.0",
+      "bom-ref": "neo4j==6.3.1",
       "description": "Neo4j Bolt driver for Python",
       "externalReferences": [
         {
@@ -2213,12 +2136,12 @@
         }
       ],
       "name": "neo4j",
-      "purl": "pkg:pypi/neo4j@6.2.0",
+      "purl": "pkg:pypi/neo4j@6.3.1",
       "type": "library",
-      "version": "6.2.0"
+      "version": "6.3.1"
     },
     {
-      "bom-ref": "numpy==2.5.4",
+      "bom-ref": "numpy==2.5.5",
       "description": "Fundamental package for array computing in Python",
       "externalReferences": [
         {
@@ -2259,12 +2182,12 @@
         }
       ],
       "name": "numpy",
-      "purl": "pkg:pypi/numpy@2.5.4",
+      "purl": "pkg:pypi/numpy@2.5.5",
       "type": "library",
-      "version": "2.5.4"
+      "version": "2.5.5"
     },
     {
-      "bom-ref": "onnxruntime==1.31.1",
+      "bom-ref": "onnxruntime==1.32.0",
       "description": "ONNX Runtime is a runtime accelerator for Machine Learning models",
       "externalReferences": [
         {
@@ -2297,12 +2220,12 @@
         }
       ],
       "name": "onnxruntime",
-      "purl": "pkg:pypi/onnxruntime@1.31.1",
+      "purl": "pkg:pypi/onnxruntime@1.32.0",
       "type": "library",
-      "version": "1.31.1"
+      "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==2.45.0",
+      "bom-ref": "openai==2.54.0",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2331,16 +2254,21 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@2.45.0",
+      "purl": "pkg:pypi/openai@2.54.0",
       "type": "library",
-      "version": "2.45.0"
+      "version": "2.54.0"
     },
     {
-      "bom-ref": "openapi-pydantic==0.5.1",
-      "description": "Pydantic OpenAPI schema implementation",
+      "bom-ref": "openapi-pydantic==0.6.0",
+      "description": "Modern, type-safe OpenAPI schemas in Python using Pydantic 1.8+ and 2.x",
       "externalReferences": [
         {
-          "comment": "from packaging metadata Project-URL: changelog",
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/mike-oakley/openapi-pydantic/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Changelog",
           "type": "release-notes",
           "url": "https://github.com/mike-oakley/openapi-pydantic/releases"
         },
@@ -2350,7 +2278,7 @@
           "url": "https://github.com/mike-oakley/openapi-pydantic"
         },
         {
-          "comment": "from packaging metadata: Home-page",
+          "comment": "from packaging metadata Project-URL: Homepage",
           "type": "website",
           "url": "https://github.com/mike-oakley/openapi-pydantic"
         }
@@ -2364,12 +2292,12 @@
         }
       ],
       "name": "openapi-pydantic",
-      "purl": "pkg:pypi/openapi-pydantic@0.5.1",
+      "purl": "pkg:pypi/openapi-pydantic@0.6.0",
       "type": "library",
-      "version": "0.5.1"
+      "version": "0.6.0"
     },
     {
-      "bom-ref": "opentelemetry-api==1.45.2",
+      "bom-ref": "opentelemetry-api==1.46.2",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -2392,12 +2320,12 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
+      "purl": "pkg:pypi/opentelemetry-api@1.46.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.46.2"
     },
     {
-      "bom-ref": "packaging==25.0",
+      "bom-ref": "packaging==26.4",
       "description": "Core utilities for Python packages",
       "externalReferences": [
         {
@@ -2413,22 +2341,14 @@
       ],
       "licenses": [
         {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: Apache Software License"
-          }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: BSD License"
-          }
+          "acknowledgement": "declared",
+          "expression": "Apache-2.0 OR BSD-2-Clause"
         }
       ],
       "name": "packaging",
-      "purl": "pkg:pypi/packaging@25.0",
+      "purl": "pkg:pypi/packaging@26.4",
       "type": "library",
-      "version": "25.0"
+      "version": "26.4"
     },
     {
       "bom-ref": "pathable==0.6.0",
@@ -2460,7 +2380,7 @@
       "version": "0.6.0"
     },
     {
-      "bom-ref": "platformdirs==4.10.0",
+      "bom-ref": "platformdirs==4.16.0",
       "description": "A small Python package for determining appropriate platform-specific dirs, e.g. a `user data dir`.",
       "externalReferences": [
         {
@@ -2498,12 +2418,12 @@
         }
       ],
       "name": "platformdirs",
-      "purl": "pkg:pypi/platformdirs@4.10.0",
+      "purl": "pkg:pypi/platformdirs@4.16.0",
       "type": "library",
-      "version": "4.10.0"
+      "version": "4.16.0"
     },
     {
-      "bom-ref": "posthog==7.22.1",
+      "bom-ref": "posthog==8.20.1",
       "description": "Integrate PostHog into any python application.",
       "externalReferences": [
         {
@@ -2513,11 +2433,6 @@
         },
         {
           "comment": "from packaging metadata Project-URL: Homepage",
-          "type": "website",
-          "url": "https://github.com/posthog/posthog-python"
-        },
-        {
-          "comment": "from packaging metadata: Home-page",
           "type": "website",
           "url": "https://github.com/posthog/posthog-python"
         }
@@ -2531,12 +2446,12 @@
         }
       ],
       "name": "posthog",
-      "purl": "pkg:pypi/posthog@7.22.1",
+      "purl": "pkg:pypi/posthog@8.20.1",
       "type": "library",
-      "version": "7.22.1"
+      "version": "8.20.1"
     },
     {
-      "bom-ref": "protobuf==7.36.2",
+      "bom-ref": "protobuf==7.37.1",
       "externalReferences": [
         {
           "comment": "from packaging metadata: Home-page",
@@ -2548,21 +2463,17 @@
         {
           "license": {
             "acknowledgement": "declared",
-            "name": "declared license of 'protobuf'",
-            "text": {
-              "content": "3-Clause BSD License",
-              "contentType": "text/plain"
-            }
+            "id": "BSD-3-Clause"
           }
         }
       ],
       "name": "protobuf",
-      "purl": "pkg:pypi/protobuf@7.36.2",
+      "purl": "pkg:pypi/protobuf@7.37.1",
       "type": "library",
-      "version": "7.36.2"
+      "version": "7.37.1"
     },
     {
-      "bom-ref": "py-key-value-aio==0.4.5",
+      "bom-ref": "py-key-value-aio==0.4.6",
       "description": "Async Key-Value Store - A pluggable interface for KV Stores",
       "licenses": [
         {
@@ -2587,12 +2498,12 @@
           "value": "memory"
         }
       ],
-      "purl": "pkg:pypi/py-key-value-aio@0.4.5",
+      "purl": "pkg:pypi/py-key-value-aio@0.4.6",
       "type": "library",
-      "version": "0.4.5"
+      "version": "0.4.6"
     },
     {
-      "bom-ref": "pycparser==3.0",
+      "bom-ref": "pycparser==3.12",
       "description": "C parser in Python",
       "externalReferences": [
         {
@@ -2610,12 +2521,12 @@
         }
       ],
       "name": "pycparser",
-      "purl": "pkg:pypi/pycparser@3.0",
+      "purl": "pkg:pypi/pycparser@3.12",
       "type": "library",
-      "version": "3.0"
+      "version": "3.12"
     },
     {
-      "bom-ref": "pydantic==2.14.3",
+      "bom-ref": "pydantic==2.14.4",
       "description": "Data validation using Python type hints",
       "externalReferences": [
         {
@@ -2659,12 +2570,12 @@
           "value": "email"
         }
       ],
-      "purl": "pkg:pypi/pydantic@2.14.3",
+      "purl": "pkg:pypi/pydantic@2.14.4",
       "type": "library",
-      "version": "2.14.3"
+      "version": "2.14.4"
     },
     {
-      "bom-ref": "pydantic-settings==2.14.2",
+      "bom-ref": "pydantic-settings==2.16.4",
       "description": "Settings management using Pydantic",
       "externalReferences": [
         {
@@ -2702,12 +2613,12 @@
         }
       ],
       "name": "pydantic-settings",
-      "purl": "pkg:pypi/pydantic-settings@2.14.2",
+      "purl": "pkg:pypi/pydantic-settings@2.16.4",
       "type": "library",
-      "version": "2.14.2"
+      "version": "2.16.4"
     },
     {
-      "bom-ref": "pydantic_core==2.50.4",
+      "bom-ref": "pydantic_core==2.50.5",
       "description": "Core functionality for Pydantic validation and serialization",
       "externalReferences": [
         {
@@ -2740,9 +2651,9 @@
         }
       ],
       "name": "pydantic_core",
-      "purl": "pkg:pypi/pydantic-core@2.50.4",
+      "purl": "pkg:pypi/pydantic-core@2.50.5",
       "type": "library",
-      "version": "2.50.4"
+      "version": "2.50.5"
     },
     {
       "bom-ref": "pyperclip==1.11.0",
@@ -2838,7 +2749,7 @@
       "version": "2.9.0.post0"
     },
     {
-      "bom-ref": "python-dotenv==1.2.2",
+      "bom-ref": "python-dotenv==1.2.4",
       "description": "Read key-value pairs from a .env file and set them as environment variables",
       "externalReferences": [
         {
@@ -2856,12 +2767,12 @@
         }
       ],
       "name": "python-dotenv",
-      "purl": "pkg:pypi/python-dotenv@1.2.2",
+      "purl": "pkg:pypi/python-dotenv@1.2.4",
       "type": "library",
-      "version": "1.2.2"
+      "version": "1.2.4"
     },
     {
-      "bom-ref": "python-multipart==0.0.32",
+      "bom-ref": "python-multipart==0.0.37",
       "description": "A streaming multipart parser for Python",
       "externalReferences": [
         {
@@ -2877,7 +2788,7 @@
         {
           "comment": "from packaging metadata Project-URL: Changelog",
           "type": "release-notes",
-          "url": "https://github.com/Kludex/python-multipart/blob/master/CHANGELOG.md"
+          "url": "https://github.com/Kludex/python-multipart/releases"
         },
         {
           "comment": "from packaging metadata Project-URL: Homepage",
@@ -2894,18 +2805,28 @@
         }
       ],
       "name": "python-multipart",
-      "purl": "pkg:pypi/python-multipart@0.0.32",
+      "purl": "pkg:pypi/python-multipart@0.0.37",
       "type": "library",
-      "version": "0.0.32"
+      "version": "0.0.37"
     },
     {
-      "bom-ref": "pytz==2026.2",
+      "bom-ref": "pytz==2026.6",
       "description": "World timezone definitions, modern and historical",
       "externalReferences": [
         {
           "comment": "from packaging metadata: Download-URL",
           "type": "distribution",
           "url": "https://pypi.org/project/pytz/"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/stub42/pytz/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/stub42/pytz.git"
         },
         {
           "comment": "from packaging metadata: Home-page",
@@ -2933,9 +2854,9 @@
         }
       ],
       "name": "pytz",
-      "purl": "pkg:pypi/pytz@2026.2",
+      "purl": "pkg:pypi/pytz@2026.6",
       "type": "library",
-      "version": "2026.2"
+      "version": "2026.6"
     },
     {
       "bom-ref": "pywin32==312",
@@ -3072,7 +2993,7 @@
       "version": "0.37.0"
     },
     {
-      "bom-ref": "regex==2026.9.29",
+      "bom-ref": "regex==2026.12.19",
       "description": "Alternative regular expression module, to replace re.",
       "externalReferences": [
         {
@@ -3088,9 +3009,9 @@
         }
       ],
       "name": "regex",
-      "purl": "pkg:pypi/regex@2026.9.29",
+      "purl": "pkg:pypi/regex@2026.12.19",
       "type": "library",
-      "version": "2026.9.29"
+      "version": "2026.12.19"
     },
     {
       "bom-ref": "requests==2.34.2",
@@ -3155,7 +3076,7 @@
       "version": "15.0.0"
     },
     {
-      "bom-ref": "rich-rst==2.1.0",
+      "bom-ref": "rich-rst==2.2.0",
       "description": "A beautiful reStructuredText renderer for rich",
       "externalReferences": [
         {
@@ -3193,12 +3114,12 @@
         }
       ],
       "name": "rich-rst",
-      "purl": "pkg:pypi/rich-rst@2.1.0",
+      "purl": "pkg:pypi/rich-rst@2.2.0",
       "type": "library",
-      "version": "2.1.0"
+      "version": "2.2.0"
     },
     {
-      "bom-ref": "rpds-py==2026.6.3",
+      "bom-ref": "rpds-py==2026.9.1",
       "description": "Python bindings to Rust's persistent data structures (rpds)",
       "externalReferences": [
         {
@@ -3246,9 +3167,9 @@
         }
       ],
       "name": "rpds-py",
-      "purl": "pkg:pypi/rpds-py@2026.6.3",
+      "purl": "pkg:pypi/rpds-py@2026.9.1",
       "type": "library",
-      "version": "2026.6.3"
+      "version": "2026.9.1"
     },
     {
       "bom-ref": "shellingham==1.5.4",
@@ -3409,7 +3330,7 @@
       "version": "1.3.1"
     },
     {
-      "bom-ref": "sse-starlette==3.4.5",
+      "bom-ref": "sse-starlette==4.0.1",
       "description": "SSE plugin for Starlette",
       "externalReferences": [
         {
@@ -3442,12 +3363,12 @@
         }
       ],
       "name": "sse-starlette",
-      "purl": "pkg:pypi/sse-starlette@3.4.5",
+      "purl": "pkg:pypi/sse-starlette@4.0.1",
       "type": "library",
-      "version": "3.4.5"
+      "version": "4.0.1"
     },
     {
-      "bom-ref": "starlette==1.3.1",
+      "bom-ref": "starlette==1.11.2",
       "description": "The little ASGI library that shines.",
       "externalReferences": [
         {
@@ -3468,7 +3389,7 @@
         {
           "comment": "from packaging metadata Project-URL: Changelog",
           "type": "release-notes",
-          "url": "https://starlette.dev/release-notes/"
+          "url": "https://github.com/Kludex/starlette/releases"
         },
         {
           "comment": "from packaging metadata Project-URL: Homepage",
@@ -3485,16 +3406,36 @@
         }
       ],
       "name": "starlette",
-      "purl": "pkg:pypi/starlette@1.3.1",
+      "purl": "pkg:pypi/starlette@1.11.2",
       "type": "library",
-      "version": "1.3.1"
+      "version": "1.11.2"
     },
     {
-      "bom-ref": "tenacity==9.1.4",
+      "bom-ref": "tenacity==9.2.1",
       "description": "Retry code until it succeeds",
       "externalReferences": [
         {
-          "comment": "from packaging metadata: Home-page",
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://tenacity.readthedocs.io"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/jd/tenacity/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/jd/tenacity"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Changelog",
+          "type": "release-notes",
+          "url": "https://tenacity.readthedocs.io/en/latest/changelog.html"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
           "type": "website",
           "url": "https://github.com/jd/tenacity"
         }
@@ -3503,24 +3444,14 @@
         {
           "license": {
             "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: Apache Software License"
-          }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "declared license of 'tenacity'",
-            "text": {
-              "content": "Apache 2.0",
-              "contentType": "text/plain"
-            }
+            "id": "Apache-2.0"
           }
         }
       ],
       "name": "tenacity",
-      "purl": "pkg:pypi/tenacity@9.1.4",
+      "purl": "pkg:pypi/tenacity@9.2.1",
       "type": "library",
-      "version": "9.1.4"
+      "version": "9.2.1"
     },
     {
       "bom-ref": "tiktoken==0.14.0",
@@ -3587,7 +3518,7 @@
       "version": "0.23.3"
     },
     {
-      "bom-ref": "tqdm==4.68.4",
+      "bom-ref": "tqdm==4.70.2",
       "description": "Fast, Extensible Progress Meter",
       "externalReferences": [
         {
@@ -3618,9 +3549,9 @@
         }
       ],
       "name": "tqdm",
-      "purl": "pkg:pypi/tqdm@4.68.4",
+      "purl": "pkg:pypi/tqdm@4.70.2",
       "type": "library",
-      "version": "4.68.4"
+      "version": "4.70.2"
     },
     {
       "bom-ref": "tree-sitter==0.27.0",
@@ -3661,7 +3592,7 @@
       "version": "0.27.0"
     },
     {
-      "bom-ref": "tree-sitter-c-sharp==0.24.0",
+      "bom-ref": "tree-sitter-c-sharp==0.25.0",
       "description": "C# grammar for tree-sitter",
       "externalReferences": [
         {
@@ -3679,9 +3610,9 @@
         }
       ],
       "name": "tree-sitter-c-sharp",
-      "purl": "pkg:pypi/tree-sitter-c-sharp@0.24.0",
+      "purl": "pkg:pypi/tree-sitter-c-sharp@0.25.0",
       "type": "library",
-      "version": "0.24.0"
+      "version": "0.25.0"
     },
     {
       "bom-ref": "tree-sitter-embedded-template==0.25.0",
@@ -3794,7 +3725,7 @@
       "version": "0.10.5"
     },
     {
-      "bom-ref": "typer==0.26.8",
+      "bom-ref": "typer==0.29.5",
       "description": "Typer, build great CLIs. Easy to code. Based on Python type hints.",
       "externalReferences": [
         {
@@ -3832,9 +3763,9 @@
         }
       ],
       "name": "typer",
-      "purl": "pkg:pypi/typer@0.26.8",
+      "purl": "pkg:pypi/typer@0.29.5",
       "type": "library",
-      "version": "0.26.8"
+      "version": "0.29.5"
     },
     {
       "bom-ref": "typing-inspection==0.4.5",
@@ -3923,7 +3854,7 @@
       "version": "4.16.0"
     },
     {
-      "bom-ref": "uncalled-for==0.3.2",
+      "bom-ref": "uncalled-for==0.7.0",
       "description": "Async dependency injection for Python functions",
       "externalReferences": [
         {
@@ -3943,25 +3874,15 @@
             "acknowledgement": "declared",
             "id": "MIT"
           }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "declared license of 'uncalled-for'",
-            "text": {
-              "content": "# Released under MIT License\n\nCopyright (c) 2025 Chris Guidry.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
-              "contentType": "text/plain"
-            }
-          }
         }
       ],
       "name": "uncalled-for",
-      "purl": "pkg:pypi/uncalled-for@0.3.2",
+      "purl": "pkg:pypi/uncalled-for@0.7.0",
       "type": "library",
-      "version": "0.3.2"
+      "version": "0.7.0"
     },
     {
-      "bom-ref": "urllib3==2.8.0",
+      "bom-ref": "urllib3==2.8.1",
       "description": "HTTP library with thread-safe connection pooling, file post, and more.",
       "externalReferences": [
         {
@@ -3999,12 +3920,12 @@
         }
       ],
       "name": "urllib3",
-      "purl": "pkg:pypi/urllib3@2.8.0",
+      "purl": "pkg:pypi/urllib3@2.8.1",
       "type": "library",
-      "version": "2.8.0"
+      "version": "2.8.1"
     },
     {
-      "bom-ref": "uvicorn==0.51.0",
+      "bom-ref": "uvicorn==0.58.0",
       "description": "The lightning-fast ASGI server.",
       "externalReferences": [
         {
@@ -4015,12 +3936,12 @@
         {
           "comment": "from packaging metadata Project-URL: Funding",
           "type": "other",
-          "url": "https://github.com/sponsors/encode"
+          "url": "https://github.com/sponsors/Kludex"
         },
         {
           "comment": "from packaging metadata Project-URL: Changelog",
           "type": "release-notes",
-          "url": "https://uvicorn.dev/release-notes"
+          "url": "https://github.com/Kludex/uvicorn/releases"
         },
         {
           "comment": "from packaging metadata Project-URL: Homepage",
@@ -4043,12 +3964,12 @@
           "value": "standard"
         }
       ],
-      "purl": "pkg:pypi/uvicorn@0.51.0",
+      "purl": "pkg:pypi/uvicorn@0.58.0",
       "type": "library",
-      "version": "0.51.0"
+      "version": "0.58.0"
     },
     {
-      "bom-ref": "watchfiles==1.2.0",
+      "bom-ref": "watchfiles==1.3.0",
       "description": "Simple, modern and high performance file watching and code reload in python.",
       "externalReferences": [
         {
@@ -4091,12 +4012,12 @@
         }
       ],
       "name": "watchfiles",
-      "purl": "pkg:pypi/watchfiles@1.2.0",
+      "purl": "pkg:pypi/watchfiles@1.3.0",
       "type": "library",
-      "version": "1.2.0"
+      "version": "1.3.0"
     },
     {
-      "bom-ref": "websockets==16.1",
+      "bom-ref": "websockets==17.4",
       "description": "An implementation of the WebSocket Protocol (RFC 6455 & 7692)",
       "externalReferences": [
         {
@@ -4134,95 +4055,84 @@
         }
       ],
       "name": "websockets",
-      "purl": "pkg:pypi/websockets@16.1",
+      "purl": "pkg:pypi/websockets@17.4",
       "type": "library",
-      "version": "16.1"
+      "version": "17.4"
     }
   ],
   "dependencies": [
     {
       "dependsOn": [
-        "cryptography==50.0.1",
-        "joserfc==1.7.7"
-      ],
-      "ref": "Authlib==1.9.1"
-    },
-    {
-      "dependsOn": [
-        "MarkupSafe==3.0.4"
-      ],
-      "ref": "Jinja2==3.1.6"
-    },
-    {
-      "ref": "MarkupSafe==3.0.4"
-    },
-    {
-      "dependsOn": [
-        "cryptography==50.0.1",
+        "cryptography==50.0.2",
+        "joserfc==1.8.0",
         "typing_extensions==4.16.0"
       ],
-      "ref": "PyJWT==2.15.0"
+      "ref": "Authlib==1.10.0"
     },
     {
-      "ref": "PyYAML==6.0.3"
+      "dependsOn": [
+        "cryptography==50.0.2",
+        "typing_extensions==4.16.0"
+      ],
+      "ref": "PyJWT==2.15.1"
+    },
+    {
+      "ref": "PyYAML==6.0.5"
     },
     {
       "dependsOn": [
         "colorama==0.4.6"
       ],
-      "ref": "Pygments==2.20.0"
+      "ref": "Pygments==2.21.1"
     },
     {
       "dependsOn": [
-        "caio==0.9.25"
+        "caio==1.0.0"
       ],
-      "ref": "aiofile==3.11.1"
+      "ref": "aiofile==3.14.0"
     },
     {
-      "ref": "annotated-doc==0.0.4"
+      "ref": "annotated-doc==0.0.7"
+    },
+    {
+      "ref": "annotated-types==0.8.0"
     },
     {
       "dependsOn": [
+        "exceptiongroup==1.3.2",
+        "idna==3.22",
         "typing_extensions==4.16.0"
       ],
-      "ref": "annotated-types==0.7.0"
+      "ref": "anyio==4.16.0"
     },
     {
       "dependsOn": [
-        "exceptiongroup==1.3.1",
-        "idna==3.18",
-        "typing_extensions==4.16.0"
-      ],
-      "ref": "anyio==4.15.1"
-    },
-    {
-      "dependsOn": [
-        "certifi==2026.10.23",
-        "httpx==0.28.1",
-        "neo4j==6.2.0",
-        "numpy==2.5.4",
-        "openai==2.45.0",
-        "opentelemetry-api==1.45.2",
-        "posthog==7.22.1",
-        "pydantic==2.14.3",
-        "python-dotenv==1.2.2",
-        "tenacity==9.1.4"
+        "certifi==2026.11.20",
+        "httpx==0.29.0",
+        "neo4j==6.3.1",
+        "numpy==2.5.5",
+        "openai==2.54.0",
+        "opentelemetry-api==1.46.2",
+        "posthog==8.20.1",
+        "pydantic==2.14.4",
+        "python-dotenv==1.2.4",
+        "tenacity==9.2.1"
       ],
       "ref": "archolith-graphiti-core==1.0.1.post1"
     },
     {
       "dependsOn": [
-        "fastmcp==3.4.11"
+        "fastmcp==3.4.17"
       ],
       "ref": "archolith-mcp-framework==0.2.0"
     },
     {
       "dependsOn": [
-        "cryptography==50.0.1",
-        "fastapi==0.139.0",
-        "httpx==0.28.1",
-        "joserfc==1.7.7",
-        "python-multipart==0.0.32"
+        "cryptography==50.0.2",
+        "fastapi==0.168.4",
+        "httpx==0.29.0",
+        "joserfc==1.8.0",
+        "python-multipart==0.0.37"
       ],
       "ref": "archolith-oauth==0.3.1"
     },
@@ -4230,68 +4140,61 @@
       "ref": "attrs==26.1.0"
     },
     {
-      "ref": "backoff==2.2.1"
-    },
-    {
       "dependsOn": [
-        "Pygments==2.20.0",
-        "click==8.4.2",
-        "fastmcp==3.4.11",
-        "numpy==2.5.4",
-        "typer==0.26.8",
+        "Pygments==2.21.1",
+        "click==8.5.1",
+        "fastmcp==3.4.17",
+        "numpy==2.5.5",
+        "typer==0.29.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "beartype==0.22.9"
+      "ref": "beartype==0.23.1"
     },
     {
-      "ref": "cachetools==7.1.4"
+      "ref": "cachetools==8.0.5"
     },
     {
-      "ref": "caio==0.9.25"
+      "ref": "caio==1.0.0"
     },
     {
-      "ref": "certifi==2026.10.23"
-    },
-    {
-      "dependsOn": [
-        "pycparser==3.0"
-      ],
-      "ref": "cffi==2.1.0"
-    },
-    {
-      "ref": "charset-normalizer==3.4.9"
+      "ref": "certifi==2026.11.20"
     },
     {
       "dependsOn": [
-        "colorama==0.4.6"
+        "pycparser==3.12"
       ],
-      "ref": "click==8.4.2"
+      "ref": "cffi==2.1.1"
+    },
+    {
+      "ref": "charset-normalizer==3.5.3"
+    },
+    {
+      "ref": "click==8.5.1"
     },
     {
       "ref": "colorama==0.4.6"
     },
     {
       "dependsOn": [
-        "cffi==2.1.0",
+        "cffi==2.1.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "cryptography==50.0.1"
+      "ref": "cryptography==50.0.2"
     },
     {
       "dependsOn": [
-        "PyYAML==6.0.3",
+        "PyYAML==6.0.5",
         "attrs==26.1.0",
         "docstring_parser==0.18.0",
-        "pydantic==2.14.3",
-        "rich-rst==2.1.0",
-        "rich==15.0.0",
-        "typing_extensions==4.16.0"
+        "pydantic==2.14.4",
+        "rich-rst==2.2.0",
+        "rich==15.0.0"
       ],
-      "ref": "cyclopts==4.21.0"
+      "ref": "cyclopts==5.8.1"
     },
     {
       "dependsOn": [
-        "PyYAML==6.0.3",
+        "PyYAML==6.0.5",
         "requests==2.34.2"
       ],
       "ref": "detect-secrets==1.5.0"
@@ -4301,10 +4204,10 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.1",
-        "httpcore2==2.16.0",
-        "httpx2==2.16.0",
-        "idna==3.18"
+        "cryptography==50.0.2",
+        "httpcore2==2.18.1",
+        "httpx2==2.18.1",
+        "idna==3.22"
       ],
       "ref": "dnspython==2.9.2"
     },
@@ -4314,120 +4217,121 @@
     {
       "dependsOn": [
         "dnspython==2.9.2",
-        "idna==3.18"
+        "idna==3.22"
       ],
-      "ref": "email-validator==2.3.0"
+      "ref": "email-validator==2.4.0"
     },
     {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "exceptiongroup==1.3.1"
+      "ref": "exceptiongroup==1.3.2"
     },
     {
       "dependsOn": [
-        "Jinja2==3.1.6",
-        "PyYAML==6.0.3",
-        "annotated-doc==0.0.4",
-        "email-validator==2.3.0",
-        "httpx==0.28.1",
-        "pydantic-settings==2.14.2",
-        "pydantic==2.14.3",
-        "python-multipart==0.0.32",
-        "starlette==1.3.1",
+        "PyYAML==6.0.5",
+        "annotated-doc==0.0.7",
+        "anyio==4.16.0",
+        "email-validator==2.4.0",
+        "httpx2==2.18.1",
+        "httpx==0.29.0",
+        "opentelemetry-api==1.46.2",
+        "pydantic-settings==2.16.4",
+        "pydantic==2.14.4",
+        "python-multipart==0.0.37",
+        "starlette==1.11.2",
         "typing-inspection==0.4.5",
         "typing_extensions==4.16.0",
-        "uvicorn==0.51.0"
+        "uvicorn==0.58.0"
       ],
-      "ref": "fastapi==0.139.0"
+      "ref": "fastapi==0.168.4"
     },
     {
       "dependsOn": [
-        "Authlib==1.9.1",
-        "PyJWT==2.15.0",
-        "PyYAML==6.0.3",
-        "certifi==2026.10.23",
-        "cyclopts==4.21.0",
-        "exceptiongroup==1.3.1",
-        "griffelib==2.1.0",
-        "httpx==0.28.1",
-        "joserfc==1.7.7",
+        "Authlib==1.10.0",
+        "PyJWT==2.15.1",
+        "PyYAML==6.0.5",
+        "certifi==2026.11.20",
+        "cyclopts==5.8.1",
+        "exceptiongroup==1.3.2",
+        "griffelib==2.5.0",
+        "httpx==0.29.0",
+        "joserfc==1.8.0",
         "jsonref==1.1.0",
         "jsonschema-path==0.5.0",
         "mcp==1.30.0",
-        "openai==2.45.0",
-        "openapi-pydantic==0.5.1",
-        "opentelemetry-api==1.45.2",
-        "packaging==25.0",
-        "platformdirs==4.10.0",
-        "py-key-value-aio==0.4.5",
-        "pydantic-settings==2.14.2",
-        "pydantic==2.14.3",
+        "openai==2.54.0",
+        "openapi-pydantic==0.6.0",
+        "opentelemetry-api==1.46.2",
+        "packaging==26.4",
+        "platformdirs==4.16.0",
+        "py-key-value-aio==0.4.6",
+        "pydantic-settings==2.16.4",
+        "pydantic==2.14.4",
         "pyperclip==1.11.0",
-        "python-dotenv==1.2.2",
-        "python-multipart==0.0.32",
+        "python-dotenv==1.2.4",
+        "python-multipart==0.0.37",
         "rich==15.0.0",
-        "starlette==1.3.1",
+        "starlette==1.11.2",
         "typing_extensions==4.16.0",
-        "uncalled-for==0.3.2",
-        "uvicorn==0.51.0",
-        "watchfiles==1.2.0",
-        "websockets==16.1"
+        "uncalled-for==0.7.0",
+        "uvicorn==0.58.0",
+        "watchfiles==1.3.0",
+        "websockets==17.4"
       ],
-      "ref": "fastmcp-slim==3.4.11"
+      "ref": "fastmcp-slim==3.4.17"
     },
     {
       "dependsOn": [
-        "fastmcp-slim==3.4.11"
+        "fastmcp-slim==3.4.17"
       ],
-      "ref": "fastmcp==3.4.11"
+      "ref": "fastmcp==3.4.17"
     },
     {
-      "ref": "filelock==4.3.0"
+      "ref": "filelock==4.7.0"
     },
     {
-      "ref": "flatbuffers==25.12.19"
+      "ref": "flatbuffers==26.12.11"
     },
     {
       "dependsOn": [
-        "Jinja2==3.1.6",
-        "numpy==2.5.4",
+        "numpy==2.5.5",
         "requests==2.34.2",
-        "tqdm==4.68.4",
-        "urllib3==2.8.0"
+        "tqdm==4.70.2",
+        "urllib3==2.8.1"
       ],
       "ref": "fsspec==2026.9.0"
     },
     {
       "dependsOn": [
-        "platformdirs==4.10.0"
+        "platformdirs==4.16.0"
       ],
-      "ref": "griffelib==2.1.0"
+      "ref": "griffelib==2.5.0"
     },
     {
       "ref": "h11==0.16.0"
     },
     {
-      "ref": "hf-xet==1.8.0"
+      "ref": "hf-xet==1.8.2"
     },
     {
       "dependsOn": [
         "python-dateutil==2.9.0.post0"
       ],
-      "ref": "holidays==0.106"
+      "ref": "holidays==0.111"
     },
     {
       "dependsOn": [
-        "anyio==4.15.1",
+        "anyio==4.16.0",
         "h11==0.16.0",
         "truststore==0.10.5"
       ],
-      "ref": "httpcore2==2.16.0"
+      "ref": "httpcore2==2.18.1"
     },
     {
       "dependsOn": [
-        "anyio==4.15.1",
-        "certifi==2026.10.23",
+        "anyio==4.16.0",
+        "certifi==2026.11.20",
         "h11==0.16.0"
       ],
       "ref": "httpcore==1.0.9"
@@ -4437,55 +4341,54 @@
     },
     {
       "dependsOn": [
-        "Pygments==2.20.0",
-        "anyio==4.15.1",
-        "click==8.4.2",
-        "httpcore2==2.16.0",
-        "idna==3.18",
+        "Pygments==2.21.1",
+        "anyio==4.16.0",
+        "click==8.5.1",
+        "httpcore2==2.18.1",
+        "idna==3.22",
         "rich==15.0.0",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "httpx2==2.16.0"
+      "ref": "httpx2==2.18.1"
     },
     {
       "dependsOn": [
-        "Pygments==2.20.0",
-        "anyio==4.15.1",
-        "certifi==2026.10.23",
-        "click==8.4.2",
+        "Pygments==2.21.1",
+        "anyio==4.16.0",
+        "certifi==2026.11.20",
+        "click==8.5.1",
         "httpcore==1.0.9",
-        "idna==3.18",
+        "idna==3.22",
         "rich==15.0.0"
       ],
-      "ref": "httpx==0.28.1"
+      "ref": "httpx==0.29.0"
     },
     {
       "dependsOn": [
-        "Authlib==1.9.1",
-        "Jinja2==3.1.6",
-        "PyYAML==6.0.3",
-        "click==8.4.2",
-        "fastapi==0.139.0",
-        "filelock==4.3.0",
+        "Authlib==1.10.0",
+        "PyYAML==6.0.5",
+        "click==8.5.1",
+        "fastapi==0.168.4",
+        "filelock==4.7.0",
         "fsspec==2026.9.0",
-        "hf-xet==1.8.0",
-        "httpx2==2.16.0",
+        "hf-xet==1.8.2",
+        "httpx2==2.18.1",
         "mcp==1.30.0",
-        "numpy==2.5.4",
-        "packaging==25.0",
+        "numpy==2.5.5",
+        "packaging==26.4",
         "requests==2.34.2",
-        "tqdm==4.68.4",
+        "tqdm==4.70.2",
         "typing_extensions==4.16.0"
       ],
-      "ref": "huggingface_hub==2.4.0"
+      "ref": "huggingface_hub==2.8.0"
     },
     {
-      "ref": "idna==3.18"
+      "ref": "idna==3.22"
     },
     {
       "dependsOn": [
-        "more-itertools==11.1.0"
+        "more-itertools==11.2.1"
       ],
       "ref": "jaraco.classes==3.4.0"
     },
@@ -4495,25 +4398,25 @@
     {
       "dependsOn": [
         "jaraco.classes==3.4.0",
-        "more-itertools==11.1.0"
+        "more-itertools==11.2.1"
       ],
-      "ref": "jaraco.functools==4.5.0"
+      "ref": "jaraco.functools==4.6.0"
     },
     {
-      "ref": "jiter==0.19.0"
+      "ref": "jiter==0.21.0"
     },
     {
       "dependsOn": [
-        "cryptography==50.0.1"
+        "cryptography==50.0.2"
       ],
-      "ref": "joserfc==1.7.7"
+      "ref": "joserfc==1.8.0"
     },
     {
       "ref": "jsonref==1.1.0"
     },
     {
       "dependsOn": [
-        "PyYAML==6.0.3",
+        "PyYAML==6.0.5",
         "attrs==26.1.0",
         "pathable==0.6.0",
         "referencing==0.37.0",
@@ -4530,10 +4433,10 @@
     {
       "dependsOn": [
         "attrs==26.1.0",
-        "idna==3.18",
+        "idna==3.22",
         "jsonschema-specifications==2025.9.1",
         "referencing==0.37.0",
-        "rpds-py==2026.6.3"
+        "rpds-py==2026.9.1"
       ],
       "ref": "jsonschema==4.26.0"
     },
@@ -4541,39 +4444,39 @@
       "dependsOn": [
         "jaraco.classes==3.4.0",
         "jaraco.context==6.1.2",
-        "jaraco.functools==4.5.0",
+        "jaraco.functools==4.6.0",
         "pywin32-ctypes==0.2.3"
       ],
       "ref": "keyring==25.7.0"
     },
     {
       "dependsOn": [
-        "PyYAML==6.0.3",
+        "PyYAML==6.0.5",
         "mdurl==0.1.2",
         "requests==2.34.2"
       ],
-      "ref": "markdown-it-py==4.2.0"
+      "ref": "markdown-it-py==4.4.0"
     },
     {
       "dependsOn": [
-        "PyJWT==2.15.0",
-        "anyio==4.15.1",
+        "PyJWT==2.15.1",
+        "anyio==4.16.0",
         "httpx-sse==0.4.3",
-        "httpx==0.28.1",
+        "httpx==0.29.0",
         "jsonschema==4.26.0",
-        "pydantic-settings==2.14.2",
-        "pydantic==2.14.3",
-        "python-dotenv==1.2.2",
-        "python-multipart==0.0.32",
+        "pydantic-settings==2.16.4",
+        "pydantic==2.14.4",
+        "python-dotenv==1.2.4",
+        "python-multipart==0.0.37",
         "pywin32==312",
         "rich==15.0.0",
-        "sse-starlette==3.4.5",
-        "starlette==1.3.1",
-        "typer==0.26.8",
+        "sse-starlette==4.0.1",
+        "starlette==1.11.2",
+        "typer==0.29.5",
         "typing-inspection==0.4.5",
         "typing_extensions==4.16.0",
-        "uvicorn==0.51.0",
-        "websockets==16.1"
+        "uvicorn==0.58.0",
+        "websockets==17.4"
       ],
       "ref": "mcp==1.30.0"
     },
@@ -4581,123 +4484,127 @@
       "ref": "mdurl==0.1.2"
     },
     {
-      "ref": "more-itertools==11.1.0"
+      "ref": "more-itertools==11.2.1"
     },
     {
       "dependsOn": [
-        "numpy==2.5.4",
-        "pytz==2026.2"
+        "numpy==2.5.5",
+        "pytz==2026.6"
       ],
-      "ref": "neo4j==6.2.0"
+      "ref": "neo4j==6.3.1"
     },
     {
-      "ref": "numpy==2.5.4"
+      "ref": "numpy==2.5.5"
     },
     {
       "dependsOn": [
-        "flatbuffers==25.12.19",
-        "numpy==2.5.4",
-        "packaging==25.0",
-        "protobuf==7.36.2"
+        "flatbuffers==26.12.11",
+        "numpy==2.5.5",
+        "packaging==26.4",
+        "protobuf==7.37.1"
       ],
-      "ref": "onnxruntime==1.31.1"
+      "ref": "onnxruntime==1.32.0"
     },
     {
       "dependsOn": [
-        "anyio==4.15.1",
+        "anyio==4.16.0",
         "distro==1.9.0",
-        "httpx==0.28.1",
-        "jiter==0.19.0",
-        "numpy==2.5.4",
-        "pydantic==2.14.3",
+        "httpx2==2.18.1",
+        "httpx==0.29.0",
+        "jiter==0.21.0",
+        "numpy==2.5.5",
+        "pydantic==2.14.4",
         "sniffio==1.3.1",
-        "tqdm==4.68.4",
+        "tqdm==4.70.2",
         "typing_extensions==4.16.0",
-        "websockets==16.1"
+        "websockets==17.4"
       ],
-      "ref": "openai==2.45.0"
+      "ref": "openai==2.54.0"
     },
     {
       "dependsOn": [
-        "pydantic==2.14.3"
+        "pydantic==2.14.4"
       ],
-      "ref": "openapi-pydantic==0.5.1"
+      "ref": "openapi-pydantic==0.6.0"
     },
     {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "opentelemetry-api==1.45.2"
+      "ref": "opentelemetry-api==1.46.2"
     },
     {
-      "ref": "packaging==25.0"
+      "ref": "packaging==26.4"
     },
     {
       "ref": "pathable==0.6.0"
     },
     {
-      "ref": "platformdirs==4.10.0"
+      "ref": "platformdirs==4.16.0"
     },
     {
       "dependsOn": [
-        "backoff==2.2.1",
         "distro==1.9.0",
-        "fastmcp==3.4.11",
+        "fastapi==0.168.4",
+        "fastmcp==3.4.17",
+        "httpx==0.29.0",
+        "jsonschema==4.26.0",
         "mcp==1.30.0",
-        "openai==2.45.0",
-        "packaging==25.0",
-        "pydantic==2.14.3",
+        "packaging==26.4",
+        "pydantic==2.14.4",
         "python-dateutil==2.9.0.post0",
         "requests==2.34.2",
         "tiktoken==0.14.0",
-        "typing_extensions==4.16.0"
+        "typing_extensions==4.16.0",
+        "urllib3==2.8.1"
       ],
-      "ref": "posthog==7.22.1"
+      "ref": "posthog==8.20.1"
     },
     {
-      "ref": "protobuf==7.36.2"
+      "ref": "protobuf==7.37.1"
     },
     {
       "dependsOn": [
-        "aiofile==3.11.1",
-        "anyio==4.15.1",
-        "beartype==0.22.9",
-        "cachetools==7.1.4",
-        "cryptography==50.0.1",
+        "aiofile==3.14.0",
+        "anyio==4.16.0",
+        "beartype==0.23.1",
+        "cachetools==8.0.5",
+        "cryptography==50.0.2",
         "keyring==25.7.0",
-        "pydantic==2.14.3",
-        "pytz==2026.2",
+        "pydantic==2.14.4",
+        "pytz==2026.6",
         "typing_extensions==4.16.0"
       ],
-      "ref": "py-key-value-aio==0.4.5"
+      "ref": "py-key-value-aio==0.4.6"
     },
     {
-      "ref": "pycparser==3.0"
-    },
-    {
-      "dependsOn": [
-        "PyYAML==6.0.3",
-        "pydantic==2.14.3",
-        "python-dotenv==1.2.2",
-        "typing-inspection==0.4.5"
-      ],
-      "ref": "pydantic-settings==2.14.2"
+      "ref": "pycparser==3.12"
     },
     {
       "dependsOn": [
-        "annotated-types==0.7.0",
-        "email-validator==2.3.0",
-        "pydantic_core==2.50.4",
+        "PyYAML==6.0.5",
+        "pydantic==2.14.4",
+        "python-dotenv==1.2.4",
         "typing-inspection==0.4.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "pydantic==2.14.3"
+      "ref": "pydantic-settings==2.16.4"
+    },
+    {
+      "dependsOn": [
+        "annotated-types==0.8.0",
+        "email-validator==2.4.0",
+        "pydantic_core==2.50.5",
+        "typing-inspection==0.4.5",
+        "typing_extensions==4.16.0"
+      ],
+      "ref": "pydantic==2.14.4"
     },
     {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "pydantic_core==2.50.4"
+      "ref": "pydantic_core==2.50.5"
     },
     {
       "ref": "pyperclip==1.11.0"
@@ -4710,15 +4617,15 @@
     },
     {
       "dependsOn": [
-        "click==8.4.2"
+        "click==8.5.1"
       ],
-      "ref": "python-dotenv==1.2.2"
+      "ref": "python-dotenv==1.2.4"
     },
     {
-      "ref": "python-multipart==0.0.32"
+      "ref": "python-multipart==0.0.37"
     },
     {
-      "ref": "pytz==2026.2"
+      "ref": "pytz==2026.6"
     },
     {
       "ref": "pywin32-ctypes==0.2.3"
@@ -4729,72 +4636,71 @@
     {
       "dependsOn": [
         "attrs==26.1.0",
-        "rpds-py==2026.6.3",
+        "rpds-py==2026.9.1",
         "typing_extensions==4.16.0"
       ],
       "ref": "referencing==0.37.0"
     },
     {
-      "ref": "regex==2026.9.29"
+      "ref": "regex==2026.12.19"
     },
     {
       "dependsOn": [
-        "certifi==2026.10.23",
-        "charset-normalizer==3.4.9",
-        "idna==3.18",
-        "urllib3==2.8.0"
+        "certifi==2026.11.20",
+        "charset-normalizer==3.5.3",
+        "idna==3.22",
+        "urllib3==2.8.1"
       ],
       "ref": "requests==2.34.2"
     },
     {
       "dependsOn": [
-        "Pygments==2.20.0",
+        "Pygments==2.21.1",
         "rich==15.0.0"
       ],
-      "ref": "rich-rst==2.1.0"
+      "ref": "rich-rst==2.2.0"
     },
     {
       "dependsOn": [
-        "Pygments==2.20.0",
-        "markdown-it-py==4.2.0"
+        "Pygments==2.21.1",
+        "markdown-it-py==4.4.0"
       ],
       "ref": "rich==15.0.0"
     },
     {
       "dependsOn": [
-        "Jinja2==3.1.6",
-        "anyio==4.15.1",
+        "anyio==4.16.0",
         "archolith-graphiti-core==1.0.1.post1",
         "archolith-mcp-framework==0.2.0",
         "archolith-oauth==0.3.1",
         "detect-secrets==1.5.0",
-        "fastapi==0.139.0",
-        "fastmcp==3.4.11",
-        "holidays==0.106",
-        "httpx==0.28.1",
-        "huggingface_hub==2.4.0",
-        "joserfc==1.7.7",
-        "neo4j==6.2.0",
-        "onnxruntime==1.31.1",
-        "openai==2.45.0",
-        "pydantic==2.14.3",
+        "fastapi==0.168.4",
+        "fastmcp==3.4.17",
+        "holidays==0.111",
+        "httpx==0.29.0",
+        "huggingface_hub==2.8.0",
+        "joserfc==1.8.0",
+        "neo4j==6.3.1",
+        "onnxruntime==1.32.0",
+        "openai==2.54.0",
+        "pydantic==2.14.4",
         "python-dateutil==2.9.0.post0",
-        "python-dotenv==1.2.2",
-        "python-multipart==0.0.32",
+        "python-dotenv==1.2.4",
+        "python-multipart==0.0.37",
         "rich==15.0.0",
-        "starlette==1.3.1",
-        "tenacity==9.1.4",
+        "starlette==1.11.2",
+        "tenacity==9.2.1",
         "tiktoken==0.14.0",
         "tokenizers==0.23.3",
         "tree-sitter-language-pack==0.13.0",
         "tree-sitter==0.27.0",
-        "typer==0.26.8",
-        "uvicorn==0.51.0"
+        "typer==0.29.5",
+        "uvicorn==0.58.0"
       ],
       "ref": "root-component"
     },
     {
-      "ref": "rpds-py==2026.6.3"
+      "ref": "rpds-py==2026.9.1"
     },
     {
       "ref": "shellingham==1.5.4"
@@ -4807,40 +4713,40 @@
     },
     {
       "dependsOn": [
-        "anyio==4.15.1",
-        "fastapi==0.139.0",
-        "pydantic==2.14.3",
-        "starlette==1.3.1",
-        "uvicorn==0.51.0"
+        "anyio==4.16.0",
+        "fastapi==0.168.4",
+        "pydantic==2.14.4",
+        "starlette==1.11.2",
+        "uvicorn==0.58.0"
       ],
-      "ref": "sse-starlette==3.4.5"
+      "ref": "sse-starlette==4.0.1"
     },
     {
       "dependsOn": [
-        "Jinja2==3.1.6",
-        "PyYAML==6.0.3",
-        "anyio==4.15.1",
-        "httpx2==2.16.0",
-        "httpx==0.28.1",
-        "python-multipart==0.0.32",
+        "PyYAML==6.0.5",
+        "anyio==4.16.0",
+        "httpx2==2.18.1",
+        "httpx==0.29.0",
+        "opentelemetry-api==1.46.2",
+        "python-multipart==0.0.37",
         "typing_extensions==4.16.0"
       ],
-      "ref": "starlette==1.3.1"
+      "ref": "starlette==1.11.2"
     },
     {
-      "ref": "tenacity==9.1.4"
+      "ref": "tenacity==9.2.1"
     },
     {
       "dependsOn": [
-        "regex==2026.9.29",
+        "regex==2026.12.19",
         "requests==2.34.2"
       ],
       "ref": "tiktoken==0.14.0"
     },
     {
       "dependsOn": [
-        "huggingface_hub==2.4.0",
-        "numpy==2.5.4",
+        "huggingface_hub==2.8.0",
+        "numpy==2.5.5",
         "requests==2.34.2"
       ],
       "ref": "tokenizers==0.23.3"
@@ -4850,13 +4756,13 @@
         "colorama==0.4.6",
         "requests==2.34.2"
       ],
-      "ref": "tqdm==4.68.4"
+      "ref": "tqdm==4.70.2"
     },
     {
       "dependsOn": [
         "tree-sitter==0.27.0"
       ],
-      "ref": "tree-sitter-c-sharp==0.24.0"
+      "ref": "tree-sitter-c-sharp==0.25.0"
     },
     {
       "dependsOn": [
@@ -4866,7 +4772,7 @@
     },
     {
       "dependsOn": [
-        "tree-sitter-c-sharp==0.24.0",
+        "tree-sitter-c-sharp==0.25.0",
         "tree-sitter-embedded-template==0.25.0",
         "tree-sitter-yaml==0.7.2",
         "tree-sitter==0.27.0"
@@ -4887,12 +4793,13 @@
     },
     {
       "dependsOn": [
-        "annotated-doc==0.0.4",
+        "annotated-doc==0.0.7",
         "colorama==0.4.6",
+        "pydantic==2.14.4",
         "rich==15.0.0",
         "shellingham==1.5.4"
       ],
-      "ref": "typer==0.26.8"
+      "ref": "typer==0.29.5"
     },
     {
       "dependsOn": [
@@ -4904,31 +4811,30 @@
       "ref": "typing_extensions==4.16.0"
     },
     {
-      "ref": "uncalled-for==0.3.2"
+      "ref": "uncalled-for==0.7.0"
     },
     {
-      "ref": "urllib3==2.8.0"
+      "ref": "urllib3==2.8.1"
     },
     {
       "dependsOn": [
-        "PyYAML==6.0.3",
-        "click==8.4.2",
+        "PyYAML==6.0.5",
+        "click==8.5.1",
         "h11==0.16.0",
-        "python-dotenv==1.2.2",
-        "typing_extensions==4.16.0",
-        "watchfiles==1.2.0",
-        "websockets==16.1"
+        "python-dotenv==1.2.4",
+        "watchfiles==1.3.0",
+        "websockets==17.4"
       ],
-      "ref": "uvicorn==0.51.0"
+      "ref": "uvicorn==0.58.0"
     },
     {
       "dependsOn": [
-        "anyio==4.15.1"
+        "anyio==4.16.0"
       ],
-      "ref": "watchfiles==1.2.0"
+      "ref": "watchfiles==1.3.0"
     },
     {
-      "ref": "websockets==16.1"
+      "ref": "websockets==17.4"
     }
   ],
   "metadata": {
@@ -4996,7 +4902,7 @@
             "acknowledgement": "declared",
             "name": "declared license file: THIRD-PARTY-LICENSES.txt",
             "text": {
-              "content": "VEhJUkQtUEFSVFkgTElDRU5TRVMKPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQoKTWVuaGlyIChhcmNob2xpdGgtbWVuaGlyKSBpcyBsaWNlbnNlZCB1bmRlciB0aGUgQXBhY2hlIExpY2Vuc2UsIFZlcnNpb24gMi4wLgpTZWUgTElDRU5TRSBhbmQgTk9USUNFLgoKVGhpcyBmaWxlIGxpc3RzIHRoZSBydW50aW1lIGRlcGVuZGVuY3kgY2xvc3VyZSByZXNvbHZlZCBmcm9tIHV2LmxvY2sgKGFsbCBleHRyYXMsCmRldmVsb3BtZW50IGFuZCB0ZXN0LW9ubHkgZGVwZW5kZW5jaWVzIGV4Y2x1ZGVkKSBhbmQgdGhlIGxpY2Vuc2UgZWFjaCBwYWNrYWdlIGRlY2xhcmVzCmluIGl0cyBkaXN0cmlidXRpb24gbWV0YWRhdGEuIEVhY2ggcGFja2FnZSByZW1haW5zIHVuZGVyIGl0cyBvd24gbGljZW5zZTsgdGhpcyBsaXN0IGlzCmluZm9ybWF0aW9uYWwgYW5kIGRvZXMgbm90IHJlbGljZW5zZSBhbnl0aGluZy4KCkdFTkVSQVRFRCBGSUxFIC0tIGRvIG5vdCBlZGl0IGJ5IGhhbmQuIFJlZ2VuZXJhdGUgd2l0aDoKICAgIHB5dGhvbiBzY3JpcHRzL2dlbmVyYXRlX2xpY2Vuc2VfbWFuaWZlc3QucHkKCkdlbmVyYXRlZDogMjAyNi0xMi0yNCAgfCAgZGVyaXZlZCBmcm9tIHV2LmxvY2sgIHwgIDEyMyBwYWNrYWdlcwoKUGFja2FnZSAgICAgICAgICAgICAgICAgICAgICAgIFZlcnNpb24gICAgICAgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFNvdXJjZQotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLSAgLS0tLS0tLS0tLS0tICAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLSAgLS0tLS0tCmFpb2ZpbGUgICAgICAgICAgICAgICAgICAgICAgICAzLjExLjEgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbW9zcXVpdG8vYWlvZmlsZQphbm5vdGF0ZWQtZG9jICAgICAgICAgICAgICAgICAgMC4wLjQgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zhc3RhcGkvYW5ub3RhdGVkLWRvYwphbm5vdGF0ZWQtdHlwZXMgICAgICAgICAgICAgICAgMC43LjAgICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Fubm90YXRlZC10eXBlcy9hbm5vdGF0ZWQtdHlwZXMKYW55aW8gICAgICAgICAgICAgICAgICAgICAgICAgIDQuMTUuMSAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9hZ3JvbmhvbG0vYW55aW8KYXJjaG9saXRoLWdyYXBoaXRpLWNvcmUgICAgICAgIDAuMzIuMS5wb3N0NiAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9BcmNob2xpdGgvZ3JhcGhpdGkKYXJjaG9saXRoLW1jcC1mcmFtZXdvcmsgICAgICAgIDAuMi4wICAgICAgICAgTUlUCmFyY2hvbGl0aC1vYXV0aCAgICAgICAgICAgICAgICAwLjMuMSAgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vY3RoYXJ2ZXkvYXJjaG9saXRoX29hdXRoCmF0dHJzICAgICAgICAgICAgICAgICAgICAgICAgICAyNi4xLjAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3d3dy5hdHRycy5vcmcvCmF1dGhsaWIgICAgICAgICAgICAgICAgICAgICAgICAxLjkuMSAgICAgICAgIEJTRCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vYXV0aGxpYi9hdXRobGliCmJhY2tvZmYgICAgICAgICAgICAgICAgICAgICAgICAyLjIuMSAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbGl0bC9iYWNrb2ZmCmJlYXJ0eXBlICAgICAgICAgICAgICAgICAgICAgICAwLjIyLjkgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2JlYXJ0eXBlLnJlYWR0aGVkb2NzLmlvCmNhY2hldG9vbHMgICAgICAgICAgICAgICAgICAgICA3LjEuNCAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vdGtlbS9jYWNoZXRvb2xzLwpjYWlvICAgICAgICAgICAgICAgICAgICAgICAgICAgMC45LjI1ICAgICAgICBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL21vc3F1aXRvL2NhaW8vCmNlcnRpZmkgICAgICAgICAgICAgICAgICAgICAgICAyMDI2LjEwLjIzICAgIE1vemlsbGEgUHVibGljIExpY2Vuc2UgMi4wIChNUEwgMi4wKSAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vY2VydGlmaS9weXRob24tY2VydGlmaQpjZmZpICAgICAgICAgICAgICAgICAgICAgICAgICAgMi4xLjAgICAgICAgICBNSVQtMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi1jZmZpL2NmZmkKY2hhcnNldC1ub3JtYWxpemVyICAgICAgICAgICAgIDMuNC45ICAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qYXdhaC9jaGFyc2V0X25vcm1hbGl6ZXIvYmxvYi9tYXN0ZXIvQ0hBTkdFTE9HLm1kCmNsaWNrICAgICAgICAgICAgICAgICAgICAgICAgICA4LjQuMiAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcGFsbGV0cy9jbGljay8KY29sb3JhbWEgICAgICAgICAgICAgICAgICAgICAgIDAuNC42ICAgICAgICAgQlNEIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90YXJ0bGV5L2NvbG9yYW1hCmNyeXB0b2dyYXBoeSAgICAgICAgICAgICAgICAgICA1MC4wLjEgICAgICAgIEFwYWNoZS0yLjAgT1IgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHljYS9jcnlwdG9ncmFwaHkKY3ljbG9wdHMgICAgICAgICAgICAgICAgICAgICAgIDQuMjEuMCAgICAgICAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9CcmlhblB1Z2gvY3ljbG9wdHMKZGV0ZWN0LXNlY3JldHMgICAgICAgICAgICAgICAgIDEuNS4wICAgICAgICAgQXBhY2hlIFNvZnR3YXJlIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9ZZWxwL2RldGVjdC1zZWNyZXRzCmRpc3RybyAgICAgICAgICAgICAgICAgICAgICAgICAxLjkuMCAgICAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHl0aG9uLWRpc3Ryby9kaXN0cm8KZG5zcHl0aG9uICAgICAgICAgICAgICAgICAgICAgIDIuOS4yICAgICAgICAgSVNDICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vd3d3LmRuc3B5dGhvbi5vcmcKZG9jc3RyaW5nLXBhcnNlciAgICAgICAgICAgICAgIDAuMTguMCAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9yci0vZG9jc3RyaW5nX3BhcnNlcgplbWFpbC12YWxpZGF0b3IgICAgICAgICAgICAgICAgMi4zLjAgICAgICAgICBUaGUgVW5saWNlbnNlIChVbmxpY2Vuc2UpICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL0pvc2hEYXRhL3B5dGhvbi1lbWFpbC12YWxpZGF0b3IKZXhjZXB0aW9uZ3JvdXAgICAgICAgICAgICAgICAgIDEuMy4xICAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9hZ3JvbmhvbG0vZXhjZXB0aW9uZ3JvdXAKZmFsa29yZGIgICAgICAgICAgICAgICAgICAgICAgIDEuOC4yICAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHA6Ly9mYWxrb3JkYi1weS5yZWFkdGhlZG9jcy5pbwpmYWxrb3JkYmxpdGUgICAgICAgICAgICAgICAgICAgMC4xMS4wICAgICAgICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL0ZhbGtvckRCL2ZhbGtvcmRibGl0ZQpmYXN0YXBpICAgICAgICAgICAgICAgICAgICAgICAgMC4xMzkuMCAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zhc3RhcGkvZmFzdGFwaQpmYXN0bWNwICAgICAgICAgICAgICAgICAgICAgICAgMy40LjExICAgICAgICBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9nb2Zhc3RtY3AuY29tCmZhc3RtY3Atc2xpbSAgICAgICAgICAgICAgICAgICAzLjQuMTEgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dvZmFzdG1jcC5jb20KZmlsZWxvY2sgICAgICAgICAgICAgICAgICAgICAgIDQuMy4wICAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90b3gtZGV2L2ZpbGVsb2NrCmZsYXRidWZmZXJzICAgICAgICAgICAgICAgICAgICAyNS4xMi4xOSAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dvb2dsZS5naXRodWIuaW8vZmxhdGJ1ZmZlcnMvCmZzc3BlYyAgICAgICAgICAgICAgICAgICAgICAgICAyMDI2LjkuMCAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZnNzcGVjL2ZpbGVzeXN0ZW1fc3BlYwpncmlmZmVsaWIgICAgICAgICAgICAgICAgICAgICAgMi4xLjAgICAgICAgICBJU0MKaDExICAgICAgICAgICAgICAgICAgICAgICAgICAgIDAuMTYuMCAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24taHlwZXIvaDExCmhmLXhldCAgICAgICAgICAgICAgICAgICAgICAgICAxLjguMCAgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vaHVnZ2luZ2ZhY2UveGV0LWNvcmUKaGlyZWRpcyAgICAgICAgICAgICAgICAgICAgICAgIDMuNS4wICAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9yZWRpcy9oaXJlZGlzLXB5CmhvbGlkYXlzICAgICAgICAgICAgICAgICAgICAgICAwLjEwNiAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vdmFjYW56YS9ob2xpZGF5cy8KaHR0cGNvcmUgICAgICAgICAgICAgICAgICAgICAgIDEuMC45ICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vd3d3LmVuY29kZS5pby9odHRwY29yZS8KaHR0cGNvcmUyICAgICAgICAgICAgICAgICAgICAgIDIuMTYuMCAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9odHRweDIKaHR0cHggICAgICAgICAgICAgICAgICAgICAgICAgIDAuMjguMSAgICAgICAgQlNEIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9lbmNvZGUvaHR0cHgKaHR0cHgtc3NlICAgICAgICAgICAgICAgICAgICAgIDAuNC4zICAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9mbG9yaW1vbmRtYW5jYS9odHRweC1zc2UKaHR0cHgyICAgICAgICAgICAgICAgICAgICAgICAgIDIuMTYuMCAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9odHRweDIKaHR0cHgyLWpzZmV0Y2ggICAgICAgICAgICAgICAgIDEuMCAgICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vcHlwaS5vcmcvcHJvamVjdC9odHRweDItanNmZXRjaC8KaHVnZ2luZ2ZhY2UtaHViICAgICAgICAgICAgICAgIDIuNC4wICAgICAgICAgQXBhY2hlIFNvZnR3YXJlIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9odWdnaW5nZmFjZS9odWdnaW5nZmFjZV9odWIKaWRuYSAgICAgICAgICAgICAgICAgICAgICAgICAgIDMuMTggICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9ramQvaWRuYQpqYXJhY28tY2xhc3NlcyAgICAgICAgICAgICAgICAgMy40LjAgICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2phcmFjby9qYXJhY28uY2xhc3NlcwpqYXJhY28tY29udGV4dCAgICAgICAgICAgICAgICAgNi4xLjIgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2phcmFjby9qYXJhY28uY29udGV4dApqYXJhY28tZnVuY3Rvb2xzICAgICAgICAgICAgICAgNC41LjAgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2phcmFjby9qYXJhY28uZnVuY3Rvb2xzCmplZXBuZXkgICAgICAgICAgICAgICAgICAgICAgICAwLjkuMCAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGxhYi5jb20vdGFrbHV5dmVyL2plZXBuZXkKamluamEyICAgICAgICAgICAgICAgICAgICAgICAgIDMuMS42ICAgICAgICAgQlNEIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9wYWxsZXRzL2ppbmphLwpqaXRlciAgICAgICAgICAgICAgICAgICAgICAgICAgMC4xOS4wICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5ZGFudGljL2ppdGVyLwpqb3NlcmZjICAgICAgICAgICAgICAgICAgICAgICAgMS43LjcgICAgICAgICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2F1dGhsaWIvam9zZXJmYwpqc29ucmVmICAgICAgICAgICAgICAgICAgICAgICAgMS4xLjAgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2dhenBhY2hva2luZy9qc29ucmVmCmpzb25zY2hlbWEgICAgICAgICAgICAgICAgICAgICA0LjI2LjAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHl0aG9uLWpzb25zY2hlbWEvanNvbnNjaGVtYQpqc29uc2NoZW1hLXBhdGggICAgICAgICAgICAgICAgMC41LjAgICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3AxYzJ1L2pzb25zY2hlbWEtcGF0aApqc29uc2NoZW1hLXNwZWNpZmljYXRpb25zICAgICAgMjAyNS45LjEgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi1qc29uc2NoZW1hL2pzb25zY2hlbWEtc3BlY2lmaWNhdGlvbnMKa2V5cmluZyAgICAgICAgICAgICAgICAgICAgICAgIDI1LjcuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qYXJhY28va2V5cmluZwptYXJrZG93bi1pdC1weSAgICAgICAgICAgICAgICAgNC4yLjAgICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2V4ZWN1dGFibGVib29rcy9tYXJrZG93bi1pdC1weQptYXJrdXBzYWZlICAgICAgICAgICAgICAgICAgICAgMy4wLjQgICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3BhbGxldHMvbWFya3Vwc2FmZS8KbWNwICAgICAgICAgICAgICAgICAgICAgICAgICAgIDEuMzAuMCAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vbW9kZWxjb250ZXh0cHJvdG9jb2wuaW8KbWR1cmwgICAgICAgICAgICAgICAgICAgICAgICAgIDAuMS4yICAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9leGVjdXRhYmxlYm9va3MvbWR1cmwKbW9yZS1pdGVydG9vbHMgICAgICAgICAgICAgICAgIDExLjEuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9tb3JlLWl0ZXJ0b29scy9tb3JlLWl0ZXJ0b29scwpuZW80aiAgICAgICAgICAgICAgICAgICAgICAgICAgNi4yLjAgICAgICAgICBBcGFjaGUtMi4wIEFORCBQeXRob24tMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9uZW80ai5jb20vCm51bXB5ICAgICAgICAgICAgICAgICAgICAgICAgICAyLjUuNCAgICAgICAgIEJTRC0zLUNsYXVzZSBBTkQgMEJTRCBBTkQgTUlUIEFORCBabGliIEFORCBDQzAtMS4wICBodHRwczovL251bXB5Lm9yZwpvbm54cnVudGltZSAgICAgICAgICAgICAgICAgICAgMS4zMS4xICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9vbm54cnVudGltZS5haQpvcGVuYWkgICAgICAgICAgICAgICAgICAgICAgICAgMi40NS4wICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL29wZW5haS9vcGVuYWktcHl0aG9uCm9wZW5hcGktcHlkYW50aWMgICAgICAgICAgICAgICAwLjUuMSAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbWlrZS1vYWtsZXkvb3BlbmFwaS1weWRhbnRpYwpvcGVudGVsZW1ldHJ5LWFwaSAgICAgICAgICAgICAgMS40NS4yICAgICAgICBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL29wZW4tdGVsZW1ldHJ5L29wZW50ZWxlbWV0cnktcHl0aG9uL3RyZWUvbWFpbi9vcGVudGVsZW1ldHJ5LWFwaQpwYWNrYWdpbmcgICAgICAgICAgICAgICAgICAgICAgMjUuMCAgICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5cGEvcGFja2FnaW5nCnBhdGhhYmxlICAgICAgICAgICAgICAgICAgICAgICAwLjYuMCAgICAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcDFjMnUvcGF0aGFibGUKcGxhdGZvcm1kaXJzICAgICAgICAgICAgICAgICAgIDQuMTAuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90b3gtZGV2L3BsYXRmb3JtZGlycwpwb3N0aG9nICAgICAgICAgICAgICAgICAgICAgICAgNy4yMi4xICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3Bvc3Rob2cvcG9zdGhvZy1weXRob24KcHJvdG9idWYgICAgICAgICAgICAgICAgICAgICAgIDcuMzYuMiAgICAgICAgMy1DbGF1c2UgQlNEIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZGV2ZWxvcGVycy5nb29nbGUuY29tL3Byb3RvY29sLWJ1ZmZlcnMvCnBzdXRpbCAgICAgICAgICAgICAgICAgICAgICAgICA3LjIuMiAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZ2lhbXBhb2xvL3BzdXRpbApweS1rZXktdmFsdWUtYWlvICAgICAgICAgICAgICAgMC40LjUgICAgICAgICBBcGFjaGUtMi4wCnB5Y3BhcnNlciAgICAgICAgICAgICAgICAgICAgICAzLjAgICAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZWxpYmVuL3B5Y3BhcnNlcgpweWRhbnRpYyAgICAgICAgICAgICAgICAgICAgICAgMi4xNC4zICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5ZGFudGljL3B5ZGFudGljCnB5ZGFudGljLWNvcmUgICAgICAgICAgICAgICAgICAyLjUwLjQgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHlkYW50aWMvcHlkYW50aWMKcHlkYW50aWMtc2V0dGluZ3MgICAgICAgICAgICAgIDIuMTQuMiAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9weWRhbnRpYy1zZXR0aW5ncwpweWdtZW50cyAgICAgICAgICAgICAgICAgICAgICAgMi4yMC4wICAgICAgICBCU0QtMi1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9weWdtZW50cy5vcmcKcHlqd3QgICAgICAgICAgICAgICAgICAgICAgICAgIDIuMTUuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qcGFkaWxsYS9weWp3dApweXBlcmNsaXAgICAgICAgICAgICAgICAgICAgICAgMS4xMS4wICAgICAgICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Fzd2VpZ2FydC9weXBlcmNsaXAKcHl0aG9uLWRhdGV1dGlsICAgICAgICAgICAgICAgIDIuOS4wLnBvc3QwICAgQlNEIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9kYXRldXRpbC9kYXRldXRpbApweXRob24tZG90ZW52ICAgICAgICAgICAgICAgICAgMS4yLjIgICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3RoZXNrdW1hci9weXRob24tZG90ZW52CnB5dGhvbi1tdWx0aXBhcnQgICAgICAgICAgICAgICAwLjAuMzIgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vS2x1ZGV4L3B5dGhvbi1tdWx0aXBhcnQKcHl0eiAgICAgICAgICAgICAgICAgICAgICAgICAgIDIwMjYuMiAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHA6Ly9weXRob25ob3N0ZWQub3JnL3B5dHoKcHl3aW4zMiAgICAgICAgICAgICAgICAgICAgICAgIDMxMiAgICAgICAgICAgUHl0aG9uIFNvZnR3YXJlIEZvdW5kYXRpb24gTGljZW5zZSAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9taGFtbW9uZC9weXdpbjMyCnB5d2luMzItY3R5cGVzICAgICAgICAgICAgICAgICAwLjIuMyAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZW50aG91Z2h0L3B5d2luMzItY3R5cGVzCnB5eWFtbCAgICAgICAgICAgICAgICAgICAgICAgICA2LjAuMyAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3B5eWFtbC5vcmcvCnJlZGlzICAgICAgICAgICAgICAgICAgICAgICAgICA4LjIuMCAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcmVkaXMvcmVkaXMtcHkKcmVmZXJlbmNpbmcgICAgICAgICAgICAgICAgICAgIDAuMzcuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24tanNvbnNjaGVtYS9yZWZlcmVuY2luZwpyZWdleCAgICAgICAgICAgICAgICAgICAgICAgICAgMjAyNi45LjI5ICAgICBBcGFjaGUtMi4wIEFORCBDTlJJLVB5dGhvbiAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL21yYWJhcm5ldHQvbXJhYi1yZWdleApyZXF1ZXN0cyAgICAgICAgICAgICAgICAgICAgICAgMi4zNC4yICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3BzZi9yZXF1ZXN0cwpyaWNoICAgICAgICAgICAgICAgICAgICAgICAgICAgMTUuMC4wICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL1RleHR1YWxpemUvcmljaApyaWNoLXJzdCAgICAgICAgICAgICAgICAgICAgICAgMi4xLjAgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3dhc2ktbWFzdGVyL3JpY2gtcnN0CnJwZHMtcHkgICAgICAgICAgICAgICAgICAgICAgICAyMDI2LjYuMyAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vY3JhdGUtcHkvcnBkcwpzZWNyZXRzdG9yYWdlICAgICAgICAgICAgICAgICAgMy41LjAgICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL21pdHlhNTcvc2VjcmV0c3RvcmFnZQpzZXR1cHRvb2xzICAgICAgICAgICAgICAgICAgICAgODQuMi4xICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5cGEvc2V0dXB0b29scwpzaGVsbGluZ2hhbSAgICAgICAgICAgICAgICAgICAgMS41LjQgICAgICAgICBJU0MgTGljZW5zZSAoSVNDTCkgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3NhcnVnYWt1L3NoZWxsaW5naGFtCnNpeCAgICAgICAgICAgICAgICAgICAgICAgICAgICAxLjE3LjAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vYmVuamFtaW5wL3NpeApzbmlmZmlvICAgICAgICAgICAgICAgICAgICAgICAgMS4zLjEgICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi10cmlvL3NuaWZmaW8Kc3NlLXN0YXJsZXR0ZSAgICAgICAgICAgICAgICAgIDMuNC41ICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9zeXNpZC9zc2Utc3RhcmxldHRlCnN0YXJsZXR0ZSAgICAgICAgICAgICAgICAgICAgICAxLjMuMSAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vS2x1ZGV4L3N0YXJsZXR0ZQp0ZW5hY2l0eSAgICAgICAgICAgICAgICAgICAgICAgOS4xLjQgICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2pkL3RlbmFjaXR5CnRpa3Rva2VuICAgICAgICAgICAgICAgICAgICAgICAwLjE0LjAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vb3BlbmFpL3Rpa3Rva2VuCnRva2VuaXplcnMgICAgICAgICAgICAgICAgICAgICAwLjIzLjMgICAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vaHVnZ2luZ2ZhY2UvdG9rZW5pemVycwp0cWRtICAgICAgICAgICAgICAgICAgICAgICAgICAgNC42OC40ICAgICAgICBNUEwtMi4wIEFORCBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly90cWRtLmdpdGh1Yi5pbwp0cmVlLXNpdHRlciAgICAgICAgICAgICAgICAgICAgMC4yNy4wICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly90cmVlLXNpdHRlci5naXRodWIuaW8vdHJlZS1zaXR0ZXIvCnRyZWUtc2l0dGVyLWMtc2hhcnAgICAgICAgICAgICAwLjI0LjAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vdHJlZS1zaXR0ZXIvdHJlZS1zaXR0ZXItYy1zaGFycAp0cmVlLXNpdHRlci1lbWJlZGRlZC10ZW1wbGF0ZSAgMC4yNS4wICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3RyZWUtc2l0dGVyL3RyZWUtc2l0dGVyLWVtYmVkZGVkLXRlbXBsYXRlCnRyZWUtc2l0dGVyLWxhbmd1YWdlLXBhY2sgICAgICAwLjEzLjAgICAgICAgIE1JVCBPUiBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vR29sZHppaGVyL3RyZWUtc2l0dGVyLWxhbmd1YWdlLXBhY2sKdHJlZS1zaXR0ZXIteWFtbCAgICAgICAgICAgICAgIDAuNy4yICAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90cmVlLXNpdHRlci1ncmFtbWFycy90cmVlLXNpdHRlci15YW1sCnRydXN0c3RvcmUgICAgICAgICAgICAgICAgICAgICAwLjEwLjUgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vc2V0aG1sYXJzb24vdHJ1c3RzdG9yZQp0eXBlciAgICAgICAgICAgICAgICAgICAgICAgICAgMC4yNi44ICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zhc3RhcGkvdHlwZXIKdHlwaW5nLWV4dGVuc2lvbnMgICAgICAgICAgICAgIDQuMTYuMCAgICAgICAgUFNGLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24vdHlwaW5nX2V4dGVuc2lvbnMKdHlwaW5nLWluc3BlY3Rpb24gICAgICAgICAgICAgIDAuNC41ICAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy90eXBpbmctaW5zcGVjdGlvbgp1bmNhbGxlZC1mb3IgICAgICAgICAgICAgICAgICAgMC4zLjIgICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2NocmlzZ3VpZHJ5L3VuY2FsbGVkLWZvcgp1cmxsaWIzICAgICAgICAgICAgICAgICAgICAgICAgMi44LjAgICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3VybGxpYjMvdXJsbGliMy9ibG9iL21haW4vQ0hBTkdFUy5yc3QKdXZpY29ybiAgICAgICAgICAgICAgICAgICAgICAgIDAuNTEuMCAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vdXZpY29ybi5kZXYvCndhdGNoZmlsZXMgICAgICAgICAgICAgICAgICAgICAxLjIuMCAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vc2FtdWVsY29sdmluL3dhdGNoZmlsZXMKd2Vic29ja2V0cyAgICAgICAgICAgICAgICAgICAgIDE2LjEgICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24td2Vic29ja2V0cy93ZWJzb2NrZXRzCg==",
+              "content": "VEhJUkQtUEFSVFkgTElDRU5TRVMKPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQoKTWVuaGlyIChhcmNob2xpdGgtbWVuaGlyKSBpcyBsaWNlbnNlZCB1bmRlciB0aGUgQXBhY2hlIExpY2Vuc2UsIFZlcnNpb24gMi4wLgpTZWUgTElDRU5TRSBhbmQgTk9USUNFLgoKVGhpcyBmaWxlIGxpc3RzIHRoZSBydW50aW1lIGRlcGVuZGVuY3kgY2xvc3VyZSByZXNvbHZlZCBmcm9tIHV2LmxvY2sgKGFsbCBleHRyYXMsCmRldmVsb3BtZW50IGFuZCB0ZXN0LW9ubHkgZGVwZW5kZW5jaWVzIGV4Y2x1ZGVkKSBhbmQgdGhlIGxpY2Vuc2UgZWFjaCBwYWNrYWdlIGRlY2xhcmVzCmluIGl0cyBkaXN0cmlidXRpb24gbWV0YWRhdGEuIEVhY2ggcGFja2FnZSByZW1haW5zIHVuZGVyIGl0cyBvd24gbGljZW5zZTsgdGhpcyBsaXN0IGlzCmluZm9ybWF0aW9uYWwgYW5kIGRvZXMgbm90IHJlbGljZW5zZSBhbnl0aGluZy4KCkdFTkVSQVRFRCBGSUxFIC0tIGRvIG5vdCBlZGl0IGJ5IGhhbmQuIFJlZ2VuZXJhdGUgd2l0aDoKICAgIHB5dGhvbiBzY3JpcHRzL2dlbmVyYXRlX2xpY2Vuc2VfbWFuaWZlc3QucHkKCkdlbmVyYXRlZDogMjAyNi0xMi0yOSAgfCAgZGVyaXZlZCBmcm9tIHV2LmxvY2sgIHwgIDEyMCBwYWNrYWdlcwoKUGFja2FnZSAgICAgICAgICAgICAgICAgICAgICAgIFZlcnNpb24gICAgICBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgU291cmNlCi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tICAtLS0tLS0tLS0tLSAgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0gIC0tLS0tLQphaW9maWxlICAgICAgICAgICAgICAgICAgICAgICAgMy4xNC4wICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbW9zcXVpdG8vYWlvZmlsZQphbm5vdGF0ZWQtZG9jICAgICAgICAgICAgICAgICAgMC4wLjcgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZmFzdGFwaS9hbm5vdGF0ZWQtZG9jCmFubm90YXRlZC10eXBlcyAgICAgICAgICAgICAgICAwLjguMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9hbm5vdGF0ZWQtdHlwZXMvYW5ub3RhdGVkLXR5cGVzCmFueWlvICAgICAgICAgICAgICAgICAgICAgICAgICA0LjE2LjAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9hZ3JvbmhvbG0vYW55aW8KYXJjaG9saXRoLWdyYXBoaXRpLWNvcmUgICAgICAgIDEuMC4xLnBvc3QxICBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL0FyY2hvbGl0aC9ncmFwaGl0aQphcmNob2xpdGgtbWNwLWZyYW1ld29yayAgICAgICAgMC4yLjAgICAgICAgIE1JVAphcmNob2xpdGgtb2F1dGggICAgICAgICAgICAgICAgMC4zLjEgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vY3RoYXJ2ZXkvYXJjaG9saXRoX29hdXRoCmF0dHJzICAgICAgICAgICAgICAgICAgICAgICAgICAyNi4xLjAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vd3d3LmF0dHJzLm9yZy8KYXV0aGxpYiAgICAgICAgICAgICAgICAgICAgICAgIDEuMTAuMCAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2F1dGhsaWIvYXV0aGxpYgpiZWFydHlwZSAgICAgICAgICAgICAgICAgICAgICAgMC4yMy4xICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2JlYXJ0eXBlLnJlYWR0aGVkb2NzLmlvCmNhY2hldG9vbHMgICAgICAgICAgICAgICAgICAgICA4LjAuNSAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90a2VtL2NhY2hldG9vbHMvCmNhaW8gICAgICAgICAgICAgICAgICAgICAgICAgICAxLjAuMCAgICAgICAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9tb3NxdWl0by9jYWlvLwpjZXJ0aWZpICAgICAgICAgICAgICAgICAgICAgICAgMjAyNi4xMS4yMCAgIE1vemlsbGEgUHVibGljIExpY2Vuc2UgMi4wIChNUEwgMi4wKSAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vY2VydGlmaS9weXRob24tY2VydGlmaQpjZmZpICAgICAgICAgICAgICAgICAgICAgICAgICAgMi4xLjEgICAgICAgIE1JVC0wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHl0aG9uLWNmZmkvY2ZmaQpjaGFyc2V0LW5vcm1hbGl6ZXIgICAgICAgICAgICAgMy41LjMgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vamF3YWgvY2hhcnNldF9ub3JtYWxpemVyL2Jsb2IvbWFzdGVyL0NIQU5HRUxPRy5tZApjbGljayAgICAgICAgICAgICAgICAgICAgICAgICAgOC41LjEgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcGFsbGV0cy9jbGljay8KY29sb3JhbWEgICAgICAgICAgICAgICAgICAgICAgIDAuNC42ICAgICAgICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3RhcnRsZXkvY29sb3JhbWEKY3J5cHRvZ3JhcGh5ICAgICAgICAgICAgICAgICAgIDUwLjAuMiAgICAgICBBcGFjaGUtMi4wIE9SIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5Y2EvY3J5cHRvZ3JhcGh5CmN5Y2xvcHRzICAgICAgICAgICAgICAgICAgICAgICA1LjguMSAgICAgICAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9CcmlhblB1Z2gvY3ljbG9wdHMKZGV0ZWN0LXNlY3JldHMgICAgICAgICAgICAgICAgIDEuNS4wICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL1llbHAvZGV0ZWN0LXNlY3JldHMKZGlzdHJvICAgICAgICAgICAgICAgICAgICAgICAgIDEuOS4wICAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi1kaXN0cm8vZGlzdHJvCmRuc3B5dGhvbiAgICAgICAgICAgICAgICAgICAgICAyLjkuMiAgICAgICAgSVNDICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vd3d3LmRuc3B5dGhvbi5vcmcKZG9jc3RyaW5nLXBhcnNlciAgICAgICAgICAgICAgIDAuMTguMCAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3JyLS9kb2NzdHJpbmdfcGFyc2VyCmVtYWlsLXZhbGlkYXRvciAgICAgICAgICAgICAgICAyLjQuMCAgICAgICAgVGhlIFVubGljZW5zZSAoVW5saWNlbnNlKSAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9Kb3NoRGF0YS9weXRob24tZW1haWwtdmFsaWRhdG9yCmV4Y2VwdGlvbmdyb3VwICAgICAgICAgICAgICAgICAxLjMuMiAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9hZ3JvbmhvbG0vZXhjZXB0aW9uZ3JvdXAKZmFsa29yZGIgICAgICAgICAgICAgICAgICAgICAgIDEuOC4yICAgICAgICBVTktOT1dOCmZhbGtvcmRibGl0ZSAgICAgICAgICAgICAgICAgICAxLjAuMCAgICAgICAgQlNELTMtQ2xhdXNlIEFORCAoU1NQTC0xLjAgT1IgQUdQTC0zLjAtb25seSkgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9GYWxrb3JEQi9mYWxrb3JkYmxpdGUKZmFzdGFwaSAgICAgICAgICAgICAgICAgICAgICAgIDAuMTY4LjQgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zhc3RhcGkvZmFzdGFwaQpmYXN0bWNwICAgICAgICAgICAgICAgICAgICAgICAgMy40LjE3ICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dvZmFzdG1jcC5jb20KZmFzdG1jcC1zbGltICAgICAgICAgICAgICAgICAgIDMuNC4xNyAgICAgICBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9nb2Zhc3RtY3AuY29tCmZpbGVsb2NrICAgICAgICAgICAgICAgICAgICAgICA0LjcuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90b3gtZGV2L2ZpbGVsb2NrCmZsYXRidWZmZXJzICAgICAgICAgICAgICAgICAgICAyNi4xMi4xMSAgICAgQXBhY2hlIDIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ29vZ2xlLmdpdGh1Yi5pby9mbGF0YnVmZmVycy8KZnNzcGVjICAgICAgICAgICAgICAgICAgICAgICAgIDIwMjYuOS4wICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zzc3BlYy9maWxlc3lzdGVtX3NwZWMKZ3JpZmZlbGliICAgICAgICAgICAgICAgICAgICAgIDIuNS4wICAgICAgICBJU0MgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9ta2RvY3N0cmluZ3MuZ2l0aHViLmlvL2dyaWZmZQpoMTEgICAgICAgICAgICAgICAgICAgICAgICAgICAgMC4xNi4wICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHl0aG9uLWh5cGVyL2gxMQpoZi14ZXQgICAgICAgICAgICAgICAgICAgICAgICAgMS44LjIgICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vaHVnZ2luZ2ZhY2UveGV0LWNvcmUKaGlyZWRpcyAgICAgICAgICAgICAgICAgICAgICAgIDMuNS4wICAgICAgICBVTktOT1dOCmhvbGlkYXlzICAgICAgICAgICAgICAgICAgICAgICAwLjExMSAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS92YWNhbnphL2hvbGlkYXlzLwpodHRwY29yZSAgICAgICAgICAgICAgICAgICAgICAgMS4wLjkgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3d3dy5lbmNvZGUuaW8vaHR0cGNvcmUvCmh0dHBjb3JlMiAgICAgICAgICAgICAgICAgICAgICAyLjE4LjEgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9odHRweDIKaHR0cHggICAgICAgICAgICAgICAgICAgICAgICAgIDAuMjkuMCAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2VuY29kZS9odHRweApodHRweC1zc2UgICAgICAgICAgICAgICAgICAgICAgMC40LjMgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZmxvcmltb25kbWFuY2EvaHR0cHgtc3NlCmh0dHB4MiAgICAgICAgICAgICAgICAgICAgICAgICAyLjE4LjEgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9odHRweDIKaHR0cHgyLWpzZmV0Y2ggICAgICAgICAgICAgICAgIDEuMCAgICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9weXBpLm9yZy9wcm9qZWN0L2h0dHB4Mi1qc2ZldGNoLwpodWdnaW5nZmFjZS1odWIgICAgICAgICAgICAgICAgMi44LjAgICAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vaHVnZ2luZ2ZhY2UvaHVnZ2luZ2ZhY2VfaHViCmlkbmEgICAgICAgICAgICAgICAgICAgICAgICAgICAzLjIyICAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9ramQvaWRuYQpqYXJhY28tY2xhc3NlcyAgICAgICAgICAgICAgICAgMy40LjAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vamFyYWNvL2phcmFjby5jbGFzc2VzCmphcmFjby1jb250ZXh0ICAgICAgICAgICAgICAgICA2LjEuMiAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qYXJhY28vamFyYWNvLmNvbnRleHQKamFyYWNvLWZ1bmN0b29scyAgICAgICAgICAgICAgIDQuNi4wICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2phcmFjby9qYXJhY28uZnVuY3Rvb2xzCmplZXBuZXkgICAgICAgICAgICAgICAgICAgICAgICAwLjkuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0bGFiLmNvbS90YWtsdXl2ZXIvamVlcG5leQpqaXRlciAgICAgICAgICAgICAgICAgICAgICAgICAgMC4yMS4wICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3B5ZGFudGljLmRldi9kb2NzL2ppdGVyLwpqb3NlcmZjICAgICAgICAgICAgICAgICAgICAgICAgMS44LjAgICAgICAgIEJTRCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vYXV0aGxpYi9qb3NlcmZjCmpzb25yZWYgICAgICAgICAgICAgICAgICAgICAgICAxLjEuMCAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9nYXpwYWNob2tpbmcvanNvbnJlZgpqc29uc2NoZW1hICAgICAgICAgICAgICAgICAgICAgNC4yNi4wICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHl0aG9uLWpzb25zY2hlbWEvanNvbnNjaGVtYQpqc29uc2NoZW1hLXBhdGggICAgICAgICAgICAgICAgMC41LjAgICAgICAgIEFwYWNoZSBTb2Z0d2FyZSBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcDFjMnUvanNvbnNjaGVtYS1wYXRoCmpzb25zY2hlbWEtc3BlY2lmaWNhdGlvbnMgICAgICAyMDI1LjkuMSAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24tanNvbnNjaGVtYS9qc29uc2NoZW1hLXNwZWNpZmljYXRpb25zCmtleXJpbmcgICAgICAgICAgICAgICAgICAgICAgICAyNS43LjAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qYXJhY28va2V5cmluZwptYXJrZG93bi1pdC1weSAgICAgICAgICAgICAgICAgNC40LjAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZXhlY3V0YWJsZWJvb2tzL21hcmtkb3duLWl0LXB5Cm1jcCAgICAgICAgICAgICAgICAgICAgICAgICAgICAxLjMwLjAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vbW9kZWxjb250ZXh0cHJvdG9jb2wuaW8KbWR1cmwgICAgICAgICAgICAgICAgICAgICAgICAgIDAuMS4yICAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2V4ZWN1dGFibGVib29rcy9tZHVybAptb3JlLWl0ZXJ0b29scyAgICAgICAgICAgICAgICAgMTEuMi4xICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbW9yZS1pdGVydG9vbHMvbW9yZS1pdGVydG9vbHMKbmVvNGogICAgICAgICAgICAgICAgICAgICAgICAgIDYuMy4xICAgICAgICBBcGFjaGUtMi4wIEFORCBQeXRob24tMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9uZW80ai5jb20vCm51bXB5ICAgICAgICAgICAgICAgICAgICAgICAgICAyLjUuNSAgICAgICAgQlNELTMtQ2xhdXNlIEFORCAwQlNEIEFORCBNSVQgQU5EIFpsaWIgQU5EIENDMC0xLjAgIGh0dHBzOi8vbnVtcHkub3JnCm9ubnhydW50aW1lICAgICAgICAgICAgICAgICAgICAxLjMyLjAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vb25ueHJ1bnRpbWUuYWkKb3BlbmFpICAgICAgICAgICAgICAgICAgICAgICAgIDIuNTQuMCAgICAgICBBcGFjaGUgU29mdHdhcmUgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL29wZW5haS9vcGVuYWktcHl0aG9uCm9wZW5hcGktcHlkYW50aWMgICAgICAgICAgICAgICAwLjYuMCAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9taWtlLW9ha2xleS9vcGVuYXBpLXB5ZGFudGljCm9wZW50ZWxlbWV0cnktYXBpICAgICAgICAgICAgICAxLjQ2LjIgICAgICAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9vcGVuLXRlbGVtZXRyeS9vcGVudGVsZW1ldHJ5LXB5dGhvbi90cmVlL21haW4vb3BlbnRlbGVtZXRyeS1hcGkKcGFja2FnaW5nICAgICAgICAgICAgICAgICAgICAgIDI2LjQgICAgICAgICBBcGFjaGUtMi4wIE9SIEJTRC0yLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5cGEvcGFja2FnaW5nCnBhdGhhYmxlICAgICAgICAgICAgICAgICAgICAgICAwLjYuMCAgICAgICAgQXBhY2hlIFNvZnR3YXJlIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9wMWMydS9wYXRoYWJsZQpwbGF0Zm9ybWRpcnMgICAgICAgICAgICAgICAgICAgNC4xNi4wICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vdG94LWRldi9wbGF0Zm9ybWRpcnMKcG9zdGhvZyAgICAgICAgICAgICAgICAgICAgICAgIDguMjAuMSAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3Bvc3Rob2cvcG9zdGhvZy1weXRob24KcHJvdG9idWYgICAgICAgICAgICAgICAgICAgICAgIDcuMzcuMSAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9kZXZlbG9wZXJzLmdvb2dsZS5jb20vcHJvdG9jb2wtYnVmZmVycy8KcHN1dGlsICAgICAgICAgICAgICAgICAgICAgICAgIDcuMi4yICAgICAgICBVTktOT1dOCnB5LWtleS12YWx1ZS1haW8gICAgICAgICAgICAgICAwLjQuNiAgICAgICAgQXBhY2hlLTIuMApweWNwYXJzZXIgICAgICAgICAgICAgICAgICAgICAgMy4xMiAgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZWxpYmVuL3B5Y3BhcnNlcgpweWRhbnRpYyAgICAgICAgICAgICAgICAgICAgICAgMi4xNC40ICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHlkYW50aWMvcHlkYW50aWMKcHlkYW50aWMtY29yZSAgICAgICAgICAgICAgICAgIDIuNTAuNSAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5ZGFudGljL3B5ZGFudGljCnB5ZGFudGljLXNldHRpbmdzICAgICAgICAgICAgICAyLjE2LjQgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weWRhbnRpYy9weWRhbnRpYy1zZXR0aW5ncwpweWdtZW50cyAgICAgICAgICAgICAgICAgICAgICAgMi4yMS4xICAgICAgIEJTRC0yLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3B5Z21lbnRzLm9yZwpweWp3dCAgICAgICAgICAgICAgICAgICAgICAgICAgMi4xNS4xICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vanBhZGlsbGEvcHlqd3QKcHlwZXJjbGlwICAgICAgICAgICAgICAgICAgICAgIDEuMTEuMCAgICAgICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Fzd2VpZ2FydC9weXBlcmNsaXAKcHl0aG9uLWRhdGV1dGlsICAgICAgICAgICAgICAgIDIuOS4wLnBvc3QwICBCU0QgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2RhdGV1dGlsL2RhdGV1dGlsCnB5dGhvbi1kb3RlbnYgICAgICAgICAgICAgICAgICAxLjIuNCAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90aGVza3VtYXIvcHl0aG9uLWRvdGVudgpweXRob24tbXVsdGlwYXJ0ICAgICAgICAgICAgICAgMC4wLjM3ICAgICAgIEFwYWNoZS0yLjAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vS2x1ZGV4L3B5dGhvbi1tdWx0aXBhcnQKcHl0eiAgICAgICAgICAgICAgICAgICAgICAgICAgIDIwMjYuNiAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cDovL3B5dGhvbmhvc3RlZC5vcmcvcHl0egpweXdpbjMyICAgICAgICAgICAgICAgICAgICAgICAgMzEyICAgICAgICAgIFB5dGhvbiBTb2Z0d2FyZSBGb3VuZGF0aW9uIExpY2Vuc2UgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbWhhbW1vbmQvcHl3aW4zMgpweXdpbjMyLWN0eXBlcyAgICAgICAgICAgICAgICAgMC4yLjMgICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vZW50aG91Z2h0L3B5d2luMzItY3R5cGVzCnB5eWFtbCAgICAgICAgICAgICAgICAgICAgICAgICA2LjAuNSAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vcHl5YW1sLm9yZy8KcmVkaXMgICAgICAgICAgICAgICAgICAgICAgICAgIDguMi4xICAgICAgICBVTktOT1dOCnJlZmVyZW5jaW5nICAgICAgICAgICAgICAgICAgICAwLjM3LjAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24tanNvbnNjaGVtYS9yZWZlcmVuY2luZwpyZWdleCAgICAgICAgICAgICAgICAgICAgICAgICAgMjAyNi4xMi4xOSAgIEFwYWNoZS0yLjAgQU5EIENOUkktUHl0aG9uICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vbXJhYmFybmV0dC9tcmFiLXJlZ2V4CnJlcXVlc3RzICAgICAgICAgICAgICAgICAgICAgICAyLjM0LjIgICAgICAgQXBhY2hlIFNvZnR3YXJlIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9wc2YvcmVxdWVzdHMKcmljaCAgICAgICAgICAgICAgICAgICAgICAgICAgIDE1LjAuMCAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL1RleHR1YWxpemUvcmljaApyaWNoLXJzdCAgICAgICAgICAgICAgICAgICAgICAgMi4yLjAgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vd2FzaS1tYXN0ZXIvcmljaC1yc3QKcnBkcy1weSAgICAgICAgICAgICAgICAgICAgICAgIDIwMjYuOS4xICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2NyYXRlLXB5L3JwZHMKc2VjcmV0c3RvcmFnZSAgICAgICAgICAgICAgICAgIDMuNS4wICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL21pdHlhNTcvc2VjcmV0c3RvcmFnZQpzZXR1cHRvb2xzICAgICAgICAgICAgICAgICAgICAgODQuMi4xICAgICAgIFVOS05PV04Kc2hlbGxpbmdoYW0gICAgICAgICAgICAgICAgICAgIDEuNS40ICAgICAgICBJU0MgTGljZW5zZSAoSVNDTCkgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3NhcnVnYWt1L3NoZWxsaW5naGFtCnNpeCAgICAgICAgICAgICAgICAgICAgICAgICAgICAxLjE3LjAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9iZW5qYW1pbnAvc2l4CnNuaWZmaW8gICAgICAgICAgICAgICAgICAgICAgICAxLjMuMSAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9weXRob24tdHJpby9zbmlmZmlvCnNzZS1zdGFybGV0dGUgICAgICAgICAgICAgICAgICA0LjAuMSAgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9zeXNpZC9zc2Utc3RhcmxldHRlCnN0YXJsZXR0ZSAgICAgICAgICAgICAgICAgICAgICAxLjExLjIgICAgICAgQlNELTMtQ2xhdXNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9LbHVkZXgvc3RhcmxldHRlCnRlbmFjaXR5ICAgICAgICAgICAgICAgICAgICAgICA5LjIuMSAgICAgICAgQXBhY2hlLTIuMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9qZC90ZW5hY2l0eQp0aWt0b2tlbiAgICAgICAgICAgICAgICAgICAgICAgMC4xNC4wICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vb3BlbmFpL3Rpa3Rva2VuCnRva2VuaXplcnMgICAgICAgICAgICAgICAgICAgICAwLjIzLjMgICAgICAgQXBhY2hlIFNvZnR3YXJlIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS9odWdnaW5nZmFjZS90b2tlbml6ZXJzCnRxZG0gICAgICAgICAgICAgICAgICAgICAgICAgICA0LjcwLjIgICAgICAgTVBMLTIuMCBBTkQgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vdHFkbS5naXRodWIuaW8KdHJlZS1zaXR0ZXIgICAgICAgICAgICAgICAgICAgIDAuMjcuMCAgICAgICBNSVQgTGljZW5zZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly90cmVlLXNpdHRlci5naXRodWIuaW8vdHJlZS1zaXR0ZXIvCnRyZWUtc2l0dGVyLWMtc2hhcnAgICAgICAgICAgICAwLjI1LjAgICAgICAgTUlUIExpY2Vuc2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90cmVlLXNpdHRlci90cmVlLXNpdHRlci1jLXNoYXJwCnRyZWUtc2l0dGVyLWVtYmVkZGVkLXRlbXBsYXRlICAwLjI1LjAgICAgICAgTUlUICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGh0dHBzOi8vZ2l0aHViLmNvbS90cmVlLXNpdHRlci90cmVlLXNpdHRlci1lbWJlZGRlZC10ZW1wbGF0ZQp0cmVlLXNpdHRlci1sYW5ndWFnZS1wYWNrICAgICAgMC4xMy4wICAgICAgIE1JVCBPUiBBcGFjaGUtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vR29sZHppaGVyL3RyZWUtc2l0dGVyLWxhbmd1YWdlLXBhY2sKdHJlZS1zaXR0ZXIteWFtbCAgICAgICAgICAgICAgIDAuNy4yICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3RyZWUtc2l0dGVyLWdyYW1tYXJzL3RyZWUtc2l0dGVyLXlhbWwKdHJ1c3RzdG9yZSAgICAgICAgICAgICAgICAgICAgIDAuMTAuNSAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3NldGhtbGFyc29uL3RydXN0c3RvcmUKdHlwZXIgICAgICAgICAgICAgICAgICAgICAgICAgIDAuMjkuNSAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2Zhc3RhcGkvdHlwZXIKdHlwaW5nLWV4dGVuc2lvbnMgICAgICAgICAgICAgIDQuMTYuMCAgICAgICBQU0YtMi4wICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi90eXBpbmdfZXh0ZW5zaW9ucwp0eXBpbmctaW5zcGVjdGlvbiAgICAgICAgICAgICAgMC40LjUgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vcHlkYW50aWMvdHlwaW5nLWluc3BlY3Rpb24KdW5jYWxsZWQtZm9yICAgICAgICAgICAgICAgICAgIDAuNy4wICAgICAgICBNSVQgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL2NocmlzZ3VpZHJ5L3VuY2FsbGVkLWZvcgp1cmxsaWIzICAgICAgICAgICAgICAgICAgICAgICAgMi44LjEgICAgICAgIE1JVCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vdXJsbGliMy91cmxsaWIzL2Jsb2IvbWFpbi9DSEFOR0VTLnJzdAp1dmljb3JuICAgICAgICAgICAgICAgICAgICAgICAgMC41OC4wICAgICAgIEJTRC0zLUNsYXVzZSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL3V2aWNvcm4uZGV2Lwp3YXRjaGZpbGVzICAgICAgICAgICAgICAgICAgICAgMS4zLjAgICAgICAgIE1JVCBMaWNlbnNlICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBodHRwczovL2dpdGh1Yi5jb20vc2FtdWVsY29sdmluL3dhdGNoZmlsZXMKd2Vic29ja2V0cyAgICAgICAgICAgICAgICAgICAgIDE3LjQgICAgICAgICBCU0QtMy1DbGF1c2UgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaHR0cHM6Ly9naXRodWIuY29tL3B5dGhvbi13ZWJzb2NrZXRzL3dlYnNvY2tldHMK",
               "contentType": "text/plain",
               "encoding": "base64"
             }
