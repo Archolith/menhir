@@ -332,17 +332,18 @@ class QueryStructureTool(BaseTextTool):
                 query_type, project, path, backend, namespace, neg=neg
             )
         except McpToolRefusal as refusal:
-            if refusal.code == "not_indexed" and (stale_banner or notes):
+            if refusal.code == "not_indexed":
                 # The stale banner and path-rewrite notes explain a miss; keep them with it.
                 raise McpToolRefusal(
-                    stale_banner + notes + str(refusal), code=refusal.code, hint=refusal.hint
+                    stale_banner + notes + _warn_if_incomplete(str(refusal), coverage),
+                    code=refusal.code, hint=refusal.hint,
                 ) from refusal
             raise
         except ValueError as e:
             raise McpToolRefusal(str(e), code="invalid_argument") from e
         if query_type in _LISTED_IMPORT_TYPES and neg not in text and (gap := _import_gaps(coverage)):
             text += f"\n\nNOTE: {gap}, so files that import or test this may be missing above."
-        return stale_banner + notes + text
+        return stale_banner + notes + _warn_if_incomplete(text, coverage)
 
     async def _dispatch(
         self,
@@ -735,6 +736,19 @@ def _negative_qualifier(coverage: dict | None) -> str:
             f"{gaps}, so this is not evidence of absence. Search the code for the file's name."
         )
     return " (project fully indexed)"
+
+
+def _warn_if_incomplete(text: str, coverage: dict) -> str:
+    """A nonempty result can omit matches too. Keep any more specific warning already shown."""
+    if saving := _save_under_way(coverage):
+        if saving in text:
+            return text
+        return f"{text}\n\nNOTE: {saving}. Results may be incomplete or out of date."
+    if not coverage.get("partial_index") or "only partially indexed" in text or "PARTIAL —" in text:
+        return text
+    indexed, eligible = coverage.get("files_indexed"), coverage.get("files_eligible")
+    ratio = f" ({indexed}/{eligible} files)" if indexed is not None and eligible is not None else ""
+    return f"{text}\n\nNOTE: This project is only partially indexed{ratio}. Results may be incomplete."
 
 
 def _save_under_way(coverage: dict) -> str | None:

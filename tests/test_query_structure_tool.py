@@ -1151,6 +1151,38 @@ def test_a_project_that_is_still_being_saved_gives_no_all_clear(query_type: str,
     assert "fully indexed" not in out and "100/100" not in out and "cap dropped" not in out
 
 
+@pytest.mark.parametrize(("query_type", "data"), [
+    ("files", [{"path": "a.py", "role": "file"}]),
+    ("imports", {"imports": ["b.py"], "imported_by": ["c.py"]}),
+])
+@pytest.mark.parametrize(("meta", "warning"), [
+    ({"folders_total": 40, "folders_pending": 12, "first_scan": True}, "not stored yet"),
+    ({"folders_total": 40, "folders_pending": 12, "first_scan": False}, "still show the previous scan"),
+    ({"files_indexed": 40}, "40/100"),
+])
+def test_matches_warn_when_the_index_is_incomplete(
+    query_type: str, data: list | dict, meta: dict, warning: str,
+) -> None:
+    projects = _projects(partial_index=True, **meta)
+    out = _run_text(_backend(projects, data), query_type=query_type, project="p1", path="a.py")
+    assert "a.py" in out
+    assert out.count(warning) == 1
+    assert "fully indexed" not in out
+
+
+def test_unindexed_path_keeps_its_error_and_one_save_warning() -> None:
+    projects = _projects(partial_index=True, folders_total=40, folders_pending=12, first_scan=False)
+    backend = _backend(projects, _blast(unindexed_paths=["ghost.py"], coverage=projects[0]))
+    raw = asyncio.run(_make_tool(backend).execute(query_type="blast_radius", project="p1", path="ghost.py"))
+    error_of(raw, code="not_indexed")
+    assert text_of(raw).count("12 of 40 folders still show the previous scan") == 1
+
+
+def test_complete_file_matches_keep_their_original_output() -> None:
+    backend = _backend(_projects(), [{"path": "a.py", "role": "file"}])
+    assert _run(backend, query_type="files", project="p1") == "Files in p1 (1):\n  a.py"
+
+
 def test_the_project_list_says_which_project_is_still_being_saved() -> None:
     projects = _projects(partial_index=True, folders_total=40, folders_pending=12, first_scan=True)
     out = _run(_backend(projects, None), query_type="projects")
