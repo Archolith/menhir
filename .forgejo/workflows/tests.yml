@@ -497,7 +497,8 @@ jobs:
     name: online-shard (${{ matrix.shard }})
     if: github.event_name != 'schedule' && !inputs.e2e_only
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Files are split by test count, not duration, so one shard can draw most of the slow files.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
