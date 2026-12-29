@@ -176,15 +176,27 @@ class BackendReadsMixin:
         return counts
 
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
-        wanted = [str(u) for u in uuids if u]
+        wanted = list(dict.fromkeys(str(u) for u in uuids if u))
         if not wanted:
             return {}
-        rows = self._store.execute(
-            "MATCH (n) WHERE n.uuid IN $uuids "
+        found = self._namespace_rows(
+            "MATCH (n:Entity) WHERE n.uuid IN $uuids "
             "RETURN n.uuid AS uuid, "
             "coalesce(n.namespace, n.group_id) AS namespace",
-            params={"uuids": wanted},
+            wanted,
         )
+        missing = [u for u in wanted if u not in found]
+        if missing:
+            found.update(self._namespace_rows(
+                "MATCH (n) WHERE n.uuid IN $uuids "
+                "RETURN n.uuid AS uuid, "
+                "coalesce(n.namespace, n.group_id) AS namespace",
+                missing,
+            ))
+        return found
+
+    def _namespace_rows(self, query: str, uuids: list[str]) -> dict[str, str]:
+        rows = self._store.execute(query, params={"uuids": uuids})
         return {
             str(r["uuid"]): str(r["namespace"])
             for r in (rows or [])

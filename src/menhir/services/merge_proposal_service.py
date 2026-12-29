@@ -159,7 +159,7 @@ def _visible_pending_pairs(
     pairs = _immediate_pairs(rows)
     uuids = [uuid for survivor, absorbed, _context in pairs for uuid in (survivor, absorbed)]
     visible = _resolve_visible_persons(adapter, uuids, namespace=namespace)
-    namespaces = _normalized_namespaces(adapter, uuids)
+    namespaces = _normalized_namespaces(adapter, [u for u in uuids if u in visible])
     out: list[dict[str, Any]] = []
     for survivor, absorbed, context in pairs:
         if survivor not in visible or absorbed not in visible:
@@ -312,7 +312,7 @@ def _visible_candidates(
         for uuid in (entry["survivor_uuid"], entry["absorbed_uuid"])
     ]
     visible_persons = _resolve_visible_persons(adapter, all_uuids, namespace=namespace)
-    namespaces = _normalized_namespaces(adapter, all_uuids)
+    namespaces = _normalized_namespaces(adapter, [u for u in all_uuids if u in visible_persons])
 
     candidates: list[dict[str, Any]] = []
     for entry in grouped.values():
