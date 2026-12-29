@@ -200,9 +200,9 @@ async def _search_nodes(
 ) -> SearchResults:
     """One search over every group id, for both databases.
 
-    A real Graphiti's ``search_`` is decorated to run one search per group on FalkorDB,
-    while Neo4j runs one search over all groups. Menhir owns a single graph, so run the
-    undecorated search directly for both backends; stand-ins keep their own method.
+    Graphiti's public ``search`` returns facts and refuses an unscoped read, so call the inner
+    search directly for both backends. Graphiti 1.0 has no ``search_``: only test stand-ins,
+    which carry no real ``GraphitiClients``, reach that call.
     """
     clients = _real_graphiti_clients(client)
     if clients is None:

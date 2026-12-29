@@ -135,10 +135,10 @@ class _GraphitiLikeClient:
                 await search(
                     self.clients,
                     query,
-                    [group_id],
-                    config,
-                    filters,
-                    center_node_uuid,
+                    group_ids=[group_id],
+                    config=config,
+                    search_filter=filters,
+                    center_node_uuid=center_node_uuid,
                     driver=driver,
                 )
                 for group_id in group_ids
@@ -147,10 +147,10 @@ class _GraphitiLikeClient:
         return await search(
             self.clients,
             query,
-            group_ids,
-            config,
-            filters,
-            center_node_uuid,
+            group_ids=group_ids,
+            config=config,
+            search_filter=filters,
+            center_node_uuid=center_node_uuid,
             driver=driver,
         )
 
