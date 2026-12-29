@@ -12,7 +12,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | State directory | `MENHIR_STATE_DIR`, else `WORKSPACE_ROOT/.agent`, else `~/.menhir` |
 | Telemetry sidecar (SQLite) | `MENHIR_MCP_TELEMETRY_DB`, else `<state dir>/mcp_telemetry.db` |
 | Neo4j | `NEO4J_URI`, default `bolt://localhost:7687`. The bundled compose file keeps data in the `neo4j_data` volume. |
-| Embedded FalkorDB (only with `MENHIR_GRAPH_BACKEND=falkor`) | `MENHIR_FALKOR_PATH`, default `menhir.rdb` in the state directory. Where this page says Neo4j, the same data is in this file. |
+| Embedded FalkorDB (only with `MENHIR_GRAPH_BACKEND=falkor`) | `MENHIR_FALKOR_PATH`, default `menhir.rdb` in the state directory. Where this page says Neo4j, the same stores are used. Retention and erase on FalkorDB have not been verified store by store, and leftovers on disk are unchecked (#1706). |
 | Log files | `MENHIR_LOG_DIR`, default `<cwd>/logs` |
 | OAuth state | the `oauth_as_dir` setting, else `MENHIR_OAUTH_AS_DIR`, else the state directory |
 | Secrets (`.env`) | `ENV_FILE`, else `./.env`, else `<state dir>/.env` |
@@ -257,7 +257,7 @@ checked` when the check cannot finish. This applies to `dry_run` and a real eras
   (#902). Conflict resolution merged A into B and B into C before Menhir recorded such chains,
   and B or C was rewritten since. Or B took in A's text and was then merged into C as a duplicate,
   and that text was rewritten before or after the duplicate merge. Or the erase ran before this fix: it removed the link to the
-  compressed memory, whose summary can still repeat the text. Erase the other memory as well to
+  compressed or woken-up memory, whose text can still repeat the erased text. Erase the other memory as well to
   remove it.
 - **Merge history removed by an earlier erase.** An erase reads a shared entity's merge history
   before removing it, so entities merged away from the erased memory are purged too (#904). When an

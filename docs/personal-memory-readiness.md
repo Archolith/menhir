@@ -129,11 +129,16 @@ it is left in place and the reply says `erased_incomplete`; the same reply cover
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
 model-written paraphrase of the erased memory does not survive in re-derived text. Text that
 reached another memory through an older chain of merges, or through a duplicate merge, can stay
-there if it was rewritten along the way (#902), and claims erased before this change can still be
-read again from their source turn (#903).
+there if it was rewritten along the way (#902). Erases that ran before the fix are not repaired, so
+a compressed or woken-up memory saved earlier can still repeat the erased text. Older processed
+copies of an erased memory can stay when their name was changed, when they are copies of captured
+messages, when a namespace erase left them, or when the erase kept no record (#883). Claims erased
+before the fix can still be read again from their source turn (#903); new erases mark that turn and
+stop the reread.
 
-Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most,
-but it misses history text stored only under the id of an item that was already gone (#895). The
+Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most.
+It now purges history text of items that already left the namespace, but it leaves history that
+cannot be matched to a namespace, because only the uuid is stored (#895). The
 full list is in [what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet).
 
 ## Known limitation: source grounding by scalar kind
