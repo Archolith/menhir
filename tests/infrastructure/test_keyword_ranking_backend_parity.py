@@ -1097,7 +1097,6 @@ def test_entity_scores_equal_neo4j_fulltext_scores_on_clean_data(
         ("quartz", "lantern meadow lantern meadow lantern"),
         ("lantern", "meadow quartz meadow"),
     ]
-    neo4j.execute(_NODE_FULLTEXT_INDEX)
     for index, (name, summary) in enumerate(texts):
         _entity(
             neo4j,
@@ -1108,6 +1107,10 @@ def test_entity_scores_equal_neo4j_fulltext_scores_on_clean_data(
             tag=ns,
         )
     _native_instants(neo4j, ns)
+    # Neo4j's index counts rows that were deleted or updated until it merges them away, which
+    # shifts its scores. An index built after the writes holds the live rows only.
+    neo4j.execute("DROP INDEX node_name_and_summary IF EXISTS")
+    neo4j.execute(_NODE_FULLTEXT_INDEX)
     neo4j.execute("CALL db.awaitIndexes(300)")
     rows = neo4j.execute(
         "CALL db.index.fulltext.queryNodes('node_name_and_summary', $q) YIELD node, score "
