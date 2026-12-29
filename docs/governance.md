@@ -37,7 +37,7 @@ single-operator trust model and are not a general multi-tenant isolation claim.
 
 ## SBOM
 
-The checked-in SBOM is CycloneDX 1.6 JSON with `reproducible=true` and 114 components,
+The checked-in SBOM is CycloneDX 1.6 JSON with `reproducible=true` and 111 components,
 plus `archolith-menhir` 0.3.22 as the root component. It was generated on Windows, so the
 Linux-only `jeepney` and `secretstorage` from the lock are not inventoried. Representative
 versions in that generated environment are:
@@ -46,12 +46,12 @@ versions in that generated environment are:
 |---|---:|
 | `archolith-mcp-framework` | 0.2.0 |
 | `archolith-oauth` | 0.3.1 |
-| `fastapi` | 0.139.0 |
+| `fastapi` | 0.168.4 |
 | `archolith-graphiti-core` | 1.0.1.post1 |
-| `joserfc` | 1.7.7 |
-| `neo4j` | 6.2.0 |
-| `openai` | 2.45.0 |
-| `pydantic` | 2.14.3 |
+| `joserfc` | 1.8.0 |
+| `neo4j` | 6.3.1 |
+| `openai` | 2.54.0 |
+| `pydantic` | 2.14.4 |
 
 The SBOM inventories the environment used to generate it. Source dependencies in
 `pyproject.toml` may move to a different reviewed commit before the next SBOM refresh;
