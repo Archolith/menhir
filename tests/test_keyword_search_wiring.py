@@ -12,7 +12,6 @@ import inspect
 import re
 import sys
 import types
-import weakref
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -29,11 +28,6 @@ from menhir.domain.keyword_ranking import LaneStatistics, StatisticsBuilder
 from menhir.infrastructure import graphiti_keyword_search as keyword_search
 from menhir.infrastructure.cypher_dialect import NEO4J
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture, capture_candidates
-from menhir.infrastructure.graphiti_fulltext_ranking import (
-    load_entities_by_uuid,
-    load_facts_by_uuid,
-    ranked_fulltext_lane,
-)
 from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 from menhir.infrastructure.keyword_statistics import KeywordStatistics, count_query, page_query
 from menhir.infrastructure.search_step_records import (
@@ -175,79 +169,7 @@ class _StubSearchOperations(MenhirSearchOperations):
 
     def __init__(self) -> None:
         super().__init__()
-        self._test_limiter = keyword_search.KeywordSearchLimiter()
-        self._test_statistics = _STUB_STATISTICS
-
-    async def node_fulltext_search(
-        self,
-        driver: Any,
-        query: str,
-        search_filter: SearchFilters,
-        group_ids: list[str] | None = None,
-        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
-    ) -> list[Any]:
-        return await ranked_fulltext_lane(
-            "node", query, search_filter, group_ids, limit,
-            live=lambda: keyword_search.node_fulltext_search(
-                driver, query, search_filter, group_ids, limit,
-                limiter=self._test_limiter, statistics=self._test_statistics,
-            ),
-            load=lambda uuids: load_entities_by_uuid(driver, uuids, group_ids),
-        )
-
-    async def edge_fulltext_search(
-        self,
-        driver: Any,
-        query: str,
-        search_filter: SearchFilters,
-        group_ids: list[str] | None = None,
-        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
-    ) -> list[Any]:
-        return await ranked_fulltext_lane(
-            "edge", query, search_filter, group_ids, limit,
-            live=lambda: keyword_search.edge_fulltext_search(
-                driver, query, search_filter, group_ids, limit,
-                limiter=self._test_limiter, statistics=self._test_statistics,
-            ),
-            load=lambda uuids: load_facts_by_uuid(driver, uuids, group_ids),
-        )
-
-    async def episode_fulltext_search(
-        self,
-        driver: Any,
-        query: str,
-        group_ids: list[str] | None = None,
-        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
-    ) -> list[Any]:
-        return await keyword_search.episode_fulltext_search(
-            driver, query, SearchFilters(), group_ids, limit,
-            limiter=self._test_limiter, statistics=self._test_statistics,
-        )
-
-    async def community_fulltext_search(
-        self,
-        driver: Any,
-        query: str,
-        group_ids: list[str] | None = None,
-        limit: int = search_utils.RELEVANT_SCHEMA_LIMIT,
-    ) -> list[Any]:
-        return await keyword_search.community_fulltext_search(
-            driver, query, group_ids, limit,
-            limiter=self._test_limiter, statistics=self._test_statistics,
-        )
-
-
-_LIMITERS: weakref.WeakKeyDictionary[Any, keyword_search.KeywordSearchLimiter] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def _limiter_for(operations: Any) -> keyword_search.KeywordSearchLimiter:
-    """One limiter per operations object, as the real interface keeps one."""
-    limiter = _LIMITERS.get(operations)
-    if limiter is None:
-        limiter = _LIMITERS[operations] = keyword_search.KeywordSearchLimiter()
-    return limiter
+        self._keyword_statistics = _statistics_for(None)
 
 
 def _statistics_for(statistics: Any) -> Any:
@@ -292,7 +214,7 @@ def _scripted(
 
 
 async def _node_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
@@ -301,19 +223,18 @@ async def _node_search(
     *,
     statistics: Any = None,
 ) -> list[Any]:
-    return await keyword_search.node_fulltext_search(
+    operations._keyword_statistics = _statistics_for(statistics)
+    return await operations.node_fulltext_search(
         driver,
         query,
         SearchFilters() if search_filter is None else search_filter,
         None if group_ids is None else list(group_ids),
         limit,
-        limiter=_limiter_for(operations),
-        statistics=_statistics_for(statistics),
     )
 
 
 async def _edge_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
@@ -322,19 +243,18 @@ async def _edge_search(
     *,
     statistics: Any = None,
 ) -> list[Any]:
-    return await keyword_search.edge_fulltext_search(
+    operations._keyword_statistics = _statistics_for(statistics)
+    return await operations.edge_fulltext_search(
         driver,
         query,
         SearchFilters() if search_filter is None else search_filter,
         None if group_ids is None else list(group_ids),
         limit,
-        limiter=_limiter_for(operations),
-        statistics=_statistics_for(statistics),
     )
 
 
 async def _episode_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
@@ -342,19 +262,17 @@ async def _episode_search(
     *,
     statistics: Any = None,
 ) -> list[Any]:
-    return await keyword_search.episode_fulltext_search(
+    operations._keyword_statistics = _statistics_for(statistics)
+    return await operations.episode_fulltext_search(
         driver,
         query,
-        SearchFilters(),
         None if group_ids is None else list(group_ids),
         limit,
-        limiter=_limiter_for(operations),
-        statistics=_statistics_for(statistics),
     )
 
 
 async def _community_search(
-    operations: Any,
+    operations: MenhirSearchOperations,
     driver: Any,
     query: str = "alpha beta",
     group_ids: list[str] | tuple[str, ...] | None = ("g",),
@@ -363,13 +281,12 @@ async def _community_search(
     *,
     statistics: Any = None,
 ) -> list[Any]:
-    return await keyword_search.community_fulltext_search(
+    operations._keyword_statistics = _statistics_for(statistics)
+    return await operations.community_fulltext_search(
         driver,
         query,
         None if group_ids is None else list(group_ids),
         limit,
-        limiter=_limiter_for(operations),
-        statistics=_statistics_for(statistics),
     )
 
 
@@ -643,6 +560,8 @@ async def test_episode_search_ranks_on_the_description_and_the_content() -> None
     assert "e.source_description" in candidates_query and "e.content" in candidates_query
     assert not re.search(r"e\.source\b(?!_)", candidates_query), "the source enum is not text"
     # Graphiti 1.0.1's episode lane takes no search filter, so no filter condition can reach its
+    # query. (The old assertion passed a label filter and checked it was ignored; it cannot be
+    # expressed any more, so the signature itself is pinned.)
     assert "search_filter" not in inspect.signature(
         MenhirSearchOperations.episode_fulltext_search
     ).parameters
@@ -739,6 +658,23 @@ class _Failing:
         raise RuntimeError("database is down")
 
 
+class _GatedStatistics(_StubStatistics):
+    """Statistics whose first read waits until the test releases it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self._first = True
+
+    async def get(self, driver: Any, lane: Any) -> LaneStatistics:
+        if self._first:
+            self._first = False
+            self.entered.set()
+            await self.release.wait()
+        return await super().get(driver, lane)
+
+
 async def _turns(count: int = 30) -> None:
     for _ in range(count):
         await asyncio.sleep(0)
@@ -758,17 +694,39 @@ async def test_the_limiter_runs_four_searches_at_a_time() -> None:
 async def test_a_cancelled_search_releases_its_slot() -> None:
     gate = _Gate()
     operations = MenhirSearchOperations()
-    parked = [asyncio.create_task(_node_search(operations, gate)) for _ in range(4)]
+    parked = [asyncio.create_task(_node_search(operations, gate)) for _ in range(5)]
     await _turns()
     assert gate.started == 4
     parked[0].cancel()
     with pytest.raises(asyncio.CancelledError):
         await parked[0]
-    extra = asyncio.create_task(_node_search(operations, gate))
     await _turns()
     assert gate.started == 5
     gate.release.set()
-    await asyncio.gather(*parked[1:], extra)
+    await asyncio.gather(*parked[1:])
+
+
+async def test_a_search_waiting_for_a_statistics_build_holds_no_limiter_slot() -> None:
+    statistics = _GatedStatistics()
+    operations = MenhirSearchOperations()
+    waiting_gate = _Gate()
+    waiting = asyncio.create_task(
+        _node_search(operations, waiting_gate, statistics=statistics)
+    )
+    await statistics.entered.wait()
+    others_gate = _Gate()
+    others = [
+        asyncio.create_task(_node_search(operations, others_gate, statistics=statistics))
+        for _ in range(4)
+    ]
+    await _turns()
+    assert others_gate.started == 4
+    others_gate.release.set()
+    await asyncio.gather(*others)
+    statistics.release.set()
+    waiting_gate.release.set()
+    assert await waiting == []
+    assert waiting_gate.started == 1
 
 
 async def test_an_error_propagates_unchanged_and_releases_the_slot() -> None:

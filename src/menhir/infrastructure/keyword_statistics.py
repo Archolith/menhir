@@ -48,6 +48,8 @@ STALE_AGE_FACTOR = 100.0
 MIN_STALE_AGE_S = 5.0
 #: After a failed refresh the old set is served this long before another try.
 RETRY_AFTER_FAILURE_S = 60.0
+#: One page read that takes longer fails the build.
+PAGE_TIMEOUT_S = 60.0
 
 
 class StatisticsLane(Protocol):
@@ -117,7 +119,9 @@ class KeywordStatistics:
         clock: Callable[[], float] = time.monotonic,
         page_size: int = PAGE_SIZE,
         small_lane_rows: int = SMALL_LANE_ROWS,
+        page_timeout: float = PAGE_TIMEOUT_S,
     ) -> None:
+        self._page_timeout = page_timeout
         self._clock = clock
         self._page_size = page_size
         self._small_lane_rows = small_lane_rows
@@ -137,6 +141,10 @@ class KeywordStatistics:
             return await self._build_and_wait(driver, lane, count)
         if not self._stale(current, count):
             return current.statistics
+        with self._lock:
+            paused = self._clock() < self._retry_at.get(lane.name, 0.0)
+        if paused:
+            return current.statistics
         if count <= self._small_lane_rows:
             try:
                 return await self._build_and_wait(driver, lane, count)
@@ -145,10 +153,7 @@ class KeywordStatistics:
             except Exception:
                 # The flight's callback already logged the failure.
                 return current.statistics
-        with self._lock:
-            paused = self._clock() < self._retry_at.get(lane.name, 0.0)
-        if not paused:
-            self._flight(driver, lane, count)
+        self._flight(driver, lane, count)
         return current.statistics
 
     async def warm(self, driver: GraphDriver, lanes: Sequence[StatisticsLane]) -> None:
@@ -220,12 +225,20 @@ class KeywordStatistics:
             return
         with self._lock:
             self._retry_at[name] = self._clock() + RETRY_AFTER_FAILURE_S
+            has_set = name in self._built
         # The error type only: a driver message may quote a statement.
-        logger.warning(
-            "keyword statistics for lane %s failed (%s); the older set stays in use",
-            name,
-            type(error).__name__,
-        )
+        if has_set:
+            logger.warning(
+                "keyword statistics for lane %s failed (%s); the older set stays in use",
+                name,
+                type(error).__name__,
+            )
+        else:
+            logger.warning(
+                "keyword statistics for lane %s failed (%s); no set exists yet, searches fail",
+                name,
+                type(error).__name__,
+            )
 
     async def _build(
         self, driver: GraphDriver, lane: StatisticsLane, count: int, sequence: int
@@ -236,9 +249,11 @@ class KeywordStatistics:
         names = [f"f{position}" for position in range(1, len(lane.fields) + 1)]
         after = ""
         while True:
-            records, _, _ = await driver.execute_query(
-                query, routing_="r", after=after, page=self._page_size
-            )
+            # A reply that never comes ends the build, so the next search can start another.
+            async with asyncio.timeout(self._page_timeout):
+                records, _, _ = await driver.execute_query(
+                    query, routing_="r", after=after, page=self._page_size
+                )
             rows = [tuple([record["uuid"], *(record[name] for name in names)]) for record in records]
             if rows:
                 await asyncio.to_thread(builder.add, rows)

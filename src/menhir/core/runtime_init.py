@@ -64,8 +64,8 @@ def _start_keyword_warm(built: object) -> None:
             _run_keyword_warm_in_background(built),
             name="menhir-keyword-statistics-warm",
         )
-    except Exception:
-        logger.warning("keyword statistics warm-up did not start", exc_info=True)
+    except Exception as error:
+        logger.warning("keyword statistics warm-up did not start (%s)", type(error).__name__)
 
 
 async def _initialize_services(
@@ -243,6 +243,8 @@ async def _initialize_services(
             await _stop_keyword_warm_task()
             await _cleanup_built_artifacts(built)
         raise
+    # The warm-up only reads, so every mode starts it; shutdown stops it.
+    _start_keyword_warm(built)
     if candidate_readonly:
         logger.info(
             "[init done] session=%s, candidate-readonly mutation fence active; "
@@ -264,7 +266,6 @@ async def _initialize_services(
     )
     _start_unmatched_history_clear(built)
     _start_self_release(built)
-    _start_keyword_warm(built)
     logger.info(
         "[init done] session=%s, orphan_recovery=background",
         session.session_id,

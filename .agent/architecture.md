@@ -313,6 +313,8 @@ src/menhir/
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
 |   |- graphiti_vector_search.py      MenhirSearchOperations: Menhir's search primitives through the fork's SearchOperations seam
 |   |- graphiti_keyword_search.py     Menhir's keyword ranking for the entity/fact/episode/community lanes on both providers
+|   |- keyword_statistics.py          whole-database word counts per keyword lane: paged reads, single flight builds per
+|                                     lane and event loop, stale-while-refresh, sets kept in memory only
 |   |- graphiti_fulltext_ranking.py   replay seam for those keyword lane rankings (bound by capture_candidates)
 |   |- telemetry/store.py  SQLite connection and schema owner
 |   |- telemetry/*_store.py  Event, lifecycle, and recall/client persistence families

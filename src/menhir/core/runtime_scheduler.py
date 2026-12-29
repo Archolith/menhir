@@ -318,8 +318,11 @@ async def _run_keyword_warm_in_background(built: object) -> None:
         )
     except asyncio.CancelledError:
         raise
-    except Exception:
-        logger.warning("keyword statistics warm-up failed in background — skipping", exc_info=True)
+    except Exception as error:
+        logger.warning(
+            "keyword statistics warm-up failed in background (%s); skipping",
+            type(error).__name__,
+        )
     finally:
         current = asyncio.current_task()
         if _state.keyword_warm_task is current:

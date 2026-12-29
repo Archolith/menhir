@@ -349,6 +349,22 @@ def test_rank_bm25_uses_whole_database_statistics() -> None:
     assert out["d1"] > out["d2"]
 
 
+def test_rank_bm25_rounds_long_field_lengths_like_lucene() -> None:
+    # Field of 41 tokens: v = 41 - 24 = 17, s = 17.bit_length() - 4 = 1,
+    # rounded = 24 + ((17 >> 1) << 1) = 40, so Lucene's BM25 uses 40, not 41.
+    # k1 = 1.2, b = 0.75, mean = 41, tf = 41, idf = log(1 + (100 - 10 + 0.5) / 10.5)
+    # = 2.2637452596777816.
+    # norm(40) = 1.2 * (1 - 0.75 + 0.75 * 40 / 41) = 1.1780487804878048
+    # score(40) = 41 * idf / (41 + norm(40)) = 2.200518002381513
+    # norm(41) = 1.2 * (1 - 0.75 + 0.75 * 41 / 41) = 1.2
+    # score(41) = 41 * idf / (41 + 1.2) = 2.1993733565589819
+    records = [("doc", " ".join(["alpha"] * 41))]
+    statistics = LaneStatistics(fields=(FieldStatistics(100, 41.0, {hash("alpha"): 10}),))
+    out = _rank("alpha", records, statistics=statistics, limit=1)
+    assert out[0][1] == pytest.approx(2.200518002381513)
+    assert out[0][1] != pytest.approx(2.1993733565589819)
+
+
 def test_rank_repeated_query_word_counts_twice() -> None:
     records = [("doc", "alpha alpha beta")]
     statistics = LaneStatistics(

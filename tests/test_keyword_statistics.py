@@ -369,3 +369,149 @@ async def test_close_cancels_an_unfinished_build_and_waits_for_it() -> None:
         await waiter
     assert not stats._flights.get(asyncio.get_running_loop())
     await stats.close()  # a second close does nothing
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_hanging_first_build_times_out_removes_the_flight_and_retries() -> None:
+    driver = _Driver(_rows(5))
+    driver.gate = asyncio.Event()
+    stats = _stats(page_timeout=0.05)
+    waiters = [
+        asyncio.create_task(stats.get(driver, ENTITY_LANE))  # type: ignore[arg-type]
+        for _ in range(2)
+    ]
+    results = await asyncio.gather(*waiters, return_exceptions=True)
+    assert all(isinstance(result, TimeoutError) for result in results)
+    assert not stats._flights.get(asyncio.get_running_loop())
+    driver.gate = None
+    built = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    assert built.fields[0].documents == 5
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_hanging_background_refresh_keeps_the_old_set_and_the_pause(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = _Clock()
+    driver = _Driver(_rows(6))
+    stats = _stats(clock, small_lane_rows=5, page_size=100, page_timeout=0.05)
+    first = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    driver.rows["entity"] = _rows(9)
+    driver.gate = asyncio.Event()
+    with caplog.at_level(logging.WARNING):
+        assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+        for _ in range(200):
+            if any("keyword statistics" in r.message for r in caplog.records):
+                break
+            await asyncio.sleep(0.01)
+    assert any("the older set stays in use" in r.message for r in caplog.records)
+    calls = driver.page_calls
+    clock.now += RETRY_AFTER_FAILURE_S - 1
+    assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+    assert driver.page_calls == calls  # no new build inside the pause
+    clock.now += 2
+    driver.gate = None
+    assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+    refreshed = await _until_changed(stats, driver, first)
+    assert refreshed.fields[0].documents == 9
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_hanging_small_lane_rebuild_returns_the_old_set() -> None:
+    driver = _Driver(_rows(50))
+    stats = _stats(page_timeout=0.05)
+    first = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    driver.rows["entity"] = _rows(80)
+    driver.gate = asyncio.Event()
+    served = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    assert served is first
+    assert served.fields[0].documents == 50
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_small_lane_stays_paused_after_a_failed_rebuild() -> None:
+    clock = _Clock()
+    driver = _Driver(_rows(50))
+    stats = _stats(clock)
+    first = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    driver.rows["entity"] = _rows(80)
+    driver.fail = lambda: RuntimeError("boom")
+    assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+    calls = driver.page_calls
+    driver.fail = None
+    clock.now += RETRY_AFTER_FAILURE_S - 1
+    assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+    assert driver.page_calls == calls  # paused: no new build
+    clock.now += 2
+    second = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    assert second is not first
+    assert second.fields[0].documents == 80
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_lane_with_no_set_retries_on_every_get_inside_the_pause() -> None:
+    clock = _Clock()
+    driver = _Driver(_rows(5))
+    driver.fail = lambda: RuntimeError("boom")
+    stats = _stats(clock)
+    with pytest.raises(RuntimeError):
+        await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    calls = driver.page_calls
+    clock.now += 1.0  # still inside the 60 s pause
+    with pytest.raises(RuntimeError):
+        await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    assert driver.page_calls == calls + 1  # retried inside the pause
+    driver.fail = None
+    built = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    assert built.fields[0].documents == 5
+    assert driver.page_calls == calls + 2
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_failed_refresh_warning_says_the_older_set_stays_in_use(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    driver = _Driver(_rows(50))
+    stats = _stats()
+    first = await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+    driver.rows["entity"] = _rows(80)
+    driver.fail = lambda: RuntimeError("secret driver text")
+    with caplog.at_level(logging.WARNING):
+        assert await stats.get(driver, ENTITY_LANE) is first  # type: ignore[arg-type]
+        for _ in range(100):
+            if any("keyword statistics" in r.message for r in caplog.records):
+                break
+            await asyncio.sleep(0.01)
+    warnings = [r.message for r in caplog.records if "keyword statistics" in r.message]
+    assert any("the older set stays in use" in message for message in warnings)
+    assert any("RuntimeError" in message for message in warnings)
+    assert "secret driver text" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_a_failed_first_build_warning_says_no_set_exists_yet(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    driver = _Driver(_rows(5))
+    driver.fail = lambda: RuntimeError("secret driver text")
+    stats = _stats()
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(RuntimeError):
+            await stats.get(driver, ENTITY_LANE)  # type: ignore[arg-type]
+        for _ in range(100):
+            if any("keyword statistics" in r.message for r in caplog.records):
+                break
+            await asyncio.sleep(0.01)
+    warnings = [r.message for r in caplog.records if "keyword statistics" in r.message]
+    assert any("no set exists yet, searches fail" in message for message in warnings)
+    assert any("RuntimeError" in message for message in warnings)
+    assert "secret driver text" not in caplog.text

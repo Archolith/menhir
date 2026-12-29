@@ -39,8 +39,8 @@ async def _close_keyword_statistics(built: object) -> None:
         close = getattr(found[1], "close_keyword_statistics", None) if found else None
         if close is not None:
             await close()
-    except Exception:  # noqa: BLE001 - cleanup must still close the drivers
-        logger.warning("Closing the keyword statistics failed", exc_info=True)
+    except Exception as error:  # noqa: BLE001 - cleanup must still close the drivers
+        logger.warning("Closing the keyword statistics failed (%s)", type(error).__name__)
 
 
 async def _cleanup_built_artifacts(built: object) -> None:

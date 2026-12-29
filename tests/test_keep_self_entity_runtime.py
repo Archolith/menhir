@@ -242,11 +242,40 @@ async def test_writable_runtime_starts_the_keyword_warm_task(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_normal_mode_starts_the_keyword_warm_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = MemorySettings(benchmark_mode=False)
+    built = _built(settings)
+    calls: list[object] = []
+
+    async def _fake_runner(_built: object) -> None:
+        calls.append(_built)
+
+    monkeypatch.setattr(runtime_init, "_run_self_release_in_background", AsyncMock())
+    monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_runner)
+    try:
+        runtime_mod._state.clear_all()
+        await asyncio.wait_for(
+            _run_init(monkeypatch, settings=settings, built=built), timeout=2.0
+        )
+
+        task = runtime_mod._state.keyword_warm_task
+        assert isinstance(task, asyncio.Task)
+        await asyncio.wait_for(task, timeout=2.0)
+        assert calls == [built]
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("candidate_readonly", "benchmark_mode"),
     [(True, False), (False, True)],
 )
-async def test_non_serving_modes_never_start_the_keyword_warm(
+async def test_non_serving_modes_still_start_the_keyword_warm(
     monkeypatch: pytest.MonkeyPatch,
     candidate_readonly: bool,
     benchmark_mode: bool,
@@ -255,10 +284,14 @@ async def test_non_serving_modes_never_start_the_keyword_warm(
     built = _built(settings)
     if candidate_readonly:
         built.graph_adapter = SimpleNamespace(backend=object())
-    started: list[object] = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls: list[object] = []
 
     async def _fake_runner(_built: object) -> None:
-        started.append(_built)
+        calls.append(_built)
+        started.set()
+        await release.wait()
 
     monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_runner)
     try:
@@ -269,11 +302,15 @@ async def test_non_serving_modes_never_start_the_keyword_warm(
             built=built,
             candidate_readonly=candidate_readonly,
         )
-        await asyncio.sleep(0)
 
-        assert runtime_mod._state.keyword_warm_task is None
-        assert started == []
+        task = runtime_mod._state.keyword_warm_task
+        assert isinstance(task, asyncio.Task)
+        assert task.get_name() == "menhir-keyword-statistics-warm"
+        assert not task.done()
+        await asyncio.wait_for(started.wait(), timeout=1.0)
+        assert calls == [built]
     finally:
+        release.set()
         await _drain_tasks()
         runtime_mod._state.clear_all()
 
@@ -307,9 +344,16 @@ async def test_a_failing_keyword_warm_is_a_warning_not_a_startup_failure(
         assert resolved_session.session_id == "session-self-release"
         assert task.done() and not task.cancelled()
         assert runtime_mod._state.keyword_warm_task is None
-        assert any(
-            "keyword statistics warm-up failed" in record.message for record in caplog.records
-        )
+        failures = [
+            record
+            for record in caplog.records
+            if "keyword statistics warm-up failed" in record.getMessage()
+        ]
+        assert len(failures) == 1
+        record = failures[0]
+        assert record.exc_info is None
+        assert "RuntimeError" in record.getMessage()
+        assert "keyword warm exploded" not in record.getMessage()
     finally:
         await _drain_tasks()
         runtime_mod._state.clear_all()
@@ -407,6 +451,52 @@ async def test_stopping_the_keyword_warm_task_cancels_and_clears_the_state() -> 
     try:
         await asyncio.wait_for(started.wait(), timeout=1.0)
         await asyncio.wait_for(runtime_shutdown._stop_keyword_warm_task(), timeout=5.0)
+
+        assert cancelled.is_set()
+        assert task.cancelled()
+        assert runtime_mod._state.keyword_warm_task is None
+    finally:
+        await _drain_tasks()
+        runtime_mod._state.clear_all()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("candidate_readonly", "benchmark_mode"),
+    [(True, False), (False, True)],
+)
+async def test_shutdown_stops_the_keyword_warm_of_a_non_serving_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    candidate_readonly: bool,
+    benchmark_mode: bool,
+) -> None:
+    settings = MemorySettings(benchmark_mode=benchmark_mode)
+    built = _built(settings)
+    built.graph_adapter = SimpleNamespace(backend=SimpleNamespace(close=lambda: None))
+    cancelled = asyncio.Event()
+
+    async def _fake_warm(_built: object) -> None:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(runtime_init, "_run_keyword_warm_in_background", _fake_warm)
+    monkeypatch.setattr(runtime_shutdown, "_stop_scheduler", AsyncMock())
+    try:
+        runtime_mod._state.clear_all()
+        await _run_init(
+            monkeypatch,
+            settings=settings,
+            built=built,
+            candidate_readonly=candidate_readonly,
+        )
+        task = runtime_mod._state.keyword_warm_task
+        assert isinstance(task, asyncio.Task)
+
+        await asyncio.wait_for(runtime_mod._shutdown_runtime(), timeout=5.0)
 
         assert cancelled.is_set()
         assert task.cancelled()
