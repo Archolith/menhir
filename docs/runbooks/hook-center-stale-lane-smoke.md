@@ -28,7 +28,7 @@ pre-dirty, or malformed) ever marks a stale memory fresh.
 - Python 3.12 with the menhir package importable (run from the repo root; the script adds
   `src/` to `sys.path`).
 - **Docker** (for the default self-serve path — the launcher spins up and tears down a throwaway
-  `neo4j:5-community` sidecar itself), OR an existing disposable Neo4j to reuse via
+  `neo4j:2026.11.0-community` sidecar itself), OR an existing disposable Neo4j to reuse via
   `MENHIR_TEST_NEO4J_URI`. **Never point this at the shared workspace DB.**
 
 ## Running
@@ -59,7 +59,7 @@ have up. Still zero `--neo4j` flags — the env var feeds the launcher, so both 
 backend share it:
 
 ```bash
-docker run -d --name menhir-smoke-neo4j -p 7688:7687 -e NEO4J_AUTH=neo4j/smokepass neo4j:5-community
+docker run -d --name menhir-smoke-neo4j -p 7688:7687 -e NEO4J_AUTH=neo4j/smokepass neo4j:2026.11.0-community
 export MENHIR_TEST_NEO4J_URI=bolt://localhost:7688
 export MENHIR_TEST_NEO4J_USER=neo4j
 export MENHIR_TEST_NEO4J_PASSWORD=smokepass

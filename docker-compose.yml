@@ -1,6 +1,6 @@
 services:
   neo4j:
-    image: neo4j:5-community
+    image: neo4j:2026.11.0-community
     container_name: menhir-neo4j
     environment:
       NEO4J_AUTH: neo4j/password

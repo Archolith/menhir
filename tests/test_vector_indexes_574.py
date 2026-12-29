@@ -53,12 +53,15 @@ def _row(
     dims: int | None = 3,
     similarity: str = "cosine",
     quantized: Any = "absent",
+    kind: str | None = None,
 ) -> dict[str, Any]:
     config: dict[str, Any] = {"vector.similarity_function": similarity}
     if dims is not None:
         config["vector.dimensions"] = dims
     if quantized != "absent":
         config["vector.quantization.enabled"] = quantized
+    if kind is not None:
+        config["vector.quantization.type"] = kind
     return {
         "name": name or spec.name,
         "state": state,
@@ -193,6 +196,18 @@ def test_quantized_flag_and_margin() -> None:
     assert f is not None and not f.quantized and f.score_margin == EXACT_SCORE_MARGIN
     a = _catalog_with(_row(ENTITY_NAME_EMBEDDING)).usable(ENTITY_NAME_EMBEDDING, 3)
     assert a is not None and not a.quantized and a.score_margin == EXACT_SCORE_MARGIN
+
+
+@pytest.mark.parametrize("kind", ["BINARY", "SCALAR", "binary"])
+def test_an_index_quantized_by_type_is_scanned_instead(kind: str) -> None:
+    # Neo4j 2026 reports the kind and no `enabled` key; its default, BINARY, can skip better rows.
+    catalog = _catalog_with(_row(ENTITY_NAME_EMBEDDING, kind=kind))
+    assert catalog.usable(ENTITY_NAME_EMBEDDING, 3) is None
+
+
+def test_an_index_with_quantization_type_none_is_exact() -> None:
+    status = _catalog_with(_row(ENTITY_NAME_EMBEDDING, kind="NONE")).usable(ENTITY_NAME_EMBEDDING, 3)
+    assert status is not None and not status.quantized and status.score_margin == EXACT_SCORE_MARGIN
 
 
 def test_catalog_ttl_invalidate_and_mark_unavailable() -> None:
@@ -468,9 +483,16 @@ def test_sync_incomplete_at_cap_returns_none() -> None:
     assert [p["k"] for p in db.stats_calls] == [128, 256, 512, ANN_MAX_K]
 
 
-def test_sync_vector_query_error_returns_none_and_invalidates() -> None:
-    db = _SyncDb(show=[_row(EPISODIC_CONTENT_EMBEDDING)],
-                 stats=RuntimeError("Failed to invoke procedure `db.index.vector.queryNodes`"))
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed to invoke procedure `db.index.vector.queryNodes`",
+        "{neo4j_code: Neo.ClientError.Schema.IndexNotFound} {message: No such index 'x'}",
+        "Vector index 'x' has a configured dimensionality of 4, but the provided vector has dimension 2.",
+    ],
+)
+def test_sync_vector_query_error_returns_none_and_invalidates(message: str) -> None:
+    db = _SyncDb(show=[_row(EPISODIC_CONTENT_EMBEDDING)], stats=RuntimeError(message))
     rows, catalog = _run(db)
     assert rows is None
     assert catalog.needs_refresh()
