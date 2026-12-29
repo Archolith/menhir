@@ -72,4 +72,6 @@ def test_the_structure_locks_write_a_label() -> None:
     adopt = (_ROOT / "structure_queries_adopt.py").read_text(encoding="utf-8")
     retire = (_ROOT / "structure_queries_retire.py").read_text(encoding="utf-8")
     assert "SET old:Entity, old.structure_role = old.structure_role" in adopt
+    folders = (_ROOT / "structure_queries_folders.py").read_text(encoding="utf-8")
     assert "{match} SET n:Entity, n.structure_role = " in retire
+    assert "SET d:Entity, d.folder_digest = null" in folders

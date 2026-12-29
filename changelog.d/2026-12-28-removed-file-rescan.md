@@ -4,6 +4,8 @@
   no longer supported. **Back up your database before you move it**: the upgrade is one-way. Steps:
   `docs/post-install.md`, "Moving from Neo4j 5". A compose file that `menhir up` already wrote keeps its version
   until you change it.
+- Startup now recognises the name that new Neo4j 2026.11 databases give a uniqueness constraint. Without this,
+  Menhir would have refused to start on a new database.
 - On Neo4j 5.26.0 to 5.26.32 a rescan could fail with "Node with id N has been deleted in this transaction" when a
   file had been removed. That is a Neo4j bug, and 2026.11 does not have it (#1852).
 - On databases created by Neo4j 2026.11, a link saved at the same moment as a merge, an undone split, a decay delete or
