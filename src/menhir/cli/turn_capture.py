@@ -207,7 +207,23 @@ def _open_remote_recorder(
 
 
 class _CaptureStoreBusy(RuntimeError):
-    """Only this locally generated failure gets a static operator hint."""
+    """The local embedded store is owned by another process."""
+
+
+def _capture_failure_hint(err: BaseException) -> str:
+    """Use fixed guidance only. Driver messages may contain prompts or credentials."""
+    from menhir.domain.erased_write import ErasedWriteRefusedError, erased_write_refusal_from_code
+
+    if isinstance(err, _CaptureStoreBusy):
+        return "embedded store busy, set MENHIR_BACKEND_URL or stop the server"
+    env_hint = "Set ENV_FILE to an absolute path for Menhir hooks."
+    if type(err) is ValueError and len(err.args) == 1 and type(err.args[0]) is str and err.args[0] == env_hint:
+        return env_hint
+    if isinstance(err, ErasedWriteRefusedError) and type(err.code) is str:
+        refusal = erased_write_refusal_from_code(err.code, None)
+        if refusal is not None:
+            return f"ErasedWriteRefusedError: {refusal}"
+    return type(err).__name__
 
 
 def _release_unowned_store(store: object) -> None:
@@ -313,11 +329,7 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
         print(f"menhir capture: outcome unknown (no answer within {deadline_s:g}s)", file=sys.stderr)
         return False
     if outcome["error"] is not None:
-        err = outcome["error"]
-        # Driver messages may echo the prompt, credentials or connection details.
-        suffix = type(err).__name__
-        if isinstance(err, _CaptureStoreBusy):
-            suffix = "embedded store busy, set MENHIR_BACKEND_URL or stop the server"
+        suffix = _capture_failure_hint(outcome["error"])
         print(f"menhir capture: not recorded ({suffix})", file=sys.stderr)
         return False
     value = result.get("value")
