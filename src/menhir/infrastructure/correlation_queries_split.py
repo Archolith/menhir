@@ -257,6 +257,10 @@ class CorrelationSplitMixin:
             WITH o, existing
             WHERE existing IS NULL
             WITH o
+            // counts holds one entry per number a CALL returns, in the order the CALLs run, so
+            // the outer row stays narrow and every body can import all of it:
+            // [picked_mention_count, picked_episode_count, other_mention_count, mentions_moved,
+            //  facts_moved_out, facts_moved_in, retention_copied].
             // Picked mentions: only live episodes of O's own silo count, and the live edge count
             // must equal the plan's, so a mention added, removed or retired since planning abstains.
             CALL {{
@@ -266,25 +270,34 @@ class CorrelationSplitMixin:
                 RETURN count(pmr) AS picked_mention_count,
                        count(DISTINCT pe.uuid) AS picked_episode_count
             }}
+            WITH o, [picked_mention_count, picked_episode_count] AS counts
             // An unpicked episode is no fence source, so its own erase state is read here: one
             // being erased must not count as the mention that keeps O alive.
             CALL {{
-                WITH o
+                WITH o, counts
                 MATCH (oe:Episodic)-[omr:MENTIONS]->(o)
                 WHERE NOT (oe.uuid IN $episode_uuids) AND {other_live}
-                {row_erasure_gate_cypher('oe', 'oe, omr')}
+                {row_erasure_gate_cypher('oe', 'oe, omr, o, counts')}
                 RETURN count(omr) AS other_mention_count
             }}
-            WITH o, picked_mention_count, picked_episode_count, other_mention_count,
-                 // Every fact edge the rule moves, and the ids of every edge this split deletes.
-                 // coalesce() keeps FalkorDB off its relationship index, which answers an undirected
-                 // match in one direction only and would leave the incoming facts behind.
-                 [(o)-[lf:RELATES_TO]-(lp:Entity) WHERE {fact_live} | lf.uuid] AS live_fact_uuids,
+            WITH o, counts + [other_mention_count] AS counts
+            // Every fact edge the rule moves, and the ids of every edge this split deletes. Each
+            // pattern comprehension gets its own WITH: FalkorDB 6 loses rows when one projection
+            // holds two of them. coalesce() keeps FalkorDB off its relationship index, which
+            // answers an undirected match in one direction only and would leave the incoming
+            // facts behind.
+            WITH o, counts,
+                 [(o)-[lf:RELATES_TO]-(lp:Entity) WHERE {fact_live} | lf.uuid] AS live_fact_uuids
+            WITH o, counts, live_fact_uuids,
                  [(mx:Episodic)-[mmx:MENTIONS]->(o) WHERE mx.uuid IN $episode_uuids
-                  | __MENTION_REL_ID__]
-                 + [(o)-[fx:RELATES_TO]-(fpx:Entity) WHERE {fact_ids}
-                    AND coalesce(fx.uuid, '') IN $moved_fact_uuids | __FACT_REL_ID__]
-                     AS moved_rel_ids
+                  | __MENTION_REL_ID__] AS mention_rel_ids
+            WITH o, counts, live_fact_uuids, mention_rel_ids,
+                 [(o)-[fx:RELATES_TO]-(fpx:Entity) WHERE {fact_ids}
+                    AND coalesce(fx.uuid, '') IN $moved_fact_uuids | __FACT_REL_ID__] AS fact_rel_ids
+            WITH o, counts, live_fact_uuids, mention_rel_ids + fact_rel_ids AS moved_rel_ids,
+                 counts[0] AS picked_mention_count,
+                 counts[1] AS picked_episode_count,
+                 counts[2] AS other_mention_count
             WHERE size(live_fact_uuids) = size($moved_fact_uuids)
               AND all(u IN live_fact_uuids WHERE u IN $moved_fact_uuids)
               AND all(u IN $moved_fact_uuids WHERE u IN live_fact_uuids)
@@ -303,23 +316,24 @@ class CorrelationSplitMixin:
                 n.created_at = {how},
                 n.split_from = $original_uuid,
                 n.split_by_op = $op_id
-            WITH o, n, moved_rel_ids
+            WITH o, n, counts, moved_rel_ids
             // Move the picked MENTIONS edges with every property, one new edge per old edge.
             // Every move goes by the ids the delete uses: a dense node's lock does not stop a
             // new edge, and one matched here but not deleted would sit on both nodes.
             CALL {{
-                WITH o, n, moved_rel_ids
+                WITH o, n, counts, moved_rel_ids
                 MATCH (me:Episodic)-[mm:MENTIONS]->(o)
                 WHERE {dialect.element_id('mm')} IN moved_rel_ids
                 CREATE (me)-[mnew:MENTIONS]->(n)
                 SET mnew = properties(mm)
                 RETURN count(mnew) AS mentions_moved
             }}
+            WITH o, n, counts + [mentions_moved] AS counts, moved_rel_ids
             // Move the moved facts with every property. Endpoint uuids are rewritten only where the
             // old edge carried them (Graphiti's bulk save writes source_node_uuid/target_node_uuid,
             // its single save source_uuid/target_uuid).
             CALL {{
-                WITH o, n, moved_rel_ids
+                WITH o, n, counts, moved_rel_ids
                 MATCH (o)-[fo:RELATES_TO]->(po:Entity)
                 WHERE {dialect.element_id('fo')} IN moved_rel_ids
                 CREATE (n)-[mout:RELATES_TO]->(po)
@@ -330,8 +344,9 @@ class CorrelationSplitMixin:
                         CASE WHEN fo.source_node_uuid IS NULL THEN NULL ELSE n.uuid END
                 RETURN count(mout) AS facts_moved_out
             }}
+            WITH o, n, counts + [facts_moved_out] AS counts, moved_rel_ids
             CALL {{
-                WITH o, n, moved_rel_ids
+                WITH o, n, counts, moved_rel_ids
                 MATCH (pi:Entity)-[fi:RELATES_TO]->(o)
                 WHERE {dialect.element_id('fi')} IN moved_rel_ids
                 CREATE (pi)-[minc:RELATES_TO]->(n)
@@ -342,26 +357,32 @@ class CorrelationSplitMixin:
                         CASE WHEN fi.target_node_uuid IS NULL THEN NULL ELSE n.uuid END
                 RETURN count(minc) AS facts_moved_in
             }}
+            WITH o, n, counts + [facts_moved_in] AS counts, moved_rel_ids
             // Copy the picked episodes' retention provenance to N; O keeps its own.
             CALL {{
-                WITH o, n
+                WITH o, n, counts, moved_rel_ids
                 MATCH (re:Episodic)-[rr:RETENTION_SOURCE]->(o)
                 WHERE re.uuid IN $episode_uuids AND {same_tenant_cypher('re', 'o')}
                 CREATE (re)-[rc:RETENTION_SOURCE]->(n)
                 SET rc = properties(rr)
                 RETURN count(rc) AS retention_copied
             }}
+            WITH o, n, counts + [retention_copied] AS counts, moved_rel_ids
             // Delete exactly the edges read as moved, by relationship id, so an edge added since
             // the read is never destroyed. Then record the split on O and touch nothing else there.
             CALL {{
-                WITH o, moved_rel_ids
+                WITH o, n, counts, moved_rel_ids
                 MATCH (o)-[x]-()
                 WHERE {dialect.element_id('x')} IN moved_rel_ids
-                WITH DISTINCT x
+                WITH DISTINCT x, o, n, counts, moved_rel_ids
                 DELETE x
                 RETURN count(x) AS rels_deleted
             }}
             SET o.split_audit = coalesce(o.split_audit, []) + [$audit_entry]
+            WITH counts[3] AS mentions_moved,
+                 counts[4] AS facts_moved_out,
+                 counts[5] AS facts_moved_in,
+                 counts[6] AS retention_copied
             RETURN mentions_moved, facts_moved_out + facts_moved_in AS facts_moved,
                    retention_copied
             """
@@ -458,22 +479,32 @@ class CorrelationSplitMixin:
               AND NOT {stored_memory_retired_cypher('n')}
               AND NOT toLower(trim(coalesce(n.conflict_status, '')))
                       IN $protected_conflict_states
-            WITH o, n,
-                 size([(n)-[allr]-() | allr]) AS new_rel_count,
-                 [(n)-[x]-() | {rel_id}] AS known_rel_ids,
+            // One pattern comprehension per WITH: FalkorDB 6 loses rows when one projection holds
+            // two of them.
+            WITH o, n, size([(n)-[allr]-() | allr]) AS new_rel_count
+            WITH o, n, new_rel_count, [(n)-[x]-() | {rel_id}] AS known_rel_ids
+            WITH o, n, new_rel_count, known_rel_ids,
                  size([(men:Episodic)-[mnr:MENTIONS]->(n)
-                       WHERE men.uuid IN $episode_uuids | mnr]) AS new_mentions,
+                       WHERE men.uuid IN $episode_uuids | mnr]) AS new_mentions
+            WITH o, n, new_rel_count, known_rel_ids, new_mentions,
                  // coalesce(): see the split statement.
                  size([(n)-[fr:RELATES_TO]-(fp)
                        WHERE coalesce(fr.uuid, '') IN $moved_fact_uuids
-                         AND fp.uuid <> $original_uuid | fr]) AS new_facts,
+                         AND fp.uuid <> $original_uuid | fr]) AS new_facts
+            WITH o, n, new_rel_count, known_rel_ids, new_mentions, new_facts,
                  size([(ren:Episodic)-[rsr:RETENTION_SOURCE]->(n)
-                       WHERE ren.uuid IN $episode_uuids | rsr]) AS retention_removed,
+                       WHERE ren.uuid IN $episode_uuids | rsr]) AS retention_removed
+            WITH o, n, new_rel_count, known_rel_ids, new_mentions, new_facts,
+                 retention_removed,
                  size([(n)-[ar:HAS_ASSERTION]->(ass)
                        WHERE ass.source_key IN $rebound_source_keys | ar])
-                     AS assertion_links_removed,
+                     AS assertion_links_removed
+            WITH o, n, new_rel_count, known_rel_ids, new_mentions, new_facts,
+                 retention_removed, assertion_links_removed,
                  [(on:Episodic)-[:MENTIONS]->(o) WHERE on.uuid IN $episode_uuids
-                  | on.uuid] AS original_picked,
+                  | on.uuid] AS original_picked
+            WITH o, n, new_rel_count, known_rel_ids, new_mentions, new_facts,
+                 retention_removed, assertion_links_removed, original_picked,
                  [(nn:Episodic)-[:MENTIONS]->(n) WHERE nn.uuid IN $episode_uuids
                   | nn.uuid] AS new_picked
             // Every relationship of N must be one the split's own undo can account for: count the
@@ -481,17 +512,23 @@ class CorrelationSplitMixin:
             WHERE new_rel_count = new_mentions + new_facts + retention_removed
                                    + assertion_links_removed
               AND NOT any(shared IN original_picked WHERE shared IN new_picked)
+            // counts holds the numbers the CALLs return, in the order they run: [mentions_moved,
+            // facts_moved_out, facts_moved_in]. Every body imports the whole outer row and carries
+            // all of it through its own WITH, so FalkorDB 6 cannot narrow a body below the row.
+            WITH o, n, known_rel_ids, retention_removed, assertion_links_removed
             // Move N's mentions and facts back with their CURRENT properties (and rewritten
             // endpoint uuids, only where the edge carried them).
             CALL {{
-                WITH o, n
+                WITH o, n, known_rel_ids, retention_removed, assertion_links_removed
                 MATCH (mn:Episodic)-[mback0:MENTIONS]->(n)
                 CREATE (mn)-[mback1:MENTIONS]->(o)
                 SET mback1 = properties(mback0)
                 RETURN count(mback1) AS mentions_moved
             }}
+            WITH o, n, known_rel_ids, retention_removed, assertion_links_removed,
+                 [mentions_moved] AS counts
             CALL {{
-                WITH o, n
+                WITH o, n, known_rel_ids, retention_removed, assertion_links_removed, counts
                 MATCH (n)-[fout0:RELATES_TO]->(pout)
                 CREATE (o)-[fout1:RELATES_TO]->(pout)
                 SET fout1 = properties(fout0)
@@ -501,8 +538,10 @@ class CorrelationSplitMixin:
                         CASE WHEN fout0.source_node_uuid IS NULL THEN NULL ELSE o.uuid END
                 RETURN count(fout1) AS facts_moved_out
             }}
+            WITH o, n, known_rel_ids, retention_removed, assertion_links_removed,
+                 counts + [facts_moved_out] AS counts
             CALL {{
-                WITH o, n
+                WITH o, n, known_rel_ids, retention_removed, assertion_links_removed, counts
                 MATCH (pin)-[fin0:RELATES_TO]->(n)
                 CREATE (pin)-[fin1:RELATES_TO]->(o)
                 SET fin1 = properties(fin0)
@@ -512,22 +551,28 @@ class CorrelationSplitMixin:
                         CASE WHEN fin0.target_node_uuid IS NULL THEN NULL ELSE o.uuid END
                 RETURN count(fin1) AS facts_moved_in
             }}
+            WITH o, n, known_rel_ids, retention_removed, assertion_links_removed,
+                 counts + [facts_moved_in] AS counts
             // Delete exactly the relationships read on N, by id, then N itself by plain DELETE.
             // Nothing that is no longer on N is recreated: retention copies and assertion links
             // are simply gone.
             CALL {{
-                WITH n, known_rel_ids
+                WITH o, n, known_rel_ids, retention_removed, assertion_links_removed, counts
                 MATCH (n)-[x]-()
                 WHERE {rel_id} IN known_rel_ids
-                WITH DISTINCT x
+                WITH DISTINCT x, o, n, known_rel_ids, retention_removed,
+                     assertion_links_removed, counts
                 DELETE x
                 RETURN count(x) AS rels_deleted
             }}
             DELETE n
-            WITH o, mentions_moved, facts_moved_out, facts_moved_in, retention_removed,
-                 assertion_links_removed,
+            WITH o, retention_removed, assertion_links_removed, counts,
                  [entry IN coalesce(o.split_audit, []) WHERE entry <> $audit_entry] AS kept_audit
             SET o.split_audit = CASE WHEN size(kept_audit) = 0 THEN null ELSE kept_audit END
+            WITH counts[0] AS mentions_moved,
+                 counts[1] AS facts_moved_out,
+                 counts[2] AS facts_moved_in,
+                 retention_removed, assertion_links_removed
             RETURN mentions_moved, facts_moved_out + facts_moved_in AS facts_moved,
                    retention_removed, assertion_links_removed
             """

@@ -233,7 +233,8 @@ def test_mention_tokens_cross_n_bytes_and_match_merge_snapshot(
         "MATCH (survivor:Entity {uuid: $survivor_uuid}) "
         "WITH survivor, absorbed, "
         "[(mep:Episodic)-[:MENTIONS]->(absorbed) | mep.uuid] AS absorbed_mention_eps "
-        f"RETURN {_mention_tokens_cypher(dialect)} AS tokens"
+        f"{_mention_tokens_cypher(dialect, 'survivor, absorbed, absorbed_mention_eps')} "
+        "RETURN live_mention_tokens AS tokens"
     )
     tokens = _single_row(
         store,
@@ -306,7 +307,8 @@ def test_mention_token_total_of_n_bytes_matches_merge_snapshot(
         "MATCH (survivor:Entity {uuid: $survivor_uuid}) "
         "WITH survivor, absorbed, "
         "[(mep:Episodic)-[:MENTIONS]->(absorbed) | mep.uuid] AS absorbed_mention_eps "
-        f"RETURN {_mention_tokens_cypher(dialect)} AS tokens"
+        f"{_mention_tokens_cypher(dialect, 'survivor, absorbed, absorbed_mention_eps')} "
+        "RETURN live_mention_tokens AS tokens"
     )
     tokens = _single_row(
         store,

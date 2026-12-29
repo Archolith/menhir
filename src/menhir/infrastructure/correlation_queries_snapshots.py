@@ -127,19 +127,35 @@ class CorrelationSnapshotMixin:
             # each type a validated literal so a snapshot value can never inject Cypher.
             groups, sums, rel_params = _native_restore_rel_groups(out_rels, in_rels)
             params.update(rel_params)
-            rel_blocks = "".join(
-                "            CALL {\n"
-                "                WITH a\n"
-                f"                UNWIND ${param} AS rel\n"
-                "                MATCH (peer {uuid: rel.peer_uuid})\n"
-                f"                CREATE {pattern}\n"
-                "                SET r += rel.properties\n"
-                f"                RETURN count(r) AS {count}\n"
-                "            }\n"
-                for pattern, param, count in groups
-            ) + f"            WITH s, a, {sums}\n"
+            # One CALL per validated literal type. Each body imports the whole outer row and
+            # its count joins the ONE `counts` list, so the row around every CALL stays as
+            # narrow as its body (see "Subquery width" in cypher_dialect.py).
+            rel_blocks = ""
+            for index, (pattern, param, count) in enumerate(groups):
+                imported = "s, a" if index == 0 else "s, a, counts"
+                rel_blocks += (
+                    "            CALL {\n"
+                    f"                WITH {imported}\n"
+                    f"                UNWIND ${param} AS rel\n"
+                    "                MATCH (peer {uuid: rel.peer_uuid})\n"
+                    f"                CREATE {pattern}\n"
+                    "                SET r += rel.properties\n"
+                    f"                RETURN count(r) AS {count}\n"
+                    "            }\n"
+                )
+                added = f"[{count}]" if index == 0 else f"counts + [{count}]"
+                rel_blocks += f"            WITH s, a, {added} AS counts\n"
+            if groups:
+                aliases = ", ".join(
+                    f"counts[{index}] AS {count}"
+                    for index, (_pattern, _param, count) in enumerate(groups)
+                )
+                rel_blocks += f"            WITH s, a, {aliases}\n"
+            rel_blocks += f"            WITH s, a, {sums}\n"
         else:
             rel_blocks = _DYNAMIC_RESTORE_REL_BLOCKS
+        # Both forms end with the same two counts; packed, the shared blocks see (s, a, counts).
+        rel_blocks += "            WITH s, a, [out_restored, in_restored] AS counts\n"
         query = (
             """
             MATCH (s:Entity {uuid: $survivor})
@@ -155,12 +171,12 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             // survivor copy with the uuid moves (parallel duplicates included); with none, the edge
             // is recreated from the snapshot. One $fact_out/$fact_in entry per (uuid, peer).
             CALL {
-                WITH s, a
+                WITH s, a, counts
                 UNWIND $fact_out AS rel
                 MATCH (peer {uuid: rel.peer_uuid})
                 OPTIONAL MATCH (s)-[cur:RELATES_TO {uuid: rel.uuid}]->(peer)
-                WITH a, peer, rel, collect(cur) AS curs
-                WITH a, peer, curs,
+                WITH s, a, counts, peer, rel, collect(cur) AS curs
+                WITH s, a, counts, peer, curs,
                      CASE WHEN size(curs) = 0 THEN [rel.properties]
                           ELSE [c IN curs | properties(c)] END AS prop_sets
                 FOREACH (p IN prop_sets |
@@ -174,13 +190,14 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 RETURN sum(size(prop_sets)) AS fact_out_restored,
                        sum(size(curs)) AS fact_out_moved_back
             }
+            WITH s, a, counts + [fact_out_restored, fact_out_moved_back] AS counts
             CALL {
-                WITH s, a
+                WITH s, a, counts
                 UNWIND $fact_in AS rel
                 MATCH (peer {uuid: rel.peer_uuid})
                 OPTIONAL MATCH (peer)-[cur:RELATES_TO {uuid: rel.uuid}]->(s)
-                WITH a, peer, rel, collect(cur) AS curs
-                WITH a, peer, curs,
+                WITH s, a, counts, peer, rel, collect(cur) AS curs
+                WITH s, a, counts, peer, curs,
                      CASE WHEN size(curs) = 0 THEN [rel.properties]
                           ELSE [c IN curs | properties(c)] END AS prop_sets
                 FOREACH (p IN prop_sets |
@@ -194,39 +211,41 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 RETURN sum(size(prop_sets)) AS fact_in_restored,
                        sum(size(curs)) AS fact_in_moved_back
             }
+            WITH s, a, counts + [fact_in_restored, fact_in_moved_back] AS counts
             // Reverse the survivor's merge-owned delta (content/summary/source/confidence).
             SET s += $survivor_properties
-            WITH s, a, out_restored, in_restored,
-                 fact_out_restored + fact_in_restored AS facts_restored,
-                 fact_out_moved_back + fact_in_moved_back AS facts_moved_back
+            WITH s, a, counts
             CALL {
-                WITH s
+                WITH s, a, counts
                 MATCH (s)-[b:RELATES_TO {bridged_from: $absorbed}]-()
                 DELETE b
                 RETURN count(b) AS bridges_removed
             }
+            WITH s, a, counts + [bridges_removed] AS counts
             CALL {
-                WITH s
+                WITH s, a, counts
                 MATCH (ep:Episodic)-[m:MENTIONS]->(s)
                 WHERE ep.uuid IN $rebound_episodes
                 DELETE m
                 RETURN count(m) AS mentions_removed
             }
+            WITH s, a, counts + [mentions_removed] AS counts
             // Subtractive: remove only the surfaces this merge added to a shared episode's edge.
             // Null (never []) when nothing remains. Known limit: a surface that this merge added and
             // that a later write or a second, still active merge also contributed is removed too,
             // because the edge records each surface once and not who contributed it.
             CALL {
-                WITH s
+                WITH s, a, counts
                 UNWIND $mention_surface_drops AS d
                 MATCH (ep:Episodic {uuid: d.episode_uuid})-[m:MENTIONS]->(s)
                 WHERE m.surfaces IS NOT NULL
-                WITH m, [x IN m.surfaces WHERE NOT x IN d.surfaces] AS kept
+                WITH s, a, counts, m, [x IN m.surfaces WHERE NOT x IN d.surfaces] AS kept
                 SET m.surfaces = CASE WHEN size(kept) = 0 THEN NULL ELSE kept END
                 RETURN count(m) AS mention_surfaces_dropped
             }
+            WITH s, a, counts + [mention_surfaces_dropped] AS counts
             CALL {
-                WITH s
+                WITH s, a, counts
                 MATCH (source:Episodic)-[r:RETENTION_SOURCE]->(s)
                 WHERE source.uuid IN $rebound_retention_sources
                   AND __RETENTION_SOURCE_TENANT__
@@ -234,6 +253,7 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
                 DELETE r
                 RETURN count(r) AS retention_sources_removed
             }
+            WITH s, a, counts + [retention_sources_removed] AS counts
             // Subtractive lineage: drop ONLY this absorption, keeping any later ones.
             //
             // merge_audit is matched on the absorbed_uuid FIELD, not a bare-substring CONTAINS of the
@@ -245,9 +265,16 @@ __REL_BLOCKS__            // Fact edges the merge moved onto the survivor go bac
             SET s.merged_from = [x IN coalesce(s.merged_from, []) WHERE x <> $absorbed],
                 s.merge_audit = [x IN coalesce(s.merge_audit, [])
                                  WHERE NOT x CONTAINS $absorbed_audit_marker]
-            RETURN out_restored, in_restored, bridges_removed, mentions_removed,
-                   retention_sources_removed, facts_moved_back,
-                   facts_restored - facts_moved_back AS facts_recreated
+            // counts holds: [out_restored, in_restored, fact_out_restored, fact_out_moved_back,
+            // fact_in_restored, fact_in_moved_back, bridges_removed, mentions_removed,
+            // mention_surfaces_dropped, retention_sources_removed].
+            RETURN counts[0] AS out_restored,
+                   counts[1] AS in_restored,
+                   counts[6] AS bridges_removed,
+                   counts[7] AS mentions_removed,
+                   counts[9] AS retention_sources_removed,
+                   counts[3] + counts[5] AS facts_moved_back,
+                   counts[2] + counts[4] - counts[3] - counts[5] AS facts_recreated
             """
             .replace("__RETENTION_SOURCE_TENANT__", same_tenant_cypher("source", "s"))
             .replace("__LABELS__", labels)

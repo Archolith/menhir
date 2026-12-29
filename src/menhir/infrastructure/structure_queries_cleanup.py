@@ -134,10 +134,8 @@ class CleanupMixin:
             rows = self.neo4j.execute(
                 f"""
                 UNWIND $sources AS source
-                MATCH (a:Entity {{structure_path: source.path}})
-                WHERE {owner}
-                MATCH (a)-[r:{rel_type}]->(b)
-                WHERE NOT b.structure_path IN source.keep
+                MATCH (a:Entity {{structure_path: source.path}})-[r:{rel_type}]->(b)
+                WHERE {owner} AND NOT b.structure_path IN source.keep
                 {only_scanned}
                 DELETE r
                 RETURN count(*) AS deleted
@@ -171,10 +169,8 @@ class CleanupMixin:
                 rows = self.neo4j.execute(
                     f"""
                     UNWIND $callers AS caller
-                    MATCH (a:Entity {{structure_path: caller.path}})
-                    WHERE {owner}
-                    MATCH (a)-[r:CALLS]->(b)
-                    WHERE NOT b.structure_path IN caller.keep
+                    MATCH (a:Entity {{structure_path: caller.path}})-[r:CALLS]->(b)
+                    WHERE {owner} AND NOT b.structure_path IN caller.keep
                     DELETE r
                     RETURN count(*) AS deleted
                     """,

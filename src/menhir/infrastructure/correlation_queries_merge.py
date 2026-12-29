@@ -24,28 +24,46 @@ from menhir.infrastructure.correlation_queries_core import (
 MERGE_REFUSED_BY_FENCE = "MERGE_REFUSED_BY_ERASE_FENCE"
 
 
-def _mention_tokens_cypher(dialect: CypherDialect) -> str:
-    """The mirrored MENTIONS surface tokens, joined by ``$mention_sep``."""
+def _mention_tokens_cypher(dialect: CypherDialect, carry: str = "survivor, absorbed") -> str:
+    """WITH segments that project ``live_mention_tokens``, joined by ``$mention_sep``.
+
+    FalkorDB 6 loses data when one projection holds two pattern comprehensions, so each side gets
+    its own ``WITH``. ``carry`` lists the variables the rest of the statement still needs; it must
+    include ``survivor``, ``absorbed`` and ``absorbed_mention_eps``. The text ends with
+    ``live_mention_tokens`` in scope.
+    """
     if dialect.native:
-        return (
+        absorbed_part = (
             "[(ep:Episodic)-[am:MENTIONS]->(absorbed)\n"
             "                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL\n"
             "                  | string.join(CASE WHEN any(sf IN am.surfaces WHERE sf IS NULL)\n"
-            "                               THEN null ELSE ['a', ep.uuid] + am.surfaces END, $mention_sep)]\n"
-            "                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
+            "                               THEN null ELSE ['a', ep.uuid] + am.surfaces END, $mention_sep)]"
+        )
+        survivor_part = (
+            "[(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
             "                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps\n"
             "                  | string.join(CASE WHEN any(sf IN sm.surfaces WHERE sf IS NULL)\n"
             "                               THEN null ELSE ['s', sp.uuid] + sm.surfaces END, $mention_sep)]"
         )
+    else:
+        absorbed_part = (
+            "[(ep:Episodic)-[am:MENTIONS]->(absorbed)\n"
+            "                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL\n"
+            "                  | reduce(tok = 'a' + $mention_sep + ep.uuid, "
+            "sf IN am.surfaces | tok + $mention_sep + sf)]"
+        )
+        survivor_part = (
+            "[(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
+            "                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps\n"
+            "                  | reduce(tok = 's' + $mention_sep + sp.uuid, "
+            "sf IN sm.surfaces | tok + $mention_sep + sf)]"
+        )
     return (
-        "[(ep:Episodic)-[am:MENTIONS]->(absorbed)\n"
-        "                  WHERE am.surfaces IS NOT NULL AND ep.uuid IS NOT NULL\n"
-        "                  | reduce(tok = 'a' + $mention_sep + ep.uuid, "
-        "sf IN am.surfaces | tok + $mention_sep + sf)]\n"
-        "                 + [(sp:Episodic)-[sm:MENTIONS]->(survivor)\n"
-        "                  WHERE sm.surfaces IS NOT NULL AND sp.uuid IN absorbed_mention_eps\n"
-        "                  | reduce(tok = 's' + $mention_sep + sp.uuid, "
-        "sf IN sm.surfaces | tok + $mention_sep + sf)]"
+        f"WITH {carry}, {absorbed_part} AS absorbed_mention_tokens\n"
+        f"            WITH {carry}, absorbed_mention_tokens,\n"
+        f"                 {survivor_part} AS survivor_mention_tokens\n"
+        f"            WITH {carry}, absorbed_mention_tokens + survivor_mention_tokens\n"
+        "                     AS live_mention_tokens"
     )
 
 
@@ -347,18 +365,19 @@ class CorrelationMergeMixin:
             + """
             WITH survivor, absorbed,
                  [(mep:Episodic)-[:MENTIONS]->(absorbed) | mep.uuid] AS absorbed_mention_eps
+            // One pattern list per WITH: FalkorDB 6 loses data when a projection holds two.
             WITH survivor, absorbed, absorbed_mention_eps,
                  [(absorbed)-[f:RELATES_TO]-(peer:Entity) WHERE __MOVED_FACT__ | f.uuid]
-                     AS live_fact_uuids,
-                 // MENTIONS surfaces the merge moves or appends to, one token per edge with surfaces
-                 // (side, episode uuid, each surface, joined by $mention_sep); mirrors
-                 // merge_snapshot.mention_surface_tokens.
-                 __MENTION_TOKENS__
-                     AS live_mention_tokens,
-                 // Every relationship the absorbed node has NOW. Only these are deleted at the end,
-                 // and the node by plain DELETE: a relationship committed by another writer after
-                 // this read makes that DELETE fail, aborting the whole merge, where DETACH DELETE
-                 // would silently destroy it (checked on 5.26 for sparse and dense nodes).
+                     AS live_fact_uuids
+            // MENTIONS surfaces the merge moves or appends to, one token per edge with surfaces
+            // (side, episode uuid, each surface, joined by $mention_sep); mirrors
+            // merge_snapshot.mention_surface_tokens.
+            __MENTION_TOKENS__
+            // Every relationship the absorbed node has NOW. Only these are deleted at the end,
+            // and the node by plain DELETE: a relationship committed by another writer after
+            // this read makes that DELETE fail, aborting the whole merge, where DETACH DELETE
+            // would silently destroy it (checked on 5.26 for sparse and dense nodes).
+            WITH survivor, absorbed, live_fact_uuids, live_mention_tokens,
                  [(absorbed)-[x]-() | __REL_ID_X__] AS known_rel_ids
             // Unmerge moves back exactly the facts the PREPARE snapshot recorded, so the merge may
             // move only those: a fact added or removed since the snapshot abstains here (no row).
@@ -544,7 +563,10 @@ class CorrelationMergeMixin:
             ).replace(
                 "__NOW__", dialect.now("merge_now"),
             ).replace(
-                "__MENTION_TOKENS__", _mention_tokens_cypher(dialect),
+                "__MENTION_TOKENS__",
+                _mention_tokens_cypher(
+                    dialect, "survivor, absorbed, absorbed_mention_eps, live_fact_uuids"
+                ),
             ),
             params={
                 **dialect.now_params("merge_now"),
