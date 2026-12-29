@@ -39,6 +39,23 @@ milestones. The [proposed observation path](../plans/menhir-snapshot-wiring-to-w
 skips archive extraction. Keep A01 blocked pending an approved scope decision for the archive path
 or evidence that a supported archive upload reaches the canonical view.
 
+### S1.1.6 A09 recheck at `bacf94a60` (2026-12-28)
+
+The archive tools enforce `accepts_uploads` at registration and on every endpoint call.
+With `off`, none registered and all four refused calls with `disabled`. In each of
+`receive`, `shadow` and `write`, a one-file ZIP from the Menhir bundler reached `SEALED`.
+Switching to `off` then blocked begin, chunk, status and abort on retained tool instances.
+Restoring the original mode showed the upload was still sealed.
+
+The 20 tests in `tests/mcp/test_snapshot_staging_tools.py` and four standalone offline
+mode cases passed. The cases used temporary Git and staging directories and a synthetic
+operator session. No live backend was used.
+
+A09 remains blocked. Only `src/menhir/config/snapshot_mode.py` defines `extracts_archives`
+and `writes_graph`, and no production archive handler consumes them. The observed state
+cannot establish that extraction is restricted to shadow and write or publication to
+write. The separate observation apply endpoint does not process these ZIP uploads.
+
 ## Maintenance
 
 Before adding an environment blocker, [check the exact test in CI](README.md#before-filing-a-blocked-test) with the pinned snapshot. Record the result or the lookup limitation.
