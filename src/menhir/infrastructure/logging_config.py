@@ -173,26 +173,37 @@ def configure_logging(
     install_neo4j_notification_filter()
 
 
-class _Neo4jUnknownKeyNotificationFilter(logging.Filter):
-    """Drop Neo4j ``01N52`` "property key does not exist" notifications.
+class _Neo4jBenignNotificationFilter(logging.Filter):
+    """Drop two Neo4j notifications that nobody running Menhir can act on.
 
-    Menhir's own drivers already disable the UNRECOGNIZED classification at connection time,
+    ``01N52`` "property key does not exist": Menhir's own drivers already disable the UNRECOGNIZED classification at connection time,
     but Graphiti opens its own driver, and on a fresh graph its first ``add_episode`` queries
     properties that no node has yet (``entity_edges``, ``name_embedding``, ``fact_embedding``,
     ...). Each one is logged at WARNING by the ``neo4j.notifications`` logger -- dozens of lines
-    on a first write, none actionable. Filtering on the logger covers every driver in the
-    process; every other notification (deprecations, performance hints) still passes.
+    on a first write, none actionable.
+
+    ``CALL {`` without a scope clause: the form still works, but Neo4j 2026.11 reports it on every
+    run of the many Menhir queries that use it, several lines for one recall.
+
+    Filtering on the logger covers every driver in the process; every other notification (other
+    deprecations, performance hints) still passes.
     """
+
+    _DROPPED = (
+        "01N52",
+        "property key does not exist",
+        "CALL subquery without a variable scope clause is deprecated",
+    )
 
     def filter(self, record: logging.LogRecord) -> bool:
         message = record.getMessage()
-        return not ("01N52" in message or "property key does not exist" in message)
+        return not any(text in message for text in self._DROPPED)
 
 
 def install_neo4j_notification_filter() -> None:
     target = logging.getLogger("neo4j.notifications")
-    if not any(isinstance(f, _Neo4jUnknownKeyNotificationFilter) for f in target.filters):
-        target.addFilter(_Neo4jUnknownKeyNotificationFilter())
+    if not any(isinstance(f, _Neo4jBenignNotificationFilter) for f in target.filters):
+        target.addFilter(_Neo4jBenignNotificationFilter())
     install_graphiti_equivalent_index_filter()
 
 
