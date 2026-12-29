@@ -27,7 +27,6 @@
     "tests/infrastructure/test_p3b_observation_parity_online.py": 2.62,
     "tests/infrastructure/test_pin_twin_pair_reads_parity.py": 0.94,
     "tests/infrastructure/test_profile_lookup_erasure_guards.py": 0.58,
-    "tests/infrastructure/test_recall_entity_profiles_scale.py": 8.33,
     "tests/infrastructure/test_recall_write_scope.py": 0.29,
     "tests/infrastructure/test_repository_backend_parity.py": 0.47,
     "tests/infrastructure/test_structure_adopt_online.py": 1.19,
