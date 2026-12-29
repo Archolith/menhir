@@ -6,6 +6,7 @@ through the injected ``run`` with an argument list only. Anything that must stop
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,7 +23,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import IO, Literal, NoReturn, Protocol
 
 from menhir.cli.cli_setup_envwrite import _GENERATED_COMPOSE
 from menhir.cli.up_error import UpError
@@ -39,6 +41,10 @@ class _DiskUsage(Protocol):
     """The `free` field of `shutil.disk_usage`."""
 
     free: int
+
+
+class _Refusal(UpError):
+    """A stop that `--check` can describe."""
 
 
 # --------------------------------------------------------------------------- constants
@@ -61,9 +67,13 @@ _ZERO_TIME = "0001-01-01T00:00:00Z"
 _SERVICE = "neo4j"
 _IMAGE_REPO = "neo4j"
 _DATA_TARGET = "/data"
+_NEO4J_DATA_LINK = "/var/lib/neo4j/data"
 _LABEL_SERVICE = "com.docker.compose.service"
 _LABEL_PROJECT = "com.docker.compose.project"
-_DATA_PROBE = "test -d /data/databases -o -d /data/transactions"
+_DATA_PROBE = (
+    "if test -d /data/databases -o -d /data/transactions; "
+    "then echo DATA; else echo NODATA; fi"
+)
 # A tag starts with `<major>` and optionally `.<minor>`, then a separator or nothing.
 _TAG_NUMBERS = re.compile(r"^(\d+)(?:\.(\d+))?(?:[.+-]|$)")
 _TARBALL_NUMBERS = re.compile(r"neo4j-(?:community|enterprise)-(\d+)\.(\d+)")
@@ -71,12 +81,23 @@ _TARBALL_NUMBERS = re.compile(r"neo4j-(?:community|enterprise)-(\d+)\.(\d+)")
 _DATA_TAR = "neo4j-data.tar.gz"
 _DATA_TAR_PARTIAL = "neo4j-data.tar.gz.partial"
 _READ_CHUNK = 1024 * 1024
+_RESTART_POLLS = 5
+_RESTART_POLL_SECONDS = 1.0
+_TAR_BLOCK = 512
+_ZERO_BLOCK = bytes(_TAR_BLOCK)
+_NAME_RECORD_MAX = 1024 * 1024
+# Header types that carry a name for the next member instead of being a member.
+_NAME_TYPES = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE, b"X")
 _STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 _IMAGE_LINE = re.compile(r"""^\s*image:\s*["']?neo4j:5[^\s"']*["']?\s*(?:#.*)?$""")
 _IMAGE_PARTS = re.compile(
     r"""^(?P<prefix>\s*image:\s*)(?P<quote>["']?)(?P<value>neo4j:5[^\s"']*)(?P=quote)(?P<suffix>\s*(?:#.*)?)$"""
 )
 _OLD_COMMUNITY = re.compile(r"^neo4j:5(?:-community|\.\d+\.\d+(?:-community)?)$")
+_FRACTION = re.compile(r"\.(\d+)(?=[+-]|$)")
+# Docker Desktop spellings of a host path, e.g. `/host_mnt/c/x` or `/run/desktop/mnt/host/c/x`.
+_HOST_MNT_LETTER = re.compile(r"^/(?:host_mnt|run/desktop/mnt/host)/([A-Za-z])(/.*)?$")
+_HOST_MNT_PLAIN = re.compile(r"^/host_mnt(/.*)$")
 
 # --------------------------------------------------------------------------- dataclasses
 
@@ -96,7 +117,7 @@ class ComposeTarget:
 
 @dataclass(frozen=True)
 class ContainerInfo:
-    """One container that mounts the target's data at /data (or the service's own one)."""
+    """U1.4: one container that is about the target's data, running or not."""
 
     id: str
     name: str
@@ -105,6 +126,13 @@ class ContainerInfo:
     started_at: str
     version: tuple[int, int] | None  # from NEO4J_TARBALL; None when unreadable
     is_own: bool
+    started_time: datetime | None = None  # UTC; None when the container never started
+    elsewhere: bool = False  # mounts the target's data only at a destination other than /data
+
+    @property
+    def ran(self) -> bool:
+        """True when the container has ever started."""
+        return self.running or self.started_time is not None
 
 
 @dataclass(frozen=True)
@@ -209,6 +237,7 @@ def _data_mount(
     mounts = service.get("volumes")
     if not isinstance(mounts, list):
         return None, None
+    _refuse_unreadable_mounts(mounts)
     for entry in mounts:
         if not isinstance(entry, dict):
             continue
@@ -238,6 +267,48 @@ def _container_path(value: object) -> str:
     return str(value or "").rstrip("/")
 
 
+def _refuse_unreadable_mounts(mounts: list[object]) -> None:
+    """Stop on the first service mount this command cannot read safely."""
+    for entry in mounts:
+        if not isinstance(entry, dict):
+            continue
+        reason = _unreadable_reason(entry)
+        if reason is not None:
+            raise _Refusal(reason)
+
+
+def _unreadable_reason(entry: dict[str, object]) -> str | None:
+    """Why one mount entry cannot be read safely, or None when it can."""
+    target = _container_path(entry.get("target"))
+    if target == _DATA_TARGET and _has_subpath(entry):
+        return _unreadable_mount_text(entry, target, "the mount uses a subpath")
+    if target.startswith(f"{_DATA_TARGET}/"):
+        return _unreadable_mount_text(entry, target, f"it mounts a folder inside {_DATA_TARGET}")
+    if _is_neo4j_data_path(target):
+        return _unreadable_mount_text(entry, target, "it mounts the data at another path")
+    return None
+
+
+def _has_subpath(entry: dict[str, object]) -> bool:
+    """True when the mount's volume object asks for a subpath of the volume."""
+    return bool(_map_of(entry.get("volume")).get("subpath"))
+
+
+def _is_neo4j_data_path(target: str) -> bool:
+    """True for the Neo4j home data path, mounted whole or below it."""
+    return target == _NEO4J_DATA_LINK or target.startswith(f"{_NEO4J_DATA_LINK}/")
+
+
+def _unreadable_mount_text(entry: dict[str, object], target: str, reason: str) -> str:
+    """The stop for one mount, naming its source and target and what is unreadable."""
+    source = str(entry.get("source") or "nothing")
+    return (
+        f"the {_SERVICE} service mounts {source} at {target}, which this command cannot "
+        f"read safely ({reason}; it needs the data folder mounted whole at {_DATA_TARGET}); "
+        f"see {DOCS_MOVING_FROM_5}"
+    )
+
+
 # --------------------------------------------------------------------------- U1.2 image
 
 
@@ -253,7 +324,9 @@ def classify_image(image: str) -> ImageClass:
     if major < MIN_NEO4J_VERSION[0]:
         # Major alone decides: neo4j:5 and neo4j:5-community are old without a minor.
         return "old"
-    minor = int(numbers.group(2) or 0)
+    if numbers.group(2) is None:
+        return "unknown"  # `2026` or `2026-community`: the minor is not named
+    minor = int(numbers.group(2))
     return "ok" if (major, minor) >= MIN_NEO4J_VERSION else "old"
 
 
@@ -296,11 +369,15 @@ def has_data(
     if target.data_kind == "volume" and not volume_exists(target.data_source, run):
         return False
     result = _docker_run(run, _probe_argv(target, image))
-    if result.returncode == 0:
-        return True
-    if result.returncode == 1:
-        return False
-    raise UpError(f"looking for a database in /data failed: {_last_line(result)}")
+    return _probe_has_data(result)
+
+
+def _probe_has_data(result: subprocess.CompletedProcess[str]) -> bool:
+    """True for a DATA marker, False for NODATA; anything else stops with the detail."""
+    marker = result.stdout.strip()
+    if result.returncode != 0 or marker not in ("DATA", "NODATA"):
+        raise UpError(f"looking for a database in /data failed: {_last_line(result)}")
+    return marker == "DATA"
 
 
 def _probe_argv(target: ComposeTarget, image: str) -> list[str]:
@@ -328,8 +405,9 @@ def _data_source_exists(target: ComposeTarget, run: Run) -> bool:
 def find_containers(target: ComposeTarget, run: Run) -> tuple[ContainerInfo, ...]:
     """U1.4: containers (running or not) that mount the target's data at /data.
 
-    Without a /data mount in the compose file only the service's own containers are kept, so
-    the caller can still see that one exists.
+    A running container that mounts the data only elsewhere is kept too, with `elsewhere`
+    set, so `decide` refuses it. Without a /data mount in the compose file only the
+    service's own containers are kept, so the caller can still see that one exists.
     """
     ids = _docker(run, ["docker", "ps", "-a", "-q", "--no-trunc"]).split()
     if not ids:
@@ -354,40 +432,123 @@ def _container_info(entry: dict[str, object], target: ComposeTarget) -> Containe
     """Describe one inspected container, or None when it is not about the target's data."""
     config = _map_of(entry.get("Config"))
     own = _is_own(entry, config, target)
-    if not _is_relevant(entry, target, own):
+    elsewhere = _classify(entry, target, own)
+    if elsewhere is None:
         return None
     state = _map_of(entry.get("State"))
+    name = _container_name(entry)
+    started_at = str(state.get("StartedAt") or _ZERO_TIME)
     return ContainerInfo(
         id=str(entry.get("Id") or ""),
-        name=_container_name(entry),
+        name=name,
         running=bool(state.get("Running", False)),
         exit_code=_as_int(state.get("ExitCode")),
-        started_at=str(state.get("StartedAt") or _ZERO_TIME),
+        started_at=started_at,
         version=_tarball_version(config.get("Env")),
         is_own=own,
+        started_time=_started_time(started_at, name),
+        elsewhere=elsewhere,
     )
 
 
-def _is_relevant(entry: dict[str, object], target: ComposeTarget, own: bool) -> bool:
-    """The mount decides; without a /data mount only the service's own containers matter."""
+def _started_time(started_at: str, name: str) -> datetime | None:
+    """U1.4: the UTC start time; an unreadable one is an UpError naming the container."""
+    try:
+        return _parse_started(started_at)
+    except UpError as exc:
+        raise UpError(f"the container {name}: {exc}") from exc
+
+
+def _parse_started(value: str) -> datetime | None:
+    """U1.4: the UTC time of an RFC 3339 `StartedAt`; empty or the zero time mean never started."""
+    if not value or value == _ZERO_TIME:
+        return None
+    try:
+        return datetime.fromisoformat(_iso_seconds(value))
+    except ValueError as exc:
+        raise UpError(f"cannot read the start time {value!r}") from exc
+
+
+def _iso_seconds(value: str) -> str:
+    """RFC 3339 with nanoseconds and `Z` as `datetime.fromisoformat` reads it, fraction cut to 6."""
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    return _FRACTION.sub(lambda match: "." + match.group(1)[:6], text, count=1)
+
+
+def _classify(entry: dict[str, object], target: ComposeTarget, own: bool) -> bool | None:
+    """False: evidence at /data; True: the data is mounted elsewhere; None: not about this data."""
     if target.data_kind is None:
-        return own
-    return _uses_data(entry, target)
+        return False if own else None
+    if _uses_data(entry, target):
+        return False
+    if own and _is_running(entry):
+        raise _Refusal(_own_data_mismatch(entry, target))
+    if _is_running(entry) and _mounts_elsewhere(entry, target):
+        return True
+    return None
+
+
+def _is_running(entry: dict[str, object]) -> bool:
+    """True when the inspected container is running."""
+    return bool(_map_of(entry.get("State")).get("Running", False))
+
+
+def _own_data_mismatch(entry: dict[str, object], target: ComposeTarget) -> str:
+    """Why an own running container on other data stops us, and what the user can do."""
+    name = _container_name(entry) or str(entry.get("Id") or "")
+    return (
+        f"the container {name} is running, but its {_DATA_TARGET} mount is "
+        f"{_data_mount_text(entry)}, not {target.data_source}; "
+        f"run `docker stop {name}` and run this command again."
+    )
+
+
+def _data_mount_text(entry: dict[str, object]) -> str:
+    """What the container mounts at /data: a volume name, a bind source, or 'nothing'."""
+    for mount in _mounts(entry):
+        if _container_path(mount.get("Destination")) == _DATA_TARGET:
+            return _mount_text(mount)
+    return "nothing"
+
+
+def _mount_text(mount: dict[str, object]) -> str:
+    """The name of a volume mount, the source of a bind mount, or 'nothing'."""
+    key = "Name" if _mount_field(mount, "Type") == "volume" else "Source"
+    return _mount_field(mount, key) or "nothing"
+
+
+def _mounts(entry: dict[str, object]) -> list[dict[str, object]]:
+    """The container's mounts, as JSON objects."""
+    mounts = entry.get("Mounts")
+    if not isinstance(mounts, list):
+        return []
+    return [mount for mount in mounts if isinstance(mount, dict)]
 
 
 def _uses_data(entry: dict[str, object], target: ComposeTarget) -> bool:
     """True when one of the container's mounts maps the target's data onto /data."""
-    mounts = entry.get("Mounts")
-    if not isinstance(mounts, list):
-        return False
-    return any(_mount_matches(mount, target) for mount in mounts if isinstance(mount, dict))
+    return any(_mount_matches(mount, target) for mount in _mounts(entry))
+
+
+def _mounts_elsewhere(entry: dict[str, object], target: ComposeTarget) -> bool:
+    """True when the target's data is mounted at a destination other than /data."""
+    return any(
+        _container_path(mount.get("Destination")) != _DATA_TARGET
+        and _mount_matches_source(mount, target)
+        for mount in _mounts(entry)
+    )
 
 
 def _mount_matches(mount: dict[str, object], target: ComposeTarget) -> bool:
     """True when this one mount is the target's data at /data."""
-    if target.data_kind is None or not target.data_source:
-        return False
     if _container_path(mount.get("Destination")) != _DATA_TARGET:
+        return False
+    return _mount_matches_source(mount, target)
+
+
+def _mount_matches_source(mount: dict[str, object], target: ComposeTarget) -> bool:
+    """True when this mount carries the target's data: same volume name or same host path."""
+    if target.data_kind is None or not target.data_source:
         return False
     if target.data_kind == "volume":
         return _mount_field(mount, "Name") == target.data_source
@@ -400,8 +561,23 @@ def _mount_field(mount: dict[str, object], key: str) -> str:
 
 
 def _normalise_path(value: object) -> str:
-    """A host path for comparison: forward slashes, no trailing slash, case-folded per OS."""
-    return os.path.normcase(str(value or "").replace("\\", "/").rstrip("/"))
+    """A host path for comparison: Docker Desktop spellings mapped, real path, forward slashes."""
+    text = str(value or "").replace("\\", "/")
+    if not text:
+        return ""
+    real = os.path.realpath(_map_host_mnt(text))
+    return os.path.normcase(real).replace("\\", "/").rstrip("/")
+
+
+def _map_host_mnt(text: str) -> str:
+    """Docker Desktop host path spellings mapped to the plain host path."""
+    letter = _HOST_MNT_LETTER.match(text)
+    if letter is not None:
+        return f"{letter.group(1)}:{letter.group(2) or ''}"
+    plain = _HOST_MNT_PLAIN.match(text)
+    if plain is not None:
+        return plain.group(1)
+    return text
 
 
 def _container_name(entry: dict[str, object]) -> str:
@@ -429,13 +605,29 @@ def _is_own(entry: dict[str, object], config: dict[str, object], target: Compose
     return target.container_name is not None and _container_name(entry) == target.container_name
 
 
+def last_openers(containers: tuple[ContainerInfo, ...]) -> tuple[ContainerInfo, ...]:
+    """U1.4: the containers that opened this data last: the running ones, else the latest started."""
+    evidence = tuple(container for container in containers if not container.elsewhere)
+    running = tuple(container for container in evidence if container.running)
+    return running if running else _latest_ran(evidence)
+
+
+def _latest_ran(containers: tuple[ContainerInfo, ...]) -> tuple[ContainerInfo, ...]:
+    """The containers that ran with the latest start time (all that tie); empty when none ran."""
+    ran = tuple(container for container in containers if container.ran)
+    times = [container.started_time for container in ran if container.started_time is not None]
+    if not times:
+        return ()
+    latest = max(times)
+    return tuple(container for container in ran if container.started_time == latest)
+
+
 def is_proven_new(containers: tuple[ContainerInfo, ...]) -> bool:
-    """U1.4: durable proof that 2026.11+ already opened this data (started, version readable)."""
-    return any(
-        container.version is not None
-        and container.version >= MIN_NEO4J_VERSION
-        and container.started_at not in ("", _ZERO_TIME)
-        for container in containers
+    """U1.4: every last opener is known to be Neo4j 2026.11+; an empty tuple proves nothing."""
+    openers = last_openers(containers)
+    return bool(openers) and all(
+        container.version is not None and container.version >= MIN_NEO4J_VERSION
+        for container in openers
     )
 
 
@@ -483,7 +675,7 @@ def decide(facts: DataFacts) -> Decision:
 def _refuse_foreign_running(containers: tuple[ContainerInfo, ...]) -> None:
     """Stop when another running container already uses this data: two writers corrupt it."""
     for container in containers:
-        if container.running and not container.is_own:
+        if container.running and (not container.is_own or container.elsewhere):
             raise UpError(
                 f"the container {container.name or container.id} is running and uses the same Neo4j data; "
                 "stop it (docker stop) and run this command again."
@@ -504,7 +696,7 @@ def _refuse_old_image(target: ComposeTarget) -> None:
     """The data was already opened by 2026.11+: starting an older image on it would fail."""
     if classify_image(target.image) != "old":
         return
-    raise UpError(
+    raise _Refusal(
         f"the data in {target.data_source} was already opened by Neo4j 2026.11 or newer, but "
         f"{target.compose_file} still starts {target.image or 'no image'}; set the image to "
         f"{NEW_NEO4J_IMAGE} ({DOCS_MOVING_FROM_5})."
@@ -514,11 +706,19 @@ def _refuse_old_image(target: ComposeTarget) -> None:
 # --------------------------------------------------------------------------- U4: compose image edit
 
 
-def _read_compose_lines(compose_file: Path) -> list[str]:
+def _read_compose(compose_file: Path) -> bytes:
+    """The compose file's bytes."""
+    try:
+        return compose_file.read_bytes()
+    except OSError as exc:
+        raise UpError(f"cannot read {compose_file}: {exc}") from exc
+
+
+def _compose_lines(data: bytes, compose_file: Path) -> list[str]:
     """The compose file as text lines, line endings kept."""
     try:
-        return compose_file.read_bytes().decode("utf-8").splitlines(keepends=True)
-    except (OSError, UnicodeDecodeError) as exc:
+        return data.decode("utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError as exc:
         raise UpError(f"cannot read {compose_file}: {exc}") from exc
 
 
@@ -528,8 +728,8 @@ def _split_ending(line: str) -> tuple[str, str]:
     return body, line[len(body):]
 
 
-def _image_line(lines: list[str], compose_file: Path) -> tuple[int, re.Match[str]]:
-    """Find the one plain Neo4j 5 Community image line; anything else stops the edit."""
+def _image_line(lines: list[str], compose_file: Path, image: str) -> tuple[int, re.Match[str]]:
+    """Find the service's one plain Neo4j 5 Community image line; anything else stops the edit."""
     hits = [i for i, line in enumerate(lines) if _IMAGE_LINE.match(_split_ending(line)[0])]
     if len(hits) != 1:
         found = ", ".join(str(i + 1) for i in hits) or "none"
@@ -540,9 +740,10 @@ def _image_line(lines: list[str], compose_file: Path) -> tuple[int, re.Match[str
     index = hits[0]
     body, _ending = _split_ending(lines[index])
     parts = _IMAGE_PARTS.match(body)
-    if parts is None or _OLD_COMMUNITY.fullmatch(parts.group("value")) is None:
+    if parts is None or _OLD_COMMUNITY.fullmatch(parts.group("value")) is None or parts.group("value") != image:
         raise UpError(
-            f"{compose_file} line {index + 1} is not a plain Neo4j 5 Community image "
+            f"{compose_file} line {index + 1} is not the image of service {_SERVICE} ({image or 'none'}), "
+            "or is not a plain Neo4j 5 Community image "
             f"(neo4j:5, neo4j:5-community or neo4j:5.x.y[-community]); edit it by hand ({DOCS_MOVING_FROM_5})."
         )
     return index, parts
@@ -587,19 +788,44 @@ def _replace_file(path: Path, data: bytes) -> None:
         raise
 
 
-def plan_image_edit(compose_file: Path) -> None:
-    """U4: stop unless exactly one Neo4j 5 Community image line can be updated."""
-    _image_line(_read_compose_lines(compose_file), compose_file)
+def plan_image_edit(compose_file: Path, image: str) -> None:
+    """U4: stop unless the service's one Neo4j 5 Community image line can be updated."""
+    _image_line(_compose_lines(_read_compose(compose_file), compose_file), compose_file, image)
 
 
-def apply_image_edit(compose_file: Path) -> None:
-    """U4: replace just the image value with `NEW_NEO4J_IMAGE`, keeping the rest of the line."""
-    lines = _read_compose_lines(compose_file)
-    index, parts = _image_line(lines, compose_file)
+def _with_new_image(data: bytes, compose_file: Path, image: str) -> bytes:
+    """U4: the compose bytes with just the image value replaced by `NEW_NEO4J_IMAGE`."""
+    lines = _compose_lines(data, compose_file)
+    index, parts = _image_line(lines, compose_file, image)
     _body, ending = _split_ending(lines[index])
     quote = parts.group("quote")
     lines[index] = f"{parts.group('prefix')}{quote}{NEW_NEO4J_IMAGE}{quote}{parts.group('suffix')}{ending}"
-    _replace_file(compose_file, "".join(lines).encode("utf-8"))
+    return "".join(lines).encode("utf-8")
+
+
+def apply_image_edit(compose_file: Path, image: str) -> None:
+    """U4: replace just the image value with `NEW_NEO4J_IMAGE`, keeping the rest of the line."""
+    _replace_file(compose_file, _with_new_image(_read_compose(compose_file), compose_file, image))
+
+
+def _undo_image_edit(target: ComposeTarget, original: bytes) -> str:
+    """Put the compose file back if it holds exactly our edit; else a warning when it names the new image."""
+    compose_file = target.compose_file
+    try:
+        current = compose_file.read_bytes()
+        if current == original or NEW_NEO4J_IMAGE.encode("utf-8") not in current:
+            return ""
+        if classify_image(target.image) != "old":
+            return ""  # the file named a new image before this run; there was no edit
+        if current == _with_new_image(original, compose_file, target.image):
+            _replace_file(compose_file, original)
+            return ""
+    except (UpError, OSError):
+        pass
+    return (
+        f"{compose_file} may still name {NEW_NEO4J_IMAGE}; set it back to {target.image} "
+        "before starting Neo4j with docker compose; "
+    )
 
 
 # --------------------------------------------------------------------------- sizes
@@ -702,7 +928,7 @@ def write_data_tar(target: ComposeTarget, image: str, folder: Path, run: Run) ->
     except OSError as exc:
         raise UpError(f"cannot create {partial_path}: {exc}") from exc
     argv = [
-        "docker", "run", "--rm", "-v", f"{source}:{_DATA_TARGET}:ro",
+        "docker", "run", "--rm", "--log-driver", "none", "-v", f"{source}:{_DATA_TARGET}:ro",
         "--entrypoint", "tar", image, "czf", "-", "-C", _DATA_TARGET, ".",
     ]
     try:
@@ -723,35 +949,110 @@ def _is_databases_member(name: str) -> bool:
     return cleaned == "databases" or cleaned.startswith("databases/")
 
 
-def _drain_regular(archive: tarfile.TarFile, member: tarfile.TarInfo) -> None:
-    """Read a regular member to the end in bounded chunks."""
-    handle = archive.extractfile(member)
-    if handle is None:
-        return
-    with handle:
-        while handle.read(_READ_CHUNK):
-            pass
+def padded_size(size: int) -> int:
+    """The bytes a member's data takes in a tar file: its size rounded up to whole 512 blocks."""
+    return -(-size // _TAR_BLOCK) * _TAR_BLOCK
+
+
+def _read_exact(stream: IO[bytes], count: int) -> bytes:
+    """Read exactly *count* bytes in bounded chunks; a short read is an EOFError."""
+    parts: list[bytes] = []
+    left = count
+    while left:
+        chunk = stream.read(min(left, _READ_CHUNK))
+        if not chunk:
+            raise EOFError("the archive ends early")
+        parts.append(chunk)
+        left -= len(chunk)
+    return b"".join(parts)
+
+
+def _skip_exact(stream: IO[bytes], count: int) -> None:
+    """Read and drop exactly *count* bytes in bounded chunks."""
+    left = count
+    while left:
+        chunk = stream.read(min(left, _READ_CHUNK))
+        if not chunk:
+            raise EOFError("the archive ends early")
+        left -= len(chunk)
+
+
+def _name_record(info: tarfile.TarInfo, stream: IO[bytes]) -> bytes:
+    """The text of a long-name or pax record (a small member)."""
+    if info.size > _NAME_RECORD_MAX:
+        raise tarfile.ReadError("a name record in the archive is too large")
+    return _read_exact(stream, padded_size(info.size))[: info.size]
+
+
+def _pax_path(record: bytes) -> str | None:
+    """The `path` of a pax extended header, or None."""
+    for line in record.split(b"\n"):
+        _length, _sep, field = line.partition(b" ")
+        if field.startswith(b"path="):
+            return field[5:].decode("utf-8", errors="surrogateescape")
+    return None
+
+
+def _long_name(info: tarfile.TarInfo, record: bytes, pending: str | None) -> str | None:
+    """The name a GNU 'L' or pax 'x' record gives the next member; else the one already pending."""
+    if info.type == tarfile.GNUTYPE_LONGNAME:
+        return record.split(b"\0", 1)[0].decode("utf-8", errors="surrogateescape")
+    if info.type == tarfile.XHDTYPE:
+        return _pax_path(record) or pending
+    return pending
+
+
+def _has_payload(info: tarfile.TarInfo) -> bool:
+    """True when the data blocks of this member follow its header (as `tarfile` reads them)."""
+    return info.isreg() or info.type not in tarfile.SUPPORTED_TYPES
+
+
+def _walk_tar(stream: IO[bytes]) -> bool:
+    """Walk every header and data block up to the end zero block; True when databases is in it."""
+    found = False
+    pending: str | None = None
+    while True:
+        block = _read_exact(stream, _TAR_BLOCK)
+        if block == _ZERO_BLOCK:
+            return found
+        info = tarfile.TarInfo.frombuf(block, "utf-8", "surrogateescape")
+        if info.type in _NAME_TYPES:
+            pending = _long_name(info, _name_record(info, stream), pending)
+            continue
+        found = found or _is_databases_member(pending or info.name)
+        pending = None
+        if _has_payload(info):
+            _skip_exact(stream, padded_size(info.size))
 
 
 def verify_data_tar(partial: Path) -> None:
-    """Read the whole tar.gz and require a databases folder; unreadable archives stop the upgrade."""
-    found_databases = False
+    """Read the whole tar.gz strictly and require a databases folder; anything less stops the upgrade."""
     try:
-        with tarfile.open(partial, "r|gz") as archive:
-            for member in archive:
-                if _is_databases_member(member.name):
-                    found_databases = True
-                if member.isreg():
-                    _drain_regular(archive, member)
-    except (tarfile.TarError, EOFError, OSError, zlib.error) as exc:
+        with gzip.open(partial, "rb") as stream:
+            found_databases = _walk_tar(stream)
+            _skip_exact_to_end(stream)  # reads the gzip trailer: checks CRC and length
+    except (tarfile.TarError, EOFError, OSError, zlib.error, ValueError) as exc:
         raise UpError("the backup is not readable") from exc
     if not found_databases:
         raise UpError("the backup is not readable: the data archive has no databases folder.")
 
 
-def write_verified_data_tar(target: ComposeTarget, image: str, folder: Path, run: Run) -> Path:
+def _skip_exact_to_end(stream: IO[bytes]) -> None:
+    """Read the rest of the stream in bounded chunks."""
+    while stream.read(_READ_CHUNK):
+        pass
+
+
+def _no_say(_line: str) -> None:
+    """The default progress sink: say nothing."""
+
+
+def write_verified_data_tar(
+    target: ComposeTarget, image: str, folder: Path, run: Run, say: Callable[[str], None] = _no_say
+) -> Path:
     """Write, read back and rename the data archive; returns the final tar.gz path."""
     partial_path = write_data_tar(target, image, folder, run)
+    say("checking the backup...")
     verify_data_tar(partial_path)
     final = folder / _DATA_TAR
     try:
@@ -834,12 +1135,14 @@ def make_backup(
     env_file: Path | None,
     run: Run,
     now: datetime,
+    say: Callable[[str], None] = _no_say,
 ) -> Path:
     """Create the backup folder and fill it; nothing is deleted and errors name the folder."""
     folder = backup_folder_for(state_dir, now)
     create_backup_folder(folder)
+    say("backing up the Neo4j data; this can take a while...")
     try:
-        write_verified_data_tar(target, image, folder, run)
+        write_verified_data_tar(target, image, folder, run, say)
         copy_state_dir(state_dir, folder)
         copy_extras(target.compose_file, env_file, state_dir, folder)
     except (UpError, OSError, shutil.Error) as exc:
@@ -866,6 +1169,7 @@ class UpgradeEnv:
     say: Callable[[str], None]
     now: Callable[[], datetime]
     disk_usage: Callable[[Path], _DiskUsage] = shutil.disk_usage
+    sleep: Callable[[float], None] = time.sleep
 
 
 @dataclass(frozen=True)
@@ -910,14 +1214,14 @@ def guided_start(compose_file: Path, env: UpgradeEnv) -> StartResult:
     if decision is Decision.START:
         return StartResult(env.start(), False, None)
     if decision is Decision.START_AFTER_IMAGE_EDIT:
-        return _start_after_image_edit(compose_file, env)
+        return _start_after_image_edit(compose_file, facts.target.image, env)
     return _guided_upgrade(compose_file, facts, env)
 
 
-def _start_after_image_edit(compose_file: Path, env: UpgradeEnv) -> StartResult:
+def _start_after_image_edit(compose_file: Path, image: str, env: UpgradeEnv) -> StartResult:
     """U2: no data yet and an old image: change the image line and start, no question."""
-    plan_image_edit(compose_file)
-    apply_image_edit(compose_file)
+    plan_image_edit(compose_file, image)
+    apply_image_edit(compose_file, image)
     env.say(f"{compose_file}: the image line now reads {NEW_NEO4J_IMAGE}.")
     return StartResult(env.start(), False, None)
 
@@ -930,15 +1234,40 @@ def _guided_upgrade(compose_file: Path, facts: DataFacts, env: UpgradeEnv) -> St
     _announce(facts, folder, env)
     _ask(env, folder)
     current = _reread_facts(compose_file, facts, env)
-    _stop_and_backup(current, folder, now, env)
-    description = _start_upgraded(compose_file, current, folder, env)
+    original = _read_compose(compose_file)
+    stopped: list[tuple[str, str]] = []
+    try:
+        _stop_and_backup(current, now, env, stopped)
+        _prepare_start(compose_file, current, env)
+    except BaseException as exc:
+        _fail_before_start(exc, stopped, current.target, original, folder, env)
+    description = _start_upgraded(folder, env)
     return StartResult(description, True, folder)
+
+
+def _prepare_start(compose_file: Path, facts: DataFacts, env: UpgradeEnv) -> None:
+    """U3.8: after the backup, check Menhir is still down, then change an old image line."""
+    _require_free_port(env)
+    if classify_image(facts.target.image) == "old":
+        apply_image_edit(compose_file, facts.target.image)
+    env.say(f"starting {reading_image(facts.target)}...")
+
+
+def _require_writable_folder(compose_file: Path) -> None:
+    """The edit needs a temp file next to the compose file; find out before anything is stopped."""
+    try:
+        fd, name = tempfile.mkstemp(prefix=f".{compose_file.name}.", suffix=".tmp", dir=compose_file.parent)
+        os.close(fd)
+        Path(name).unlink()
+    except OSError as exc:
+        raise UpError(f"cannot write in the folder of {compose_file}: {exc}") from exc
 
 
 def _preflight(compose_file: Path, facts: DataFacts, env: UpgradeEnv) -> None:
     """U3.1-2: every refusal that must come before the question and before any stop."""
     if classify_image(facts.target.image) == "old":
-        plan_image_edit(compose_file)
+        plan_image_edit(compose_file, facts.target.image)
+        _require_writable_folder(compose_file)
     _require_terminal(env)
     _require_free_port(env)
     _require_clean_exits(facts.containers)
@@ -966,8 +1295,8 @@ def _require_free_port(env: UpgradeEnv) -> None:
 
 
 def _require_clean_exits(containers: tuple[ContainerInfo, ...]) -> None:
-    """U3.1: a stopped container of this data with a bad exit code must be started first."""
-    for container in containers:
+    """U3.1: a stopped last opener with a bad exit code must be started first."""
+    for container in last_openers(containers):
         if container.running or container.exit_code in (0, 143):
             continue
         name = container.name or container.id
@@ -989,7 +1318,7 @@ def _announce(facts: DataFacts, folder: Path, env: UpgradeEnv) -> None:
     """U3.3: say what was found, that it cannot be undone and where the backup goes."""
     version = _describe_versions(facts.containers)
     env.say(f"found existing Neo4j data for {facts.target.compose_file}: {version}.")
-    env.say(f"starting {NEW_NEO4J_IMAGE} on it converts the data, and that cannot be undone.")
+    env.say(f"starting {reading_image(facts.target)} on it converts the data, and that cannot be undone.")
     env.say(f"the backup goes to {folder}; it holds all memories and keys.")
     env.say("Menhir must be stopped while the upgrade runs.")
     if version == _UNKNOWN_VERSION:
@@ -1010,7 +1339,8 @@ def _ask(env: UpgradeEnv, folder: Path) -> None:
 
 
 def _reread_facts(compose_file: Path, shown: DataFacts, env: UpgradeEnv) -> DataFacts:
-    """U3.4: after the yes the facts must still be the ones the user was shown."""
+    """U3.4: after the yes Menhir is still down and the facts are still the ones the user was shown."""
+    _require_free_port(env)
     facts = gather(compose_file, env.run)
     if _snapshot(facts) != _snapshot(shown) or not _still_guided(facts):
         raise UpError(_CHANGED)
@@ -1040,53 +1370,71 @@ def _snapshot(facts: DataFacts) -> _Snapshot:
     )
 
 
-def _stop_and_backup(facts: DataFacts, folder: Path, now: datetime, env: UpgradeEnv) -> None:
+def _stop_and_backup(
+    facts: DataFacts, now: datetime, env: UpgradeEnv, stopped: list[tuple[str, str]]
+) -> None:
     """U3.5-7: stop the old container, back up the data, prove it stayed stopped."""
-    attempted: list[str] = []
-    try:
-        _stop_running(facts.containers, attempted, env)
-        started = _require_stopped(facts.target, env)
-        image = reading_image(facts.target)
-        make_backup(facts.target, image, env.state_dir, env.env_file, env.run, now)
-        _require_still_stopped(facts.target, started, env)
-    except BaseException as exc:
-        status = _restart_status(attempted, env)
-        note = _partial_note(folder)
-        if isinstance(exc, UpError):
-            raise UpError(f"{exc}; {status}{note}") from exc
-        env.say(f"the upgrade was stopped: {status}{note}.")
-        raise
+    _stop_running(facts.containers, stopped, env)
+    started = _require_stopped(facts.target, [cid for cid, _name in stopped], env)
+    image = reading_image(facts.target)
+    make_backup(facts.target, image, env.state_dir, env.env_file, env.run, now, say=env.say)
+    _require_still_stopped(facts.target, started, env)
 
 
-def _stop_running(containers: tuple[ContainerInfo, ...], attempted: list[str], env: UpgradeEnv) -> None:
-    """U3.5: stop each running container of this data; its id is recorded before the stop."""
-    for container in containers:
-        if not container.running:
-            continue
-        attempted.append(container.id)
+def _stop_running(
+    containers: tuple[ContainerInfo, ...], stopped: list[tuple[str, str]], env: UpgradeEnv
+) -> None:
+    """U3.5: stop each running container of this data; its id and name are recorded before the stop."""
+    running = [container for container in containers if container.running]
+    if running:
+        env.say("stopping the Neo4j container; this can take up to two minutes...")
+    for container in running:
+        stopped.append((container.id, container.name or container.id))
         _docker(env.run, ["docker", "stop", "-t", "120", container.id])
 
 
-def _require_stopped(target: ComposeTarget, env: UpgradeEnv) -> dict[str, str]:
-    """U3.5: inspect again: nothing runs, each exit code is 0 or 143; returns {id: started_at}."""
-    started: dict[str, str] = {}
-    for container in find_containers(target, env.run):
+def _require_stopped(
+    target: ComposeTarget, attempted_ids: list[str], env: UpgradeEnv
+) -> dict[str, str]:
+    """U3.5: inspect again: nothing runs and the last openers exited cleanly; {id: started_at}."""
+    containers = find_containers(target, env.run)
+    for container in containers:
         _require_container_down(container)
-        started[container.id] = container.started_at
-    return started
+    for container in _exit_checked(containers, attempted_ids):
+        _require_clean_exit(container)
+    return {container.id: container.started_at for container in containers}
+
+
+def _exit_checked(
+    containers: tuple[ContainerInfo, ...], attempted_ids: list[str]
+) -> tuple[ContainerInfo, ...]:
+    """U3.5: whose exit code matters now: the last openers and the containers this run stopped."""
+    opener_ids = {container.id for container in last_openers(containers)}
+    return tuple(
+        container
+        for container in containers
+        if container.ran and (container.id in opener_ids or container.id in attempted_ids)
+    )
 
 
 def _require_container_down(container: ContainerInfo) -> None:
-    """Stop unless the container is down and its exit code is 0 or 143."""
+    """Stop unless the container is down."""
+    if not container.running:
+        return
     name = container.name or container.id
-    if container.running:
-        raise UpError(f"the container {name} is still running after docker stop; nothing was backed up.")
-    if container.exit_code not in (0, 143):
-        raise UpError(
-            f"the container {name} exited with code {container.exit_code} instead of 0 or 143; "
-            f"nothing was backed up. Run `docker start {name}`, wait until it is up, then run this "
-            "command again."
-        )
+    raise UpError(f"the container {name} is still running after docker stop; nothing was backed up.")
+
+
+def _require_clean_exit(container: ContainerInfo) -> None:
+    """Stop unless the container exited with 0 or 143."""
+    if container.exit_code in (0, 143):
+        return
+    name = container.name or container.id
+    raise UpError(
+        f"the container {name} exited with code {container.exit_code} instead of 0 or 143; "
+        f"nothing was backed up. Run `docker start {name}`, wait until it is up, then run this "
+        "command again."
+    )
 
 
 def _require_still_stopped(target: ComposeTarget, started: dict[str, str], env: UpgradeEnv) -> None:
@@ -1101,11 +1449,9 @@ def _require_still_stopped(target: ComposeTarget, started: dict[str, str], env: 
         )
 
 
-def _start_upgraded(compose_file: Path, facts: DataFacts, folder: Path, env: UpgradeEnv) -> str:
-    """U3.8: change an old image line, then start. The old container is never restarted."""
+def _start_upgraded(folder: Path, env: UpgradeEnv) -> str:
+    """U3.8: the point of no return: start the new version. The old container is never restarted."""
     try:
-        if classify_image(facts.target.image) == "old":
-            apply_image_edit(compose_file)
         return env.start()
     except BaseException as exc:
         note = _after_stop_note(folder)
@@ -1123,14 +1469,89 @@ def _after_stop_note(folder: Path) -> str:
     )
 
 
-def _restart_status(attempted: list[str], env: UpgradeEnv) -> str:
-    """U3.9: start every container this run stopped, and say how that went."""
-    if not attempted:
+def _fail_before_start(
+    exc: BaseException,
+    stopped: list[tuple[str, str]],
+    target: ComposeTarget,
+    original: bytes,
+    folder: Path,
+    env: UpgradeEnv,
+) -> NoReturn:
+    """U3.9: a failure or Ctrl-C before `env.start()`: bring the old Neo4j back, say so, re-raise."""
+    status, second = _restore(stopped, target, original, env)
+    text = f"{status}; the data was not converted{_partial_note(folder)}"
+    if second is None and isinstance(exc, UpError):
+        raise UpError(f"{exc}; {text}") from exc
+    env.say(f"the upgrade was stopped: {text}.")
+    if second is not None:
+        raise second from exc
+    raise exc
+
+
+def _restore(
+    stopped: list[tuple[str, str]], target: ComposeTarget, original: bytes, env: UpgradeEnv
+) -> tuple[str, BaseException | None]:
+    """The restart status, and the second interruption when the restart itself was interrupted."""
+    try:
+        # First: a compose file left on the new image would convert the data on the next plain `up`.
+        warning = _undo_image_edit(target, original)
+        return warning + _restart_status(stopped, target, env), None
+    except BaseException as second:
+        names = " ".join(name for _cid, name in stopped)
+        return f"Neo4j may still be stopped (the restart was interrupted); run `docker start {names}`", second
+
+
+def _restart_status(stopped: list[tuple[str, str]], target: ComposeTarget, env: UpgradeEnv) -> str:
+    """U3.9: restart every container this run asked to stop, and say what was observed."""
+    if not stopped:
         return "no container had been stopped"
-    failed = [cid for cid in attempted if not _try_docker(env.run, ["docker", "start", cid])]
-    if not failed:
-        return "the stopped Neo4j container was started again"
-    return f"could not start {', '.join(failed)} again (run `docker start {failed[0]}`)"
+    skip = {cid for cid, _name in stopped}
+    problems = {name: _restart_one(cid, target, skip, env) for cid, name in stopped}
+    back = [name for name, problem in problems.items() if problem is None]
+    parts = [f"the stopped Neo4j container {', '.join(back)} was started again"] if back else []
+    for name, problem in problems.items():
+        if problem is not None:
+            parts.append(f"Neo4j is stopped ({problem}); run `docker start {name}` when it is safe")
+    return "; ".join(parts)
+
+
+def _restart_one(cid: str, target: ComposeTarget, skip: set[str], env: UpgradeEnv) -> str | None:
+    """Stop (so an interrupted stop finishes), then start and watch; None when it is running."""
+    _try_docker(env.run, ["docker", "stop", "-t", "120", cid])
+    blocker = _other_running(target, skip, env)
+    if blocker:
+        return f"{blocker} is running on the same data"
+    _try_docker(env.run, ["docker", "start", cid])
+    return None if _observe_running(cid, env) else "it did not start"
+
+
+def _other_running(target: ComposeTarget, skip: set[str], env: UpgradeEnv) -> str:
+    """The name of another running container that uses this data, or an empty string."""
+    try:
+        found = find_containers(target, env.run)
+    except Exception:
+        return ""
+    return next((c.name or c.id for c in found if c.running and c.id not in skip), "")
+
+
+def _observe_running(cid: str, env: UpgradeEnv) -> bool:
+    """True when `docker inspect` shows the container running, after a few short polls."""
+    for poll in range(_RESTART_POLLS):
+        if _is_running_now(cid, env):
+            return True
+        if poll < _RESTART_POLLS - 1:
+            env.sleep(_RESTART_POLL_SECONDS)
+    return False
+
+
+def _is_running_now(cid: str, env: UpgradeEnv) -> bool:
+    """`State.Running` of one container as docker reports it now; any trouble means no."""
+    try:
+        result = _docker_run(env.run, ["docker", "inspect", cid])
+        entries = json.loads(result.stdout) if result.returncode == 0 else []
+        return bool(_map_of(_map_of(entries[0]).get("State")).get("Running")) if entries else False
+    except Exception:
+        return False
 
 
 def _try_docker(run: Run, argv: list[str]) -> bool:
@@ -1147,8 +1568,10 @@ def _partial_note(folder: Path) -> str:
 
 
 def _describe_versions(containers: tuple[ContainerInfo, ...]) -> str:
-    """The Neo4j versions that opened this data, or that we could not tell."""
-    versions = sorted({container.version for container in containers if container.version is not None})
+    """The Neo4j versions of the last openers, or that we could not tell."""
+    versions = sorted(
+        {c.version for c in last_openers(containers) if c.version is not None}
+    )
     if not versions:
         return _UNKNOWN_VERSION
     return ", ".join(f"Neo4j {major}.{minor}" for major, minor in versions)
@@ -1159,11 +1582,20 @@ def _describe_versions(containers: tuple[ContainerInfo, ...]) -> str:
 
 def check_report(compose_file: Path, run: Run) -> str | None:
     """U5 --check: read-only. One sentence when a real run would ask and back up first."""
+    try:
+        return _check_body(compose_file, run)
+    except _Refusal as exc:
+        return f"the real run `menhir up --compose-neo4j` would stop: {exc}"
+
+
+def _check_body(compose_file: Path, run: Run) -> str | None:
+    """What the real run would do for this compose file: None when it just starts."""
     target = read_target(compose_file, run)
     if target.data_kind is None or not _data_source_exists(target, run):
         return None
     containers = find_containers(target, run)
     if is_proven_new(containers):
+        _refuse_old_image(target)
         return None
     return _check_sentence(target, containers)
 
@@ -1206,6 +1638,7 @@ __all__ = [
     "guided_start",
     "has_data",
     "is_proven_new",
+    "last_openers",
     "make_backup",
     "plan_image_edit",
     "read_target",
