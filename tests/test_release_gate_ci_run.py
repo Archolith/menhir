@@ -42,7 +42,7 @@ STDIO_ONLY = {
 }
 FULL = {
     **dict.fromkeys(gate.FULL_SUITE_JOBS, "success"),
-    **{f"online-shard ({n}/4)": "success" for n in range(1, 5)},
+    **{f"online-shard ({n}/6)": "success" for n in range(1, 7)},
     "section-audit": "success", "stdio-e2e": "skipped",
 }
 
