@@ -26,6 +26,7 @@ from .registry import (
     validate_registry,
 )
 from .report import build_impact, build_report, render_impact_text, render_markdown
+from .verification import attach_result, dependencies
 
 
 def _write(text: str) -> None:
@@ -131,6 +132,10 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot.add_argument("unit_id")
     snapshot.add_argument("--audit", action="append", default=[], help="Audit code(s) to cover; repeat or comma-separate (required)")
     snapshot.add_argument("--evidence", action="append", default=[], help="Extra tracked evidence path to fingerprint; repeatable")
+    snapshot.add_argument("--test", help="Exact pytest node ID for a local attempt at --ref")
+    snapshot.add_argument("--local-result", choices=("pass", "fail", "blocked"),
+                          help="Observed result. Only an environment block triggers GitHub lookup")
+    snapshot.add_argument("--ci-job", default="", help="Required job name prefix for a blocked test")
     snapshot.add_argument("--format", choices=("text", "json"), default="json")
 
     report = sub.add_parser("report", help="Print coverage, staleness and findings from filed evidence records")
@@ -168,6 +173,9 @@ def _snapshot_text(record: dict[str, Any]) -> None:
         f"file the completed record as .agent/audit/records/{record.get('review_uuid')}.json",
         "complete reviewer, verdicts, findings and unknowns first; a snapshot never certifies a review",
     ]
+    for item in evidence.get("test_results", []):
+        lines.append(f"{item.get('verification', item['result'])} {item['command']}")
+    lines.extend(record.get("unknowns", []))
     _write("\n".join(lines) + "\n")
 
 
@@ -267,7 +275,14 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write(f"error: unknown audit code(s): {', '.join(unknown_audits)}\n")
             return 2
         try:
-            record = build_snapshot(inventory, data, args.unit_id, audits, args.evidence or None)
+            if bool(args.test) != bool(args.local_result) or (args.ci_job and args.local_result != "blocked"):
+                raise GitEvidenceError("pair --test and --local-result. Use --ci-job only with blocked")
+            extra = list(args.evidence)
+            if args.test:
+                extra.extend(dependencies(inventory, args.test))
+            record = build_snapshot(inventory, data, args.unit_id, audits, extra)
+            if args.test:
+                attach_result(record, args.test, args.local_result, args.ci_job)
         except GitEvidenceError as exc:
             sys.stderr.write(f"error: {exc}\n")
             return 2

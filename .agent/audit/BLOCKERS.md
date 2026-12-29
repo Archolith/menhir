@@ -25,4 +25,6 @@ The [S1.1.6 review](records/d28f9397-2c5d-4467-9eab-807ab80df5aa.json) distingui
 
 ## Maintenance
 
+Before adding an environment blocker, [check the exact test in CI](README.md#before-filing-a-blocked-test) with the pinned snapshot. Record the result or the lookup limitation.
+
 At each chunk, check the governing verdict for each unit and audit code, including earlier checks affected by shared changes. Add new blockers, update partial progress, and advance the reviewed scope. When evidence settles a check, file a superseding review and move the row to a resolved section with the date, verdict and record link. A failed check still needs a finding even when the blocker is cleared.
