@@ -24,12 +24,12 @@ class Neo4jServerTooOld(RuntimeError):
         self.found = found
         self.readable = readable
         shown = (
-            f"Neo4j {found}"
+            f"this server is Neo4j {found}"
             if readable
-            else f"a server whose version could not be read (reported {found!r})"
+            else f"this server's version could not be read (reported {found!r})"
         )
         super().__init__(
-            f"Menhir needs Neo4j {_MIN_TEXT} or newer; this server is {shown}. "
+            f"Menhir needs Neo4j {_MIN_TEXT} or newer; {shown}. "
             "Menhir changed nothing in the database. "
             "Upgrade Neo4j first: see docs/post-install.md, 'Moving from Neo4j 5' "
             f"({_DOCS_URL})."

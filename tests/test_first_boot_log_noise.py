@@ -8,6 +8,7 @@ properties that do not exist yet on an empty graph, and Graphiti's
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -26,7 +27,7 @@ def test_menhir_drivers_disable_unrecognized_notifications_only(monkeypatch: pyt
         @staticmethod
         def driver(uri, **kwargs):
             seen.update(kwargs)
-            return object()
+            return SimpleNamespace(get_server_info=lambda: SimpleNamespace(agent="Neo4j/2026.11.0"))
 
     import menhir.infrastructure.neo4j as neo4j_module
 

@@ -14,6 +14,8 @@ retries, backoff and every statement the mutation issues.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from menhir.infrastructure import neo4j as n4
@@ -128,7 +130,7 @@ def test_driver_is_built_with_auto_commit_retries_disabled(monkeypatch):
     def _fake_driver(uri, **kwargs):
         captured["uri"] = uri
         captured.update(kwargs)
-        return object()
+        return SimpleNamespace(get_server_info=lambda: SimpleNamespace(agent="Neo4j/2026.11.0"))
 
     monkeypatch.setattr(n4, "GraphDatabase", type("G", (), {"driver": staticmethod(_fake_driver)}))
     repo = n4.Neo4jRepository(uri="bolt://x", database="neo4j", user="u", password="p")

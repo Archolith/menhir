@@ -25,6 +25,7 @@ class TestDriverDoubleLocking:
     def test_single_thread_creates_one_driver(self):
         repo = _make_repo()
         mock_driver = MagicMock()
+        mock_driver.get_server_info.return_value.agent = "Neo4j/2026.11.0"
         with patch("menhir.infrastructure.neo4j.GraphDatabase") as gdb:
             gdb.driver.return_value = mock_driver
             d1 = repo._get_driver()
@@ -35,6 +36,7 @@ class TestDriverDoubleLocking:
     def test_concurrent_threads_create_one_driver(self):
         repo = _make_repo()
         mock_driver = MagicMock()
+        mock_driver.get_server_info.return_value.agent = "Neo4j/2026.11.0"
         call_count = 0
         barrier = threading.Barrier(4)
 

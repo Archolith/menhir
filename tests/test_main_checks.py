@@ -46,6 +46,9 @@ class _FakeNeo4jRecord:
 
 
 class _FakeNeo4jDriver:
+    def get_server_info(self) -> SimpleNamespace:
+        return SimpleNamespace(agent="Neo4j/2026.11.0")
+
     def __init__(self, ok_value: Any = 1):
         self.ok_value = ok_value
 
