@@ -56,7 +56,7 @@
     },
     {
       "id": "I3",
-      "text": "Ranking is deterministic and does not depend on the backend or on row order: score descending, then the field texts, then uuid. Duplicate uuids keep their first rank and the limit is applied after ranking."
+      "text": "Ranking is deterministic and does not depend on the backend or on row order: score descending, then the field texts, then uuid. Duplicate uuids keep their first rank and the limit is applied after ranking. Which stored row is returned for a duplicated uuid is the database's choice."
     },
     {
       "id": "I4",
@@ -64,31 +64,31 @@
     },
     {
       "id": "I5",
-      "text": "Stop words select rows only on the entity lane, and only as whole words between spaces or at a field's ends; on the other lanes they add to the score but do not select. A query with only stop words matches on them. Queries keep at most 128 distinct words."
+      "text": "Stop words select rows only on the entity lane, and only as whole words between spaces or at a field's ends; on the other lanes they add to the score but do not select. A query with only stop words matches on them. Queries keep at most 128 distinct words. A stop word beside punctuation, a tab or a line break does not select the row; it still scores if another word selects it."
     },
     {
       "id": "I6",
-      "text": "The first search of a lane waits for its statistics and gets the error if the build fails. A stale set (row count moved by more than 1%, or older than max(5 s, 100 build times)) is rebuilt before the answer up to 5000 rows and in the background above that; a failed refresh serves the old set for 60 s before another try."
+      "text": "Every search first reads the lane's row count and gets the error if that read fails, even with a set in memory. The first search of a lane waits for its statistics and gets the error if the build fails; with no set there is no pause between tries. A stale set (row count moved by more than 1%, or older than max(5 s, 100 build times)) is rebuilt before the answer up to 5000 rows, waiting up to 60 s per page, and in the background above that; after a failed refresh the old set is served for 60 s before another try."
     },
     {
       "id": "I7",
-      "text": "A statistics build is single flight per lane and event loop, is not cancelled by a waiting search that is, and never replaces a set from a later-started build. close() cancels and awaits the unfinished builds of the running loop."
+      "text": "A statistics build is single flight per lane and event loop, is not cancelled by a waiting search that is, and never replaces a set from a later-started build. close() cancels and awaits the unfinished builds of the running loop. There is no closed state: a later search starts a new build. A search waiting for a build that close() cancels gets CancelledError."
     },
     {
       "id": "I8",
-      "text": "Statistics are whole-database counts, so another namespace's text can change a score but its text, uuids and words are never returned or logged; words are kept as hash(word) with a row count, and only when two or more rows hold them. Erased text leaves the counts at the next refresh."
+      "text": "Statistics are whole-database counts, so another namespace's text can change a score but its text, uuids and words are never returned or logged; words are kept as hash(word) with a row count, and only when two or more rows hold them. Erased text leaves the counts when a search finds the set stale and a rebuild finishes. After an erase of at most 1% of the lane's rows that takes at least max(5 s, 100 build times), and longer if nobody searches or refreshes fail. Until then only the hash and its row count remain, in memory."
     },
     {
       "id": "I9",
-      "text": "At most four keyword searches per interface instance and event loop run at once; the slot is released on error and cancellation and is not held while waiting for statistics."
+      "text": "At most four keyword searches per interface instance and event loop run at once; the slot is released on error and cancellation and is not held while waiting for statistics. A cancelled search frees its slot while its ranking thread still runs, so more than four rankings can overlap."
     },
     {
       "id": "I10",
-      "text": "Without a bound ranking hook a lane runs live. A served ranking is loaded by uuid inside group_ids in the served order, and uuids that cannot be loaded go to unavailable(), which may refuse. Only the entity and fact lanes have the seam; the replay key keeps property_filters=null so older recordings still match."
+      "text": "Without a bound ranking hook a lane runs live. A served ranking is loaded by uuid inside group_ids in the served order, and uuids that cannot be loaded go to unavailable(), which may refuse. Only the entity and fact lanes have the seam; the replay key keeps property_filters=null so older recordings still match. The served rows are not checked against the search filter; the filter is part of the replay key."
     },
     {
       "id": "I11",
-      "text": "Step records are off unless a process-wide sink is installed; a record holds hashes, uuids, group ids, counts and times, a failure only lane, backend, duration and exception type. A fault in the sink or in hashing never reaches the search, and the scoped row count runs only when a sink is installed."
+      "text": "Step records are off unless a process-wide sink is installed; a record holds hashes, uuids, group ids, counts and times, a failure only lane, backend, duration and exception type. A fault in the sink or in hashing never reaches the search, and the scoped row count runs only when a sink is installed. With a sink installed, a failing scoped count fails the search."
     }
   ],
   "audits": [
