@@ -327,6 +327,58 @@ def exercise(root, large):
     current = scan(root, claim, "artifact-only")
     refresh(claim, current, after, artifact=after + "new build")
     assert evidence(root, uid, "artifact-only") == pairs(after)
+
+    from menhir.infrastructure.structure_proof_bulk import (
+        ProofRow,
+        inspect_manifest,
+        refresh_bulk,
+    )
+
+    def records():
+        path = {x.name: x for x in current.symbols if x.parent == "Probe"}
+        for name, x in sorted(
+            path.items(), key=lambda item: item[1].file_path + "::Probe." + item[0]
+        ):
+            targets = tuple(
+                (path[t].file_path + "::Probe." + t, t == "right")
+                for a, t in (p.split("->") for p in pairs(after))
+                if a == name
+            )
+            yield ProofRow(x.file_path + "::Probe." + name, x.proof_hash, targets)
+
+    current = scan(root, claim, "bulk")
+    kw = dict(
+        project=current.name,
+        generation=current.scan_generation,
+        artifact="b" * 64,
+        revision="v1",
+        export_revision="v1",
+        rows=records,
+        expected=inspect_manifest(records),
+        budget=3,
+    )
+
+    def interrupt(n, l):
+        raise InterruptedError
+
+    try:
+        refresh_bulk(r, claim, **kw, progress=interrupt)
+    except InterruptedError:
+        pass
+    else:
+        raise AssertionError("no interrupt")
+    assert answer(claim) == ProofResult("stale")
+    # A surplus edge and a wrong statement flag must be repaired by replacement.
+    q(
+        "MATCH (s:Entity {structure_project_id:$id,structure_path:'Target.lean::Probe.target'})-[e:PROOF_USES]->(t), (u:Entity {structure_project_id:$id,structure_path:'Base.lean::Probe.left'}) SET e.in_statement=false CREATE (s)-[:PROOF_USES]->(u)",
+        id=uid,
+    )
+    for _ in range(2):
+        refresh_bulk(r, claim, **kw)
+        assert answer(claim) == ProofResult("current", ("Base.lean::Probe.right",))
+        assert evidence(root, uid, "bulk") == pairs(after)
+        assert snapshot(uid)["target"]["edges"][0][2] == {"in_statement": True}
+    reject(lambda: refresh_bulk(r, claim, **{**kw, "artifact": "f" * 64}))
     return uid, root, claim
 
 

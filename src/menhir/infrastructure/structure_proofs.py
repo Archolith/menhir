@@ -106,12 +106,12 @@ def publish_compiled_proofs(
         updated = tx.execute(
             """
             MATCH (p:Entity {structure_project_id: $id, structure_path: '.'})
-            WHERE p.proof_scan_generation = $generation AND p.partial_index = false
+            WHERE p.proof_scan_generation = $generation AND p.partial_index = false AND p.proof_loading IS NULL
               AND (p.proof_artifact_generation IS NULL OR p.proof_artifact_generation <> $generation
                    OR p.proof_artifact = $artifact)
               AND (p.proof_artifact IS NULL OR p.proof_artifact <> $artifact OR p.proof_batch = $batch)
             SET p.proof_artifact_generation = $generation, p.proof_artifact = $artifact,
-                p.proof_batch = $batch, p.proof_claim = $claim
+                p.proof_batch = $batch, p.proof_claim = $claim, p.proof_bulk = null
             WITH p
             UNWIND $sources AS src
             MATCH (n:Entity {structure_project_id: $id, structure_path: src.path})
@@ -133,8 +133,9 @@ def publish_compiled_proofs(
             raise StaleStructureScan("Proof source or published generation changed")
         omitted = tx.execute(
             """
-            MATCH (n:Entity {structure_project_id: $id, proof_state: 'current'})
-            WHERE n.proof_artifact <> $artifact OR n.proof_generation <> $generation
+            MATCH (n:Entity {structure_project_id: $id})
+            WHERE n.proof_state IN ['current','projected']
+              AND (n.proof_artifact IS NULL OR n.proof_artifact <> $artifact OR n.proof_generation <> $generation)
             RETURN n.structure_path AS missing LIMIT 1
             """, scope,
         )
@@ -180,12 +181,15 @@ def read_compiled_proof(
         MATCH (n:Entity {structure_project_id: $id, structure_path: $path})
         WHERE n.structure_role = 'symbol' AND n.proof_state IS NOT NULL
         WITH n, CASE
-          WHEN p.partial_index OR p.proof_scan_generation IS NULL
+          WHEN p.proof_loading IS NOT NULL OR p.partial_index OR p.proof_scan_generation IS NULL
             OR p.proof_scan_generation <> i.structure_scan_generation THEN 'stale'
           WHEN n.proof_state = 'pending' THEN 'pending'
-          WHEN n.proof_state = 'current' AND p.proof_claim = $claim
-            AND n.proof_artifact = p.proof_artifact AND n.proof_generation = p.proof_artifact_generation
-            AND ($artifact IS NULL OR n.proof_artifact = $artifact) THEN 'current'
+          WHEN n.proof_state IN ['current','projected'] AND p.proof_claim = $claim
+            AND (p.proof_bulk = true OR n.proof_artifact = p.proof_artifact)
+            AND n.proof_generation = p.proof_artifact_generation
+            AND ($artifact IS NULL OR p.proof_artifact = $artifact)
+            THEN CASE WHEN p.proof_bulk AND p.proof_revision <> p.proof_export_revision
+                      THEN 'projected' ELSE 'current' END
           ELSE 'stale' END AS state
         OPTIONAL MATCH (n)-[:PROOF_USES]->(target:Entity {structure_project_id: $id})
         WHERE state = 'current' AND target.structure_role = 'symbol'
