@@ -209,6 +209,18 @@ def _check_record_fields(diags: list[Diagnostic], file: str, ident: str, obj: di
             _diag(diags, file, ident, key, "Add the required field")
 
 
+def _valid_scope(value: object, audits: set[str]) -> bool:
+    return (
+        isinstance(value, list) and bool(value)
+        and all(isinstance(code, str) and code in audits for code in value)
+        and len(set(value)) == len(value)
+    )
+
+
+def _shared_files(unit: dict[str, object]) -> set[str]:
+    return {path for key in ("owns", "watches", "tests") for path in registry_string_list(unit.get(key))}
+
+
 def validate_records(inventory: Inventory, registry: RegistryData, loaded: LoadedRecords) -> list[Diagnostic]:
     diags: list[Diagnostic] = list(loaded.load_diags)
     codes = set(_taxonomy_codes(registry))
@@ -354,9 +366,17 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                     _diag(diags, rel, ident, item, "Each evidence file must be an object with path and blob")
                     continue
                 for key in sorted(item):
-                    if key not in {"path", "blob"}:
+                    if key not in {"path", "blob", "audits"}:
                         _diag(diags, rel, ident, key, "Remove unexpected evidence-file field")
                 path = item.get("path")
+                if "audits" in item:
+                    if not isinstance(unit, str) or not _valid_scope(item["audits"], audit_set):
+                        _diag(diags, rel, ident, path, "Scope extra files to a nonempty, unique subset of the unit review's audits")
+                    elif unit in registry.units_by_id:
+                        definition = registry.units_by_id[unit]
+                        if (evidence.get("unit_definition_digest") == unit_definition_digest(definition)
+                                and isinstance(path, str) and path in _shared_files(definition)):
+                            _diag(diags, rel, ident, path, "Required unit evidence must stay shared")
                 reason = _path_format_reason(path)
                 if reason:
                     _diag(diags, rel, ident, path, f"Fix the evidence path: {reason}")
@@ -574,6 +594,8 @@ def build_snapshot(
     unit_id: str,
     audits: list[str],
     extra_evidence: list[str] | None = None,
+    *,
+    scoped_evidence: dict[str, list[str]] | None = None,
 ) -> dict[str, object]:
     """Print-ready record template for one unit at this inventory snapshot.
 
@@ -582,21 +604,25 @@ def build_snapshot(
     clean reviewed commit (``--ref``) before filing the record on top of it.
     """
     unit = registry.units_by_id[unit_id]
-    for path in extra_evidence or []:
+    shared = _shared_files(unit) | set(extra_evidence or [])
+    scopes = scoped_evidence or {}
+    for path, codes in scopes.items():
+        if path in shared:
+            raise GitEvidenceError(f"cannot narrow shared evidence: {path}")
+        if not _valid_scope(codes, set(audits)):
+            raise GitEvidenceError(f"invalid audit scope for {path}: choose codes from --audit")
+    evidence_paths = sorted(shared | set(scopes))
+    files: list[dict[str, object]] = []
+    for path in evidence_paths:
         if _is_self_invalidating(path):
             raise GitEvidenceError(f"evidence path is self-invalidating and cannot be fingerprinted: {path}")
-    evidence_paths = sorted(
-        set(registry_string_list(unit.get("owns")))
-        | set(registry_string_list(unit.get("watches")))
-        | set(registry_string_list(unit.get("tests")))
-        | set(extra_evidence or [])
-    )
-    files: list[dict[str, str]] = []
-    for path in evidence_paths:
         blob = inventory.blobs.get(path)
         if blob is None:
             raise GitEvidenceError(f"evidence path is not tracked in this snapshot: {path}")
-        files.append({"path": path, "blob": blob})
+        item: dict[str, object] = {"path": path, "blob": blob}
+        if path in scopes:
+            item["audits"] = sorted(scopes[path])
+        files.append(item)
     reviewed_commit = inventory.ref or try_resolve_ref(inventory.root, "HEAD")
     if reviewed_commit is None:
         raise GitEvidenceError("cannot resolve HEAD for the snapshot reviewed_commit")
@@ -671,7 +697,9 @@ def _record_freshness(
     unit_obj: dict[str, object] | None,
     current_callers: set[str] | None,
     cache: dict[str, Inventory | None],
+    registries: dict[str, RegistryData],
     shallow: bool = False,
+    unrelated: frozenset[str] = frozenset(),
 ) -> tuple[str, list[str]]:
     if shallow:
         return "unknown", ["repository is shallow; reviewed-commit proof unavailable"]
@@ -680,7 +708,9 @@ def _record_freshness(
     if historical is None:
         return "unknown", [f"reviewed commit unavailable: {sha}"]
     try:
-        hist_registry = load_registry(historical)
+        if sha not in registries:
+            registries[sha] = load_registry(historical)
+        hist_registry = registries[sha]
     except GitEvidenceError:
         return "unknown", [f"reviewed commit {sha} predates the audit registry; historical proof unavailable"]
     unknown_reasons: list[str] = []
@@ -694,12 +724,8 @@ def _record_freshness(
         stale_reasons.append("unit definition changed")
     record_unit = record.get("unit") if isinstance(record.get("unit"), str) else None
     hist_unit = hist_registry.units_by_id.get(str(record_unit)) if record_unit else None
+    required = _shared_files(hist_unit) if hist_unit is not None else set()
     if hist_unit is not None:
-        required = (
-            set(registry_string_list(hist_unit.get("owns")))
-            | set(registry_string_list(hist_unit.get("watches")))
-            | set(registry_string_list(hist_unit.get("tests")))
-        )
         have = {
             str(item.get("path"))
             for item in (evidence.get("files") if isinstance(evidence.get("files"), list) else [])
@@ -713,6 +739,12 @@ def _record_freshness(
         path, blob = str(item.get("path")), str(item.get("blob"))
         if historical.blobs.get(path) != blob:
             unknown_reasons.append(f"evidence blob for {path} does not match reviewed commit {sha}")
+        # Always verify historical proof, even for another check's extra file.
+        if "audits" in item and (hist_unit is None or path in required or
+                not _valid_scope(item["audits"], set(registry_string_list(record.get("audits"))))):
+            unknown_reasons.append(f"invalid evidence scope: {path}")
+        elif path in unrelated:
+            continue
         if path not in inventory.tracked:
             stale_reasons.append(f"evidence file missing: {path}")
         elif inventory.blobs.get(path) != blob:
@@ -757,7 +789,8 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
     records = [r.data for r in loaded.records if isinstance(r.data, dict) and _is_uuid(r.data.get("review_uuid"))]
     codes = _taxonomy_codes(registry)
     cache: dict[str, Inventory | None] = {}
-    freshness_cache: dict[tuple[str, str | None], tuple[str, list[str]]] = {}
+    registries: dict[str, RegistryData] = {}
+    freshness_cache: dict[tuple[str, str | None, frozenset[str]], tuple[str, list[str]]] = {}
     shallow = is_shallow_repository(inventory.root)
     callers_cache: dict[str, set[str]] = {}
 
@@ -778,12 +811,22 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
         sorted({p for u in registry.units_by_id.values() for p in registry_string_list(u.get("owns"))})
     )
 
-    def freshness_for(record: dict[str, object], unit_id: str | None, callers: set[str] | None) -> tuple[str, list[str]]:
-        key = (str(record.get("review_uuid")), unit_id)
+    def freshness_for(
+        record: dict[str, object], unit_id: str | None, callers: set[str] | None, audit: str | None,
+    ) -> tuple[str, list[str]]:
+        # Reuse the same evaluation for checks with identical input sets.
+        evidence = record.get("evidence")
+        files = evidence.get("files") if isinstance(evidence, dict) else None
+        unrelated = frozenset(
+            str(item.get("path")) for item in (files if isinstance(files, list) else [])
+            if audit and isinstance(item, dict) and isinstance(item.get("audits"), list)
+            and audit not in item["audits"]
+        )
+        key = (str(record.get("review_uuid")), unit_id, unrelated)
         if key not in freshness_cache:
             unit_obj = registry.units_by_id.get(unit_id) if unit_id else None
             freshness_cache[key] = _record_freshness(
-                inventory, registry, record, unit_obj, callers, cache, shallow=shallow
+                inventory, registry, record, unit_obj, callers, cache, registries, shallow=shallow, unrelated=unrelated
             )
         return freshness_cache[key]
 
@@ -802,7 +845,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
         )
         if verdict in ("not_run", "blocked"):
             return "unknown", [f"verdict {verdict}; review not completed"]
-        return freshness_for(governing, unit_id, callers)
+        return freshness_for(governing, unit_id, callers, code)
 
     units_payload: list[dict[str, object]] = []
     for unit_id in sorted(registry.units_by_id):
@@ -962,7 +1005,7 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             callers = callers_for(registry_string_list(registry.units_by_id[origin_unit].get("owns")))
         else:
             callers = None
-        entry["origin_state"] = freshness_for(origin, origin_unit, callers)[0]
+        entry["origin_state"] = freshness_for(origin, origin_unit, callers, entry["audit"])[0]
 
     cell_counts: dict[str, int] = {}
     for unit in units_payload:

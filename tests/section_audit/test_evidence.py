@@ -591,3 +591,56 @@ class TestRealEvidenceLive:
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"
         assert files[real_owned] == inv.blobs[real_owned]
+
+
+def test_scoped_extra_files_and_finding_freshness(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build_repo(tmp_path)
+    path = "tests/test_extra.py"
+    write_file(root, path, "# extra\n")
+    commit_all(root, "add extra test")
+    args = ["--root", str(root), "--ref", "HEAD", "snapshot", "S3.5.1", "--audit", "A02,A11"]
+    assert cli_main([*args, "--evidence-for", f"A11={path}"]) == 0
+    record = json.loads(capsys.readouterr().out)
+    uuid = record["review_uuid"]
+    record["reviewer"] = REVIEWER
+    record["verdicts"] = [
+        {"audit": code, "verdict": "fail" if code == "A02" else "pass", "notes": "checked"}
+        for code in record["audits"]
+    ]
+    record["findings"] = [{
+        "finding_id": f"{uuid}/F01", "audit": "A02", "status": "open",
+        "summary": "synthetic defect", "resolution_review_uuid": None,
+    }]
+    rel = f".agent/audit/records/{uuid}.json"
+    save_json(root, rel, record)
+    commit_all(root, "file scoped review")
+    write_file(root, path, "# changed\n")
+    cov = coverage_for(root)
+    assert cell_for(cov, "S3.5.1", "A02")["state"] == "current"
+    assert cov["findings"][0]["origin_state"] == "current"
+    assert cell_for(cov, "S3.5.1", "A11")["state"] == "stale"
+    stage(root, path)
+    write_file(root, AUTHORITY, "# changed shared code\n")
+    cov = coverage_for(root)
+    assert cell_for(cov, "S3.5.1", "A02")["state"] == "stale"
+    assert cov["findings"][0]["origin_state"] == "stale"
+    extra = next(item for item in record["evidence"]["files"] if item["path"] == path)
+    extra["blob"] = "0" * 40
+    save_json(root, rel, record)
+    assert cell_for(coverage_raw(root), "S3.5.1", "A02")["state"] == "unknown"
+
+
+def test_scope_cannot_hide_required_files_or_use_unknown_codes(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    args = ["--root", str(root), "snapshot", "S1.3.5", "--audit", "A01"]
+    for spec in (f"A01={OWNED}", "A01=tests/test_owned.py", f"A11={AUTHORITY}", f"={AUTHORITY}", f"A01,A01={AUTHORITY}"):
+        assert cli_main([*args, "--evidence-for", spec]) == 2
+    assert cli_main([*args, "--evidence", AUTHORITY, "--evidence-for", f"A01={AUTHORITY}"]) == 2
+    uuid, record = write_record(root, "S1.3.5", ["A01"])
+    item = next(f for f in record["evidence"]["files"] if f["path"] == OWNED)
+    item["audits"] = ["A01"]
+    save_json(root, f".agent/audit/records/{uuid}.json", record)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any("must stay shared" in d.action for d in diags)
+    assert cell_for(coverage_raw(root), "S1.3.5", "A01")["state"] == "unknown"
