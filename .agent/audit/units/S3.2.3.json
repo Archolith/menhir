@@ -25,6 +25,7 @@
     "src/menhir/services/recall_support_adjacency.py#RecallAdjacencyMixin._post_recall_updates"
   ],
   "tests": [
+    "tests/infrastructure/test_adjacency_read_uses_uuid_index_online.py",
     "tests/infrastructure/test_cf75_batched_recall_round_trips.py",
     "tests/infrastructure/test_recall_write_scope.py",
     "tests/test_cf247_adjacency_edge_types.py",
