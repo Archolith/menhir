@@ -326,7 +326,7 @@ def test_fetch_adjacency_pairs_returns_connected_pairs() -> None:
     assert result[0]["weight"] == 1.5
     # CF-247 typed this pattern deliberately: it was `-[r]-`, which made every relationship type
     # in the graph establish adjacency. The types now come from `ADJACENCY_EDGE_TYPES`.
-    assert f"MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)" in neo4j.calls[0]["query"]
+    assert f"MATCH (a:Entity)-[r:{adjacency_edge_pattern()}]-(b:Entity)" in neo4j.calls[0]["query"]
 
 
 @pytest.mark.unit

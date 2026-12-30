@@ -94,7 +94,7 @@ def test_the_producer_emits_the_typed_pattern() -> None:
         lambda n: MemoryQueryRepository(n).fetch_adjacency_pairs(["a", "b"])
     )
 
-    assert f"MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)" in query
+    assert f"MATCH (a:Entity)-[r:{adjacency_edge_pattern()}]-(b:Entity)" in query
 
 
 @pytest.mark.unit
