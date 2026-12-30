@@ -29,6 +29,7 @@ from pathlib import Path
 from .inventory import (
     GitEvidenceError,
     Inventory,
+    _git_bytes,
     build_inventory,
     is_shallow_repository,
     read_tracked_text,
@@ -40,6 +41,7 @@ from .registry import (
     UNIT_ID_RE,
     Diagnostic,
     RegistryData,
+    _collect_symbols,
     _path_format_reason,
     _strict_loads,
     load_registry,
@@ -52,6 +54,7 @@ UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 FINDING_ID_RE = re.compile(r"^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/F\d{2}$")
+UNWIRED_NAME_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)?\Z")
 VERDICTS = ("pass", "fail", "blocked", "not_run")
 FINDING_STATUSES = ("open", "resolved")
 
@@ -61,16 +64,19 @@ RECORD_FIELDS = frozenset(
         "reviewed_commit", "unit", "end_to_end_path", "audits",
         "method_version", "prior_review_uuid", "supersedes_review_uuid",
         "scope_notes", "exclusions", "verdicts", "evidence", "findings",
-        "unknowns", "linked_review_path",
+        "unknowns", "linked_review_path", "unwired_code",
     }
 )
-RECORD_REQUIRED = RECORD_FIELDS - {"unit", "end_to_end_path"}
+RECORD_REQUIRED = RECORD_FIELDS - {"unit", "end_to_end_path", "unwired_code"}
 EVIDENCE_FIELDS = frozenset(
     {
         "files", "unit_definition_digest", "taxonomy_digest",
         "observed_callers", "configurations", "contracts_checked", "test_results",
     }
 )
+UNWIRED_ITEM_FIELDS = frozenset({"symbol", "reachability", "evidence", "disposition", "reason"})
+UNWIRED_WIRED = ("LIVE", "OPT_IN", "CONDITIONAL")
+UNWIRED_DISPOSITIONS = ("wire_in", "remove", "keep", "undecided")
 
 
 @dataclass
@@ -221,11 +227,150 @@ def _shared_files(unit: dict[str, object]) -> set[str]:
     return {path for key in ("owns", "watches", "tests") for path in registry_string_list(unit.get(key))}
 
 
+def _evidence_blobs(evidence: object) -> dict[str, object]:
+    """Map evidence.files paths to their declared blobs (first entry wins)."""
+    blobs: dict[str, object] = {}
+    files = evidence.get("files") if isinstance(evidence, dict) else None
+    if not isinstance(files, list):
+        return blobs
+    for item in files:
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            blobs.setdefault(str(item["path"]), item.get("blob"))
+    return blobs
+
+
+def _unwired_symbol_parts(value: object) -> tuple[str, str] | None:
+    if not isinstance(value, str) or value.count("#") != 1:
+        return None
+    path, _, name = value.partition("#")
+    if not path or not UNWIRED_NAME_RE.match(name):
+        return None
+    return path, name
+
+
+def _symbols_at_blob(root: Path, blob: str, cache: dict[str, set[str] | None]) -> set[str] | None:
+    """Symbols of a reviewed blob; None when the blob cannot be read or parsed."""
+    if blob not in cache:
+        try:
+            source = _git_bytes(root, ["cat-file", "-p", blob]).decode("utf-8")
+            cache[blob] = _collect_symbols(source)
+        except (GitEvidenceError, SyntaxError, ValueError):
+            cache[blob] = None
+    return cache[blob]
+
+
+def _check_unwired_symbol(
+    diags: list[Diagnostic],
+    rel: str,
+    ident: str,
+    symbol: object,
+    blobs: dict[str, object],
+    root: Path,
+    blob_cache: dict[str, set[str] | None],
+) -> None:
+    parts = _unwired_symbol_parts(symbol)
+    if parts is None:
+        _diag(diags, rel, ident, symbol, "symbol must be <path>#<name> or <path>#<Class>.<method> with exactly one '#'")
+        return
+    path, name = parts
+    reason = _path_format_reason(path, suffix=".py", prefix="src/")
+    if reason:
+        _diag(diags, rel, ident, symbol, f"Fix the unwired symbol path: {reason}")
+        return
+    if path not in blobs:
+        _diag(diags, rel, ident, symbol, "Unwired symbol path must be one of this record's evidence.files paths")
+        return
+    blob = blobs[path]
+    if not (isinstance(blob, str) and SHA1_RE.match(blob)):
+        return
+    symbols = _symbols_at_blob(root, blob, blob_cache)
+    if symbols is not None and name not in symbols:
+        _diag(
+            diags, rel, ident, symbol,
+            f"Symbol not found in {path} as reviewed (blob {blob}); list only symbols that exist at the reviewed commit",
+        )
+
+
+def _check_unwired_reachability(
+    diags: list[Diagnostic],
+    rel: str,
+    ident: str,
+    item: dict[str, object],
+    known_reachability: list[object] | None,
+) -> None:
+    reach = item.get("reachability")
+    if not isinstance(reach, str):
+        _diag(diags, rel, ident, reach, "reachability must be a reachability value from taxonomy.json")
+    elif reach in UNWIRED_WIRED:
+        _diag(
+            diags, rel, ident, reach,
+            f"reachability must not be a wired value ({', '.join(UNWIRED_WIRED)}); those symbols are already reachable",
+        )
+    elif known_reachability is not None and reach not in known_reachability:
+        _diag(diags, rel, ident, reach, "reachability must be one of the values defined in taxonomy.json")
+
+
+def _validate_unwired_code(
+    diags: list[Diagnostic],
+    rel: str,
+    ident: str,
+    obj: dict[str, object],
+    registry: RegistryData,
+    audit_set: set[str],
+    root: Path,
+    blob_cache: dict[str, set[str] | None],
+) -> None:
+    if "unwired_code" not in obj:
+        return
+    raw = obj["unwired_code"]
+    if not isinstance(raw, list):
+        _diag(diags, rel, ident, "unwired_code", "unwired_code must be a list of unwired-code entries")
+        return
+    if "A01" not in audit_set:
+        _diag(diags, rel, ident, "unwired_code", "unwired_code requires audit A01 in the record's audits; add A01 or drop the field")
+    if obj.get("unit") is None:
+        _diag(diags, rel, ident, "unwired_code", "unwired_code belongs on a unit record; the report does not read it from end-to-end records")
+    taxonomy = registry.taxonomy
+    reach_values = taxonomy.get("reachability") if isinstance(taxonomy, dict) else None
+    known_reachability = reach_values if isinstance(reach_values, list) else None
+    blobs = _evidence_blobs(obj.get("evidence"))
+    seen_symbols: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            _diag(diags, rel, ident, item, "Each unwired_code entry must be an object")
+            continue
+        for key in sorted(item):
+            if key not in UNWIRED_ITEM_FIELDS:
+                _diag(diags, rel, ident, key, "Remove unexpected unwired_code field")
+        for key in sorted(UNWIRED_ITEM_FIELDS):
+            if key not in item:
+                _diag(diags, rel, ident, key, "Add the required unwired_code field")
+        symbol = item.get("symbol")
+        if isinstance(symbol, str):
+            if symbol in seen_symbols:
+                _diag(diags, rel, ident, symbol, "Remove the duplicate unwired_code symbol from this record")
+            seen_symbols.add(symbol)
+        _check_unwired_symbol(diags, rel, ident, symbol, blobs, root, blob_cache)
+        _check_unwired_reachability(diags, rel, ident, item, known_reachability)
+        for field_name in ("evidence", "reason"):
+            if not _is_nonempty_str(item.get(field_name)):
+                _diag(diags, rel, ident, field_name, f"Give every unwired_code entry a nonempty {field_name}")
+        disposition = item.get("disposition")
+        if disposition not in UNWIRED_DISPOSITIONS:
+            _diag(diags, rel, ident, disposition, f"disposition must be one of {', '.join(UNWIRED_DISPOSITIONS)}")
+        elif disposition == "remove" and item.get("reachability") == "UNKNOWN":
+            _diag(
+                diags, rel, ident, disposition,
+                "Disposition 'remove' is rejected with reachability UNKNOWN: a failed search alone never justifies removal",
+            )
+
+
 def validate_records(inventory: Inventory, registry: RegistryData, loaded: LoadedRecords) -> list[Diagnostic]:
     diags: list[Diagnostic] = list(loaded.load_diags)
     codes = set(_taxonomy_codes(registry))
     by_uuid: dict[str, EvidenceRecord] = {}
     finding_definitions: dict[str, tuple[str, str, str]] = {}
+    blob_cache: dict[str, set[str] | None] = {}
 
     for record in loaded.records:
         rel = record.path
@@ -415,6 +560,8 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 if not isinstance(item, dict) or not _is_nonempty_str(item.get("command")) or item.get("result") not in ("pass", "fail", "not_run"):
                     _diag(diags, rel, ident, item.get("command") if isinstance(item, dict) else item, "Each test result needs a command and a result of pass, fail or not_run")
 
+        _validate_unwired_code(diags, rel, ident, obj, registry, audit_set, inventory.root, blob_cache)
+
         for item in _list_value(diags, rel, ident, obj, "findings"):
             if not isinstance(item, dict):
                 _diag(diags, rel, ident, item, "Each finding must be an object")
@@ -490,6 +637,16 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 & set(registry_string_list(target_data.get("audits")))
             ):
                 _diag(diags, record.path, ident, supersedes, "Superseding record must share at least one audit with its supersede target")
+            if (
+                "unwired_code" in target_data
+                and "unwired_code" not in obj
+                and "A01" in set(registry_string_list(obj.get("audits")))
+                and "A01" in set(registry_string_list(target_data.get("audits")))
+            ):
+                _diag(
+                    diags, record.path, ident, supersedes,
+                    "Superseding record must carry unwired_code too (use [] when nothing is left); entries silently drop out of the report otherwise",
+                )
         free_text: list[tuple[str, object]] = [
             ("reviewer", obj.get("reviewer")),
             ("scope_notes", obj.get("scope_notes")),
@@ -502,6 +659,10 @@ def validate_records(inventory: Inventory, registry: RegistryData, loaded: Loade
                 free_text.append(("findings.summary", item.get("summary")))
         for item in obj.get("unknowns") if isinstance(obj.get("unknowns"), list) else []:
             free_text.append(("unknowns", item))
+        for item in obj.get("unwired_code") if isinstance(obj.get("unwired_code"), list) else []:
+            if isinstance(item, dict):
+                free_text.append(("unwired_code.evidence", item.get("evidence")))
+                free_text.append(("unwired_code.reason", item.get("reason")))
         evidence_obj = obj.get("evidence") if isinstance(obj.get("evidence"), dict) else {}
         for field_name in ("configurations", "contracts_checked"):
             for item in evidence_obj.get(field_name) if isinstance(evidence_obj.get(field_name), list) else []:
@@ -785,6 +946,26 @@ def _governing_record(records: list[dict[str, object]], audit: str) -> tuple[dic
     return maximal[0], None
 
 
+UNWIRED_ENTRY_FIELDS = ("symbol", "reachability", "evidence", "disposition", "reason")
+
+
+def _unwired_entry(
+    unit_id: str, governing: dict[str, object], state: str, item: dict[str, object]
+) -> dict[str, object]:
+    entry: dict[str, object] = {
+        "unit": unit_id,
+        "review_uuid": governing.get("review_uuid"),
+        "state": state,
+    }
+    for field_name in UNWIRED_ENTRY_FIELDS:
+        entry[field_name] = item.get(field_name)
+    return entry
+
+
+def _unwired_sort_key(entry: dict[str, object]) -> tuple[str, str]:
+    return str(entry.get("unit") or ""), str(entry.get("symbol") or "")
+
+
 def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: LoadedRecords) -> dict[str, object]:
     records = [r.data for r in loaded.records if isinstance(r.data, dict) and _is_uuid(r.data.get("review_uuid"))]
     codes = _taxonomy_codes(registry)
@@ -848,6 +1029,8 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
         return freshness_for(governing, unit_id, callers, code)
 
     units_payload: list[dict[str, object]] = []
+    unwired_entries: list[dict[str, object]] = []
+    unwired_units_recorded = 0
     for unit_id in sorted(registry.units_by_id):
         unit = registry.units_by_id[unit_id]
         unit_records = [r for r in records if r.get("unit") == unit_id]
@@ -859,6 +1042,8 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
         current_callers = callers_for(registry_string_list(unit.get("owns")))
         governing_current: list[dict[str, object]] = []
         cells: list[dict[str, object]] = []
+        a01_governing: dict[str, object] | None = None
+        a01_state: str | None = None
         for code in codes:
             governing, competing_reason = _governing_record(unit_records, code)
             if governing is None and competing_reason is None and code in unit_exclusions:
@@ -891,6 +1076,8 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             state, reasons = cell_state(governing, code, unit_id, current_callers)
             if state == "current":
                 governing_current.append(governing)
+            if code == "A01":
+                a01_governing, a01_state = governing, state
             cells.append(
                 {
                     "audit": code,
@@ -900,6 +1087,11 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
                     "reasons": reasons,
                 }
             )
+        if a01_governing is not None and isinstance(a01_governing.get("unwired_code"), list):
+            unwired_units_recorded += 1
+            for item in a01_governing["unwired_code"]:
+                if isinstance(item, dict):
+                    unwired_entries.append(_unwired_entry(unit_id, a01_governing, str(a01_state or "unknown"), item))
         relevant = [c for c in cells if c["state"] != "justified_na"]
         if relevant and all(c["state"] == "current" for c in relevant):
             unit_status = "current"
@@ -1031,5 +1223,10 @@ def compute_coverage(inventory: Inventory, registry: RegistryData, loaded: Loade
             "open_findings": sum(1 for f in findings_by_id.values() if f.get("status") == "open"),
             "resolved_findings": sum(1 for f in findings_by_id.values() if f.get("status") == "resolved"),
             "records": len(records),
+        },
+        "unwired_code": {
+            "units_recorded": unwired_units_recorded,
+            "units_total": len(registry.units_by_id),
+            "entries": sorted(unwired_entries, key=_unwired_sort_key),
         },
     }

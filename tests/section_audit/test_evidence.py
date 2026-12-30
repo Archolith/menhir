@@ -644,3 +644,225 @@ def test_scope_cannot_hide_required_files_or_use_unknown_codes(tmp_path: Path) -
     diags = validate_records(inv, load_registry(inv), load_records(inv))
     assert any("must stay shared" in d.action for d in diags)
     assert cell_for(coverage_raw(root), "S1.3.5", "A01")["state"] == "unknown"
+
+
+TAXONOMY_REL = ".agent/audit/taxonomy.json"
+
+
+def add_reachability(root: Path, *values: str) -> None:
+    """Extend the taxonomy reachability values before filing a record."""
+    taxonomy = load_json(root, TAXONOMY_REL)
+    taxonomy["reachability"] = sorted(set(taxonomy["reachability"]) | set(values))
+    save_json(root, TAXONOMY_REL, taxonomy)
+    commit_all(root, "extend reachability taxonomy")
+
+
+def unwired_entry(**changes: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "symbol": f"{OWNED}#run_owned",
+        "reachability": "UNWIRED",
+        "evidence": "grep found no caller",
+        "disposition": "undecided",
+        "reason": "needs owner decision",
+    }
+    entry.update(changes)
+    return entry
+
+
+def unwired_diags(root: Path, record: dict[str, Any], **changes: Any) -> list[str]:
+    """Validate one record after applying field changes; returns 'value: action' texts."""
+    updated = dict(record)
+    updated.update(changes)
+    rel = f".agent/audit/records/{updated['review_uuid']}.json"
+    save_json(root, rel, updated)
+    stage(root, rel)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    return [f"{d.value}: {d.action}" for d in diags]
+
+
+def test_unwired_absent_and_empty_list_validate_clean(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED", "TEST_ONLY")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    assert unwired_diags(root, record) == []
+    assert unwired_diags(root, record, unwired_code=[]) == []
+
+
+def test_unwired_valid_entries_validate_clean(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED", "TEST_ONLY")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    assert unwired_diags(root, record, unwired_code=[unwired_entry()]) == []
+
+    method = unwired_entry(symbol=f"{OWNED}#Worker.run", disposition="keep")
+    test_only = unwired_entry(
+        symbol=f"{OWNED}#Worker", reachability="TEST_ONLY", reason="only the test suite calls it"
+    )
+    assert unwired_diags(root, record, unwired_code=[method, test_only]) == []
+
+
+def test_unwired_shape_diagnostics(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+
+    diags = unwired_diags(root, record, unwired_code=f"{OWNED}#run_owned")
+    assert any("unwired_code must be a list of unwired-code entries" in d for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[f"{OWNED}#run_owned"])
+    assert any("Each unwired_code entry must be an object" in d for d in diags)
+
+    missing = unwired_entry()
+    del missing["reason"]
+    diags = unwired_diags(root, record, unwired_code=[missing])
+    assert any(d.startswith("reason: Add the required unwired_code field") for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(note="extra")])
+    assert any(d.startswith("note: Remove unexpected unwired_code field") for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol=OWNED)])
+    assert any("exactly one '#'" in d for d in diags)
+
+
+def test_unwired_symbol_path_diagnostics(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol="tests/test_owned.py#test_owned")])
+    assert any("path must be under src/" in d for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol="src/menhir/data.txt#thing")])
+    assert any("path must end with .py" in d for d in diags)
+
+    # OTHER is watched by S1.3.5 and therefore already in this record's evidence.files.
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol=f"{AUTHORITY}#decide")])
+    assert any("must be one of this record's evidence.files paths" in d for d in diags)
+
+
+def test_unwired_symbol_must_exist_at_reviewed_blob(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol=f"{OWNED}#ghost")])
+    assert any("not found" in d and "#ghost" in d for d in diags)
+
+    unreadable = dict(record)
+    unreadable["evidence"] = dict(record["evidence"])
+    unreadable["evidence"]["files"] = [
+        {**item, "blob": "1" * 40} if item["path"] == OWNED else item
+        for item in record["evidence"]["files"]
+    ]
+    diags = unwired_diags(root, unreadable, unwired_code=[unwired_entry()])
+    assert not any("not found" in d for d in diags)
+
+
+def test_unwired_symbol_deleted_after_review_stays_valid(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    assert unwired_diags(root, record, unwired_code=[unwired_entry()]) == []
+    write_file(
+        root,
+        OWNED,
+        '"""Owned module after run_owned was removed."""\n\n\n'
+        "class Worker:\n    def run(self) -> int:\n        return 2\n",
+    )
+    stage(root, OWNED)
+    commit_all(root, "remove run_owned after the review")
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry()])
+    assert not any("run_owned" in d for d in diags)
+
+
+def test_unwired_reachability_disposition_and_duplicate_diagnostics(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED", "TEST_ONLY")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+
+    for wired in ("LIVE", "OPT_IN", "CONDITIONAL"):
+        diags = unwired_diags(root, record, unwired_code=[unwired_entry(reachability=wired)])
+        assert any(d.startswith(f"{wired}: ") and "wired value" in d for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(reachability="SOMETIMES")])
+    assert any(d.startswith("SOMETIMES: ") and "defined in taxonomy.json" in d for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(evidence="  ")])
+    assert any(d.startswith("evidence: Give every unwired_code entry a nonempty evidence") for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(reason="")])
+    assert any(d.startswith("reason: Give every unwired_code entry a nonempty reason") for d in diags)
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(disposition="delete")])
+    assert any(d.startswith("delete: disposition must be one of") for d in diags)
+
+    unknown_removal = unwired_entry(reachability="UNKNOWN", disposition="remove")
+    diags = unwired_diags(root, record, unwired_code=[unknown_removal])
+    assert any("never justifies removal" in d for d in diags)
+    assert unwired_diags(root, record, unwired_code=[unwired_entry(disposition="remove")]) == []
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(), unwired_entry()])
+    assert any("Remove the duplicate unwired_code symbol" in d for d in diags)
+
+
+def test_unwired_requires_a01_in_record_audits(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S3.5.1", ["A02"])
+    entry = unwired_entry(symbol=f"{AUTHORITY}#decide")
+    diags = unwired_diags(root, record, unwired_code=[entry])
+    assert any("requires audit A01 in the record's audits" in d for d in diags)
+
+
+def test_unwired_is_rejected_on_an_end_to_end_record(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    end_to_end = {**record, "unit": None, "end_to_end_path": "E01"}
+    assert not any("unwired_code" in d for d in unwired_diags(root, end_to_end))
+    for value in ([], [unwired_entry()]):
+        diags = unwired_diags(root, end_to_end, unwired_code=value)
+        assert any("belongs on a unit record" in d for d in diags)
+
+
+def test_unwired_symbol_rejects_a_trailing_newline(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol=f"{OWNED}#run_owned\n")])
+    assert any("exactly one '#'" in d for d in diags)
+
+
+def test_unwired_supersede_requires_the_field_when_target_has_it(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    old_uuid, old = write_record(root, "S1.3.5", ["A01"])
+    assert unwired_diags(root, old, unwired_code=[unwired_entry()]) == []
+    _, new = write_record(root, "S1.3.5", ["A01"], supersedes=old_uuid)
+    diags = unwired_diags(root, new)
+    assert any("Superseding record must carry unwired_code too" in d and old_uuid in d for d in diags)
+    assert unwired_diags(root, new, unwired_code=[]) == []
+
+
+def test_unwired_supersede_has_no_requirement_when_target_lacks_it(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    old_uuid, _ = write_record(root, "S1.3.5", ["A01"])
+    _, new = write_record(root, "S1.3.5", ["A01"], supersedes=old_uuid)
+    assert unwired_diags(root, new) == []
+    assert unwired_diags(root, new, unwired_code=[unwired_entry()]) == []
+
+
+def test_unwired_free_text_secret_scan(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(reason="api_key=abc123def456")])
+    assert any(d.startswith("unwired_code.reason:") for d in diags)
+
+    diags = unwired_diags(
+        root, record, unwired_code=[unwired_entry(evidence="reported by owner@example.com")]
+    )
+    assert any(d.startswith("unwired_code.evidence:") for d in diags)

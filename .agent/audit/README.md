@@ -151,6 +151,7 @@ python -m scripts.section_audit validate
 python -m scripts.section_audit scope S1.9.5
 python -m scripts.section_audit --ref <commit> validate
 python -m scripts.section_audit baseline-proposal --format json
+python -m scripts.section_audit unwired S1.9.5
 python -m scripts.section_audit snapshot S1.9.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit impact --base <sha> --head <sha>
@@ -268,6 +269,56 @@ checks still apply across the review. Historical evidence must be authentic
 even for files scoped to other checks. Existing records retain their original
 scope. File a superseding review after inspecting the changes and rerunning
 the relevant tests. Never edit a prior record to narrow its scope.
+
+### Recording unwired code
+
+During an A01 review, list candidates to look at with
+
+```sh
+python -m scripts.section_audit --ref HEAD unwired S1.5.4
+```
+
+The list is made of leads, not findings: decorators, framework callbacks and
+dynamic calls can hide real use, and same-named functions or re-exports can
+hide unused code. It never fails a check and CI does not run it. Never remove
+code based on it alone.
+
+Record what you confirm in the optional `unwired_code` field of a unit's A01
+record (not an end-to-end record).
+Every entry has all five fields:
+
+```json
+"unwired_code": [
+  {
+    "symbol": "src/menhir/services/example.py#Worker.retry",
+    "reachability": "UNWIRED",
+    "evidence": "Searched src/ and tests/ for retry; only the definition and one test call it.",
+    "disposition": "undecided",
+    "reason": "Needs the owner to say whether the retry feature is still planned."
+  }
+]
+```
+
+- `symbol` is `<path>#<name>` or `<path>#<Class>.<method>`. The path must be a
+  `src/**/*.py` file listed in the record's `evidence.files`, and the symbol
+  must exist in that file as reviewed.
+- `reachability` is a taxonomy value other than `LIVE`, `OPT_IN` or
+  `CONDITIONAL`. `disposition` is `wire_in`, `remove`, `keep` or `undecided`.
+  `remove` with `UNKNOWN` is rejected: a failed search alone never justifies
+  removal.
+- Absent field means the unit was not looked at. `[]` means it was looked at
+  and nothing was found.
+- When a record supersedes one that has the field, carry the entries forward
+  (or give `[]` if nothing is left). Otherwise the entries drop out of the
+  report. Validation rejects a superseding A01 record that omits the field.
+- The report lists all entries under `Unwired code`, with the A01 state, so a
+  stale review is visible.
+- An entry is not a finding. If the unwired code is a problem, file a normal
+  finding as well. Nothing is removed based on this field alone.
+
+Do not merge a record with `unwired_code` to `main` until the
+`archolith-sme-mcp` server accepts that field. Older versions reject the
+record and report every check in that unit as `unknown`.
 
 ### Before filing a blocked test
 
