@@ -815,6 +815,25 @@ def test_unwired_requires_a01_in_record_audits(tmp_path: Path) -> None:
     assert any("requires audit A01 in the record's audits" in d for d in diags)
 
 
+def test_unwired_is_rejected_on_an_end_to_end_record(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    end_to_end = {**record, "unit": None, "end_to_end_path": "E01"}
+    assert not any("unwired_code" in d for d in unwired_diags(root, end_to_end))
+    for value in ([], [unwired_entry()]):
+        diags = unwired_diags(root, end_to_end, unwired_code=value)
+        assert any("belongs on a unit record" in d for d in diags)
+
+
+def test_unwired_symbol_rejects_a_trailing_newline(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    _, record = write_record(root, "S1.3.5", ["A01"])
+    diags = unwired_diags(root, record, unwired_code=[unwired_entry(symbol=f"{OWNED}#run_owned\n")])
+    assert any("exactly one '#'" in d for d in diags)
+
+
 def test_unwired_supersede_requires_the_field_when_target_has_it(tmp_path: Path) -> None:
     root = build_repo(tmp_path)
     add_reachability(root, "UNWIRED")

@@ -283,7 +283,8 @@ dynamic calls can hide real use, and same-named functions or re-exports can
 hide unused code. It never fails a check and CI does not run it. Never remove
 code based on it alone.
 
-Record what you confirm in the optional `unwired_code` field of an A01 record.
+Record what you confirm in the optional `unwired_code` field of a unit's A01
+record (not an end-to-end record).
 Every entry has all five fields:
 
 ```json

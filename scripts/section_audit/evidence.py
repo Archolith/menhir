@@ -54,7 +54,7 @@ UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 FINDING_ID_RE = re.compile(r"^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/F\d{2}$")
-UNWIRED_NAME_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)?$")
+UNWIRED_NAME_RE = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)?\Z")
 VERDICTS = ("pass", "fail", "blocked", "not_run")
 FINDING_STATUSES = ("open", "resolved")
 
@@ -328,6 +328,8 @@ def _validate_unwired_code(
         return
     if "A01" not in audit_set:
         _diag(diags, rel, ident, "unwired_code", "unwired_code requires audit A01 in the record's audits; add A01 or drop the field")
+    if obj.get("unit") is None:
+        _diag(diags, rel, ident, "unwired_code", "unwired_code belongs on a unit record; the report does not read it from end-to-end records")
     taxonomy = registry.taxonomy
     reach_values = taxonomy.get("reachability") if isinstance(taxonomy, dict) else None
     known_reachability = reach_values if isinstance(reach_values, list) else None
