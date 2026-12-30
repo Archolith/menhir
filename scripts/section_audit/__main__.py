@@ -132,6 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
     snapshot.add_argument("unit_id")
     snapshot.add_argument("--audit", action="append", default=[], help="Audit code(s) to cover; repeat or comma-separate (required)")
     snapshot.add_argument("--evidence", action="append", default=[], help="Extra tracked evidence path to fingerprint; repeatable")
+    snapshot.add_argument("--evidence-for", action="append", default=[], metavar="CODES=PATH",
+                          help="Pin an extra file only for the listed audit codes, e.g. A03,A08=tests/test_retry.py")
     snapshot.add_argument("--test", help="Exact pytest node ID for a local attempt at --ref")
     snapshot.add_argument("--local-result", choices=("pass", "fail", "blocked"),
                           help="Observed result. Only an environment block triggers GitHub lookup")
@@ -280,7 +282,13 @@ def main(argv: list[str] | None = None) -> int:
             extra = list(args.evidence)
             if args.test:
                 extra.extend(dependencies(inventory, args.test))
-            record = build_snapshot(inventory, data, args.unit_id, audits, extra)
+            scoped: dict[str, list[str]] = {}
+            for value in args.evidence_for:
+                codes_arg, sep, path = value.partition("=")
+                if not sep or not path or path in scoped:
+                    raise GitEvidenceError("use --evidence-for A01,A02=PATH once per extra file")
+                scoped[path] = [code.strip() for code in codes_arg.split(",")]
+            record = build_snapshot(inventory, data, args.unit_id, audits, extra, scoped_evidence=scoped)
             if args.test:
                 attach_result(record, args.test, args.local_result, args.ci_job)
         except GitEvidenceError as exc:
