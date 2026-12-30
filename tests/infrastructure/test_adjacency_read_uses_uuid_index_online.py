@@ -60,9 +60,20 @@ def _plan(engine: str, repo: Any, query: str, params: dict[str, Any]) -> str:
         plan = session.run("EXPLAIN " + query, **params).consume().plan
 
     def operators(node: Any) -> list[str]:
-        return [node["operatorType"].split("@", 1)[0], *(op for c in node.get("children", []) for op in operators(c))]
+        line = f"{node['operatorType'].split('@', 1)[0]} | {node.get('args', {}).get('Details', '')}"
+        return [line, *(op for child in node.get("children", []) for op in operators(child))]
 
     return "\n".join(operators(plan))
+
+
+def _graph_scans(plan: str) -> list[str]:
+    """Steps that read every node, link or memory. Scans of the small erasure labels are not counted."""
+    return [
+        line.strip()
+        for line in plan.splitlines()
+        if any(scan in line for scan in ("AllNodesScan", "All Node Scan", "RelationshipTypeScan"))
+        or ("Label" in line and "Scan" in line and ":Entity" in line)
+    ]
 
 
 @pytest.mark.parametrize("namespace", ["team", None])
@@ -85,10 +96,5 @@ def test_adjacency_read_seeks_candidates_and_returns_their_links(
     assert sorted((r["source"], r["target"], r["edge_uuid"]) for r in rows) == [(a, b, "ab"), (b, c, "cb")]
     ((query, params),) = calls
     plan = _plan(engine, repo, query, params)
-    if engine == "neo4j":
-        assert "NodeIndexSeek" in plan, plan
-        scans = ("AllNodesScan", "NodeByLabelScan", "RelationshipTypeScan")
-    else:
-        assert "Node By Index Scan" in plan, plan
-        scans = ("All Node Scan", "Node By Label Scan")
-    assert not [scan for scan in scans if scan in plan], plan
+    assert ("NodeIndexSeek" if engine == "neo4j" else "Node By Index Scan") in plan, plan
+    assert not _graph_scans(plan), plan
