@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
-from menhir.domain.models import FreshnessState, NodeScope, ProcessingState
+from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.retrieval_tuning import RetrievalTuningConfig
 from menhir.infrastructure.memory_queries_episode_search import EpisodeEmbeddingSearchMixin
 from menhir.services.recall_pipeline_history import _memory_admitted
@@ -98,28 +97,6 @@ def test_ranked_admission_applies_session_opt_in_and_owner(scope, stub_graphiti_
     assert not _memory_admitted(service, row, include_session=True, session_id="other", namespace=None)
     assert _memory_admitted(service, row, include_session=True, session_id="owner", namespace=None)
 
-
-@pytest.mark.asyncio
-async def test_pending_enum_transitions_inject_ready_not_unknown_state(monkeypatch, stub_graphiti_client):
-    pending = [
-        {"uuid": "wait", "scope": NodeScope.PERSISTENT, "processing_state": ProcessingState.PENDING},
-        {"uuid": "unknown", "scope": NodeScope.PERSISTENT, "processing_state": "NEW_UNRECOGNIZED_STATE"},
-    ]
-    graph = SimpleNamespace(
-        fetch_relevant_pending_episodes=lambda *_a, **_kw: pending,
-        fetch_episode_processing=lambda uuid: next(row for row in pending if row["uuid"] == uuid),
-        fetch_linked_entity_uuids_for_episodes=lambda _ids: {},
-    )
-    ingest = SimpleNamespace(wait_for_episode_processing=AsyncMock(return_value={
-        **pending[0], "_episode_recall_visible": True,
-        "processing_state": ProcessingState.READY, "linked_entity_uuids": ["ready-entity"],
-    }))
-    monkeypatch.setattr("menhir.services.recall_support_pending.record_mcp_event", lambda **_kw: None)
-    service = RecallService(stub_graphiti_client, graph, ScoringService(), ingest_service=ingest)
-    visible, entities = await service._wait_for_pending_episodes("q", 3, 1.0)
-    assert visible == []
-    assert entities == ["ready-entity"]
-    assert ingest.wait_for_episode_processing.await_args.args == ("wait",)
 
 @pytest.mark.asyncio
 async def test_recall_rehydrates_compressed_enum_freshness(

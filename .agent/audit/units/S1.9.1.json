@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "id": "S1.9.1",
+  "title": "Read veto and fence",
+  "responsibility": "Fence erasure writes and suppress withheld graph reads.",
+  "parent": "S1.9",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_cypher.py",
+    "src/menhir/infrastructure/withheld_memory.py",
+    "src/menhir/mcp/withheld.py"
+  ],
+  "watches": [
+    "src/menhir/infrastructure/erased_key_records.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/falkor_backend/timeline_replay.py",
+    "src/menhir/infrastructure/falkor_instant.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/erasure_fence.py#seal_memory",
+    "src/menhir/infrastructure/erasure_fence.py#seal_namespace",
+    "src/menhir/infrastructure/erasure_fence.py#release_memory",
+    "src/menhir/infrastructure/withheld_memory.py#fetch_memory_row"
+  ],
+  "tests": [
+    "tests/infrastructure/test_falkor_erasure_fence.py",
+    "tests/test_erasure_fence_seal_online.py",
+    "tests/test_erasure_suppression_contract.py",
+    "tests/test_fence_lock_off_event_loop.py",
+    "tests/test_fence_lock_off_event_loop_online.py",
+    "tests/test_keep_self_entity_lift.py",
+    "tests/test_keep_self_entity_retry.py",
+    "tests/test_withheld_memory.py",
+    "tests/test_withheld_memory_online.py",
+    "tests/test_withheld_reads_online.py",
+    "tests/test_withheld_receipts.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Sidecar read suppression fails closed: when suppression state cannot be read, every candidate is treated as suppressed instead of being returned."
+    },
+    {
+      "id": "I2",
+      "text": "A seal takes its node locks in sorted order and bumps the namespace epoch, so two concurrent seals cannot deadlock or both succeed against a stale epoch."
+    },
+    {
+      "id": "I3",
+      "text": "A seal of a target outside the caller's namespace raises a permission error and writes no marker."
+    },
+    {
+      "id": "I4",
+      "text": "Each closure uuid gets exactly one erase marker, and unfenced in-flight claims are reported rather than ignored."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/infrastructure/erasure_fence.py: `seal_memory` (447-494) and `_seal_memory_body` (361-444) pre-read target fence keys before any lock (374), return an empty SealResult when none resolve (376-377), raise PermissionError when keys differ from the caller scope (378-381, CF-326), lock fences in sorted key order bumping `erasure_epoch` and appending the op id (`_lock_and_bump`, 340-358), lock queue nodes (388-390) and only then read the closure (392); link/twin uuids that exist in an unlocked namespace are not marked (403-412), and one ErasureMarker per closure uuid is MERGEd, with the primary fields set on the targets' markers in the same statement on FalkorDB and in a following statement of the same transaction on Neo4j (416-438). On FalkorDB the same body runs under `fence_locks.hold(keys)` (473-489), on Neo4j in one `execute_write` (491-494)."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/erasure_fence.py: `release_memory` (561-583) removes the op id from every fence's `erasing_ops` and bumps the epoch (537-548), stamping `released_epoch` and `cascade_done` on sealed markers in the same statement on FalkorDB (531-536) and in a following statement of the same transaction, only when something was released, on Neo4j (549-557), so a repeat call returns []. `release_orphaned_erasing_ops` (651-680) leaves PREPARED journal rows alone (668-669), releases a terminal row, and releases an op absent from the journal only when `_hold_absent_op` (611-648) finds it older than ORPHAN_ABSENT_GRACE_S (3600 s) and a second journal read still finds no row (648). On Neo4j the age is that of the op's newest marker, and no markers means held and logged (593-597, 634-646); on FalkorDB it is the newest marker sealed_at, or with no markers the newest fence last_seal_at, falling back to locked_at, so a crash between lock and marker write cannot wedge the namespace (599-608, 618-633). An op is reported only when release_memory released something (672-674)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/infrastructure/erasure_fence.py: the shared predicates are `fence_key_cypher` (defined in src/menhir/infrastructure/erasure_fence_cypher.py:16-23 and re-exported here; namespace wins over group_id, blank maps to 'default'), `marker_absent_cypher`, `turn_marker_absent_cypher` (keyed on turn_id) and `marker_absent_for_param_cypher` (147-159, the G-q predicate), and `fence_lock_cypher` (163-174, a MERGE plus SET that takes the node write lock). `is_fence_lock_query` (119-134) matches only a query that names the fence label and contains a MERGE on it, a SET of lock_nonce, erasure_epoch, erasing_ops, generation, locked_at or publish_seq, a `SET x +=`, or a REMOVE or DELETE of a variable; `warn_if_on_event_loop` (102-117) logs an ERROR with the FENCE_LOCK_ON_EVENT_LOOP marker and never raises."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/erasure_fence_cypher.py: the module imports only `__future__` and builds Cypher text for the erasure fence; `erasure_fence.py` re-exports its names (1-6, 19). `fence_key_cypher(var)` takes the first non-null of `var.namespace` and `var.group_id` (else an empty string), trims it, and maps a blank result to `'default'` (16-23). `marker_native_match_cypher` emits an `OPTIONAL MATCH` of an `ErasureMarker` whose subject_uuid equals `var.<id_prop>` (default `uuid`), for the caller to follow with a null test (26-33). `fence_idle_match_cypher` emits an `OPTIONAL MATCH` of the `EvidenceNamespaceFence` node whose namespace_key equals `fence_key_cypher(var)`, and `fence_idle_cypher` is true when `size(erasing_ops)` coalesces to 0, which includes a missing fence node (36-48). Importers in src/menhir: `erasure_fence.py` (19), `src/menhir/infrastructure/base/graph_reads.py` (3), `src/menhir/infrastructure/base/graph_writes.py` (6) and `src/menhir/infrastructure/turn_evidence_repository_record.py` (14)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.9.2",
+    "S1.9.3"
+  ],
+  "exclusions": []
+}

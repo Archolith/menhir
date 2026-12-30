@@ -19,7 +19,6 @@ def test_source_priors_and_floor_exemption_are_consistent() -> None:
     # vector/bm25 carry no baseline prior (their score is real); injected sources do.
     assert SOURCE_PRIORS[CandidateSource.VECTOR] == 0.0
     assert SOURCE_PRIORS[CandidateSource.BM25] == 0.0
-    assert SOURCE_PRIORS[CandidateSource.PENDING] == 1.0
     assert SOURCE_PRIORS[CandidateSource.FILE_LINKED] == 0.3
     # vector is the only source subject to the cosine floor.
     assert CandidateSource.VECTOR not in FLOOR_EXEMPT_SOURCES

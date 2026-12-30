@@ -11,7 +11,7 @@ from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
 )
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD, menhir_queue_episode_cypher
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     EPISODE_RECALL_NAMESPACE_FIELD,
     effective_memory_namespace_cypher,
@@ -21,7 +21,7 @@ from menhir.domain.namespace import (
     tenant_scope_prefilter_cypher,
 )
 from menhir.domain.structural_memory import non_structural_memory_cypher
-from menhir.domain.verbatim_skip_status import skip_projection_map_cypher
+from menhir.domain.verbatim_skip_status import skip_projection_map_cypher, verbatim_skipped_cypher
 from menhir.infrastructure.erasure_fence_cypher import (
     EPISODE_ERASURE_CLEAR,
     episode_erasure_filter_cypher,
@@ -32,7 +32,6 @@ from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
     Cypher,
-    EPISODE_PROCESSING_FIELDS,
     MEMORY_RETURN_FIELDS,
 )
 from menhir.domain.graphiti_coverage_receipt import (
@@ -46,7 +45,6 @@ from menhir.infrastructure.episode_failure_text import (
     guard_error_text,
     guard_params,
 )
-from menhir.infrastructure.episode_lifecycle_core import _PENDING_EPISODE_TOKEN_PATTERN
 
 
 # Separate ownership evidence from the historical status-display fallback.
@@ -226,18 +224,10 @@ class EpisodeProcessingMixin:
         return bool(rows and int(rows[0].get("updated", 0)) > 0)
 
     def fetch_episode_processing(self, episode_uuid: str) -> dict[str, Any] | None:
-        rows = self._fetch_episode_processing_rows({"episode_uuid": episode_uuid}, single=True)
+        rows = self._fetch_episode_processing_rows({"episode_uuid": episode_uuid})
         return rows[0] if rows else None
 
-    def fetch_episode_processing_batch(self, episode_uuids: list[str]) -> list[dict[str, Any]]:
-        """Read processing snapshots from the same projection in one database call."""
-        if not episode_uuids:
-            return []
-        return self._fetch_episode_processing_rows({"episode_uuids": episode_uuids}, single=False)
-
-    def _fetch_episode_processing_rows(
-        self, params: dict[str, Any], *, single: bool,
-    ) -> list[dict[str, Any]]:
+    def _fetch_episode_processing_rows(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         # MEMORY_RETURN_FIELDS already includes processing_substage/
         # processing_substage_started_at and the active LLM task/kind/model/endpoint
         # fields (SSOT-11, see cypher.py's _PROCESSING_DETAIL_FIELDS docstring). This
@@ -254,7 +244,7 @@ class EpisodeProcessingMixin:
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
         native = dialect_for(self.neo4j).native
         # Same as the source-memory read: FAILED stays searchable (#662). A
-        # hidden status row is still available to workers, never to pending recall.
+        # hidden status row is still available to workers.
         recall_visible = " AND ".join((
             menhir_queue_episode_cypher("n"),
             EPISODE_NOT_ERASED,
@@ -268,7 +258,7 @@ class EpisodeProcessingMixin:
             .match("(n:Episodic)")
             # The status row is served even for an erased/marked episode (#662): the gates above
             # make source_search_eligible false for it, which is how readers learn it is hidden.
-            .where("n.uuid = $episode_uuid" if single else "n.uuid IN $episode_uuids")
+            .where("n.uuid = $episode_uuid")
             .raw(episode_erasure_lookup_cypher("n"))
             .optional_match("(p:Episodic {uuid: n.extraction_skipped_for})")
             .return_fields(
@@ -277,7 +267,6 @@ class EpisodeProcessingMixin:
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
                 f"coalesce(({source_eligible}), false) AS source_search_eligible",
-                f"coalesce(({recall_visible}), false) AS {EPISODE_RECALL_VISIBLE_FIELD}",
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
                 # Candidate approval (spec E3c-2 step 3) needs to tell a terminally parked
@@ -289,40 +278,38 @@ class EpisodeProcessingMixin:
                 f"NOT coalesce(({EPISODE_NOT_ERASED} AND {EPISODE_ERASURE_CLEAR}), false) "
                 "AS erased_or_marked",
             )
+            .limit("1")
         )
-        if single:
-            builder.limit("1")
         rows = self._execute(builder.build(), params=params)
         return [_hide_erased_row_details(row) for row in rows]
 
-    def fetch_relevant_pending_episodes(
-        self, query: str, limit: int = 3, *, namespace: str | None = None,
-        include_session: bool = True, session_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        tokens = [token.lower() for token in _PENDING_EPISODE_TOKEN_PATTERN.findall(query or "")]
-        if not tokens:
-            normalized = (query or "").strip().lower()
-            if normalized:
-                tokens = [normalized]
-        if not tokens:
-            return []
+    def count_waiting_episodes(
+        self, *, namespace: str | None = None, include_session: bool = True,
+        session_id: str | None = None,
+    ) -> int:
+        """Count the memories still awaiting enrichment in this tenant scope.
 
-        safe_limit = max(1, min(limit, 10))
+        Two disjoint sets are summed: queue episodes that are themselves PENDING or ENRICHING, and
+        clients finished by verbatim skip (raw READY) whose projection is still waiting. A client
+        whose projection is FAILED or missing is deliberately not counted: re-enabling the skip
+        returns that client to PENDING, and the first set counts it then.
+        """
         scope = optional_recall_namespace(namespace)
-        # The index-friendly prefilter also requires a real ownership field. In
-        # particular, the shared final predicate alone defaults a double-NULL row.
-        # Run both before LIMIT; an unscoped caller retains its existing selection.
-        scope_prefilter = [tenant_scope_prefilter_cypher("n")] if scope is not None else []
         native = dialect_for(self.neo4j).native
-        # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
-        # WHERE, so it is projected first and filtered on the result.
-        retired_where = [] if native else [f"NOT {memory_retired_cypher('n', native=False)}"]
-        builder = (
-            Cypher()
-            .match("(n:Episodic)")
-            .where(
+
+        def client_filters(entry: list[str]) -> list[str]:
+            # Every condition on the client node ``n`` except ``entry`` (the one test that differs
+            # between the two counts), shared so the two queries cannot drift.
+            # The index-friendly prefilter also requires a real ownership field. In
+            # particular, the shared final predicate alone defaults a double-NULL row.
+            # Run both before the aggregation; an unscoped caller retains its existing selection.
+            scope_prefilter = [tenant_scope_prefilter_cypher("n")] if scope is not None else []
+            # FalkorDB cannot compile the native retired predicate (a pattern comprehension) inside
+            # WHERE, so it is projected first and filtered on the result.
+            retired_where = [] if native else [f"NOT {memory_retired_cypher('n', native=False)}"]
+            return [
                 *scope_prefilter,
-                "n.processing_state IN ['PENDING', 'ENRICHING']",
+                *entry,
                 # S3.1.5/F02: only Menhir's own queue node, never an evidence-projection node.
                 menhir_queue_episode_cypher("n"),
                 *retired_where,
@@ -333,38 +320,37 @@ class EpisodeProcessingMixin:
                 tenant_scope_cypher("n"),
                 "((coalesce(n.scope, '') <> '' AND n.scope <> 'SESSION') OR "
                 "($include_session AND ($session_id IS NULL OR coalesce(n.session_id, '') = $session_id)))",
-                "ANY(token IN $tokens"
-                " WHERE toLower(coalesce(n.content, '')) CONTAINS token"
-                " OR toLower(coalesce(n.name, '')) CONTAINS token)",
+            ]
+
+        def run_count(builder: Cypher, count_expr: str) -> int:
+            builder.raw(episode_erasure_filter_cypher("n"))
+            if native:
+                builder.with_clause(
+                    f"n, ({memory_retired_cypher('n', native=True)}) AS _retired"
+                ).where("NOT _retired")
+            rows = self._execute(
+                builder.return_raw(f"{count_expr} AS pending_count").build(),
+                params={
+                    **tenant_scope_params(scope),
+                    "include_session": include_session, "session_id": session_id,
+                },
             )
+            return int(rows[0]["pending_count"]) if rows else 0
+
+        waiting_raw = (
+            Cypher()
+            .match("(n:Episodic)")
+            .where(*client_filters(["n.processing_state IN ['PENDING', 'ENRICHING']"]))
         )
-        builder.raw(episode_erasure_filter_cypher("n"))
-        if native:
-            builder.with_clause(f"n, ({memory_retired_cypher('n', native=True)}) AS _retired").where(
-                "NOT _retired"
-            )
-        cypher = (
-            builder
-            .return_fields(
-                EPISODE_PROCESSING_FIELDS,
-                _RECALL_EPISODE_OWNER,
-                "labels(n) AS labels",
-                "n.type AS type",
-                "n.scope AS scope",
-                "n.session_id AS session_id",
-                "n.content AS content",
-                "n.summary AS summary",
-                "n.resolved_episode_uuid AS resolved_episode_uuid",
-            )
-            .order_by("coalesce(n.processing_started_at, n.queued_at, n.created_at) ASC, n.uuid")
-            .limit()
-            .build()
+        # Start from the waiting projections, never from all skipped clients: that would scan the
+        # whole history on every recall.
+        skipped_clients = (
+            Cypher()
+            .match("(p:Episodic)")
+            .where("p.processing_state IN ['PENDING', 'ENRICHING']")
+            .match("(n:Episodic)")
+            .where(*client_filters(
+                ["n.extraction_skipped_for = p.uuid", verbatim_skipped_cypher("n")]
+            ))
         )
-        return self._execute(
-            cypher,
-            params={
-                "tokens": tokens, "limit": safe_limit,
-                **tenant_scope_params(scope),
-                "include_session": include_session, "session_id": session_id,
-            },
-        )
+        return run_count(waiting_raw, "count(n)") + run_count(skipped_clients, "count(DISTINCT n)")

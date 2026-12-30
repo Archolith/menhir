@@ -229,7 +229,7 @@ async def test_ingest_service_requeues_on_circuit_open():
     })
     mock_graph_adapter.update_episode_processing = MagicMock(return_value=True)
     mock_graph_adapter.increment_episode_llm_usage = MagicMock(return_value=True)
-    mock_graph_adapter.fetch_relevant_pending_episodes = MagicMock(return_value=[])
+    mock_graph_adapter.count_waiting_episodes = MagicMock(return_value=0)
     mock_graph_adapter.linked_twin_artifact = MagicMock(return_value=None)
     mock_graph_adapter.touch_episode_processing_heartbeat = MagicMock(return_value=True)
 

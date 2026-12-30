@@ -24,7 +24,6 @@ from menhir.core.backend_impl import (
     _push_client_warning,
     drain_client_warnings,
 )
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 from menhir.domain.recall import InvalidQueryPresetError, RecallResult, WardenExecutionStatus
 from menhir.domain.session import new_session
@@ -124,6 +123,7 @@ def _build_fake_runtime_ctx(backend_overrides: dict | None = None):
                 "results": [],
                 "candidates_evaluated": 0,
             }),
+            graph_adapter=SimpleNamespace(count_waiting_episodes=lambda **_: 0),
         ),
         context_builder=SimpleNamespace(
             build_context=AsyncMock(return_value={
@@ -548,7 +548,6 @@ class TestBackendRoundTrip:
     async def test_delete_namespace_tool_returns_documented_json_error_over_http(self, backend_client_like_uvicorn):
         """The MCP tool, not just the client: the refusal must come back as the tool's
         documented `{"error": ..., "namespace": ...}` payload with the force/dry_run guidance."""
-        import json
 
         from menhir.mcp.tools.ops.delete_namespace import DeleteNamespaceTool
 
@@ -630,7 +629,7 @@ class TestBackendRoundTrip:
     ):
         bc, ctx = backend_client_like_uvicorn
         status = {"uuid": "ep-status", "processing_state": "PENDING", "namespace": "default"}
-        snapshot = {**status, EPISODE_RECALL_NAMESPACE_FIELD: "", EPISODE_RECALL_VISIBLE_FIELD: False}
+        snapshot = {**status, EPISODE_RECALL_NAMESPACE_FIELD: ""}
         if with_source_status:
             snapshot.update(
                 source_search_eligible=False, source_embedding_size=None, source_embedding_model=None,
@@ -640,7 +639,6 @@ class TestBackendRoundTrip:
 
         assert await bc.fetch_episode_processing("ep-status") == status
         assert EPISODE_RECALL_NAMESPACE_FIELD in snapshot
-        assert EPISODE_RECALL_VISIBLE_FIELD in snapshot
 
     @pytest.mark.unit
     @pytest.mark.asyncio

@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 import pytest
 
 from menhir.domain.count_anchor_hint import count_unavailable_hint
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
-from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
 from menhir.domain.recall import RecallResult
 from menhir.services.recall_service import RecallService
 from menhir.services.scoring_service import ScoringService
@@ -210,30 +208,15 @@ def test_authority_off_has_no_note() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_count_question_answered_only_by_pending_memories_gets_note(
+async def test_count_question_without_pending_memories_gets_note(
     stub_graphiti_client, stub_memory_graph_adapter,
 ) -> None:
-    # Fails if the pending-only return drops the note: the statements were just written, nothing
-    # is extracted or counted yet, and the client would read the pending rows as the total.
+    # Fails if the empty-result return drops the note: the statements were just written,
+    # nothing is extracted or counted yet, and the client would read the empty result as the total.
     stub_graphiti_client.search_scored_results = []
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "uuid": "pending-1", "name": "pending memory", "content": COUNT_QUERY,  # stub matches the query
-        "scope": "SESSION", "processing_state": "PENDING", "group_id": "proj", "namespace": "proj",
-        EPISODE_RECALL_NAMESPACE_FIELD: "proj",  # projected by discovery and processing-status reads
-    }
-
-    class StubIngestService:
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            # The status read, not the discovery row, supplies fresh eligibility.
-            return {
-                **stub_memory_graph_adapter.pending_episode_rows[episode_uuid],
-                EPISODE_RECALL_VISIBLE_FIELD: True,
-            }
-
     svc = RecallService(graphiti_client=stub_graphiti_client, graph_adapter=stub_memory_graph_adapter,
-                        scoring_service=ScoringService(), ingest_service=StubIngestService(),
+                        scoring_service=ScoringService(),
                         counting_enabled=True, scalar_view_authority_enabled=True)
-    res = await svc.recall(COUNT_QUERY, namespace="proj", wait_for_pending=True, include_session=True,
-                           pending_wait_timeout_s=0.01)
-    assert [r.memory_type for r in res.results] == ["EPISODIC_PENDING"]
+    res = await svc.recall(COUNT_QUERY, namespace="proj")
+    assert res.results == []
     assert res.query_hint is not None and "No counted total came back" in res.query_hint

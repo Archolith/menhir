@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "S1.6.2",
+  "title": "Claims and lifecycle",
+  "responsibility": "Claim and renew leases, enforce lifecycle transitions and publish ready episodes.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/episode_lifecycle.py",
+    "src/menhir/infrastructure/episode_lifecycle_claim.py",
+    "src/menhir/infrastructure/episode_lifecycle_core.py",
+    "src/menhir/infrastructure/episode_lifecycle_embedding.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/episode_lifecycle_ready.py"
+  ],
+  "watches": [
+    "src/menhir/domain/episode_nodes.py",
+    "src/menhir/domain/graphiti_coverage_receipt.py",
+    "src/menhir/domain/graphiti_replay_receipt.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/domain/utils.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/episode_failure_text.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/episode_lifecycle_claim.py#EpisodeClaimMixin.claim_pending_episode"
+  ],
+  "tests": [
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_episode_lifecycle.py",
+    "tests/test_heartbeat_lease_renewal.py",
+    "tests/test_high_wave1_remediation.py",
+    "tests/test_regression_state_machines.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A claim succeeds only from PENDING or FAILED, for a non-erased and unmarked episode, after its retry time and below the attempt cap (a context-window failure may use a larger cap)."
+    },
+    {
+      "id": "I2",
+      "text": "The heartbeat renews only the owning claim in ENRICHING and does not extend the lease once the enrichment window is over."
+    },
+    {
+      "id": "I3",
+      "text": "A lost publish fence requeues the episode without spending an attempt or writing FAILED."
+    },
+    {
+      "id": "I6",
+      "text": "The claim delegate forwards reserved_twin_uuid only when one is set, and ready-with-receipt returns 'ready' or 'not_owner' and raises FenceLost when an erase intervened, so the adapter adds no state transition of its own (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:74-92`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:125-160`)."
+    },
+    {
+      "id": "I8",
+      "text": "Every lease-recovery delegate (stale reset, orphan reset, force release, per-worker release) takes a required keyword max_attempts, so a reset or release requeues against the attempt cap and never against a default (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:23-54`)."
+    },
+    {
+      "id": "I9",
+      "text": "The heartbeat delegate passes claim_started_at, lease_seconds and max_enrichment_seconds through unchanged, so the repository can refuse to extend a lease past the enrichment window (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:110-125`)."
+    },
+    {
+      "id": "I13",
+      "text": "src/menhir/infrastructure/episode_lifecycle.py: `EpisodeLifecycleRepository` (88-89) composes PendingEpisodeMixin, EpisodeTwinMixin, EpisodeEmbeddingMixin, EvidenceProjectionMixin, EpisodeClaimMixin, EpisodeReadyMixin, EpisodeProcessingMixin and EpisodeSelfMixin over `_EpisodeGraphTime`, preserving the original public surface (1-6, 42-49). The facade re-exports the core constants and helpers including private names listed in `__all__` (11-41, 54-85)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/infrastructure/episode_lifecycle_claim.py: `claim_pending_episode` (162-356) runs a precheck read first (172-185) so a failed claim can log missing, wrong-state, attempts-exhausted or predicate-miss reasons (337-356), and it mints `reserved_twin_uuid` with uuid4 when the caller supplies none (315-319). Its claim SET stamps `publish_protocol = 2` and `publish_protocol_claimed_at` from the statement clock to bind the protocol flag to this claim (226-233), and the same lease-acquiring query computes `subject_endpoint_eligible` and returns namespace, reference_time and extraction_mode so later steps do not reconstruct them (251-299)."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/infrastructure/episode_lifecycle_claim.py: `linked_twin_artifact` (35-104) returns None for a marked queue node, a missing link or a missing twin, deduplicates entity and edge uuids with `dict.fromkeys`, and uses the Falkor-specific completed expression only on FalkorLiteRepository (47-51, 79-88). `clear_uncompleted_twin_link` (106-160) clears only the named still-uncompleted link and deletes the twin only when it is unprocessed, solely this queue node's, uncited by MENTIONS or RELATES_TO episodes lists, unreferenced by other queue nodes, and connected only by its own outgoing READ_CONTEXT edges (130-155)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `READY_QUEUE_CYPHER` (63-83) updates only an unmarked ENRICHING queue node whose owner matches and whose `processing_started_at` epochSeconds and nanosecond equal `$claim_started_at`, then sets READY and clears owner, lease, error and active LLM fields. `_NOT_OWNER_REASONS` (105-108) names exactly queue_node_missing, not_enriching, owner_changed and claim_instant_changed as the queue-guard failures treated as not-owner rather than erase."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `source_embedding_population_cypher` (127-147) restricts source vectors to non-empty queue episodes with a processing state that are not erased, not marked, non-structural and recall-visible including retired rows, and `VECTOR_RECEIPT_CURRENT_CYPHER` (153-158) requires the embedding version, a 64-hex sha256, a non-null receipt time and receipt time equal to `content_embedding_at`. `twin_link_completed` (221-230) trusts an explicit `completed` key and otherwise falls back to naming an entity or edge, while `_RETRY_TIER` (238-246) orders retry candidates tier 0 through 3 so recheck-due rows cannot crowd out fresh or completed-twin rows."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/infrastructure/episode_lifecycle_core.py: `is_recoverable_context_window_error` (249-259) matches only the local operator-clearable markers (169-176) that earn the extended budget, whereas `is_context_window_error_text` (262-279) also matches hosted-provider markers (181-185) for terminal classification without that budget. `_EpisodeGraphTime` (282-372) selects FalkorDB native instant parameters and deadline expressions versus Neo4j `datetime()` expressions, inserts the ErasureMarker OPTIONAL MATCH only after a `MATCH (n:Episodic...)` pattern for FalkorDB, but replaces `EPISODE_NOT_MARKED` with `_em IS NULL` in any query that contains it (348-359), and applies that rewrite in `_execute` only for FalkorLiteRepository (288-324, 326-372)."
+    },
+    {
+      "id": "I19",
+      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `mark_episode_failed` (38-114) and `mark_episode_pending` (116-183) both require either the legacy unfenced form (`worker_id` null and not transient) or ENRICHING ownership by `$worker_id`, with the transient form additionally requiring a non-null claim instant matching `processing_started_at`. A transient requeue increments `transient_retries` and decrements `processing_attempts` floored at zero while a non-transient transition leaves attempts unchanged, and both clear owner, lease and active LLM fields (72-98, 146-168)."
+    },
+    {
+      "id": "I20",
+      "text": "src/menhir/infrastructure/episode_lifecycle_processing.py: `fetch_episode_processing` (185-229) returns the raw row for work fences plus `extraction_skipped_for`, `skip_projection` and a `source_search_eligible` flag gated on queue-node, not-erased, not-marked, non-structural and recall-visibility predicates (200-221). `count_waiting_episodes` returns a count only: queue episodes that are PENDING or ENRICHING plus verbatim-skipped clients whose projection is, both filtered by namespace and session scope and excluding retired, erased, CANDIDATE, GONE and structural rows."
+    },
+    {
+      "id": "I21",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_ready` (61-137) fences on the claim instant only when both `claim_started_at` and `worker_id` are supplied, requires ENRICHING ownership in that case, and always writes `policy_empty_reason` including null so a READY label cannot leak from an earlier attempt (74-95, 117). `mark_episode_ready_with_receipt` (139-238) treats the twin receipt as reusable only when `capture_id` matches the twin's `pending_capture_id`, no `unavailable_reason` is present and `observation_sha256` is set, otherwise writing unavailable with `FINALIZE_INTERRUPTED` when the capture id is missing or does not match the twin's `pending_capture_id`, else the supplied `unavailable_reason` or `observation_not_staged` (195-200), and nulling reusable fields (188-230)."
+    },
+    {
+      "id": "I22",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_verbatim_skipped` (240-333) returns None without a worker or claim instant and requires an unmarked ENRICHING owner-claimed client that is not itself a projection, has no diff or resolved twin, is not revoked, has non-empty content equal to its single admitted turn's text (252-289). It then requires exactly one matching evidence projection for that turn in PENDING, ENRICHING or READY with equal content and normalized namespace, and sets READY with substage `verbatim_skipped`, zero touch counts and `extraction_skipped_for` pointing at that projection (290-322)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/infrastructure/episode_lifecycle_ready.py: `mark_episode_store_only` (335-393) returns False without a worker or claim instant and writes READY only for the current ENRICHING owner on a row whose durable `extraction_mode` is store-only or when `by_turn_role` is set, writing the mode in the same SET as READY (349-382). `reenable_verbatim_skips` (402-443) returns READY skipped clients to PENDING only when their projection is FAILED or gone, revokes the skip, resets attempts to zero, and clamps the batch limit to 1-500 (413-441)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.1",
+    "S1.6.3",
+    "S1.6.4",
+    "S1.6.5"
+  ],
+  "exclusions": []
+}

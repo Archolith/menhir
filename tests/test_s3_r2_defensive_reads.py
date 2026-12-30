@@ -10,12 +10,10 @@ import pytest
 from menhir.config import MemorySettings
 from menhir.core.backend_runtime import RuntimeProvider
 from menhir.core.request_context import bind_request_session, reset_request_session
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
-from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD, verified_memory_scope_cypher
+from menhir.domain.namespace import verified_memory_scope_cypher
 from menhir.domain.recall import RecallHistoryResult
 from menhir.infrastructure.erasure_fence_cypher import EPISODE_ERASURE_CLEAR
 from menhir.infrastructure.memory_queries import MemoryQueryRepository
-from menhir.services.recall_support_pending import RecallPendingMixin
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -73,26 +71,3 @@ async def test_in_process_history_read_honors_caller_pin(
         if token is not None:
             reset_request_session(token)
     service.recall_history.assert_awaited_once_with("sample", namespace=expected, limit=4)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stage", ["poll", "refresh"])
-@pytest.mark.parametrize("visibility", [False, None])
-async def test_pending_wait_requires_affirmative_status_visibility(stage: str, visibility) -> None:
-    row = {
-        "uuid": "queue-test-1", "scope": "PERSISTENT", "processing_state": "PENDING",
-        EPISODE_RECALL_NAMESPACE_FIELD: "personal",
-    }
-    hidden = {**row, "content": "synthetic content"}
-    if visibility is not None:
-        hidden[EPISODE_RECALL_VISIBLE_FIELD] = visibility
-    support = RecallPendingMixin()
-    support.graph_adapter = SimpleNamespace(
-        fetch_relevant_pending_episodes=MagicMock(return_value=[row]),
-        fetch_episode_processing=MagicMock(return_value=hidden),
-        fetch_linked_entity_uuids_for_episodes=MagicMock(return_value={}),
-    )
-    support.ingest_service = SimpleNamespace(
-        wait_for_episode_processing=AsyncMock(return_value=hidden if stage == "poll" else None)
-    )
-    assert await support._wait_for_pending_episodes("sample", 3, 1, namespace="personal") == ([], [])

@@ -185,8 +185,7 @@ def _hydrate_contributor(row: dict[str, Any]) -> ScalarAuthorityContributor:
 
 # Source priors now live in domain/retrieval_tuning.py (SOURCE_PRIORS), keyed by
 # CandidateSource. These module-level names are kept as readable aliases for the
-# two long-standing injected priors and the empty-search pending fallback.
-PENDING_ENTITY_SIMILARITY = SOURCE_PRIORS[CandidateSource.PENDING]
+# long-standing injected priors.
 FILE_LINKED_BASELINE_SIMILARITY = SOURCE_PRIORS[CandidateSource.FILE_LINKED]
 
 

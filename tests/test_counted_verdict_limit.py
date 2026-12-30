@@ -157,7 +157,9 @@ async def test_runtime_ops_forward_counted_verdict_limit_only_when_set():
     recall = AsyncMock(return_value={"query": "q", "results": []})
     ops = object.__new__(RuntimeProviderDataOpsMixin)
     ops.built = SimpleNamespace(settings=SimpleNamespace(),
-                                recall_service=SimpleNamespace(recall=recall))
+                                recall_service=SimpleNamespace(
+                                    recall=recall,
+                                    graph_adapter=SimpleNamespace(count_waiting_episodes=lambda **_: 0)))
     ops._effective_session_id = lambda: None
     await ops.recall("q")
     assert "counted_verdict_limit" not in recall.call_args.kwargs

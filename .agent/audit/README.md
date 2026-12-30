@@ -122,7 +122,7 @@ The Audit Kit above is the reusable *method* (prompts and probes). The registry
 below is the permanent *map*: which responsibility is accountable for which
 files, what was last reviewed, and what has changed since. The unit of review
 is a responsibility that survives file moves, addressed by stable IDs such as
-`S1.3.5` under the parent subsections owned by
+`S1.9.5` under the parent subsections owned by
 [`../work-sections.md`](../work-sections.md). Execution authority, phases and
 the review protocol are in
 [`../plans/menhir-section-audits-2026-12-11.md`](../plans/menhir-section-audits-2026-12-11.md);
@@ -148,10 +148,10 @@ files, and untracked candidates are reported separately, never counted.
 ```text
 python -m scripts.section_audit inventory --format json
 python -m scripts.section_audit validate
-python -m scripts.section_audit scope S1.3.5
+python -m scripts.section_audit scope S1.9.5
 python -m scripts.section_audit --ref <commit> validate
 python -m scripts.section_audit baseline-proposal --format json
-python -m scripts.section_audit snapshot S1.3.5 --audit A05 --format json
+python -m scripts.section_audit snapshot S1.9.5 --audit A05 --format json
 python -m scripts.section_audit report --format markdown
 python -m scripts.section_audit impact --base <sha> --head <sha>
 python -m scripts.section_audit ci-report --event-name pull_request --event-path <event.json> [--summary <file>]
@@ -248,7 +248,7 @@ For example, to use an apply test for cancellation and retry while also
 reviewing registration, run
 
 ```sh
-python -m scripts.section_audit --ref HEAD snapshot S1.1.5 --audit A01,A04,A05 --evidence-for A04,A05=tests/mcp/test_observation_apply_tool.py
+python -m scripts.section_audit --ref HEAD snapshot S1.5.4 --audit A01,A04,A05 --evidence-for A04,A05=tests/mcp/test_observation_apply_tool.py
 ```
 
 Review the entire file for overlap before choosing codes. The generated
@@ -280,7 +280,7 @@ When the environment prevents execution, use `blocked` with the required job
 name prefix. For example, after Windows denies junction creation, run
 
 ```sh
-python -m scripts.section_audit --ref HEAD snapshot S1.1.4 --audit A07 --test tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file --local-result blocked --ci-job "offline-shard (windows-latest, py3.12,"
+python -m scripts.section_audit --ref HEAD snapshot S1.5.1 --audit A07 --test tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file --local-result blocked --ci-job "offline-shard (windows-latest, py3.12,"
 ```
 
 The authenticated GitHub CLI searches the ten most recent completed tests

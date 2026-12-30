@@ -83,12 +83,12 @@ def test_pending_query_bindings_keep_scope_and_visibility_guards(
 
     repo = EpisodeLifecycleRepository()
     repo.neo4j = _Repository()
-    assert repo.fetch_relevant_pending_episodes("apple", namespace=requested) == []
+    assert repo.count_waiting_episodes(namespace=requested) == 0
     query, params = calls[0]
     assert params["tenant_namespaces"] == expected
     assert EPISODE_NOT_ERASED in query
     assert '_episode_marker.subject_uuid = n.uuid' in query
-    assert query.index(EPISODE_ERASURE_CLEAR) < query.index('LIMIT')
+    assert EPISODE_ERASURE_CLEAR in query
     assert menhir_queue_episode_cypher("n") in query
     assert tenant_scope_cypher("n") in query
     if dialect == "falkor":

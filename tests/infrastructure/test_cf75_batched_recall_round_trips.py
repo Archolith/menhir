@@ -48,23 +48,10 @@ pytestmark_unit = pytest.mark.unit
 class _CountingAdapter:
     """Records how many times each graph call is made, and with what."""
 
-    def __init__(self, linked: dict[str, list[str]] | None = None) -> None:
-        self.linked = linked or {}
-        self.singular_episode_calls: list[str] = []
-        self.batched_episode_calls: list[list[str]] = []
+    def __init__(self) -> None:
         self.singular_edge_calls: list[str] = []
         self.batched_edge_calls: list[list[str]] = []
         self.touched: list[str] = []
-
-    def fetch_linked_entity_uuids_for_episode(self, episode_uuid: str) -> list[str]:
-        self.singular_episode_calls.append(episode_uuid)
-        return list(self.linked.get(episode_uuid, []))
-
-    def fetch_linked_entity_uuids_for_episodes(
-        self, episode_uuids: list[str]
-    ) -> dict[str, list[str]]:
-        self.batched_episode_calls.append(list(episode_uuids))
-        return {u: list(self.linked.get(u, [])) for u in episode_uuids}
 
     def increment_edge_weight(self, edge_uuid: str) -> bool:
         self.singular_edge_calls.append(edge_uuid)
@@ -158,65 +145,6 @@ async def test_a_duplicated_edge_is_reinforced_once() -> None:
     )
 
     assert adapter.batched_edge_calls == [["shared"]]
-
-
-# ---------------------------------------------------------------------------
-# Offline: the episode loop, where ORDER is the thing that can silently break
-# ---------------------------------------------------------------------------
-
-
-class _ShuffledAdapter(_CountingAdapter):
-    """Returns the batched map in an order that DISAGREES with the caller's episode list.
-
-    A real Neo4j returns aggregated rows in planner order, which is not the input order. A dict
-    built straight from those rows and then iterated would inherit that order -- so the stub has to
-    disagree, or the test proves nothing about the re-ordering.
-    """
-
-    def fetch_linked_entity_uuids_for_episodes(
-        self, episode_uuids: list[str]
-    ) -> dict[str, list[str]]:
-        super().fetch_linked_entity_uuids_for_episodes(episode_uuids)
-        return {u: list(self.linked.get(u, [])) for u in reversed(episode_uuids)}
-
-    # --- the rest of what `_wait_for_pending_episodes` touches ---
-    def fetch_relevant_pending_episodes(
-        self, query, limit=3, namespace=None, include_session=True, session_id=None,
-    ):
-        return [{"uuid": u, "processing_state": "READY"} for u in ("ep1", "ep2", "ep3")]
-
-    def fetch_episode_processing(self, uuid):
-        return {
-            "uuid": uuid,
-            "processing_state": "READY",
-            "resolved_episode_uuid": uuid,
-            "_episode_recall_visible": True,
-            "linked_entity_uuids": [],
-        }
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_the_batched_episode_lookup_preserves_the_serial_loops_entity_order() -> None:
-    """THE SUBTLE ONE, exercised through the real call site rather than re-derived here.
-
-    The entity list feeds `dict.fromkeys`, which dedupes by FIRST occurrence -- so entity order
-    decides which duplicate survives, and therefore recall's candidate order. The batched query
-    returns rows in planner order, so `_wait_for_pending_episodes` has to re-order by its own
-    episode list. The adapter here deliberately returns the map reversed: consuming it as returned
-    yields z, shared, y, x and the assertion fails.
-    """
-    adapter = _ShuffledAdapter(
-        linked={"ep1": ["x", "shared"], "ep2": ["shared", "y"], "ep3": ["z"]}
-    )
-    support = _support(adapter)
-    support.ingest_service = object()
-
-    _visible, entity_uuids = await support._wait_for_pending_episodes(
-        "q", limit=3, timeout_s=0.0
-    )
-
-    assert entity_uuids == ["x", "shared", "y", "z"]
 
 
 # ---------------------------------------------------------------------------
@@ -324,27 +252,3 @@ def test_an_empty_batch_touches_nothing(test_neo4j_repo) -> None:
 
     assert repo.increment_edge_weights([]) == 0
     assert _weight(test_neo4j_repo, "e1") == pytest.approx(1.0)
-
-
-@pytest.mark.online
-def test_the_batched_episode_lookup_agrees_with_the_singular_one(test_neo4j_repo) -> None:
-    """Equivalence against the real query, not against a stub that was written to agree."""
-    from menhir.infrastructure.episode_lifecycle import EpisodeLifecycleRepository
-
-    test_neo4j_repo.execute("MATCH (n) DETACH DELETE n")
-    test_neo4j_repo.execute(
-        "UNWIND range(1,6) AS i "
-        "CREATE (e:Episodic {uuid:'ep'+toString(i)}) "
-        "CREATE (n:Entity {uuid:'ent'+toString(i)}) "
-        "CREATE (e)-[:MENTIONS {uuid:'m'+toString(i)}]->(n)"
-    )
-    repo = EpisodeLifecycleRepository()
-    repo.neo4j = test_neo4j_repo
-    episodes = ["ep1", "ep3", "ep5", "ep-missing"]
-
-    batched = repo.fetch_linked_entity_uuids_for_episodes(episodes)
-
-    for episode in episodes:
-        assert sorted(batched.get(episode, [])) == sorted(
-            repo.fetch_linked_entity_uuids_for_episode(episode)
-        ), episode

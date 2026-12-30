@@ -47,7 +47,7 @@
     },
     {
       "id": "I4",
-      "text": "In recall_pipeline_run, a search_scored exception sets search_error to 'graphiti_search_unavailable:<exception class name>', clears search_results and the source/score-kind maps, and recall continues degraded instead of raising; the returned RecallResult carries search_error (and a search-backend-failed note), with results=[] when no other candidate produces candidates, although pending-fallback results may still be returned alongside search_error. A failure of the trace-only search_ranked_by_method shadow sets rank_shadow_warning instead of search_error."
+      "text": "In recall_pipeline_run, a search_scored exception sets search_error to 'graphiti_search_unavailable:<exception class name>', clears search_results and the source/score-kind maps, and recall continues degraded instead of raising; the returned RecallResult carries search_error (and a search-backend-failed note), with results=[] when no other candidate produces candidates. A failure of the trace-only search_ranked_by_method shadow sets rank_shadow_warning instead of search_error."
     },
     {
       "id": "I5",

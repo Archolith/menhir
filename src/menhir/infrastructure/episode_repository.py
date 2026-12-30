@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.infrastructure.episode_lifecycle import (
     EpisodeLifecycleRepository,
-    _PENDING_EPISODE_TOKEN_PATTERN,
     is_context_window_error_text,
     is_recoverable_context_window_error,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "PolicyStampResult",
     "is_context_window_error_text",
     "is_recoverable_context_window_error",
-    "_PENDING_EPISODE_TOKEN_PATTERN",
 ]
 
 

@@ -22,7 +22,7 @@ This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **30 
 
 | ID | Large Section | Atlas Area | Subsections | Primary Focus |
 |---|---|---|---|---|
-| **S1** | Ingest & Retain | `ingestAndRetain` | `S1.1`–`S1.3` | Intake, TurnEvidence, scrubbing, async Graphiti extraction, self-binding, decay, pins, erasure |
+| **S1** | Ingest & Retain | `ingestAndRetain` | `S1.1`–`S1.9` | Intake, TurnEvidence, scrubbing, async Graphiti extraction, self-binding, decay, pins, erasure |
 | **S2** | Typed State & Consolidation | `consolidateState` | `S2.1`–`S2.3` | Scalar perception, Event → Fold → View projections, counting, anchored time, counters |
 | **S3** | Retrieve & Decide | `retrieveAndDecide` | `S3.1`–`S3.6` | Dual-lane candidates, scoring/rerank, Oracles, Wardens, context packing, timelines, scalar authority & suppression |
 | **S4** | Govern, Curate & Track Work | `governAndCurate` | `S4.1`–`S4.4` | Trust tiers, candidates, promotion, provenance, conflict governance, WorkArtifacts, TODOs, entity merge and split |
@@ -37,24 +37,90 @@ This document divides `menhir` into **8 large sections** (`S1`–`S8`) and **30 
 
 Owns how raw episodes, documents, and user prompts enter Menhir, pass secret scrubbing and async extraction, bind canonical self identity, and age, stay pinned, or erase cleanly.
 
-### S1.1 Intake & Evidence Capture (`intakeSurface`)
-- **Scope:** Episode & document write intake, payload/diff size bounds, TurnEvidence capture hooks, secret redaction/blocking.
-- **Opt-in slice (from `S8.1`):** snapshot sync pipeline (`menhir sync`): `src/menhir/snapshot/`, `tests/snapshot/`; plans `plans/menhir-mcp-snapshot-ingest-2026-09-16.md`, `plans/menhir-snapshot-p3-extraction-design-2026-09-17.md`.
-- **Code:** `src/menhir/services/ingest_intake.py`, `src/menhir/services/ingest_limits.py`, `src/menhir/infrastructure/turn_evidence_repository.py`, `src/menhir/domain/secret_scrub.py`, `src/menhir/services/secret_scan.py`
-- **Tests:** `tests/test_ingest_document_tool.py`, `tests/test_secret_scan.py`
-- **Docs / Plans:** `tasks-ingest.md`, `adr/0001-conversation-turn-capture-surface.md`, `../docs/turn-evidence-producers.md`
+The [S1 migration map](audit/S1-REVIEW.md) links retired audit IDs to their successors. Each file has one owner.
 
-### S1.2 Async Enrichment & Graphiti Extraction (`enrichmentEngine`)
-- **Scope:** Durable Neo4j enrichment queue, worker leases/heartbeats, retry/manual-review classification, Graphiti combined extraction & edge invalidation policy, two-tier canonical self binding.
-- **Code:** `src/menhir/services/ingest_queue.py`, `src/menhir/services/ingest_worker.py`, `src/menhir/infrastructure/graphiti_extraction_policy*.py`, `src/menhir/infrastructure/graphiti_edge_invalidation.py`, `src/menhir/domain/self_identity.py`, `src/menhir/infrastructure/self_binding.py`
-- **Tests:** `tests/test_heartbeat_lease_renewal.py`, `tests/test_graphiti_combined_extraction_patch.py`
-- **Docs / Plans:** `workflows/troubleshoot_enrichment_stalls.md`, `workflows/canonical-self-migration-runbook.md`, `adr/0010-deterministic-canonical-self-identity.md`, `plans/menhir-two-tier-self-identity-plan-2026-10-21.md`
+### S1.1 Write intake, scrubbing and preferences (`intakeSurface`)
 
-### S1.3 Lifecycle, Retention & Erasure (`retentionAndErasure`)
-- **Scope:** Freshness & compression decay, direct/source-linked retention flags & bootstrap pins, provenance-aware erasure and derived re-derivation.
-- **Code:** `src/menhir/services/lifecycle_decay.py`, `src/menhir/domain/retention.py`, `src/menhir/domain/bootstrap_scope.py`, `src/menhir/services/erasure_coordinator.py`, `src/menhir/services/derived_rederive.py`
-- **Tests:** `tests/test_decay_logic.py`, `tests/test_live_source_retention.py`, `tests/test_erasure_coordinator.py`
-- **Docs / Plans:** `memory-policy.md`, `../docs/your-data.md`
+- [S1.1.3](audit/units/S1.1.3.json) Secret scrubbing, scanning and blocking
+- [S1.1.7](audit/units/S1.1.7.json) Scoped preferences
+- [S1.1.8](audit/units/S1.1.8.json) HTTP, CLI and MCP entry points
+- [S1.1.9](audit/units/S1.1.9.json) Admission, validation and limits
+- [S1.1.10](audit/units/S1.1.10.json) Queue, pending writes and temporal storage
+- See [ingest tasks](tasks-ingest.md).
+
+### S1.2 Extraction policy, identity and publication (`enrichmentEngine`)
+
+- [S1.2.3](audit/units/S1.2.3.json) Failure classification, retry and budgets
+- [S1.2.5](audit/units/S1.2.5.json) Edge invalidation guard
+- [S1.2.6](audit/units/S1.2.6.json) Canonical self binding
+- [S1.2.7](audit/units/S1.2.7.json) Protocol-2 publish fence
+- [S1.2.8](audit/units/S1.2.8.json) Identity match scoring and mention surfaces
+- [S1.2.9](audit/units/S1.2.9.json) Policy, clients and endpoints
+- [S1.2.10](audit/units/S1.2.10.json) Prompts, payload and repair
+- See [self identity](adr/0010-deterministic-canonical-self-identity.md) and [migration](workflows/canonical-self-migration-runbook.md).
+
+### S1.3 Erasure recovery, status and history (`retentionAndErasure`)
+
+- [S1.3.6](audit/units/S1.3.6.json) Erase retry, re-send and damaged requests
+- [S1.3.7](audit/units/S1.3.7.json) Refusing writes of erased text and retry keys
+- [S1.3.8](audit/units/S1.3.8.json) Erase attempts, checked deletes and namespace member list
+- [S1.3.9](audit/units/S1.3.9.json) Erase result record and erase status
+- [S1.3.11](audit/units/S1.3.11.json) Failure text
+- [S1.3.12](audit/units/S1.3.12.json) History and undo
+
+### S1.4 Turn capture and evidence
+
+- [S1.4.1](audit/units/S1.4.1.json) Capture, role and evidence
+- [S1.4.2](audit/units/S1.4.2.json) Graph writes and repositories
+- See [turn capture](adr/0001-conversation-turn-capture-surface.md) and [producers](../docs/turn-evidence-producers.md).
+
+### S1.5 Project sync and snapshot processing
+
+- [S1.5.1](audit/units/S1.5.1.json) Selection and bundling
+- [S1.5.2](audit/units/S1.5.2.json) Records and protocol
+- [S1.5.3](audit/units/S1.5.3.json) CLI and transfer
+- [S1.5.4](audit/units/S1.5.4.json) Mode, staging and envelope
+- [S1.5.5](audit/units/S1.5.5.json) Receipt and storage
+- [S1.5.6](audit/units/S1.5.6.json) Extraction and leases
+- [S1.5.7](audit/units/S1.5.7.json) Promotion, shadow and views
+- Includes the opt-in `menhir sync` pipeline from S8.1. See `plans/menhir-mcp-snapshot-ingest-2026-09-16.md` and `plans/menhir-snapshot-p3-extraction-design-2026-09-17.md`.
+
+### S1.6 Enrichment queue and pipeline
+
+- [S1.6.1](audit/units/S1.6.1.json) Queue and worker
+- [S1.6.2](audit/units/S1.6.2.json) Claims and lifecycle
+- [S1.6.3](audit/units/S1.6.3.json) Maintenance and pending state
+- [S1.6.4](audit/units/S1.6.4.json) Receipts and skip status
+- [S1.6.5](audit/units/S1.6.5.json) Operator tools and output
+- [S1.6.6](audit/units/S1.6.6.json) Publication and receipts
+- [S1.6.7](audit/units/S1.6.7.json) Context and extraction
+- [S1.6.8](audit/units/S1.6.8.json) Failure, finalization and repair
+- See [enrichment stalls](workflows/troubleshoot_enrichment_stalls.md).
+
+### S1.7 Lifecycle and retention
+
+- [S1.7.1](audit/units/S1.7.1.json) Decay rules and queries
+- [S1.7.2](audit/units/S1.7.2.json) Actions, lifecycle and archive
+- [S1.7.3](audit/units/S1.7.3.json) Scope, visibility and policy
+- [S1.7.4](audit/units/S1.7.4.json) Actions and storage
+- See [memory policy](memory-policy.md) and [your data](../docs/your-data.md).
+
+### S1.8 Erasure execution
+
+- [S1.8.1](audit/units/S1.8.1.json) Requests and dispatch
+- [S1.8.2](audit/units/S1.8.2.json) Claims, twins, locks and receipts
+- [S1.8.3](audit/units/S1.8.3.json) Evidence purge
+- [S1.8.4](audit/units/S1.8.4.json) Erasure queries
+- [S1.8.5](audit/units/S1.8.5.json) Rebuild, cleanup and compensation
+- [S1.8.6](audit/units/S1.8.6.json) Coordinator
+
+### S1.9 Erasure fences and derived memory
+
+- [S1.9.1](audit/units/S1.9.1.json) Read veto and fence
+- [S1.9.2](audit/units/S1.9.2.json) Text and subjects
+- [S1.9.3](audit/units/S1.9.3.json) Fence registry and release
+- [S1.9.4](audit/units/S1.9.4.json) Provenance and reads
+- [S1.9.5](audit/units/S1.9.5.json) Reconstruction
 
 ---
 
@@ -248,7 +314,7 @@ Keeps non-default, unwired, speculative, and bench-retired work explicitly separ
 
 ### S8.1 Dissolved (2026-12-14): opt-in slices moved to the sections they serve
 - **Why:** grouping by maturity hid each slice's consumers (P3 pilot S8.1.1). Opt-in or unwired status is now recorded per symbol by audit `A01` (LIVE / OPT_IN / UNWIRED), not by section. The ID `S8.1` is kept so it is never reused.
-- **Moves:** verifier sync -> `S2.3`; facets -> `S3.1`; assertion pipeline -> `S3.4`; Beacon provider -> `S3.5`; belief substrate -> `S4.1`; L4 knowledge artifacts -> `S4.3`; snapshot sync pipeline (`menhir sync`) -> `S1.1`; git staleness -> `S5.3`. Diagnostic/audit shadows go with the feature they shadow.
+- **Moves:** verifier sync -> `S2.3`; facets -> `S3.1`; assertion pipeline -> `S3.4`; Beacon provider -> `S3.5`; belief substrate -> `S4.1`; L4 knowledge artifacts -> `S4.3`; snapshot sync pipeline (`menhir sync`) -> `S1.5`; git staleness -> `S5.3`. Diagnostic/audit shadows go with the feature they shadow.
 
 ### S8.2 Speculative & Parked Research
 - **Scope:** Forward designs with no live runtime implementation: L3 semantic overlay, ColdStartBrief & task Oracles, Oracle scheduler/amplification, Intent State View (`Law 3`), cognitive replay, sealed recall & signed admission, adaptive activation topology.

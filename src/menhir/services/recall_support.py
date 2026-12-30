@@ -60,7 +60,6 @@ from menhir.services.scoring_service import (
 
 from menhir.services.recall_policies import (
     FILE_LINKED_BASELINE_SIMILARITY,
-    PENDING_ENTITY_SIMILARITY,
     _authority_contributors,
     _blend_oracle_order,
     _build_temporal_facts,
@@ -132,7 +131,6 @@ __all__ = [
     'MIN_SIMILARITY_THRESHOLD',
     'ScoringService',
     'FILE_LINKED_BASELINE_SIMILARITY',
-    'PENDING_ENTITY_SIMILARITY',
     '_authority_contributors',
     '_blend_oracle_order',
     '_build_temporal_facts',

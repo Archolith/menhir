@@ -194,21 +194,15 @@ def _processing_repo(rows: list[dict[str, Any]]) -> EpisodeProcessingMixin:
     return _Repo()
 
 
-@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
-def test_processing_read_withholds_the_text_of_an_erased_episode(batch: bool) -> None:
+def test_processing_read_withholds_the_text_of_an_erased_episode() -> None:
     """Fails if an erased/marked row surfaces text, a projection error, or a mutation."""
     row = _erased_processing_row()
     projection = row["skip_projection"]
     repo = _processing_repo([row])
 
-    rows = (
-        repo.fetch_episode_processing_batch([_PROJECTION_UUID])
-        if batch
-        else [repo.fetch_episode_processing(_PROJECTION_UUID)]
-    )
+    result = repo.fetch_episode_processing(_PROJECTION_UUID)
 
-    assert len(rows) == 1
-    result = rows[0]
+    assert result is not None
     for hidden in ("name", "content", "summary", "processing_error"):
         assert result[hidden] is None
     for kept in ("processing_state", "resolved_episode_uuid", "erased_or_marked"):

@@ -88,7 +88,7 @@ def _lines(content: str | None) -> list[str]:
 
 
 def _is_ordinary(memory: ScoredMemory) -> bool:
-    return memory.view_kind is None and memory.memory_type not in ("EPISODIC_PENDING", "OBSERVATION")
+    return memory.view_kind is None and memory.memory_type != "OBSERVATION"
 
 
 def _facts_by_node(rows: Iterable[Mapping[str, Any]]) -> dict[str, _NodeFacts]:

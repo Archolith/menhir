@@ -247,7 +247,7 @@ def test_duplicate_uuid_trace_keeps_metadata_for_each_scored_row() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["empty", "pending", "degraded"])
+@pytest.mark.parametrize("mode", ["empty", "degraded"])
 async def test_requested_trace_survives_empty_candidate_exits(
     stub_graphiti_client, stub_memory_graph_adapter, mode,
 ) -> None:
@@ -260,16 +260,11 @@ async def test_requested_trace_survives_empty_candidate_exits(
     else:
         stub_graphiti_client.search_ranked_by_method = AsyncMock(side_effect=RuntimeError("shadow unavailable"))
     svc = _service(stub_graphiti_client, stub_memory_graph_adapter)
-    if mode == "pending":
-        svc._wait_for_pending_episodes = AsyncMock(return_value=([
-            {"uuid": "pending", "name": "Pending", "content": "Pending content", "scope": "PERSISTENT",
-             "processing_state": "ENRICHING"},
-        ], []))
 
-    result = await svc.recall("test query", trace=True, wait_for_pending=mode == "pending")
+    result = await svc.recall("test query", trace=True)
 
     assert result.candidates_evaluated == 0
-    assert [row.uuid for row in result.results] == (["pending"] if mode == "pending" else [])
+    assert result.results == []
     assert bool(result.search_error) is (mode == "degraded")
     assert isinstance(result.trace, RetrievalTrace)
     assert result.trace.candidates == []

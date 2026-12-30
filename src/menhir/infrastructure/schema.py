@@ -98,6 +98,8 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "episodic_processing_state_idx",
     # Recall labels, provenance and pins look the queue twin up by it; FalkorDB scanned every episode.
     "episodic_resolved_episode_uuid_idx",
+    # Every recall counts the skipped clients of waiting projections through it.
+    "episodic_extraction_skipped_for_idx",
     "entity_bootstrap_scope_idx",
     "episodic_bootstrap_scope_idx",
     "episode_uuid",

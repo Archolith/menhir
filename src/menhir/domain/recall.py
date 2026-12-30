@@ -390,7 +390,6 @@ class WardenExecutionStatus:
     applied_guards: tuple[str, ...] = ()
     refused: int = 0
     flagged: int = 0
-    unchecked_pending: int = 0
     unassessed: int = 0
     missing_candidate_metadata: int = 0
     metadata_gaps: tuple[str, ...] = ()
@@ -406,8 +405,6 @@ class WardenExecutionStatus:
             return "Warden checks failed; ranked results are unchecked."
         if not self.master_enabled:
             return "Configured Warden guards were not applied; master gate is off."
-        if self.unchecked_pending:
-            return "Pending memories bypass Warden checks."
         if self.metadata_gaps or self.unassessed:
             return "Warden coverage is incomplete; some checks lack metadata or verdicts."
         return None
