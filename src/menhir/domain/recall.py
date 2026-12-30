@@ -317,6 +317,8 @@ class SourceMemory:
     source: str | None
     rank: int | None = None
     retired: bool = False
+    # True only for an episode appended by session-window expansion, not a search hit.
+    is_session_neighbor: bool = False
     # Values the message states that have changed since (#1672).
     changed_values: tuple[ValueChange, ...] = ()
     preference_scope: dict[str, Any] | None = None

@@ -125,7 +125,7 @@ async def test_build_source_memories_expands_top1_when_starved_and_caps_neighbor
     # Two distinct sessions filling effective_limit=2 -> spread starves rest.
     search_rows = [
         {"uuid": "u-top", "content": "Redeemed $5 coffee creamer coupon", "session_id": "s43", "reference_time": "2023-05-29T13:28:00Z", "cosine": 0.91, "source": "user"},
-        {"uuid": "u-other", "content": "Coffee table remotes", "session_id": "s12", "reference_time": "2023-05-24T09:33:00Z", "cosine": 0.72, "source": "user"},
+        {"uuid": "u-other", "content": "Coffee table remotes", "session_id": "s12", "reference_time": "2023-05-24T09:33:00Z", "cosine": 0.0, "source": "user"},
     ]
     neighbor_rows = [
         {"uuid": "u-nb1", "content": "Target Cartwheel app " + ("x" * 900), "session_id": "s43", "reference_time": "2023-05-29T13:27:00Z", "cosine": 0.0, "source": "user"},
@@ -168,6 +168,23 @@ async def test_build_source_memories_expands_top1_when_starved_and_caps_neighbor
     nb = [sm for sm in sec_on if sm.uuid == "u-nb1"][0]
     assert nb.content.endswith("…")
     assert len(nb.content) == 200  # Includes the trailing ellipsis
+    assert {sm.uuid: sm.is_session_neighbor for sm in sec_on} == {
+        "u-other": False, "u-nb1": True, "u-top": False,
+    }
+    assert next(sm for sm in sec_on if sm.uuid == "u-other").cosine == 0.0
+
+    # The marker must survive both the runtime JSON boundary and the public REST model.
+    from menhir.api.routes_support_recall import SourceMemoryResponse
+    from menhir.core.backend_shared import _to_jsonable
+
+    wire = _to_jsonable(sec_on)
+    assert {entry["uuid"]: entry["is_session_neighbor"] for entry in wire} == {
+        "u-other": False, "u-nb1": True, "u-top": False,
+    }
+    rest = [SourceMemoryResponse.model_validate(entry).model_dump() for entry in wire]
+    assert {entry["uuid"]: entry["is_session_neighbor"] for entry in rest} == {
+        "u-other": False, "u-nb1": True, "u-top": False,
+    }
     graph_adapter.get_session_episode_neighbors.assert_called_once_with(
         "s43", "u-top", window=2, namespace="lme-51a45a95", sources=None
     )

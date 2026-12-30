@@ -179,6 +179,7 @@ class SourceMemoryResponse(BaseModel):
     rank: int | None = None
     # Set only on historical surfaces, for a memory retired via retire_memory.
     retired: bool = False
+    is_session_neighbor: bool = False
     changed_values: list[ValueChangeResponse] | None = None
     preference_scope: dict[str, Any] | None = None
 

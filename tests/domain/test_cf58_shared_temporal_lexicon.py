@@ -61,10 +61,9 @@ def test_historical_substitution_reaches_both_classifiers(monkeypatch) -> None:
     )
 
     assert facet_derivation._extract_bucket(f"we {sentinel} the build") == "historical"
-    assert (
-        temporal_intent.classify_temporal_intent(f"{sentinel} the plan").query
-        is TemporalQuery.AS_KNOWN_AT
-    )
+    hist_intent = temporal_intent.classify_temporal_intent(f"{sentinel} the plan")
+    assert hist_intent.query is TemporalQuery.AS_KNOWN_AT
+    assert hist_intent.cue == sentinel
 
 
 def test_current_substitution_reaches_both_classifiers(monkeypatch) -> None:
@@ -75,10 +74,9 @@ def test_current_substitution_reaches_both_classifiers(monkeypatch) -> None:
     )
 
     assert facet_derivation._extract_bucket(f"{sentinel} works") == "current"
-    assert (
-        temporal_intent.classify_temporal_intent(f"is it {sentinel} running").query
-        is TemporalQuery.CURRENT_BELIEF
-    )
+    curr_intent = temporal_intent.classify_temporal_intent(f"is it {sentinel} running")
+    assert curr_intent.query is TemporalQuery.CURRENT_BELIEF
+    assert curr_intent.cue == sentinel
 
 
 def test_audience_specific_extras_still_work_and_do_not_leak() -> None:
