@@ -37,6 +37,143 @@
       "successors": [
         "S2.3.1"
       ]
+    },
+    {
+      "id": "S1.1.1",
+      "last_parent": "S1.1",
+      "reason": "Split Episode and document write intake with size bounds into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.1.8",
+        "S1.1.9",
+        "S1.1.10"
+      ]
+    },
+    {
+      "id": "S1.1.2",
+      "last_parent": "S1.1",
+      "reason": "Split TurnEvidence capture and episode admission into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.4.1",
+        "S1.4.2"
+      ]
+    },
+    {
+      "id": "S1.1.4",
+      "last_parent": "S1.1",
+      "reason": "Split Snapshot sync client into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.5.1",
+        "S1.5.2",
+        "S1.5.3"
+      ]
+    },
+    {
+      "id": "S1.1.5",
+      "last_parent": "S1.1",
+      "reason": "Split Snapshot receive and staging into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.5.4",
+        "S1.5.5"
+      ]
+    },
+    {
+      "id": "S1.1.6",
+      "last_parent": "S1.1",
+      "reason": "Split Snapshot extraction and promotion into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.5.6",
+        "S1.5.7"
+      ]
+    },
+    {
+      "id": "S1.2.1",
+      "last_parent": "S1.2",
+      "reason": "Split Enrichment queue, claims, leases and operator tools into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.6.1",
+        "S1.6.2",
+        "S1.6.3",
+        "S1.6.4",
+        "S1.6.5"
+      ]
+    },
+    {
+      "id": "S1.2.2",
+      "last_parent": "S1.2",
+      "reason": "Split Enrichment pipeline steps into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.6.6",
+        "S1.6.7",
+        "S1.6.8"
+      ]
+    },
+    {
+      "id": "S1.2.4",
+      "last_parent": "S1.2",
+      "reason": "Split Graphiti combined-extraction policy into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.2.9",
+        "S1.2.10"
+      ]
+    },
+    {
+      "id": "S1.3.1",
+      "last_parent": "S1.3",
+      "reason": "Split Decay, compression & rehydration into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.7.1",
+        "S1.7.2"
+      ]
+    },
+    {
+      "id": "S1.3.2",
+      "last_parent": "S1.3",
+      "reason": "Split Retention flags, bootstrap pins & retire/restore into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.7.3",
+        "S1.7.4"
+      ]
+    },
+    {
+      "id": "S1.3.3",
+      "last_parent": "S1.3",
+      "reason": "Split Erasure coordination & namespace erase into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.8.1",
+        "S1.8.2",
+        "S1.8.3",
+        "S1.8.4",
+        "S1.8.5",
+        "S1.8.6"
+      ]
+    },
+    {
+      "id": "S1.3.4",
+      "last_parent": "S1.3",
+      "reason": "Split Erasure fences, subjects & read veto into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.9.1",
+        "S1.9.2",
+        "S1.9.3"
+      ]
+    },
+    {
+      "id": "S1.3.5",
+      "last_parent": "S1.3",
+      "reason": "Split Derived memory reconstruction into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.9.4",
+        "S1.9.5"
+      ]
+    },
+    {
+      "id": "S1.3.10",
+      "last_parent": "S1.3",
+      "reason": "Split Clearing failure text and unmatched history into separately reviewable responsibilities on 2026-12-30.",
+      "successors": [
+        "S1.3.11",
+        "S1.3.12"
+      ]
     }
   ]
 }

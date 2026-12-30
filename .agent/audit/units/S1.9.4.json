@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "id": "S1.9.4",
+  "title": "Provenance and reads",
+  "responsibility": "Select surviving sources and read provenance for derived memory.",
+  "parent": "S1.9",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/rederive_sources.py",
+    "src/menhir/infrastructure/base/candidate_provenance.py",
+    "src/menhir/infrastructure/memory_queries.py",
+    "src/menhir/infrastructure/memory_queries_core.py",
+    "src/menhir/infrastructure/memory_queries_overview.py",
+    "src/menhir/infrastructure/neo4j_backend/pending_reads.py"
+  ],
+  "watches": [
+    "src/menhir/domain/retirement_marker.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+    "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+    "src/menhir/infrastructure/falkor_backend/reads_provenance.py",
+    "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+    "src/menhir/infrastructure/memory_queries_candidate.py",
+    "src/menhir/infrastructure/memory_queries_derived.py",
+    "src/menhir/infrastructure/memory_queries_flagged.py",
+    "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+    "src/menhir/infrastructure/memory_queries_provenance.py",
+    "src/menhir/infrastructure/memory_queries_rederive.py",
+    "src/menhir/infrastructure/namespace_erase_scope.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/infrastructure/neo4j_backend/memory_reads.py",
+    "src/menhir/infrastructure/withheld_memory.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/rederive_sources.py"
+  ],
+  "tests": [
+    "tests/infrastructure/test_derived_erasure_dialect.py",
+    "tests/test_derived_rederive_1005.py",
+    "tests/test_derived_rederive_1005_live.py",
+    "tests/test_derived_rederive_874.py",
+    "tests/test_derived_rederive_defer_live.py",
+    "tests/test_erasure_derived_cleanup.py",
+    "tests/test_erasure_inflight_race.py",
+    "tests/test_erasure_rederive_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Removed evidence cannot support reconstructed text."
+    },
+    {
+      "id": "I2",
+      "text": "A stale repair cannot overwrite a newer result."
+    },
+    {
+      "id": "I3",
+      "text": "A fact with no remaining supporting source is deleted and an entity with none is rewritten with empty text, never reconstructed from erased text."
+    },
+    {
+      "id": "I6",
+      "text": "A source episode sealed for erasure (erasing_ops, an erase marker or a namespace seal) is never read as rederive input and never used to build a rewrite."
+    },
+    {
+      "id": "I7",
+      "text": "Rederive reads and writes are fenced to the item's namespace, and a namespace erase leaves no rederive repair state naming that namespace unless the retention is documented."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/domain/rederive_sources.py: `evidence_gap(cited, sources, truncated)` returns None when nothing is cited, `'sources_unavailable'` when there are fewer sources than distinct cited ids, then `'partial_sources'` when `truncated` is true, any source is longer than REDERIVE_SOURCE_CHARS (2000) or the sources total more than REDERIVE_TOTAL_CHARS (40,000), and otherwise None (21-26, 29-53). It compares counts only and does not match source text to cited ids. The module imports only `__future__` and `collections.abc.Sequence`. `evidence_gap` is called from `src/menhir/services/derived_rederive.py` (379), and the two constants are imported by `src/menhir/infrastructure/llm.py`, which applies them to the prompt sources (425-427)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A05",
+    "A06",
+    "A07",
+    "A14",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.9.5"
+  ],
+  "exclusions": [
+    {
+      "audit": "A02",
+      "reason": "Deferred beyond the pilot assignment; rewrite correctness is revisited when the pilot expands beyond recovery and privacy."
+    },
+    {
+      "audit": "A03",
+      "reason": "Seeded invariants are review prompts here; the invariant audit itself is not in the pilot assignment."
+    },
+    {
+      "audit": "A04",
+      "reason": "Repair-write ordering is examined through recovery (A05) in the pilot and must be revisited for full coverage."
+    },
+    {
+      "audit": "A08",
+      "reason": "Backend adapter agreement sits behind the watched memory_queries surface until a later assignment owns it."
+    },
+    {
+      "audit": "A09",
+      "reason": "Scheduler wiring is watched here, not owned; wiring belongs to a later assignment."
+    },
+    {
+      "audit": "A10",
+      "reason": "No cost baseline for rederive repairs exists yet."
+    },
+    {
+      "audit": "A11",
+      "reason": "Direct tests are listed for the unit; the test-gap audit is not in the pilot assignment."
+    },
+    {
+      "audit": "A12",
+      "reason": "The godfile split is proceeding independently; maintainability re-mapping follows its merge."
+    },
+    {
+      "audit": "A13",
+      "reason": "Documented erasure promises are checked through privacy (A07) in the pilot."
+    },
+    {
+      "audit": "A15",
+      "reason": "Observability of repair failures is recorded in the invariants and revisited beyond the pilot."
+    }
+  ]
+}
