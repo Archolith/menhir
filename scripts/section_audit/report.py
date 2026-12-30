@@ -62,6 +62,11 @@ def _cell_line(cell: dict[str, object]) -> str:
     )
 
 
+def _table_cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    return text.replace("\r\n", " ").replace("\n", " ").replace("|", "\\|")
+
+
 def render_markdown(payload: dict[str, object]) -> str:
     coverage = payload.get("coverage") if isinstance(payload.get("coverage"), dict) else {}
     counts = coverage.get("counts") if isinstance(coverage.get("counts"), dict) else {}
@@ -145,6 +150,24 @@ def render_markdown(payload: dict[str, object]) -> str:
                 f"- `{finding.get('finding_id')}` ({finding.get('status')},"
                 f" origin {finding.get('origin_state')}): {str(finding.get('summary') or '').replace('|', ' ').strip()}"
             )
+        lines.append("")
+    lines.append("## Unwired code")
+    lines.append("")
+    unwired = coverage.get("unwired_code")
+    unwired = unwired if isinstance(unwired, dict) else {}
+    raw_entries = unwired.get("entries")
+    rows = [entry for entry in (raw_entries if isinstance(raw_entries, list) else []) if isinstance(entry, dict)]
+    lines.append(f"Recorded for {unwired.get('units_recorded', 0)} of {unwired.get('units_total', 0)} units.")
+    lines.append("")
+    if rows:
+        lines.append("| Unit | Symbol | Reachability | Disposition | Reason | A01 state |")
+        lines.append("|---|---|---|---|---|---|")
+        for entry in rows:
+            cells = [
+                _table_cell(entry.get(field_name))
+                for field_name in ("unit", "symbol", "reachability", "disposition", "reason", "state")
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
     lines.append("## Records")
     lines.append("")
