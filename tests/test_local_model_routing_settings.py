@@ -330,7 +330,7 @@ def test_sync_chat_timeout_default_and_override(monkeypatch) -> None:
 
 def test_chat_timeout_setting(monkeypatch) -> None:
     _clear_env(monkeypatch)
-    assert MemorySettings().personal_memory_consolidation_chat_timeout_s == 0.0
+    assert MemorySettings().personal_memory_consolidation_chat_timeout_s == 120.0
     monkeypatch.setenv("MENHIR_PERSONAL_MEMORY_CHAT_TIMEOUT_S", "900")
     assert MemorySettings.from_env().personal_memory_consolidation_chat_timeout_s == 900.0
     with pytest.raises(ValueError, match="chat_timeout_s"):

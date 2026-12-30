@@ -182,7 +182,7 @@ def test_runtime_scheduler_receives_the_frozen_profile(monkeypatch: pytest.Monke
     assert {name: captured[name] for name in SCHEDULER_KWARGS} == SCHEDULER_KWARGS
     # A retired switch is never passed as off; omitted means the scheduler default (on).
     assert {name: captured.get(name, on) for name, on in ALWAYS_ON_SCHEDULER.items()} == ALWAYS_ON_SCHEDULER
-    assert chat_kwargs == {"model": None, "max_tokens": 8192, "disable_reasoning": False}
+    assert chat_kwargs == {"model": None, "max_tokens": 8192, "disable_reasoning": False, "timeout_s": 120.0}
 
 
 @pytest.mark.unit
