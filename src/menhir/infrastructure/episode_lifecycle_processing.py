@@ -11,7 +11,7 @@ from menhir.domain.recall_visibility import (
     default_recall_visibility_cypher,
     memory_retired_cypher,
 )
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD, menhir_queue_episode_cypher
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.namespace import (
     EPISODE_RECALL_NAMESPACE_FIELD,
     effective_memory_namespace_cypher,
@@ -244,7 +244,7 @@ class EpisodeProcessingMixin:
         # (domain.verbatim_skip_status.effective_processing_row); fences ignore them.
         native = dialect_for(self.neo4j).native
         # Same as the source-memory read: FAILED stays searchable (#662). A
-        # hidden status row is still available to workers, never to pending recall.
+        # hidden status row is still available to workers.
         recall_visible = " AND ".join((
             menhir_queue_episode_cypher("n"),
             EPISODE_NOT_ERASED,
@@ -267,7 +267,6 @@ class EpisodeProcessingMixin:
                 "n.extraction_skipped_for AS extraction_skipped_for",
                 f"{skip_projection_map_cypher('p')} AS skip_projection",
                 f"coalesce(({source_eligible}), false) AS source_search_eligible",
-                f"coalesce(({recall_visible}), false) AS {EPISODE_RECALL_VISIBLE_FIELD}",
                 "size(n.content_embedding) AS source_embedding_size",
                 "n.content_embedding_model AS source_embedding_model",
                 # Candidate approval (spec E3c-2 step 3) needs to tell a terminally parked

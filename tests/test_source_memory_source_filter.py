@@ -242,7 +242,8 @@ def test_route_passes_source_memory_sources_only_when_set():
 
 def _runtime_ops(recall):
     ops = object.__new__(RuntimeProviderDataOpsMixin)
-    ops.built = SimpleNamespace(settings=SimpleNamespace(), recall_service=SimpleNamespace(recall=recall))
+    ops.built = SimpleNamespace(settings=SimpleNamespace(), recall_service=SimpleNamespace(
+        recall=recall, graph_adapter=SimpleNamespace(count_waiting_episodes=lambda **_: 0)))
     ops._effective_session_id = lambda: None
     return ops
 

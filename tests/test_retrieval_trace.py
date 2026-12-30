@@ -265,6 +265,15 @@ async def test_requested_trace_survives_empty_candidate_exits(
 
     assert result.candidates_evaluated == 0
     assert result.results == []
+    assert bool(result.search_error) is (mode == "degraded")
+    assert isinstance(result.trace, RetrievalTrace)
+    assert result.trace.candidates == []
+    assert result.trace.total_ms == result.trace.phases["total"]
+    assert "vector_search" in result.trace.phases
+    assert result.trace.rank_shadow_warning == (
+        None if mode == "degraded" else "rank_method_shadow_unavailable:RuntimeError"
+    )
+    assert (await svc.recall("test query", trace=False)).trace is None
 
 
 @pytest.mark.unit

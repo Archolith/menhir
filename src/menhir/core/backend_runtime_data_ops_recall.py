@@ -6,6 +6,7 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from menhir.config import MemorySettings
 from menhir.core.request_context import get_request_session
@@ -14,6 +15,22 @@ from menhir.domain.namespace import optional_recall_namespace
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
 from menhir.services.recall_support_pending import pending_memories_note
 from .backend_shared import _to_jsonable
+
+logger = logging.getLogger(__name__)
+
+#: How long a finished recall waits for the still-processing count before answering without it.
+_PENDING_NOTE_GRACE_S = 0.5
+
+
+async def _note_within_grace(note_task: asyncio.Task[str | None]) -> str | None:
+    """The count's note, or None (and the task cancelled) when it is not ready in time."""
+    await asyncio.wait({note_task}, timeout=_PENDING_NOTE_GRACE_S)
+    if note_task.done():
+        return note_task.result()
+    note_task.cancel()
+    await asyncio.gather(note_task, return_exceptions=True)
+    logger.warning("Pending-memory count was too slow; answering without the note")
+    return None
 
 
 def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str, Any]:
@@ -83,8 +100,8 @@ class RecallReadsMixin:
             )
         recall_service = self.built.recall_service
         session_id = self._effective_session_id()
-        # The count of memories still being processed runs beside the recall, so it adds no
-        # sequential wait. A failed recall must not leave it running.
+        # The count of memories still being processed runs beside the recall; a slow count is
+        # dropped, never waited out. A failed or cancelled recall must not leave it running.
         note_task = asyncio.create_task(pending_memories_note(
             recall_service.graph_adapter,
             namespace=namespace, include_session=include_session, session_id=session_id,
@@ -103,11 +120,11 @@ class RecallReadsMixin:
                 include_invalidated=include_invalidated,
                 **frontier_kwargs,
             )
+            pending_note = await _note_within_grace(note_task)
         except BaseException:
             note_task.cancel()
             await asyncio.gather(note_task, return_exceptions=True)
             raise
-        pending_note = await note_task
         payload = _to_jsonable(result)
         if pending_note:
             existing = payload.get("note")

@@ -49,7 +49,7 @@
     },
     {
       "id": "I5",
-      "text": "The module re-exports FILE_LINKED_BASELINE_SIMILARITY, PENDING_ENTITY_SIMILARITY, _authority_contributors, _blend_oracle_order, _build_temporal_facts, _filter_to_current_beliefs, _frontier_trace_enabled, _oracle_similarity, _query_wants_history and _select_candidate_content from recall_policies (:61-72). Tests import some of them from recall_service, so removing an apparently unused import breaks them."
+      "text": "The module re-exports FILE_LINKED_BASELINE_SIMILARITY, _authority_contributors, _blend_oracle_order, _build_temporal_facts, _filter_to_current_beliefs, _frontier_trace_enabled, _oracle_similarity, _query_wants_history and _select_candidate_content from recall_policies (:61-72). Tests import some of them from recall_service, so removing an apparently unused import breaks them."
     },
     {
       "id": "I6",

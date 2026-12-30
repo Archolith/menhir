@@ -44,7 +44,8 @@ async def pending_memories_note(
 ) -> str | None:
     """Say how many memories for this read are still being processed, else None.
 
-    A count failure is never fatal to recall: it logs and returns no note.
+    A failed count logs and returns no note. Programming errors are re-raised, as elsewhere in
+    recall, so a broken call cannot pass as "nothing waiting".
     """
     scope = optional_recall_namespace(namespace)
     try:

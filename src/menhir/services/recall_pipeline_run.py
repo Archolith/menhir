@@ -1852,8 +1852,8 @@ async def _run_recall(
             note = f"{note} | {change_note}" if note else change_note
 
     # --- Provenance (POST-RANK, label-only) ---
-    # One batched, namespace-filtered query says who recorded each Entity / fact edge / pending
-    # episode. Best-effort: failure leaves provenance=None (no label) and never breaks recall.
+    # One batched, namespace-filtered query says who recorded each Entity / fact
+    # edge. Best-effort: failure leaves provenance=None (no label) and never breaks recall.
     _t = perf_counter()
     try:
         provenance_uuids = [

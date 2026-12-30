@@ -40,6 +40,8 @@ class _RecordingNeo4j:
         skipped_clients_query = "extraction_skipped_for" in query
         count = 0
         for row in self.rows:
+            if row.get("is_evidence_projection"):  # non_structural_memory_cypher
+                continue
             if skipped_clients_query:
                 if not (
                     row.get("processing_state") == "READY"
@@ -133,6 +135,13 @@ def test_pending_default_scope_count_uses_verified_membership(scope: str) -> Non
     assert repo.count_waiting_episodes(namespace="team") == 0
 
 
+def _projection(uuid: str, namespace: str, state: str) -> dict[str, object]:
+    return {
+        **_pending_episode(uuid, namespace, "projection"),
+        "processing_state": state, "scope": "PERSISTENT", "is_evidence_projection": True,
+    }
+
+
 def _skipped_client(uuid: str, namespace: str, projection: str, **extra: object) -> dict[str, object]:
     return {
         **_pending_episode(uuid, namespace, "skipped"),
@@ -147,15 +156,15 @@ def test_waiting_count_adds_verbatim_skipped_clients_of_waiting_projections() ->
     repo = EpisodeLifecycleRepository()
     repo.neo4j = _RecordingNeo4j([
         _pending_episode("raw", "tenant-a", "raw waiting"),
-        {**_pending_episode("proj", "tenant-a", "projection"), "processing_state": "ENRICHING"},
+        _projection("proj", "tenant-a", "ENRICHING"),
         _skipped_client("client", "tenant-a", "proj"),
         _skipped_client("client-other-ns", "tenant-b", "proj"),
         _skipped_client("client-failed-proj", "tenant-a", "failed-proj"),
-        {**_pending_episode("failed-proj", "tenant-a", "x"), "processing_state": "FAILED"},
+        _projection("failed-proj", "tenant-a", "FAILED"),
     ])
 
-    # raw + projection + the one skipped client; the FAILED projection's client is not counted
-    assert repo.count_waiting_episodes(namespace="tenant-a") == 3
+    # raw + the one skipped client; projections and the FAILED projection's client are not counted
+    assert repo.count_waiting_episodes(namespace="tenant-a") == 2
     first, second = repo.neo4j.executed_queries[-2:]
     assert "extraction_skipped_for" not in first
     assert "p.extraction_skipped_for" not in second
@@ -175,13 +184,13 @@ def test_waiting_count_adds_verbatim_skipped_clients_of_waiting_projections() ->
 def test_waiting_count_session_rule_applies_to_skipped_clients() -> None:
     repo = EpisodeLifecycleRepository()
     repo.neo4j = _RecordingNeo4j([
-        {**_pending_episode("proj", "tenant-a", "p"), "scope": "PERSISTENT"},
+        _projection("proj", "tenant-a", "PENDING"),
         _skipped_client("mine", "tenant-a", "proj", session_id="A"),
         _skipped_client("theirs", "tenant-a", "proj", session_id="B"),
     ])
 
-    assert repo.count_waiting_episodes(namespace="tenant-a", session_id="A") == 2
-    assert repo.count_waiting_episodes(namespace="tenant-a", include_session=False) == 1
+    assert repo.count_waiting_episodes(namespace="tenant-a", session_id="A") == 1
+    assert repo.count_waiting_episodes(namespace="tenant-a", include_session=False) == 0
 
 
 @pytest.fixture(params=["neo4j", "falkor"])

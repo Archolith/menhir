@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from menhir.config import redact_uri_credentials
 from menhir.core.tenancy import pinned_namespace, require_own_object
-from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD, namespace_spellings
 from menhir.infrastructure.providers import ProviderConfig
 from menhir.services.embedding_identity import (
@@ -180,7 +179,6 @@ class RuntimeProviderAdminOpsMixin:
             return None
         row = dict(row)
         row.pop(EPISODE_RECALL_NAMESPACE_FIELD, None)
-        row.pop(EPISODE_RECALL_VISIBLE_FIELD, None)
         # Internal fields for candidate approval (spec E3c-2); not part of this admin shape.
         for internal in ("retry_parked_reason", "retry_parked_for", "failed_at", "erased_or_marked"):
             row.pop(internal, None)

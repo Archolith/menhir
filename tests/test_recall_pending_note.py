@@ -150,6 +150,31 @@ async def test_recall_failure_leaves_no_running_count_task() -> None:
 
 
 @pytest.mark.asyncio
+async def test_slow_count_is_dropped_after_the_recall_finishes(monkeypatch, caplog) -> None:
+    import menhir.core.backend_runtime_data_ops_recall as module
+
+    cancelled = asyncio.Event()
+
+    async def slow_note(*_args: object, **_kwargs: object) -> str:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return THREE
+
+    monkeypatch.setattr(module, "pending_memories_note", slow_note)
+    monkeypatch.setattr(module, "_PENDING_NOTE_GRACE_S", 0.01)
+    recall = AsyncMock(return_value={"query": "q", "results": [{"uuid": "a"}], "note": "Kept."})
+    with caplog.at_level(logging.WARNING):
+        payload = await asyncio.wait_for(_ops(recall, _adapter(0)).recall("q"), timeout=10)
+    assert payload["results"] == [{"uuid": "a"}]
+    assert payload["note"] == "Kept."
+    assert cancelled.is_set()
+    assert "too slow" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_run_recall_never_waits_for_episode_processing() -> None:
     class _Client:
         async def search_scored(self, query, num_results, group_ids):
@@ -170,8 +195,8 @@ async def test_run_recall_never_waits_for_episode_processing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unprocessed_memory_sharing_words_is_not_in_results() -> None:
-    """A PENDING memory that shares the query words is only counted; recall returns no row for it."""
+async def test_empty_recall_reports_the_count_without_reading_episode_status() -> None:
+    """The real pipeline finds nothing: the note carries the count and no status row is read."""
 
     class _Client:
         async def search_scored(self, query, num_results, group_ids):
@@ -197,8 +222,7 @@ async def test_unprocessed_memory_sharing_words_is_not_in_results() -> None:
     )
     ops._effective_session_id = lambda: None
     payload = await ops.recall("pending words", preset=QueryPreset.KNOWLEDGE.value, include_session=True)
-    assert [r["uuid"] for r in payload["results"]] == []
-    assert "ep-1" not in str(payload["results"])
+    assert payload["results"] == []
     assert ONE in payload["note"]
     adapter.fetch_episode_processing.assert_not_called()
 
