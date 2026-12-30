@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "S1.5.5",
+  "title": "Receipt and storage",
+  "responsibility": "Reserve upload space, verify chunks and clean up receipts and staged bytes.",
+  "parent": "S1.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/snapshot/receive.py",
+    "src/menhir/snapshot/receive_records.py"
+  ],
+  "watches": [
+    "src/menhir/snapshot/protocol.py"
+  ],
+  "entry_points": [
+    "src/menhir/snapshot/receive.py#StagingReceiver.begin",
+    "src/menhir/snapshot/receive.py#StagingReceiver.put_chunk",
+    "src/menhir/snapshot/receive.py#StagingReceiver.status",
+    "src/menhir/snapshot/receive.py#StagingReceiver.abort",
+    "src/menhir/snapshot/receive.py#StagingReceiver.sweep"
+  ],
+  "tests": [
+    "tests/snapshot/test_receiver_and_bundler_guards.py",
+    "tests/snapshot/test_root_sweep_online.py",
+    "tests/snapshot/test_snapshot_provenance.py",
+    "tests/snapshot/test_snapshot_receive.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Upload ownership is bound at creation and re-checked at every load: the upload id is server-minted hex, and `status`, `put_chunk` and `abort` load the record through `_load_live`, which raises `snapshot.upload.not_found` when the record is missing, its `principal` does not match the caller, or a pinned caller's namespace differs from the record's, so a foreign id is not found rather than forbidden; the same load expires a RECEIVING upload past its inactivity TTL (`src/menhir/snapshot/receive.py:187-213`, `src/menhir/snapshot/receive.py:439-451`, `src/menhir/snapshot/receive.py:493-501`, `src/menhir/snapshot/receive.py:568-591`)."
+    },
+    {
+      "id": "I3",
+      "text": "Chunk and size limits are enforced before and after decode: `begin` rejects `declared_bytes` outside `0..max_compressed_bytes`, `chunk_bytes` outside `1..max_chunk_bytes` and a plan of more than MAX_UPLOAD_CHUNKS (4096) chunks; `put_chunk` checks the index range first, then, before base64 decode, the declared length against the hard ceiling, the negotiated size and the exact planned size of that chunk and the encoded length, and after decode the decoded length and digest (`src/menhir/snapshot/receive.py:259-274`, `src/menhir/snapshot/receive.py:453-502`, `src/menhir/snapshot/receive_records.py:60`)."
+    },
+    {
+      "id": "I4",
+      "text": "Abort and sweep clean up staged bytes: `abort` marks an upload `ABORTED` and drops its blob, and returns an ABORTED, EXPIRED or FAILED upload unchanged; `sweep` re-reads each record under its lock, expires idle `RECEIVING` uploads after the 24-hour inactivity TTL, removes other records after the one-hour terminal retention window unless an apply started under an hour ago is still marked applying, and reclaims directories with no readable record once their newest mtime is older than ORPHAN_GRACE_S (60 seconds) (`src/menhir/snapshot/receive.py:574-591`, `src/menhir/snapshot/receive.py:593-642`, `src/menhir/snapshot/receive.py:644-666`, `src/menhir/snapshot/receive_records.py:103-106`)."
+    },
+    {
+      "id": "I5",
+      "text": "Concurrency and disk quotas bound staging: `begin` reserve-then-verifies against all active `RECEIVING` records, refusing at most two concurrent uploads per principal, at most eight per project, and any total declared bytes over the 4 GiB disk budget before exhaustion (`src/menhir/snapshot/receive.py:343-378`, `src/menhir/snapshot/receive_records.py:90-109`)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.5.4"
+  ],
+  "exclusions": []
+}

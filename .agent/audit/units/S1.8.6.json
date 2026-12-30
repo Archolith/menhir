@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "S1.8.6",
+  "title": "Coordinator",
+  "responsibility": "Coordinate erasure, verify completion and replay interrupted operations.",
+  "parent": "S1.8",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/domain/erasure.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_receipts.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/clock.py",
+    "src/menhir/infrastructure/graph_operations_erasure_result.py",
+    "src/menhir/infrastructure/graph_operations_graph_step.py",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py",
+    "src/menhir/infrastructure/graphiti_observation_store.py",
+    "src/menhir/infrastructure/namespace_erase_members.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/erasure_departed.py",
+    "src/menhir/services/erasure_ended_mark.py",
+    "src/menhir/services/erasure_late_entities.py",
+    "src/menhir/services/erasure_lost_inventory.py",
+    "src/menhir/services/erasure_request.py",
+    "src/menhir/services/erasure_resend.py",
+    "src/menhir/services/erasure_result_outcome.py",
+    "src/menhir/services/erasure_self_release.py",
+    "src/menhir/services/saga_preflight.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_memory",
+    "src/menhir/services/erasure_coordinator.py#ErasureCoordinator.erase_namespace"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_21_erasure.py",
+    "tests/test_cf165_turn_evidence_direct.py",
+    "tests/test_claim_reread_block_online.py",
+    "tests/test_claim_reread_block_reply.py",
+    "tests/test_counting_after_erase_online.py",
+    "tests/test_delete_memories_batch.py",
+    "tests/test_delete_memories_online.py",
+    "tests/test_erase_keeps_owed_counts_online.py",
+    "tests/test_erasure_compensation.py",
+    "tests/test_erasure_coordinator.py",
+    "tests/test_erasure_coordinator_live.py",
+    "tests/test_erasure_entity_timing.py",
+    "tests/test_erasure_entity_timing_online.py",
+    "tests/test_erasure_inflight_race.py",
+    "tests/test_erasure_inflight_tombstone.py",
+    "tests/test_erasure_late_locks.py",
+    "tests/test_erasure_old_copies_online.py",
+    "tests/test_erasure_p4_lifecycle_gates.py",
+    "tests/test_erasure_r0_namespace_online.py",
+    "tests/test_erasure_r0_offline.py",
+    "tests/test_erasure_r0_online.py",
+    "tests/test_erasure_saved_queries_reply.py",
+    "tests/test_namespace_erase_subordinates.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An erase whose target lies outside the caller's namespace is refused before any delete, in the coordinator and again in the per-memory cascade."
+    },
+    {
+      "id": "I2",
+      "text": "A failure to capture the namespace membership fails closed instead of erasing a partial set."
+    },
+    {
+      "id": "I3",
+      "text": "The erase closure and the sidecar purge subjects are recorded durably before any delete runs, and the fence is released in a finally path with a release failure recorded."
+    },
+    {
+      "id": "I4",
+      "text": "Residual content after the delete quarantines the erase and any incomplete reason downgrades the outcome to erased-incomplete; a boolean caller sees success only for erased or graph-already-absent."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/services/erasure_coordinator.py: `erase_memory` (108-219) returns nothing_to_erase for a blank uuid (128-130), applies the CF-326 scope check returning erased_incomplete/foreign_target before anything is prepared (131-143), and resolves twins and evidence uuids before PREPARE (144-159); a late twin gets one follow-up erase and a failed follow-up forces erased_incomplete (195-219). `_run` (271-344) does a dry-run purge preview with rollback (284-305) or journals PREPARE and records subjects atomically on one connection (PREPARE_FAILED on error, 315-334) before running under `owned_mutation`. `_erase_and_verify` (389-600) seals and records the closure before deletes (405-427), releases the fence in a finally when a seal was requested or release_fence is true and a fence exists, checkpointing the graph receipt first for a purge without namespaces (435-449), drains telemetry before the purge (454-457), treats leftover content as RESIDUAL_CONTENT and quarantines (510-521), and converts any incomplete signal to ERASED_INCOMPLETE (571-583); `DELETION_SUCCEEDED_REASONS` is {ERASED, GRAPH_ALREADY_ABSENT} (55-69)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/erasure_coordinator.py: recovery is fail-closed. `classify_prepared_row` (603-618) and `replay_prepared_row` (620-739) rebuild subjects from the durable inventory plus the sealed closure and rederive-flagged uuids and re-run under `owned_mutation` with `release_fence=True`; `_capture_namespace_uuids` re-raises AttributeError and returns None on other exceptions (828-853), and `erase_namespace` returns MEMBERSHIP_CAPTURE_FAILED without deleting when capture fails (229-239)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.8.1",
+    "S1.8.2",
+    "S1.8.3",
+    "S1.8.4",
+    "S1.8.5"
+  ],
+  "exclusions": []
+}

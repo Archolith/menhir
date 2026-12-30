@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "S1.9.2",
+  "title": "Text and subjects",
+  "responsibility": "Inventory text and export the subjects required for erasure.",
+  "parent": "S1.9",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/graph_text_inventory.py",
+    "src/menhir/services/subject_export.py"
+  ],
+  "watches": [
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/falkor_backend/exports_reads.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/erasure_subjects.py#suppressed_node_uuids"
+  ],
+  "tests": [
+    "tests/services/test_cf180_subject_export.py",
+    "tests/test_erasure_fence_seal_online.py",
+    "tests/test_erasure_subjects.py",
+    "tests/test_erasure_suppression_contract.py",
+    "tests/test_erasure_text_writer_lint.py",
+    "tests/test_keep_self_entity_lift.py",
+    "tests/test_keep_self_entity_startup.py",
+    "tests/test_withheld_reads_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Sidecar read suppression fails closed: when suppression state cannot be read, every candidate is treated as suppressed instead of being returned."
+    },
+    {
+      "id": "I4",
+      "text": "Each closure uuid gets exactly one erase marker, and unfenced in-flight claims are reported rather than ignored."
+    },
+    {
+      "id": "I5",
+      "text": "Every function that writes inventoried memory text is registered in the fence registry, which the text-writer lint test enforces; the subject export has no production caller, so its reachability is unproven."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/erasure_subjects.py: `record_subjects` (185-237) validates every subject_type against SUBJECT_TYPES (raising ErasureSubjectError), skips blank values, inserts with INSERT OR IGNORE so a re-run PREPARE is idempotent, and with a caller-supplied `conn` never commits (232-233). Only closure subject types of an EXPLICIT_ERASURE op are copied to `erased_subject_denylist` (223-231, 239-252); flagged and context-holder subjects never are. `mark_purged` (254-284) stamps only rows with `purged_at IS NULL`. The table holds identifiers and status only, never content (module docstring 9-12)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/infrastructure/erasure_subjects.py: `suppressed_node_uuids` (60-121) answers over one connection, in chunks of 500, which candidate node uuids are covered by an unpurged NODE_UUID, DERIVED_UUID, FLAGGED_UUID or EPISODE_UUID subject or by the permanent denylist (81-114), treats a missing `erasure_subjects` or denylist table as suppressing nothing (76-87), and fails closed by returning every candidate on any other exception (115-121). `has_live_erasure` (316-318) delegates to `suppressed_subjects`, which raises ErasureSubjectError for an unknown type and checks that the tables exist instead of creating them (320-334). `_ensure_ready` (141-182) creates the tables and indexes; `record_subjects` calls it before writing (202)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/graph_text_inventory.py: mostly data: two small lookup functions (`inventoried_pairs`, `is_text_property`) over the inventory, no I/O. `GRAPH_TEXT_INVENTORY` (153-192) lists each text-holding label or relationship type with its holder selectors and erase action; `Entity` text is inverted, so `is_text_property` (202-206) treats every Entity property outside `ENTITY_STRUCTURAL_PROPERTIES` (67-144) as text and any other label only when the (label, property) pair is listed (195-199). A new Entity property is therefore text by default until added to the structural allowlist."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/services/subject_export.py: `export_subject_data` reads the erasure fences and then the whole suppression state, reads the fences again before the manifest, and refuses with `ExportRefused` on an active in-scope fence, a moved epoch or a failed fence read; it also refuses with `ExportRefused` if the sidecar is missing or unreadable (`_read_suppression_state`; a missing `erasure_subjects` table returns an empty state, and an existing table with no unpurged rows also yields empty sets) or if the requested namespace is under live erasure. The sidecar is opened with a `mode=ro` URI (`_connect_readonly`), so the export cannot write. A blank namespace filter is normalized to `default` before any read. The bundle is built in a temporary staging folder beside the output folder and moved in, manifest last, only after the second fence reading passes, so a refusal leaves the output folder as it was."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/services/subject_export.py: `_export` (231-351) withholds nodes whose uuid or namespace is in the suppression set (236-244) and exports a relationship only when neither endpoint is suppressed and both endpoints are in the exported node set (270-279). `_export_sidecar` (354-410) drives table selection from `CONTENT_COLUMNS`, omits under a namespace filter any table with no resolvable key column and names it in the manifest (391-396), and adds `_suppression_clauses` (437-456) so rows addressed by a suppressed node, namespace, episode or session are excluded. Embedding properties are dropped from every row (`EXCLUDED_PROPERTIES` 66-68, `_clean` 107-108)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.9.1",
+    "S1.9.3"
+  ],
+  "exclusions": []
+}

@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "id": "S1.6.5",
+  "title": "Operator tools and output",
+  "responsibility": "Expose queue status and guarded repair operations to operators.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/mcp/formatters_episode.py",
+    "src/menhir/mcp/formatters_queue.py",
+    "src/menhir/mcp/tools/ops/force_reenrich.py",
+    "src/menhir/mcp/tools/ops/force_release_lease.py",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/formatters_core.py",
+    "src/menhir/mcp/telemetry/__init__.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/mcp/tool_profiles.py",
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/ops/force_reenrich.py#ForceReenrichTool.endpoint",
+    "src/menhir/mcp/tools/ops/force_release_lease.py#ForceReleaseEnrichmentLeaseTool.endpoint",
+    "src/menhir/mcp/tools/ops/get_enrichment_status.py#GetEnrichmentStatusTool.endpoint",
+    "src/menhir/mcp/tools/ops/list_enrichment_queue.py#ListEnrichmentQueueTool.endpoint",
+    "src/menhir/mcp/tools/ops/repair_stale_enrichment.py#RepairStaleEnrichmentTool.endpoint",
+    "src/menhir/mcp/tools/ops/watch_enrichment.py#WatchEnrichmentTool.endpoint"
+  ],
+  "tests": [
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_intake_status_880_879.py",
+    "tests/test_mcp_server.py",
+    "tests/test_regression_state_machines.py",
+    "tests/test_verbatim_skip_status.py"
+  ],
+  "invariants": [
+    {
+      "id": "I2",
+      "text": "The heartbeat renews only the owning claim in ENRICHING and does not extend the lease once the enrichment window is over."
+    },
+    {
+      "id": "I4",
+      "text": "Enrichment and lease recovery run only in the scheduler-lease holder; an enqueue in a process with no consumer reports False and leaves the durable row for recovery."
+    },
+    {
+      "id": "I8",
+      "text": "Every lease-recovery delegate (stale reset, orphan reset, force release, per-worker release) takes a required keyword max_attempts, so a reset or release requeues against the attempt cap and never against a default (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:23-54`)."
+    },
+    {
+      "id": "I31",
+      "text": "src/menhir/mcp/formatters_episode.py: `_collect_episode_status` polls `fetch_episode_processing` (backend method if present else `graph_adapter.fetch_episode_processing`) after `effective_processing_row`, breaks on None or READY/FAILED, and appends history only when the signature tuple changes (14-35, 37-59, 90-95). Its deadline is `perf_counter() + max(0.0, timeout_s)`, it sleeps `max(0.05, poll_interval_s)`, and queue depth uses awaited `backend.get_queue_depth()` if present else sync `backend.ingest_service.get_queue_depth()` (21, 72-76, 92-97)."
+    },
+    {
+      "id": "I32",
+      "text": "src/menhir/mcp/formatters_episode.py: `_episode_status_guidance` states None/not-found does not prove a write failed or source was deleted and must not trigger resubmission, READY is not a recall guarantee, and FAILED is not proof of deletion or exhausted retries (100-120). For non-terminal states a timeout note says the wait expiry does not cancel the queued write and directs callers to same-episode `get_enrichment_status(wait=True)` or `watch_enrichment` without broadening permissions (122-137). `_format_episode_status` returns `status: not_found` early for a None row and adds source-search guidance only when `source_search_status` is PENDING, defaulting an unknown reason to the `missing` guidance (159-170, 197-200)."
+    },
+    {
+      "id": "I33",
+      "text": "src/menhir/mcp/formatters_queue.py: `_require_episode_uuid` strips input and canonicalizes via `UUID`, raising ValueError naming the original input on failure (13-18). `_resolve_queue_state_filter` defaults empty to active=`ACTIVE` [PENDING, ENRICHING], `all` to `ALL`/None, single states to `[mapped]`, and otherwise raises ValueError listing allowed values (21-47). `_resolve_conflict_status_filter` defaults to `unresolved`, allows only unresolved/resolved/auto-resolved/all, and returns the upper-case label plus normalized value or None for all (50-57)."
+    },
+    {
+      "id": "I34",
+      "text": "src/menhir/mcp/formatters_queue.py: `_node_sort_key` puts dated members first by ISO `node_created_at` and undated members last by uuid (60-64). `_coerce_conflict_members` copies dict members only when `members` is a list (else empty list) and sorts them with that key (67-71). `_count_unresolved_members` returns 0 for a None row and counts members whose status is exactly `unresolved` (74-78)."
+    },
+    {
+      "id": "I35",
+      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `ForceReenrichTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (46-57). Its endpoint maps invalid UUID to `invalid_argument` and a `foreign_object_refusal` (lazy `fetch_memory_by_uuid` lookup) to `outside_namespace` before any reset (80-99). Only then it calls `force_reset_failed_episode`; false yields `not_found` for no FAILED/PENDING episode, true proceeds to `enqueue_pending_episode`, and both calls receive the namespace when one is set (101-110)."
+    },
+    {
+      "id": "I36",
+      "text": "src/menhir/mcp/tools/ops/force_reenrich.py: `timeout_for` returns `max(60, int(timeout_s)+10)` when wait else 30 and absorbs extra endpoint kwargs (59-70). With `wait=False` it returns submitted vs reset-ok-not-queued recovery text based solely on the queued boolean, without polling (112-125). With wait it polls via `_collect_episode_status` and formats via `_format_episode_status` (127-138)."
+    },
+    {
+      "id": "I37",
+      "text": "src/menhir/mcp/tools/ops/force_release_lease.py: `ForceReleaseEnrichmentLeaseTool` is NAMESPACED, operator tier, `menhir:admin`, and not read-only (23-34). Its endpoint maps invalid UUID to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before releasing (39-58). It calls `force_release_episode_lease` with `max_attempts=await backend.get_max_enrichment_attempts()` and maps false to `not_found` for no ENRICHING episode (62-72)."
+    },
+    {
+      "id": "I38",
+      "text": "src/menhir/mcp/tools/ops/force_release_lease.py: On successful release it records the lifecycle `completed` event with the requeue flag before fetching the row or attempting requeue (73-79). It enqueues only when `requeue` is true and the post-release state is PENDING; otherwise queue_result is `not_requested`, `not_queued_pending_queue_recovery`, or `skipped_state_<state>` (81-89). The result reports state, attempts, and error from the fetched row or missing defaults (90-98)."
+    },
+    {
+      "id": "I39",
+      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: `GetEnrichmentStatusTool` is NAMESPACED, readonly tier, `menhir:read`, and read-only (48-59). `timeout_for` returns `max(30, int(timeout_s)+5)` when wait else 30 and absorbs extra kwargs (61-72). Invalid UUID maps to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before any fetch or poll (82-101)."
+    },
+    {
+      "id": "I40",
+      "text": "src/menhir/mcp/tools/ops/get_enrichment_status.py: The wait path delegates to `_collect_episode_status`/`_format_episode_status` and propagates its timed_out flag (102-114). The non-wait path does one `effective_processing_row(await backend.fetch_episode_processing(...))`, builds at most one history entry including awaited queue depth when a row exists, and formats with `timed_out=False` (116-151)."
+    },
+    {
+      "id": "I41",
+      "text": "src/menhir/mcp/tools/ops/list_enrichment_queue.py: `_reported_row` returns the original row when the effective row is None or identical, and when the effective state is PENDING/ENRICHING (not `PROJECTION_LOST_SUBSTAGE`) with a Mapping projection it overlays projection owner, lease expiry, and attempts onto a copy (34-57). That overlay is display-only for the stale hint and nothing acts on it (34-40)."
+    },
+    {
+      "id": "I42",
+      "text": "src/menhir/mcp/tools/ops/list_enrichment_queue.py: `ListEnrichmentQueueTool` is NAMESPACED readonly `menhir:read` because rows carry tenant-identifying operational metadata (60-72). Its endpoint maps invalid state to `invalid_argument`, passes `namespace` kwarg only when truthy, and passes limit through to `list_episode_processing` (74-87). It preserves raw `queue_state` before `_reported_row`, emits `filter_on: queue_state`, adds a projected note only when reported state differs, and computes the stale hint on the reported row (90-114)."
+    },
+    {
+      "id": "I43",
+      "text": "src/menhir/mcp/tools/ops/repair_stale_enrichment.py: `RepairStaleEnrichmentTool` is GLOBAL, operator tier, `menhir:admin`, with no namespace parameter (24-35). With default `dry_run=True` it fetches stale rows and reports them without calling recovery (35-62). With `dry_run=False` it calls `recover_stale_enrichment_leases(limit)`, re-fetches stale rows for the remaining count, and reports `stale_reset`/`requeued_pending` from the recovery dict (64-74)."
+    },
+    {
+      "id": "I44",
+      "text": "src/menhir/mcp/tools/ops/watch_enrichment.py: `WatchEnrichmentTool` is NAMESPACED readonly `menhir:read`, and `timeout_for` unconditionally returns `max(30, int(timeout_s)+5)` while absorbing extra kwargs (39-62). Invalid UUID maps to `invalid_argument` and `foreign_object_refusal` to `outside_namespace` before polling (71-90). The endpoint always delegates to `_collect_episode_status` then `_format_episode_watch`, with no wait flag or single-fetch path (91-102)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.1",
+    "S1.6.2",
+    "S1.6.3",
+    "S1.6.4"
+  ],
+  "exclusions": []
+}

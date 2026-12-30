@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "id": "S1.8.1",
+  "title": "Requests and dispatch",
+  "responsibility": "Validate erase targets and dispatch single, batch and namespace deletions.",
+  "parent": "S1.8",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/erase_target.py",
+    "src/menhir/domain/erasure.py",
+    "src/menhir/mcp/tools/ingest/delete_memories.py",
+    "src/menhir/mcp/tools/ingest/delete_memory.py",
+    "src/menhir/mcp/tools/ops/delete_namespace.py",
+    "src/menhir/services/delete_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_handlers.py",
+    "src/menhir/api/routes_mutations.py",
+    "src/menhir/core/backend_runtime_data_ops_admin.py",
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/graph_operations_erasure_result.py",
+    "src/menhir/infrastructure/graph_operations_namespace_block.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/services/erasure_ended_mark.py",
+    "src/menhir/services/erasure_request.py",
+    "src/menhir/services/erasure_result_outcome.py",
+    "src/menhir/services/merge_coordinator.py",
+    "src/menhir/services/saga_preflight.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/erase_target.py"
+  ],
+  "tests": [
+    "tests/e2e/test_e2e_21_erasure.py",
+    "tests/services/test_content_operation_redaction.py",
+    "tests/test_claim_reread_block_online.py",
+    "tests/test_claim_reread_block_reply.py",
+    "tests/test_delete_memories_batch.py",
+    "tests/test_delete_memories_online.py",
+    "tests/test_erase_target_validation.py",
+    "tests/test_erasure_backfill.py",
+    "tests/test_erasure_coordinator.py",
+    "tests/test_erasure_r0_namespace_online.py",
+    "tests/test_erasure_r0_offline.py",
+    "tests/test_erasure_r0_online.py",
+    "tests/test_erasure_saved_queries_reply.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An erase whose target lies outside the caller's namespace is refused before any delete, in the coordinator and again in the per-memory cascade."
+    },
+    {
+      "id": "I2",
+      "text": "A failure to capture the namespace membership fails closed instead of erasing a partial set."
+    },
+    {
+      "id": "I6",
+      "text": "src/menhir/domain/erase_target.py: `normalize_erase_target` (20-25) returns the stripped, lowercased canonical uuid, or None for non-str or non-canonical input (regex at 15-17); `canonical_uuid_needles` (28-35) normalizes, de-duplicates and drops non-canonical values; `INVALID_TARGET` is the reason string \"invalid_target\" (13). Short ids are meant to be refused here before any graph lookup, PREPARE or sidecar purge."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/domain/erasure.py: `ERASED_MARKER` (29) is a fixed JSON object {\"__erased__\": true, \"by\": \"CF-165\"} with sorted keys and no subject, timestamp or op id; `is_erased_marker` (32-49) is False for None, True for the empty string (legacy marker), parses a JSON string, and otherwise is True only for a dict (or a JSON string that parses to one) whose `__erased__` key is True."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/mcp/tools/ops/delete_namespace.py: the tool is NAMESPACED, operator tier, oauth scope `menhir:admin` and destructive (44-56); the endpoint (58-72) calls `backend.delete_namespace(namespace, max_nodes, force, dry_run)` and maps ValueError to `McpToolRefusal(code=\"refused\")`. The tool itself holds no guard: the default-namespace refusal and the max_nodes gate live in the backend."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/mcp/tools/ingest/delete_memories.py: bulk erase caps at MAX_IDS=100 (17) and defaults `dry_run` to True (45, 81). It refuses an empty list, more than 100 ids, or any invalid id before running anything (85-98) and de-duplicates targets in order (99-103). It starts no new id after the lower of its 90 s budget and the call's time limit less a 10 s report margin (20-23, 107-111), and marks the ids not started `not_run` (133-145). The per-id ownership guard runs only when a namespace is given and refuses only an id proven to live in another namespace (reason `outside_namespace`); an id absent everywhere proceeds (115-121). Each id is bounded by the time left before the report margin, and one id's failure does not hide the other results (146-149). A failure before the erase was sent says nothing was erased; a timeout after it was sent is `outcome_unknown`; any other failure is `error` (160-174)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/mcp/tools/ingest/delete_memory.py: `describe_erase` (29-159) is a pure describer that never claims unproven success (unknown reasons give an \"unexpected result\" message, 154-159), and `erase_failure_code` (162-180) returns None only for erased, graph_already_absent and nothing_to_erase, maps invalid_target to invalid_argument, outside_namespace and foreign_target to outside_namespace, and everything else to write_failed. The endpoint (194-234) normalizes the uuid and refuses invalid input with `invalid_argument` before any lookup (206-210), applies a two-lookup ownership guard that lets a target absent from the graph proceed (222-228), then calls `backend.erase_memory(target, namespace=ns)` and raises `McpToolRefusal` on a failure code (229-233)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.8.2",
+    "S1.8.3",
+    "S1.8.4",
+    "S1.8.5",
+    "S1.8.6"
+  ],
+  "exclusions": []
+}

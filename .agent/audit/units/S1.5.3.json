@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "S1.5.3",
+  "title": "CLI and transfer",
+  "responsibility": "Drive sync from the CLI and transfer chunks under the server upload plan.",
+  "parent": "S1.5",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/sync.py",
+    "src/menhir/snapshot/upload_client.py"
+  ],
+  "watches": [
+    "src/menhir/config/snapshot_mode.py",
+    "src/menhir/snapshot/bundler.py",
+    "src/menhir/snapshot/observation.py",
+    "src/menhir/snapshot/observation_scan.py",
+    "src/menhir/snapshot/policy.py",
+    "src/menhir/snapshot/protocol.py",
+    "src/menhir/snapshot/sync_scope.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/sync.py#sync",
+    "src/menhir/snapshot/bundler.py#build_plan",
+    "src/menhir/snapshot/bundler.py#write_bundle",
+    "src/menhir/snapshot/policy.py#SelectionPolicy.classify",
+    "src/menhir/snapshot/protocol.py#normalize_bundle_path",
+    "src/menhir/snapshot/upload_client.py#SnapshotUploader.upload",
+    "src/menhir/snapshot/sync_scope.py#SyncScope"
+  ],
+  "tests": [
+    "tests/snapshot/test_limit_boundaries.py",
+    "tests/snapshot/test_secret_filter_814.py",
+    "tests/snapshot/test_sync_cli.py",
+    "tests/snapshot/test_upload_client_offline.py",
+    "tests/snapshot/test_upload_security.py"
+  ],
+  "invariants": [
+    {
+      "id": "I2",
+      "text": "Secret-risk labelling blocks the sync before any network call: `SelectionPolicy.classify` returns `REFUSE` for real dotenv files (basenames starting with `.env`, ending with `.env` or containing `.env.`, without a `.example/.sample/.template/.dist/.defaults` suffix), credential basenames (`.netrc`, `id_*`, `credentials.json`, `secrets.json/yaml`) and private-key/keystore extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `.kdbx`, `.asc`) unless the path is in `allowed_secret_paths`; `write_bundle` raises `BundlerError` while any refusal stands and `cli/sync.py` exits before constructing the uploader (`src/menhir/snapshot/policy.py:138-182`, `src/menhir/snapshot/bundler.py:482-486`, `src/menhir/cli/sync.py:339-340`)."
+    },
+    {
+      "id": "I3",
+      "text": "Size limits are enforced before allocation and again after decode: `build_plan` stops reading bundle candidates once the 20,000-file count is reached, keeps classifying the remaining paths so a later secret refusal is still found, and then refuses; it omits single files over 8 MiB, re-checking the size after the read, and aborts over the 256 MiB total; `write_bundle` re-hashes each file and refuses if the working tree changed; `SnapshotLimits.validate_chunk_bytes` rejects chunks over the 2 MiB hard ceiling before decode, and the receiver checks declared length against the planned size and the encoded length before decode and against decoded length and digest after it (`src/menhir/snapshot/protocol.py:205-233`, `src/menhir/snapshot/bundler.py:380-419`, `src/menhir/snapshot/bundler.py:496-508`, `src/menhir/snapshot/upload_client.py:298-312`, `src/menhir/snapshot/receive.py:453-491`)."
+    },
+    {
+      "id": "I5",
+      "text": "The server's chunk plan wins: `SnapshotUploader.upload` may request `chunk_bytes`, but uses the `chunk_bytes` and `total_chunks` returned by `begin_project_snapshot`, retries only once with no chunk size when the server rejects the declared size, and treats any other refusal as final (`src/menhir/snapshot/upload_client.py:349-393`)."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/snapshot/observation_scan.py: `scan_observation` resolves the path strictly, requires a directory and refuses a `.gitignore` that is a symlink or larger than `_MAX_FILE_BYTES`, runs `ProjectScanner().scan`, then `_check_transfer_limits` refuses a scan with more discovered files than `PROVISIONAL_LIMITS.max_file_count`, a running sum of selected file sizes above `max_total_bytes`, or a file whose language has no available tree-sitter parser (28-49, 52-58). `ScanSelectionRefused` is re-raised as `ObservationScanError` with its own message, and `OSError`, `ScanReadError` and `ValueError` as `ObservationScanError('Could not scan project: ...')` (59-64). The module imports no staging or network code. Its one caller in src/menhir is `src/menhir/cli/sync.py` (215), by a function-local import."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.5.1",
+    "S1.5.2"
+  ],
+  "exclusions": []
+}
