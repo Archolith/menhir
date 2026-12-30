@@ -23,6 +23,7 @@ applies while the scalar lane is on (see `personal-memory-readiness.md`).
 | Counting match-decide vote | k=3, threshold 2/3 | fixed (`domain/count_decide.py`) |
 | Sampling temperature | 0.7 | fixed (`make_sync_chat`) |
 | Max tokens per call | 8192 | `..._CONSOLIDATION_MAX_TOKENS` |
+| Time limit per model call | 120 s (0 = the general 30 s limit) | `..._CHAT_TIMEOUT_S` |
 | Reasoning disabled | no | `..._CONSOLIDATION_DISABLE_REASONING` |
 | Chat model | the global chat model | `..._CHAT_MODEL` |
 | Model calls per scheduled pass | 300 | `..._CONSOLIDATION_CALL_BUDGET` |
