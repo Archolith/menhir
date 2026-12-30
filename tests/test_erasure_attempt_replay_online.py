@@ -277,7 +277,7 @@ def test_a_noticed_revocation_stops_the_replaced_attempt_at_the_release(
         if not after_b:
             after_b["row"] = None  # B records too: enter once
             after_b["row"] = _finish_as_b(rig)
-            may_continue = REVOCATION.get()  # A's own check, set by its heartbeat
+            may_continue = REVOCATION.get()  # A's own check; its heartbeat turns it false
             deadline = time.monotonic() + 20
             while may_continue():
                 assert time.monotonic() < deadline, "A's heartbeat never saw the loss"
