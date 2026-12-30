@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "S3.1.6",
+  "title": "Keyword search and ranking",
+  "responsibility": "Menhir's own keyword search behind Graphiti's search interface: the database narrows the candidates and Python ranks them with Lucene's BM25 formula over whole-database word counts, so Neo4j and FalkorDB return the same rows in the same order. Covers tokenizing and scoring, the four lanes (entity, fact, episode, community), the in-memory statistics and their refresh, the record/replay seam for the entity and fact lanes, and the off-by-default search step records. Fusion with cosine search and the fallback on failure belong to S3.1.1.",
+  "parent": "S3.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/keyword_ranking.py",
+    "src/menhir/infrastructure/graphiti_fulltext_ranking.py",
+    "src/menhir/infrastructure/graphiti_keyword_search.py",
+    "src/menhir/infrastructure/keyword_statistics.py",
+    "src/menhir/infrastructure/search_step_records.py"
+  ],
+  "watches": [
+    "src/menhir/domain/namespace.py",
+    "src/menhir/infrastructure/cypher_dialect.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
+    "src/menhir/infrastructure/graphiti_client_search.py",
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/graphiti_vector_search.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/keyword_ranking.py#database_needles",
+    "src/menhir/domain/keyword_ranking.py#rank",
+    "src/menhir/domain/keyword_ranking.py#select_terms",
+    "src/menhir/infrastructure/graphiti_fulltext_ranking.py#fulltext_ranking",
+    "src/menhir/infrastructure/graphiti_fulltext_ranking.py#ranked_fulltext_lane",
+    "src/menhir/infrastructure/graphiti_keyword_search.py#community_fulltext_search",
+    "src/menhir/infrastructure/graphiti_keyword_search.py#edge_fulltext_search",
+    "src/menhir/infrastructure/graphiti_keyword_search.py#episode_fulltext_search",
+    "src/menhir/infrastructure/graphiti_keyword_search.py#node_fulltext_search",
+    "src/menhir/infrastructure/keyword_statistics.py#KeywordStatistics.close",
+    "src/menhir/infrastructure/keyword_statistics.py#KeywordStatistics.get",
+    "src/menhir/infrastructure/keyword_statistics.py#KeywordStatistics.warm",
+    "src/menhir/infrastructure/search_step_records.py#set_search_step_sink"
+  ],
+  "tests": [
+    "tests/infrastructure/test_keyword_ranking_backend_parity.py",
+    "tests/infrastructure/test_search_ops_installed.py",
+    "tests/test_fulltext_ranking_search_path.py",
+    "tests/test_keyword_ranking.py",
+    "tests/test_keyword_search_wiring.py",
+    "tests/test_keyword_statistics.py",
+    "tests/test_replay_fulltext_ranking.py",
+    "tests/test_search_step_records.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "The candidate query and the by-uuid row query of every lane use the same tenant condition and search filter, so a row outside group_ids is never returned, and a row that left the scope between the two reads is dropped. group_ids=[] returns nothing; group_ids=None adds no group condition. Only the statistics count and page reads are unscoped, and no row they read is returned."
+    },
+    {
+      "id": "I2",
+      "text": "The database only narrows: every row that holds a match word as a token also passes the candidate filter on both backends. database_needles therefore cuts a term down to a fragment free of characters whose lower-casing may differ (UNSAFE_CHARS and i followed by U+0307); a term made only of such characters gives an empty needle, which matches every row."
+    },
+    {
+      "id": "I3",
+      "text": "Ranking is deterministic and does not depend on the backend or on row order: score descending, then the field texts, then uuid. Duplicate uuids keep their first rank and the limit is applied after ranking."
+    },
+    {
+      "id": "I4",
+      "text": "Scores follow Lucene BM25 (k1=1.2, b=0.75, field lengths rounded as Lucene does) summed over fields, with document counts and mean lengths from the whole database. A word's row count is never below the number of candidates that hold it, so idf stays positive with stale statistics."
+    },
+    {
+      "id": "I5",
+      "text": "Stop words select rows only on the entity lane, and only as whole words between spaces or at a field's ends; on the other lanes they add to the score but do not select. A query with only stop words matches on them. Queries keep at most 128 distinct words."
+    },
+    {
+      "id": "I6",
+      "text": "The first search of a lane waits for its statistics and gets the error if the build fails. A stale set (row count moved by more than 1%, or older than max(5 s, 100 build times)) is rebuilt before the answer up to 5000 rows and in the background above that; a failed refresh serves the old set for 60 s before another try."
+    },
+    {
+      "id": "I7",
+      "text": "A statistics build is single flight per lane and event loop, is not cancelled by a waiting search that is, and never replaces a set from a later-started build. close() cancels and awaits the unfinished builds of the running loop."
+    },
+    {
+      "id": "I8",
+      "text": "Statistics are whole-database counts, so another namespace's text can change a score but its text, uuids and words are never returned or logged; words are kept as hash(word) with a row count, and only when two or more rows hold them. Erased text leaves the counts at the next refresh."
+    },
+    {
+      "id": "I9",
+      "text": "At most four keyword searches per interface instance and event loop run at once; the slot is released on error and cancellation and is not held while waiting for statistics."
+    },
+    {
+      "id": "I10",
+      "text": "Without a bound ranking hook a lane runs live. A served ranking is loaded by uuid inside group_ids in the served order, and uuids that cannot be loaded go to unavailable(), which may refuse. Only the entity and fact lanes have the seam; the replay key keeps property_filters=null so older recordings still match."
+    },
+    {
+      "id": "I11",
+      "text": "Step records are off unless a process-wide sink is installed; a record holds hashes, uuids, group ids, counts and times, a failure only lane, backend, duration and exception type. A fault in the sink or in hashing never reaches the search, and the scoped row count runs only when a sink is installed."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

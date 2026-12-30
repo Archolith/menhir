@@ -2,14 +2,15 @@
   "schema": 1,
   "id": "S7.2.3",
   "title": "Graphiti fork pin guards and client construction",
-  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (the exact archolith-graphiti-core pin is pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched. It also owns src/menhir/infrastructure/graphiti_resolution_policy.py.",
+  "responsibility": "The GraphitiClient facade (dataclass fields, per-kind breakers, rebind close handling), the Graphiti import guard and fork-hook checks (the exact archolith-graphiti-core pin is pyproject.toml:17), and construction of a client from settings. Owns src/menhir/infrastructure/graphiti_client.py, graphiti_client_core.py and graphiti_client_construction.py. pyproject.toml is not a Python source path, so the pin is described here and in I4 and cannot be watched. It also owns src/menhir/infrastructure/graphiti_resolution_policy.py. It also owns the inert model and reranker clients used when a collaborator is disabled (src/menhir/infrastructure/graphiti_disabled_clients.py).",
   "parent": "S7.2",
   "risk": "high",
   "owns": [
     "src/menhir/infrastructure/graphiti_client.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
     "src/menhir/infrastructure/graphiti_client_construction.py",
-    "src/menhir/infrastructure/graphiti_resolution_policy.py"
+    "src/menhir/infrastructure/graphiti_resolution_policy.py",
+    "src/menhir/infrastructure/graphiti_disabled_clients.py"
   ],
   "watches": [
     "src/menhir/infrastructure/providers.py",
@@ -30,13 +31,17 @@
     "src/menhir/infrastructure/graphiti_client_construction.py#ConstructionMixin.from_settings_with_capabilities",
     "src/menhir/infrastructure/graphiti_client_core.py#require_graphiti_fork_hooks",
     "src/menhir/infrastructure/graphiti_client_core.py#edge_expiry_hook_kwargs",
-    "src/menhir/infrastructure/graphiti_client_core.py#preserved_edge_attributes_kwargs"
+    "src/menhir/infrastructure/graphiti_client_core.py#preserved_edge_attributes_kwargs",
+    "src/menhir/infrastructure/graphiti_disabled_clients.py#DisabledCrossEncoder",
+    "src/menhir/infrastructure/graphiti_disabled_clients.py#DisabledLLMClient"
   ],
   "tests": [
     "tests/test_graphiti_fork_contract.py",
     "tests/test_graphiti_fork_hook_check.py",
     "tests/test_graphiti_client.py",
-    "tests/infrastructure/test_provider_402_billing.py"
+    "tests/infrastructure/test_provider_402_billing.py",
+    "tests/test_graphiti_llm_runtime_wiring.py",
+    "tests/test_graphiti_real_add_episode_online.py"
   ],
   "invariants": [
     {
@@ -78,6 +83,10 @@
     {
       "id": "I10",
       "text": "src/menhir/infrastructure/graphiti_client.py: _schedule_close_replaced (171-189) skips a replaced client that a sibling ref still uses and prunes finished close tasks; _reset_and_close_cached_chat_clients (191-199) closes the clients that reset_client_cache evicts. The facade re-exports the module surface (65-101)."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/infrastructure/graphiti_disabled_clients.py: when the Graphiti LLM or reranker is disabled, construction passes these truthy clients so Graphiti does not build its default OpenAI ones; they need no key, open no connection, and every call raises a plain RuntimeError that Graphiti does not retry."
     }
   ],
   "audits": [

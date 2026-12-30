@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "S6.3.11",
+  "title": "Guided Neo4j upgrade",
+  "responsibility": "`menhir up --compose-neo4j`: start the compose Neo4j service, and upgrade data written by Neo4j 5 only after one yes at a terminal and a verified backup. Reads the compose target, its data and the containers that used it, decides, then asks, stops, backs up, edits the image line and starts; `--check` reports what a real run would do without changing anything. The refusal of an old server at connection time belongs to S7.1.1.",
+  "parent": "S6.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/cli/neo4j_upgrade.py",
+    "src/menhir/cli/up_error.py"
+  ],
+  "watches": [
+    "src/menhir/cli/cli_setup_envwrite.py",
+    "src/menhir/cli/up.py",
+    "src/menhir/infrastructure/neo4j_version.py"
+  ],
+  "entry_points": [
+    "src/menhir/cli/neo4j_upgrade.py#check_report",
+    "src/menhir/cli/neo4j_upgrade.py#decide",
+    "src/menhir/cli/neo4j_upgrade.py#gather",
+    "src/menhir/cli/neo4j_upgrade.py#guided_start",
+    "src/menhir/cli/neo4j_upgrade.py#make_backup",
+    "src/menhir/cli/neo4j_upgrade.py#verify_data_tar",
+    "src/menhir/cli/up_error.py#UpError"
+  ],
+  "tests": [
+    "tests/test_cli_up.py",
+    "tests/test_neo4j_upgrade.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Existing data is started without a question only when every container that opened it last is known to be Neo4j 2026.11 or newer. Data with an old, unknown or unreadable history goes through the guided upgrade, whatever the compose image says."
+    },
+    {
+      "id": "I2",
+      "text": "A running container that is not this compose service's own, or that mounts the same data somewhere other than /data, stops the command before anything changes; two servers never use the data at once."
+    },
+    {
+      "id": "I3",
+      "text": "The upgrade needs a yes typed at a terminal; there is no yes flag. Every refusal known in advance (no terminal, Menhir's port in use, a last opener with a bad exit code, too little disk space, an image line that cannot be edited) comes before the question and before any stop."
+    },
+    {
+      "id": "I4",
+      "text": "After the yes the facts are read again and must equal the ones shown (image, data mount, containers, start times, exit codes, versions); any difference stops with nothing changed."
+    },
+    {
+      "id": "I5",
+      "text": "The backup is made only after every container of the data is down and those that opened it last, or that this run stopped, exited with 0 or 143. It is trusted only if none was started again while it ran."
+    },
+    {
+      "id": "I6",
+      "text": "The data archive is written to a new partial file, read back completely (every member, the end block and the gzip checksum) and must contain a databases folder before it gets its final name. The backup folder is created exclusively and no backup is ever deleted or reused."
+    },
+    {
+      "id": "I7",
+      "text": "The compose edit replaces only the value of the service's one plain Neo4j 5 Community image line, atomically and keeping the file mode; any other image line stops the command. It happens after the backup."
+    },
+    {
+      "id": "I8",
+      "text": "Any failure or Ctrl-C before the new version is started puts the compose file back first, restarts the containers this run stopped unless another one now uses the data, and says what was observed. After the start of the new version the old container is never restarted, and the message names the backup folder."
+    },
+    {
+      "id": "I9",
+      "text": "check_report changes nothing: no stop, edit, backup or start. Docker is always called with an argument list, never through a shell, and a missing docker or an unreadable answer is an UpError."
+    },
+    {
+      "id": "I10",
+      "text": "Data mounts that cannot be read safely (a subpath, a path below the Neo4j data folder, an unknown mount form) stop the command rather than being treated as no data; a missing volume is no data and is not created by the check."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [],
+  "exclusions": []
+}

@@ -16,6 +16,7 @@
     "src/menhir/infrastructure/base/graph_reads.py",
     "src/menhir/infrastructure/graphiti_client_breakers.py",
     "src/menhir/infrastructure/graphiti_client_core.py",
+    "src/menhir/infrastructure/graphiti_keyword_search.py",
     "src/menhir/infrastructure/graphiti_request_log.py",
     "src/menhir/infrastructure/graphiti_vector_search.py",
     "src/menhir/services/lifecycle_consolidation.py",
