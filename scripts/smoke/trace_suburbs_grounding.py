@@ -17,14 +17,16 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import copy
 import json
 import logging
 import os
 import sys
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from dotenv import load_dotenv
@@ -42,11 +44,85 @@ os.environ["MEMORY_CHAT_PROVIDER"] = "openai"
 os.environ["OPENAI_CHAT_MODEL"] = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
 os.environ.setdefault("OPENAI_EMBED_MODEL", "text-embedding-3-small")
 
+from graphiti_core.graphiti_types import GraphitiClients  # noqa: E402
+from graphiti_core.llm_client import LLMClient, LLMRuntime, LLMTransport  # noqa: E402
+from graphiti_core.llm_client.config import DEFAULT_MAX_TOKENS, ModelSize  # noqa: E402
+
 # Suppress noisy loggers, keep our trace and graphiti extraction/dedup
 logging.basicConfig(level=logging.WARNING, format="%(name)s %(levelname)s %(message)s")
 logging.getLogger("trace").setLevel(logging.INFO)
 
 trace_log = logging.getLogger("trace")
+
+
+class _RecordingModelClient(LLMClient):
+    """Fake model client under the runtime: records each request, then asks production's client.
+
+    Graphiti 1.0.1 routes every prompt through ``clients.complete_prompt`` ->
+    ``clients.llm_runtime`` -> the model client's ``generate_response``, so this public entry is
+    the only place the request exists. The real client's own ``generate_response`` runs, which
+    applies the 1.0.1 framing (schema, language instruction, retries) once, exactly as at ingest.
+    """
+
+    def __init__(self, inner: LLMClient, calls: list[dict[str, Any]]) -> None:
+        super().__init__(inner.config)
+        self._inner = inner
+        self._calls = calls
+
+    async def generate_response(
+        self,
+        messages: list[Any],
+        response_model: Any = None,
+        max_tokens: int | None = None,
+        model_size: ModelSize = ModelSize.medium,
+        prompt_name: str | None = None,
+        *,
+        attribute_extraction: bool = False,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        response = await self._inner.generate_response(
+            messages,
+            response_model,
+            max_tokens,
+            model_size,
+            prompt_name,
+            attribute_extraction=attribute_extraction,
+            model=model,
+        )
+        # ``messages`` is the list production framed in place, so this is what was sent.
+        self._calls.append({
+            "prompt_name": prompt_name or "",
+            "response_model": getattr(response_model, "__name__", ""),
+            "messages": [getattr(message, "content", "") for message in messages],
+            "response": copy.deepcopy(response),
+        })
+        return response
+
+    async def _generate_response(
+        self,
+        messages: list[Any],
+        response_model: Any = None,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+        model_size: ModelSize = ModelSize.medium,
+        *,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """Never reached: the probe routes ``generate_response`` to the real client."""
+        raise NotImplementedError
+
+
+def _tracing_clients(clients: GraphitiClients, calls: list[dict[str, Any]]) -> GraphitiClients:
+    """A ``GraphitiClients`` whose runtime routes every request through the recording client.
+
+    Built the way ``tests/_graphiti_clients.py`` builds its fakes: a real ``LLMRuntime`` over an
+    ``LLMTransport`` around the fake model client. Production builds its runtime the same way
+    (one default model, no routes or prompt overrides), so nothing else about the request changes.
+    """
+    base_model = clients.llm_runtime.model
+    probe = _RecordingModelClient(base_model.transport.client, calls)
+    transport = LLMTransport(probe, models=[base_model.id])
+    runtime = LLMRuntime(model=transport.model(base_model.id, max_tokens=base_model.max_tokens))
+    return clients.model_copy(update={"llm_runtime": runtime})
 
 
 @dataclass
@@ -129,21 +205,32 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
     )
     episodes_text.append("Any suggestions?")
 
-    # --- Instrument the combined extraction ---
-    import graphiti_core.utils.maintenance.combined_extraction as _ce_mod
-    _orig_ce = _ce_mod.extract_nodes_and_edges
+    # --- Instrument the model client under the runtime (the request 1.0.1 actually sends) ---
+    # `clients.complete_prompt` -> `clients.llm_runtime` -> the model client's `generate_response`
+    # is the only path a prompt takes, so the fake model client below records the real request.
+    graphiti = built.graphiti_client.client
+    production_clients = graphiti.clients
+    calls: list[dict[str, Any]] = []
+    graphiti.clients = _tracing_clients(production_clients, calls)
 
-    captured_raw: dict = {}
+    captured_raw: dict[str, Any] = {}
 
-    async def _instrumented_ce(clients, episode, previous_episodes, **kwargs):
-        nodes, edges, idx_map = await _orig_ce(clients, episode, previous_episodes, **kwargs)
+    # --- Instrument the combined extraction result (Menhir's own call site) ---
+    import menhir.infrastructure.graphiti_extraction_policy_clients as _policy_mod
+    _orig_extract_combined = _policy_mod.extract_nodes_and_edges
 
-        # Only instrument the suburbs episode (the one we care about)
+    async def _instrumented_extract_combined(clients, episode, previous_episodes, **kwargs):
+        first_call = len(calls)
+        nodes, edges, idx_map = await _orig_extract_combined(
+            clients, episode, previous_episodes, **kwargs
+        )
         ep_list = episode if isinstance(episode, list) else [episode]
         content = ep_list[0].content if ep_list else ""
-        if "suburb" in content.lower():
-            captured_raw["nodes"] = [n.name for n in nodes]
-            captured_raw["edges"] = [
+        if "suburb" in (content or "").lower():
+            # Only this extraction's calls: later prompts repeat the suburbs text as context.
+            captured_raw["llm_raw"] = _combined_extraction_response(calls[first_call:])
+            captured_raw["returned_nodes"] = [n.name for n in nodes]
+            captured_raw["returned_edges"] = [
                 {
                     "source_name": _get_node_name(e.source_node_uuid, nodes),
                     "target_name": _get_node_name(e.target_node_uuid, nodes),
@@ -153,100 +240,22 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
                 }
                 for e in edges
             ]
-            # Identify orphans (nodes with no edge connections)
-            connected = set()
-            for e in edges:
-                connected.add(e.source_node_uuid)
-                connected.add(e.target_node_uuid)
-            captured_raw["orphans"] = [n.name for n in nodes if n.uuid not in connected]
-            # Note: the function already drops orphans internally, so we capture
-            # the list before the return. Actually, the extraction already dropped them.
-            # Let me re-instrument at the raw LLM response level.
-
         return nodes, edges, idx_map
 
-    # Deeper instrumentation: capture raw LLM response before node/edge processing
-    _orig_llm_response = None
+    _policy_mod.extract_nodes_and_edges = _instrumented_extract_combined
 
-    import graphiti_core.prompts.extract_nodes_and_edges as _ene_mod
-    _CombinedExtraction = _ene_mod.CombinedExtraction
-
-    async def _instrumented_ce_deep(clients, episode, previous_episodes, **kwargs):
-        """Wrap combined extraction to capture the raw LLM extraction response."""
-        ep_list = episode if isinstance(episode, list) else [episode]
-        content = ep_list[0].content if ep_list else ""
-
-        if "suburb" not in content.lower():
-            return await _orig_ce(clients, episode, previous_episodes, **kwargs)
-
-        # Monkey-patch LLM client to capture raw response for this call only
-        llm_client = clients.llm_client
-        _orig_gen = llm_client.generate_response
-
-        async def _capture_gen(messages, response_model=None, **gen_kwargs):
-            resp = await _orig_gen(messages, response_model=response_model, **gen_kwargs)
-            prompt_name = gen_kwargs.get("prompt_name", "")
-            if "extract_nodes_and_edges" in prompt_name:
-                captured_raw["llm_raw"] = resp
-            return resp
-
-        llm_client.generate_response = _capture_gen
-        try:
-            nodes, edges, idx_map = await _orig_ce(clients, episode, previous_episodes, **kwargs)
-        finally:
-            llm_client.generate_response = _orig_gen
-
-        captured_raw["returned_nodes"] = [n.name for n in nodes]
-        captured_raw["returned_edges"] = [
-            {
-                "source_name": _get_node_name(e.source_node_uuid, nodes),
-                "target_name": _get_node_name(e.target_node_uuid, nodes),
-                "fact": e.fact,
-                "source_uuid": e.source_node_uuid,
-                "target_uuid": e.target_node_uuid,
-            }
-            for e in edges
-        ]
-        connected = set()
-        for e in edges:
-            connected.add(e.source_node_uuid)
-            connected.add(e.target_node_uuid)
-        # The function already drops orphans, so returned_nodes only has connected ones.
-        # Check the raw LLM response for entities that were extracted but not in returned_nodes.
-        if "llm_raw" in captured_raw:
-            raw_entities = [
-                ent.get("name", "") for ent in
-                captured_raw["llm_raw"].get("extracted_entities", [])
-            ]
-            raw_edge_endpoints = []
-            for re in captured_raw["llm_raw"].get("edges", []):
-                raw_edge_endpoints.append({
-                    "source": re.get("source_entity_name", ""),
-                    "target": re.get("target_entity_name", ""),
-                    "fact": re.get("fact", ""),
-                })
-            captured_raw["raw_entities"] = raw_entities
-            captured_raw["raw_edge_endpoints"] = raw_edge_endpoints
-
-        return nodes, edges, idx_map
-
-    _ce_mod.extract_nodes_and_edges = _instrumented_ce_deep
-
-    # --- Instrument node resolution ---
+    # --- Instrument node resolution (graphiti.py holds this reference for add_episode) ---
     import graphiti_core.graphiti as _g_mod
     _orig_resolve = _g_mod.resolve_extracted_nodes
 
-    captured_dedup: dict = {}
+    captured_dedup: dict[str, Any] = {}
 
-    async def _instrumented_resolve(clients, extracted_nodes, episode=None,
-                                     previous_episodes=None, entity_types=None,
-                                     existing_nodes_override=None):
-        # Check if this is the suburbs episode
-        ep_content = episode.content if episode else ""
+    async def _instrumented_resolve(clients, extracted_nodes, *args, **kwargs):
+        episode = args[0] if args else kwargs.get("episode")
         nodes, uuid_map, dup_pairs = await _orig_resolve(
-            clients, extracted_nodes, episode, previous_episodes,
-            entity_types, existing_nodes_override,
+            clients, extracted_nodes, *args, **kwargs
         )
+        ep_content = getattr(episode, "content", "") or ""
         if "suburb" in ep_content.lower():
             captured_dedup["extracted"] = [(n.uuid, n.name) for n in extracted_nodes]
             captured_dedup["resolved"] = [(n.uuid, n.name) for n in nodes]
@@ -256,117 +265,77 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
 
     _g_mod.resolve_extracted_nodes = _instrumented_resolve
 
-    # --- Instrument edge pointer resolution ---
-    from graphiti_core.utils import bulk_utils as _bu_mod
-    _orig_resolve_ptrs = _bu_mod.resolve_edge_pointers
+    # --- Instrument edge pointer resolution (1.0.1: resolve_edge_pointers(edges, uuid_map)) ---
+    _orig_resolve_ptrs = _g_mod.resolve_edge_pointers
 
-    captured_edge_remap: list[dict] = []
+    captured_edge_remap: list[dict[str, Any]] = []
 
     def _instrumented_resolve_ptrs(edges, uuid_map):
-        # Capture before state
-        pre_state = []
-        for e in edges:
-            if "suburb" in (e.fact or "").lower():
-                pre_state.append({
-                    "fact": e.fact,
-                    "source_pre": e.source_node_uuid,
-                    "target_pre": e.target_node_uuid,
-                })
+        pre_state = {
+            e.uuid: (e.source_node_uuid, e.target_node_uuid)
+            for e in edges
+            if _is_relevant_fact(e.fact)
+        }
         result = _orig_resolve_ptrs(edges, uuid_map)
-        # Capture after state
-        for _i, e in enumerate(edges):
-            if "suburb" in (e.fact or "").lower():
-                pre = pre_state.pop(0) if pre_state else {}
-                captured_edge_remap.append({
-                    **pre,
-                    "source_post": e.source_node_uuid,
-                    "target_post": e.target_node_uuid,
-                    "source_changed": pre.get("source_pre") != e.source_node_uuid,
-                    "target_changed": pre.get("target_pre") != e.target_node_uuid,
-                })
+        for e in edges:
+            pre = pre_state.get(e.uuid)
+            if pre is None:
+                continue
+            captured_edge_remap.append({
+                "fact": e.fact,
+                "source_pre": pre[0],
+                "target_pre": pre[1],
+                "source_post": e.source_node_uuid,
+                "target_post": e.target_node_uuid,
+                "source_changed": pre[0] != e.source_node_uuid,
+                "target_changed": pre[1] != e.target_node_uuid,
+            })
         return result
 
-    _bu_mod.resolve_edge_pointers = _instrumented_resolve_ptrs
+    _g_mod.resolve_edge_pointers = _instrumented_resolve_ptrs
 
-    # --- Instrument edge invalidation (resolve_extracted_edge) ---
+    # --- Instrument edge invalidation ---
+    # 1.0.1 has no per-edge `resolve_extracted_edge` on the ingest path: `resolve_extracted_edges`
+    # decides the dedupe/invalidation question (`decide_edge_against_candidates`, module global) and
+    # then dates the edge and applies the contradiction with `apply_temporal_invalidation_with_hooks`.
     import graphiti_core.utils.maintenance.edge_operations as _eo_mod
-    _orig_resolve_edge = _eo_mod.resolve_extracted_edge
+    _orig_invalidation = _eo_mod.apply_temporal_invalidation_with_hooks
 
-    captured_invalidation: list[dict] = []
+    captured_invalidation: list[dict[str, Any]] = []
 
-    # #265: forward every extra argument (edge_expiry_hook, edge_invalidation_hook,
-    # preserved_attributes, clients=...), so the anchored-time hooks reach the real resolver.
-    async def _instrumented_resolve_edge(
-        llm_client, extracted_edge, related_edges, existing_edges, episode, *args, **kwargs,
+    async def _instrumented_invalidation(
+        resolved_edge, invalidation_candidates, extracted_edge, episode, **kwargs
     ):
-        # Only trace edges whose fact mentions suburbs or chicago
-        fact_lower = (extracted_edge.fact or "").lower()
-        is_relevant = "suburb" in fact_lower or "chicago" in fact_lower
-
-        if is_relevant:
-            trace_entry = {
+        invalidated = await _orig_invalidation(
+            resolved_edge, invalidation_candidates, extracted_edge, episode, **kwargs
+        )
+        if _is_relevant_fact(extracted_edge.fact):
+            captured_invalidation.append({
                 "new_fact": extracted_edge.fact,
                 "new_src": extracted_edge.source_node_uuid,
                 "new_tgt": extracted_edge.target_node_uuid,
-                "related_edges": [
-                    {"idx": i, "fact": e.fact, "src": e.source_node_uuid, "tgt": e.target_node_uuid,
-                     "expired": bool(getattr(e, "expired_at", None) or getattr(e, "invalid_at", None))}
-                    for i, e in enumerate(related_edges)
-                ],
-                "invalidation_candidates": [
-                    {"idx": len(related_edges) + i, "fact": e.fact,
-                     "src": e.source_node_uuid, "tgt": e.target_node_uuid,
-                     "expired": bool(getattr(e, "expired_at", None) or getattr(e, "invalid_at", None))}
-                    for i, e in enumerate(existing_edges)
+                "resolved_fact": resolved_edge.fact,
+                "resolved_expired": _edge_is_ended(resolved_edge),
+                "candidates": [
+                    {
+                        "fact": e.fact,
+                        "src": e.source_node_uuid,
+                        "tgt": e.target_node_uuid,
+                        "expired": _edge_is_ended(e),
+                    }
+                    for e in invalidation_candidates
                 ],
                 "chicago_in_candidates": any(
-                    "chicago" in (e.fact or "").lower()
-                    for e in list(related_edges) + list(existing_edges)
+                    "chicago" in (e.fact or "").lower() for e in invalidation_candidates
                 ),
-            }
+                "invalidated_facts": [
+                    {"fact": e.fact, "src": e.source_node_uuid, "tgt": e.target_node_uuid}
+                    for e in invalidated
+                ],
+            })
+        return invalidated
 
-            # Intercept LLM call to capture contradiction response
-            _orig_gen = llm_client.generate_response
-
-            async def _capture_gen(messages, response_model=None, **gen_kwargs):
-                resp = await _orig_gen(messages, response_model=response_model, **gen_kwargs)
-                prompt_name = gen_kwargs.get("prompt_name", "")
-                if "dedupe_edges" in prompt_name:
-                    trace_entry["llm_response"] = resp
-                    # Capture the prompt content for analysis
-                    for msg in messages:
-                        content = msg.content if hasattr(msg, "content") else msg.get("content", "")
-                        if "INVALIDATION" in content:
-                            trace_entry["prompt_snippet"] = content[:500]
-                            break
-                return resp
-
-            llm_client.generate_response = _capture_gen
-            try:
-                resolved, invalidated, duplicates = await _orig_resolve_edge(
-                    llm_client, extracted_edge, related_edges, existing_edges,
-                    episode, *args, **kwargs,
-                )
-            finally:
-                llm_client.generate_response = _orig_gen
-
-            trace_entry["invalidated_facts"] = [
-                {"fact": e.fact, "src": e.source_node_uuid, "tgt": e.target_node_uuid}
-                for e in invalidated
-            ]
-            trace_entry["resolved_fact"] = resolved.fact
-            trace_entry["resolved_expired"] = bool(
-                getattr(resolved, "expired_at", None) or getattr(resolved, "invalid_at", None)
-            )
-            captured_invalidation.append(trace_entry)
-            return resolved, invalidated, duplicates
-        else:
-            return await _orig_resolve_edge(
-                llm_client, extracted_edge, related_edges, existing_edges,
-                episode, *args, **kwargs,
-            )
-
-    _eo_mod.resolve_extracted_edge = _instrumented_resolve_edge
+    _eo_mod.apply_temporal_invalidation_with_hooks = _instrumented_invalidation
 
     try:
         for i, ep_text in enumerate(episodes_text):
@@ -377,15 +346,22 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
             if r.status is not IngestStatus.INGESTED:
                 trace_log.warning("Episode %d status: %s", i, r.status.value)
 
-        # Populate result from captured data
-        if "raw_entities" in captured_raw:
-            result.raw_extracted_entities = captured_raw["raw_entities"]
-        if "raw_edge_endpoints" in captured_raw:
-            result.raw_extracted_edges = captured_raw["raw_edge_endpoints"]
+        raw = captured_raw.get("llm_raw") or {}
+        result.raw_extracted_entities = [
+            ent.get("name", "") for ent in raw.get("extracted_entities") or []
+        ]
+        result.raw_extracted_edges = [
+            {
+                "source": edge.get("source_entity_name", ""),
+                "target": edge.get("target_entity_name", ""),
+                "fact": edge.get("fact", ""),
+            }
+            for edge in raw.get("edges") or []
+        ]
         if "returned_nodes" in captured_raw:
-            returned = set(captured_raw["returned_nodes"])
-            raw = set(result.raw_extracted_entities)
-            result.orphaned_entities = list(raw - returned)
+            result.orphaned_entities = sorted(
+                set(result.raw_extracted_entities) - set(captured_raw["returned_nodes"])
+            )
 
         if captured_dedup:
             result.dedup_decisions = [
@@ -459,7 +435,7 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
                 result.verdict = "FAIL_C_NO_INVALIDATION_TRACE"
             elif not any(t.get("chicago_in_candidates") for t in suburbs_inv):
                 result.verdict = "FAIL_C_CHICAGO_NOT_CANDIDATE"
-            elif any(t.get("llm_response", {}).get("contradicted_facts") for t in suburbs_inv):
+            elif any(t.get("candidates") for t in suburbs_inv):
                 result.verdict = "FAIL_C_CONTRADICTION_FOUND_BUT_NOT_EXPIRED"
             else:
                 result.verdict = "FAIL_C_LLM_MISSED_CONTRADICTION"
@@ -473,11 +449,12 @@ async def run_trial(trial_num: int, total: int) -> TrialResult:
                 "MATCH (n) WHERE n.group_id = $ns DETACH DELETE n",
                 params={"ns": namespace},
             )
-        # Restore patched functions
-        _ce_mod.extract_nodes_and_edges = _orig_ce
+        # Restore patched functions and the production clients bundle
+        _policy_mod.extract_nodes_and_edges = _orig_extract_combined
         _g_mod.resolve_extracted_nodes = _orig_resolve
-        _bu_mod.resolve_edge_pointers = _orig_resolve_ptrs
-        _eo_mod.resolve_extracted_edge = _orig_resolve_edge
+        _g_mod.resolve_edge_pointers = _orig_resolve_ptrs
+        _eo_mod.apply_temporal_invalidation_with_hooks = _orig_invalidation
+        graphiti.clients = production_clients
 
         await built.ingest_service.shutdown()
         await built.recall_service.shutdown()
@@ -494,8 +471,40 @@ def _get_node_name(uuid: str, nodes: list) -> str:
     return f"<unknown:{uuid[:8]}>"
 
 
+def _is_relevant_fact(fact: str | None) -> bool:
+    """True for the facts this trace follows (the suburbs fact and the Chicago facts)."""
+    lowered = (fact or "").lower()
+    return "suburb" in lowered or "chicago" in lowered
+
+
+def _edge_is_ended(edge: Any) -> bool:
+    return bool(getattr(edge, "expired_at", None) or getattr(edge, "invalid_at", None))
+
+
+def _combined_extraction_response(calls: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The last combined-extraction reply among ``calls``."""
+    for call in reversed(calls):
+        if call["response_model"] == "CombinedExtraction" and isinstance(call["response"], dict):
+            return call["response"]
+    return None
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Trace one grounding failure end to end, each trial in a fresh namespace: raw "
+            "combined-extraction reply, node dedup, edge pointer remap, edge invalidation and "
+            "final graph state."
+        ),
+    )
+    parser.add_argument(
+        "trials", nargs="?", type=int, default=5, help="number of trials (default: 5)"
+    )
+    return parser.parse_args(argv)
+
+
 async def main() -> None:
-    trials = int(sys.argv[1]) if len(sys.argv) > 1 else 5
+    trials = _parse_args(sys.argv[1:]).trials
 
     trace_log.info("Model: %s", os.environ["OPENAI_CHAT_MODEL"])
     trace_log.info("Trials: %d (each in fresh namespace)", trials)
@@ -526,15 +535,10 @@ async def main() -> None:
                     if "suburb" in inv.get("new_fact", "").lower():
                         trace_log.info("  inv_new_fact=%s", inv["new_fact"])
                         trace_log.info("  inv_chicago_in_candidates=%s", inv.get("chicago_in_candidates"))
-                        trace_log.info("  inv_candidates=%d related + %d invalidation",
-                                       len(inv.get("related_edges", [])),
-                                       len(inv.get("invalidation_candidates", [])))
-                        for c in inv.get("invalidation_candidates", []):
-                            trace_log.info("    candidate[%d]: %s", c["idx"], c["fact"][:80])
-                        llm_resp = inv.get("llm_response", {})
-                        trace_log.info("  inv_llm_contradicted=%s  inv_llm_duplicates=%s",
-                                       llm_resp.get("contradicted_facts", []),
-                                       llm_resp.get("duplicate_facts", []))
+                        trace_log.info("  inv_candidates=%d",
+                                       len(inv.get("candidates", [])))
+                        for c in inv.get("candidates", []):
+                            trace_log.info("    candidate: %s", c["fact"][:80])
                         trace_log.info("  inv_invalidated=%s",
                                        [e["fact"][:60] for e in inv.get("invalidated_facts", [])])
 

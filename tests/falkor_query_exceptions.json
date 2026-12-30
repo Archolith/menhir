@@ -1,0 +1,208 @@
+[
+  {
+    "file": "src/menhir/infrastructure/consolidation_queries_core.py",
+    "text": "CALL { WITH <...> <nested> WIT",
+    "reason": "bridge_cypher is reached only through ConsolidationRepository, which only the Neo4j factory builds; FalkorDB uses FalkorConsolidationRepository.bridge_and_delete_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/consolidation_queries_core.py",
+    "text": "CALL { WITH <...> OPTIONAL MAT",
+    "reason": "bridge_cypher is reached only through ConsolidationRepository, which only the Neo4j factory builds; FalkorDB uses FalkorConsolidationRepository.bridge_and_delete_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/consolidation_queries_core.py",
+    "text": "CALL { WITH removed_uuid, neig",
+    "reason": "bridge_cypher is reached only through ConsolidationRepository, which only the Neo4j factory builds; FalkorDB uses FalkorConsolidationRepository.bridge_and_delete_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/consolidation_queries_decay.py",
+    "text": "CALL { WITH n OPTIONAL MATCH (",
+    "reason": "ConsolidationRepository.decay_delete_gate_passes is Neo4j-only; FalkorDB uses decay_delete_gate_passes_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/correlation_queries_core.py",
+    "text": "CALL { WITH a UNWIND $out_rels",
+    "reason": "_DYNAMIC_RESTORE_REL_BLOCKS is used only in the non-native branch of restore_merge_snapshot; FalkorDB takes the native branch."
+  },
+  {
+    "file": "src/menhir/infrastructure/correlation_queries_core.py",
+    "text": "CALL { WITH a UNWIND $in_rels ",
+    "reason": "_DYNAMIC_RESTORE_REL_BLOCKS is used only in the non-native branch of restore_merge_snapshot; FalkorDB takes the native branch."
+  },
+  {
+    "file": "src/menhir/infrastructure/count_decision_repository.py",
+    "text": "CALL { WITH p MATCH (a:TypedAs",
+    "reason": "CountDecisionRepository is built only by the Neo4j factory; FalkorDB uses FalkorCountDecisionRepository."
+  },
+  {
+    "file": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+    "text": "CALL (open_namespaces) { MATCH (n:Episodic) WHERE <...> AND n.uuid IS NOT NULL AND n.processing_state IS NOT NULL AND N",
+    "reason": "Reached only from neo4j_backend/projections.py; FalkorDB has read_snapshot_receipts_falkor and its own coverage read."
+  },
+  {
+    "file": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+    "text": "CALL (open_namespaces) { MATCH (n)",
+    "reason": "Reached only from neo4j_backend/projections.py; FalkorDB has read_snapshot_receipts_falkor and its own coverage read."
+  },
+  {
+    "file": "src/menhir/infrastructure/ingest_receipt_inventory.py",
+    "text": "CALL (open_namespaces) { MATCH (n:Episodic) WHERE <...> AND n.uuid IS NOT NULL AND n.processing_state IS NOT NULL AND <",
+    "reason": "Reached only from neo4j_backend/projections.py; FalkorDB has read_snapshot_receipts_falkor and its own coverage read."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_core.py",
+    "text": "CALL { WITH direct UNWIND dire",
+    "reason": "NAMESPACE_SUBORDINATES_CALL is the non-native branch of the namespace erase; FalkorDB uses _NAMESPACE_SUBORDINATES_CALL_NATIVE."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_episode_search.py",
+    "text": "CALL (anchor, anchor_ts) { MATCH (n:Episodic) WHERE <...> AND ( coalesce(n.created_at, n.reference_time) <",
+    "reason": "_get_session_episode_neighbors_neo4j is called only by the Neo4j backend; FalkorDB uses get_session_episode_neighbors_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_episode_search.py",
+    "text": "CALL (anchor, anchor_ts) { MATCH (n:Episodic) WHERE <...> AND ( coalesce(n.created_at, n.reference_time) >",
+    "reason": "_get_session_episode_neighbors_neo4j is called only by the Neo4j backend; FalkorDB uses get_session_episode_neighbors_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_overview.py",
+    "text": "CALL () { MATCH (t:TurnEvidenc",
+    "reason": "_fetch_memory_overview_neo4j is called only by the Neo4j backend; FalkorDB uses fetch_memory_overview_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_overview.py",
+    "text": "CALL () { MATCH ()-[r:ADMITTED",
+    "reason": "_fetch_memory_overview_neo4j is called only by the Neo4j backend; FalkorDB uses fetch_memory_overview_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_provenance.py",
+    "text": "CALL { WITH id MATCH (epi:Episodic)-[:MENTIONS]->(n:Entity {uuid: ",
+    "reason": "The non-native query of _fetch_result_provenance_impl; with native=True (FalkorDB) the query is rebuilt as the native one below it."
+  },
+  {
+    "file": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "text": "CALL (namespace) { MATCH (n:Ep",
+    "reason": "BackendReadsMixin is composed only by Neo4jBackend; FalkorDB uses reembed_scope_state_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/neo4j_backend/projections.py",
+    "text": "CALL { WITH known MATCH (f:Ent",
+    "reason": "ProjectionMixin is composed only by Neo4jBackend; FalkorDB overrides mark_structure_files_dirty_unknown_project_detail in falkor_backend/coverage_structure.py."
+  },
+  {
+    "file": "src/menhir/infrastructure/structural_anchoring.py",
+    "text": "CALL (reference, candidate) { ",
+    "reason": "resolve_structural_entities is called only by the Neo4j backend; FalkorDB uses resolve_structural_entities_falkor."
+  },
+  {
+    "file": "src/menhir/infrastructure/turn_evidence_repository_core.py",
+    "text": "CALL () { UNWIND $evaluated AS",
+    "reason": "evaluation_receipt_cypher serves PersonalMemoryRepository, which only the Neo4j factory builds; FalkorDB stamps in FalkorPersonalMemoryRepository."
+  },
+  {
+    "file": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+    "text": "CALL { WITH f, namespaces WITH",
+    "reason": "TurnEvidenceRepository is built only by the Neo4j factory; FalkorDB purges through falkor_backend/_turn_evidence_cypher_purge.py."
+  },
+  {
+    "file": "src/menhir/infrastructure/view_projection_repair.py",
+    "text": "CALL () { MATCH (a:TypedAssert",
+    "reason": "ViewProjectionRepairRepository is built only by the Neo4j factory; FalkorViewProjectionRepairRepository overrides list_scalar_rebuild_subjects."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) R",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.source_uuid IS NU",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.current_locator_key IS NU",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (a:WorkArtifac",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.source_uuid IS NO",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE coalesce(s.r",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.current_locator_key IS NO",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (c:ArtifactRec",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE coalesce(s.s",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.v",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/work_artifact_repository.py",
+    "text": "CALL () { MATCH (s:ArtifactSource) WHERE s.i",
+    "reason": "WorkArtifactRepository is built only by the Neo4j factory; FalkorWorkArtifactRepository overrides artifact_reconciliation_preflight."
+  },
+  {
+    "file": "src/menhir/infrastructure/tool_event_repository.py",
+    "text": "CALL () {",
+    "reason": "The `CALL () {` header of dirty_stats is the non-native one; FalkorDB (dialect.native) takes the `CALL {` header."
+  },
+  {
+    "file": "src/menhir/infrastructure/falkor_atomic.py",
+    "text": "CALL { WITH mx_seed <...> }",
+    "reason": "This guard subquery runs on FalkorDB, but its body is built from each guard's query at runtime, so it is identified by the composed guard it ran as.",
+    "ran_as": "WITH mx_seed OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) RETURN CASE WHEN q.publish_abandoned_dispatch = $dispatch_id THEN 'dispatch_abandoned' ELSE null END AS veto"
+  },
+  {
+    "file": "src/menhir/infrastructure/falkor_structure_publication.py",
+    "text": "CALL { <...> }",
+    "reason": "This mtime wrapper runs on FalkorDB, but its body is the caller's query, so it is identified by the wrapped mtime read it ran as.",
+    "ran_as": "MATCH (n:Entity) WHERE n.structure_project_id = $project_id AND n.structure_role IN ['file', 'entrypoint', 'config', 'test'] AND n.file_mtime IS NOT NULL AND n.file_mtime > 0 RETURN n.structure_path AS path, n.file_mtime AS mtime"
+  },
+  {
+    "file": "src/menhir/infrastructure/structure_queries_index.py",
+    "text": "CALL { WITH p",
+    "reason": "This native binding-refresh subquery runs on FalkorDB, but its body is built from the query variable above, so it is identified by the refresh query it ran as.",
+    "ran_as": "WITH p MATCH (n:Entity {structure_project: $name, structure_role: 'project'}) WHERE n.structure_project_id = $project_id AND n.scan_fingerprint = $fingerprint"
+  },
+  {
+    "file": "src/menhir/infrastructure/tool_event_repository.py",
+    "text": "CALL {",
+    "reason": "This `CALL {` header runs on FalkorDB, but its body is built from shared match constants, so it is identified by the dirty-files subquery it ran as.",
+    "ran_as": "MATCH (f:Entity {structure_role: 'file'}) WHERE f.structure_dirty = true AND ($project IS NULL OR f.structure_project = $project) RETURN count(f) AS dirty_files"
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_derived.py",
+    "text": "CALL {",
+    "reason": "The derived edge cleanup CALL is assembled at runtime from _derived_edge_scoped_body; it ran as the live target edge block.",
+    "ran_as": "OPTIONAL MATCH (:Entity {uuid: $node_uuid})-[inc:RELATES_TO]-() WITH hit_edges, [x IN collect(DISTINCT inc) WHERE x IS NOT NULL] AS node_edges"
+  },
+  {
+    "file": "src/menhir/infrastructure/memory_queries_derived.py",
+    "text": "CALL {",
+    "reason": "The derived entity cleanup CALL is assembled at runtime from _NATIVE_DERIVED_ENTITY_MATCH; it ran as the native per-candidate match.",
+    "ran_as": "UNWIND CASE WHEN size(cands) = 0 THEN [null] ELSE cands END AS e OPTIONAL MATCH (e)-[r:RELATES_TO]-(:Entity) WHERE r.fact IS NOT NULL"
+  }
+]

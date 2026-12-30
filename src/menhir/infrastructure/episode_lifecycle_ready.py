@@ -11,17 +11,32 @@ from datetime import (
 )
 from typing import Any
 
-from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
-from menhir.infrastructure.falkor import (
-    FalkorLiteRepository,
-    encode_instant,
+from menhir.domain.graphiti_coverage_receipt import (
+    GraphitiCoverageReceipt,
+    coverage_params,
+    coverage_set_clauses,
 )
+from menhir.domain.graphiti_replay_receipt import (
+    CONTEXT_TWIN_FIELDS,
+    FINALIZE_INTERRUPTED,
+    REUSABLE_TWIN_FIELDS,
+)
+from menhir.domain.ingest import EXTRACTION_MODE_STORE_ONLY
 from menhir.infrastructure.cypher import (
     EPISODE_NOT_ERASED,
     EPISODE_NOT_MARKED,
     Cypher,
 )
+from menhir.infrastructure.episode_lifecycle_core import (
+    _NOT_OWNER_REASONS,
+    _READY_QUEUE_CYPHER_NATIVE,
+    _READY_TWIN_READ_CYPHER_NATIVE,
+    READY_QUEUE_CYPHER,
+    READY_TWIN_READ_CYPHER,
+    _ready_twin_cypher,
+)
 from menhir.infrastructure.erasure_fence import (
+    FenceExecutor,
     fence_idle_cypher,
     fence_idle_match_cypher,
     fence_key_cypher,
@@ -29,30 +44,62 @@ from menhir.infrastructure.erasure_fence import (
     marker_native_match_cypher,
     turn_marker_absent_cypher,
 )
-from menhir.domain.graphiti_replay_receipt import (
-    CONTEXT_TWIN_FIELDS,
-    FINALIZE_INTERRUPTED,
-    REUSABLE_TWIN_FIELDS,
-)
-from menhir.domain.graphiti_coverage_receipt import (
-    GraphitiCoverageReceipt,
-    coverage_params,
-    coverage_set_clauses,
-)
+from menhir.infrastructure.falkor import encode_instant
+from menhir.infrastructure.falkor_atomic import FalkorCommandPlan
 from menhir.infrastructure.publish_fence import (
     ClaimFence,
     FenceLost,
     GateFence,
     run_fenced_call,
 )
-from menhir.infrastructure.episode_lifecycle_core import (
-    READY_QUEUE_CYPHER,
-    READY_TWIN_READ_CYPHER,
-    _NOT_OWNER_REASONS,
-    _READY_QUEUE_CYPHER_NATIVE,
-    _READY_TWIN_READ_CYPHER_NATIVE,
-    _ready_twin_cypher,
-)
+
+
+def _twin_guard_query() -> str:
+    """The guard of the composed READY command: the twin is in ``namespace`` and has no marker."""
+    return (
+        "OPTIONAL MATCH (t:Episodic {uuid: $twin_uuid}) WHERE "
+        f"{fence_key_cypher('t')} = $namespace_key "
+        "OPTIONAL MATCH (_em:ErasureMarker {subject_uuid: $twin_uuid}) "
+        "RETURN CASE WHEN count(t) = 0 THEN 'twin_missing' "
+        "WHEN count(_em) > 0 THEN 'twin_erasure_marker' END AS veto"
+    )
+
+
+def _run_composed_ready(
+    ex: FenceExecutor,
+    ready_params: dict[str, Any],
+    params: dict[str, Any],
+    *,
+    namespace: str,
+) -> str:
+    """Write READY and the twin's receipt as one composed native command; returns ``"ready"``.
+
+    A guard veto and a failed postcondition both raise ``FenceLost``, so a READY write the
+    command rolled back is never reported as written.
+    """
+    plan = FalkorCommandPlan()
+    plan.guard(
+        _twin_guard_query(),
+        {"twin_uuid": params["twin_uuid"], "namespace_key": namespace},
+    )
+    plan.write(
+        _READY_QUEUE_CYPHER_NATIVE, ready_params, label="ready", at_least=1,
+        failure="not_enriching",
+    )
+    plan.write(
+        _ready_twin_cypher(), params, label="receipt", at_least=1, failure="not_enriching",
+    )
+    query, command_params = plan.compose()
+    try:
+        rows = ex.execute(query, command_params)
+    except Exception as exc:
+        if plan.abort_for(exc) is not None:
+            raise FenceLost("not_enriching") from exc
+        raise
+    outcome = plan.interpret(rows)
+    if outcome.veto is not None:
+        raise FenceLost(outcome.veto)
+    return "ready"
 
 
 class EpisodeReadyMixin:
@@ -158,7 +205,9 @@ class EpisodeReadyMixin:
         Runs sync: call it with ``asyncio.to_thread``. The transaction locks the namespace fence
         first, then re-reads under the lock (epoch equals ``gate_epoch``, no active erasing_ops,
         no marker on the queue node, queue guards as ``mark_episode_ready``), then checks the
-        twin (exists in ``namespace``, no marker), then writes. The receipt is reusable only when
+        twin (exists in ``namespace``, no marker), then writes. On FalkorDB the READY write and
+        the receipt write are one composed native command whose guard repeats the twin checks,
+        so a receipt failure rolls READY back. The receipt is reusable only when
         the twin's ``pending_capture_id`` equals ``capture_id`` and ``receipt_fields`` carry no
         ``unavailable_reason``; otherwise it is ``unavailable``. Returns ``"ready"`` or
         ``"not_owner"`` (the claim is no longer ours; nothing written). Raises ``FenceLost`` when
@@ -173,7 +222,7 @@ class EpisodeReadyMixin:
         )
         fields = dict(receipt_fields)
 
-        native = isinstance(self.neo4j, FalkorLiteRepository)
+        native = self._dialect.native
 
         def write(ex: Any) -> str:
             twin_rows = ex.execute(
@@ -212,12 +261,6 @@ class EpisodeReadyMixin:
             }
             if native:
                 ready_params["episode_now"] = encode_instant(datetime.now(UTC))
-            ready_rows = ex.execute(
-                _READY_QUEUE_CYPHER_NATIVE if native else READY_QUEUE_CYPHER,
-                ready_params,
-            )
-            if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
-                raise FenceLost("not_enriching")
             params: dict[str, Any] = {
                 "twin_uuid": twin_uuid,
                 "replay_outcome": fields.get("outcome") if reusable else "unavailable",
@@ -227,6 +270,11 @@ class EpisodeReadyMixin:
                 params[name] = fields.get(name)
             for name in REUSABLE_TWIN_FIELDS:
                 params[name] = fields.get(name) if reusable else None
+            if native:
+                return _run_composed_ready(ex, ready_params, params, namespace=namespace)
+            ready_rows = ex.execute(READY_QUEUE_CYPHER, ready_params)
+            if not ready_rows or not int(dict(ready_rows[0]).get("updated") or 0):
+                raise FenceLost("not_enriching")
             ex.execute(_ready_twin_cypher(), params)
             return "ready"
 

@@ -8,8 +8,9 @@ prompt.
 
 A fingerprint covers the source text of each module that renders the prompt, with CRLF folded to
 LF: a CRLF checkout of the same release renders the same prompts, and must not look changed.
-Graphiti prompts (``group.method``) cover their group module, the shared prompt helpers, Menhir's
-Graphiti adapter (retry text) and the model profiles (instructions injected per model). Menhir
+Graphiti prompts (``group.method``) cover their group module, the shared prompt helpers, the
+llm_client modules that add or render prompt text, Menhir's Graphiti adapter (retry text) and the
+model profiles (instructions injected per model). Menhir
 prompts cover the module that builds them and the model profiles. An unknown name covers every
 known source.
 """
@@ -40,14 +41,20 @@ _GRAPHITI_SHARED = (
     f"{_GRAPHITI_PROMPTS}.models",
     f"{_GRAPHITI_PROMPTS}.names",
     f"{_GRAPHITI_PROMPTS}.prompt_helpers",
-    f"{_GRAPHITI_PROMPTS}.snippets",
+    # Graphiti 1.0.1 also adds and renders prompt text outside ``prompts/``.
+    # ``graphiti_core.prompts.snippets`` no longer exists (it hashed as ``missing``).
+    "graphiti_core.llm_client.client",  # language instruction and attribute-extraction preamble
+    "graphiti_core.llm_client.openai_generic_client",  # appends the language instruction to the system message Menhir sends
+    "graphiti_core.llm_client.llm_runtime",  # resolves the builder (override or library) that renders each prompt
 )
 _GRAPHITI_ADAPTER = ("menhir.infrastructure.graphiti_llm_adapter",)
 _PROFILES = ("menhir.infrastructure.model_profiles",)
-_MENHIR_LLM = ("menhir.infrastructure.llm", "menhir.infrastructure.providers")
+_MENHIR_LLM = ("menhir.infrastructure.llm_prompts",)
 
 #: Menhir prompt names (the request log's ``prompt_name``) -> the modules that build them.
 MENHIR_PROMPT_SOURCES: dict[str, tuple[str, ...]] = {
+    # These source and total character limits control which evidence reaches the prompt.
+    "derived_rederive": (*_MENHIR_LLM, "menhir.domain.rederive_sources"),
     "anchored_time": ("menhir.infrastructure.anchored_time_resolver",),
     "anchored_time_attach": ("menhir.infrastructure.anchored_time_attach_client",),
     **{
@@ -57,7 +64,6 @@ MENHIR_PROMPT_SOURCES: dict[str, tuple[str, ...]] = {
             "rehydration",
             "contradiction_check",
             "identity_judgment",
-            "derived_rederive",
             "edge_fact_repair",
         )
     },

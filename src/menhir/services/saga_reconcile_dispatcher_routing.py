@@ -76,6 +76,7 @@ def build_handlers(
     metric_write: Any = None,
     delete: Any = None,
     erasure: Any = None,
+    split: object = None,
 ) -> dict[str, Any]:
     """Map operation_kind -> the coordinator that owns it.
 
@@ -107,4 +108,7 @@ def build_handlers(
         handlers["DECAY_DELETE"] = delete
     if erasure is not None:
         handlers["EXPLICIT_ERASURE"] = erasure
+    if split is not None:
+        handlers["ENTITY_SPLIT"] = split
+        handlers["ENTITY_SPLIT_UNDO"] = split
     return handlers

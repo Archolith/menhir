@@ -33,7 +33,11 @@
     "src/menhir/api/mcp_remote.py",
     "src/menhir/tiers.py",
     "src/menhir/mcp/tools/ingest/close_memory.py",
-    "src/menhir/mcp/formatters.py"
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/tools/ingest/review_merge.py",
+    "src/menhir/mcp/tools/ingest/review_split.py",
+    "src/menhir/mcp/tools/recall/get_entity_profile.py",
+    "src/menhir/mcp/tools/recall/list_entities.py"
   ],
   "entry_points": [
     "src/menhir/mcp/contracts_tool.py#BaseTool",

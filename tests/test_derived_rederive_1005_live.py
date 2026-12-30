@@ -146,14 +146,14 @@ def _rewrite(q, ids, **kw) -> bool:
     item = q.load_derived_rederive_item("fact", ids["edge"])
     return q.apply_derived_rederive(
         repair_key=ids["key"], item_kind="fact", item_uuid=ids["edge"],
-        flagged_at=item["flagged_at"], episodes=item["episodes_raw"], new_text="new fact", **kw,
+        flagged_at=item["flagged_at"], episodes=item["episodes_raw"], new_text="new fact", **kw, read_epoch=item["epoch"]
     )
 
 
 def _reembed(q, ids, text="new fact", vector=(0.5, 0.25)) -> bool:
     return q.apply_derived_rederive(
         repair_key=ids["key"], item_kind="fact", item_uuid=ids["edge"], flagged_at=None,
-        episodes=[], new_text=text, embedding=list(vector), reembed=True,
+        episodes=[], new_text=text, embedding=list(vector), reembed=True, read_epoch=0
     )
 
 

@@ -28,16 +28,20 @@ try:
 except ImportError as exc:
     if "cannot import name 'GraphitiRequestTooLargeError'" not in str(exc):
         raise
+    # Imported here so the guard keeps its own message; graphiti_client_core never imports
+    # this module, so it is not a cycle.
+    from menhir.infrastructure.graphiti_client_core import REQUIRED_GRAPHITI_FORK
+
     raise ImportError(
         "graphiti_core.errors is missing GraphitiRequestTooLargeError. Menhir requires "
-        "archolith-graphiti-core==0.32.1.post5; an older graphiti-core install may have "
+        f"{REQUIRED_GRAPHITI_FORK}; another graphiti-core install may have "
         "overwritten the fork's shared graphiti_core files. Use a fresh virtual environment "
         "or uninstall both graphiti-core distributions before reinstalling Menhir "
         "(see docs/post-install.md)."
     ) from exc
 from graphiti_core.llm_client.client import get_extraction_language_instruction
 from graphiti_core.llm_client.config import LLMConfig
-from graphiti_core.llm_client.errors import OutputTruncatedError
+from graphiti_core.llm_client.errors import OutputTruncatedError, RateLimitError
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 from graphiti_core.llm_client.request_guard import (
     RequestGuard,
@@ -487,13 +491,18 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
         max_tokens: int = 16384,
         structured_output_mode: str = "json_schema",
         request_guard: RequestGuard | None = None,
+        *,
+        prompt_caching: bool = True,
     ) -> None:
+        # Graphiti 1.0.1 defaults to False, which sends prompt_cache_options and turns
+        # OpenAI prefix caching off for gpt-6 models.
         super().__init__(
             config=config,
             client=client,
             max_tokens=max_tokens,
             structured_output_mode=structured_output_mode,  # type: ignore[arg-type]
             request_guard=request_guard,
+            prompt_caching=prompt_caching,
         )
 
     def _build_response_format(self, response_model: type[Any] | None) -> dict[str, Any]:
@@ -517,10 +526,10 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
         response_model: type[Any] | None = None,
         max_tokens: int | None = None,
         model_size: Any = None,
-        group_id: str | None = None,
         prompt_name: str | None = None,
         *,
         attribute_extraction: bool = False,
+        model: str | None = None,
     ) -> dict[str, Any]:
         """Menhir's concise retry loop around the fork's single-shot request path.
 
@@ -529,8 +538,6 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
         retry message and escalates max_tokens on output truncation.
         """
         import openai as _openai
-
-        from graphiti_core.llm_client.client import RateLimitError
 
         self._apply_attribute_extraction_preamble(messages, attribute_extraction)
         if response_model is not None and self.structured_output_mode == "json_object":
@@ -543,7 +550,7 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
             max_tokens = self.max_tokens
         effective_max_tokens = max_tokens
 
-        messages[0].content += get_extraction_language_instruction(group_id)
+        messages[0].content += get_extraction_language_instruction()
 
         retry_count = 0
         last_error: Exception | None = None
@@ -558,7 +565,7 @@ class MenhirOpenAIGenericClient(OpenAIGenericClient):
                             response_model,
                             max_tokens=effective_max_tokens,
                             model_size=model_size,
-                            group_id=group_id,
+                            model=model,
                             prompt_name=prompt_name,
                         )
                     # Evidence only: never raises, so it cannot turn into an LLM retry.

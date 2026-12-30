@@ -88,7 +88,7 @@ def test_lossless_and_stable_order() -> None:
     assert data["dependencies"] == ["@group/pkg", "foo", "https://host/PRIVATE_CANARY"]
     assert data["endpoints"][0] == ["b.py", "http_route", "GET /items/{id}"]
     assert data["references"] == [["PRIVATE_CANARY", "http", "PRIVATE_CANARY"]]
-    assert data["coverage"] == {"discovered": 4, "eligible": 3, "indexed": 2, "omitted_files": 0}
+    assert data["coverage"] == {"discovered": 4, "eligible": 3, "indexed": 2, "omitted_files": 0, "unfollowed_imports": 0}
     assert "omitted_records" not in data["coverage"]
     # file_mtime is carried, so a changed mtime changes the observation.
     scan.files[0].file_mtime = 123.0
@@ -174,9 +174,10 @@ def _resign(data: dict[str, Any]) -> bytes:
         ("truncated", ["undeclared.py"]),
         ("unread", ["undeclared.py"]),
         ("coverage", {"indexed": 3}),
-        ("coverage", {"discovered": -1, "eligible": 0, "indexed": 0, "omitted_files": 0}),
-        ("coverage", {"discovered": 4.0, "eligible": 3, "indexed": 2, "omitted_files": 0}),
-        ("coverage", {"discovered": 4, "eligible": 3, "indexed": 2, "omitted_files": 0, "omitted_records": 0}),
+        ("coverage", {"discovered": -1, "eligible": 0, "indexed": 0, "omitted_files": 0, "unfollowed_imports": 0}),
+        ("coverage", {"discovered": 4.0, "eligible": 3, "indexed": 2, "omitted_files": 0, "unfollowed_imports": 0}),
+        ("coverage", {"discovered": 4, "eligible": 3, "indexed": 2, "omitted_files": 0, "unfollowed_imports": 0, "omitted_records": 0}),
+        ("coverage", {"discovered": 4, "eligible": 3, "indexed": 2, "omitted_files": 0, "unfollowed_imports": 3}),
         ("description", "d" * 4097),
         ("stack", "tab\x07"),
     ],

@@ -32,6 +32,7 @@ def _legacy_identity_file(root, project_id: str) -> None:
 class _StubGraphAdapter:
     """Minimal graph adapter stub for structure watcher tests."""
     _projects: list[dict[str, str]] = field(default_factory=list)
+    active_writers: list[dict[str, object]] = field(default_factory=list)
     _fingerprints: dict[str, str] = field(default_factory=dict)
     _write_calls: list[tuple[str, str, str]] = field(default_factory=list)
 
@@ -86,6 +87,12 @@ class _StubGraphAdapter:
         self, project_name: str, *, project_id: str | None = None
     ) -> str | None:
         return self._fingerprints.get(project_name)
+
+    def describe_active_writers(self, project_id: str) -> list[dict[str, object]]:
+        return self.active_writers
+
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        return {}
 
     def begin_structure_scan(self, claim: object) -> int:
         return 1
@@ -192,6 +199,27 @@ class TestRefreshStructureGraphs:
         assert result["scanned"] == 0
         assert len(adapter._write_calls) == 0
 
+    @pytest.mark.parametrize(("age_s", "skipped"), [(5, 1), (901, 0)])
+    async def test_a_project_being_saved_is_left_alone(self, tmp_path, age_s, skipped):
+        """A new scan number would stop the save. A slot past 15 minutes belongs to a dead writer."""
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        _legacy_identity_file(tmp_path, "id-my-proj")
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(tmp_path)}],
+            active_writers=[{"id": "w", "age_s": age_s}],
+        )
+        with (
+            patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner,
+            patch.object(adapter, "begin_structure_scan", return_value=1) as begin,
+        ):
+            scanner.return_value.scan.return_value = _FakeScan(name="my-proj")
+            result = await refresh_structure_graphs(adapter)
+
+        assert (result["skipped"], result["scanned"]) == (skipped, 1 - skipped)
+        assert begin.called is not bool(skipped)
+        assert result["details"][0]["status"] == ("save_in_progress" if skipped else "refreshed")
+
     async def test_changed_fingerprint_rescans(self, tmp_path):
         from menhir.services.scheduler_tasks import refresh_structure_graphs
 
@@ -218,6 +246,53 @@ class TestRefreshStructureGraphs:
         assert len(adapter._write_calls) == 1
         assert adapter._write_calls[0] == ("my-proj", "watcher", "system")
 
+    async def test_a_rescan_keeps_the_chosen_function_folders(self, tmp_path):
+        """Without them the watcher would replace the functions someone asked for."""
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        _legacy_identity_file(tmp_path, "id-my-proj")
+        adapter = _StubGraphAdapter(_projects=[{"name": "my-proj", "root_path": str(tmp_path)}])
+        with (
+            patch("menhir.infrastructure.project_scanner.ProjectScanner") as scanner,
+            patch.object(adapter, "get_scan_folders", return_value={"function_folders": ["kernel"]}) as stored,
+        ):
+            scanner.return_value.scan.return_value = _FakeScan(name="my-proj")
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        stored.assert_called_once_with("id-my-proj")
+        assert scanner.return_value.scan.call_args.kwargs["function_folders"] == ["kernel"]
+
+    async def test_a_rescan_reads_only_changed_files(self, tmp_path, monkeypatch):
+        """Every round scans every project whole, so an unchanged file must cost no parse."""
+        from menhir.infrastructure import project_scanner_imports, scan_memory
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+        monkeypatch.setattr(scan_memory, "_SETTLED_SECONDS", -1.0)
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        for name in ("one", "two"):
+            (project_dir / f"{name}.py").write_text(f"def {name}(): ...\n")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(project_dir)}],
+            _fingerprints={"my-proj": "old-fp"},
+        )
+        parsed = []
+        parse = project_scanner_imports._parse_python
+        monkeypatch.setattr(
+            project_scanner_imports, "_parse_python", lambda text: parsed.append(text) or parse(text)
+        )
+
+        await refresh_structure_graphs(adapter)
+        assert len(parsed) == 2
+        (project_dir / "two.py").write_text("def other(): ...\n")
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1 and result["errors"] == 0
+        assert parsed[2:] == ["def other(): ...\n"]
+
     async def test_missing_path_counts_as_error(self):
         from menhir.services.scheduler_tasks import refresh_structure_graphs
 
@@ -230,6 +305,101 @@ class TestRefreshStructureGraphs:
         assert result["errors"] == 1
         assert result["scanned"] == 0
         assert result["details"][0]["status"] == "path_missing"
+
+    async def test_other_host_project_is_skipped_without_touching_disk(
+        self, tmp_path, monkeypatch
+    ):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "other-proj"
+        project_dir.mkdir()
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+        probed: list[str] = []
+        monkeypatch.setattr(
+            scheduler_tasks_structure.os.path,
+            "isdir",
+            lambda p: probed.append(str(p)) or False,
+        )
+
+        adapter = _StubGraphAdapter(
+            _projects=[{
+                "name": "other-proj",
+                "root_path": str(project_dir),
+                "bound_host": "laptop",
+            }],
+        )
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["projects_known"] == 1
+        assert result["skipped"] == 1
+        assert result["errors"] == 0
+        assert result["scanned"] == 0
+        assert result["details"] == [
+            {"project": "other-proj", "status": "other_host", "host": "laptop"}
+        ]
+        assert probed == []
+        assert len(adapter._write_calls) == 0
+
+    async def test_same_host_in_another_case_is_still_processed(self, tmp_path, monkeypatch):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        (project_dir / "main.py").write_text("print('hello')")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+
+        adapter = _StubGraphAdapter(
+            _projects=[{
+                "name": "my-proj",
+                "root_path": str(project_dir),
+                "bound_host": "WorkStation",
+            }],
+            _fingerprints={"my-proj": "old-fp"},
+        )
+
+        fake_scan = _FakeScan(name="my-proj", scan_fingerprint="new-fp")
+        with patch(
+            "menhir.infrastructure.project_scanner.ProjectScanner"
+        ) as MockScanner:
+            MockScanner.return_value.scan.return_value = fake_scan
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert result["errors"] == 0
+        assert len(adapter._write_calls) == 1
+
+    async def test_no_bound_host_behaves_as_before(self, tmp_path, monkeypatch):
+        from menhir.services import scheduler_tasks_structure
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        project_dir.mkdir()
+        (project_dir / "main.py").write_text("print('hello')")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        monkeypatch.setattr(scheduler_tasks_structure, "binding_host", lambda: "workstation")
+
+        adapter = _StubGraphAdapter(
+            _projects=[
+                {"name": "my-proj", "root_path": str(project_dir)},
+                {"name": "gone", "root_path": "/nonexistent/path/xyz", "bound_host": ""},
+            ],
+        )
+
+        fake_scan = _FakeScan(name="my-proj", scan_fingerprint="new-fp")
+        with patch(
+            "menhir.infrastructure.project_scanner.ProjectScanner"
+        ) as MockScanner:
+            MockScanner.return_value.scan.return_value = fake_scan
+            result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert result["errors"] == 1
+        assert result["details"][1] == {"project": "gone", "status": "path_missing"}
 
     async def test_scan_exception_counts_as_error(self, tmp_path):
         from menhir.services.scheduler_tasks import refresh_structure_graphs
@@ -251,6 +421,39 @@ class TestRefreshStructureGraphs:
         assert result["errors"] == 1
         assert result["scanned"] == 0
         assert "scan_error" in result["details"][0]["status"]
+
+    async def test_stored_fingerprint_from_a_scan_with_an_unread_file_is_rescanned(
+        self, tmp_path, monkeypatch
+    ):
+        """A stored scan with an unread file does not hide the next scan that can read it."""
+        from menhir.infrastructure import project_scanner
+        from menhir.services.scheduler_tasks import refresh_structure_graphs
+
+        project_dir = tmp_path / "my-proj"
+        source = project_dir / "src" / "app.ts"
+        source.parent.mkdir(parents=True)
+        source.write_text("export function hello(): number { return 1 }\n")
+        _legacy_identity_file(project_dir, "id-my-proj")
+        real_read = project_scanner._read_text_for_scan
+
+        def unreadable(path):
+            if Path(path) == source:
+                raise OSError("unreadable")
+            return real_read(path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(project_scanner, "_read_text_for_scan", unreadable)
+            stored = project_scanner.ProjectScanner().scan(project_dir, "my-proj").scan_fingerprint
+
+        adapter = _StubGraphAdapter(
+            _projects=[{"name": "my-proj", "root_path": str(project_dir)}],
+            _fingerprints={"my-proj": stored},
+        )
+        result = await refresh_structure_graphs(adapter)
+
+        assert result["scanned"] == 1
+        assert result["skipped"] == 0
+        assert len(adapter._write_calls) == 1
 
     async def test_first_ingest_no_stored_fingerprint(self, tmp_path):
         """When no fingerprint is stored (first scan), project should be scanned."""
@@ -321,6 +524,25 @@ class TestSchedulerWatcherRegistration:
             structure_watcher_enabled=False,
         )
         assert "refresh_structure_graphs" not in scheduler._jobs
+
+    @pytest.mark.parametrize(("watcher", "fill", "registered"), [
+        (True, True, True), (True, False, False), (False, True, False),
+    ])
+    def test_the_folder_fill_needs_the_watcher_and_its_own_switch(self, watcher, fill, registered):
+        scheduler = MaintenanceScheduler(
+            ingest_service=_StubIngestService(), graph_adapter=_StubGraphAdapter(),
+            structure_watcher_enabled=watcher, structure_fill_enabled=fill,
+        )
+        assert ("fill_large_projects" in scheduler._jobs) is registered
+
+    @pytest.mark.asyncio
+    async def test_the_scheduler_runs_the_folder_fill(self):
+        adapter = _StubGraphAdapter()
+        adapter.list_projects_to_fill = lambda: []
+        scheduler = MaintenanceScheduler(ingest_service=_StubIngestService(), graph_adapter=adapter)
+        scheduler._jobs = {"fill_large_projects": scheduler._jobs["fill_large_projects"]}
+        await scheduler._run_due_jobs()
+        assert scheduler._jobs["fill_large_projects"].last_result == {"projects": 0, "filled": 0, "details": []}
 
     def test_watcher_default_interval_is_1800(self):
         scheduler = MaintenanceScheduler(

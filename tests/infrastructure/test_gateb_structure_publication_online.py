@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import os
 import asyncio
+import faulthandler
+import math
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -15,7 +17,16 @@ import pytest
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.infrastructure.neo4j import Neo4jRepository
 from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
-from menhir.infrastructure.project_scanner import FileEntry, ProjectScanResult
+from menhir.infrastructure.project_scanner import (
+    CallEdge,
+    CrossProjectRef,
+    FileEntry,
+    ImportEdge,
+    NameUse,
+    ProjectScanResult,
+    SymbolEntry,
+)
+from menhir.infrastructure.project_scanner_core import REMOTE_MAX_KEY_FILES, REMOTE_MAX_SYMBOLS
 from menhir.infrastructure.structure_queries import StructureGraphWriter
 from menhir.infrastructure.structure_write_fence import IdentityClaim, StaleStructureScan
 
@@ -61,8 +72,11 @@ def graph(request, tmp_path):
     try:
         yield repo, adapter, name, root, claim
     finally:
-        repo.execute("MATCH (n:Entity {structure_project: $name}) DETACH DELETE n",
-                     {"name": name})
+        while repo.execute(  # in pieces: the largest project here does not fit one transaction
+            "MATCH (n:Entity {structure_project: $name}) WITH n LIMIT 5000 DETACH DELETE n "
+            "RETURN count(*) AS deleted", {"name": name},
+        )[0]["deleted"]:
+            pass
         repo.execute("MATCH (p:ProjectIdentity {project_id: $id}) DETACH DELETE p",
                      {"id": project_id})
         repo.close()
@@ -535,6 +549,29 @@ def test_full_project_publication_and_incremental_pruning(graph):
         )
 
 
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+@pytest.mark.parametrize(
+    "mtime", [1766000000.1234567, 1766000000.123456, 1766000000.0, 315532800.7654321, 1.1, 0.1]
+)
+def test_rescan_reads_back_the_exact_file_time(graph, mtime):
+    """FalkorDB replies with floats cut to 15 digits; a rescan must still see an unchanged file."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(fingerprint: str, file_mtime: float) -> int:
+        scan = _scan(name, root, claim, fingerprint, "a.py", adapter.begin_structure_scan(claim))
+        scan.files[0].file_mtime = file_mtime
+        adapter.write_project_structure(scan, "s", "u")
+        return repo.execute(
+            "MATCH (n:Entity {structure_project: $name, structure_path: 'a.py'}) "
+            "RETURN coalesce(n.hot_count, 0) AS heat",
+            {"name": name},
+        )[0]["heat"]
+
+    first = publish("one", mtime)
+    assert publish("two", mtime) == first, "an unchanged file counted as edited"
+    assert publish("three", math.nextafter(mtime, math.inf)) == first + 1, "an edit was missed"
+
+
 @pytest.mark.parametrize("graph", ["falkor"], indirect=True)
 @pytest.mark.parametrize("change", ["mtime", "identity"])
 def test_native_project_revalidates_planning_inputs(graph, monkeypatch, change):
@@ -552,7 +589,8 @@ def test_native_project_revalidates_planning_inputs(graph, monkeypatch, change):
     original = repo.execute
 
     def changed(query, params=None, **kwargs):
-        if "WITH 0 AS stage_initial" in query:
+        # The composed publication command: a change now lands after planning, before dispatch.
+        if "AS mx_seed" in query and "last_publication_probe" in query:
             if change == "mtime":
                 original(
                     "MATCH (n:Entity {structure_project:$name, structure_path:'a.py'}) SET n.file_mtime=99",
@@ -619,3 +657,325 @@ def test_project_completion_cardinality_failure_rolls_back(graph, monkeypatch, c
             _scan(name, root, claim, "must-rollback", "b.py", token), "s", "u"
         )
     assert _state(repo, name) == before
+
+
+def _large_project(
+    name: str, root: str, claim: IdentityClaim, generation: int, *, files: int, symbols: int
+) -> ProjectScanResult:
+    """Half source, half tests, with menhir's own 13 symbols and 13 calls in each file that has any."""
+    half = files // 2
+    sources = [f"src/pkg{i // 50}/m{i}.py" for i in range(half)]
+    tests = [f"tests/pkg{i // 50}/test_m{i}.py" for i in range(half)]
+    with_symbols = (sources + tests)[:symbols // 13]
+    entries = [FileEntry(rel_path=p, file_mtime=1.0) for p in sources]
+    entries += [FileEntry(rel_path=p, role="test", file_mtime=1.0) for p in tests]
+    return ProjectScanResult(
+        name=name, root_path=root, stack="python", description="fixture", files=entries,
+        symbols=[
+            SymbolEntry(path, f"f{n}", "function", n + 1,
+                        f"def f{n}(value: int, flag: bool = False) -> int",
+                        "Return the value for the caller.", "")
+            for path in with_symbols for n in range(13)
+        ],
+        imports=[ImportEdge(t, s) for t, s in zip(tests, sources, strict=True)]
+        + [ImportEdge(sources[i], sources[(i + k) % half]) for i in range(half) for k in (1, 7, 49)],
+        call_edges=[
+            CallEdge(f"{path}::f{n}", f"{path}::f{(n + 1) % 13}")
+            for path in with_symbols for n in range(13)
+        ],
+        truncated_symbol_files=(sources + tests)[symbols // 13:],
+        files_discovered=files, files_eligible=files, files_indexed=files,
+        scan_fingerprint=f"cap-{generation}", project_id=claim.project_id,
+        identity_generation=claim.generation, scan_generation=generation,
+    )
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_project_at_the_remote_cap_publishes_and_finds_its_tests(graph):
+    """Saved in one transaction this needed over 400 MB, more than the CI Neo4j's 384 MB heap."""
+    from menhir.infrastructure.falkor import FalkorLiteRepository
+    from tests._falkor_indexes import build_installed_indexes
+
+    symbols = REMOTE_MAX_SYMBOLS
+    # pytest.ini dumps every stack at 58 s to explain a hang. This test may run longer, and a dump while
+    # its main thread is busy can crash the interpreter, so it has its own time limit only.
+    faulthandler.cancel_dump_traceback_later()
+    repo, adapter, name, root, claim = graph
+    if isinstance(repo, FalkorLiteRepository):
+        build_installed_indexes(repo)
+    else:
+        adapter.bootstrap_phase_one()
+    for schema in (None, 15):  # a first publish, then the rewrite an upgraded server does
+        if schema is not None:
+            repo.execute(
+                "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) "
+                "SET p.scanner_schema = $s", {"n": name, "s": schema},
+            )
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(
+            _large_project(name, root, claim, token, files=REMOTE_MAX_KEY_FILES, symbols=symbols), "s", "u"
+        )
+    counts = repo.execute(
+        "MATCH (n:Entity {structure_project: $n}) RETURN n.structure_role AS role, count(n) AS c",
+        {"n": name},
+    )
+    found = StructureGraphWriter(repo).query_affected_tests(name, ["src/pkg0/m3.py"])
+
+    by_role = {row["role"]: row["c"] for row in counts}
+    assert by_role["file"] == by_role["test"] == REMOTE_MAX_KEY_FILES // 2
+    assert by_role["symbol"] == symbols // 13 * 13
+    assert found["test_files"] == ["tests/pkg0/test_m3.py"]
+    assert found["coverage"]["partial_index"] is False
+    assert found["coverage"]["files_symbols_truncated"] == REMOTE_MAX_KEY_FILES - symbols // 13
+
+
+@pytest.mark.parametrize("rel_type", ["IMPORTS", "TESTS"])
+def test_the_stale_edge_prune_starts_from_the_source_files(graph, rel_type):
+    """Started from the targets, it visits every scanned file once per source: minutes at the cap."""
+    repo, adapter, name, _root, claim = graph
+    adapter.bootstrap_phase_one()
+    repo.execute("CALL db.awaitIndexes()")
+    sent: list[tuple[str, dict]] = []
+
+    class Recorder:
+        def execute(self, query, params=None, **_options):
+            sent.append((query, params))
+            return []
+
+    writer = StructureGraphWriter(repo)
+    writer.neo4j = Recorder()
+    paths = [f"src/m{n}.py" for n in range(200)]
+    writer._delete_stale_derived_edges(name, rel_type, paths, [], claim.project_id)
+
+    def operators(plan: dict) -> list[str]:
+        own = f"{plan['operatorType']} {plan.get('args', {}).get('Details', '')}"
+        return [own] + [line for child in plan.get("children", []) for line in operators(child)]
+
+    assert len(sent) == 2
+    for query, params in sent:
+        with repo._get_driver().session(database="neo4j") as session:
+            plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
+        reads = [line for line in plan if "Seek" in line or "Scan" in line]
+        assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_the_symbol_cap_moves_with_edits_elsewhere(graph):
+    """#1487: an unchanged file gains or loses its symbols when the project-wide cap shifts."""
+    repo, adapter, name, root, claim = graph
+
+    def publish(with_symbols: list[str]) -> tuple[set[str], set[str], int]:
+        paths = ["src/a.py", "tests/test_a.py"]
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(ProjectScanResult(
+            name=name, root_path=root, stack="python", description="fixture",
+            files=[FileEntry(rel_path=paths[0], file_mtime=1.0),
+                   FileEntry(rel_path=paths[1], role="test", file_mtime=1.0)],
+            symbols=[SymbolEntry(p, "f", "function", 1, "def f()", "", "") for p in with_symbols],
+            truncated_symbol_files=[p for p in paths if p not in with_symbols],
+            files_discovered=2, files_eligible=2, files_indexed=2,
+            scan_fingerprint=f"shift-{token}", project_id=claim.project_id,
+            identity_generation=claim.generation, scan_generation=token,
+        ), "s", "u")
+        stored = repo.execute(
+            "MATCH (n:Entity {structure_project: $n}) "
+            "RETURN n.structure_path AS path, n.structure_role AS role, n.symbols_truncated AS cut",
+            {"n": name},
+        )
+        coverage = StructureGraphWriter(repo).query_blast_radius(name, [paths[0]])["coverage"]
+        return (
+            {r["path"] for r in stored if r["role"] == "symbol"},
+            {r["path"] for r in stored if r["cut"]},
+            coverage["files_symbols_truncated"],
+        )
+
+    only_source = ({"src/a.py::f"}, {"tests/test_a.py"}, 1)
+    assert publish(["src/a.py"]) == only_source
+    assert publish(["src/a.py", "tests/test_a.py"]) == ({"src/a.py::f", "tests/test_a.py::f"}, set(), 0)
+    assert publish(["src/a.py"]) == only_source
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_the_count_of_unfollowed_imports_is_stored_and_replaced(graph):
+    """#1487: impact answers read it from the coverage, and the tool from the project list."""
+    repo, adapter, name, root, claim = graph
+    for count in (3, 0):
+        token = adapter.begin_structure_scan(claim)
+        adapter.write_project_structure(ProjectScanResult(
+            name=name, root_path=root, stack="node", description="fixture",
+            files=[FileEntry(rel_path="src/a.ts", file_mtime=1.0)], files_unfollowed_imports=count,
+            files_discovered=1, files_eligible=1, files_indexed=1, scan_fingerprint=f"unfollowed-{token}",
+            project_id=claim.project_id, identity_generation=claim.generation, scan_generation=token,
+        ), "s", "u")
+        writer = StructureGraphWriter(repo)
+        assert writer.query_blast_radius(name, ["src/a.ts"])["coverage"]["files_unfollowed_imports"] == count
+        assert [p["files_unfollowed_imports"] for p in adapter.list_structure_projects() if p["name"] == name] == [count]
+
+
+def _publish_calls(graph, files: dict[str, list[str]], calls: list[tuple[str, str]], **overrides) -> None:
+    """Publish *files* (path -> function names) with *calls* between `path::name` symbols."""
+    _repo, adapter, name, root, claim = graph
+    token = adapter.begin_structure_scan(claim)
+    scan = ProjectScanResult(
+        name=name, root_path=root, stack="python", description="fixture",
+        files=[FileEntry(rel_path=path, file_mtime=1.0) for path in files],
+        symbols=[
+            SymbolEntry(path, function, "function", 1, overrides.get("signature", f"def {function}()"), "", "")
+            for path, functions in files.items() for function in functions
+        ],
+        call_edges=[CallEdge(caller, callee) for caller, callee in calls],
+        cross_project_refs=overrides.get("refs", []),
+        import_sources_unread=overrides.get("unread", []),
+        name_uses=overrides.get("names"),
+        files_discovered=overrides.get("eligible", len(files)),
+        files_eligible=overrides.get("eligible", len(files)), files_indexed=len(files),
+        scan_fingerprint=f"calls-{token}", project_id=claim.project_id,
+        identity_generation=claim.generation, scan_generation=token,
+    )
+    adapter.write_project_structure(scan, "s", "u")
+
+
+def _stored_calls(graph) -> set[tuple[str, str]]:
+    repo, _adapter, name, _root, _claim = graph
+    rows = repo.execute(
+        "MATCH (a:Entity {structure_project: $n, structure_role: 'symbol'})-[:CALLS]->(b:Entity) "
+        "RETURN a.structure_path AS a, b.structure_path AS b", {"n": name},
+    )
+    return {(row["a"], row["b"]) for row in rows}
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_call_the_scan_no_longer_finds_is_removed_from_an_unchanged_file(graph):
+    """#908: `f` calls through a re-export, so its target moves without an edit to its own file."""
+    files = {"a.py": ["f", "e"], "b.py": ["g", "h"]}
+    f, e, g, h = "a.py::f", "a.py::e", "b.py::g", "b.py::h"
+    _publish_calls(graph, files, [(f, g), (e, g)])
+    _publish_calls(graph, files, [(f, h), (e, g)])
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+
+    # A call can be found through any file, so a scan that did not read them all removes nothing.
+    _publish_calls(graph, files, [], unread=["b.py"])
+    _publish_calls(graph, {"a.py": ["f", "e"]}, [], eligible=2)
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+    # Nor does it rewrite the functions of a file it could not read, even after a rules change.
+    repo, _adapter, name, _root, _claim = graph
+    repo.execute(
+        "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) SET p.scanner_schema = 15",
+        {"n": name},
+    )
+    _publish_calls(graph, files, [], unread=["a.py", "b.py"])
+    assert _stored_calls(graph) == {(f, h), (e, g)}
+    _publish_calls(graph, files, [(f, h), (e, g)])
+    heat = repo.execute(
+        "MATCH (n:Entity {structure_project: $n, structure_role: 'file'}) "
+        "RETURN max(coalesce(n.hot_count, 0)) AS heat", {"n": name},
+    )
+    assert heat == [{"heat": 0}], "nobody edited a file"
+
+    _publish_calls(graph, files, [])
+    assert _stored_calls(graph) == set()
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_project_reference_is_kept_per_mechanism_and_removed_when_gone(graph):
+    """#908: two mechanisms to one project shared an edge, and no edge was ever removed."""
+    repo, _adapter, name, _root, _claim = graph
+    other = f"{name}-other"
+    by_port = CrossProjectRef(other, "http", "port 8000 in .env")
+    by_import = CrossProjectRef(other, "import", "import other in a.py")
+
+    def stored() -> set[tuple[str, str]]:
+        return {(r["target"], r["mechanism"]) for r in StructureGraphWriter(repo).query_cross_refs(name)}
+
+    try:
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_port, by_import])
+        assert stored() == {(other, "http"), (other, "import")}
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], eligible=2)
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import], unread=["a.py"])
+        assert stored() == {(other, "http"), (other, "import")}, "neither scan read every file"
+        _publish_calls(graph, {"a.py": ["f"]}, [], refs=[by_import])
+        assert stored() == {(other, "import")}
+        _publish_calls(graph, {"a.py": ["f"]}, [])
+        assert stored() == set()
+        assert repo.execute("MATCH (n:Entity {structure_project: $n}) RETURN count(n) AS c", {"n": other}) == [{"c": 1}]
+    finally:
+        repo.execute("MATCH (n:Entity {structure_project: $n}) DETACH DELETE n", {"n": other})
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_a_file_outside_a_capped_scan_is_rewritten_when_it_returns_after_a_rules_change(graph):
+    """#908: the capped scan records the new rules although `b.py` still has symbols from the old."""
+    repo, _adapter, name, _root, _claim = graph
+    files = {"a.py": ["f"], "b.py": ["g"]}
+    _publish_calls(graph, files, [], signature="old")
+    repo.execute(
+        "MATCH (p:Entity {structure_project: $n, structure_role: 'project'}) SET p.scanner_schema = 15",
+        {"n": name},
+    )
+    _publish_calls(graph, {"a.py": ["f"]}, [], signature="new", eligible=2)
+    _publish_calls(graph, files, [], signature="new")
+
+    rows = repo.execute(
+        "MATCH (s:Entity {structure_project: $n, structure_role: 'symbol'}) "
+        "RETURN s.structure_path AS path, s.symbol_signature AS signature", {"n": name},
+    )
+    assert {row["path"]: row["signature"] for row in rows} == {"a.py::f": "new", "b.py::g": "new"}
+    heat = repo.execute(
+        "MATCH (f:Entity {structure_project: $n, structure_path: 'b.py'}) "
+        "RETURN coalesce(f.hot_count, 0) AS heat, f.symbols_truncated AS cut", {"n": name},
+    )
+    assert heat == [{"heat": 0, "cut": False}], "nobody edited b.py, and it is whole again"
+
+
+def test_the_stale_call_prune_starts_from_the_callers(graph):
+    """Started from the callees, it would visit every function of a file once per caller."""
+    repo, adapter, name, _root, claim = graph
+    adapter.bootstrap_phase_one()
+    repo.execute("CALL db.awaitIndexes()")
+    sent: list[tuple[str, dict]] = []
+
+    class Recorder:
+        def execute(self, query, params=None, **_options):
+            sent.append((query, params))
+            return []
+
+    writer = StructureGraphWriter(repo)
+    writer.neo4j = Recorder()
+    callers = [{"path": f"a.py::f{n}", "keep": ["b.py::g"]} for n in range(200)]
+    writer._delete_stale_call_edges(name, callers, claim.project_id)
+
+    def operators(plan: dict) -> list[str]:
+        own = f"{plan['operatorType']} {plan.get('args', {}).get('Details', '')}"
+        return [own] + [line for child in plan.get("children", []) for line in operators(child)]
+
+    assert len(sent) == 2
+    for query, params in sent:
+        with repo._get_driver().session(database="neo4j") as session:
+            plan = operators(session.run("EXPLAIN " + query, **params).consume().plan)
+        reads = [line for line in plan if "Seek" in line or "Scan" in line]
+        assert reads and all("IndexSeek" in line and " a:Entity(" in line for line in reads), plan
+
+
+@pytest.mark.parametrize("graph", ["neo4j", "falkor"], indirect=True)
+def test_blast_radius_reports_functions_whose_callers_are_not_certain(graph):
+    repo, _adapter, name, _root, _claim = graph
+    files = {"a.py": ["f", "g", "h", "i"], "b.py": ["user"], "c.ts": ["j"]}
+    calls = [("b.py::user", "a.py::g"), ("a.py::g", "a.py::i")]
+
+    def uncertain() -> dict[str, tuple[bool, int]] | None:
+        rows = StructureGraphWriter(repo).query_blast_radius(name, ["a.py", "c.ts"])["uncertain_callers"]
+        return None if rows is None else {row["function"]: (row["has_caller"], row["uses"]) for row in rows}
+
+    _publish_calls(graph, files, calls)
+    assert uncertain() is None, "a scan without the counts"
+    names = [NameUse("f", 4, 1), NameUse("g", 5, 2)]
+    _publish_calls(graph, files, calls, names=names)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2), "h": (False, 0)}
+    # A file that was not read, or left out by the cap, may hold the only use of `h`.
+    _publish_calls(graph, files, calls, names=names, unread=["b.py"])
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
+    _publish_calls(graph, files, calls, names=names, eligible=4)
+    assert uncertain() == {"f": (False, 4), "g": (True, 2)}
+    _publish_calls(graph, files, calls, names=[])
+    assert uncertain() == {"f": (False, 0), "h": (False, 0)}

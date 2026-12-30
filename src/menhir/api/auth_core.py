@@ -30,9 +30,6 @@ _EXEMPT_PATHS = frozenset({"/api/health", "/api/ready"})
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
-_EXEMPT_PATH_PREFIXES = frozenset({"/explorer/static"})
-
-
 _ADMIN_PATH_PREFIX = "/api/admin/"
 
 

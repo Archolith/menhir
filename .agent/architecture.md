@@ -80,7 +80,7 @@ are specified in `reference/fold-algebra.md`; precision and abstention policy ar
 Concept id: `runtime.stack`
 
 - Python 3.12+
-- Neo4j 5 (remote systemd service via bolt)
+- Neo4j 2026.11 or newer (remote systemd service via bolt)
 - Issue #109's standalone `scripts/falkordblite_compatibility.py` probes temporary local storage
   without changing runtime wiring. See [compatibility results](reference/menhir-falkordblite-compatibility.md):
   basic persistence/search work, but the current Falkor driver does not preserve callback rollback.
@@ -130,16 +130,16 @@ Concept id: `runtime.stack`
   The Falkor projection repository handles per-host upgrade reports, held work, quarantine, and
   generation checks. Cross-engine recovery and full operation parity still need verification.
   Arbitrary callback transactions fail before invocation.
-- `archolith-graphiti-core==0.32.1.post5` (Archolith soft fork of `getzep/graphiti`,
-  synced to upstream `v0.32.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
-  hooks without runtime monkeypatching. Published from fork tag `v0.32.1.post5` at
-  `a46a2edd7fa54622ca22d9453338d23b7ef7ce1a`; the locked PyPI wheel SHA-256 is
-  `7582bd7963c69d1b3bbc0c17451f363ebc2810890425f967aade972ced24f82e`.
+- `archolith-graphiti-core==1.0.1.post1` (Archolith soft fork of `getzep/graphiti`,
+  synced to upstream `v1.0.1`; it still imports as `graphiti_core`). Menhir policy uses its explicit
+  hooks without runtime monkeypatching. Published from fork tag `v1.0.1.post1` at
+  `e267e2ca6792a378f4392295c8d7d053bb290b14`; the locked PyPI wheel SHA-256 is
+  `418d5255f6e3290c467486f7179ab9a4ce9ad01d1213cb04ff55599337eaf1ea`.
 - llama.cpp (`llama-server`) via OpenAI-compatible API
 - provider scaffold for pluggable chat backends (`openai_compat`, `openai`; `anthropic` scaffolded only)
 - Langfuse (optional local tracing for OpenAI-compatible llama.cpp calls)
 - `pytest` / `pytest-asyncio` for tests
-- `fastapi` for the developer explorer UI
+- `fastapi` for the HTTP server
 - `python-dotenv` for config loading
 
 ## Active Ops Direction
@@ -238,6 +238,26 @@ Direction:
   mode (`ls-files` tracked plus untracked-not-ignored, when the root is in a work tree that does
   not ignore it) or walk mode (root's `.gitignore`), then symlink, secret-name, unrepresentable
   name, collision and 2 MB rules, with `omitted_files` counted by the scanner.
+  `infrastructure/project_scanner_calls.py` resolves Python call links: one read of each file for its
+  definitions, imports and types, one for its calls. It links only a target it is sure of.
+  Local ingest and the watcher pass a `ScanMemory` (`infrastructure/scan_memory.py`): what earlier scans
+  read from each file, by content hash, in one SQLite file per project folder under
+  `<state dir>/scan-memory`. It is a cache only: a scan gives the same result without it, and it empties
+  itself when any scanner source or parser version changes. `scan_memory_links.py` and
+  `scan_memory_python.py` decide whose call links to work out again after an edit: outside Python the
+  files that looked up a name whose answer changed, in Python the files that reach a changed file through
+  imports. A new pass that reads files must go through `ScanMemory.recall`, or it reads every file at
+  every scan. A new lookup across files in a call resolver must be noted there, or links go stale;
+  `tests/test_scan_memory.py` compares both kinds of scan after random edits. `force=True` empties
+  the memory first. Remote clients and the beacon scan without one.
+  `services/structure_fill.py` adds the functions that a scan of a large project left out. Each run of the
+  scheduler job `fill_large_projects` rescans one project with some more folders, and saves it like any
+  other scan. The folders are stored with the save, so a restart needs nothing else. A run ends when a newer
+  scan of the project begins (`ScanMemory(stop=...)` asks on every read), and before memory runs out
+  (`infrastructure/free_memory.py`). A scan caller must pass on `get_scan_folders`, or its save removes
+  what was filled in. `say_what_is_not_filled` adds a `fill` part to the `symbols`, `context` and
+  `blast_radius` answers of such a project, and queues what was asked for. A new query that reads
+  symbols or their calls must go through it, or an unfilled folder reads as one without functions.
   `snapshot/observation_scan.py` is that scan plus client-only refusals (transfer limits, missing
   parser, unmerged index, unsafe `.gitignore`). `snapshot/observation.py`
   carries every scan field except host-local and server-assigned ones, validates canonical JSON
@@ -260,6 +280,11 @@ Direction:
   recall and tracing no longer import each other, and in-repo consumers use the owner directly
 
 ## Package Map
+
+The section audit CLI uses `scripts/section_audit/verification.py` to attach
+local test outcomes or matching GitHub Actions evidence to pinned snapshots.
+Only explicit environment blocks request GitHub access. Validation and
+coverage stay offline and use the recorded Git blobs.
 
 Concept id: `runtime.packages`
 
@@ -286,6 +311,11 @@ src/menhir/
 |                                  Menhir extraction-receipt/payload/binding policy on the fork's extraction hook
 |   |- graphiti_resolution_policy.py  Menhir identity-gate / candidate-filter / pre-resolution adapters + resolver seam
 |   |- graphiti_llm_adapter.py        Menhir LLM retry/strict-schema/RequestGuard adapter subclass
+|   |- graphiti_vector_search.py      MenhirSearchOperations: Menhir's search primitives through the fork's SearchOperations seam
+|   |- graphiti_keyword_search.py     Menhir's keyword ranking for the entity/fact/episode/community lanes on both providers
+|   |- keyword_statistics.py          whole-database word counts per keyword lane: paged reads, single flight builds per
+|                                     lane and event loop, stale-while-refresh, sets kept in memory only
+|   |- graphiti_fulltext_ranking.py   replay seam for those keyword lane rankings (bound by capture_candidates)
 |   |- telemetry/store.py  SQLite connection and schema owner
 |   |- telemetry/*_store.py  Event, lifecycle, and recall/client persistence families
 |   |- view_repository.py  Composition facade over View models, writes, scalar authority, and queries
@@ -318,7 +348,7 @@ src/menhir/
 |   |- lifecycle_service.py  Public LifecycleService dataclass and composition facade
 |   |- lifecycle_consolidation.py / lifecycle_decay.py / lifecycle_conflicts.py  Focused lifecycle workflows
 |- mcp/               FastMCP server (43 tools, 9 resources, SQLite telemetry, structured failure logs, deferred enrichment, scheduler)
-|- explorer/          FastAPI graph explorer with Cytoscape.js visualization
+|- explorer/          Extraction and shadow-judge lab code, imported only by scripts/
 
 Project tooling:
 |- integration_test.py    End-to-end graph + LLM extraction smoke/integration run
@@ -333,8 +363,7 @@ same families exist for `memory_queries`, `memory_graph_adapter`, `episode_lifec
 `anchored_time`, `scheduler_tasks`, `maintenance_scheduler`, `api/routes`, `api/auth`, `core/runtime` and others;
 list the directory (`<stem>*.py`) to find a family. The moved code reads its own module's globals, so a test that
 patches a name must patch the owner submodule, not the facade; patching the facade does not affect code that now
-lives in a submodule. Two families use a longer prefix: `cli/setup.py` uses `cli/cli_setup_*.py` and
-`explorer/app.py` uses `explorer/explorer_app_*.py`.
+lives in a submodule. One family uses a longer prefix: `cli/setup.py` uses `cli/cli_setup_*.py`.
 
 ## Current Runtime Shape
 
@@ -433,8 +462,14 @@ The system has a working ingestion pipeline:
 
 1. **Bootstrap** (`prepare_memory_runtime`)
    - Initialize Neo4j repository (lazy driver)
-   - Construct Graphiti client from settings (installs the Menhir policy hooks on the
-     Archolith graphiti fork's explicit extension points; no runtime symbol mutation)
+   - Construct Graphiti client from settings: the fork's explicit hooks only, no runtime symbol
+     mutation. `Graphiti(...)` gets `llm_runtime=LLMRuntime(...)` over Menhir's LLM transport (not
+     `llm_client`), plus `single_episode_extraction_hook`, `identity_gate_hook`,
+     `candidate_filter_hook`, `node_pre_resolution_hook`, `batch_edge_dedupe`, and the anchored-time
+     `edge_expiry_hook`, `edge_invalidation_hook` and `preserved_edge_attributes`
+     (`graphiti_client_construction.py`)
+   - `require_graphiti_fork_hooks(Graphiti)` refuses an installed package whose `Graphiti` or
+     `add_episode` lacks those fork parameters, and the import guard refuses a mixed install
    - Run Graphiti `build_indices_and_constraints()`
    - Run menhir phase-1 schema bootstrap (indexes + defaults for all policy fields)
 
@@ -468,7 +503,13 @@ The system has a working ingestion pipeline:
 3. **Retrieval** (`RecallService.recall`)
    - Async two-phase pipeline: Graphiti vector search → graph-based scoring
    - Phase 1: `GraphitiClient.search_scored()` for hybrid node search (BM25 + cosine, RRF reranker)
-   - Cosine candidates, here and in enrichment dedup and the source-memory and observation lanes, come from Neo4j vector indexes when ONLINE (`graphiti_vector_search.MenhirSearchInterface`, `vector_indexes`), with a scan fallback (#574)
+   - Both lanes are Menhir's, through the fork's `SearchOperations` seam: the drivers override
+     `search_ops` with one `graphiti_vector_search.MenhirSearchOperations` instance, which ranks the
+     four keyword lanes itself (`graphiti_keyword_search`) and answers the two vector searches from
+     Neo4j vector indexes when ONLINE (`vector_indexes`), with a scan fallback (#574)
+   - Groups are explicit: `''` is a real group and is passed through as sent, `[]` reads nothing,
+     and the fork's `search` refuses `group_ids=None`, so unscoped reads use Menhir's own
+     `_unscoped_search` lane (`graphiti_client_search.py`) over every group
    - Optional `file_context` resolves a structural file neighborhood and injects anchored semantic candidates into recall even when vector similarity alone would have missed them
    - Fetches candidate metadata and adjacency via `MemoryGraphAdapter` Cypher queries
    - Filters out SESSION-scoped (by default) and GONE-freshness nodes
@@ -578,11 +619,6 @@ The system has a working ingestion pipeline:
       deletes the namespace-keyed event log and the independent watermark, and preserves a shared
       `:TypedEventAssertionHead` that still `HAS_VERSION` to a surviving assertion in another
       namespace (shared-head safety; its deleted CURRENT is repaired by a later idempotent write).
-    - **Recall Lab inspection**: benchmark task pages query the active or provenance-verified reused
-      graph for scalar-state, scalar-history, and event-history Views. A role map explains current
-      authority versus advisory numeric change history versus ordered event occurrences; grounded
-      event assertions and exact quotes remain inspectable without treating occurrences as current
-      ownership.
     The flow is: durable `TypedEventAssertion` (source of truth) → deterministic lane fold → event
     timeline View (disposable projection) → pure latest/predecessor selection. `valid_at`
     (world/source time) is the only ordering/selection time; `learned_at` is retained only as
@@ -604,26 +640,6 @@ The system has a working ingestion pipeline:
    - `EmbeddingCache` — SHA256-keyed LRU cache at the OpenAI-compatible client layer
    - SQLite sidecar expansion: `lifecycle_actions` and `memory_revisions` tables
    - Telemetry aggregation: p50/p95 latency, failure summaries, enrichment rate, lifecycle stats
-
-7. **Explorer** (`explorer/app.py` facade over `explorer/explorer_app_{core,helpers,router}.py`, `explorer/integration.py`)
-    - Mounted at `/explorer` on the main FastAPI app for inspecting the memory graph
-    - Shares the backend's Neo4j pool and supervised lifecycle (single process, one port)
-    - Recent episodes, sessions, flagged nodes, entity search
-    - Node detail with neighbors and mentioning episodes
-    - Cytoscape.js graph visualization API
-    - Auth-gated on non-loopback binds (bearer token required for remote access)
-    - Static assets at `/explorer/static` exempt from auth (CSS/JS can load)
-    - Off by default; enable with `MENHIR_EXPLORER_ENABLED=true`
-    - **Known limitation:** session views query by `n.session_id`, which means
-      persistent/promoted entities touched by a session (but not stamped with its
-      session_id due to conservative stamping) will not appear. "Session graph"
-      means "records stamped with this session," not "everything this session touched."
-    - **Bench-run explorer** (`explorer/bench_runs.py` facade; code in `explorer/bench_runs_{audit,catalog,checkpoint,core,helpers,identity,outcomes,reader}.py`): filesystem catalog + read-only task
-      projection for LongMemEval benchmark runs. Routes under `/explorer/recall-lab/bench-runs/`.
-      Reads manifests/checkpoints from `MENHIR_BENCH_RESULTS_ROOT`. Only the configured active
-      run (`MENHIR_BENCH_ACTIVE_RUN_ID`) joins artifact data with live graph projections.
-      Contract: `bench-inspection/v1`. Standalone `:8200` dashboard is temporary; Menhir Recall
-      Lab is the canonical owner.
 
 7. **Project ingestion + structural graph**
    - `ingest_project` scans a repo and writes deterministic structural entities for project, directories, files, endpoints, dependencies, cross-project references, and code symbols (classes, functions, methods)
@@ -934,8 +950,8 @@ Operational sidecar storage:
 - token telemetry is the durable usage source. Monetary cost remains a derived report concern so
   historical token evidence is not rewritten when provider price schedules change.
 - debug/lifecycle traces now persist to a dedicated `lifecycle_events` stream in the same SQLite sidecar so MCP boot, runtime init, queue transitions, and pre/post Graphiti call boundaries can be inspected without relying on transient stderr logs
-- Recall Lab still displays live results and verdicts, but it does not write a new `recall_lab_runs`
-  row without independent scope proof for every contribution. Existing history remains readable.
+- nothing writes the `recall_lab_runs` and `extraction_lab_runs` tables any more. The first start of
+  0.4 deletes the history older versions saved (#895).
 - startup reconciliation now recovers orphaned/stale `ENRICHING` rows before normal queue resume, but rows that have already exhausted retry budget are failed instead of being recycled into dead `PENDING`
 - graceful MCP runtime shutdown now releases any `ENRICHING` rows owned by the current worker, again failing exhausted rows instead of requeueing work that no worker can claim
 - `failure_events` now distinguish malformed Graphiti output (`graphiti_invalid_output`, manual review) from oversized preflight rejection (`graphiti_preflight_rejected`, terminal), so retry sweeps stop wasting budget on those cases
@@ -951,3 +967,9 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 - Defer post-v1 automation and full traversal-query language until base behavior is stable.
 - MCP server is live with deferred enrichment, SQLite telemetry, maintenance scheduler, circuit breakers, LLM budget caps, context builder, and embedding cache.
 - Current focus is follow-on hardening and operator ergonomics: replay tooling, richer runbooks, metrics/SLO visibility, capacity controls, and larger-scale validation.
+
+### Scoped preferences (#1747)
+
+`add_preference` queues a normal memory. Scanner proposals enter through `add_candidate` and
+require review. Recall looks up scope for the final ranked hits and source episodes in one batch.
+A preference from another project is context only. Noticing telemetry remains separate.

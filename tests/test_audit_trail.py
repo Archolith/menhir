@@ -7,7 +7,11 @@ order. Emission must NEVER raise into the caller, and two channels are independe
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -128,3 +132,47 @@ def test_audit_write_failure_is_logged_where_it_can_be_seen(monkeypatch, caplog)
     assert any(r.levelno >= logging.WARNING for r in caplog.records), (
         "the audit write failure was not recorded at a level the shipped config emits"
     )
+
+
+# ---------------------------------------------------------------------------
+# Recall audit rows carry ids and counts, never memory slots or values.
+# ---------------------------------------------------------------------------
+
+
+def test_recall_gate_audit_stores_only_ids_not_slot_text(tmp_path: Path, monkeypatch):
+    """The frontier gate event identifies a decision by candidate_uuid and gate only: the
+    slot attribute and the gate's reason text never reach the stored row."""
+    from menhir.domain.self_identity import self_uuid_for_namespace
+    from menhir.services.recall_support_frontier import RecallFrontierMixin
+
+    ns = "team"
+    row = {
+        "candidate_uuid": "m", "subject_uuid": self_uuid_for_namespace(ns),
+        "subject_display": "user", "attribute": "weight", "scope": "",
+        "value_kind": "measurement", "unit": "kg", "view_value": "78",
+        "stale_value": "82", "stale_span": "I weigh 82 kg", "evidence_tier": "user",
+        "view_current": True, "is_sole_current": True,
+        "view_valid_at": "2026-07-20T00:00:00Z", "stale_valid_at": "2026-07-01T00:00:00Z",
+    }
+    backend = SimpleNamespace(suppressible_provenance=lambda **_: [row])
+    service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=backend))
+    candidates = [{"uuid": "m", "name": "weight", "content": "user weighs 82 kg"}]
+
+    store = McpTelemetryStore(tmp_path / "audit.db")
+    monkeypatch.setattr(
+        "menhir.infrastructure.audit_trail.record_lifecycle_event",
+        functools.partial(record_lifecycle_event, store=store),
+    )
+    RECALL.set_enabled(True)
+    try:
+        asyncio.run(RecallFrontierMixin._plan_view_authority_suppression(
+            service, "What is my weight now?", ns, candidates))
+    finally:
+        RECALL.set_enabled(False)
+
+    rows = store.fetch_recent_lifecycle_events(component=RECALL.component, limit=200)
+    gate = [json.loads(r["details_json"]) for r in rows if r["event"] == "gate"]
+    assert gate, "expected the frontier gate decision to be audited"
+    assert gate[0]["candidate_uuid"] == "m" and gate[0]["gate"]
+    assert not {"reason", "attribute"} & set(gate[0])
+    assert "weight" not in " ".join(r["details_json"] or "" for r in rows)

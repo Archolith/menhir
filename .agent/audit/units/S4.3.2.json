@@ -30,7 +30,10 @@
     "src/menhir/infrastructure/work_artifact_repository.py",
     "src/menhir/infrastructure/memory_graph_adapter_work_artifacts.py",
     "src/menhir/mcp/ownership.py",
-    "src/menhir/mcp/telemetry/tracker.py"
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/base/work_artifact_base.py#BaseWorkArtifactRepository",

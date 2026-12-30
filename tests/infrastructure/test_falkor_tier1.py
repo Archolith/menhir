@@ -137,7 +137,7 @@ def test_falkor_tier1_memory_queries_retire_rederive_and_invalidation(tmp_path):
             flagged_at=loaded["flagged_at"],
             episodes=loaded["episodes"],
             new_text="Alpha collaborated with Beta",
-            embedding=[0.1, 0.2],
+            embedding=[0.1, 0.2], read_epoch=0
         ) is True
 
         requeued = mq.requeue_failed_derived_rederive(cooldown_days=1.0, limit=10, max_requeues=3)
@@ -232,7 +232,7 @@ async def test_falkor_rederived_fact_remains_vector_searchable(tmp_path, embed_o
         driver = repo.graphiti_driver()
         try:
             matches = await edge_similarity_search(
-                driver, vector, None, None, SearchFilters(),
+                driver, vector, SearchFilters(),
                 group_ids=["research"], min_score=0.99,
             )
             assert [(edge.uuid, edge.fact) for edge in matches] == [("fact-1", "Rewritten fact")]

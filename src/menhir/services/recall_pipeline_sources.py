@@ -99,8 +99,8 @@ async def _build_source_memories(
                         namespace=namespace,
                         sources=sources,
                     )
-                except GraphOperationNotImplemented:
-                    logger.debug("Source-memory session-window expansion unsupported")
+                except GraphOperationNotImplemented as exc:
+                    logger.warning("Source-memory session-window expansion skipped: %s", exc)
                     neighbors = []
                 except Exception as exc:
                     logger.warning(

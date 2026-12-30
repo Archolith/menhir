@@ -9,7 +9,16 @@ from typing import Any
 from menhir.domain.assertion_operations import (
     COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER,
 )
-from menhir.domain.namespace import tenant_scope_cypher, tenant_scope_params
+from menhir.domain.namespace import (
+    graphiti_search_scope_params,
+    tenant_scope_cypher,
+    tenant_scope_params,
+)
+from menhir.infrastructure.claim_reread_block import (
+    claim_reread_blocked_turn_filter,
+    claim_reread_blocked_turns_block,
+)
+from menhir.infrastructure.cypher_dialect import dialect_for
 from menhir.infrastructure.turn_evidence_repository_core import CountingFenceLost
 
 class TurnEvidenceOccurrencesMixin:
@@ -86,15 +95,22 @@ class TurnEvidenceOccurrencesMixin:
         rows = self._neo4j.execute(
             """
             OPTIONAL MATCH (w:CountingConsolidationWatermark {group_id: $ns})
-            WHERE w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch
-            SET w.last_retire_at = datetime()
-            WITH w, w IS NOT NULL AS fence_ok
+            // Lock, then check: an erase or a new owner may commit while this waits.
+            SET w.fence_lock = true
+            REMOVE w.fence_lock
+            WITH w, coalesce(w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch,
+                             false) AS fence_ok
+            FOREACH (_ IN CASE WHEN fence_ok THEN [1] ELSE [] END |
+                SET w.last_retire_at = datetime())
+            WITH w, fence_ok
+            """ + claim_reread_blocked_turns_block("w, fence_ok") + """
             OPTIONAL MATCH (h:TypedAssertionHead)-[cr:CURRENT]->(a:TypedAssertion)
             WHERE fence_ok AND """ + tenant_scope_cypher("a") + """
                   AND a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
                   AND coalesce(a.claim_ordinal, 0) = 1
                   AND a.episode_uuid IN $turn_ids
                   AND coalesce(a.perceiver_version, '') <> $pv
+                  AND """ + claim_reread_blocked_turn_filter("a") + """
                   AND NOT a.assertion_id IN $keep
             SET a.superseded = true, a.expired_at = datetime(),
                 a.retired_reason = 'counting_reversion'
@@ -126,6 +142,116 @@ class TurnEvidenceOccurrencesMixin:
             raise CountingFenceLost(
                 f"counting fence lost for namespace {namespace!r} during "
                 "retire_prior_version_occurrences")
+        return [str(s) for s in (rows[0]["subjects"] or []) if s]
+
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None,
+    ) -> list[dict[str, Any]]:
+        """Live counting rows on re-read-blocked turns holding more than one distinct perceiver
+        version for the same episode (an old- and new-version row left live by a counting-version
+        change). Read-only; an erase can mark the turn or retire a row while this reads, so the
+        caller re-checks before retiring."""
+        rows = self._neo4j.execute(
+            """
+            MATCH (h:TypedAssertionHead)-[:CURRENT]->(a:TypedAssertion)
+            WHERE a.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(a.claim_ordinal, 0) = 1
+                  AND NOT coalesce(a.superseded, false)
+                  AND NOT coalesce(a.binding_pending, false)
+                  AND """ + tenant_scope_cypher("a") + """
+            WITH a.episode_uuid AS episode,
+                 count(DISTINCT coalesce(a.perceiver_version, '')) AS versions,
+                 collect(DISTINCT a) AS rows
+            WHERE versions > 1 AND episode IS NOT NULL
+            // An erase marks a turn while this reads; only turns already blocked are listed, and
+            // retirement re-checks the mark in its own statement.
+            MATCH (t:TurnEvidence {turn_id: episode})
+            WHERE t.claim_reread_blocked = true
+            UNWIND rows AS a
+            RETURN a.namespace AS namespace, a.assertion_id AS assertion_id,
+                   a.subject_uuid AS subject_uuid, a.episode_uuid AS episode_uuid,
+                   a.perceiver_version AS perceiver_version,
+                   a.count_status AS count_status,
+                   a.span_start AS span_start, a.span_end AS span_end
+            ORDER BY namespace, episode_uuid, coalesce(a.expired_at, a.recorded_at) ASC,
+                     a.assertion_id ASC
+            """,
+            params=graphiti_search_scope_params(namespaces),
+        )
+        return [dict(r) for r in rows]
+
+    def retire_overlapping_version_occurrences(
+        self, namespace: str, pairs: list[tuple[str, str]], *,
+        run_id: str, incarnation: str, epoch: int,
+    ) -> list[str]:
+        """Retire overlapping counting-version losers in one fenced query. Each pair's loser and
+        winner are re-checked per pair in the statement: both must still be live counting rows on
+        the same re-read-blocked episode in this namespace, stamped by different versions (an erase
+        or a counting run can retire a row or mark the turn between the read and this write). The
+        loser's CURRENT edge is deleted and its subject added to the watermark's rebuild list; no
+        row is promoted and no perceiver_version is written. Returns those subject_uuids."""
+        if not pairs:
+            return []
+        dialect = dialect_for(self._neo4j)
+        now = dialect.now("retired_now")
+        rows = self._neo4j.execute(
+            f"""
+            OPTIONAL MATCH (w:CountingConsolidationWatermark {{group_id: $ns}})
+            WHERE w.owner = $run_id AND w.incarnation = $inc AND w.epoch = $epoch
+            SET w.last_retire_at = {now}
+            WITH w, w IS NOT NULL AS fence_ok
+            UNWIND $pairs AS pair
+            WITH w, fence_ok, pair[0] AS loser_id, pair[1] AS winner_id
+            // An erase or another counting run can retire a row, move a CURRENT head or mark the
+            // turn after the read; this per-pair re-check closes that race.
+            OPTIONAL MATCH (lh:TypedAssertionHead)-[lr:CURRENT]->(la:TypedAssertion)
+            WHERE fence_ok
+                  AND la.assertion_id = loser_id
+                  AND NOT coalesce(la.superseded, false)
+                  AND NOT coalesce(la.binding_pending, false)
+                  AND la.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(la.claim_ordinal, 0) = 1
+                  AND """ + tenant_scope_cypher("la") + """
+            OPTIONAL MATCH (wh:TypedAssertionHead)-[:CURRENT]->(wa:TypedAssertion)
+            WHERE la IS NOT NULL
+                  AND wa.assertion_id = winner_id
+                  AND NOT coalesce(wa.superseded, false)
+                  AND NOT coalesce(wa.binding_pending, false)
+                  AND wa.operation IN """ + COUNTING_OCCURRENCE_OPS_CYPHER + """
+                  AND coalesce(wa.claim_ordinal, 0) = 1
+                  AND """ + tenant_scope_cypher("wa") + f"""
+                  AND wa.episode_uuid = la.episode_uuid
+                  AND coalesce(wa.perceiver_version, '')
+                      <> coalesce(la.perceiver_version, '')
+            OPTIONAL MATCH (t:TurnEvidence {{turn_id: la.episode_uuid}})
+            WHERE t.claim_reread_blocked = true
+            WITH w, fence_ok, la, lr, wa,
+                 (la IS NOT NULL AND wa IS NOT NULL AND t IS NOT NULL) AS retire_ok
+            WITH w, fence_ok, la, lr, wa, retire_ok,
+                 CASE WHEN retire_ok THEN la.subject_uuid ELSE null END AS retired_subject,
+                 CASE WHEN retire_ok THEN lr ELSE null END AS retired_edge
+            FOREACH (_ IN CASE WHEN retire_ok THEN [1] ELSE [] END |
+                SET la.superseded = true, la.expired_at = {now},
+                    la.retired_reason = 'counting_reversion',
+                    la.superseded_by = wa.assertion_id)
+            DELETE retired_edge
+            WITH w, fence_ok, collect(DISTINCT retired_subject) AS subjects
+            FOREACH (_ IN CASE WHEN fence_ok AND size(subjects) > 0 THEN [1] ELSE [] END |
+                SET w.rebuild_subjects = reduce(
+                    acc = [], s IN coalesce(w.rebuild_subjects, []) + subjects |
+                    CASE WHEN s IN acc THEN acc ELSE acc + s END))
+            RETURN fence_ok, subjects
+            """,
+            params={"ns": namespace, "run_id": str(run_id), "inc": str(incarnation),
+                    "epoch": int(epoch),
+                    "pairs": [[str(loser), str(winner)] for loser, winner in pairs],
+                    **dialect.now_params("retired_now"),
+                    **tenant_scope_params(namespace)},
+        )
+        if not rows or not rows[0]["fence_ok"]:
+            raise CountingFenceLost(
+                f"counting fence lost for namespace {namespace!r} during "
+                "retire_overlapping_version_occurrences")
         return [str(s) for s in (rows[0]["subjects"] or []) if s]
 
     def mark_counting_flag_state(

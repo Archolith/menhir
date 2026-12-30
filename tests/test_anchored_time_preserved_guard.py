@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 
 import pytest
 
 import menhir.infrastructure.graphiti_client as graphiti_client
+from menhir.infrastructure.graphiti_client_core import REQUIRED_GRAPHITI_FORK
 
 pytestmark = pytest.mark.unit
 
@@ -28,7 +30,7 @@ def _uninspectable(monkeypatch) -> None:
 def test_uninspectable_constructor_refuses_with_expiry_on(monkeypatch) -> None:
     _uninspectable(monkeypatch)
     for resolver in (False, True):
-        with pytest.raises(RuntimeError, match=r"archolith-graphiti-core==0\.30\.2\.post"):
+        with pytest.raises(RuntimeError, match=re.escape(REQUIRED_GRAPHITI_FORK)):
             graphiti_client.preserved_edge_attributes_kwargs(resolver, True, _Graphiti)
 
 

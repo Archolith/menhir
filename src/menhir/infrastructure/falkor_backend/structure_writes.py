@@ -20,7 +20,13 @@ class StructureWritesMixin:
         observation_at: int | None = None,
         attribution: object | None = None,
     ) -> dict[str, int]:
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.project_identity_binding import (
+            binding_host,
+            resolve_nested_repos,
+            root_key_for,
+        )
+        from menhir.infrastructure.structure_publication import SaveStep, plan_folder_saves, save_steps
+        from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
             WRITE_AUTH_SYSTEM,
             IdentityClaim,
@@ -28,6 +34,7 @@ class StructureWritesMixin:
             WriteAttribution,
             admit_structure_writer,
             release_structure_writer,
+            renew_structure_writer,
         )
 
         if not getattr(scan, "project_id", None):
@@ -52,14 +59,35 @@ class StructureWritesMixin:
             )
         if attribution is None:
             attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
-        handle = admit_structure_writer(
-            self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
-        )
+        label = str(getattr(scan, "name", "") or "")
+        handle = admit_structure_writer(self._store, label=label, claim=claim)
         try:
-            return self._store.publish_project(
-                claim, scan, session_id, user_id, observation_at=observation_at,
-                attribution=attribution,
+            nested_repos = list(getattr(scan, "nested_repos", []) or [])
+            nested_targets = resolve_nested_repos(
+                self._store,
+                str(getattr(scan, "root_path", "") or ""),
+                [
+                    str(nested.rel_path)
+                    for nested in nested_repos
+                    if getattr(nested, "rel_path", None)
+                ],
+                host=claim.host,
             )
+
+            def _publish(step: SaveStep | None) -> dict[str, int]:
+                return self._store.publish_project(
+                    claim, scan, session_id, user_id, observation_at=observation_at,
+                    attribution=attribution, step=step, nested_targets=nested_targets,
+                )
+
+            def _renew() -> None:
+                nonlocal handle
+                handle = renew_structure_writer(self._store, handle, label=label, claim=claim)
+
+            steps = plan_folder_saves(
+                StructureGraphWriter(self._store), scan, session_id, user_id, nested_targets
+            )
+            return save_steps(steps, _publish, _renew)
         finally:
             release_structure_writer(self._store, handle)
 

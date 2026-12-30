@@ -17,8 +17,12 @@ from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
+from menhir.infrastructure.publish_fence import NEW_TEXT, CopyFenced
+from menhir.infrastructure.view_write_repository_core import ViewWriteConflict
 from menhir.services.metric_write_coordinator_common import MetricDrift, state_fingerprint
+from menhir.services.saga_erasure_epoch import REFUSED_BY_FENCE
 from menhir.services.saga_reconcile_outcomes import (
+    CLOSED_UNAPPLIED,
     DRIFTED,
     FAILED,
     REPLAYED,
@@ -156,6 +160,15 @@ class MetricReconcileMixin:
         ):
             return self._apply_owned(request, owner_token=owner_token)
 
+    def _not_applied(self, key: str, expected_before: str | None, *, refused: bool) -> bool:
+        """Whether the graph shows that a failed write of ``key`` left nothing behind."""
+        if expected_before is None:
+            return False
+        state = self.graph_adapter.fetch_metric_state(view_key=key)
+        if refused and state is None:
+            return True  # the erase that refused the write also deleted the counter
+        return state_fingerprint(state, view_key=key) == expected_before
+
     def _apply_owned(self, request: dict[str, Any], *, owner_token: str) -> dict[str, Any]:
         """Preconditioned, idempotent graph mutation for a PREPARED request (plan E3).
 
@@ -224,6 +237,7 @@ class MetricReconcileMixin:
                 subject=request["subject"],
                 counter=request["counter"],
                 value=float(request["value"]),
+                read_epoch=NEW_TEXT,  # a count of telemetry rows, not copied from a memory
                 namespace=request["namespace"],
                 valid_at=request["valid_at"],
                 source=request["source"],
@@ -232,16 +246,18 @@ class MetricReconcileMixin:
                 node_uuid=str(request["metric_uuid"]),
             )
         except Exception as exc:  # noqa: BLE001
+            # Both refusals wrote nothing. The row must not stay PREPARED: it would block every
+            # later write of this counter, and the next sync recomputes the value anyway.
+            refused = {CopyFenced: REFUSED_BY_FENCE,
+                       ViewWriteConflict: "the view write lost a race; not applied"}.get(type(exc))
             close_after_failed_mutation(
                 self.journal,
                 op_id,
                 owner_token=owner_token,
                 exc=exc,
-                prove_before=lambda: expected_before is not None
-                and state_fingerprint(
-                    self.graph_adapter.fetch_metric_state(view_key=key), view_key=key
-                )
-                == expected_before,
+                refused=refused,
+                prove_before=lambda: self._not_applied(
+                    key, expected_before, refused=refused is not None),
             )
             raise
 
@@ -371,6 +387,12 @@ class MetricReconcileMixin:
         except MetricDrift as exc:
             logger.warning("metric saga: op %s drifted; left NEEDS_REVIEW", op_id)
             return DRIFTED, {"observed_error": str(exc)}
+        except (CopyFenced, ViewWriteConflict) as exc:  # refused; closed if nothing was written
+            reason = exc.reason if isinstance(exc, CopyFenced) else type(exc).__name__
+            closed = (self.journal.get(op_id) or {}).get("state") == "FAILED"
+            logger.info("metric saga: replay of op %s refused (namespace=%s, closed=%s): %s",
+                        op_id, request.get("namespace"), closed, reason)
+            return (CLOSED_UNAPPLIED if closed else FAILED), {"observed_error": f"refused: {reason}"}
         except Exception as exc:  # noqa: BLE001 -- reported per row; one bad row must not abort
             logger.warning("metric saga: replay of op %s failed: %s", op_id, exc)
             return FAILED, {"observed_error": f"{type(exc).__name__}: {exc}"}

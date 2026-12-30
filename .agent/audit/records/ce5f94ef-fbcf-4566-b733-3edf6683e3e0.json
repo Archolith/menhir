@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "review_uuid": "ce5f94ef-fbcf-4566-b733-3edf6683e3e0",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A06",
+    "A11",
+    "A14"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "_normalize folds ASCII, U+2010 and U+2011 before whitespace collapse. find_relations rejects the full possessive compound without falling back to brother. Standalone in-law roles still match."
+    },
+    {
+      "audit": "A06",
+      "verdict": "pass",
+      "notes": "Profile fallback kept other:IS for the compound possessive. Identity scoring and SurfaceRecorder no longer carry the spurious brother role into stored evidence."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "The added profile, identity and recorder cases failed on Unicode hyphens before the change. The follow-up covered 400 role, owner and separator combinations."
+    },
+    {
+      "audit": "A14",
+      "verdict": "pass",
+      "notes": "The stated relationship belongs to a third party in a possessive phrase. The match scorer no longer adds agreement points for that phrase and an independent explicit role still counts."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/entity_kinds.py",
+        "blob": "b1875befd1420d4c03f2399801f890ff13767845"
+      },
+      {
+        "path": "src/menhir/domain/identity_match.py",
+        "blob": "3a2caeb8da2b97e19551b52941b9861f09db6ff7"
+      },
+      {
+        "path": "src/menhir/domain/relation_said.py",
+        "blob": "25d2745b9c277517c486b02dadf28f448dc0988f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_client_add_episode.py",
+        "blob": "98408ed5c8c6a5d0c0ce160754c89b2d50aa395f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_resolution_policy.py",
+        "blob": "52417dcb7b8a8d1a86ae0e0337ede01226ffdcd5"
+      },
+      {
+        "path": "src/menhir/infrastructure/identity_match_state.py",
+        "blob": "3faffd288af486522bd5ebfa4e714a18d96b16cf"
+      },
+      {
+        "path": "src/menhir/infrastructure/mention_surfaces.py",
+        "blob": "df1e506b8b6b0c9d5ad1b00027974f52ba5d97c0"
+      },
+      {
+        "path": "tests/domain/test_identity_match.py",
+        "blob": "c8f4789f729feffd12221e6fe449a0f0c0465200"
+      },
+      {
+        "path": "tests/domain/test_profile_relations.py",
+        "blob": "59cac652c62d27c5025a0d5b6eee79818f4f1d16"
+      },
+      {
+        "path": "tests/domain/test_relation_said.py",
+        "blob": "86d008816a0cfbcd4a5edca4b299606723edb984"
+      },
+      {
+        "path": "tests/infrastructure/test_falkor_one_command_publish_live.py",
+        "blob": "48be35585c9980ece4fb989eb66abee69e07c579"
+      },
+      {
+        "path": "tests/test_identity_match_filter.py",
+        "blob": "458b2870940ada52216acde8ed4671a141a067b7"
+      },
+      {
+        "path": "tests/test_identity_match_same_memory.py",
+        "blob": "d7310540d1678c623b0d39609a4f6ce4ff12b392"
+      },
+      {
+        "path": "tests/test_mention_surfaces.py",
+        "blob": "12d060fccc594766288831b97b40691351a827b8"
+      },
+      {
+        "path": "tests/test_relation_conflicts.py",
+        "blob": "a98fa120042dba8ef1da1b089c3ed1175c01690e"
+      },
+      {
+        "path": "tests/test_relation_said.py",
+        "blob": "ac65bbefc9484e708569a481c986f12f110e8d81"
+      },
+      {
+        "path": "tests/test_relation_said_recorder.py",
+        "blob": "5d91b7652b157f8d2f06642f8379238ebd32620e"
+      }
+    ],
+    "unit_definition_digest": "e901a054f4f4ddfa62c06001f7e284b5496f926b07705e57c05489f19d733cbe",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/domain/profile_relations.py",
+      "src/menhir/domain/relation_conflicts.py",
+      "src/menhir/domain/structured_candidate.py",
+      "src/menhir/infrastructure/graphiti_client_add_episode.py",
+      "src/menhir/infrastructure/graphiti_resolution_policy.py",
+      "src/menhir/services/replaced_value_match.py",
+      "src/menhir/services/typed_scalar_rules_binding.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Identity match scoring and mention surfaces / A02, A06, A11, A14"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_identity_match.py (37 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/domain/test_profile_relations.py (73 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/domain/test_relation_said.py (170 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_falkor_one_command_publish_live.py (0 passed, 87 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_identity_match_filter.py (41 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_identity_match_same_memory.py (26 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_mention_surfaces.py (42 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_relation_conflicts.py (47 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_relation_said.py (88 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_relation_said_recorder.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

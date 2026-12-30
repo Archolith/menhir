@@ -52,7 +52,10 @@ Additional rules:
 4. **Writers and reconcilers coordinate.** A reconciliation gate, ownership lease, and heartbeat
    prevent a live writer and recovery process from mutating the same saga concurrently.
 5. **Erasure intent is an immediate read veto.** Once erasure is PREPARED, affected node/namespace
-   reads are suppressed until purge completes. Veto lookup failures fail closed.
+   reads are suppressed until purge completes. Veto lookup failures fail closed. Graph reads check
+   the erase fence and markers (ADR 0028). Among sidecar reads, the original-content archive, the
+   revision folds and the merge-audit read call `suppressed_node_uuids`; the others are not all
+   covered (#1165). The separate `ErasureVeto` service had no caller and was removed.
 6. **Raw store primitives are not public mutation paths.** API, MCP, lifecycle, and correlation
    flows call the coordinator that owns the complete protocol.
 7. **Receipts audit; they do not rank.** Saga records explain and recover mutation state but do not
@@ -100,7 +103,7 @@ its own preconditions, snapshot, inverse, and after-state proof.
 - `src/menhir/services/unmerge_coordinator.py`
 - `src/menhir/services/delete_coordinator.py`
 - `src/menhir/services/erasure_coordinator.py`
-- `src/menhir/services/erasure_veto.py`
+- `src/menhir/infrastructure/erasure_subjects.py`
 - `src/menhir/services/metric_write_coordinator.py`
 - `src/menhir/services/saga_reconcile_dispatcher.py`
 - `tests/test_saga_recovery_matrix_live.py`

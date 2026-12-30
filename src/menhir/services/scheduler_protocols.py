@@ -63,7 +63,33 @@ class SchedulerGraphAdapter(Protocol):
     ) -> str | None:
         ...
 
+    def nested_links_wrong(
+        self, project_name: str, root_path: str, rel_paths: list[str], host: str
+    ) -> bool:
+        ...
+
     def begin_structure_scan(self, claim: Any) -> int:
+        ...
+
+    def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
+        ...
+
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        ...
+
+    def list_projects_to_fill(self) -> list[dict[str, Any]]:
+        ...
+
+    def get_fill_state(self, project: str) -> dict[str, Any]:
+        ...
+
+    def files_with_functions_left_out(self, project: str, paths: list[str]) -> list[str]:
+        ...
+
+    def get_scan_generation(self, project_id: str) -> int:
+        ...
+
+    def note_fill(self, project_id: str, values: dict[str, Any]) -> None:
         ...
 
     def refresh_indexed_binding(
@@ -106,6 +132,12 @@ class SchedulerGraphAdapter(Protocol):
         ...
 
 
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        ...
+
+
 class SchedulerLifecycleService(Protocol):
     def auto_resolve_stale_conflicts(self, *, max_age_days: int, limit: int) -> int:
         ...
@@ -128,6 +160,8 @@ class LifecycleServiceProtocol(Protocol):
         node_uuid: str,
         new_context: str | None,
         source_node_uuid: str | None = None,
+        *,
+        namespace: str | None = None,
     ) -> bool:
         ...
 

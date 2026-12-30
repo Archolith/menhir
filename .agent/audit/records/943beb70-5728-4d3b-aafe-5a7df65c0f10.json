@@ -1,0 +1,204 @@
+{
+  "schema": 1,
+  "review_uuid": "943beb70-5728-4d3b-aafe-5a7df65c0f10",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.2.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A05",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b",
+  "supersedes_review_uuid": "d9a4f973-136e-4eac-a7fd-8ea66f33d28b",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "is_session_window_refusal matches the worker message rather than the shared exception type. classify_enrichment_failure separates a retryable session refusal from a per-job refusal requiring review."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "retry_process_candidate floors the retry delay at get_llm_session_window_seconds for a spent session. The retry fixture waits inside the window and requeues after rollover."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_cf251_session_budget_refusal_is_retryable.py covers both budget classes and configured window changes. The 402 tests distinguish billing exhaustion from a transient failure."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+        "blob": "0f787c6f701dd8a17cdb67b95436a844ed417c83"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_processing.py",
+        "blob": "d124437cc3d0ee2d418a0ed58cc67665ff6d999a"
+      },
+      {
+        "path": "src/menhir/infrastructure/fence_reasons.py",
+        "blob": "e7a797a4bfefb6f029bf538ed28ba4a7317f7b16"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/openai_rate_limit.py",
+        "blob": "34477dfab9ff4afe2918a311a8982da0ea59967e"
+      },
+      {
+        "path": "src/menhir/services/enrichment_failures.py",
+        "blob": "d7e931c25bbc15fcc956623ce34716aeffa0b943"
+      },
+      {
+        "path": "src/menhir/services/enrichment_steps_failure.py",
+        "blob": "87fd24d5b6641797b2dc094cbbbe2130891491f5"
+      },
+      {
+        "path": "src/menhir/services/ingest_worker.py",
+        "blob": "c365ec2c8ef70a14714ae663bcb9399811e417cb"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler_jobs.py",
+        "blob": "a36b22cff7255a7aec040e9cd5ca396ecf79bef5"
+      },
+      {
+        "path": "src/menhir/services/scheduler_protocols.py",
+        "blob": "64ed2369df7b64c675e581b3d2db7045745cf8bc"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks.py",
+        "blob": "64b3e877dcbc39d09445c88027d6959aa01dff84"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_conflicts.py",
+        "blob": "2b3dd6da0f3bfcffb5ea0c1105c2d11860451e25"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_core.py",
+        "blob": "b0a8c89cfdd5b9994f5c4d2f2c982f3bbb1043a4"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_queue.py",
+        "blob": "69f8cfb6dde2c47c7cd9ed7007ed95c998858f97"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_402_billing.py",
+        "blob": "46415b62e7c7cd22a362d61962dcbfcdc6fdbb49"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_402_transient.py",
+        "blob": "0d15569f84bcbc019d934d525154ae3c3f0b340f"
+      },
+      {
+        "path": "tests/infrastructure/test_provider_quota_exhaustion.py",
+        "blob": "51178ca32d2cd57aec95d4cf59ab0c7a0594f9af"
+      },
+      {
+        "path": "tests/test_1007_retry_parking_recheck.py",
+        "blob": "226450dcf6ae51477384c23cfb41257a906c4c1a"
+      },
+      {
+        "path": "tests/test_925_failed_retry_parking.py",
+        "blob": "6c2511cee1630934f87077f40091971b685f281a"
+      },
+      {
+        "path": "tests/test_budget_refusal_disposition.py",
+        "blob": "76d98378448900ae4c42aec62525a5cdcbd72c07"
+      },
+      {
+        "path": "tests/test_cf251_session_budget_refusal_is_retryable.py",
+        "blob": "87d715c37a1ebf0d0652ada58a04d61a2778ed36"
+      },
+      {
+        "path": "tests/test_cf307_wrapped_rate_limit_retryable.py",
+        "blob": "13b19453b07237634c6f708fa8235f3a396b3016"
+      },
+      {
+        "path": "tests/test_enrichment_failures.py",
+        "blob": "f8d0e39dbd8e613aa723c5b1c708ec19b2c59421"
+      },
+      {
+        "path": "tests/test_queue_health_surfacing.py",
+        "blob": "074607141b26e2cc9a949a71c038a6bbdfbbc474"
+      }
+    ],
+    "unit_definition_digest": "f4464fa5ec5582882861bdce3472b865cf49d8394a307bed2014bc8464d4618b",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_ingest.py",
+      "src/menhir/infrastructure/consolidation_queries_resolve.py",
+      "src/menhir/infrastructure/falkor_backend/_consolidation_cypher_resolve.py",
+      "src/menhir/mcp/tools/conflict/resolve_conflict.py",
+      "src/menhir/services/enrichment_steps_failure.py",
+      "src/menhir/services/failure_text.py",
+      "src/menhir/services/ingest_worker.py",
+      "src/menhir/services/lifecycle_conflicts.py",
+      "src/menhir/services/scheduler_tasks.py",
+      "src/menhir/services/scheduler_tasks_consolidate.py",
+      "src/menhir/services/scheduler_tasks_structure.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Failure classification, retry and budgets / A02, A05, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_provider_402_billing.py (18 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_provider_402_transient.py (24 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_provider_quota_exhaustion.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_1007_retry_parking_recheck.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_925_failed_retry_parking.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_budget_refusal_disposition.py (13 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_cf251_session_budget_refusal_is_retryable.py (10 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_cf307_wrapped_rate_limit_retryable.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_enrichment_failures.py (17 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_queue_health_surfacing.py (5 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [],
+  "linked_review_path": null
+}

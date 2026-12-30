@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 def _read(adapter, reader, namespace, limit):
@@ -131,7 +132,7 @@ def test_view_refresh_and_supersession_keep_native_dates(test_neo4j_repo):
     key = f"{tag}::user::reads"
     try:
         for value in [1.0, 1.0, 2.0]:
-            adapter.record_counter(subject="user", counter="reads", value=value, namespace=tag)
+            adapter.record_counter(subject="user", counter="reads", value=value, namespace=tag, read_epoch=NEW_TEXT)
         rows = test_neo4j_repo.execute(
             "MATCH (n:Entity {view_key:$key}) RETURN n.created_at AS created, n.last_accessed AS accessed",
             {"key": key},

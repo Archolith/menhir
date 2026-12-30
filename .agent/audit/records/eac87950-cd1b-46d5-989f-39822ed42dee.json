@@ -1,0 +1,479 @@
+{
+  "schema": 1,
+  "review_uuid": "eac87950-cd1b-46d5-989f-39822ed42dee",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.3.3",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A05",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "4f433c85-0fbc-4715-8a01-efdca97f1d79",
+  "supersedes_review_uuid": "4f433c85-0fbc-4715-8a01-efdca97f1d79",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "ErasureCoordinator.erase_namespace returns NOTHING_TO_ERASE for a blank group, captures namespace UUIDs before preparing the delete and returns _membership_failed if the required membership cannot be read. test_erasure_coordinator.py exercises capture ordering, blank input and dry-run behavior."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "The coordinator calls count_residual_content after purge_content. It marks subjects purged only when the census is empty. A nonempty census quarantines graph work and returns RESIDUAL_CONTENT. test_residual_content_keeps_the_archive_read_veto checks the reopened store still reports unpurged subjects."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "replay_prepared_row rebuilds the erase from stored inventory. test_crashed_erasure_is_resumed_from_the_inventory verifies namespace-only dispatch, a committed journal and no outstanding subjects. test_partial_seal_stays_closed_without_deletion checks neither delete nor release runs on partial seal."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_erasure_coordinator.py checks durable journal state, revision contents and the archive reader after interruption. A regression that reports success but leaves readable residual text would fail the paired direct-row and reader checks."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_handlers.py",
+        "blob": "c9915622f60cf58c21fd7f5c9034553e2567d645"
+      },
+      {
+        "path": "src/menhir/api/routes_mutations.py",
+        "blob": "a225dc54e58537b395e92a16305a43478e8f0188"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_admin.py",
+        "blob": "76c0892476a7e36b048d078ade1bdceb7ded412a"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_delete.py",
+        "blob": "3a3f4b9c09648b53cf71f14d2b40014895f1a54c"
+      },
+      {
+        "path": "src/menhir/domain/candidate_write.py",
+        "blob": "d98967befb8585bb461abe00c7e98d9e7eea5f11"
+      },
+      {
+        "path": "src/menhir/domain/erase_target.py",
+        "blob": "740a04a6b23f3a1f6530525de376b2fc77b66444"
+      },
+      {
+        "path": "src/menhir/domain/erasure.py",
+        "blob": "b9ff4d5678f676a29b67136cc364d8015ee71916"
+      },
+      {
+        "path": "src/menhir/domain/legacy_snapshot.py",
+        "blob": "ec113053eaa23b8fe0c82a78d5c516874afeeaf4"
+      },
+      {
+        "path": "src/menhir/domain/merge_snapshot.py",
+        "blob": "24c59cf3c5a3dd34d9bde929ad188c107c7d34a4"
+      },
+      {
+        "path": "src/menhir/infrastructure/departed_subjects.py",
+        "blob": "788333a799bd60f03c0ccbfc33afc7cabcee3033"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_twins.py",
+        "blob": "62354305cd94ad2071f67a7b4253f5a44634b9d6"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "f2e45cc80c5f8756424d8d87cd91f34f00956014"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_receipts.py",
+        "blob": "f9e189501cd79e118cace34ed6e4c8961bb9d670"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_subjects.py",
+        "blob": "be431c089a14b718f033c5a42c6bff5c5f3090a1"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+        "blob": "da2b11fdb72e01b9a545bd09040888d0efbee390"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+        "blob": "9b58b808f5ffa8983a5a1e82753a5dae312a24a3"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/clock.py",
+        "blob": "b40e55c6b95332df91af59842195d8080cbe8934"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_graph_step.py",
+        "blob": "e4a1e03fe2e17f4137c4416a885f49e0edc05091"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_namespace_block.py",
+        "blob": "5578d7fa7f79913370927f38ca7b0786bce70dcb"
+      },
+      {
+        "path": "src/menhir/infrastructure/graphiti_observation_store.py",
+        "blob": "2df93e3c16c801a587b98646ea511df70c52e90c"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+        "blob": "a73a8c4666c4c38f349b2c0ef5d83cb3ab7dacd6"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries.py",
+        "blob": "a13b945a2b9c89bc3f2dd9086631b2549d2877b0"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_core.py",
+        "blob": "5459845c4e65054e3c81e9aa05b0539a35012289"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "90e22d34cd562d322d6260f32184bd9f1e34abec"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "d97af9bdc3278a1b1bbf45530dd3058200a4c518"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "d80f26a2da64fde98b968eb7a8e76850fcec0e07"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_rebuild_erase.py",
+        "blob": "d187dbcde19fefe88149c13075376e922b67a5c5"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+        "blob": "a2d2e67d817020a24dc736aeb34e101d5701c260"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+        "blob": "564ab1927a5f44fe5b2dc2b7e3925b386becc3c3"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+        "blob": "440077bad91fc2f505c066b9eac53aecfcc61618"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_erase_blank.py",
+        "blob": "4d566799342e654a6e0ecba3b3f167bfc5e7df9c"
+      },
+      {
+        "path": "src/menhir/infrastructure/view_erase_cleanup.py",
+        "blob": "37df0be69db131007b91282fdd88b352f3f46c87"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/delete_memories.py",
+        "blob": "fe62f0a3b7c725df27d8d9c9517e9502cbd20e9a"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/delete_memory.py",
+        "blob": "637072729ff9cb716a64c67e5624e58546af28f8"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ops/delete_namespace.py",
+        "blob": "7ecc0fbbb1394758e0f1bb3dcf87407ec557d624"
+      },
+      {
+        "path": "src/menhir/services/delete_coordinator.py",
+        "blob": "c950f4ae464b21fab51b974c69f791aca508c238"
+      },
+      {
+        "path": "src/menhir/services/erasure_backfill.py",
+        "blob": "ad36777a26e865a93073087cf5fe65e2cfc51c91"
+      },
+      {
+        "path": "src/menhir/services/erasure_compensation.py",
+        "blob": "c700ae43b69d254cc5676c79bdf208e7673cc00a"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/erasure_departed.py",
+        "blob": "24d87395d63e22233e85c281a5edd2beb24fa73e"
+      },
+      {
+        "path": "src/menhir/services/erasure_ended_mark.py",
+        "blob": "c10cb45761baa9e53c324f614f02bac804b234f1"
+      },
+      {
+        "path": "src/menhir/services/erasure_lost_inventory.py",
+        "blob": "11baf0c2cf3b08a33f886901d1324846bf43f97d"
+      },
+      {
+        "path": "src/menhir/services/erasure_request.py",
+        "blob": "134a1bd2f04a74834f53dc4bfb8a0d19b617902b"
+      },
+      {
+        "path": "src/menhir/services/erasure_resend.py",
+        "blob": "6c927aa5f7792e27e02b9498b7e68d004402149d"
+      },
+      {
+        "path": "src/menhir/services/graphiti_reextract.py",
+        "blob": "5643b399d9f80bf52bd8eebe86f4a438bb157760"
+      },
+      {
+        "path": "src/menhir/services/maintenance_scheduler.py",
+        "blob": "87678b43f6f121a7df5157dfda49ef68a4940690"
+      },
+      {
+        "path": "src/menhir/services/merge_coordinator.py",
+        "blob": "92ec62e25644d5ee4bdd16edf4a46dfc03a79d53"
+      },
+      {
+        "path": "src/menhir/services/saga_preflight.py",
+        "blob": "1521b0a5353bdb23c0bdc10d0e61a18b790a2678"
+      },
+      {
+        "path": "src/menhir/services/scheduler_tasks_telemetry.py",
+        "blob": "86b84f10a383746bd84d2887c499cb5726b330d1"
+      },
+      {
+        "path": "src/menhir/services/view_erase_cleanup.py",
+        "blob": "974ad675a4f9c313c1a2a98cdd00fe7f44ee875d"
+      },
+      {
+        "path": "tests/e2e/test_e2e_21_erasure.py",
+        "blob": "d7e9e931b0bf8f9157176bcc5490b2060976fbde"
+      },
+      {
+        "path": "tests/services/test_content_operation_redaction.py",
+        "blob": "d23f159d4cd9ce046ff012bf1f5d96fac52d6448"
+      },
+      {
+        "path": "tests/test_cf165_turn_evidence_direct.py",
+        "blob": "5743f2d05e9729423fc0caebd73cbeecc415c7ef"
+      },
+      {
+        "path": "tests/test_erase_blanks_view_text_online.py",
+        "blob": "9b6196079cf55a0a56c10e09971a38c59a2a22e7"
+      },
+      {
+        "path": "tests/test_erase_target_validation.py",
+        "blob": "dab889a8f39790a091e75e528eb6fbbe1a6d02e2"
+      },
+      {
+        "path": "tests/test_erasure_backfill.py",
+        "blob": "4e104bb52fef3c8902c90a8a4d12e223278da883"
+      },
+      {
+        "path": "tests/test_erasure_coordinator.py",
+        "blob": "38a1bc87f63e8c131e1d5621d04fc260a419a61b"
+      },
+      {
+        "path": "tests/test_erasure_coordinator_live.py",
+        "blob": "536969a2c1d8feeeb9e1c1d50dc82659e62b4c0d"
+      },
+      {
+        "path": "tests/test_erasure_inflight_race.py",
+        "blob": "ed2cdab6db83a5a439ca9d55431b4e8c5023c078"
+      },
+      {
+        "path": "tests/test_erasure_inflight_tombstone.py",
+        "blob": "4e5098107a24f8ffe0525d44c33ce4aff977dc38"
+      },
+      {
+        "path": "tests/test_erasure_r0_namespace_online.py",
+        "blob": "07c92ca07fba0cf0a0dd6c9f36e911edbc47137c"
+      },
+      {
+        "path": "tests/test_erasure_r0_offline.py",
+        "blob": "482c95ac9f3b0a75965f0fc6daf218542418d6f2"
+      },
+      {
+        "path": "tests/test_erasure_r0_online.py",
+        "blob": "6825f9ee9e36749d748bd24fe8535570e380a4b3"
+      },
+      {
+        "path": "tests/test_namespace_erase_subordinates.py",
+        "blob": "e2ac73edcca2bf152fa39c5b0821f5be069db327"
+      },
+      {
+        "path": "tests/test_namespace_rebuild_erase_live.py",
+        "blob": "b4d9a8981a46d4800ba10739956f3c5e655ccdd6"
+      },
+      {
+        "path": "tests/test_namespace_rebuild_erase_refusal.py",
+        "blob": "56258ba87f15043b558940ac12e0b52271049d64"
+      },
+      {
+        "path": "tests/test_view_erase_blank.py",
+        "blob": "70b6bd395c4ec84b8fe874c5fd31598902f6f583"
+      },
+      {
+        "path": "tests/test_view_erase_cleanup.py",
+        "blob": "60dce5698237797a2eebb9cd27dab9aaf937cfb4"
+      },
+      {
+        "path": "tests/test_view_erase_cleanup_online.py",
+        "blob": "765ed79c741a283e71cfeb5937a1f119551b81e8"
+      }
+    ],
+    "unit_definition_digest": "091fb9a847c92839106f082bf9e1946193dd250bf3459bdb02569ea68d4459f0",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_mutations.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/cli/ingest_reextract.py",
+      "src/menhir/core/backend_runtime_data_ops_admin.py",
+      "src/menhir/core/backend_runtime_data_ops_delete.py",
+      "src/menhir/domain/legacy_snapshot.py",
+      "src/menhir/infrastructure/departed_subjects_backfill.py",
+      "src/menhir/infrastructure/episode_failure_text.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/episode_lifecycle_claim.py",
+      "src/menhir/infrastructure/episode_maintenance.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/__init__.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/backend_reads.py",
+      "src/menhir/infrastructure/falkor_backend/coverage_structure.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/memory_reads.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/graph_operations_erasure_result.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py",
+      "src/menhir/infrastructure/memory_queries.py",
+      "src/menhir/infrastructure/memory_queries_derived.py",
+      "src/menhir/infrastructure/memory_queries_rederive.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+      "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+      "src/menhir/infrastructure/telemetry/erasure_purge.py",
+      "src/menhir/infrastructure/telemetry/failure_text.py",
+      "src/menhir/infrastructure/turn_evidence_repository.py",
+      "src/menhir/infrastructure/unmatched_history.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ops/__init__.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/candidate_service.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/erasure_result_outcome.py",
+      "src/menhir/services/erasure_retry.py",
+      "src/menhir/services/graphiti_reextract.py",
+      "src/menhir/services/lifecycle_consolidation.py",
+      "src/menhir/services/lifecycle_decay.py",
+      "src/menhir/services/merge_recoverability.py",
+      "src/menhir/services/saga_operator.py",
+      "src/menhir/services/saga_preflight.py",
+      "src/menhir/services/saga_reconcile_dispatcher.py",
+      "src/menhir/services/scheduler_tasks_telemetry.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/unattributed_undo.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Erasure coordination & namespace erase / A02, A03, A05, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/e2e/test_e2e_21_erasure.py (0 passed, 1 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/services/test_content_operation_redaction.py (11 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_cf165_turn_evidence_direct.py (1 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erase_blanks_view_text_online.py (0 passed, 116 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erase_target_validation.py (16 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_backfill.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_coordinator.py (39 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_coordinator_live.py (0 passed, 7 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_inflight_race.py (0 passed, 11 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_inflight_tombstone.py (0 passed, 9 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_r0_namespace_online.py (0 passed, 14 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_r0_offline.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_r0_online.py (0 passed, 7 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_namespace_erase_subordinates.py (0 passed, 6 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_namespace_rebuild_erase_live.py (0 passed, 18 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_namespace_rebuild_erase_refusal.py (34 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_view_erase_blank.py (21 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_view_erase_cleanup.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_view_erase_cleanup_online.py (0 passed, 42 skipped, 0 failed)",
+        "result": "not_run"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Live backend transaction and fencing guarantees remain outside these offline coordinator traces.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

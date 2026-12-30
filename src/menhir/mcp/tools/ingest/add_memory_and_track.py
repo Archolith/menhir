@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 
+from menhir.core.request_context import get_call_time_limit
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.domain.turn_role import TURN_ROLES
 from menhir.mcp.contracts import ToolScope
 from menhir.mcp.formatters import (
@@ -16,13 +20,26 @@ from menhir.mcp.service_access import get_mcp_session
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.ingest.add_memory import (
     failed_write_reason,
-    idempotency_conflict_refusal,
     idempotent_replay_note,
     normalize_idempotency_key,
+    queue_refusal,
 )
 from menhir.mcp.tools.base import BaseTextTool
 
 logger = logging.getLogger(__name__)
+
+#: Extra wait for a status read that stalls, on top of the caller's own ``timeout_s``.
+STATUS_READ_MARGIN_S = 5.0
+#: Part of the call's time limit kept for the queue summary and the reply.
+RECEIPT_MARGIN_S = 7.0
+
+
+def _status_wait(timeout_s: float, started: float) -> tuple[float, float]:
+    """How long to poll, and when to give up, so that a slow write still returns its id (#1810)."""
+    limit = get_call_time_limit()
+    left = float("inf") if limit is None else started + limit - time.monotonic() - RECEIPT_MARGIN_S
+    poll_for = max(0.0, min(timeout_s, left - STATUS_READ_MARGIN_S))
+    return poll_for, max(0.0, min(poll_for + STATUS_READ_MARGIN_S, left))
 
 
 async def add_memory_and_track(
@@ -97,7 +114,8 @@ class AddMemoryAndTrackTool(BaseTextTool):
         role: str | None = None,
         idempotency_key: str | None = None,
     ) -> int:
-        return max(30, int(timeout_s) + 5)
+        # Room for the write, a stalled status read and the queue summary, so the receipt is kept.
+        return max(30, int(timeout_s) + 30)
 
     async def endpoint(
         self,
@@ -136,6 +154,7 @@ class AddMemoryAndTrackTool(BaseTextTool):
         if role is not None and (not isinstance(role, str) or role not in TURN_ROLES):
             raise McpToolRefusal(f"Cannot store memory: invalid role {role!r}; use one of {', '.join(sorted(TURN_ROLES))}.")
         key = normalize_idempotency_key(idempotency_key)
+        started = time.monotonic()
         backend = self.get_backend()
         session = get_mcp_session()
         write_kwargs: dict[str, str] = {"role": role} if role is not None else {}
@@ -156,8 +175,8 @@ class AddMemoryAndTrackTool(BaseTextTool):
                 namespace=namespace or None,
                 **write_kwargs,
             )
-        except ValueError as exc:
-            refusal = idempotency_conflict_refusal(exc)
+        except (ValueError, ErasedWriteRefusedError) as exc:
+            refusal = queue_refusal(exc)
             if refusal is not None:
                 raise refusal from exc
             raise
@@ -172,12 +191,16 @@ class AddMemoryAndTrackTool(BaseTextTool):
         else:
             warning = queued.get("warning")
             receipt_note = f"{warning}\n" if warning else ""
+        poll_for, give_up_after = _status_wait(timeout_s, started)
         try:
-            row, history, timed_out = await _collect_episode_status(
-                backend,
-                episode_uuid,
-                timeout_s=timeout_s,
-                poll_interval_s=poll_interval_s,
+            row, history, timed_out = await asyncio.wait_for(
+                _collect_episode_status(
+                    backend,
+                    episode_uuid,
+                    timeout_s=poll_for,
+                    poll_interval_s=poll_interval_s,
+                ),
+                give_up_after,
             )
             episode_status = _format_episode_status(
                 episode_uuid=episode_uuid,

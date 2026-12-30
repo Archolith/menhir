@@ -221,6 +221,20 @@ def test_an_ambiguous_commit_on_the_episode_write_leaves_one_episode(test_neo4j_
             self.statements.append((query, params or {}))
             return self.inner.execute(query, params, **kwargs)
 
+        def execute_write(self, work, **kwargs):
+            return self.inner.execute_write(
+                lambda tx: work(_RecordingTransaction(tx, self.statements)), **kwargs
+            )
+
+    class _RecordingTransaction:
+        def __init__(self, tx, statements):
+            self.tx = tx
+            self.statements = statements
+
+        def execute(self, query, params=None):
+            self.statements.append((query, params or {}))
+            return self.tx.execute(query, params)
+
     recorder = _Recording(test_neo4j_repo)
     lifecycle = EpisodeLifecycleRepository()
     lifecycle.neo4j = recorder
@@ -229,7 +243,8 @@ def test_an_ambiguous_commit_on_the_episode_write_leaves_one_episode(test_neo4j_
         session_id="s", user_id="u", source="agent_inference", source_confidence=0.5,
     )
 
-    query, params = recorder.statements[0]
+    # The write admission sends its own lock and check statements first.
+    [(query, params)] = [s for s in recorder.statements if "MERGE (n:Episodic" in s[0]]
     driver, wrappers = _driver_that_drops_after_committing(test_neo4j_repo, fail_times=1)
     original = test_neo4j_repo._driver
     test_neo4j_repo._driver = driver

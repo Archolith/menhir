@@ -18,7 +18,11 @@ hurt:
    suppress things it was asked about, and under a namespace filter the far endpoint of an edge is
    never among the candidates. If the suppression state cannot be read, this **refuses to export at
    all**: the one failure mode worse than no export is an export of content someone asked to have
-   erased.
+   erased. An erase can also start underneath the export, so the graph's per-namespace erasure
+   fences are read twice -- before the suppression record and again after every graph and sidecar read,
+   before the manifest -- and an active in-scope fence in either reading, a moved epoch, or a
+   failed fence read refuses the export. The bundle is built in a staging folder beside the output
+   folder and moved in only when complete, so a refusal leaves the output folder as it was.
 2. **It must state its own coverage.** 34% of sidecar content rows carry NULL in their only key
    column and are unreachable by any subject set. `count_unaddressable_content` already measures
    that, so the manifest reports it rather than the export quietly inheriting it. Owner ruling
@@ -50,11 +54,13 @@ import json
 import logging
 import shutil
 import sqlite3
+import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from menhir.domain.namespace import namespace_spellings, normalize_namespace
 from menhir.infrastructure.graph_backend import GraphBackend, build_graph_backend
 
 logger = logging.getLogger(__name__)
@@ -66,6 +72,7 @@ logger = logging.getLogger(__name__)
 EXCLUDED_PROPERTIES: frozenset[str] = frozenset(
     {"name_embedding", "content_embedding", "fact_embedding"}
 )
+_MANIFEST = "manifest.json"
 
 class ExportRefused(Exception):
     """Raised when the export cannot prove it is safe to read. Never a partial bundle."""
@@ -128,10 +135,13 @@ def _connect_readonly(db_path: Path) -> sqlite3.Connection:
     A read-only URI is what makes the module's "never writes" claim provable. The alternative --
     using ErasureSubjectStore -- issues DDL through `_ensure_ready` and would have an export
     creating tables and directories in the operator's telemetry store.
+
+    Encode literal # and % in the path. Otherwise SQLite can open a different file and
+    discard the read-only option, hiding active erasures from the suppression check.
     """
     if not db_path.exists():
         raise ExportRefused(f"sidecar not found at {db_path}")
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -174,12 +184,74 @@ def _read_suppression_state(db_path: Path) -> SuppressionState:
     by_type: dict[str, set[str]] = {}
     for row in rows:
         by_type.setdefault(str(row[0]), set()).add(str(row[1]))
+    # Match suppressed_node_uuids, including shared rows waiting for column purge.
+    uuid_types = ("NODE_UUID", "DERIVED_UUID", "FLAGGED_UUID", "DEPARTED_UUID", "EPISODE_UUID")
     return SuppressionState(
-        node_uuids=frozenset(by_type.get("NODE_UUID", set())),
-        namespaces=frozenset(by_type.get("NAMESPACE", set())),
+        node_uuids=frozenset(value for kind in uuid_types for value in by_type.get(kind, ())),
+        namespaces=frozenset(normalize_namespace(ns) for ns in by_type.get("NAMESPACE", ())),
         episode_uuids=frozenset(by_type.get("EPISODE_UUID", set())),
         session_ids=frozenset(by_type.get("SESSION_ID", set())),
     )
+
+
+_FenceReading = dict[str, tuple[bool, int]]
+
+
+def _reduce_fence_rows(rows: list[dict[str, Any]]) -> _FenceReading:
+    """Reduce fence rows to ``{namespace_key: (erasing_any, epoch_sum)}``.
+
+    Duplicate rows for one key collapse: any active row makes the key active, epochs sum. A key
+    absent from a reading is idle at epoch 0, which is how a newly appearing fence row is seen.
+    """
+    reduced: _FenceReading = {}
+    for row in rows:
+        key = str(row.get("namespace_key") or "")
+        erasing = bool(row.get("erasing"))
+        epoch = int(row.get("erasure_epoch") or 0)
+        was_erasing, was_epoch = reduced.get(key, (False, 0))
+        reduced[key] = (was_erasing or erasing, was_epoch + epoch)
+    return reduced
+
+
+def _read_fence_states(backend: GraphBackend) -> _FenceReading:
+    """Read and reduce the graph's erasure fences. A failed read REFUSES, never reads as empty."""
+    try:
+        rows = backend.erasure_fence_states()
+    except Exception as exc:
+        raise ExportRefused(
+            "cannot read erasure fence state, so this export cannot prove no erase is in "
+            f"progress ({type(exc).__name__})"
+        ) from exc
+    return _reduce_fence_rows(list(rows or ()))
+
+
+def _fence_refusal(namespace: str | None) -> ExportRefused:
+    """Refusal message. It names no namespace beyond the optional filter."""
+    scope = "" if namespace is None else f" for namespace {normalize_namespace(namespace)!r}"
+    return ExportRefused(f"an erase is in progress{scope}; try again once it has finished")
+
+
+def _in_scope(key: str, scope_key: str | None) -> bool:
+    return scope_key is None or key == scope_key
+
+
+def _check_fence_active(reading: _FenceReading, namespace: str | None) -> None:
+    scope_key = None if namespace is None else normalize_namespace(namespace)
+    for key, (erasing, _epoch) in reading.items():
+        if erasing and _in_scope(key, scope_key):
+            raise _fence_refusal(namespace)
+
+
+def _check_fence_epochs(
+    before: _FenceReading, after: _FenceReading, namespace: str | None
+) -> None:
+    """Refuse when an in-scope key's epoch moved, comparing over the union of keys."""
+    scope_key = None if namespace is None else normalize_namespace(namespace)
+    for key in set(before) | set(after):
+        if not _in_scope(key, scope_key):
+            continue
+        if before.get(key, (False, 0))[1] != after.get(key, (False, 0))[1]:
+            raise _fence_refusal(namespace)
 
 
 def export_subject_data(
@@ -193,20 +265,33 @@ def export_subject_data(
 
     Args:
         neo4j: the selected graph backend or a compatible graph repository.
-        output_dir: directory the bundle is written to. Created if absent.
+        output_dir: new directory for the bundle. Existing destinations are refused so files
+            from earlier exports cannot survive under a new manifest.
         telemetry_db_path: sidecar path. Defaults to the configured telemetry DB.
         namespace: optional project-scope filter. NOT a subject boundary; see the module docstring.
+            A blank value means the default namespace; only None exports everything.
     """
     from menhir.infrastructure.telemetry import default_telemetry_db_path
 
+    # Resolved once: the graph reads treat a blank filter as "no filter", so a blank value passed
+    # through would export namespaces whose fences were never checked.
+    namespace = None if namespace is None else normalize_namespace(namespace)
     out = Path(output_dir)
+    if out.exists() or out.is_symlink():
+        raise ExportRefused(f"export requires a new output directory: {out}")
     db_path = Path(telemetry_db_path) if telemetry_db_path else Path(default_telemetry_db_path())
 
     coverage = ExportCoverage(
         excluded_properties=sorted(EXCLUDED_PROPERTIES), namespace_filter=namespace
     )
 
-    # (1) Suppression first, read WHOLE. Nothing is read from the graph until this holds.
+    # Fence reading 1 comes BEFORE the suppression read: an erase that finishes between the two
+    # then moves the epoch and refuses, instead of leaving a stale suppression set in use.
+    backend = build_graph_backend(neo4j)
+    fences_before = _read_fence_states(backend)
+    _check_fence_active(fences_before, namespace)
+
+    # (1) Suppression, read WHOLE. No subject data is read from the graph until this holds.
     suppression = _read_suppression_state(db_path)
     coverage.suppressed_namespaces = sorted(suppression.namespaces)
     if namespace is not None and namespace in suppression.namespaces:
@@ -215,26 +300,55 @@ def export_subject_data(
             "content that erasure is withholding"
         )
 
-    wrote_anything = False
+    # A bundle without a manifest still LOOKS like a record, so nothing reaches the output folder
+    # until every read and the second fence check have passed.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{out.name}.partial-", dir=out.parent))
     try:
-        manifest = _export(build_graph_backend(neo4j), out, db_path, namespace, suppression, coverage)
-        wrote_anything = True
-        return manifest
-    except Exception:
-        # A bundle without a manifest still LOOKS like a record. If any stage failed, leave nothing
-        # behind rather than a directory a reader could mistake for a complete export.
-        if not wrote_anything and out.exists():
-            shutil.rmtree(out, ignore_errors=True)
+        manifest = _export(
+            backend, staging, db_path, namespace, suppression, coverage, fences_before
+        )
+        _publish_bundle(staging, out)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    logger.info(
+        "subject export written to %s: %d nodes, %d relationships, %d sidecar rows",
+        out,
+        manifest["graph_nodes"],
+        manifest["graph_relationships"],
+        manifest["sidecar_rows_total"],
+    )
+    return manifest
+
+
+def _publish_bundle(staging: Path, out: Path) -> None:
+    """Publish the entire staged directory in one rename on the same filesystem."""
+    if out.exists() or out.is_symlink():
+        raise ExportRefused(f"export requires a new output directory: {out}")
+    try:
+        staging.rename(out)
+    except OSError as exc:
+        if out.exists() or out.is_symlink():
+            raise ExportRefused(f"export destination already exists: {out}") from exc
         raise
 
 
-def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppression, coverage) -> dict[str, Any]:
+def _export(
+    backend: GraphBackend,
+    out: Path,
+    db_path: Path,
+    namespace: str | None,
+    suppression: SuppressionState,
+    coverage: ExportCoverage,
+    fences_before: _FenceReading,
+) -> dict[str, Any]:
     # (2) Graph nodes. Every label, whole. Structural rows are counted separately rather than
     #     dropped -- a silent omission is the failure this export exists to avoid.
     node_rows = backend.subject_export_nodes(namespace)
 
     def _is_suppressed(uuid: str, ns: str) -> bool:
-        return uuid in suppression.node_uuids or ns in suppression.namespaces
+        return uuid in suppression.node_uuids or normalize_namespace(ns) in suppression.namespaces
 
     kept_nodes = [
         r
@@ -301,6 +415,12 @@ def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppress
     coverage.unaddressable_total = sum(unaddressable.values())
     coverage.omitted_sidecar_tables = omitted
 
+    # Fence reading 2, after every graph and sidecar read and BEFORE the manifest is written: an
+    # erase that started, or an epoch that moved, during the export refuses the bundle.
+    fences_after = _read_fence_states(backend)
+    _check_fence_active(fences_after, namespace)
+    _check_fence_epochs(fences_before, fences_after, namespace)
+
     coverage.notes = [
         "Embeddings are excluded: derived vectors, recomputable from the exported text.",
         "unaddressable_rows counts content rows NO subject key can reach (CF-165); they are "
@@ -341,12 +461,8 @@ def _export(backend: GraphBackend, out: Path, db_path: Path, namespace, suppress
         "withheld_node_uuids": withheld,
         "coverage": asdict(coverage),
     }
-    (out / "manifest.json").write_text(
+    (out / _MANIFEST).write_text(
         json.dumps(manifest, indent=2, default=str), encoding="utf-8"
-    )
-    logger.info(
-        "subject export written to %s: %d nodes, %d relationships, %d sidecar rows",
-        out, node_count, rel_count, manifest["sidecar_rows_total"],
     )
     return manifest
 
@@ -416,13 +532,18 @@ def _subject_clauses(conn, table, key_columns, namespace, node_uuids, episode_uu
         return [], []
     clauses: list[str] = []
     params: list[Any] = []
+    spellings = namespace_spellings(namespace) or []
+    if table == "merge_audit":
+        # A snapshot contains both parties, including historical nodes no longer in the graph.
+        # Without both lineage columns we cannot prove it belongs to this project.
+        lineage = ("survivor_namespace", "absorbed_namespace")
+        if not all(_column_exists(conn, table, column) for column in lineage):
+            return [], []
+        markers = ",".join("?" * len(spellings))
+        return [" AND ".join(f"{column} IN ({markers})" for column in lineage)], spellings * 2
     resolvable = {
-        "namespace": [namespace],
+        "namespace": spellings,
         "node_uuid": sorted(node_uuids),
-        "survivor_uuid": sorted(node_uuids),
-        "absorbed_uuid": sorted(node_uuids),
-        "survivor_namespace": [namespace],
-        "absorbed_namespace": [namespace],
         "episode_uuid": sorted(episode_uuids),
     }
     for column in sorted(key_columns):
@@ -438,12 +559,23 @@ def _suppression_clauses(conn, table, suppression: SuppressionState):
     """Exclude rows addressed by a subject under a live erasure."""
     clauses: list[str] = []
     params: list[Any] = []
+    namespaces = {
+        alias for ns in suppression.namespaces for alias in (namespace_spellings(ns) or ())
+    }
+    if table == "merge_audit" and namespaces:
+        for column in ("survivor_namespace", "absorbed_namespace"):
+            if not _column_exists(conn, table, column):
+                return ["0"], []
+            clauses.append(f"{column} IS NOT NULL")
     for column, values in (
         ("node_uuid", suppression.node_uuids),
+        ("source_uuid", suppression.node_uuids),
         ("survivor_uuid", suppression.node_uuids),
         ("absorbed_uuid", suppression.node_uuids),
-        ("namespace", suppression.namespaces),
-        ("episode_uuid", suppression.episode_uuids),
+        ("namespace", namespaces),
+        ("survivor_namespace", namespaces),
+        ("absorbed_namespace", namespaces),
+        ("episode_uuid", suppression.node_uuids),
         ("session_id", suppression.session_ids),
     ):
         if not values or not _column_exists(conn, table, column):

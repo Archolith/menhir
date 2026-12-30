@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 
 engine=/var/lib/neo4j
-image_digest=sha256:037cf5756f0135cbfd66b739b6df7c7c4bb100f9ce11602f6f9538e17e02c74d
-version=5.26.30
+image_digest=sha256:cc4a557fe6ca37e102b27f2955cacc761d5eb7429d1c7d44da85f3cf28f80fea
+version=2026.11.0
 if [[ $# != 0 || ! -f /.dockerenv || "$(id -un)" != neo4j ||
       "$(ls /sys/class/net)" != lo || "${NEO4J_EDITION:-}" != community ]]; then
     echo "Use only the pinned disposable Neo4j container, as neo4j with no network or arguments." >&2
@@ -71,7 +71,7 @@ start() {
     run "$active" timeout 60 neo4j start
     [[ "$(query "$active" \
         'CALL dbms.components() YIELD versions, edition RETURN versions[0] + ":" + edition AS engine;')" \
-        == $'engine\n"5.26.30:community"' ]]
+        == $'engine\n"2026.11.0:community"' ]]
 }
 stop() {
     run "$active" timeout 60 neo4j stop

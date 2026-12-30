@@ -1,6 +1,6 @@
 """Concurrency-safe execution of lazily-run schema statements.
 
-``CREATE INDEX|CONSTRAINT ... IF NOT EXISTS`` is only name-guarded in the planner: in Neo4j 5, two
+``CREATE INDEX|CONSTRAINT ... IF NOT EXISTS`` is only name-guarded in the planner: in Neo4j (measured on 5, not re-checked on 2026.11), two
 transactions creating the same rule at the same moment can both pass the existence check, and the
 loser fails with ``Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists``. The rule the loser
 asked for now exists, so that outcome is success for the caller. This matters for DDL that is
@@ -19,7 +19,7 @@ from typing import Any, Iterable
 
 _CREATE_RULE_NAME = re.compile(r"CREATE\s+(?:CONSTRAINT|INDEX)\s+(\w+)")
 
-#: Neo4j status code meaning "the schema rule you asked for is already in place" -- what Neo4j 5
+#: Neo4j status code meaning "the schema rule you asked for is already in place" -- what Neo4j
 #: raises when two transactions create the identical rule at once. Deliberately NOT included:
 #: ``IndexAlreadyExists`` / ``ConstraintAlreadyExists`` mean a rule with a DIFFERENT name already
 #: covers that schema, so the named rule is still missing -- a real conflict, not the race.

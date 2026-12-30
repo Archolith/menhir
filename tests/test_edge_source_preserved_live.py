@@ -14,6 +14,7 @@ import uuid as uuidlib
 import pytest
 
 from menhir.infrastructure.anchored_time_persist import PRESERVED_EDGE_ATTRIBUTES
+from tests._graphiti_clients import FakeLLMClient, make_clients
 from menhir.infrastructure.graphiti_edge_invalidation import (
     GUARD_PRESERVED_EDGE_ATTRIBUTES,
     guarded_preserved_edge_attributes_kwargs,
@@ -57,10 +58,10 @@ async def driver(test_neo4j_repo):
     await drv.close()
 
 
-class _DuplicateLLM:
+class _DuplicateLLM:  # reply source for FakeLLMClient; Graphiti 1.0 needs real GraphitiClients
     """Marks related edge 0 as a duplicate and contradicts nothing."""
 
-    async def generate_response(self, *args, **kwargs):
+    def reply_for(self, _messages, _response_model):
         return {"duplicate_facts": [0], "contradicted_facts": []}
 
 
@@ -87,13 +88,13 @@ async def _resolve_paraphrase_and_save(driver, repo, preserved: frozenset[str]) 
                           episodes=[episode], valid_at=NOW, fact_embedding=[0.1, 0.2, 0.3, 0.4])
 
     stored_edge = new_edge("The user was in Rome.", str(uuidlib.uuid4()))
-    await stored_edge.save(driver)
+    await driver.entity_edge_ops.save(driver, stored_edge)
     repo.execute("MATCH ()-[r:RELATES_TO {uuid: $u}]->() SET r.source = 'user'",
                  params={"u": stored_edge.uuid})
     assert _stored_source(repo, stored_edge.uuid) == "user"
 
-    stored = await EntityEdge.get_by_uuid(driver, stored_edge.uuid)
-    await stored.load_fact_embedding(driver)
+    stored = await driver.entity_edge_ops.get_by_uuid(driver, stored_edge.uuid, g)
+    await driver.entity_edge_ops.load_embeddings(driver, stored, g)
     assert stored.attributes.get("source") == "user"
 
     ep2 = str(uuidlib.uuid4())
@@ -102,10 +103,10 @@ async def _resolve_paraphrase_and_save(driver, repo, preserved: frozenset[str]) 
                            valid_at=NOW, created_at=NOW)
     paraphrase = new_edge("The user visited Rome.", ep2)
     resolved, _, _ = await resolve_extracted_edge(
-        _DuplicateLLM(), paraphrase, [stored], [], episode,
+        make_clients(FakeLLMClient(_DuplicateLLM().reply_for)), paraphrase, [stored], [], episode,
         edge_type_candidates={}, preserved_attributes=preserved)
     assert resolved.uuid == stored_edge.uuid  # the duplicate path was actually taken
-    await resolved.save(driver)
+    await driver.entity_edge_ops.save(driver, resolved)
     return stored_edge.uuid
 
 

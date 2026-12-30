@@ -6,7 +6,7 @@ candidates by relevance instead of cutting them at the RRF rank floor. The model
 Hugging Face snapshot, plus ``tokenizer.json``) or, when that is unset, from a pinned download
 into the Hugging Face cache (``start_model_fetch``). The ONNX digest must be in ``PINNED_MODELS``.
 Evidence and plan:
-``.agent/plans/menhir-recall-cross-encoder-rerank-plan-2026-11-08.md`` (workspace root).
+``.agent/archive/plans/menhir-recall-cross-encoder-rerank-plan-2026-11-08.md`` (workspace root).
 """
 
 from __future__ import annotations

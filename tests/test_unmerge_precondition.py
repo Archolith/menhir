@@ -26,6 +26,15 @@ class _Adapter:
         self.after_state = dict(after_state)
         self.restore_calls = 0
 
+    def read_merge_copy_epoch(self, survivor_uuid):
+        return 0
+
+    def merge_copy_refusal(self, survivor_uuid, absorbed_uuid, *, read_epoch):
+        return None if read_epoch == 0 else "epoch_moved"
+
+    def undo_copy_refusal(self, survivor_uuid, *, read_epoch, anchor_uuids):
+        return None if read_epoch == 0 else "epoch_moved"
+
     def fetch_merge_state(self, survivor_uuid, absorbed_uuid):
         return dict(self.state)
 
@@ -52,6 +61,15 @@ class _Journal:
     def _ensure_ready(self):
         pass
 
+    def standing_split_rows(self, original_uuids):
+        return []
+
+    def row_is_older(self, op_id, than_op_id):
+        return False
+
+    def unresolved_requests(self, operation_kinds):
+        return []
+
     def get(self, op_id):
         return {"expected_after_sha256": self.expected_after}
 
@@ -72,7 +90,8 @@ class _Journal:
 
 
 def _request(op_id="op1", **extra):
-    base = {"op_id": op_id, "survivor_uuid": "s", "absorbed_uuid": "a", "merge_op_id": "merge-op-1"}
+    base = {"op_id": op_id, "survivor_uuid": "s", "absorbed_uuid": "a", "merge_op_id": "merge-op-1",
+            "erasure_epoch": 0}
     base.update(extra)
     return base
 

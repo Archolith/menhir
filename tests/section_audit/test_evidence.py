@@ -586,8 +586,61 @@ class TestRealEvidenceLive:
         filed = list((ROOT / ".agent" / "audit" / "records").glob("*.json"))
         assert payload["coverage"]["counts"]["records"] == len(filed)
         units = payload["coverage"]["units"]
-        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.1.1", "S2.1.2", "S2.1.3", "S2.1.4", "S2.1.5", "S2.1.6", "S2.1.7", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.1.1", "S3.1.2", "S3.1.4", "S3.1.5", "S3.2.1", "S3.2.2", "S3.2.3", "S3.2.4", "S3.3.1", "S3.3.2", "S3.3.3", "S3.3.4", "S3.3.5", "S3.3.6", "S3.3.7", "S3.4.1", "S3.4.2", "S3.4.3", "S3.5.2", "S3.5.3", "S3.5.4", "S3.5.5", "S3.5.6", "S3.5.7", "S3.5.8", "S3.5.9", "S3.5.10", "S3.6.1", "S3.6.2", "S3.6.3", "S4.1.1", "S4.1.2", "S4.1.3", "S4.1.4", "S4.1.5", "S4.1.6", "S4.1.7", "S4.2.1", "S4.2.2", "S4.2.3", "S4.2.4", "S4.2.5", "S4.2.6", "S4.3.1", "S4.3.2", "S4.3.3", "S4.3.4", "S4.3.5", "S4.3.6", "S4.3.7", "S5.1.1", "S5.1.2", "S5.1.3", "S5.1.4", "S5.1.5", "S5.2.1", "S5.2.2", "S5.2.3", "S5.3.1", "S5.3.2", "S5.3.3", "S5.3.4", "S6.1.1", "S6.1.10", "S6.1.2", "S6.1.3", "S6.1.4", "S6.1.5", "S6.1.6", "S6.1.7", "S6.1.8", "S6.1.9", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5", "S6.3.1", "S6.3.10", "S6.3.2", "S6.3.3", "S6.3.4", "S6.3.5", "S6.3.6", "S6.3.7", "S6.3.8", "S6.3.9", "S6.4.1", "S6.4.2", "S6.4.3", "S6.4.4", "S6.4.5", "S6.4.6", "S6.4.7", "S6.4.8", "S7.1.1", "S7.1.2", "S7.1.3", "S7.1.4", "S7.1.5", "S7.1.6", "S7.1.7", "S7.1.8", "S7.2.1", "S7.2.2", "S7.2.3", "S7.2.4", "S7.2.5", "S7.2.6", "S7.2.7", "S7.2.8", "S7.2.9", "S7.3.1", "S7.3.2", "S7.3.3", "S7.3.4", "S7.3.5", "S7.3.6", "S3.5.11", "S6.1.11", "S7.1.9", "S7.1.10", "S7.1.11"}
+        assert {u["id"] for u in units} == {"S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4", "S1.1.5", "S1.1.6", "S1.2.1", "S1.2.2", "S1.2.3", "S1.2.4", "S1.2.5", "S1.2.6", "S1.2.7", "S1.3.1", "S1.3.2", "S1.3.3", "S1.3.4", "S1.3.5", "S2.1.1", "S2.1.2", "S2.1.3", "S2.1.4", "S2.1.5", "S2.1.6", "S2.1.7", "S2.2.1", "S2.2.2", "S2.2.3", "S2.2.4", "S2.2.5", "S2.2.6", "S2.2.7", "S2.2.8", "S2.2.9", "S2.2.10", "S2.3.1", "S2.3.2", "S2.3.3", "S2.3.4", "S2.3.5", "S2.3.6", "S3.1.1", "S3.1.2", "S3.1.4", "S3.1.5", "S3.2.1", "S3.2.2", "S3.2.3", "S3.2.4", "S3.3.1", "S3.3.2", "S3.3.3", "S3.3.4", "S3.3.5", "S3.3.6", "S3.3.7", "S3.4.1", "S3.4.2", "S3.4.3", "S3.5.2", "S3.5.3", "S3.5.4", "S3.5.5", "S3.5.6", "S3.5.7", "S3.5.8", "S3.5.9", "S3.5.10", "S3.6.1", "S3.6.2", "S3.6.3", "S4.1.1", "S4.1.2", "S4.1.3", "S4.1.4", "S4.1.5", "S4.1.6", "S4.1.7", "S4.2.1", "S4.2.2", "S4.2.3", "S4.2.4", "S4.2.5", "S4.2.6", "S4.3.1", "S4.3.2", "S4.3.3", "S4.3.4", "S4.3.5", "S4.3.6", "S4.3.7", "S5.1.1", "S5.1.2", "S5.1.3", "S5.1.4", "S5.1.5", "S5.2.1", "S5.2.2", "S5.2.3", "S5.3.1", "S5.3.2", "S5.3.3", "S5.3.4", "S6.1.1", "S6.1.10", "S6.1.2", "S6.1.3", "S6.1.4", "S6.1.5", "S6.1.6", "S6.1.7", "S6.1.8", "S6.1.9", "S6.2.1", "S6.2.2", "S6.2.3", "S6.2.4", "S6.2.5", "S6.3.1", "S6.3.10", "S6.3.2", "S6.3.3", "S6.3.4", "S6.3.5", "S6.3.9", "S6.4.1", "S6.4.2", "S6.4.3", "S6.4.4", "S6.4.5", "S6.4.6", "S6.4.7", "S6.4.8", "S7.1.1", "S7.1.2", "S7.1.3", "S7.1.4", "S7.1.5", "S7.1.6", "S7.1.7", "S7.1.8", "S7.2.1", "S7.2.2", "S7.2.3", "S7.2.4", "S7.2.5", "S7.2.6", "S7.2.7", "S7.2.8", "S7.2.9", "S7.3.1", "S7.3.2", "S7.3.3", "S7.3.4", "S7.3.5", "S7.3.6", "S3.5.11", "S6.1.11", "S7.1.9", "S7.1.10", "S7.1.11", "S1.2.8", "S1.3.6", "S1.3.7", "S1.3.8", "S3.5.12", "S3.6.4", "S4.1.8", "S4.4.1", "S4.4.2", "S4.4.3", "S4.4.4", "S1.1.7", "S1.3.9", "S1.3.10"}
         record = build_snapshot(inv, load_registry(inv), "S1.3.5", ["A01", "A05"])
         files = {f["path"]: f["blob"] for f in record["evidence"]["files"]}
         real_owned = "src/menhir/services/derived_rederive.py"
         assert files[real_owned] == inv.blobs[real_owned]
+
+
+def test_scoped_extra_files_and_finding_freshness(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build_repo(tmp_path)
+    path = "tests/test_extra.py"
+    write_file(root, path, "# extra\n")
+    commit_all(root, "add extra test")
+    args = ["--root", str(root), "--ref", "HEAD", "snapshot", "S3.5.1", "--audit", "A02,A11"]
+    assert cli_main([*args, "--evidence-for", f"A11={path}"]) == 0
+    record = json.loads(capsys.readouterr().out)
+    uuid = record["review_uuid"]
+    record["reviewer"] = REVIEWER
+    record["verdicts"] = [
+        {"audit": code, "verdict": "fail" if code == "A02" else "pass", "notes": "checked"}
+        for code in record["audits"]
+    ]
+    record["findings"] = [{
+        "finding_id": f"{uuid}/F01", "audit": "A02", "status": "open",
+        "summary": "synthetic defect", "resolution_review_uuid": None,
+    }]
+    rel = f".agent/audit/records/{uuid}.json"
+    save_json(root, rel, record)
+    commit_all(root, "file scoped review")
+    write_file(root, path, "# changed\n")
+    cov = coverage_for(root)
+    assert cell_for(cov, "S3.5.1", "A02")["state"] == "current"
+    assert cov["findings"][0]["origin_state"] == "current"
+    assert cell_for(cov, "S3.5.1", "A11")["state"] == "stale"
+    stage(root, path)
+    write_file(root, AUTHORITY, "# changed shared code\n")
+    cov = coverage_for(root)
+    assert cell_for(cov, "S3.5.1", "A02")["state"] == "stale"
+    assert cov["findings"][0]["origin_state"] == "stale"
+    extra = next(item for item in record["evidence"]["files"] if item["path"] == path)
+    extra["blob"] = "0" * 40
+    save_json(root, rel, record)
+    assert cell_for(coverage_raw(root), "S3.5.1", "A02")["state"] == "unknown"
+
+
+def test_scope_cannot_hide_required_files_or_use_unknown_codes(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    args = ["--root", str(root), "snapshot", "S1.3.5", "--audit", "A01"]
+    for spec in (f"A01={OWNED}", "A01=tests/test_owned.py", f"A11={AUTHORITY}", f"={AUTHORITY}", f"A01,A01={AUTHORITY}"):
+        assert cli_main([*args, "--evidence-for", spec]) == 2
+    assert cli_main([*args, "--evidence", AUTHORITY, "--evidence-for", f"A01={AUTHORITY}"]) == 2
+    uuid, record = write_record(root, "S1.3.5", ["A01"])
+    item = next(f for f in record["evidence"]["files"] if f["path"] == OWNED)
+    item["audits"] = ["A01"]
+    save_json(root, f".agent/audit/records/{uuid}.json", record)
+    inv = build_inventory(root)
+    diags = validate_records(inv, load_registry(inv), load_records(inv))
+    assert any("must stay shared" in d.action for d in diags)
+    assert cell_for(coverage_raw(root), "S1.3.5", "A01")["state"] == "unknown"

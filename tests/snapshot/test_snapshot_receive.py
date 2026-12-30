@@ -79,6 +79,30 @@ def _begin(receiver: StagingReceiver, *, principal="alice", project="proj", size
     return receiver.begin(principal=principal, project_key=project, declared_bytes=size)
 
 
+@pytest.mark.parametrize("failure", ["record", "blob"])
+def test_begin_rolls_back_only_its_own_failed_reservation(
+    receiver: StagingReceiver, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    other = _begin(receiver, principal="bob", project="other")
+
+    def disk_full(*args, **kwargs):
+        raise OSError("private staging path")
+
+    with monkeypatch.context() as patch:
+        if failure == "record":
+            patch.setattr(receiver, "_write_record", disk_full)
+        else:
+            patch.setattr(Path, "touch", disk_full)
+        with pytest.raises(ReceiveError) as exc:
+            _begin(receiver)
+
+    assert exc.value.code == ERR_DISK_BUDGET
+    assert "private staging path" not in str(exc.value)
+    assert list(receiver.root.iterdir()) == [receiver.root / other.upload_id]
+    assert _chunk(receiver, other, 0, b"01234567").received_bytes == 8
+    assert _begin(receiver).state is UploadState.RECEIVING
+
+
 # --- the happy path, and where it stops ---------------------------------------------------------
 
 

@@ -1,4 +1,4 @@
-"""Gold scoring (exact + LLM fuzzy match) for the Explorer Extraction Lab.
+"""Gold scoring (exact + LLM fuzzy match) for the Extraction Lab.
 
 Extracted verbatim from extraction_lab.py; the original module re-exports
 every name defined here.

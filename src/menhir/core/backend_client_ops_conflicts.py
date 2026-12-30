@@ -12,12 +12,12 @@ class BackendConflictQueueMixin:
 
     async def list_conflict_groups(
         self, *, status: str | None = None, limit: int = 25,
-        namespace: str | None = None,
+        namespace: str | None = None, group_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._request(
-            "list_conflict_groups",
-            {"status": status, "limit": limit, "namespace": namespace},
-        )
+        params: dict[str, Any] = {"status": status, "limit": limit, "namespace": namespace}
+        if group_id is not None:
+            params["group_id"] = group_id
+        return await self._request("list_conflict_groups", params)
 
     async def resolve_conflict_group(
         self,

@@ -49,7 +49,7 @@
     },
     {
       "id": "I2",
-      "text": "LeaseStore.acquire refuses a second extraction for a project while a lease is unexpired (ERR_LEASE_HELD, default TTL 900s), claims the next generation by exclusive O_CREAT|O_EXCL create so exactly one racer wins, and check judges the stored lease with supersession before expiry and owner/upload mismatch as not_held; renew runs check first so a superseded or expired holder cannot renew back in, and materialize re-checks the lease at the start, every 64 entries and at the end."
+      "text": "LeaseStore.acquire refuses a second extraction for a project while a lease is unexpired (ERR_LEASE_HELD, default TTL 900s), publishes the completed generation file exclusively so exactly one racer wins, and check judges the stored lease with supersession before expiry and owner/upload mismatch as not_held; renew runs check first so a superseded or expired holder cannot renew back in, and materialize re-checks the lease at the start, every 64 entries and at the end."
     },
     {
       "id": "I3",
@@ -85,7 +85,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/snapshot/extraction_lease.py: `LeaseStore._project_dir` hashes the caller-supplied project_key (sha256, 32 hex chars) so it never becomes a path component (99-104); `_current` opens only the highest-numbered `<digits>.json` file and returns its lease; when that file is unreadable or malformed it returns an already-expired lease with no holder that still occupies the generation, so the next claim moves past it (106-147); `_write_exclusive` creates `<generation:012d>.json` with O_CREAT|O_EXCL and maps FileExistsError to ERR_LEASE_HELD (175-192). `acquire` refuses while now < current.expires_at, otherwise claims generation+1 (226-241, 228-231); `check` raises not_held for no lease, superseded for a different generation, not_held for a different owner or upload, and expired when clock >= expires_at, in that order (243-263)."
+      "text": "src/menhir/snapshot/extraction_lease.py: `LeaseStore._project_dir` hashes the caller-supplied project_key (sha256, 32 hex chars) so it never becomes a path component (99-104); `_current` opens only the highest-numbered `<digits>.json` file and returns its lease; when that file is unreadable or malformed it returns an already-expired lease with no holder that still occupies the generation, so the next claim moves past it (106-147); `_write_exclusive` creates `<generation:012d>.json` from a flushed sibling temp file using non-replacing os.rename on Windows and os.link on POSIX and maps FileExistsError to ERR_LEASE_HELD (175-192). `acquire` refuses while now < current.expires_at, otherwise claims generation+1 (226-241, 228-231); `check` raises not_held for no lease, superseded for a different generation, not_held for a different owner or upload, and expired when clock >= expires_at, in that order (243-263)."
     },
     {
       "id": "I12",

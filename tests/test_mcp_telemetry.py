@@ -677,25 +677,6 @@ def test_record_llm_usage_event_persists_and_aggregates_provider_counts(monkeypa
         _cleanup_db_path(db_path)
 
 
-def test_record_extraction_lab_run_returns_none_on_sqlite_operational_error(monkeypatch):
-    db_path = _make_db_path()
-    store = McpTelemetryStore(db_path=db_path)
-
-    def _raise_sqlite_error():
-        raise sqlite3.OperationalError("synthetic failure")
-
-    monkeypatch.setattr(store, "_ensure_ready", _raise_sqlite_error)
-
-    try:
-        assert store.record_extraction_lab_run(
-            request_payload={"current_message": "x"},
-            result_payload={"current_message": "x", "arms": []},
-            namespace="lab",
-        ) is None
-    finally:
-        _cleanup_db_path(db_path)
-
-
 def test_fetch_recent_clamps_limit_and_keeps_default_and_order():
     db_path = _make_db_path()
     store = McpTelemetryStore(db_path=db_path)

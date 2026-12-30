@@ -3,7 +3,7 @@
 FalkorDBLite has no multi-statement rollback transaction, so a Neo4j-shaped callback that
 issues several statements cannot be replayed statement-by-statement: a failure halfway would
 leave the earlier writes committed. The backend's established answer (see
-``_project_publication_statement``) is to capture the statements and issue them as ONE native
+``project_publication_statement``) is to capture the statements and issue them as ONE native
 command, where a failed postcondition is a native execution error and rolls the whole command
 back. This module makes that composition reusable for callbacks whose statements are *blind
 writes* -- writes whose returned rows the caller never inspects.
@@ -56,6 +56,10 @@ class FalkorAtomicWriteUnsupported(NotImplementedError):
 
 class FalkorAtomicWriteRolledBack(RuntimeError):
     """The command committed nothing: a snapshot or postcondition no longer held."""
+
+
+class FalkorCommandOutcomeUnknown(RuntimeError):
+    """The command returned no single outcome row, so whether it committed is unknown."""
 
 
 def _strip_literals_and_comments(query: str) -> str:
@@ -317,6 +321,7 @@ CALL {{ WITH gate
 }}
 WITH gate, {actual}
 WHERE coalesce({actual}=$snapshot{index},false)
+WITH gate
 """
                 )
             else:
@@ -329,11 +334,13 @@ CALL {{ WITH gate
 }}
 WITH gate, {actual}
 WHERE {actual}=0
+WITH gate
 """
                 )
-    parts.append("WITH 0 AS stage_initial")
+    # stage_initial carries every count so far as one list: the row around a CALL must stay as
+    # narrow as the narrowest scope inside it (see "Subquery width" in cypher_dialect.py).
+    parts.append("WITH [0] AS stage_initial")
     checks: list[str] = []
-    previous = "stage_initial"
     for index, step in enumerate(steps):
         name, result, alias = f"step{index}", f"stage{index}", f"rows{index}"
         parameters[name] = dict(step.params)
@@ -342,16 +349,19 @@ WHERE {actual}=0
         # aggregate row (sum over zero rows is 0) instead of ending the whole pipeline.
         parts.append(
             f"""
-CALL {{ WITH {previous}
-    CALL {{ WITH {previous} WITH {previous} WHERE {previous}>=0 {body}
+CALL {{ WITH stage_initial
+    CALL {{ WITH stage_initial WITH stage_initial WHERE stage_initial[0]>=0 {body}
         RETURN {step.count_expression} AS {alias} }}
     RETURN sum({alias}) AS {result}
 }}
+WITH stage_initial + [{result}] AS stage_initial
 """
         )
         if step.required is not None:
             checks.append(f"{result}={step.required}")
-        previous = result
+    parts.append(
+        "WITH " + ", ".join(f"stage_initial[{index + 1}] AS stage{index}" for index in range(len(steps)))
+    )
     guard = " AND ".join(checks) if checks else "true"
     # A zero step is a native execution error, which rolls back every preceding write.
     parts.append(
@@ -368,16 +378,27 @@ CALL {{ WITH {previous}
 # columns the host reads after the commit. It is engine-specific on purpose: Neo4j callers keep
 # their native transactions. A host composes its steps, dispatches ``compose()`` as one native
 # query, and reads the reply with ``interpret()``; a failed postcondition is a native execution
-# error that FalkorDB rolls back in full, so ``interpret`` never sees it.
+# error that FalkorDB rolls back in full, so ``interpret`` never sees it. A postcondition is
+# checked either as a count bound (a ``range()`` error) or, when ``retryable``, through a
+# ``substring()`` error the host may retry instead of treating the command as rolled back for good.
 
 #: Upper bound on the text of one composed command: the query plus the CYPHER parameter header
 #: the client sends in front of it. FalkorDB has no per-query memory quota (``QUERY_MEM_CAPACITY``
-#: defaults to unlimited) and ignores write timeouts by default, so the bound must be ours.
+#: defaults to unlimited), so the bound must be ours.
 MAX_COMMAND_BYTES = 32 * 1024 * 1024
 
 #: The error a zero ``range()`` step raises; ``is_postcondition_abort`` matches it. Checked by the
 #: live tests against the pinned falkordblite, so a new wording fails loudly instead of silently.
 POSTCONDITION_ABORT_TEXT = "step argument to range() can't be 0"
+
+#: The error a ``retryable`` postcondition raises: ``substring()`` given a negative start. No
+#: Menhir or Graphiti statement otherwise raises it, unlike a division error, which must stay
+#: unmapped. Checked by the live tests too.
+RETRYABLE_ABORT_TEXT = "start must be a non-negative integer"
+
+#: The error for a statement past its time limit; ``is_statement_timeout`` matches it. Checked
+#: by the live tests too.
+STATEMENT_TIMEOUT_TEXT = "Query timed out"
 
 _RETURN_CLAUSE = re.compile(r"\bRETURN\b", re.IGNORECASE)
 _PROJECTION_MODIFIERS = re.compile(r"\b(?:ORDER|SKIP|LIMIT|DISTINCT)\b", re.IGNORECASE)
@@ -392,8 +413,9 @@ class FalkorCommandTooLarge(RuntimeError):
 class FalkorCommandAborted(FalkorAtomicWriteRolledBack):
     """A postcondition failed inside the command and FalkorDB rolled every write back.
 
-    ``failures`` holds the failure names of the plan's checks. The server's error cannot say
-    which check failed, so a host that needs one reason gives all its checks the same name.
+    ``failures`` holds the failure names of the checks of the kind that failed: the count bounds
+    for a range error, the retryable checks for a substring error. The server's error cannot say
+    which check failed, so a host that needs one reason gives its checks of a kind one name.
     """
 
     def __init__(self, failures: frozenset[str]) -> None:
@@ -425,8 +447,10 @@ class CommandGuard:
 class CommandStep:
     """One write. ``at_least``/``exactly`` make its summed row count a postcondition.
 
-    ``outputs`` are per-row integer expressions over the step's own variables, summed into
-    result columns the host reads after the commit.
+    A ``retryable`` postcondition is checked through a substring error instead of the range step,
+    so the host can tell a retryable miss from a final one. ``outputs`` are per-row integer
+    expressions over the step's own variables, summed into result columns the host reads after
+    the commit.
     """
 
     label: str
@@ -436,6 +460,7 @@ class CommandStep:
     exactly: int | None = None
     failure: str | None = None
     outputs: tuple[tuple[str, str], ...] = ()
+    retryable: bool = False
 
 
 @dataclass(frozen=True)
@@ -456,19 +481,51 @@ def _blank_tokens(query: str) -> str:
     return _PARAMETER_TOKENS.sub(lambda match: " " * len(match.group(0)), query)
 
 
-def command_body(query: str) -> str:
+_SUBQUERY_OPEN = re.compile(r"\bCALL\s*\{", re.IGNORECASE)
+
+
+def _blank_subqueries(plain: str) -> str:
+    """``plain`` with each ``CALL { ... }`` block blanked, same length; refuses unbalanced braces.
+
+    ``plain`` has its literals and comments blanked already, so every brace left is syntax.
+    """
+    out = list(plain)
+    position = 0
+    while (match := _SUBQUERY_OPEN.search(plain, position)) is not None:
+        depth = 0
+        end = None
+        for index in range(match.end() - 1, len(plain)):
+            if plain[index] == "{":
+                depth += 1
+            elif plain[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        if end is None:
+            raise FalkorAtomicWriteUnsupported("a composed Falkor command step has an unclosed CALL")
+        for index in range(match.start(), end + 1):
+            out[index] = " "
+        position = end + 1
+    return "".join(out)
+
+
+def command_body(query: str, *, subqueries: bool = False) -> str:
     """The write part of a statement, without its final ``RETURN`` projection.
 
     The composed command counts rows itself, so a statement's own projection is dropped. A
     projection that changes which rows exist (``DISTINCT``, ``ORDER``/``SKIP``/``LIMIT``) or a
     statement that cannot nest (``CALL``, ``UNION``, ``;``) is refused before any dispatch.
+    With ``subqueries``, a whole ``CALL { ... }`` block (a ``UNION`` inside it included) is
+    allowed, because it nests as one clause; the rest of the statement is checked as before.
     """
-    plain = _blank_tokens(query)
+    tokens = _blank_tokens(query)
+    plain = _blank_subqueries(tokens) if subqueries else tokens
     if _COMMAND_UNCOMPOSABLE.search(plain):
         raise FalkorAtomicWriteUnsupported(
             "a composed Falkor command accepts no CALL, UNION or second statement"
         )
-    if not _WRITE_CLAUSE.search(plain):
+    if not _WRITE_CLAUSE.search(tokens):
         raise FalkorAtomicWriteUnsupported("a composed Falkor command step must write")
     returns = list(_RETURN_CLAUSE.finditer(plain))
     if not returns:
@@ -483,10 +540,25 @@ def command_body(query: str) -> str:
     return query[:start]
 
 
+# compose() asks every guard twice, once per branch, and exactly one branch must yield its row.
+# A guard that reads the clock or a random value could answer differently the second time, so
+# both branches, or neither, would run.
+_GUARD_NONDETERMINISTIC = re.compile(
+    r"`?\b(?:(?:timestamp|rand|randomUUID)`?\s*\("
+    r"|(?:date|datetime|localdatetime|localtime|time)`?\s*\(\s*[){])",
+    re.IGNORECASE,
+)
+
+
 def _validated_guard(query: str) -> str:
     plain = _blank_tokens(query)
     if _READ_ONLY_FORBIDDEN.search(plain) or _COMMAND_UNCOMPOSABLE.search(plain):
         raise FalkorAtomicWriteUnsupported("a command guard must be a single read")
+    # Checked on the raw text: blanking would turn ``datetime($at)`` into an empty call.
+    if _GUARD_NONDETERMINISTIC.search(query):
+        raise FalkorAtomicWriteUnsupported(
+            "a command guard must not read the clock or a random value; pass it as a parameter"
+        )
     if not re.search(r"\bAS\s+veto\s*$", plain, re.IGNORECASE):
         raise FalkorAtomicWriteUnsupported("a command guard must end in RETURN ... AS veto")
     return query
@@ -524,6 +596,8 @@ class FalkorCommandPlan:
         exactly: int | None = None,
         failure: str | None = None,
         outputs: dict[str, str] | None = None,
+        retryable: bool = False,
+        subqueries: bool = False,
     ) -> None:
         if not _LABEL.match(label) or any(step.label == label for step in self.steps):
             raise ValueError(f"command step labels must be unique plain names, got {label!r}")
@@ -532,63 +606,135 @@ class FalkorCommandPlan:
                 raise ValueError(f"command output names must be plain names, got {name!r}")
         if (at_least is not None or exactly is not None) and not failure:
             raise ValueError("a command postcondition needs a failure name")
+        if retryable and at_least is None and exactly is None:
+            raise ValueError("a retryable command postcondition needs at_least or exactly")
         if len(self.steps) >= self.limits.max_steps:
             raise FalkorCommandTooLarge("falkor command over its step limit")
         self.steps.append(
             CommandStep(
                 label=label,
-                query=command_body(query),
+                query=command_body(query, subqueries=subqueries),
                 params=dict(params or {}),
                 at_least=at_least,
                 exactly=exactly,
                 failure=failure,
                 outputs=tuple((outputs or {}).items()),
+                retryable=retryable,
             )
         )
 
     def compose(self) -> tuple[str, dict[str, object]]:
-        """One command that writes everything or nothing; refused when over a limit."""
+        """One command that writes everything or nothing; refused when over a limit.
+
+        The command is two branches joined by ``UNION ALL``, each re-asking the guards, and
+        exactly one of them yields its row. A vetoed command takes the first branch, which
+        returns the veto and writes nothing. An unvetoed one takes the second, which runs the
+        steps. Gating each step on the veto instead is not enough: a step that aggregates before
+        it writes (``WITH count(x) AS c CREATE ...``) gets one row back from the aggregation and
+        writes anyway. A branch filtered off at the top never reaches its steps, and FalkorDB
+        does not run them; a subquery that receives no row is not a safe gate either, because
+        FalkorDB 4.22 crashed on a ``CALL { ... UNION ... }`` that writes inside it (measured on
+        4.22, not re-checked on 6.4), so the query keeps its shape.
+
+        The guards' text is therefore sent and read twice; their parameters are bound once. The
+        first branch only reads, and FalkorDB runs the branches in order, so the second branch's
+        writes cannot change what the first branch's guards saw.
+        """
         if not self.steps:
             raise ValueError("a command requires at least one write step")
         parameters: dict[str, object] = {}
-        parts = ["WITH 1 AS mx_seed"]
-        vetoes: list[str] = []
+        # mx_seed holds the guards' answers and, later, mx_acc the veto and every count, each as
+        # one list: the row around a CALL must stay as narrow as the narrowest scope inside it
+        # (see "Subquery width" in cypher_dialect.py).
+        guard_parts = ["WITH [] AS mx_seed"]
         for index, guard in enumerate(self.guards):
             name = f"mx_g{index}"
             parameters[name] = dict(guard.params)
             body = _bind_parameters(guard.query, guard.params, name)
-            carried = "".join(", " + previous for previous in vetoes)
-            parts.append(
+            guard_parts.append(
                 f"CALL {{ WITH mx_seed {body} }}\n"
-                f"WITH mx_seed{carried}, collect([veto]) AS mx_v{index}\n"
+                f"WITH mx_seed, collect([veto]) AS mx_v{index}\n"
                 # One guard row, or the guard itself is wrong: fail closed, write nothing.
-                f"WITH mx_seed{carried}, CASE WHEN size(mx_v{index}) = 1 THEN mx_v{index}[0][0] "
-                f"ELSE 'guard_cardinality' END AS mx_c{index}"
+                f"WITH mx_seed + [CASE WHEN size(mx_v{index}) = 1 THEN mx_v{index}[0][0] "
+                f"ELSE 'guard_cardinality' END] AS mx_seed"
             )
-            vetoes.append(f"mx_c{index}")
-        veto = f"coalesce({', '.join(vetoes)})" if vetoes else "null"
-        parts.append(f"WITH {veto} AS mx_veto")
+        answers = ", ".join(f"mx_seed[{index}]" for index in range(len(self.guards)))
+        veto = f"coalesce({answers})" if answers else "null"
+        guard_parts.append(f"WITH {veto} AS mx_veto")
         checks: list[str] = []
+        retryable_checks: list[str] = []
         columns: list[str] = ["mx_veto AS veto"]
+        vetoed: list[str] = ["mx_veto AS veto"]
+        step_parts: list[str] = []
+        results: list[str] = []
         for index, step in enumerate(self.steps):
-            parts.append(self._step_part(index, step, parameters))
             stage = f"mx_s{index}"
-            columns.append(f"{stage} AS {stage}")
-            columns.extend(f"mx_o{index}_{name} AS mx_o{index}_{name}" for name, _ in step.outputs)
-            if step.at_least is not None:
-                checks.append(f"{stage} >= {int(step.at_least)}")
-            if step.exactly is not None:
-                checks.append(f"{stage} = {int(step.exactly)}")
-        guard = " AND ".join(checks) if checks else "true"
-        # A zero range step is a native execution error, which rolls back every write. A vetoed
-        # command wrote nothing, so its zero counts are not a failure.
+            step_results = [stage] + [f"mx_o{index}_{name}" for name, _ in step.outputs]
+            step_parts.append(
+                self._step_part(index, step, parameters)
+                + f"\nWITH mx_acc + [{', '.join(step_results)}] AS mx_acc"
+            )
+            results.append(stage)
+            vetoed.append(f"0 AS {stage}")
+            for name, _ in step.outputs:
+                results.append(f"mx_o{index}_{name}")
+                vetoed.append(f"0 AS mx_o{index}_{name}")
+            step_checks = self._step_checks(stage, step)
+            (retryable_checks if step.retryable else checks).extend(step_checks)
+        columns.extend(f"{result} AS {result}" for result in results)
+        # The unvetoed branch must reach the end with exactly one row: every step is one
+        # aggregating subquery, so it always does, but if it ever did not the command would
+        # commit and still be unreadable. Collecting the rows, grouped by the (null) veto, lets
+        # the range check below roll it back instead; with no row there is no group and the
+        # branch yields nothing, which interpret() reports as an unknown outcome.
+        unpack = [
+            "WITH mx_acc[0] AS mx_veto, collect(mx_acc) AS mx_all",
+            "WITH mx_veto, size(mx_all) AS mx_ran, "
+            + ", ".join(
+                f"mx_all[0][{position}] AS {result}" for position, result in enumerate(results, start=1)
+            ),
+        ]
+        checks.insert(0, "mx_ran = 1")
+        guard = " AND ".join(checks)
+        # A zero range step is a native execution error, which rolls back every write.
         columns.append(
             f"size(range(0,0,CASE WHEN mx_veto IS NOT NULL OR ({guard}) THEN 1 ELSE 0 END)) AS mx_ok"
         )
-        parts.append("RETURN " + ", ".join(columns))
-        query = "\n".join(parts)
+        vetoed.append("1 AS mx_ok")
+        # A retryable check fails a substring() start instead, after the range column, so the range
+        # error of an ordinary check is the one the server reports when both fail.
+        if retryable_checks:
+            retry_guard = " AND ".join(retryable_checks)
+            columns.append(
+                f"size(substring('a',CASE WHEN mx_veto IS NOT NULL OR ({retry_guard}) "
+                "THEN 0 ELSE -1 END,0)) AS mx_ok2"
+            )
+            vetoed.append("0 AS mx_ok2")
+        guards = "\n".join(guard_parts)
+        query = "\n".join([
+            guards,
+            "WITH mx_veto WHERE mx_veto IS NOT NULL",
+            "RETURN " + ", ".join(vetoed),
+            "UNION ALL",
+            guards,
+            "WITH mx_veto WHERE mx_veto IS NULL",
+            "WITH [mx_veto] AS mx_acc",
+            *step_parts,
+            *unpack,
+            "RETURN " + ", ".join(columns),
+        ])
         self._check_size(query, parameters)
         return query, parameters
+
+    @staticmethod
+    def _step_checks(stage: str, step: CommandStep) -> list[str]:
+        """The count checks of ``step``, as expressions over its summed count column."""
+        checks: list[str] = []
+        if step.at_least is not None:
+            checks.append(f"{stage} >= {int(step.at_least)}")
+        if step.exactly is not None:
+            checks.append(f"{stage} = {int(step.exactly)}")
+        return checks
 
     @staticmethod
     def _step_part(index: int, step: CommandStep, parameters: dict[str, object]) -> str:
@@ -599,12 +745,13 @@ class FalkorCommandPlan:
         outer = [f"sum({rows}) AS {stage}"] + [
             f"sum(mx_i{index}_{out}) AS mx_o{index}_{out}" for out, _ in step.outputs
         ]
-        # The inner CALL isolates the step: a write that matches nothing, or is gated off by a
-        # veto, still yields one aggregate row (a sum over no rows is 0) instead of ending the
-        # pipeline before the postconditions are checked.
+        # The inner CALL isolates the step: a write that matches nothing still yields one
+        # aggregate row (a sum over no rows is 0) instead of ending the pipeline before the
+        # postconditions are checked. The veto gate is compose()'s branch filter; the WHERE on
+        # the veto here is always true where the step runs, a second guard, not the gate.
         return (
-            f"CALL {{ WITH mx_veto\n"
-            f"    CALL {{ WITH mx_veto WITH mx_veto WHERE mx_veto IS NULL {body}\n"
+            f"CALL {{ WITH mx_acc\n"
+            f"    CALL {{ WITH mx_acc WITH mx_acc WHERE mx_acc[0] IS NULL {body}\n"
             f"        RETURN {', '.join(inner)} }}\n"
             f"    RETURN {', '.join(outer)} }}"
         )
@@ -620,7 +767,9 @@ class FalkorCommandPlan:
     def interpret(self, rows: Sequence[dict[str, object]]) -> CommandOutcome:
         """The outcome of a dispatched ``compose()`` command from its single reply row."""
         if len(rows) != 1:
-            raise FalkorAtomicWriteRolledBack("the composed command returned no single outcome row")
+            raise FalkorCommandOutcomeUnknown(
+                f"the composed command returned {len(rows)} outcome rows, not one"
+            )
         [row] = rows
         veto = row.get("veto")
         counts = {step.label: int(row.get(f"mx_s{i}") or 0) for i, step in enumerate(self.steps)}
@@ -631,10 +780,75 @@ class FalkorCommandPlan:
         return CommandOutcome(veto=None if veto is None else str(veto), counts=counts, outputs=outputs)
 
     def aborted(self) -> FalkorCommandAborted:
-        """The error for a postcondition abort of this plan."""
-        return FalkorCommandAborted(frozenset(step.failure for step in self.steps if step.failure))
+        """The error for an ordinary (non-retryable) postcondition abort of this plan."""
+        return FalkorCommandAborted(self._failures(retryable=False))
+
+    def abort_for(self, error: BaseException) -> FalkorCommandAborted | None:
+        """The abort ``error`` reports for this plan, or None when it reports another failure."""
+        if is_postcondition_abort(error):
+            return FalkorCommandAborted(self._failures(retryable=False))
+        if (
+            type(error).__name__ == "ResponseError"
+            and str(error) == RETRYABLE_ABORT_TEXT
+            and any(step.retryable for step in self.steps)
+        ):
+            return FalkorCommandAborted(self._failures(retryable=True))
+        return None
+
+    def _failures(self, *, retryable: bool) -> frozenset[str]:
+        """The failure names of the plan's steps of one kind; one server error names one kind."""
+        return frozenset(
+            step.failure for step in self.steps if step.failure and step.retryable is retryable
+        )
 
 
 def is_postcondition_abort(error: BaseException) -> bool:
     """Whether ``error`` is the server's rollback for a failed ``compose()`` postcondition."""
     return type(error).__name__ == "ResponseError" and POSTCONDITION_ABORT_TEXT in str(error)
+
+
+def is_statement_timeout(error: BaseException) -> bool:
+    """Whether ``error`` is the server stopping a statement at its time limit.
+
+    The server undoes the statement before it replies. A client-side socket timeout has another
+    type and proves nothing, because the server may still be running the statement.
+    """
+    return type(error).__name__ == "ResponseError" and str(error) == STATEMENT_TIMEOUT_TEXT
+
+
+#: Server rejections of a statement that were probed on engine 6.4 and observed to
+#: leave no trace of the same command's writes; anything else stays ambiguous.
+_STATEMENT_REJECTED_PATTERNS = (
+    re.compile(
+        r"(?:Invalid input .+?: expected .+|Unexpected clause following \w+), errCtx: .*, pos \d+",
+        re.DOTALL,
+    ),
+    re.compile(r"Unknown function '[^'\s]+'"),
+    re.compile(r"'[^'\s]+' not defined"),
+    re.compile(r"Parameter \S+ not found"),
+    re.compile(r"unique constraint violation on node of type [^'\s]+"),
+    re.compile(
+        r"mandatory constraint violation: node with label [^'\s]+ missing property [^'\s]+"
+    ),
+    re.compile(re.escape("ArgumentError: step argument to range() can't be 0")),
+    re.compile(re.escape("Type mismatch: expected String or Null but was Integer")),
+    re.compile(re.escape("Division by zero")),
+    re.compile(
+        re.escape(
+            "Property values can only be of primitive types or arrays of primitive types"
+        )
+    ),
+    re.compile(r"Cannot merge node using null property value for key '[^'\s]+'"),
+)
+
+
+def is_statement_rejected(error: BaseException) -> bool:
+    """Whether ``error`` is a server rejection that proves the statement wrote nothing.
+
+    Only an exact allowlisted server text counts: the server rolls the whole command back, writes
+    made before the failure included, while anything unrecognised stays ambiguous.
+    """
+    if type(error).__name__ != "ResponseError":
+        return False
+    text = str(error)
+    return any(pattern.fullmatch(text) for pattern in _STATEMENT_REJECTED_PATTERNS)

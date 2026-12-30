@@ -55,11 +55,11 @@ def test_full_trajectory_keeps_distinct_nodes_and_folds_to_computed_head(live_re
         _entity_and_episode(test_neo4j_repo, entity=ent, episode=ep)
 
     live_repo.record_assertion(_obs(entity=ent, episode=e0, operation="absolute", value=20,
-                                    stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"))
+                                    stated_span="I own 20 rare coins", when="2026-07-01T00:00:00+00:00"), read_epoch=0)
     live_repo.record_assertion(_obs(entity=ent, episode=e1, operation="absolute", value=37,
-                                    stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"))
+                                    stated_span="now I have 37 rare coins", when="2026-07-02T00:00:00+00:00"), read_epoch=0)
     live_repo.record_assertion(_obs(entity=ent, episode=e2, operation="delta", value=-17,
-                                    stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"))
+                                    stated_span="I gave 17 rare coins away", when="2026-07-03T00:00:00+00:00"), read_epoch=0)
 
     rows = live_repo.materializable_assertions_for_entity(ent)
     assert len(rows) == 3, rows                                  # no value-collapse: 3 distinct nodes
@@ -85,9 +85,9 @@ def test_two_distinct_same_value_episodes_are_two_nodes_not_ambiguous(live_repo,
 
     when = "2026-07-02T00:00:00+00:00"
     live_repo.record_assertion(_obs(entity=ent, episode=e0, operation="absolute", value=37,
-                                    stated_span="I have 37 rare coins", when=when))
+                                    stated_span="I have 37 rare coins", when=when), read_epoch=0)
     live_repo.record_assertion(_obs(entity=ent, episode=e1, operation="absolute", value=37,
-                                    stated_span="I own 37 rare coins", when=when))
+                                    stated_span="I own 37 rare coins", when=when), read_epoch=0)
 
     rows = live_repo.materializable_assertions_for_entity(ent)
     assert len(rows) == 2, rows                                  # two distinct observation nodes

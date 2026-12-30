@@ -29,6 +29,14 @@ _POST_PUBLISH_CALL_TIMEOUT_S = 60.0
 # Edge fact repair — best-effort LLM rewrite of synthetic facts
 # ---------------------------------------------------------------------------
 
+async def _write_edge_facts(ctx: EnrichmentContext, updates: list[dict[str, str]]) -> None:
+    """Write ``updates`` under the worker's claim. Raises ``FenceLost``; callers must not catch it."""
+    fence = (
+        {} if ctx.claim_fence is None else {"claim": ctx.claim_fence, "gate": ctx.gate_fence}
+    )
+    await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates, **fence)
+
+
 async def _repair_synthetic_edge_facts(
     ctx: EnrichmentContext,
     extracted_edges: list[Any],
@@ -58,7 +66,7 @@ async def _repair_synthetic_edge_facts(
             if uuid and fact:
                 updates.append({"uuid": uuid, "fact": fact, "fact_source": "original"})
         if updates:
-            await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+            await _write_edge_facts(ctx, updates)
         return
 
     repaired: list[str | None]
@@ -86,8 +94,8 @@ async def _repair_synthetic_edge_facts(
                 "Edge fact repair LLM call timed out (best-effort) episode_id=%s", ctx.episode_uuid
             )
             repaired = [None] * len(synthetic_edges)
-        except Exception:
-            logger.debug("Edge fact repair LLM call failed", exc_info=True)
+        except Exception as failure:  # noqa: BLE001 - best effort, log type only
+            logger.debug("Edge fact repair LLM call failed error=%s", type(failure).__name__)
             repaired = [None] * len(synthetic_edges)
 
     # Build bulk update list
@@ -125,7 +133,7 @@ async def _repair_synthetic_edge_facts(
             })
 
     if updates:
-        await asyncio.to_thread(ctx.graph_adapter.update_edge_facts, updates)
+        await _write_edge_facts(ctx, updates)
 
     # #878: count what was written, so a rejected model answer counts as a fallback.
     repaired_count = sum(1 for u in updates if u["fact_source"] == "llm_repaired")
@@ -265,7 +273,7 @@ def _anchor_to_structural_entities(
             )
     except GraphOperationNotImplemented:
         raise
-    except Exception:
-        logger.debug("Structural anchoring failed (non-fatal) episode=%s", ctx.episode_uuid, exc_info=True)
+    except Exception as failure:  # noqa: BLE001 - best effort, log type only
+        logger.debug("Structural anchoring failed (non-fatal) episode=%s error=%s", ctx.episode_uuid, type(failure).__name__)
 
     return counts

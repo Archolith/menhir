@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from menhir.domain.merge_eligibility import MergeEligibility
+    from menhir.infrastructure.graph_backend import GraphBackend
 
 from menhir.domain import merge_delta as md
 from menhir.domain.recall_visibility import memory_retired_cypher
@@ -30,6 +31,7 @@ from menhir.infrastructure.correlation_queries_core import (
 from menhir.infrastructure.correlation_queries_edges import CorrelationEdgeMixin
 from menhir.infrastructure.correlation_queries_eligibility import CorrelationEligibilityMixin
 from menhir.infrastructure.correlation_queries_snapshots import CorrelationSnapshotMixin
+from menhir.infrastructure.correlation_queries_split import CorrelationSplitMixin
 from menhir.infrastructure.correlation_queries_merge_state import CorrelationMergeStateMixin
 from menhir.infrastructure.correlation_queries_merge import CorrelationMergeMixin
 from menhir.infrastructure.correlation_queries_vetoes import CorrelationVetoMixin
@@ -66,14 +68,16 @@ class CorrelationRepository(
     CorrelationEdgeMixin,
     CorrelationEligibilityMixin,
     CorrelationSnapshotMixin,
+    CorrelationSplitMixin,
     CorrelationMergeStateMixin,
     CorrelationMergeMixin,
     CorrelationVetoMixin,
 ):
     """Neo4j operations for semantic correlation between entities."""
 
-    def __init__(self, neo4j: Any) -> None:
+    def __init__(self, neo4j: Any, *, _backend: GraphBackend | None = None) -> None:
         self._neo4j = neo4j
+        self._backend = _backend
 
     _INELIGIBLE_ROLE_BASE = (
         f"(n.structure_role IS NOT NULL) OR NOT ({non_derived_view_cypher('n')}) OR "
@@ -96,12 +100,10 @@ class CorrelationRepository(
         r")$"
     )
 
+    # `=~` must match the whole name on both engines: FalkorDB matches anywhere, so the pattern is
+    # anchored with ^...$.
     _INELIGIBLE_ROLE_PREDICATE = _INELIGIBLE_ROLE_BASE + "(n.name =~ $ineligible_path_regex)"
 
     @property
     def _ineligible_role_predicate(self) -> str:
-        if isinstance(self._neo4j, FalkorLiteRepository):
-            return self._INELIGIBLE_ROLE_BASE + (
-                "(size(string.matchRegEx(n.name, $ineligible_path_regex)) > 0)"
-            )
         return self._INELIGIBLE_ROLE_PREDICATE

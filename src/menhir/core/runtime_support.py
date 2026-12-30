@@ -32,6 +32,9 @@ class RuntimeState:
     init_extensions: RuntimeExtensions | None = None
     startup_runtime_task: asyncio.Task[None] | None = None
     orphan_recovery_task: asyncio.Task[None] | None = None
+    unmatched_history_clear_task: asyncio.Task[None] | None = None
+    self_release_task: asyncio.Task[None] | None = None
+    keyword_warm_task: asyncio.Task[None] | None = None
     shutdown_task: asyncio.Task[None] | None = None
     flagged_bootstrap_reads: dict[_BootstrapReceiptKey, str] = field(default_factory=dict)
     _flagged_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
@@ -45,6 +48,9 @@ class RuntimeState:
         self.init_extensions = None
         self.startup_runtime_task = None
         self.orphan_recovery_task = None
+        self.unmatched_history_clear_task = None
+        self.self_release_task = None
+        self.keyword_warm_task = None
         self.shutdown_task = None
         with self._flagged_lock:
             self.flagged_bootstrap_reads = {}
@@ -99,6 +105,15 @@ class RuntimeContext:
 
 _state = RuntimeState()
 _init_lock = asyncio.Lock()
+
+
+def _graphiti_search_driver(built: object) -> tuple[object, object] | None:
+    """The Graphiti driver and its search operations, or None when Graphiti is unavailable."""
+    graphiti = getattr(getattr(built, "graphiti_client", None), "client", None)
+    driver = getattr(graphiti, "driver", None)
+    if driver is None:
+        return None
+    return driver, getattr(driver, "search_ops", None)
 
 
 def _annotate_runtime_failures(failures: list[str], settings: MemorySettings) -> list[str]:

@@ -7,6 +7,7 @@ durable state of BOTH the source row and the projection work row after the attem
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -14,13 +15,16 @@ from typing import Any
 import pytest
 
 from menhir.domain.projection import ProjectionDefinition, ProjectionTarget
-from menhir.domain.projection_lifecycle import StaleProjectionDefinitionError
+from menhir.domain.projection_lifecycle import (
+    StaleProjectionDefinitionError,
+    StaleProjectionWorkError,
+)
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.falkor_atomic import FalkorAtomicWriteRolledBack
 from menhir.infrastructure.falkor_backend.projection_lifecycle import (
     FalkorProjectionLifecycleRepository,
 )
-from menhir.infrastructure.projection_lifecycle_repository_encoding import _work_key
+from menhir.infrastructure.projection_lifecycle_repository_encoding import _target_json, _work_key
 
 pytestmark = pytest.mark.online
 
@@ -228,6 +232,7 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         DecisionTimeline,
         _materialize,
     )
+    from menhir.extensions import ExtensionViewRepository
     from menhir.infrastructure.view_repository import ViewRepository
 
     views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
@@ -245,7 +250,8 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         token,
         derivation_id="deriv-1",
         materialize=lambda tx, tok: _materialize(
-            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+            ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok
         ),
     )
     current = timeline.current(namespace="tenant-a", project="proj")
@@ -265,7 +271,8 @@ def test_decision_timeline_view_commits_atomically_with_its_certification_receip
         token2,
         derivation_id="deriv-2",
         materialize=lambda tx, tok: _materialize(
-            ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok
+            ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok
         ),
     )
     current2 = timeline.current(namespace="tenant-a", project="proj")
@@ -296,6 +303,7 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
         ProjectionLifecycleCorruptionError,
         StaleProjectionWorkError,
     )
+    from menhir.extensions import ExtensionViewRepository
     from menhir.infrastructure.view_repository import ViewRepository
 
     views = ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND})
@@ -311,7 +319,8 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
 
     # 1. Stale snapshot: mutate the decision row after _materialize snapshotted it.
     def materialize_then_mutate(tx: Any, tok: Any) -> str:
-        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        digest = _materialize(ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok)
         falkor_repo.execute(
             "MATCH (n:ExampleProjectDecision {decision_id: 'd1'}) SET n.decision = 'Mutated'"
         )
@@ -325,7 +334,8 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
     # 2. Certification fence failure: bump work generation after materialize so cert step fails,
     #    proving FalkorDBLite rolls back the View write staged before the cert step.
     def materialize_then_bump_work(tx: Any, tok: Any) -> str:
-        digest = _materialize(ViewRepository(tx, kinds={VIEW_KIND.name: VIEW_KIND}), tok)
+        digest = _materialize(ExtensionViewRepository(
+                tx, kinds={VIEW_KIND.name: VIEW_KIND}, namespace=tok.target.namespace), tok)
         falkor_repo.execute(
             "MATCH (w:ProjectionWorkState {work_key: $k}) SET w.generation = w.generation + 1",
             params={"k": tok.work_key},
@@ -336,6 +346,67 @@ def test_view_commit_rolls_back_both_view_and_receipt_on_stale_snapshot_or_cert_
         lifecycle.commit(token, derivation_id="deriv-fenced", materialize=materialize_then_bump_work)
     assert timeline.current(namespace="tenant-a", project="proj") is None
     assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
+
+
+@pytest.mark.parametrize("finished", [False, True], ids=["open", "finished"])
+def test_an_erase_during_an_extension_fold_rolls_the_commit_back(
+    falkor_repo: FalkorLiteRepository, finished: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+    from datetime import date
+
+    from examples.decision_timeline import (
+        DEFINITION, EXTENSION, VIEW_KIND, Decision, DecisionTimeline,
+    )
+    from menhir.domain.projection_lifecycle import StaleProjectionWorkError
+    from menhir import extensions as extension_module
+    from menhir.extensions import RuntimeExtensions
+    from menhir.infrastructure.publish_fence import CopyFenced
+    from menhir.infrastructure.view_repository import ViewRepository
+
+    timeline = DecisionTimeline(  # type: ignore[arg-type]
+        falkor_repo, ViewRepository(falkor_repo, kinds={VIEW_KIND.name: VIEW_KIND}))
+    timeline.initialize()
+    timeline.put(
+        namespace="tenant-a", project="proj",
+        decision=Decision("d1", date(2026, 12, 4), "Erased", "adr-1"),
+    )
+    lifecycle = FalkorProjectionLifecycleRepository(falkor_repo)
+    (token,) = lifecycle.pending(definition_id=DEFINITION.definition_id, definition_version=1)
+    erase = {"on": True}
+
+    def fence(ops: list[str]) -> None:
+        falkor_repo.execute(
+            "MERGE (f:EvidenceNamespaceFence {namespace_key: 'tenant-a'}) "
+            "SET f.erasing_ops = $ops, f.erasure_epoch = coalesce(f.erasure_epoch, 0) + 1",
+            params={"ops": ops},
+        )
+
+    def materialize(views: Any, tok: Any) -> str:
+        digest = EXTENSION.materialize(views, tok)
+        if erase["on"]:
+            fence(["op-1"])
+            if finished:
+                fence([])
+        return digest
+
+    monkeypatch.setattr(extension_module, "_process_registry", extension_module._UNBOUND)
+    registry = RuntimeExtensions((replace(EXTENSION, materialize=materialize),))
+    (worker,) = registry.projection_workers()
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.commit(token, derivation_id="d1", materialize=worker.materializer)
+    assert timeline.current(namespace="tenant-a", project="proj") is None
+    assert falkor_repo.execute("MATCH (r:ProjectionDerivationReceipt) RETURN r") == []
+
+    erase["on"] = False
+    if not finished:
+        with pytest.raises(CopyFenced):
+            lifecycle.commit(token, derivation_id="d2", materialize=worker.materializer)
+        fence([])
+    assert lifecycle.pending(
+        definition_id=DEFINITION.definition_id, definition_version=1) == (token,)
+    lifecycle.commit(token, derivation_id="d3", materialize=worker.materializer)
+    assert timeline.current(namespace="tenant-a", project="proj") is not None
 
 
 def test_falkor_corrupt_generation_does_not_starve_valid_work(falkor_repo: FalkorLiteRepository) -> None:
@@ -365,3 +436,97 @@ def test_falkor_changed_receipt_invalidates_certificate(falkor_repo: FalkorLiteR
     )
     assert result.state == "stale"
     assert "derivation_receipt_id_mismatch" in result.reason
+
+
+def _work_generation_and_target_json(
+    falkor_repo: FalkorLiteRepository, work_key: str,
+) -> dict[str, Any]:
+    rows = falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "RETURN w.generation AS generation, w.target_json AS target_json",
+        {"work_key": work_key},
+    )
+    return dict(rows[0])
+
+
+def test_a_quarantined_hold_is_superseded_by_dirty_targets(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation, w.target_json = '{'",
+        {"work_key": work_key},
+    )
+    (token,) = lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert token.generation == 2
+    row = _work_generation_and_target_json(falkor_repo, work_key)
+    assert row["generation"] == 2
+    assert row["target_json"] == _target_json(_target())
+
+
+def test_a_quarantined_hold_is_superseded_by_reconcile_all_targets(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    canonical = _target_json(_target())
+    pretty = json.dumps(json.loads(canonical), indent=2)
+    assert pretty != canonical
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation, w.target_json = $pretty",
+        {"work_key": work_key, "pretty": pretty},
+    )
+    (token,) = lifecycle.reconcile_all_targets(definition, [])
+    assert token.generation == 2
+    assert token.target_present is False
+    row = _work_generation_and_target_json(falkor_repo, work_key)
+    assert row["generation"] == 2
+    assert row["target_json"] == canonical
+
+
+def test_a_retained_hold_without_quarantine_is_not_superseded(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version",
+        {"work_key": work_key},
+    )
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert _work_generation_and_target_json(falkor_repo, work_key)["generation"] == 1
+
+
+def test_a_hold_quarantined_at_an_older_generation_is_still_retained(
+    falkor_repo: FalkorLiteRepository,
+) -> None:
+    lifecycle = _published(falkor_repo)
+    definition = _definition()
+    lifecycle.dirty_targets(definition, [_target()], reason="first")
+    work_key = _work_key(definition.definition_id, _target())
+    falkor_repo.execute(
+        "MATCH (w:ProjectionWorkState {work_key: $work_key}) "
+        "SET w.review_generation = w.generation, "
+        "w.review_definition_version = w.definition_version, "
+        "w.quarantine_generation = w.generation - 1",
+        {"work_key": work_key},
+    )
+    with pytest.raises(StaleProjectionWorkError):
+        lifecycle.dirty_targets(definition, [_target()], reason="second")
+    assert _work_generation_and_target_json(falkor_repo, work_key)["generation"] == 1

@@ -96,6 +96,8 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "episodic_type_idx",
     "episodic_scope_idx",
     "episodic_processing_state_idx",
+    # Recall labels, provenance and pins look the queue twin up by it; FalkorDB scanned every episode.
+    "episodic_resolved_episode_uuid_idx",
     "entity_bootstrap_scope_idx",
     "episodic_bootstrap_scope_idx",
     "episode_uuid",
@@ -128,6 +130,12 @@ PHASE_ONE_REQUIRED_INDEXES = (
     "metric_view_current_idx",
     "metric_source_idx",
     "metric_receipt_op_idx",
+    # Erased retry keys (ADR 0028) are merged and looked up on record_key. Required so an existing
+    # install gets the indexes; without them every lookup scans all records.
+    "erased_retry_key_record_key_idx",
+    "erased_retry_key_op_id_idx",
+    # Recall labels (#1672) look turns up by id on every recall; without the index FalkorDB scans them all.
+    "turn_evidence_turn_id_idx",
     # CF-257: SHOW INDEXES also reports the backing RANGE indexes for uniqueness
     # constraints under the constraint names. Keep all three constraints in the
     # readiness set, otherwise an upgraded installation with every legacy index online
@@ -150,6 +158,16 @@ PHASE_ONE_REQUIRED_INDEXES = (
     # Structure-name serialisation lock node (see structure_write_fence.lock_structure_project).
     "structure_name_lock_unique",
 )
+
+def reported_constraint_type(value: object) -> str:
+    """A ``SHOW CONSTRAINTS`` type under one name, whichever Cypher version the database defaults to.
+
+    A new Neo4j 2026 database defaults to Cypher 25, which reports ``NODE_PROPERTY_UNIQUENESS``;
+    Cypher 5 reports the same constraint as ``UNIQUENESS``.
+    """
+    name = str(value or "")
+    return "UNIQUENESS" if name == "NODE_PROPERTY_UNIQUENESS" else name
+
 
 # Name, constraint type, entity type, labels/types, ordered properties. Index names alone are not
 # sufficient readiness evidence: Neo4j permits an ordinary RANGE index to use the prospective
@@ -278,6 +296,9 @@ def _node_index_queries() -> list[str]:
             # Erase markers (G-q) are probed by uuid on every guarded write and by op_id on release.
             "CREATE INDEX erasure_marker_subject_uuid_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.subject_uuid)",
             "CREATE INDEX erasure_marker_op_id_idx IF NOT EXISTS FOR (n:ErasureMarker) ON (n.op_id)",
+            # Erased retry keys are merged on record_key (ADR 0028 decision 2).
+            "CREATE INDEX erased_retry_key_record_key_idx IF NOT EXISTS FOR (n:ErasedRetryKey) ON (n.record_key)",
+            "CREATE INDEX erased_retry_key_op_id_idx IF NOT EXISTS FOR (n:ErasedRetryKey) ON (n.op_id)",
         ]
     )
     # :Todo and its owned :TodoLocation value objects. Before these, :Todo had no

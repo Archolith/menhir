@@ -1,4 +1,4 @@
-"""Timeline pages/anchors, session neighbors, explorer, and retire nomination.
+"""Timeline pages/anchors, session neighbors, and retire nomination.
 
 Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 """
@@ -7,10 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from menhir.infrastructure.graph_repository_contracts import ExplorerRepositoryContract
 
 class TimelineMixin:
-    """Timeline pages/anchors, session neighbors, explorer, and retire nomination."""
+    """Timeline pages/anchors, session neighbors, and retire nomination."""
 
     def stale_anchored_memories(
         self,
@@ -125,11 +124,6 @@ class TimelineMixin:
             LIMIT $limit
         """
         return self._store.execute(query, params=params)
-
-    def explorer(self) -> ExplorerRepositoryContract:
-        from menhir.infrastructure.falkor_backend.explorer import FalkorExplorerRepository
-
-        return FalkorExplorerRepository(self._store)
 
     def nominate_retire_candidates(
         self,

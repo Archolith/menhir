@@ -8,10 +8,16 @@ import sqlite3
 import time
 from typing import Any, Awaitable, Callable, TypeVar, cast
 
+from menhir.infrastructure.http_reply import reply_lost
 from menhir.infrastructure.openai_rate_limit import await_with_backoff_aware_timeout
 from menhir.infrastructure.telemetry.helpers import _safe_preview_of, _size_of, _utc_now_iso
 from menhir.infrastructure.telemetry.store import McpTelemetryStore, telemetry_store
-from menhir.core.request_context import get_request_session, get_request_tier
+from menhir.core.request_context import (
+    bind_call_time_limit,
+    get_request_session,
+    get_request_tier,
+    reset_call_time_limit,
+)
 from menhir.mcp.service_access import McpOAuthInvocationDenied
 
 #: Execution stage, so a failed row says WHERE it failed (CF-29).
@@ -71,7 +77,7 @@ def _caller_identity() -> tuple[str | None, str | None, str | None, str | None]:
 T = TypeVar("T")
 logger = logging.getLogger(__name__)
 
-DEFAULT_MCP_TIMEOUT = int(os.getenv("MENHIR_MCP_TIMEOUT", "120"))
+DEFAULT_MCP_TIMEOUT = int(os.getenv("MENHIR_MCP_TIMEOUT", "120").strip() or "120")
 
 #: Stand-in preview for a call refused before the authorization gates published its arguments
 #: (CF-118). A marker rather than NULL: NULL would be indistinguishable from a caller that sent
@@ -85,6 +91,12 @@ _GRAPH_UNREACHABLE_ERRORS = frozenset(
 
 #: Backend HTTP statuses that mean "try again later", not "the request was wrong" (#669 review).
 _BACKEND_RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
+
+#: Said of a write that ended without an answer. Retrying it blindly can store it twice (#1810).
+_WRITE_OUTCOME_UNKNOWN = (
+    "The outcome is unknown: the change may already have been made, or may still be running. "
+    "Check before trying again."
+)
 
 
 def _graph_unreachable(exc: BaseException) -> bool:
@@ -109,19 +121,31 @@ def _backend_unreachable(exc: BaseException) -> bool:
     )
 
 
+def _timed_out(exc: BaseException) -> bool:
+    import httpx
+
+    return isinstance(exc, httpx.TimeoutException)
+
+
 def _telemetry_store_busy(exc: BaseException) -> bool:
     low = str(exc).lower()
     return isinstance(exc, sqlite3.OperationalError) and ("locked" in low or "busy" in low)
 
 
-def failure_code(exc: BaseException | None) -> str:
-    """The #669 error code for a failure; ``None`` means the call timed out."""
+def failure_code(exc: BaseException | None, *, writes: bool = False) -> str:
+    """The #669 error code for a failure; ``None`` means the call timed out.
+
+    ``unavailable`` tells a client that trying again is safe, so a write whose reply was lost is
+    ``timeout`` instead.
+    """
     if exc is None:
         return "timeout"
     if isinstance(exc, McpToolRefusal):
         return exc.code
     if isinstance(exc, PermissionError):
         return "access_denied"
+    if reply_lost(exc) and (writes or _timed_out(exc)):
+        return "timeout"
     if _graph_unreachable(exc) or _backend_unreachable(exc) or _telemetry_store_busy(exc):
         return "unavailable"
     if isinstance(exc, json.JSONDecodeError):  # a malformed server response, not bad input
@@ -135,11 +159,11 @@ def failure_code(exc: BaseException | None) -> str:
 ErrorResultBuilder = Callable[[str, str, "str | None", bool], Any]
 
 
-def _diagnose_failure(operation: str, exc: Exception) -> str:
+def _diagnose_failure(operation: str, exc: Exception, *, writes: bool = False) -> str:
     """Turn an INFRASTRUCTURE exception into an actionable, caller-facing message, so a degraded
     server explains WHAT is wrong instead of surfacing a bare exception. Non-infra errors keep the
     plain ``Type: message`` form (callers and existing tests rely on it), so this only enriches the
-    two failure modes a caller cannot otherwise diagnose from the client side."""
+    failure modes a caller cannot otherwise diagnose from the client side."""
     text = str(exc)
     if _telemetry_store_busy(exc):
         return (
@@ -152,6 +176,12 @@ def _diagnose_failure(operation: str, exc: Exception) -> str:
         return (
             f"{operation}: graph store (Neo4j) is unreachable or timed out. The server is DEGRADED; "
             f"check the remote graph endpoint. (original: {type(exc).__name__}: {text})"
+        )
+    if reply_lost(exc):
+        advice = _WRITE_OUTCOME_UNKNOWN if writes else "Try again."
+        return (
+            f"{operation}: the Menhir server did not answer before the connection ended. {advice} "
+            f"(original: {type(exc).__name__}: {text})"
         )
     if _backend_unreachable(exc):
         return (
@@ -172,6 +202,8 @@ def _telemetry_error(exc: Exception) -> str:
         return "SQLiteOperationalError: telemetry store busy/locked"
     if _graph_unreachable(exc):
         return f"{type(exc).__name__}: graph store unavailable"
+    if reply_lost(exc):
+        return f"{type(exc).__name__}: reply lost"
     if _backend_unreachable(exc):
         return f"{type(exc).__name__}: backend unavailable"
     return type(exc).__name__
@@ -220,13 +252,15 @@ async def track_mcp_call(
     error_mapper: Callable[[str], T] | None = None,
     effective_payload: Callable[[], Any | None] | None = None,
     error_result: ErrorResultBuilder | None = None,
+    writes: bool = False,
 ) -> T:
     """Measure and persist one MCP call around an async runner.
 
     Returns an error instead of raising so Claude always gets a response. With ``error_result``
     (tools, #669) every failure is built by it: one shape, flagged ``isError``. Without it
     (resources) a failure is an ``error_mapper`` value or an ``Error: ...`` string.
-    Applies an async timeout (default 120s) to prevent indefinite hangs.
+    Applies an async timeout (default 120s) to prevent indefinite hangs. ``writes`` marks a call
+    that may change something: ending without an answer is then reported as an unknown outcome.
 
     ``payload`` is used only for sizing and a privacy-minimized preview. Tool callers may provide
     ``effective_payload`` to publish the structural arguments only after authorization, allowlist
@@ -290,6 +324,7 @@ async def track_mcp_call(
     # runner that swaps or clears it must not change who the row says invoked the call.
     client_name, client_id, session_id, tier = _caller_identity()
 
+    limit_token = bind_call_time_limit(timeout)
     try:
         result = await await_with_backoff_aware_timeout(runner(), timeout_s=timeout)
     except asyncio.TimeoutError:
@@ -300,6 +335,8 @@ async def track_mcp_call(
             "synchronous store call (a locked telemetry DB or an unreachable graph) can block the "
             "event loop so the call cannot return sooner. Check server health."
         )
+        if writes:
+            error_msg = f"{error_msg} {_WRITE_OUTCOME_UNKNOWN}"
         logger.error("%s (duration=%dms)", error_msg, duration_ms)
         namespace, node_uuid = _resolved_lineage()
         try:
@@ -332,7 +369,7 @@ async def track_mcp_call(
     except Exception as exc:
         completed_at = _utc_now_iso()
         duration_ms = int((time.perf_counter() - started) * 1000)
-        error_msg = _diagnose_failure(operation, exc)
+        error_msg = _diagnose_failure(operation, exc, writes=writes)
         if isinstance(exc, McpToolRefusal):
             logger.info("MCP %s/%s refused after %dms: %s", kind, operation, duration_ms, exc)
         else:
@@ -377,7 +414,7 @@ async def track_mcp_call(
             if isinstance(exc, McpToolAccessDenied):
                 # Keep the plain PermissionError wording clients and the deploy smoke probe know.
                 return cast(T, error_result("access_denied", f"PermissionError: {exc}", None, False))
-            return cast(T, error_result(failure_code(exc), error_msg, None, False))
+            return cast(T, error_result(failure_code(exc, writes=writes), error_msg, None, False))
         if isinstance(exc, McpToolRefusal):
             from mcp.types import CallToolResult, TextContent
 
@@ -401,6 +438,8 @@ async def track_mcp_call(
         if error_mapper is not None:
             return error_mapper(error_msg)
         return cast(T, f"Error: {error_msg}")
+    finally:
+        reset_call_time_limit(limit_token)
 
     completed_at = _utc_now_iso()
     duration_ms = int((time.perf_counter() - started) * 1000)

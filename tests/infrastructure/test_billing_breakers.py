@@ -145,7 +145,7 @@ def clock(monkeypatch: pytest.MonkeyPatch):
 
 async def _open_embed_for_billing(client: GraphitiClient, inner: _FakeEmbedder) -> None:
     inner.error = _quota_429
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await client.embed_query("q")
     assert client.circuit_breaker_snapshots()["embed"]["reason"] == QUOTA_REASON_CODE
     inner.error = None
@@ -160,7 +160,7 @@ async def test_embed_billing_refusal_during_ingest_opens_embed_not_llm(error, cl
     inner = _FakeEmbedder(error)
     client = _client(inner)
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await _add(client)
 
     snaps = client.circuit_breaker_snapshots()
@@ -291,7 +291,7 @@ async def _billing_open(breaker: CircuitBreaker) -> None:
     async def refuse():
         raise _quota_429()
 
-    with pytest.raises(Exception):
+    with pytest.raises(ProviderQuotaExhaustedError):
         await breaker.call(refuse)
     assert breaker.state_snapshot()["reason"] == QUOTA_REASON_CODE
 

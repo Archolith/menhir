@@ -17,6 +17,8 @@ REST_ROUTE_TOOLS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/recall"): "recall_memories",
     ("POST", "/api/recall/history"): "recall_history",
     ("POST", "/api/recall/timeline"): "recall_timeline",
+    ("POST", "/api/entities/profile"): "get_entity_profile",
+    ("POST", "/api/entities/list"): "list_entities",
     ("GET", "/api/scalar-authority/{view_uuid}/contributors"): "get_scalar_view_items",
     ("GET", "/api/scalar-views/{view_uuid}/items"): "get_scalar_view_items",
     ("GET", "/api/bootstrap/flagged"): "read_flagged_memories",
@@ -59,15 +61,6 @@ def _is_restricted() -> bool:
     return contracts.get_request_tool_allowlist() is not None or bool(
         contracts.get_client_tool_allowlist()
     )
-
-
-def refuse_restricted_client(surface: str) -> None:
-    """Refuse any client with a tool allowlist from a surface that maps to no tool."""
-    if _is_restricted():
-        raise HTTPException(
-            status_code=403,
-            detail=f"the {surface} maps to no tool and is refused for clients with a tool allowlist",
-        )
 
 
 async def enforce_route_tool_allowlist(request: Request) -> None:

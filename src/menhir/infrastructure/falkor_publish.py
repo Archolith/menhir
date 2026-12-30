@@ -8,8 +8,8 @@ and nothing is sent until the whole publish is one composed command. That comman
 
 * re-checks the claim in a guard (``publish_fence.publish_guard``) and, on a veto, writes nothing
   and returns the reason;
-* writes everything else, with the pending-finalize and commit counts as postconditions whose
-  failure rolls the whole command back;
+* writes everything else, with Graphiti MENTIONS and saved-fact link counts, the pending-finalize
+  count and the commit count as postconditions whose failure rolls the whole command back;
 * carries a per-dispatch token guard, so an outcome can be settled after an interrupted dispatch.
 
 This module is the publish adapter: it owns the publish-specific limits and the settling of an
@@ -17,8 +17,8 @@ uncertain commit. Claim checks live in ``publish_fence``; the namespace lock tha
 publish against an erase is taken by the Falkor session in ``falkor``. It imports neither, so it
 stays outside their import cycle.
 
-Graphiti never reads the rows of its saves on Falkor, so capturing them needs no fork change.
-A statement whose rows a caller does inspect fails closed through ``DeferredRows``.
+A captured statement has no result yet, so ``run`` returns ``None``. The fork's edge save reads
+that as "rows not available" and skips its report of edges another writer deleted.
 """
 
 from __future__ import annotations
@@ -27,16 +27,17 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from menhir.infrastructure.falkor_atomic import (
     MAX_ATOMIC_WRITE_STEPS,
     CommandLimits,
     CommandOutcome,
-    DeferredRows,
+    FalkorCommandAborted,
     FalkorCommandPlan,
     FalkorCommandTooLarge,
-    is_postcondition_abort,
 )
+from menhir.infrastructure.own_thread import on_own_thread
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +53,11 @@ PUBLISH_LIMITS = CommandLimits(max_steps=MAX_ATOMIC_WRITE_STEPS, max_bytes=MAX_P
 #: How long the settle barrier may wait for an in-flight publish before the outcome is unknown.
 SETTLE_TIMEOUT_S = 60.0
 
-#: Settles an interrupted dispatch. It is a write, so it runs only after any publish command the
-#: server already received; it then reads whether the claim links this twin. When the claim is not
-#: linked it leaves this dispatch's token on the queue node, and the dispatch guard refuses that
-#: command if it reaches the server later. Either way the answer cannot change afterwards.
+#: Settles an interrupted dispatch. It is a write, so it never overlaps the publish command; it
+#: reads whether the claim links this twin. It can run before a command the server has already
+#: received. When the claim is not linked it leaves this dispatch's token on the queue node, and
+#: the dispatch guard refuses that command when it runs. Either way the answer cannot change
+#: afterwards.
 SETTLE_CYPHER = (
     "OPTIONAL MATCH (q:Episodic {uuid: $q_uuid}) "
     "WITH q, coalesce(q.resolved_episode_uuid = $episode_uuid, false) AS linked "
@@ -113,13 +115,6 @@ class FalkorPublishNotComposed(RuntimeError):
     """A fenced Falkor publish hook ran outside the one-command publish."""
 
 
-class _CapturedResult:
-    """Graphiti awaits ``tx.run`` and ignores the result; reading it is a hard error."""
-
-    def data(self) -> DeferredRows:
-        return DeferredRows()
-
-
 def _merged_entity_saves(
     statements: Sequence[tuple[str, dict[str, object]]],
 ) -> list[tuple[str, dict[str, object]]]:
@@ -148,6 +143,49 @@ def _merged_entity_saves(
     return [(query, {"nodes": nodes}) for wave in waves for query, nodes in wave.items()]
 
 
+#: The other parameter of the fork's save of new and loaded edges in one statement.
+_LOADED_UUIDS = "loaded_uuids"
+
+
+def _link_rows(params: dict[str, object], key: str) -> list[object] | None:
+    """The rows of one Graphiti link save statement, or None for another statement."""
+    if set(params) - {_LOADED_UUIDS} != {key}:
+        return None
+    rows = params[key]
+    return rows if isinstance(rows, list) else None
+
+
+@lru_cache(maxsize=1)
+def _loaded_edge_save_query() -> str:
+    """The fork's save of a batch that holds only loaded edges."""
+    from graphiti_core.driver.driver import GraphProvider
+    from graphiti_core.models.edges.edge_db_queries import get_entity_edge_save_bulk_query
+
+    return str(get_entity_edge_save_bulk_query(GraphProvider.FALKORDB, stored=True))
+
+
+def _loaded_edge_uuids(query: str, params: dict[str, object], rows: list[object]) -> set[object]:
+    """The facts this statement updates only if they still exist, so a missing one is no failure."""
+    if query == _loaded_edge_save_query():
+        return {row.get("uuid") for row in rows if isinstance(row, dict)}
+    loaded = params.get(_LOADED_UUIDS)
+    return set(loaded) if isinstance(loaded, list) else set()
+
+
+def _link_endpoints_saved(row: object, saved_uuids: set[str]) -> bool:
+    """Whether both endpoints of a saved-fact row are entity nodes saved in this command."""
+    if not isinstance(row, dict):
+        return False
+    source = row.get("source_node_uuid")
+    target = row.get("target_node_uuid")
+    return (
+        isinstance(source, str)
+        and isinstance(target, str)
+        and source in saved_uuids
+        and target in saved_uuids
+    )
+
+
 @dataclass
 class PublishCapture:
     """The transaction Graphiti and the publish fence see during a fenced Falkor publish.
@@ -164,17 +202,87 @@ class PublishCapture:
     fenced: bool = False
     callbacks: list[Callable[[CommandOutcome | None], None]] = field(default_factory=list)
     _captured: int = 0
+    _saved_entity_uuids: set[str] = field(default_factory=set)
 
-    async def run(self, query: str | list[tuple[str, dict[str, object]]], **params: object) -> _CapturedResult:
+    async def run(self, query: str | list[tuple[str, dict[str, object]]], **params: object) -> None:
         statements = _merged_entity_saves(list(query)) if isinstance(query, list) else [(query, params)]
+        for _cypher, statement_params in statements:
+            self._remember_entity_uuids(statement_params)
         for cypher, statement_params in statements:
-            self.capture(str(cypher), statement_params)
-        return _CapturedResult()
+            self._capture_statement(str(cypher), statement_params)
 
-    def capture(self, query: str, params: dict[str, object] | None = None) -> None:
+    def _remember_entity_uuids(self, params: dict[str, object]) -> None:
+        nodes = params.get("nodes")
+        if not isinstance(nodes, list):
+            return
+        for node in nodes:
+            if isinstance(node, dict) and isinstance(node.get("uuid"), str):
+                self._saved_entity_uuids.add(node["uuid"])
+
+    def _capture_statement(self, query: str, params: dict[str, object]) -> None:
+        episodic = _link_rows(params, "episodic_edges")
+        if episodic is not None:
+            self._capture_link_steps(query, params, "episodic_edges", episodic, [])
+            return
+        entity = _link_rows(params, "entity_edges")
+        if entity is not None:
+            loaded = _loaded_edge_uuids(query, params, entity)
+            checked: list[object] = []
+            rest: list[object] = []
+            for row in entity:
+                must_write = _link_endpoints_saved(row, self._saved_entity_uuids) and not (
+                    isinstance(row, dict) and row.get("uuid") in loaded
+                )
+                (checked if must_write else rest).append(row)
+            self._capture_link_steps(query, params, "entity_edges", checked, rest)
+            return
+        self.capture(query, params)
+
+    def _capture_link_steps(
+        self,
+        query: str,
+        params: dict[str, object],
+        key: str,
+        checked: list[object],
+        unchecked: list[object],
+    ) -> None:
+        """Record a link save. Every ``checked`` row must write a link, or the publish rolls back.
+
+        A loaded edge is never checked: when another writer deleted it, it is skipped, as on Neo4j.
+        """
+        if not checked and not unchecked:
+            self.capture(query, {**params, key: []})
+            return
+        if checked:
+            self.capture(
+                query,
+                {**params, key: checked},
+                at_least=len(checked),
+                failure="links_not_written",
+                retryable=True,
+            )
+        if unchecked:
+            self.capture(query, {**params, key: unchecked})
+
+    def capture(
+        self,
+        query: str,
+        params: dict[str, object] | None = None,
+        *,
+        at_least: int | None = None,
+        failure: str | None = None,
+        retryable: bool = False,
+    ) -> None:
         """Record one blind write; its rows are never available to the caller."""
         try:
-            self.plan.write(query, self.clean(dict(params or {})), label=f"captured_{self._captured}")
+            self.plan.write(
+                query,
+                self.clean(dict(params or {})),
+                label=f"captured_{self._captured}",
+                at_least=at_least,
+                failure=failure,
+                retryable=retryable,
+            )
         except FalkorPublishTooLarge:
             raise
         except FalkorCommandTooLarge as exc:
@@ -240,11 +348,14 @@ async def settle_outcome(dispatch: PublishDispatch) -> str:
         "dispatch_id": dispatch.dispatch_id,
     }
     try:
+        # Its own thread: the publish still holds the namespace fence lock, and the writers
+        # waiting for that lock can fill the default pool.
+        settling = on_own_thread("menhir-publish-settle", dispatch.settle, SETTLE_CYPHER, params)
         rows = await asyncio.wait_for(
-            asyncio.shield(asyncio.to_thread(dispatch.settle, SETTLE_CYPHER, params)),
+            asyncio.shield(asyncio.wrap_future(settling)),
             timeout=SETTLE_TIMEOUT_S,
         )
-    except (Exception, asyncio.CancelledError):
+    except Exception:
         logger.exception("Falkor publish settle barrier failed q_uuid=%s", dispatch.q_uuid)
         return SETTLED_UNKNOWN
     if len(rows) != 1:
@@ -272,20 +383,27 @@ async def dispatch_publish(capture: PublishCapture, dispatch: PublishDispatch) -
     """Send the composed publish once and map its reply.
 
     A guard veto raises ``dispatch.veto(reason)`` with nothing written. A failed postcondition is
-    rolled back by the server and raises ``dispatch.veto(failure)``. Any other server error also
-    left nothing behind and is raised as it is. An interrupted dispatch (cancellation, a broken
-    connection) is settled first: a commit returns, a settled non-commit raises the original
-    error, and a failed settle raises ``FalkorPublishOutcomeUnknown`` (a cancellation is always
-    re-raised, after it is settled).
+    rolled back by the server: one failed name raises ``dispatch.veto(failure)``, several raise
+    the aborted error. Any other server error also left nothing behind and is raised as it is. An
+    interrupted dispatch (cancellation, a broken connection) is settled first: a commit returns, a
+    settled non-commit raises the original error, and a failed settle raises
+    ``FalkorPublishOutcomeUnknown`` (a cancellation is always re-raised, after it is settled). A
+    cancellation that arrives during the settle wait is the caller's: the outcome is recorded as
+    unknown, no commit callbacks run, and the cancellation is re-raised.
     """
     query, params = _compose(capture, dispatch)
     try:
         rows = await dispatch.send(query, params)
     except Exception as exc:
         if type(exc).__name__ == "ResponseError":
-            if is_postcondition_abort(exc):
-                raise _abort_error(capture, dispatch) from exc
-            raise  # the server refused the command: a single query leaves nothing behind
+            aborted = capture.plan.abort_for(exc)
+            if aborted is None:
+                raise  # the server refused the command: a single query leaves nothing behind
+            logger.warning(
+                "Falkor publish command aborted q_uuid=%s reason=%s",
+                dispatch.q_uuid, ", ".join(sorted(aborted.failures)),
+            )
+            raise _abort_error(dispatch, aborted) from exc
         await _raise_settled(capture, dispatch, exc)
         return None
     except BaseException as exc:
@@ -298,8 +416,7 @@ async def dispatch_publish(capture: PublishCapture, dispatch: PublishDispatch) -
     return outcome
 
 
-def _abort_error(capture: PublishCapture, dispatch: PublishDispatch) -> Exception:
-    aborted = capture.plan.aborted()
+def _abort_error(dispatch: PublishDispatch, aborted: FalkorCommandAborted) -> Exception:
     if len(aborted.failures) == 1:
         [failure] = aborted.failures
         return dispatch.veto(failure)
@@ -307,7 +424,12 @@ def _abort_error(capture: PublishCapture, dispatch: PublishDispatch) -> Exceptio
 
 
 async def _raise_settled(capture: PublishCapture, dispatch: PublishDispatch, exc: BaseException) -> None:
-    settled = await settle_outcome(dispatch)
+    try:
+        settled = await settle_outcome(dispatch)
+    except asyncio.CancelledError as cancelled:
+        # The caller cancelled the settle wait: record the unknown outcome and run no callbacks.
+        _record_settled(dispatch, exc, SETTLED_UNKNOWN)
+        raise cancelled from exc
     _record_settled(dispatch, exc, settled)
     if settled == SETTLED_COMMITTED:
         _finish(capture, None)  # committed, even when the caller's cancel is re-raised below

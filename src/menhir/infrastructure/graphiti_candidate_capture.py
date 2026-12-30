@@ -18,7 +18,7 @@ D7: a View or structural-label node in any pool the filter hook sees marks the c
 The query is not changed.
 
 Fulltext rankings: BM25 scores use statistics over the whole fulltext index, so another database
-ranks near-ties differently. The capture binds the fork's ``FulltextRanking`` hook and keeps the
+ranks near-ties differently. The capture binds Menhir's ``FulltextRanking`` hook and keeps the
 ranked uuids of every BM25 lane call by key digest and arrival ordinal; a replay serves them. They
 are inputs, not reads of content, so the universe digest does not cover them.
 
@@ -32,11 +32,13 @@ import hashlib
 import json
 import threading
 import uuid
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+
+from menhir.infrastructure.graphiti_fulltext_ranking import fulltext_ranking
 
 try:  # the installed fork may predate the trace seam
     from graphiti_core.ingestion.change_set import ResolutionTrace as _TraceBase
@@ -176,7 +178,7 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     #: ``(role, uuid)`` of every record a read returned or asked for. Only the erasure subject
     #: index uses it; no digest includes it.
     _uuids: list[tuple[str, str]] = field(default_factory=list)
-    #: Ranked uuids of the fork's BM25 lane calls, in arrival order: ``(key_sha256, uuids)``.
+    #: Ranked uuids of the keyword lane calls, in arrival order: ``(key_sha256, uuids)``.
     _rankings: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
     #: Index into ``_entries`` where the finalization section starts (None: all ``add_episode``).
     _finalize_from: int | None = None
@@ -184,6 +186,10 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
     #: checks it, so a finalization under another claim never makes a reusable receipt.
     capture_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    #: Callbacks for ``record_node_resolution`` (mention surfaces). Not part of any digest.
+    _resolution_observers: list[Callable[[Any, str], None]] = field(
+        default_factory=list, repr=False, compare=False
+    )
 
     # -- recording -----------------------------------------------------------------------------
 
@@ -276,6 +282,25 @@ class CandidateCapture(_TraceBase):  # type: ignore[misc]
         super().record_name_lookup(names, group_ids, found)
         self._add("name_lookup", _sha256([sorted(names), sorted(group_ids)]), [list(found)])
 
+    def add_resolution_observer(self, observer: Callable[[Any, str], None]) -> None:
+        """Call ``observer(extracted_node, resolved_uuid)`` on every node resolution."""
+        with self._lock:
+            self._resolution_observers.append(observer)
+
+    def remove_resolution_observer(self, observer: Callable[[Any, str], None]) -> None:
+        with self._lock:
+            if observer in self._resolution_observers:
+                self._resolution_observers.remove(observer)
+
+    def record_node_resolution(self, extracted_node: object, resolved_uuid: str) -> None:
+        base = getattr(super(), "record_node_resolution", None)
+        if base is not None:
+            base(extracted_node, resolved_uuid)
+        with self._lock:
+            observers = list(self._resolution_observers)
+        for observer in observers:
+            observer(extracted_node, resolved_uuid)
+
     def record_node_candidates(self, node_uuid: str, candidates: list[Any]) -> None:
         super().record_node_candidates(node_uuid, candidates)
         self._add(
@@ -351,12 +376,12 @@ def not_captured_summary() -> dict[str, Any]:
 
 
 def fulltext_ranking_key_sha256(key: Mapping[str, Any]) -> str:
-    """Digest of the fork's fulltext ranking key. Only the digest is kept: the key holds query text."""
+    """Digest of the fulltext ranking key. Only the digest is kept: the key holds query text."""
     return _sha256({"v": 1, "key": dict(key)})
 
 
 class _FulltextRankingHook:
-    """The fork's ``FulltextRanking`` for one capture: serve in a replay, record otherwise."""
+    """Menhir's ``FulltextRanking`` for one capture: serve in a replay, record otherwise."""
 
     def __init__(self, capture: CandidateCapture) -> None:
         self._capture = capture
@@ -371,7 +396,7 @@ class _FulltextRankingHook:
         served = serve_fulltext_ranking(lane, key_sha256)
         replay = active_replay_context()
         if served is not None and replay is not None and replay.migrate:
-            # A migration's output is a full snapshot (F-A): the fork does not call ``observed``
+            # A migration's output is a full snapshot (F-A): the lane does not call ``observed``
             # for a served ranking, so record it here or the target cannot be replayed.
             self._capture.record_ranking(key_sha256, served)
         return served
@@ -389,18 +414,12 @@ class _FulltextRankingHook:
 def capture_candidates(capture: CandidateCapture | None) -> Iterator[CandidateCapture | None]:
     """Bind ``capture`` for the calls made inside this block (and tasks they spawn).
 
-    Also binds the fork's fulltext ranking hook for it. A fork without that seam cannot record the
-    BM25 rankings a replay needs, so the capture is marked incomplete.
+    Also binds Menhir's fulltext ranking hook (``graphiti_fulltext_ranking``) for it, so the entity
+    and fact keyword searches record their rankings, or serve recorded ones in a replay.
     """
     token = _ACTIVE.set(capture)
     try:
         if capture is None:
-            yield capture
-            return
-        try:
-            from graphiti_core.fulltext_ranking import fulltext_ranking
-        except ImportError:
-            capture.mark_incomplete("fork_lacks_fulltext_ranking")
             yield capture
             return
         with fulltext_ranking(_FulltextRankingHook(capture)):

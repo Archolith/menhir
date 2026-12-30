@@ -119,15 +119,6 @@ def test_memory_overview_counts_follow_projection_rule() -> None:
     assert "n.processing_state = 'READY' THEN 1" not in query
 
 
-def test_explorer_ready_lists_follow_projection_rule() -> None:
-    from menhir.explorer import app as explorer
-
-    for fn in (explorer._queued_episodes, explorer._successful_episodes, explorer._recovered_episodes):
-        repo = _FakeNeo4j([])
-        fn(repo)
-        assert "effective_state" in repo.queries[0], fn.__name__
-
-
 # --- F11: the Cypher rule is the Python rule -------------------------------------------------
 
 import pytest  # noqa: E402

@@ -30,8 +30,8 @@ Primary threats considered:
 **Data removal limit (#423).** Since 0.3.9, erasing a memory deletes the entities and fact edges
 only it supports and blanks shared ones for re-derivation. Data with no recorded provenance is
 left and the reply says `erased_incomplete`. Namespace deletion removes a
-non-default namespace's memories and derived graph data, but refuses `default` and does not remove
-TODOs, WorkArtifacts or the shared structure graph (see [your data](your-data.md)). See
+non-default namespace's memories, derived graph data, TODOs and WorkArtifacts, but refuses
+`default` and does not remove the shared structure graph (see [your data](your-data.md)). See
 [erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge).
 
 Not in scope here: OS/network hardening of the VPS, TLS termination (delegated to the
@@ -50,8 +50,8 @@ Menhir binds **`127.0.0.1` by default**. Two supported production shapes:
 A direct non-loopback bind (`0.0.0.0`) is allowed only when authenticated (OAuth, static
 keys, or client tokens) or with an explicit insecure override (§7).
 
-**Two adjacent local surfaces are unencrypted/unauthenticated by design and are kept safe by the
-loopback posture, not by in-app controls** (operator checklist:
+**The Neo4j connection is unencrypted by default and is kept safe by the loopback posture, not by
+in-app controls** (operator checklist:
 [`docs/runbooks/local-operator-hardening.md`](runbooks/local-operator-hardening.md)):
 
 - **Neo4j transport (Finding A).** The driver connects with no TLS trust config
@@ -59,13 +59,6 @@ loopback posture, not by in-app controls** (operator checklist:
   (traffic never leaves the host). A non-loopback `NEO4J_URI` **must** use an encrypted scheme
   (`bolt+s://` / `neo4j+s://`) or a tunnel — a bare remote `bolt://` would send credentials and
   memory content in the clear. No code change for MVP; local posture is safe.
-- **Graph explorer (Finding B).** The explorer is off by default. `MENHIR_EXPLORER_ENABLED=true`
-  mounts it into the main app at `/explorer` on the API port (default `127.0.0.1:8100`), sharing the runtime Neo4j pool. `BearerAuthMiddleware` now
-  gates `/explorer` and `/explorer/candidates/*` exactly like `/api/*`: on a loopback bind in
-  `AuthMode.NONE` it is open (unauthenticated localhost inspection, as before); on a non-loopback
-  bind it requires the same bearer/OAuth/client-token credential as the API. Only `/explorer/static/*`
-  (assets) is exempt. The standalone `menhir-explorer` process and port `8787` were removed. Keep the
-  server on loopback for open access; a non-loopback bind is already auth-protected.
 - **Credentials in memory text (#577).** `MENHIR_SECRET_POLICY` is `redact` (default), `refuse` or
   `off`. Under `redact`, text a client writes is scanned with `detect-secrets` (provider keys, JWTs,
   PEM headers and `password =`-style assignments; no entropy detection) and each recognised value is
@@ -73,7 +66,7 @@ loopback posture, not by in-app controls** (operator checklist:
   recorded as turn evidence. Under `refuse` the write is rejected. The same scan redacts ranked
   recall results, their temporal facts and `source_memories` on the way out. Every other read is
   covered too: MCP tool and resource results and `/internal/backend` pass one scrub, every JSON
-  `/api` response passes a second, and the CLI hook and the explorer scrub what they render. If
+  `/api` response passes a second, and the CLI hook scrubs what it renders. If
   the scan itself fails, the output is withheld rather than returned unchecked. `off` stores and
   returns text as given for deployments that want credentials kept.
   `menhir secrets scan --namespace <ns>` counts what is already stored, by type and kind, without
@@ -81,23 +74,16 @@ loopback posture, not by in-app controls** (operator checklist:
   **This is defence in depth, not a guarantee.** It misses unlabelled random tokens, secrets in
   formats with no plugin, and split or re-encoded values. Not covered: facts and summaries the
   extraction LLM writes (it can restate a credential in new words), plaintext stored before the
-  scrub, non-JSON responses, the explorer's stored lab-run records, and a query a caller typed
-  into the opt-in recall query log.
-- **Memory-content privacy (Finding B, cont.).** `MENHIR_PRIVACY_REDACT=true` hides memory
-  *contents* (content, summary, previews, names, graph node labels) in the explorer UI and the
-  console dashboard's log tail — a display-time mask for screen-sharing/demos; log files and the
-  Neo4j graph are unchanged. A per-browser `menhir_reveal` cookie (or the header toggle) can
-  un-redact, but only on a loopback bind — privacy cannot be defeated by a cookie on a remote bind.
-  The console dashboard toggles the same state live with the `p` key.
+  scrub, non-JSON responses, and a query a caller typed into the opt-in recall query log.
+- **Memory-content privacy.** `MENHIR_PRIVACY_REDACT=true` masks memory contents in the console
+  dashboard's log tail. It is a display-time mask for screen-sharing and demos; log files and the
+  graph are unchanged. The console dashboard toggles the same state live with the `p` key.
 
-  **The two surfaces are not equally strong, and this setting governs both (CF-96).** The explorer
-  UI is masked **field-exactly**: every value under a memory-bearing field is hidden regardless of
-  its shape. The console log tail is masked **heuristically** — it operates on already-rendered log
-  strings and can only mask *quoted* spans, so memory content interpolated through an unquoted
-  `%s`, or a quoted value shorter than 12 characters, passes through in the clear. Treat the log
-  tail as a demo aid that removes most content, **not** as a guarantee that none is displayed. If
-  you are screen-sharing where a leak would matter, raise the log level rather than relying on the
-  mask.
+  **The mask is heuristic (CF-96).** It operates on already-rendered log strings and can only mask
+  *quoted* spans, so memory content interpolated through an unquoted `%s`, or a quoted value shorter
+  than 12 characters, passes through in the clear. Treat it as a demo aid that removes most content,
+  **not** as a guarantee that none is displayed. If you are screen-sharing where a leak would matter,
+  raise the log level rather than relying on the mask.
 
 ## 3. Authentication modes and precedence
 

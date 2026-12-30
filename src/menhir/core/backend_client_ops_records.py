@@ -33,8 +33,18 @@ class BackendRecordReadsMixin:
     async def get_namespace_status(self, namespace: str) -> dict[str, Any]:
         return await self._request("get_namespace_status", {"namespace": namespace})
 
-    async def fetch_node_receipts(self, node_uuid: str) -> dict[str, Any] | None:
-        return await self._request("fetch_node_receipts", {"node_uuid": node_uuid})
+    async def erase_status(self, op_id: str, *, namespace: str = "") -> dict[str, Any]:
+        return await self._request(
+            "erase_status", {"op_id": op_id, "namespace": namespace}
+        )
+
+    async def fetch_node_receipts(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, Any] | None:
+        params: dict[str, Any] = {"node_uuid": node_uuid}
+        if namespace is not None:
+            params["namespace"] = namespace
+        return await self._request("fetch_node_receipts", params)
 
     async def fetch_recent_memories(
         self, limit: int = 20, namespace: str | None = None
@@ -130,6 +140,8 @@ class BackendRecordReadsMixin:
         force_identity: bool = False,
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
+        function_folders: list[str] | None = None,
+        narrative_namespace: str | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "scan_and_write_project",
@@ -142,6 +154,9 @@ class BackendRecordReadsMixin:
                 "force_identity": force_identity,
                 "identity_action": identity_action,
                 "adopt_project_id": adopt_project_id,
+                # Sent only when set: an older server refuses an argument it does not know.
+                **({} if function_folders is None else {"function_folders": function_folders}),
+                **({"narrative_namespace": narrative_namespace} if narrative_namespace else {}),
             },
         )
 

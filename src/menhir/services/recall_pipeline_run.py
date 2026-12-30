@@ -31,8 +31,8 @@ from menhir.services.recall_same_slot_evidence import SameSlotEvidence
 
 import asyncio
 import math
-from dataclasses import replace
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from functools import partial
 from time import perf_counter
 from typing import Any
@@ -47,6 +47,7 @@ from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import legacy_scalar_read_scope, optional_recall_namespace, recall_group_ids
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
+from menhir.domain import scalar_view_suppression
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.recall_provenance import derive_recall_provenance
@@ -65,7 +66,6 @@ from menhir.domain.recall import (
     ScalarAuthorityContributor,
     NewerApproximateValue,
     ScalarAuthorityVerdict,
-    ScoredMemory,
     parse_verifier_evidence,
 )
 from menhir.domain.oracles import OracleResult, QueryContext
@@ -98,9 +98,15 @@ from menhir.services.scoring_service import (
     GRAPHITI_RRF_DUAL_METHOD_MAX,  # noqa: F401  (re-export pinned by test_cf60_scoring_constants_owned_by_domain)
     MIN_SIMILARITY_THRESHOLD,
 )
+from menhir.services.stale_labeling import (
+    label_stale_anchors,
+    newest_row_per_file,
+    with_verification,
+)
 
 
 from menhir.services.recall_policies import label_and_collapse_self_tiers
+from menhir.services.value_change_labels import label_recall
 from menhir.services.recall_policies import (
     FILE_LINKED_BASELINE_SIMILARITY,
     PENDING_ENTITY_SIMILARITY,
@@ -113,6 +119,15 @@ from menhir.services.recall_policies import (
     _scalar_history_records_change,
     _select_candidate_content,
 )
+
+
+@dataclass(frozen=True)
+class _ProfileResult:
+    """One ranked result paired with its candidate metadata, as entity-profile recall reads it."""
+
+    uuid: str
+    memory_type: str
+    metadata: dict[str, Any]
 
 
 def _facet_shadow_from_active(
@@ -159,6 +174,30 @@ async def run_recall(service: Any, query: str, **kwargs: Any) -> RecallResult:
 
 
 
+def _empty_candidate_trace(
+    *,
+    enabled: bool,
+    query: str,
+    preset: QueryPreset,
+    started_at: float,
+    phases: dict[str, int],
+    facet_active: FacetShadowTrace | None,
+    rank_shadow_warning: str | None,
+) -> RetrievalTrace | None:
+    if not enabled:
+        return None
+    total_ms = int((perf_counter() - started_at) * 1000)
+    return RetrievalTrace(
+        query=query,
+        preset=preset.value,
+        total_ms=total_ms,
+        phases={**phases, "total": total_ms},
+        candidates=[],
+        facet_active=facet_active,
+        rank_shadow_warning=rank_shadow_warning,
+    )
+
+
 async def _run_recall(
     service: Any,
     query: str,
@@ -167,7 +206,6 @@ async def _run_recall(
     limit: int = 10,
     limit_is_explicit: bool = False,
     candidate_k: int = 50,
-    context_node_ids: list[str] | None = None,
     include_session: bool = False,
     session_id: str | None = None,
     include_superseded: bool = False,
@@ -243,6 +281,7 @@ async def _run_recall(
     score_kind_map: dict[str, RetrievalScoreKind] = {}
     rank_shadow: dict[str, dict[str, int]] = {}
     rank_shadow_warning: str | None = None
+    invalid_vector_uuids: set[str] = set()
     search_error: str | None = None
     facet_active_trace: FacetShadowTrace | None = None
     facet_active_warning: str | None = None
@@ -286,6 +325,25 @@ async def _run_recall(
         if isinstance(search_results, KeywordOnlyEntityHits):
             entity_search_source = CandidateSource.BM25
             entity_search_note = "Recall used keyword-only entity search; semantic matches may be missing."
+        # Never let a corrupt search score become a valid-looking FACET rank. Keyword-only
+        # status is read above, because the filtered list is a plain list.
+        finite_search = []
+        for uuid, name, score in search_results:
+            try:
+                numeric_score = float(score)
+            except (ValueError, TypeError, OverflowError):
+                continue  # bad score affects only this row
+            if math.isfinite(numeric_score):
+                finite_search.append((uuid, name, numeric_score))
+        invalid_row_count = len(search_results) - len(finite_search)
+        if invalid_row_count:
+            logger.warning(
+                "Dropped %d of %d entity search rows with a non-finite score; query=%s namespace=%r",
+                invalid_row_count, len(search_results), query_ref(query), namespace,
+            )
+        finite_uuids = {uuid for uuid, _, _ in finite_search}
+        invalid_vector_uuids = {uuid for uuid, _, _ in search_results} - finite_uuids
+        search_results = finite_search
         source_map = {uuid: entity_search_source for uuid, _, _ in search_results}
         contributing_source_map = {
             uuid: frozenset({entity_search_source})
@@ -319,6 +377,42 @@ async def _run_recall(
                     exc_info=withheld_exc_info(exc),
                 )
 
+    # Resolve scope before ranking. Inject linked candidates only after fusion.
+    resolved_file_context_project = file_context_project
+    file_linked_uuids: list[str] = []
+    if file_context:
+        file_started = perf_counter()
+        try:
+            # Keep legacy adapters and instance-level resolver overrides working.
+            resolve = service._resolve_file_context
+            resolve_with_project = getattr(service, "_resolve_file_context_with_project", None)
+            if (
+                resolve_with_project is not None
+                and getattr(resolve, "__self__", None) is service
+                and getattr(resolve, "__func__", None)
+                is getattr(type(service), "_resolve_file_context", None)
+            ):
+                file_linked_uuids, inferred_project = await resolve_with_project(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
+                if resolved_file_context_project is None and inferred_project:
+                    resolved_file_context_project = inferred_project
+            else:
+                file_linked_uuids = await resolve(
+                    file_context, file_context_project,
+                    **({"namespace": namespace} if namespace is not None else {}),
+                )
+        except Exception:
+            logger.exception(
+                "File context resolution failed path=%r project=%r; continuing without linked candidates",
+                file_context,
+                file_context_project,
+            )
+        file_elapsed = perf_counter() - file_started
+        _t_phases["file_context"] = int(file_elapsed * 1000)
+        _t += file_elapsed  # Exclude file resolution from vector search timing.
+
     # Experimental active FACET lane. FACET can only rank candidates already
     # retrieved into the bounded pool; it never expands graph scope. Fuse its
     # convergence order with the existing best-first order so downstream scoring
@@ -332,7 +426,7 @@ async def _run_recall(
                 query,
                 namespace,
                 facet_pool,
-                query_project=file_context_project,
+                query_project=resolved_file_context_project,
                 query_files=await get_query_files(),
                 active=True,
             )
@@ -439,7 +533,10 @@ async def _run_recall(
     candidate_uuids = list(dict.fromkeys(pending_entity_uuids + [uuid for uuid, _, _ in search_results]))
     similarity_map = {uuid: score for uuid, _, score in search_results}
     for uuid in pending_entity_uuids:
-        similarity_map[uuid] = max(similarity_map.get(uuid, 0.0), PENDING_ENTITY_SIMILARITY)
+        similarity_map[uuid] = (
+            0.0 if uuid in invalid_vector_uuids
+            else max(similarity_map.get(uuid, 0.0), PENDING_ENTITY_SIMILARITY)
+        )
         # Pending entities are injected by provenance; their PENDING source
         # overrides any search attribution and exempts them from the floor.
         source_map[uuid] = CandidateSource.PENDING
@@ -449,36 +546,23 @@ async def _run_recall(
         score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- File context: inject file-linked semantic candidates ---
-    if file_context:
-        _t = perf_counter()
-        try:
-            file_linked_uuids = await service._resolve_file_context(
-                file_context, file_context_project,
-                **({"namespace": namespace} if namespace is not None else {}),
-            )
-        except Exception:
-            logger.exception(
-                "File context resolution failed path=%r project=%r; continuing without linked candidates",
-                file_context,
-                file_context_project,
-            )
-            file_linked_uuids = []
-        _t_phases["file_context"] = int((perf_counter() - _t) * 1000)
-        if file_linked_uuids:
-            logger.debug(
-                "File context resolved %d semantic UUIDs from path=%r project=%s",
-                len(file_linked_uuids), file_context, file_context_project,
-            )
-            candidate_uuids = list(dict.fromkeys(candidate_uuids + file_linked_uuids))
-            for uuid in file_linked_uuids:
-                if uuid not in similarity_map:
-                    similarity_map[uuid] = FILE_LINKED_BASELINE_SIMILARITY
-                    # Only attribute FILE_LINKED when this uuid is a pure
-                    # file-context injection (not already a search/pending
-                    # hit), matching the similarity-prior condition above.
-                    source_map[uuid] = CandidateSource.FILE_LINKED
-                    contributing_source_map[uuid] = frozenset({CandidateSource.FILE_LINKED})
-                    score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
+    if file_linked_uuids:
+        logger.debug(
+            "File context resolved %d semantic UUIDs from path=%r project=%s",
+            len(file_linked_uuids), file_context, resolved_file_context_project,
+        )
+        candidate_uuids = list(dict.fromkeys(candidate_uuids + file_linked_uuids))
+        for uuid in file_linked_uuids:
+            if uuid not in similarity_map:
+                similarity_map[uuid] = (
+                    0.0 if uuid in invalid_vector_uuids else FILE_LINKED_BASELINE_SIMILARITY
+                )
+                # Only attribute FILE_LINKED when this uuid is a pure
+                # file-context injection (not already a search/pending
+                # hit), matching the similarity-prior condition above.
+                source_map[uuid] = CandidateSource.FILE_LINKED
+                contributing_source_map[uuid] = frozenset({CandidateSource.FILE_LINKED})
+                score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- Metadata fetch + filter (before adjacency, so hidden nodes don't affect ranking) ---
     _t = perf_counter()
@@ -498,6 +582,8 @@ async def _run_recall(
         metadata_by_uuid[uuid] = row
 
     warden_status.missing_candidate_metadata = sum(u not in metadata_by_uuid for u in candidate_uuids)
+    # Per-row clock reads turn identical timestamps into different recency scores (#1039).
+    scoring_now = datetime.now(timezone.utc)
     candidate_inputs: list[dict[str, object]] = []
     for uuid in candidate_uuids:
         meta = metadata_by_uuid.get(uuid)
@@ -516,7 +602,7 @@ async def _run_recall(
             similarity = float(similarity_map.get(uuid, 0.0))
             if not math.isfinite(similarity):
                 raise ValueError("candidate similarity is not finite")
-            last_accessed_days_ago = days_ago(meta.get("last_accessed"))
+            last_accessed_days_ago = days_ago(meta.get("last_accessed"), now=scoring_now)
         except (TypeError, ValueError, OverflowError) as exc:
             logger.error(
                 "Recall skipped malformed candidate metadata uuid=%r keys=%s: %s: %s",
@@ -547,8 +633,6 @@ async def _run_recall(
                 ),
                 "bm25_rank": rank_shadow.get(uuid, {}).get("bm25_rank"),
                 "cosine_rank": rank_shadow.get(uuid, {}).get("cosine_rank"),
-                "content_rank": rank_shadow.get(uuid, {}).get("content_rank"),
-                "content_cosine": None,
                 "is_superseded_view": is_superseded_view,
                 "view_kind": meta.get("view_kind"),
                 "status": meta.get("status"),
@@ -716,8 +800,8 @@ async def _run_recall(
                         "contributing_sources": frozenset({CandidateSource.OBSERVATION}),
                         # Raw cosine in [0, 1], like scalar-history; not RRF (#572).
                         "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                        "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                        "content_cosine": None, "is_superseded_view": False, "view_kind": None,
+                        "bm25_rank": None, "cosine_rank": None,
+                        "is_superseded_view": False, "view_kind": None,
                     })
                     # Seed metadata so any oracle/provenance reader (and Phase 4a.4's slot-keyed
                     # View-authority lookup) can resolve the observation's slot + subject.
@@ -817,26 +901,11 @@ async def _run_recall(
             # subject_display as a whole word in the query ("my dad's cars" -> the `dad` View is
             # allowed). When the query subject cannot be resolved (no first-person, no named match)
             # the set is empty and the gate is OPEN (today's behavior -- do not over-restrict).
-            import re as _re
-            from menhir.services.typed_scalar_perception import SELF_TOKENS
-            _qlow = query.lower()
-            _first_person = bool(_re.search(r"\b(i|me|my|mine|myself|we|us|our)\b", _qlow))
-            query_subjects: set[str] = set()
-            if _first_person:
-                # the canonical self subject, via the identity SSOT: deterministic and I/O-free,
-                # matching what perception binds self-subject assertions to -- no DB read.
-                query_subjects.add(self_uuid_for_namespace(namespace))
-                if _inferred_self_on(service):
-                    # View gate only; event-history authority below stays anchored-only.
-                    query_subjects.add(inferred_self_uuid_for_namespace(namespace))
-            for _s_uuid, _s_disp in obs_subject_displays.items():
-                _disp = (_s_disp or "").strip().lower()
-                if not _disp:
-                    continue
-                if _first_person and _disp in SELF_TOKENS:
-                    query_subjects.add(_s_uuid)                     # a self observation (display)
-                elif _re.search(rf"\b{_re.escape(_disp)}\b", _qlow):
-                    query_subjects.add(_s_uuid)                     # a named third party in the query
+            from menhir.services.replaced_value_match import resolve_query_subjects
+            query_subjects = resolve_query_subjects(
+                # The inferred self is a View gate only; event-history authority below stays
+                # anchored-only.
+                query, namespace, obs_subject_displays, inferred_self=_inferred_self_on(service))
 
             def _effective_tier(subject_uuid: str, slot: tuple[str, str, str, str]) -> str | None:
                 if subject_uuid not in _authority_by_subject:
@@ -983,8 +1052,8 @@ async def _run_recall(
                                 "source": CandidateSource.SCALAR_AUTHORITY,
                                 "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                                 "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                                "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                                "content_cosine": None, "is_superseded_view": False,
+                                "bm25_rank": None, "cosine_rank": None,
+                                "is_superseded_view": False,
                                 "view_kind": "scalar_state",
                                 "is_scalar_authority": a_leads,
                             })
@@ -1020,10 +1089,11 @@ async def _run_recall(
                             _authority_audit.audit(
                                 "authority_annotation", "leads" if a_leads else "advisory",
                                 namespace=scalar_scope, subject_uuid=subj,
-                                slot=[attr, scp, vk, un],
-                                details={"kind": "as_of", "as_of": _as_of_str,
-                                         "value": str(st.value), "user_foundation": a_founded,
-                                         "related_stale_by": a_stale_by})
+                                details={"kind": "as_of",
+                                         "assertion_ids": sorted(st.contributor_ids),
+                                         "user_foundation": a_founded,
+                                         "related_stale_count": (
+                                             None if a_stale_by is None else len(a_stale_by))})
                             auth_added += 1
                     continue
                 view = await asyncio.to_thread(
@@ -1076,8 +1146,8 @@ async def _run_recall(
                                     "source": CandidateSource.SCALAR_AUTHORITY,
                                     "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                                    "content_cosine": None, "is_superseded_view": False,
+                                    "bm25_rank": None, "cosine_rank": None,
+                                    "is_superseded_view": False,
                                     "view_kind": "scalar_state",
                                     "is_scalar_authority": e_leads,
                                 })
@@ -1112,11 +1182,14 @@ async def _run_recall(
                                 _authority_audit.audit(
                                     "authority_annotation", "leads" if e_leads else "advisory",
                                     namespace=scalar_scope, subject_uuid=subj,
-                                    slot=[attr, scp, vk, un],
-                                    details={"kind": "expiry", "expired_value": str(exp.expired_value),
-                                             "valid_at": exp.valid_at, "user_foundation": e_founded,
-                                             "stale_by": list(expiry_stale_by) if expiry_stale_by is not None else None,
-                                             "related_stale_by": e_related_by})
+                                    details={"kind": "expiry",
+                                             "assertion_ids": sorted(exp.contributor_ids),
+                                             "user_foundation": e_founded,
+                                             "stale_by": (list(expiry_stale_by)
+                                                          if expiry_stale_by is not None else None),
+                                             "related_stale_count": (
+                                                 None if e_related_by is None
+                                                 else len(e_related_by))})
                                 auth_added += 1
                     continue
                 if not _projection_is_recall_eligible(view):
@@ -1193,8 +1266,8 @@ async def _run_recall(
                     "conflict_status": None, "source": CandidateSource.SCALAR_AUTHORITY,
                     "contributing_sources": frozenset({CandidateSource.SCALAR_AUTHORITY}),
                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                    "content_cosine": None, "is_superseded_view": False,
+                    "bm25_rank": None, "cosine_rank": None,
+                    "is_superseded_view": False,
                     "view_kind": "scalar_state",
                     # Phase 4b: lead ONLY on a foundation; else injected but advisory.
                     "is_scalar_authority": view_leads,
@@ -1248,12 +1321,13 @@ async def _run_recall(
                 _authority_audit.audit(
                     "authority_annotation", "leads" if view_leads else "advisory",
                     namespace=scalar_scope, subject_uuid=subj,
-                    slot=[attr, scp, vk, un],
-                    details={"kind": "current", "value": str(view.get("value")),
+                    details={"kind": "current", "view_uuid": vuuid,
                              "effective_tier": tier, "tier_foundation": tier_foundation,
                              "user_foundation": user_foundation,
-                             "stale_by": list(view_stale_by) if view_stale_by is not None else None,
-                             "related_stale_by": view_related_by})
+                             "stale_by": (list(view_stale_by)
+                                          if view_stale_by is not None else None),
+                             "related_stale_count": (
+                                 None if view_related_by is None else len(view_related_by))})
                 auth_added += 1
             logger.debug("scalar-authority injection query=%s added=%d", query_ref(query), auth_added)
             # Lane summary: how many observations surfaced and how many authority annotations fired,
@@ -1287,7 +1361,7 @@ async def _run_recall(
                 if service.scalar_view_authority_enabled:
                     _authority_audit.audit(
                         "observation_lane", "rolled_back", namespace=scalar_scope,
-                        details={"error": exc.__class__.__name__, "query_ref": query_ref(query),
+                        details={"error_type": exc.__class__.__name__, "query_ref": query_ref(query),
                                  "stage": "authority" if _obs_stage_done else "observation"})
         _t_phases["observation_lane"] = int((perf_counter() - _t) * 1000)
 
@@ -1383,8 +1457,8 @@ async def _run_recall(
                     "source": CandidateSource.OBSERVATION,
                     "contributing_sources": frozenset({CandidateSource.OBSERVATION}),
                     "retrieval_score_kind": RetrievalScoreKind.SOURCE_PRIOR,
-                    "bm25_rank": None, "cosine_rank": None, "content_rank": None,
-                    "content_cosine": None, "is_superseded_view": False,
+                    "bm25_rank": None, "cosine_rank": None,
+                    "is_superseded_view": False,
                     "view_kind": "scalar_history",
                     "is_scalar_authority": False,  # NEVER authority
                 })
@@ -1451,15 +1525,15 @@ async def _run_recall(
             )
 
     # --- Step 7: current-state View authority suppression (follows the scalar lane) ---
-    # When enabled (default on whenever the scalar state lane is enabled; #568), a current
+    # Off by owner decision (HIDE_REPLACED_MEMORIES, #1672). When on, a current
     # scalar_state View may suppress an older PROVENANCE-LINKED graph fact for an explicit
     # current-state query, only if all six authority gates pass. Failures never break recall
     # (logged, recall proceeds unchanged).
-    if service.scalar_view_authority_enabled and candidate_inputs:
+    if scalar_view_suppression.HIDE_REPLACED_MEMORIES and service.scalar_view_authority_enabled and candidate_inputs:
         _t = perf_counter()
         try:
             # No namespace suppresses against the default silo, where its verdicts came from (#1183).
-            suppressed = service._plan_view_authority_suppression(
+            suppressed = await service._plan_view_authority_suppression(
                 query, scalar_scope, candidate_inputs)
             if suppressed:
                 candidate_inputs = [
@@ -1478,7 +1552,7 @@ async def _run_recall(
     adjacency_notes: list[str] = []
     adjacency_map, edge_index = (
         await service._compute_adjacency(
-            eligible_uuids, context_node_ids, namespace,
+            eligible_uuids, namespace=namespace,
             degradation_notes=adjacency_notes, temporal=temporal,
         )
         if eligible_uuids else ({}, {})
@@ -1517,8 +1591,6 @@ async def _run_recall(
                 bm25_rank=c.get("bm25_rank"),  # type: ignore[arg-type]
                 cosine_rank=c.get("cosine_rank"),  # type: ignore[arg-type]
                 contributing_sources=c.get("contributing_sources") or frozenset(),  # type: ignore[arg-type]
-                content_rank=c.get("content_rank"),  # type: ignore[arg-type]
-                content_cosine=c.get("content_cosine"),  # type: ignore[arg-type]
                 is_scalar_authority=bool(c.get("is_scalar_authority")),
             ))
         except Exception as exc:
@@ -1548,7 +1620,19 @@ async def _run_recall(
         facet_active_warning, *adjacency_notes,
     ) if n) or None
 
+    # Later values come from the scalar lane; with it off, only the graph's own marks are used (#1672).
+    change_reader = getattr(service.graph_adapter, "backend", None) if service.scalar_view_authority_enabled else None
     if not candidates:
+        if tuning.enable_change_labels and source_memories:
+            _, source_memories, change_note = await label_recall(
+                change_reader, query, [], source_memories, [], namespace=scalar_scope,
+                temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
+            )
+            shared_note = " | ".join(n for n in (shared_note, change_note) if n) or None
+        empty_trace = _empty_candidate_trace(
+            enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
+            facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
+        )
         if visible_pending_rows:
             pending_note = (
                 "Recall search backend failed; pending results may be incomplete."
@@ -1575,6 +1659,7 @@ async def _run_recall(
                 nodes_touched=0,
                 note=pending_note,
                 search_error=search_error,
+                trace=empty_trace,
                 authority_layer=tuple(authority_layer) or None,
                 source_memories=source_memories,
                 query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
@@ -1600,6 +1685,7 @@ async def _run_recall(
             nodes_touched=0,
             note=empty_note,
             search_error=search_error,
+            trace=empty_trace,
             authority_layer=tuple(authority_layer) or None,
             source_memories=source_memories,
             query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
@@ -1705,28 +1791,14 @@ async def _run_recall(
     # --- Phase 2: score + rank ---
     _t = perf_counter()
     scoring_trace = ScoringTrace() if trace else None
+    # Only candidates with real rerank logits bypass the floor. Score and trace
+    # the same survivors so a rejected tail has neither a score nor a rank (#1285).
+    scored = service.scoring_service.score_candidates(
+        candidates, preset, min_similarity=MIN_SIMILARITY_THRESHOLD, trace=scoring_trace,
+        reranked_uuids=frozenset(rerank) if rerank is not None else None,
+    )
     if rerank is not None:
-        # The reranked head skips the rank floor and takes cross-encoder order; candidates past
-        # rerank_top_n keep the floor and follow the head.
-        tail_kept = {
-            m.uuid for m in service.scoring_service.score_candidates(
-                [c for c in candidates if c.uuid not in rerank], preset,
-                min_similarity=MIN_SIMILARITY_THRESHOLD,
-            )
-        }
-        scored = order_by_rerank(
-            [
-                m for m in service.scoring_service.score_candidates(
-                    candidates, preset, min_similarity=float("-inf"), trace=scoring_trace
-                )
-                if m.uuid in rerank or m.uuid in tail_kept
-            ],
-            rerank,
-        )
-    else:
-        scored = service.scoring_service.score_candidates(
-            candidates, preset, min_similarity=MIN_SIMILARITY_THRESHOLD, trace=scoring_trace
-        )
+        scored = order_by_rerank(scored, rerank)
     _t_phases["scoring"] = int((perf_counter() - _t) * 1000)
 
     # --- Frontier portions (active): reorder by combiner / gate by wardens ---
@@ -1747,7 +1819,7 @@ async def _run_recall(
             frontier_kwargs["explain"] = ranking_explain
         scored, frontier_note = await service._apply_frontier(
             query, namespace, scored, metadata_by_uuid, frontier_tuning,
-            query_project=file_context_project, query_files=query_files,
+            query_project=resolved_file_context_project, query_files=query_files,
             warden_status=guard_status, temporal=temporal, **frontier_kwargs,
         )
         _t_phases["frontier"] = int((perf_counter() - _t) * 1000)
@@ -1818,6 +1890,7 @@ async def _run_recall(
 
     # --- Temporal facts enrichment (POST-RANK) ---
     _t = perf_counter()
+    fact_rows: list[dict[str, Any]] = []
     try:
         # Collect uuids of final results, excluding EPISODIC_PENDING
         result_uuids_for_facts = [
@@ -1831,6 +1904,7 @@ async def _run_recall(
             facts_by_uuid = _build_temporal_facts(
                 fact_rows,
                 temporal=temporal,
+                replaced_last=tuning.enable_change_labels and temporal.cutoff is None,
                 include_invalidated=include_invalidated or temporal.cutoff is not None,
                 ended=tuning.enable_anchored_time_expiry,
                 said_time=tuning.enable_fact_said_time,
@@ -1848,10 +1922,20 @@ async def _run_recall(
                     top_results,
                     anchored_uuid=self_uuid_for_namespace(namespace),
                     inferred_uuid=inferred_self_uuid_for_namespace(namespace),
+                    replaced_apart=tuning.enable_change_labels and temporal.cutoff is None,
                 )
     except Exception:  # degraded mode: log and continue with empty temporal_facts
         logger.exception("Temporal facts enrichment failed; continuing with empty facts")
     _t_phases["temporal_enrichment"] = int((perf_counter() - _t) * 1000)
+
+    # --- Later values of what the text states (POST-RANK, label-only, #1672) ---
+    if tuning.enable_change_labels:
+        top_results, source_memories, change_note = await label_recall(
+            change_reader, query, top_results, source_memories, fact_rows, namespace=scalar_scope,
+            temporal=temporal, slot_similarity=_obs_slot_best_cosine, phases=_t_phases,
+        )
+        if change_note:
+            note = f"{note} | {change_note}" if note else change_note
 
     # --- Provenance (POST-RANK, label-only) ---
     # One batched, namespace-filtered query says who recorded each Entity / fact edge / pending
@@ -1889,6 +1973,7 @@ async def _run_recall(
     # after the memory was anchored. Best-effort: failure leaves items unlabeled
     # (stale_anchor_info=None) and never breaks recall.
     _t = perf_counter()
+    stale_rows: list[dict[str, Any]] = []
     try:
         stale_rows = await asyncio.to_thread(
             service.graph_adapter.stale_anchored_memories,
@@ -1898,26 +1983,12 @@ async def _run_recall(
             # #923: rows for the returned memories, not the 200 most recently dirtied anchors.
             memory_uuids=[sm.uuid for sm in top_results],
         )
-        stale_by_uuid: dict[str, dict[str, Any]] = {
-            str(r["memory_uuid"]): r
-            for r in stale_rows
-            if r.get("memory_uuid")
-        }
-        labeled: list[ScoredMemory] = []
-        for sm in top_results:
-            row = stale_by_uuid.get(sm.uuid)
-            if row is not None:
-                info: dict[str, Any] = {
-                    "stale_anchor": True,
-                    "stale_reason": "file_changed_after_anchor",
-                    "dirty_at": row.get("dirty_at"),
-                    "anchored_at": row.get("anchored_at"),
-                    "path": row.get("path"),
-                }
-            else:
-                info = {"stale_anchor": False}
-            labeled.append(replace(sm, stale_anchor_info=info))
-        top_results = labeled
+        items: list[dict[str, Any]] = [{"uuid": sm.uuid} for sm in top_results]
+        label_stale_anchors(items, stale_rows)
+        top_results = [
+            replace(sm, stale_anchor_info={k: v for k, v in item.items() if k != "uuid"})
+            for sm, item in zip(top_results, items, strict=True)
+        ]
     except Exception:
         logger.exception(
             "Stale-anchor labeling failed; continuing without stale labels"
@@ -1925,46 +1996,36 @@ async def _run_recall(
     _t_phases["stale_labeling"] = int((perf_counter() - _t) * 1000)
 
     # --- Stale-anchor verification enrichment (POST-LABEL) ---
-    # For stale items, fetch the latest post-dirty verification receipt
-    # and attach it to stale_anchor_info. Best-effort: failure or absence
-    # leaves stale output unchanged and never breaks recall.
+    # Fetch the latest post-dirty receipts for every changed file of the stale
+    # items, then show the file that most needs attention. Best-effort: failure
+    # or absence leaves stale output unchanged and never breaks recall.
     _t = perf_counter()
     try:
-        stale_anchor_specs: list[dict[str, Any]] = []
-        for sm in top_results:
-            info = sm.stale_anchor_info
-            if info is not None and info.get("stale_anchor") is True:
-                stale_anchor_specs.append({
-                    "memory_uuid": sm.uuid,
-                    "path": str(info.get("path") or ""),
-                    "dirty_at": str(info.get("dirty_at") or ""),
-                })
+        rows_by_memory = newest_row_per_file(stale_rows)
+        stale_anchor_specs = [
+            {
+                "memory_uuid": sm.uuid,
+                "path": str(row.get("path") or ""),
+                "dirty_at": str(row.get("dirty_at") or ""),
+            }
+            for sm in top_results
+            if (sm.stale_anchor_info or {}).get("stale_anchor") is True
+            for row in rows_by_memory.get(sm.uuid, ())
+        ]
         if stale_anchor_specs:
             verifications = await asyncio.to_thread(
                 service.graph_adapter.latest_stale_anchor_verifications,
                 stale_anchors=stale_anchor_specs,
             )
             if verifications:
-                enriched: list[ScoredMemory] = []
-                for sm in top_results:
-                    info = sm.stale_anchor_info
-                    if info is not None and info.get("stale_anchor") is True:
-                        key = (sm.uuid, str(info.get("path") or ""))
-                        ver = verifications.get(key)
-                        if ver is not None:
-                            info = dict(info)
-                            info["stale_verification"] = {
-                                "outcome": ver.get("outcome"),
-                                "verified_at": ver.get("verified_at"),
-                                "verified_by": ver.get("verified_by"),
-                                "basis": ver.get("basis"),
-                            }
-                            enriched.append(replace(sm, stale_anchor_info=info))
-                        else:
-                            enriched.append(sm)
-                    else:
-                        enriched.append(sm)
-                top_results = enriched
+                stale_uuids = {spec["memory_uuid"] for spec in stale_anchor_specs}
+                top_results = [
+                    replace(sm, stale_anchor_info=with_verification(
+                        sm.stale_anchor_info or {}, rows_by_memory[sm.uuid], verifications,
+                    ))
+                    if sm.uuid in stale_uuids else sm
+                    for sm in top_results
+                ]
     except Exception:
         logger.exception(
             "Stale-anchor verification enrichment failed; continuing without verifications"
@@ -1977,7 +2038,7 @@ async def _run_recall(
     if update_access:
         try:
             nodes_touched = await service._post_recall_updates(
-                top_results, metadata_by_uuid, edge_index
+                top_results, metadata_by_uuid, edge_index, namespace=namespace,
             )
         except Exception:
             logger.exception(
@@ -2007,7 +2068,7 @@ async def _run_recall(
             try:
                 assertion_shadow = await service._run_assertion_shadow(
                     query, namespace, candidate_inputs, metadata_by_uuid,
-                    query_project=file_context_project,
+                    query_project=resolved_file_context_project,
                     query_files=query_files,
                     tuning=tuning,
                     temporal=temporal,
@@ -2050,7 +2111,7 @@ async def _run_recall(
                 extra_trace = (
                     await service._run_facet_pass(
                         query, namespace, extra_pool,
-                        query_project=file_context_project, query_files=query_files,
+                        query_project=resolved_file_context_project, query_files=query_files,
                     )
                     if facet_active_trace is None or (
                         extra_pool and not isinstance(facet_active_trace, FacetReaderUnavailableTrace)
@@ -2158,6 +2219,27 @@ async def _run_recall(
         count_anchor_hint(query) if getattr(service, "anchored_count_hint", True) else None,
         _count_unavailable_note(service, query, namespace, authority_layer),
     ]
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): profile the top typed
+    # entities named by the ranked results. Flag-off -> no reads, `entity_profiles` stays None,
+    # and the response is byte-identical. Best-effort: any failure leaves the section empty.
+    entity_profiles: list[dict[str, Any]] | None = None
+    if getattr(service, "entity_profile_recall_enabled", False) and top_results:
+        from menhir.services.recall_entity_profiles import (
+            build_recall_profiles,
+            compact_payloads,
+        )
+        _profile_inputs = [
+            _ProfileResult(
+                uuid=row.uuid, memory_type=row.memory_type,
+                metadata=metadata_by_uuid.get(row.uuid) or {},
+            )
+            for row in top_results
+        ]
+        _profiles = await build_recall_profiles(
+            service.graph_adapter, _profile_inputs, namespace=namespace,
+        )
+        if _profiles:
+            entity_profiles = compact_payloads(_profiles)
     return RecallResult(
         warden_status=warden_status if include_warden_status else None,
         warden_notice=warden_status.notice(),
@@ -2172,4 +2254,5 @@ async def _run_recall(
         authority_layer=tuple(authority_layer) or None,
         source_memories=source_memories,
         query_hint=" ".join(h for h in _hints if h) or None,
+        entity_profiles=entity_profiles,
     )

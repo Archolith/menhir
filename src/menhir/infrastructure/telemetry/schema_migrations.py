@@ -15,12 +15,21 @@ process, so a migration re-runs constantly and must be a no-op once applied.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
+from pathlib import Path
 
 from menhir.domain.namespace import normalize_namespace
 from menhir.infrastructure.telemetry.erasure_denylist import ensure_erasure_denylist
+from menhir.infrastructure.telemetry.erasure_inventory import (
+    CONTENT_COLUMNS,
+    PRE_CF29_SENTINEL as _PRE_CF29_SENTINEL,
+    unreachable_row_sql,
+)
+from menhir.infrastructure.telemetry.failure_text import ensure_schema as ensure_failure_text_schema
 from menhir.infrastructure.telemetry.helpers import add_column_if_missing
 
+logger = logging.getLogger(__name__)
 
 _NON_EPISODE_SUBJECT_KEY = "__non_episode__"
 _EXTRACTION_LAB_UNSCOPED_KEY = "__extraction_lab_unscoped__"
@@ -347,11 +356,6 @@ def _ensure_forward_lineage_guards(conn: sqlite3.Connection) -> None:
         )
 
 
-#: Stamped onto `mcp_events` rows that predate CF-29's identity columns. Deliberately not a
-#: plausible value: no client is named `pre-cf29`, so it can never be mistaken for a real caller.
-_PRE_CF29_SENTINEL = "pre-cf29"
-
-
 def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
     """Ensure current sidecar content has a sound erasure key where one is derivable (CF-165).
 
@@ -378,6 +382,8 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
             continue
         for column in columns:
             add_column_if_missing(conn, table, column, "TEXT", existing)
+
+    ensure_failure_text_schema(conn)
 
     # CF-29 (owner ruling 2026-08-21): stamp pre-existing rows with an explicit sentinel rather
     # than leaving them NULL, so a consumer never has to branch on NULL for these columns.
@@ -469,6 +475,10 @@ def ensure_lineage_columns(conn: sqlite3.Connection) -> None:
     ensure_replay_observation_schema(conn)
     ensure_erasure_denylist(conn)
 
+    conn.execute("CREATE TABLE IF NOT EXISTS lab_runs_cleared (done_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS audit_details_cleared (done_at TEXT NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS unreachable_call_text_cleared (done_at TEXT NOT NULL)")
+
 
 def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
     """Tables of the retained Graphiti observation store (#469, Phase 3).
@@ -550,4 +560,162 @@ def ensure_replay_observation_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-__all__ = ["ensure_lineage_columns", "ensure_replay_observation_schema"]
+def clear_saved_lab_runs_once(conn: sqlite3.Connection) -> None:
+    """Delete the lab runs older versions saved, once per sidecar (#895), and commit.
+
+    They can quote a memory, no erase of one memory can find them, and nothing saves new ones.
+    Its own transaction, after the schema commit: a clear that fails must not close the store.
+    """
+    if conn.execute("SELECT 1 FROM lab_runs_cleared LIMIT 1").fetchone():
+        return
+    for table in ("recall_lab_runs", "extraction_lab_runs"):
+        if _table_columns(conn, table):
+            conn.execute(f"DELETE FROM {table}")
+    conn.execute(
+        "INSERT INTO lab_runs_cleared (done_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+    )
+    conn.commit()
+
+
+def clear_saved_audit_details_once(conn: sqlite3.Connection) -> None:
+    """Null the audit details older versions saved, once per sidecar, and commit.
+
+    Older consolidation/recall audit rows could quote a memory, no erase of one memory can find
+    them, and current writers keep only ids, counts, outcomes and fixed reason codes. Runs whether
+    or not an audit flag is on, and a fresh database records the marker too. Its own transaction,
+    after the schema commit: a clear that fails must not close the store.
+
+    The marker is read first without a lock, so later opens never wait here. It is checked again
+    inside the write transaction: two processes opening together would otherwise both read "not
+    done", and the second would clear rows written after the marker exists.
+    """
+    if conn.execute("SELECT 1 FROM audit_details_cleared LIMIT 1").fetchone():
+        return
+    if conn.in_transaction:
+        # BEGIN IMMEDIATE fails while a transaction is already open on this connection.
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT 1 FROM audit_details_cleared LIMIT 1").fetchone():
+            conn.commit()
+            return
+        conn.execute(
+            "UPDATE lifecycle_events SET details_json = NULL "
+            "WHERE phase IN ('consolidation_audit', 'recall_audit') "
+            "AND details_json IS NOT NULL"
+        )
+        conn.execute(
+            "INSERT INTO audit_details_cleared (done_at) "
+            "VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+        )
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+    _try_checkpoint(conn)
+
+
+def _try_checkpoint(conn: sqlite3.Connection) -> None:
+    """Move committed pages into the main file now, so cleared text leaves it.
+
+    Best effort: with another connection reading, the text stays until a later checkpoint. The
+    wait is short because a truncating checkpoint blocks writers while it waits for readers.
+    """
+    busy_ms = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    try:
+        conn.execute("PRAGMA busy_timeout = 500")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    except sqlite3.Error:
+        logger.debug("Checkpoint after the audit clear did not run", exc_info=True)
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
+
+
+def clear_saved_audit_details_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Run :func:`clear_saved_audit_details_once`, warning instead of failing the open.
+
+    A failed clear must not keep the store closed, and the next start tries again. Only the
+    exception class is logged: the sqlite message can quote the row content being cleared.
+    """
+    try:
+        clear_saved_audit_details_once(conn)
+    except sqlite3.Error as exc:
+        # Its own rollback: a failed lab-run clear must not skip it, nor the reverse.
+        conn.rollback()
+        logger.warning(
+            "Could not clear saved audit details in %s (%s); the next start tries again",
+            db_path, type(exc).__name__,
+        )
+
+
+#: Rows one transaction of the old call text clear rewrites, so other writers get the lock between.
+_CLEAR_BATCH = 500
+
+
+def clear_unreachable_call_text_once(conn: sqlite3.Connection) -> None:
+    """Null the ``mcp_events`` text no erase can reach, once per sidecar (#894).
+
+    Rows older versions wrote with no node, namespace or session can quote a memory. Ids, times and
+    outcomes stay. Current writers always store a namespace, so no new row matches; that is why the
+    ids can be found without the write lock, and why a second process doing the same is harmless.
+    The marker is written last: a clear that stops half way runs again on the next open. Residue an
+    operator accepted with a waiver is cleared too.
+    """
+    if conn.execute("SELECT 1 FROM unreachable_call_text_cleared LIMIT 1").fetchone():
+        return
+    if conn.in_transaction:
+        # The scan below must not hold the write lock, nor a failure undo the caller's work.
+        conn.commit()
+    entries = [entry for entry in CONTENT_COLUMNS if entry.table == "mcp_events"]
+    unreachable = " AND ".join(sorted({f"({unreachable_row_sql(entry)})" for entry in entries}))
+    has_text = " OR ".join(f"({e.column} IS NOT NULL AND {e.column} != '')" for e in entries)
+    blanked = ", ".join(f"{entry.column} = NULL" for entry in entries)
+    last_id = 0
+    while ids := [
+        int(row[0])
+        for row in conn.execute(
+            f"SELECT id FROM mcp_events WHERE id > ? AND {unreachable} AND ({has_text}) "
+            "ORDER BY id LIMIT ?",
+            (last_id, _CLEAR_BATCH),
+        )
+    ]:
+        marks = ",".join("?" for _ in ids)
+        conn.execute(
+            f"UPDATE mcp_events SET {blanked} WHERE id IN ({marks}) AND {unreachable}", ids
+        )
+        conn.commit()
+        last_id = ids[-1]
+    conn.execute(
+        "INSERT INTO unreachable_call_text_cleared (done_at) "
+        "VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
+    )
+    conn.commit()
+    _try_checkpoint(conn)
+
+
+def clear_unreachable_call_text_or_warn(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Run :func:`clear_unreachable_call_text_once`, warning instead of failing the open.
+
+    Until it succeeds the census counts what is left, so an erase reports itself incomplete, unless
+    a waiver covers those rows. Only the exception class is logged: the sqlite message can quote the
+    text being cleared.
+    """
+    try:
+        clear_unreachable_call_text_once(conn)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        logger.warning(
+            "Could not clear old call log text in %s (%s); the next start tries again",
+            db_path, type(exc).__name__,
+        )
+
+
+__all__ = [
+    "clear_saved_audit_details_once",
+    "clear_saved_audit_details_or_warn",
+    "clear_saved_lab_runs_once",
+    "clear_unreachable_call_text_once",
+    "clear_unreachable_call_text_or_warn",
+    "ensure_lineage_columns",
+    "ensure_replay_observation_schema",
+]

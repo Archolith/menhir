@@ -6,14 +6,19 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from menhir.config import MemorySettings
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.infrastructure.project_scanner_symbols import clean_function_folders
+from menhir.infrastructure.scan_memory import memory_of
 from menhir.infrastructure.text_io import read_text_utf8
-from menhir.services.project_ingest import build_project_narrative
+from menhir.services.project_ingest import build_project_narrative, narrative_marker
 from .request_context import get_request_tier
 from .backend_shared import _push_background_error
 
 if TYPE_CHECKING:
+    from menhir.infrastructure.project_scanner import ProjectScanResult
     from menhir.infrastructure.structure_write_fence import IdentityClaim, WriteAttribution
 
 
@@ -32,6 +37,13 @@ def _local_write_attribution(user_id: str, session_id: str) -> WriteAttribution:
     from menhir.infrastructure.structure_write_fence import WriteAttribution as _Attribution
 
     return _Attribution(by=user_id, source=session_id, auth=request_write_auth())
+
+
+def _marked_narrative(scan: ProjectScanResult, namespace: str | None) -> str:
+    """Build the scan's narrative and record on the scan which one it is."""
+    narrative = build_project_narrative(scan)
+    scan.narrative_marker = narrative_marker(narrative, namespace)
+    return narrative
 
 
 class IngestScanMixin:
@@ -153,6 +165,40 @@ class IngestScanMixin:
             "narrative": f'Document "{p.name}" ({structure_project}):\n\n{narrative}',
         }
 
+    async def _scan_folders(self, path: str, chosen: list[str] | None, project_id: str) -> dict[str, list[str]]:
+        """The folders that keep all functions: the *chosen* ones, or those stored when this call does not say.
+
+        A new choice keeps what the background fill added. With the fill switched off nothing would bring
+        the other folders back, so there it leaves exactly the folders that were chosen.
+        """
+        stored = await self._off_loop(self.built.graph_adapter.get_scan_folders, project_id)
+        if chosen is None:
+            return stored
+        folders = clean_function_folders(chosen)
+        missing = await asyncio.to_thread(lambda: [f for f in folders if not Path(path, f).is_dir()])
+        if missing:
+            raise ValueError(f"Project scan refused: no such folder in the project: {', '.join(missing)}")
+        fills = MemorySettings.from_env().structure_fill_enabled
+        return {"function_folders": folders, "filled_folders": stored["filled_folders"] if fills else []}
+
+    async def _nested_links_wrong(self, project_name: str, scan: ProjectScanResult, host: str) -> bool:
+        nested = [str(n.rel_path) for n in (getattr(scan, "nested_repos", None) or [])]
+        if not nested:
+            return False
+        return await self._off_loop(
+            self.built.graph_adapter.nested_links_wrong, project_name, scan.root_path, nested, host
+        )
+
+    async def _narrative_still_owed(self, scan: ProjectScanResult, narrative: str) -> str:
+        """*narrative* if the scan that wrote this structure was to save it, else nothing (#1810).
+
+        Changed wording or another namespace has no retry key yet, so it would bring back erased text.
+        """
+        expected = await self._off_loop(
+            self.built.graph_adapter.get_scan_narrative_marker, scan.name, project_id=scan.project_id
+        )
+        return narrative if expected == scan.narrative_marker else ""
+
     async def scan_and_write_project(
         self,
         path: str,
@@ -164,6 +210,8 @@ class IngestScanMixin:
         force_identity: bool = False,
         identity_action: str | None = None,
         adopt_project_id: str | None = None,
+        function_folders: list[str] | None = None,
+        narrative_namespace: str | None = None,
     ) -> dict[str, Any]:
         import asyncio
         import logging as _logging
@@ -242,7 +290,11 @@ class IngestScanMixin:
             self.built.graph_adapter.begin_structure_scan, claim
         )
         try:
-            scan = await asyncio.to_thread(ProjectScanner().scan, path, project_name)
+            # `force` also reads every file again, for when what is remembered of them is in doubt.
+            scan = await asyncio.to_thread(
+                ProjectScanner().scan, path, project_name, memory=memory_of(path, fresh=force),
+                **await self._scan_folders(path, function_folders, claim.project_id),
+            )
         except (OSError, ScanSelectionRefused) as exc:
             # A failed walk leaves the existing index untouched. Give stdio callers
             # the reason through the backend refusal path instead of an opaque 500.
@@ -252,13 +304,19 @@ class IngestScanMixin:
         scan.project_id = claim.project_id
         scan.identity_generation = claim.generation
         scan.scan_generation = scan_generation
+        narrative = _marked_narrative(scan, narrative_namespace)
 
         if not force:
             stored_fp = await self._off_loop(
                 self.built.graph_adapter.get_scan_fingerprint, project_name,
                 project_id=claim.project_id,
             )
-            if stored_fp and stored_fp == scan.scan_fingerprint:
+            # An unchanged scan still rewrites when the umbrella's nested-repo links are wrong.
+            if (
+                stored_fp
+                and stored_fp == scan.scan_fingerprint
+                and not await self._nested_links_wrong(project_name, scan, claim.host)
+            ):
                 # Same files, possibly a new commit: keep the evidence binding current.
                 await self._off_loop(
                     self.built.graph_adapter.refresh_indexed_binding,
@@ -273,7 +331,7 @@ class IngestScanMixin:
                 )
                 return {
                     "counts": {},
-                    "narrative": "",
+                    "narrative": await self._narrative_still_owed(scan, narrative),
                     "skipped": True,
                     "project_id": claim.project_id,
                 }
@@ -284,7 +342,6 @@ class IngestScanMixin:
                 scan.scan_fingerprint,
             )
 
-        narrative = build_project_narrative(scan)
         meta = {
             "dirs": len(scan.directories),
             "files": len(scan.files),

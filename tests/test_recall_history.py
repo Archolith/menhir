@@ -245,6 +245,25 @@ async def test_mcp_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_mcp_strips_whitespace_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
+    from menhir.mcp.tools.recall.recall_history import RecallHistoryTool
+
+    seen: list[str | None] = []
+
+    class _CapturingBackend:
+        async def recall_history(self, query: str, *, namespace: str | None = None, limit: int = 30):
+            seen.append(namespace)
+            return {"query": query, "memories": []}
+
+    tool = RecallHistoryTool()
+    monkeypatch.setattr(tool, "get_backend", lambda: _CapturingBackend())
+    await tool.endpoint("q", namespace="   ")
+    await tool.endpoint("q", namespace=" work ")
+    await tool.endpoint("q", namespace="")
+    assert seen == ["default", "work", None]
+
+
+@pytest.mark.asyncio
 async def test_mcp_note_present_when_nothing_matched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -464,15 +483,3 @@ def test_in_agent_allowed_tools() -> None:
     from menhir.access_contract import AGENT_ALLOWED_TOOLS
 
     assert "recall_history" in AGENT_ALLOWED_TOOLS
-
-
-def test_in_feature_taxonomy() -> None:
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "recall_history" in PARENTS["retrieve"]
-
-
-def test_in_ratable_operations() -> None:
-    from menhir.mcp.feedback import RATABLE_OPERATIONS
-
-    assert "recall_history" in RATABLE_OPERATIONS

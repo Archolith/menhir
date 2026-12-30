@@ -45,6 +45,7 @@ _SVM = "ScalarViewRepositoryMixin."
 CLASSIFIED: dict[tuple[str, str, str], str] = {
     # --- DEFAULT: retired memories are hidden ---------------------------------------------------
     (_ELP, "EpisodeProcessingMixin._fetch_episode_processing_rows", VISIBILITY): "DEFAULT",
+    (_I + "candidate_approval_repository.py", "_mention_candidates_cypher", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_pin_filter", VISIBILITY): "DEFAULT",
     (_FLAG, "_flagged_twin_exclusion_cypher", VISIBILITY): "DEFAULT",
     (_OV, _OVM + "_fetch_recent_memories_impl", VISIBILITY): "DEFAULT",
@@ -53,6 +54,17 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     (_FLAG, _FLAGM + "_fetch_flagged_pin_counts_impl", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_scope", VISIBILITY): "DEFAULT",
     (_FLAG, _FLAGM + "fetch_memories_by_type", VISIBILITY): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._mention_surface_query",
+        VISIBILITY,
+    ): "DEFAULT",
+    (_I + "live_visibility_cypher.py", "visible_entity_match", VISIBILITY): "DEFAULT",
+    (
+        _I + "memory_queries_provenance.py",
+        "MemoryProvenanceMixin._find_entities_by_relation_said_impl",
+        VISIBILITY,
+    ): "DEFAULT",
     # Views never carry memory_retired, so these are unchanged by the marker.
     (_SV, _SVM + "_fetch_current", VISIBILITY): "DEFAULT",
     (_SV, _SVM + "_view_visibility", VISIBILITY): "DEFAULT",
@@ -70,6 +82,7 @@ CLASSIFIED: dict[tuple[str, str, str], str] = {
     # The listing and the ingest-export coverage read share this population predicate.
     (_ELC, "source_embedding_population_cypher", VISIBILITY): "MAINTENANCE",
     (_I + "falkor_backend/_correlation_and_episodes_cypher.py", "source_embedding_match_falkor", VISIBILITY): "MAINTENANCE",
+    (_I + "typed_assertion_change_reads.py", "TypedAssertionChangeReadMixin._still_stated", VISIBILITY): "DEFAULT",
     # --- HISTORICAL: retired memories stay, labelled `retired` ----------------------------------
     (_TL, _TLM + "_timeline_episode_where", VISIBILITY): "HISTORICAL",
     (_I + "neo4j_backend/pending_reads.py", "PendingReadMixin.resolve_timeline_subject", VISIBILITY): "HISTORICAL",

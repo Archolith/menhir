@@ -2,14 +2,14 @@
 
 **Purpose:** the single checklist for running Menhir safely as a **local, single-user** service —
 the MVP deployment posture. It captures the local-MVP blockers from roadmap milestone **M4**
-(`docs/roadmap/menhir-mvp-roadmap.md`) and folds in the two standing findings that gate a
-non-local move: Neo4j transport encryption (Finding A) and the unauthenticated explorer (Finding B).
+(`docs/roadmap/menhir-mvp-roadmap.md`) and folds in the standing finding that gates a
+non-local move: Neo4j transport encryption (Finding A).
 
 The durable auth/authz architecture lives in [`docs/security-posture.md`](../security-posture.md);
 this runbook is the operator-facing "how to run it locally without exposing anything" companion.
 
-**Scope:** local loopback single-user use. Anything that binds beyond `127.0.0.1` (Neo4j,
-explorer, or the API itself) leaves MVP scope and must satisfy the "beyond localhost" rows below
+**Scope:** local loopback single-user use. Anything that binds beyond `127.0.0.1` (Neo4j
+or the API itself) leaves MVP scope and must satisfy the "beyond localhost" rows below
 first.
 
 ---
@@ -46,23 +46,7 @@ MVP status: **local-only = fine; beyond localhost = required before exposure.** 
 made for MVP because the local posture is safe; the encrypted-scheme requirement is the documented
 gate for any future non-local deployment.
 
-## 3. Explorer — unauthenticated localhost tooling only (Finding B)
-
-When enabled, the graph explorer is mounted into the main app at `/explorer` on the API port (default
-`127.0.0.1:8100`) and shares the runtime Neo4j pool. `BearerAuthMiddleware` gates `/explorer` and
-`/explorer/candidates/*` exactly like `/api/*` (only `/explorer/static/*` is exempt). It is off by
-default; set `MENHIR_EXPLORER_ENABLED=true` to mount it. The standalone `menhir-explorer`
-process and port `8787` were removed.
-
-| Situation | Required |
-|---|---|
-| Local single-user (MVP) | Keep the API bound to `127.0.0.1`. On a loopback bind (`AuthMode.NONE`) the explorer is open, unauthenticated localhost inspection — as before. |
-| Any non-loopback need | A non-loopback bind already requires the API's bearer/OAuth/client-token credential on `/explorer` too, so the graph is not exposed unauthenticated. A reverse proxy / SSH tunnel remains good defense-in-depth; leave the explorer off unless it is needed on that host. |
-
-MVP status: **explorer inherits the API's auth posture.** Loopback = open inspection; non-loopback =
-credential-gated. No separate explorer port or process to secure.
-
-## 4. Telemetry retention / inspection
+## 3. Telemetry retention / inspection
 
 The MCP telemetry sidecar (SQLite) lives at `<state dir>/mcp_telemetry.db` (`MENHIR_STATE_DIR`, default `~/.menhir`; override:
 `MENHIR_MCP_TELEMETRY_DB`). Growth is bounded:
@@ -82,7 +66,7 @@ pruned. See [your data](../your-data.md).
 
 ---
 
-## 5. Verification (run against a local backend)
+## 4. Verification (run against a local backend)
 
 M4 requires verifying the operator surfaces against a real local backend. The throwaway full-scope
 launcher (`scripts/dev/test_server.py`, `backend="neo4j"`) provides an isolated local backend for
@@ -101,12 +85,12 @@ Verified 2026-07-10 against a launcher-spun full-scope (Neo4j-backed) no-auth ba
 to the resolved auth mode (security-posture §3). In local no-auth loopback mode there is no auth to
 apply, which is the whole point of keeping the bind on `127.0.0.1`.
 
-## 6. Not hardened for MVP (post-MVP, out of local scope)
+## 5. Not hardened for MVP (post-MVP, out of local scope)
 
 - Live OAuth rollout / IdP selection / token issuance operations (resource-server code is in and
   Auth0-verified; interactive login flow is post-MVP — security-posture §11).
 - Multi-user namespace ACLs.
 - TLS/mTLS termination and full cloud/proxied deployment posture (reverse-proxy guards exist and are
   unit-tested; end-to-end proxied exercise is pre-exposure work — security-posture §8/§11).
-- Enforced (vs. documented) explorer/Neo4j bind guards — the MVP control is loopback + this runbook;
+- Enforced (vs. documented) Neo4j bind guards — the MVP control is loopback + this runbook;
   a code guard mirroring `validate_no_auth_bind_safety` is a reasonable post-MVP hardening.

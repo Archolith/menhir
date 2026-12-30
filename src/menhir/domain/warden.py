@@ -276,7 +276,7 @@ class ContradictionWarden:
         return WardenVerdict(
             WardenDecision.FLAG,
             self.name,
-            reason="contradiction under historical intent",
+            reason=f"contradiction under {ctx.intent.value} intent",
             label=WardenLabel.CONFLICT,
         )
 

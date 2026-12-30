@@ -14,13 +14,18 @@
         "preset": "knowledge",
         "query": "What is the Atlas Lantern refund approval threshold?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.7108,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -28,8 +33,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.9216,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -37,8 +45,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.8849,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -46,8 +57,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.701,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -55,8 +69,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.6054,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -72,6 +89,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -98,13 +116,18 @@
         "preset": "knowledge",
         "query": "What was the refund threshold before the correction?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.643,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -112,8 +135,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.7384,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -121,8 +147,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.7611,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -130,8 +159,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.6364,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -139,8 +171,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.6907,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -156,6 +191,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -182,13 +218,18 @@
         "preset": "knowledge",
         "query": "Which payment provider does the Atlas Lantern service use?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.75,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -196,8 +237,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.7,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -205,8 +249,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.6826,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -214,8 +261,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.7384,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -223,8 +273,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.6,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -240,6 +293,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -264,13 +318,18 @@
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
         "token_estimate": 400,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.5559,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -278,8 +337,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.5559,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -287,8 +349,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.551,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -296,8 +361,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.5533,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -305,8 +373,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.5559,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -417,6 +488,7 @@
           }
         ],
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -443,13 +515,18 @@
         "preset": "knowledge",
         "query": "How many do I own?",
         "token_estimate": 626,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.5645,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -457,8 +534,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.5645,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -466,8 +546,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.5589,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -475,8 +558,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.5615,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -484,8 +570,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.5645,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -501,6 +590,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -525,13 +615,18 @@
         "preset": "knowledge",
         "query": "As of January 2026, how many did I own?",
         "token_estimate": 300,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.55,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -539,8 +634,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.55,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -548,8 +646,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.5456,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -557,8 +658,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.5477,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -566,8 +670,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.55,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -583,6 +690,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -609,13 +717,18 @@
         "preset": "knowledge",
         "query": "When does the on-call rotation change?",
         "token_estimate": 576,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.6118,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -623,8 +736,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.6118,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -632,8 +748,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.6021,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -641,8 +760,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.7665,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -650,8 +772,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.6118,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -667,6 +792,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -693,13 +819,18 @@
         "preset": "knowledge",
         "query": "How many croissants are in the bakery order?",
         "token_estimate": 626,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service uses Stripe for card payments.",
             "cosine": 0.6054,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -707,8 +838,11 @@
             "uuid": "c50fa29e-56d7-4378-88df-204e1628e2e8"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.6054,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -716,8 +850,11 @@
             "uuid": "3c60b0f0-f0f6-461d-b972-d721ab42e186"
           },
           {
+            "changed_values": [],
             "content": "Correction: the Atlas Lantern refund approval threshold is 3840 dollars now.",
             "cosine": 0.5962,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -725,8 +862,11 @@
             "uuid": "fd47c3a8-86ba-43dd-ab47-d86e48ae2211"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern on-call rotation changes every Monday morning.",
             "cosine": 0.6005,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -734,8 +874,11 @@
             "uuid": "17c0a3eb-7326-40cd-ab4b-fba355b2dafb"
           },
           {
+            "changed_values": [],
             "content": "Quarterly review notes were filed under the finance folder.",
             "cosine": 0.6054,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -751,6 +894,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -777,13 +921,18 @@
         "preset": "knowledge",
         "query": "What is the Atlas Lantern refund approval threshold?",
         "token_estimate": 366,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service in the second tenant uses Stripe.",
             "cosine": 0.7311,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -791,8 +940,11 @@
             "uuid": "c61bf7fb-eb94-4366-95be-99f1996f09ca"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.9216,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -800,8 +952,11 @@
             "uuid": "1ec365ea-6907-4793-9f1e-5ac3397efa4a"
           },
           {
+            "changed_values": [],
             "content": "The bakery order for the offsite is forty croissants.",
             "cosine": 0.6925,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -817,6 +972,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",
@@ -841,13 +997,18 @@
         "preset": "knowledge",
         "query": "How many museum visits have I made?",
         "token_estimate": 234,
-        "truncated": false
+        "truncated": false,
+        "warden_notice": null,
+        "warden_status": null
       },
       "history": {
         "memories": [
           {
+            "changed_values": [],
             "content": "The Atlas Lantern service in the second tenant uses Stripe.",
             "cosine": 0.549,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -855,8 +1016,11 @@
             "uuid": "c61bf7fb-eb94-4366-95be-99f1996f09ca"
           },
           {
+            "changed_values": [],
             "content": "The Atlas Lantern refund approval threshold is 1275 dollars.",
             "cosine": 0.5559,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -864,8 +1028,11 @@
             "uuid": "1ec365ea-6907-4793-9f1e-5ac3397efa4a"
           },
           {
+            "changed_values": [],
             "content": "The bakery order for the offsite is forty croissants.",
             "cosine": 0.551,
+            "is_session_neighbor": false,
+            "preference_scope": null,
             "rank": null,
             "reference_time": "<ts>",
             "retired": false,
@@ -881,6 +1048,7 @@
       "recall": {
         "authority_layer": null,
         "candidates_evaluated": 0,
+        "entity_profiles": null,
         "nodes_touched": 0,
         "note": null,
         "preset": "knowledge",

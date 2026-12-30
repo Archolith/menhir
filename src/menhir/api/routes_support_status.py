@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 from menhir.api.routes_support_core import _require_runtime_context
 
 class FlagResponse(BaseModel):
@@ -85,6 +85,8 @@ class Phase3RunResponse(BaseModel):
     scalar_states_written: int = 0
     scalar_advisory: int = 0
     scalar_repair_pending: int = 0
+    scalar_namespaces_erase_refused: int = 0
+    scalar_rebuilds_failed: int = 0
     event_history_enabled: bool = False
     counting_enabled: bool = False
     counting_namespaces_processed: int = 0
@@ -95,6 +97,8 @@ class Phase3RunResponse(BaseModel):
     counting_namespaces_failed: int = 0
     counting_namespaces_busy: int = 0
     counting_namespaces_fenced: int = 0
+    counting_namespaces_erase_refused: int = 0
+    counting_rebuilds_failed: int = 0
     counting_dirty_after: bool | None = None
     # 4R match only (None otherwise): decide outcomes and rows the k samples did not agree on.
     counting_decided_counted: int | None = None
@@ -114,7 +118,8 @@ class Phase3RunResponse(BaseModel):
     event_llm_calls: int = 0
     # Per-lane stage counts and no_output/stalled flags (#170 item 4); None when the scalar lane did not run.
     lane_outcomes: dict[str, dict[str, Any]] | None = None
-    # False when any lane failed closed for the namespace; failed_lanes then names each one.
+    # False when any lane failed closed for the namespace or left a subject's Views unrebuilt;
+    # failed_lanes then names each one.
     ok: bool = True
     failed_lanes: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -136,6 +141,16 @@ class Phase3ResetResponse(BaseModel):
     namespace: str
     nodes_deleted: int
     turn_evidence_deleted: int
+    # The erase's own id, when the backend gave the reset one; the key is omitted otherwise.
+    op_id: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_op_id(self, serialize: SerializerFunctionWrapHandler):
+        """Keep the reply free of `"op_id": null`; the key is absent when the erase has no id."""
+        data = serialize(self)
+        if self.op_id is None:
+            data.pop("op_id", None)
+        return data
 
 
 def _require_phase3_adapter(request: Request):

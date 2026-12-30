@@ -36,6 +36,7 @@ from menhir.services.typed_scalar_rules_grounding import (
     _ground_span,
     _VALUE_IN_SPAN_KINDS,
     _span_states_value,
+    _denied_by_have,
     _scalar_source_mismatch,
     _attributed_drop,
 )
@@ -69,6 +70,7 @@ from menhir.services.typed_scalar_rules_semantics import (
     _approximate_relabel,
 )
 from menhir.services.typed_scalar_rules_source import (
+    _DURATION_UNIT_SECONDS,
     _SNAKE_RE,
     _ended_state,
     _canon_modifier,
@@ -256,7 +258,11 @@ def parse_scalar_row(
     elif value_kind == "duration":
         normalized_duration = _duration_value(row.get("value"), unit, operation)
         if normalized_duration is None:
-            drop("duration_unit_unresolved")
+            # A known unit with an unparseable value is a validation failure, not an unknown unit.
+            if unit.strip().lower() in _DURATION_UNIT_SECONDS:
+                drop("value_failed_validation")
+            else:
+                drop("duration_unit_unresolved")
             return None
         value, unit = normalized_duration
     elif value_kind == "money":
@@ -315,6 +321,9 @@ def parse_scalar_row(
         return None
     if value_kind == "boolean":
         source_polarity = _boolean_source_polarity(stated_span)
+        source = str(getattr(episodes[idx], "content", "") or "")
+        if source_polarity is True and _denied_by_have(attribute, source, stated_span):
+            source_polarity = None  # the per-word source check below decides
         if source_polarity is not None and source_polarity is not value:
             drop("boolean_source_mismatch")
             return None

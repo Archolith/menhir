@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any
+from uuid import UUID
 
 
 class HolderSelector(str, Enum):
@@ -26,7 +28,7 @@ class HolderSelector(str, Enum):
     PROVENANCE_EDGE = "provenance_edge"  # MENTIONS / RETENTION_SOURCE from an erased episode
     EPISODES_LIST = "episodes_list"  # the item's own ``episodes`` provenance list
     EDGE_UUID_REF = "edge_uuid_ref"  # references a deleted or flagged edge by uuid
-    PROVENANCE_LIST = "provenance_list"  # a uuid list property such as ``absorbed_from``
+    PROVENANCE_LIST = "provenance_list"  # a uuid list property such as absorbed_from / endpoint_uuids
     SOURCE_UUID = "source_uuid"  # a scalar back-reference such as ``raw_capture_for``
     NEEDLE = "needle"  # no structural link; found by an exact uuid needle in serialized text
     UNCLASSIFIED = "unclassified"  # holder selection not designed yet (see ``finding``)
@@ -62,6 +64,76 @@ class TextHolder:
 #: absorbs another memory; followed by ``<uuid>) on <date> ---``. The erase cuts these blocks.
 ABSORBED_BLOCK_SEPARATOR = "\n\n--- Absorbed from superseded memory ("
 
+
+def _has_absorbed_block(text: str, uuid: str) -> bool:
+    return f"{ABSORBED_BLOCK_SEPARATOR}{uuid})" in text
+
+
+def _absorbed_block_sources(text: str) -> list[str]:
+    """Uuids heading the absorbed blocks of ``text``. Anything else after the separator is a
+    memory's own words and must not reach a structural property."""
+    sources = []
+    for part in text.split(ABSORBED_BLOCK_SEPARATOR)[1:]:
+        head = part.split(")", 1)[0]
+        try:
+            if str(UUID(head)) == head:
+                sources.append(head)
+        except ValueError:
+            continue
+    return sources
+
+
+def _absorbed_carriers(row: dict[str, Any]) -> dict[str, list[str]]:
+    """Every memory whose text ``row`` took in, with the uuids whose block holds that text."""
+    carriers: dict[str, list[str]] = {}
+    for source in [
+        *(str(u) for u in row.get("absorbed_from") or []),
+        *_absorbed_block_sources(str(row.get("content") or "")),
+        *_absorbed_block_sources(str(row.get("original_content") or "")),
+    ]:
+        carriers[source] = [source]
+    for link in row.get("absorbed_via") or []:
+        source, _, carrier = str(link).partition(">")
+        if carrier not in carriers.setdefault(source, []):
+            carriers[source].append(carrier)
+    return carriers
+
+
+def absorbed_via_links(
+    keep_uuid: str, keep: dict[str, Any], target_uuid: str, target: dict[str, Any]
+) -> list[str]:
+    """New ``absorbed_via`` entries for ``keep`` when it takes in ``target``'s content (#902).
+
+    An entry is ``<source>><carrier>``: erasing ``source`` must also cut ``carrier``'s block. The
+    carrier is the source itself while its own block is still in the text being merged, and the
+    target once the target's text was rewritten over it. ``keep`` is the carrier when it had
+    already taken the source in and was rewritten since: no block marks that text, so the erase
+    blanks it. ``keep`` can itself be a source (a merged-away memory that came back): the link is
+    kept for the next memory that takes ``keep`` in. Rows are the locked reads, before the target's
+    block is appended.
+    """
+    content = str(target.get("content") or "")
+    keep_content = str(keep.get("content") or "")
+    known = _absorbed_carriers(keep)
+    taken = _absorbed_carriers(target)
+    links = [
+        f"{source}>{carrier if _has_absorbed_block(content, carrier) else target_uuid}"
+        for source, carriers in taken.items()
+        for carrier in carriers
+    ]
+    links += [
+        f"{source}>{keep_uuid}"
+        for source in [target_uuid, *taken]
+        if source in known
+        and not any(_has_absorbed_block(keep_content, c) for c in known[source])
+    ]
+    present = set(keep.get("absorbed_via") or [])
+    return [
+        link for link in dict.fromkeys(links)
+        if link not in present and link != f"{keep_uuid}>{keep_uuid}"
+    ]
+
+
 #: Entity properties that never hold memory text. Everything else on an Entity is text.
 #: Each group says why it is structural; a property belongs here only with that argument.
 ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
@@ -85,11 +157,21 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         # Erasure and rederive state (uuids, epochs, flags).
         "rederive_pending", "rederive_reason", "rederive_flagged_at", "created_epoch",
         "erasure_scrubbed_epoch", "raw_capture", "raw_capture_for", "absorbed_from",
-        "merged_from", "merge_irreversible",
+        "absorbed_via", "merged_from", "merge_irreversible",
+        # Entity split bookkeeping: which original a split node came from (`split_from`), the op
+        # id of each split (`split_by_op`), and the audit list of one entry per split (an op id,
+        # a new uuid, an instant and three counts; never summary or content text).
+        "split_from", "split_by_op", "split_audit",
         # Write-lock tokens: a boolean set and removed in the same statement (#431), never stored.
         "_candidate_review_lock", "_artifact_supersede_lock", "_conflict_group_lock",
         "_merge_lock", "_correlation_lock", "_decay_compress_lock",
         "_decay_delete_lock", "_bridge_lock", "_conflict_resolve_lock",
+        # Candidate approval state machine (E3c-1): enum, uuids, epoch, tier enum, ISO instant,
+        # a short error code and an attempt count. No user text.
+        "approval_state", "approval_token", "approval_subject_uuid", "approval_erasure_epoch",
+        "approval_tier", "approval_started_at", "approval_error", "approval_attempts",
+        "approval_episode_uuid", "approval_episode_uuids", "approval_reject_token",
+        "approval_reject_started_at", "approval_checked_at",
         # Conflict and supersession links (uuids and enums).
         "conflict_group_id", "conflict_status", "conflict_created_at", "conflict_confirmed_at",
         "conflict_pending_since",
@@ -135,7 +217,9 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
         "last_value", "last_display",
         # Structure-graph project bookkeeping.
         "files_discovered", "files_eligible", "files_indexed", "partial_index",
-        "scan_fingerprint", "scanner_schema", "symbols_truncated",
+        "files_symbols_truncated", "files_unfollowed_imports", "function_folders", "name_uses", "name_uses_partial",
+        "filled_folders", "folders_without_functions", "fill_first", "fill_stopped", "fill_stopped_at",
+        "scan_fingerprint", "scan_narrative_marker", "scanner_schema", "symbols_truncated",
         # Episode processing fields the cascade tombstone writes.
         "processing_state", "processing_stage", "processing_substage",
         "processing_substage_started_at", "processing_progress", "processing_error",
@@ -148,11 +232,12 @@ ENTITY_STRUCTURAL_PROPERTIES: frozenset[str] = frozenset(
 ENTITY_KNOWN_TEXT_PROPERTIES: tuple[str, ...] = (
     "summary", "content", "original_content", "compressed_summary_sha256", "view_name",
     "view_summary", "attributes", "content_embedding", "merge_audit", "candidate_notes",
+    "candidate_structured", "candidate_projects", "preference_json", "preference_key",
 )
 
 GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     TextHolder(
-        "Episodic", "node", ("content", "source_description", "name"),
+        "Episodic", "node", ("content", "source_description", "name", "preference_json", "preference_key"),
         (HolderSelector.UUID, HolderSelector.CLOSURE), EraseAction.DELETE_OR_TOMBSTONE,
     ),
     TextHolder(
@@ -170,6 +255,9 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
         "RELATES_TO", "relationship",
         # Of the anchored-time props only time_expression quotes the memory; the rest are enums,
         # timestamps, an edge uuid (time_anchor_ref) and a schema/model tag (time_contract).
+        # ended_by_reason / ended_by_episode / ended_by_edge (E2c) are an enum and two uuids, not
+        # text; erasure removes them from a survivor that names an erased episode or deleted edge
+        # (memory_queries._derived_edge_body, namespace_rebuild_erase.EDGE_CYPHER).
         ("fact", "fact_embedding", "name", "time_expression"),
         (HolderSelector.EPISODES_LIST,), EraseAction.DEAD_DELETE_LIVE_SCRUB,
     ),
@@ -183,13 +271,159 @@ GRAPH_TEXT_INVENTORY: tuple[TextHolder, ...] = (
     ),
     TextHolder(
         "EdgeInvalidationConflict", "node", ("kept_fact", "cause_fact"),
-        # cause_episode_uuids (CF-331): the cause edge may never have persisted.
+        # Found by its edge uuid refs (kept/cause edge; cause may never have persisted, CF-331),
+        # or as a provenance list: cause_episode_uuids (the erased cause episode), and
+        # endpoint_uuids (every entity endpoint of the kept and cause facts, #895, found when an
+        # endpoint Entity is erased even if the cause edge was never saved).
         (HolderSelector.EDGE_UUID_REF, HolderSelector.PROVENANCE_LIST), EraseAction.DELETE_WITH_OP,
     ),
     TextHolder(
         "Entity", "node", ("merge_audit",), (HolderSelector.NEEDLE,), EraseAction.SCRUB,
+        discriminator="merge_audit",
+    ),
+    TextHolder(
+        "MENTIONS", "relationship", ("surfaces",),
+        (HolderSelector.PROVENANCE_EDGE,), EraseAction.DELETE,
+    ),
+    # Owned todo and work-artifact records: the namespace erase reaches them through the seal
+    # closure (memory_queries_core.NAMESPACE_SUBORDINATES_CALL) and deletes them with their owner.
+    # Only the free-text and path properties are listed; ids, states and timestamps are not text.
+    TextHolder(
+        "Todo", "node", ("content", "code_ref"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # raw_segment is the author's verbatim segment (prose when it is not a path), path and
+        # symbol come from normalizing it (domain.todo_location.ParsedLocation.as_properties).
+        "TodoLocation", "node", ("raw_segment", "path", "symbol"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "WorkArtifact", "node", ("title", "status_raw", "status_unresolved_reason"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # The locator legs (domain.work_artifact.ArtifactSourceSpec.as_properties); medium,
+        # version, integrity and the observation hashes/counts are identifiers and states.
+        "ArtifactSource", "node", ("locator_repository", "locator_path"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "ArtifactLocation", "node", ("raw_segment", "path", "symbol"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # raw_target keeps the author's frontmatter text verbatim (domain.work_artifact.
+        # DeclaredReference); key is a fixed declaration key and the rest are states/ids/times.
+        "ArtifactDeclaration", "node", ("raw_target",),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        "OpenQuestion", "node", ("text", "raw_segment"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # The receipt's caller text (operator notes, the reviewed path and the stated basis);
+        # the rest are ids, enums, timestamps and hashes.
+        "StaleAnchorVerification", "node", ("notes", "path", "basis"),
+        (HolderSelector.SOURCE_UUID, HolderSelector.CLOSURE), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # Evidence attached to an artifact by SUPPORTED_BY: the caller's note and reference text;
+        # the rest are ids, enums and timestamps.
+        "Evidence", "node", ("note", "ref"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
+    ),
+    TextHolder(
+        # The episode's name and claimed source. Only a namespace erase reaches it.
+        "EvidencePublicationIntent", "node", ("expected_name", "source_description"),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE, finding="#895",
+    ),
+    TextHolder(
+        # A non-scalar View key embeds the subject's text, and predicate/domain came from timeline
+        # Views. Erase writers store NULL for those kinds; receipts written before that are
+        # cleared at every normal start (view_erase_cleanup.clear_old_receipts). Of the erases,
+        # only a namespace erase reaches them.
+        "ViewProjectionRepair", "node",
+        (
+            "view_key", "predicate", "domain",
+            "claimed_view_key", "claimed_predicate", "claimed_domain",
+        ),
+        (HolderSelector.CLOSURE,), EraseAction.DELETE,
     ),
 )
+
+
+#: Record types Menhir writes whose properties carry no memory text. Each reason names the
+#: properties actually written at every site: ids, enums, counts, timestamps and hashes, or
+#: code-structure and repository metadata read from files on disk.
+#: A type that holds text belongs in :data:`GRAPH_TEXT_INVENTORY` instead, never in both.
+NO_TEXT_RECORD_TYPES: dict[str, str] = {
+    # Relationships written with no properties at all.
+    "ABOUT": "Written with no properties: a bare link from a question to an entity.",
+    "ADMITTED_ON": "Written with no properties: a bare admission link between its endpoints.",
+    "ALIAS_OF": "Written with no properties: a bare link from an alias node to its target.",
+    "ANSWERS_QUESTION": "Written with no properties: a bare link from an answer to its question.",
+    "CONTRIBUTED_TO": "Written with no properties: a bare provenance link between two records.",
+    "CREATED_FROM": "Written with no properties: a bare derivation link between two records.",
+    "CURRENT_ANCHOR": "Written with no properties: a bare link to the current anchor node.",
+    "CURRENT": "Written with no properties: a bare link to the current version node.",
+    "DECLARES": "Written with no properties: a bare link from a declaration to its target.",
+    "EMBODIED_IN": "Written with no properties: a bare link between a path and its snapshot node.",
+    "FOUNDS": "Written with no properties: a bare link from a head node to its version node.",
+    "GOVERNS_PUBLICATION": "Written with no properties: a bare link between a fence and its publication.",
+    "GROUNDS": "Written with no properties: a bare link between an assertion and its ground.",
+    "HAS_ASSERTION": "Written with no properties: a bare link from a node to its assertion.",
+    "HAS_LOCATION": "Written with no properties: a bare link from a record to its location node.",
+    "HAS_OPEN_QUESTION": "Written with no properties: a bare link from a record to its question.",
+    "HAS_REMINDER": "Written with no properties: a bare link from a todo to its reminder node.",
+    "HAS_VERSION": "Written with no properties: a bare link from a head node to its version node.",
+    "REFERENCES_FILE": "Written with no properties: a bare link to a referenced file node.",
+    "REFERENCES_TODO": "Written with no properties: a bare link to a referenced todo node.",
+    "SUPERSEDED_ANCHOR": "Written with no properties: a bare link to a superseded anchor node.",
+    "SUPERSEDED_BY": "Written with no properties: a bare link to the superseding record.",
+    "SUPERSEDES": "Written with no properties: a bare link to the superseded record.",
+    "SUPPORTED_BY": "Written with no properties: a bare link from an artifact to its evidence.",
+    "INFERRED_VIEW_OF": "Written with only created_at (a timestamp); the link carries no text.",
+    "READ_CONTEXT": "Written with created_at (timestamp), inferred (boolean), kind (enum) and position (integer); no text property.",
+    "REFERENCES": "Written with only created_at (a timestamp); the link carries no text.",
+    "VERIFIED_BY": "Written with only created_at (a timestamp); the link carries no text.",
+    # Nodes whose written properties are identifiers, enums, counts, timestamps or hashes.
+    "AssertionRebind": "Written with assertion/source/rebind keys, uuids, namespace, merge op id and rebound_at; all ids and timestamps.",
+    "ConsolidationWatermark": "Written with group_id and last_run_at only: an id and a timestamp.",
+    "CountingConsolidationWatermark": "Written with group id, epoch and incarnation counters, timestamps, lease fields, an owner id and rebuild subject ids; no text property.",
+    "ErasureMarker": "Written with namespace key, op id, uuids, epochs, timestamps and boolean flags; no text property.",
+    "ErasurePurgeReceipt": "Written with op id, target uuid and integer deleted/flagged counts; no text property.",
+    "EvidenceNamespaceFenceDuplicate": "Written with no properties: only the identity key in its MERGE pattern is stored.",
+    "EvidenceNamespaceFence": "Written with namespace key, epoch and generation counters, operation ids, lock nonce and timestamps, and erasing attempt counters; no text property.",
+    "ProjectionDefinitionState": "Written with definition id, version and epoch counters, timestamps and a semantic hash; no text property.",
+    "ScalarConsolidationWatermark": "Written with group id, cursor uuid and timestamp, last_run_at and perceiver_version; ids, a timestamp and a version enum.",
+    "ScalarReconcile": "Written with operation/receipt/merge ids, namespace, operation kind and status enums and timestamps; no text property.",
+    "TypedAssertionHead": "Written with claim and source keys, subject uuid, namespace, identity version and created_at; identifiers, an enum and timestamps.",
+    "TypedReadMarker": "Written with marker key, turn id, perceiver version, rank and timestamps; no text property.",
+    "ErasedRetryKey": "Written with record_key (hash), key_type (enum), namespace_key and op_id (ids); no text property.",
+    "CountingFlagState": "Written with namespace_key and group_id (silo ids), the enabled and match booleans and updated_at; no text property.",
+    "HISTORY_ENTRY": "Written with ordinal (integer), operation (assertion operation enum) and valid_at (timestamp) only.",
+    "RETENTION_SOURCE": "Written with the direct boolean, or copied whole from another RETENTION_SOURCE edge; no text property.",
+    "ScalarProjectionRepair": "Written with repair/assertion keys, operation ids and kind, namespace, subject uuid, status and timestamps; no text property.",
+    "DerivedRederiveRepair": "Written with keys, uuids, counters, status and timestamps; last_error holds an error class name only.",
+    "ProjectionWorkState": "Written with ids, epochs, leases and fixed reason codes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionDerivationReceipt": "Written with ids, epochs and hashes; target_json holds subject uuid, namespace, attribute, scope and unit names, never a value.",
+    "ProjectionPreparationReport": "Written with report ids, counts, timestamps, a machine name and fixed note codes; no text property.",
+    # Code structure and repository metadata, read from files on disk rather than from memories.
+    "SnapshotEntity": "Code structure: file and symbol names, paths and descriptions read from an uploaded project snapshot.",
+    "CanonicalView": "Code structure: project id, snapshot view key, root ids, generation and a degraded reason.",
+    "ViewRoot": "Code structure: project id, snapshot view key, snapshot id, state, lease and timestamps.",
+    "ANCHORED_TO": "Written with enums, a weight, and a fact that is a fixed phrase plus the linked file's path.",
+    "CALLS": "Code structure: evidence and mechanism of a call between two code symbols.",
+    "CONTAINS_REPO": "Repository metadata: the relative path of a nested repository.",
+    "ProjectIdentity": "Repository metadata: project id, root paths, host and bound repository.",
+    "Repository": "Repository metadata: repository key and the operator identity that hosts it.",
+    "RepositoryAlias": "Repository metadata: repository URLs and paths and the keys derived from them.",
+    "StructureNameLock": "Repository metadata: the locked project name.",
+    "StructureWriteFence": "Repository metadata: project, writer hosts and roots, generation and a fence reason.",
+    "ArtifactReconciliationCursor": "Repository metadata: repository path or URL and a scan position.",
+}
 
 
 def inventoried_pairs() -> frozenset[tuple[str, str]]:

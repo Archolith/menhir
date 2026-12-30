@@ -180,6 +180,7 @@ def test_owned_mutation_refuses_a_stale_token_from_the_sqlite_journal(tmp_path):
     journal = GraphOperationsJournal(db_path=tmp_path / "ops.db")
     op_id = journal.prepare(
         operation_kind="ENTITY_MERGE", request_json="{}", owner_token="current:1",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
     with pytest.raises(SagaOwnershipLost, match="no longer owned"):

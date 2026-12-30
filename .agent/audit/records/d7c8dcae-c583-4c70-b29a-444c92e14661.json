@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "review_uuid": "d7c8dcae-c583-4c70-b29a-444c92e14661",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.1.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A08",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "d15d5ac3-f902-430e-a92f-f25eb2d835b5",
+  "supersedes_review_uuid": "d15d5ac3-f902-430e-a92f-f25eb2d835b5",
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "IngestIntakeMixin._record_episode_for_enrichment checks the raw episode, diff and user statement, prepares their text and rechecks stored lengths before creating the pending episode. test_user_statement_at_limit_is_accepted and test_oversized_user_statement_is_refused_before_persistence check the boundary."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "_idempotent_replay_result compares the ingest request digest before returning the existing episode ID. The queue path normalizes the key before the lookup. test_whitespace_key_and_clean_key_share_ingest_key_and_replay and test_over_limit_idempotency_key_is_rejected_before_any_write cover replay and invalid input."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "IngestDocumentTool.endpoint sends a stable document key to queue_episode. It reports an unknown outcome after timeout and a failed replay with its episode ID, exercised by test_ingest_document_idempotency.py."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_idempotency_key_is_passed_and_stable_across_calls checks the narrative-derived digest and absence of a fresh occurred_at. test_replayed_failed_episode_is_reported_failed_with_id would catch a failed replay misreported as queued."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/wiki_ingest.py",
+        "blob": "f2b07c5167433e0e9acddf496d330ccbb54bc597"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "14d3c73b5b95c9906016ce02104dafe64627ec07"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/core/ingest_guard.py",
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/logging_config.py",
+        "blob": "2445778ac271885156de8c13930535903c8e3b36"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "483433bdc7138037f3a6a225de4ca8aa347cd84f"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "ac797e7d72ef3d140e61def727be627ff7515543"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "baf2919f65e88ebd355eb3ea41ce0ac234d4550f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "e1465c985b002ecc3b7e82d0557c0da90fd16c00"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "2fe77b51b85a3528866e55bab80f71bc17a8dae5"
+      },
+      {
+        "path": "src/menhir/services/ingest_limits.py",
+        "blob": "42681a51ceb6834c25eeaf3e48a7eb8b6a1b785f"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "f69977981f9310240788c202911377431465ba84"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/services/test_ingest_intake_validation.py",
+        "blob": "e227157946e6ab4d64e45c1d33bc425bdd71199b"
+      },
+      {
+        "path": "tests/test_belief_commit_capture.py",
+        "blob": "5aa99296edd81cd277c91c3495f837700903c834"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_document_tool.py",
+        "blob": "f18ce14a346966c5eb4a7bf9aac76ba99406ef40"
+      },
+      {
+        "path": "tests/test_ingest_intake_event_loop.py",
+        "blob": "bfb8ed4067f20871d36ecf91b8a76df37134a193"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_store_only_ingest.py",
+        "blob": "b6b3557e7ec5eada0a9b618069501dd02af14a20"
+      },
+      {
+        "path": "tests/test_store_only_ingest_live.py",
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9"
+      }
+    ],
+    "unit_definition_digest": "1f2ee8ddbd62d08bb0cf3c7c1f8768b8b9bc90fa3ca717da039be689c1acf8d4",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/request_context.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/build_report_queries.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Episode and document write intake with size bounds / A02, A03, A08, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/services/test_ingest_intake_validation.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_belief_commit_capture.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_ingest_document_idempotency.py (3 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_ingest_document_tool.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_ingest_intake_event_loop.py (5 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_ingest_live.py (0 passed, 4 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_services_pipeline.py (76 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_store_only_ingest.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_store_only_ingest_live.py (0 passed, 4 skipped, 0 failed)",
+        "result": "not_run"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "No live persistence or multi-process race certification. The focused intake checks do not establish production reachability of belief commit context.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

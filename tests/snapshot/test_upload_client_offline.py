@@ -16,7 +16,9 @@ error page, or a different service entirely, these are the paths that run.
 
 from __future__ import annotations
 
+import io
 import json
+from pathlib import Path
 from typing import Self
 
 import pytest
@@ -139,3 +141,45 @@ def test_a_well_formed_reply_is_returned(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert payload["upload_id"] == "abc"
     assert payload["chunk_bytes"] == 1024
+
+
+def test_missing_archive_fails_before_begin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    uploader = _uploader()
+    monkeypatch.setattr(uploader, "_call", lambda *_: pytest.fail("unexpected network call"))
+    with pytest.raises(SnapshotUploadError) as exc:
+        uploader.upload(tmp_path / "missing.zip", project_key="p")
+    assert exc.value.code == "sync.source.unreadable"
+
+
+@pytest.mark.parametrize("abort_fails", [False, True])
+def test_read_failure_aborts_partial_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, abort_fails: bool,
+) -> None:
+    archive = tmp_path / "bundle.zip"
+    archive.write_bytes(b"abcd")
+    uploader = _uploader()
+    calls = []
+
+    class BrokenReader(io.BytesIO):
+        def read(self, size=-1):
+            if self.tell():
+                raise OSError("private local path")
+            return super().read(size)
+
+    def call(tool, args):
+        calls.append(tool)
+        if tool == "begin_project_snapshot":
+            return {"upload_id": "u1", "chunk_bytes": 2, "total_chunks": 2}
+        assert args["upload_id"] == "u1"
+        if tool == "abort_project_snapshot" and abort_fails:
+            raise SnapshotUploadError("sync.transport", "abort unavailable")
+        return {"ok": True}
+
+    monkeypatch.setattr(uploader, "_call", call)
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "open", lambda *_: BrokenReader(b"abcd"))
+        with pytest.raises(SnapshotUploadError) as exc:
+            uploader.upload(archive, project_key="p")
+    assert exc.value.code == "sync.source.unreadable"
+    assert "private local path" not in str(exc.value)
+    assert calls == ["begin_project_snapshot", "put_project_snapshot_chunk", "abort_project_snapshot"]

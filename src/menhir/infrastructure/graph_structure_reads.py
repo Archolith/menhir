@@ -16,7 +16,12 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.infrastructure.graph_telemetry import graph_operations
+from menhir.infrastructure.structure_queries_retire import REMOVED_FILE_ROLE
 from menhir.domain.namespace import TenancyScheme, tenant_scope_cypher, tenant_scope_params, namespace_to_group_ids
+from menhir.domain.structure_paths import INDEXED_FILE_ROLES
+
+#: How often an answer made of several queries is asked again while a save changes the graph.
+_CONSISTENT_READ_TRIES = 3
 
 
 @graph_operations("structure_reads")
@@ -46,7 +51,16 @@ class GraphStructureReads:
             RETURN n.files_discovered AS discovered,
                    n.files_eligible   AS eligible,
                    n.files_indexed    AS indexed,
-                   n.partial_index    AS partial
+                   n.partial_index    AS partial,
+                   n.files_symbols_truncated AS without_symbols,
+                   n.function_folders AS function_folders,
+                   n.filled_folders   AS filled_folders,
+                   n.folders_without_functions AS folders_without_functions,
+                   n.fill_stopped     AS fill_stopped,
+                   n.files_unfollowed_imports AS unfollowed_imports,
+                   n.folders_total    AS folders_total,
+                   n.folders_pending  AS folders_pending,
+                   n.scanner_schema   AS scanner_schema
             """,
             {"p": project_name},
         )
@@ -60,27 +74,85 @@ class GraphStructureReads:
             "files_eligible": r.get("eligible"),
             "files_indexed": r.get("indexed"),
             "partial_index": bool(r.get("partial")),
+            "files_symbols_truncated": int(r.get("without_symbols") or 0),
+            "function_folders": [str(folder) for folder in r.get("function_folders") or []],
+            # What the background fill (services/structure_fill.py) did, has left and stopped for.
+            "filled_folders": [str(folder) for folder in r.get("filled_folders") or []],
+            "folders_without_functions": r.get("folders_without_functions"),
+            "fill_stopped": str(r.get("fill_stopped") or ""),
+            "files_unfollowed_imports": int(r.get("unfollowed_imports") or 0),
+            # A save by folder that is under way, or was cut short (`structure_publication`).
+            "folders_total": int(r.get("folders_total") or 0),
+            "folders_pending": int(r.get("folders_pending") or 0),
+            "first_scan": bool(r.get("folders_pending")) and r.get("scanner_schema") is None,
         }
 
-    def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
-        """Subset of *file_paths* that exist as indexed entities for *project*, matched EXACTLY.
+    def _revision(self, project: str) -> tuple[Any, Any]:
+        """Changes with every transaction that saves scanned structure for *project*."""
+        rows = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+            RETURN n.structure_revision AS revision, n.scan_fingerprint AS fingerprint
+            """,
+            {"p": project},
+        )
+        return (rows[0].get("revision"), rows[0].get("fingerprint")) if rows else (None, None)
 
-        Callers pass the spellings their traversal used (normalized by
-        `domain.structure_paths`). Normalizing again here, differently, is what let
-        `/src/a.py` count as indexed while the traversal matched nothing (#679).
+    def which_paths_indexed(self, project: str, file_paths: list[str]) -> set[str]:
+        """Subset of *file_paths* that exist as indexed files for *project*, matched EXACTLY.
+
+        Only a node whose ``structure_role`` is in ``INDEXED_FILE_ROLES`` counts as a file: a
+        directory, symbol, endpoint, project node, retired row (``removed_file``, #910) or a
+        node with no role is not one. Callers pass the spellings their traversal used
+        (normalized by `domain.structure_paths`). Normalizing again here, differently, is what
+        let `/src/a.py` count as indexed while the traversal matched nothing (#679).
         """
         if not file_paths:
             return set()
+        role_list = ", ".join(f"'{role}'" for role in sorted(INDEXED_FILE_ROLES))
         rows = self._store.execute(
-            """
+            f"""
             UNWIND $paths AS p
-            MATCH (n:Entity {structure_project: $proj, structure_path: p})
+            MATCH (n:Entity {{structure_project: $proj, structure_path: p}})
+            WHERE coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
+              AND n.structure_role IN [{role_list}]
             RETURN DISTINCT n.structure_path AS path
             """,
             {"proj": project, "paths": list(dict.fromkeys(file_paths))},
         )
         wanted = set(file_paths)
         return {str(r["path"]) for r in rows if str(r.get("path") or "") in wanted}
+
+    def _non_file_paths(self, project: str, paths: list[str]) -> dict[str, str]:
+        """Roles of the requested *paths* that exist but are not indexed files.
+
+        A retired row (``removed_file``) and a row with no role are left out; these paths stay
+        in the caller's ``unindexed_paths`` so every refusal still fires.
+        """
+        if not paths:
+            return {}
+        rows = self._store.execute(
+            f"""
+            UNWIND $paths AS p
+            MATCH (n:Entity {{structure_project: $proj, structure_path: p}})
+            WHERE n.structure_role IS NOT NULL
+              AND NOT n.structure_role IN $roles
+              AND n.structure_role <> '{REMOVED_FILE_ROLE}'
+            RETURN DISTINCT n.structure_path AS path, n.structure_role AS role
+            """,
+            {
+                "proj": project,
+                "paths": list(dict.fromkeys(paths)),
+                "roles": sorted(INDEXED_FILE_ROLES),
+            },
+        )
+        wanted = set(paths)
+        return {
+            str(r["path"]): str(r["role"])
+            for r in rows
+            if r.get("path") and r.get("role") is not None
+            and str(r["path"]) in wanted
+        }
 
     # ------------------------------------------------------------------
     # Read queries -- used by query_structure MCP tool
@@ -105,23 +177,24 @@ class GraphStructureReads:
         # round trips become three; the last two are a maintainability boundary, not an
         # oversight.
         rows = self._store.execute(
-            """
-            CALL {
-                MATCH (n:Entity {structure_project: $p})
+            f"""
+            CALL {{
+                MATCH (n:Entity {{structure_project: $p}})
+                WHERE coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
                 WITH n.structure_role AS role, count(n) AS cnt
-                RETURN collect({role: role, cnt: cnt}) AS raw_entities
-            }
-            CALL {
-                MATCH (a:Entity {structure_project: $p})-[r]->(b:Entity)
+                RETURN collect({{role: role, cnt: cnt}}) AS raw_entities
+            }}
+            CALL {{
+                MATCH (a:Entity {{structure_project: $p}})-[r]->(b:Entity)
                 WITH type(r) AS rel, count(r) AS cnt
-                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
-            }
-            CALL {
-                OPTIONAL MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+                RETURN collect({{rel: rel, cnt: cnt}}) AS raw_edges
+            }}
+            CALL {{
+                OPTIONAL MATCH (n:Entity {{structure_project: $p, structure_role: 'project'}})
                 RETURN n.content AS description, n.stack AS stack,
                        n.indexed_description AS indexed_description
                 LIMIT 1
-            }
+            }}
             RETURN raw_entities, raw_edges, description, stack, indexed_description
             """,
             {"p": project},
@@ -165,28 +238,31 @@ class GraphStructureReads:
     # or forks can share a name, and evidence for one must not carry the other's content.
     # An ``ingest_document`` node (``source = 'document-ingest'``) is written outside any scan,
     # so it is excluded from the entity tally (the Cypher is shared by Neo4j and FalkorDB).
+    # A retired row (``removed_file``, #910) keeps a memory link for a file that is gone, so the
+    # tally leaves it out too; a row with no ``structure_role`` still counts.
 
     def query_evidence_overview(self, project_id: str) -> dict[str, Any]:
         """Summary of the project with this id: entity/edge counts, stack, indexed description."""
         rows = self._store.execute(
-            """
-            CALL {
-                MATCH (n:Entity {structure_project_id: $pid})
+            f"""
+            CALL {{
+                MATCH (n:Entity {{structure_project_id: $pid}})
                 WHERE NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
+                  AND coalesce(n.structure_role, '') <> '{REMOVED_FILE_ROLE}'
                 WITH n.structure_role AS role, count(n) AS cnt
-                RETURN collect({role: role, cnt: cnt}) AS raw_entities
-            }
-            CALL {
-                MATCH (a:Entity {structure_project_id: $pid})-[r]->(b:Entity)
+                RETURN collect({{role: role, cnt: cnt}}) AS raw_entities
+            }}
+            CALL {{
+                MATCH (a:Entity {{structure_project_id: $pid}})-[r]->(b:Entity)
                 WITH type(r) AS rel, count(r) AS cnt
-                RETURN collect({rel: rel, cnt: cnt}) AS raw_edges
-            }
-            CALL {
-                OPTIONAL MATCH (n:Entity {structure_project_id: $pid, structure_role: 'project'})
+                RETURN collect({{rel: rel, cnt: cnt}}) AS raw_edges
+            }}
+            CALL {{
+                OPTIONAL MATCH (n:Entity {{structure_project_id: $pid, structure_role: 'project'}})
                 RETURN n.content AS description, n.stack AS stack,
                        n.indexed_description AS indexed_description
                 LIMIT 1
-            }
+            }}
             RETURN raw_entities, raw_edges, description, stack, indexed_description
             """,
             {"pid": project_id},
@@ -278,7 +354,8 @@ class GraphStructureReads:
             rows = self._store.execute(
                 """
                 MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document']
+                  AND NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
                   AND n.structure_path STARTS WITH $prefix
                 RETURN n.structure_path AS path, n.structure_role AS role,
                        n.content AS description,
@@ -291,7 +368,8 @@ class GraphStructureReads:
             rows = self._store.execute(
                 """
                 MATCH (n:Entity {structure_project: $p})
-                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test']
+                WHERE n.structure_role IN ['file', 'entrypoint', 'config', 'test', 'document']
+                  AND NOT (n.structure_role = 'document' AND coalesce(n.source, '') = 'document-ingest')
                 RETURN n.structure_path AS path, n.structure_role AS role,
                        n.content AS description,
                        coalesce(n.hot_count, 0) AS hot_count
@@ -317,14 +395,14 @@ class GraphStructureReads:
         """Return what a file imports and what imports it."""
         outgoing = self._store.execute(
             """
-            MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity)
+            MATCH (a:Entity {structure_project: $p, structure_path: $f})-[:IMPORTS]->(b:Entity {structure_project: $p})
             RETURN b.structure_path AS path ORDER BY path
             """,
             {"p": project, "f": file_path},
         )
         incoming = self._store.execute(
             """
-            MATCH (a:Entity)-[:IMPORTS]->(b:Entity {structure_project: $p, structure_path: $f})
+            MATCH (a:Entity {structure_project: $p})-[:IMPORTS]->(b:Entity {structure_project: $p, structure_path: $f})
             RETURN a.structure_path AS path ORDER BY path
             """,
             {"p": project, "f": file_path},
@@ -339,7 +417,7 @@ class GraphStructureReads:
         if file_path:
             rows = self._store.execute(
                 """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: $f})
+                MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p, structure_path: $f})
                 RETURN t.structure_path AS test_file, s.structure_path AS source_file
                 ORDER BY t.structure_path
                 """,
@@ -348,7 +426,7 @@ class GraphStructureReads:
         else:
             rows = self._store.execute(
                 """
-                MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p})
+                MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p})
                 RETURN t.structure_path AS test_file, s.structure_path AS source_file
                 ORDER BY t.structure_path
                 """,
@@ -401,9 +479,15 @@ class GraphStructureReads:
         # anchor. That is a cross-project leak (filed CF-224) but fixing it here would change
         # what this returns under cover of a performance change. Pinned by
         # `test_context_does_not_cross_project_boundaries`.
+        # Only a row whose role is an indexed file role is a file (INDEXED_FILE_ROLES): a
+        # directory, symbol, endpoint or project node answers "File not found", not an empty
+        # context. Built by .replace so the Cypher braces below stay unescaped.
+        role_list = ", ".join(f"'{role}'" for role in sorted(INDEXED_FILE_ROLES))
         rows = self._store.execute(
             """
             MATCH (f:Entity {structure_project: $p, structure_path: $path})
+            WHERE coalesce(f.structure_role, '') <> 'removed_file'
+              AND f.structure_role IN [FILE_ROLES]
             CALL {
                 WITH f
                 OPTIONAL MATCH (f)-[:DEFINES]->(sym:Entity)
@@ -443,7 +527,7 @@ class GraphStructureReads:
                    [x IN raw_imports WHERE x IS NOT NULL] AS imports,
                    [x IN raw_imported_by WHERE x IS NOT NULL] AS imported_by,
                    [x IN raw_tested_by WHERE x IS NOT NULL] AS tested_by
-            """,
+            """.replace("FILE_ROLES", role_list),
             {"p": project, "path": path},
         )
         if not rows:
@@ -530,6 +614,56 @@ class GraphStructureReads:
             if r.get("uuid")
         ]
 
+    def _uncertain_callers(self, project: str, file_paths: list[str]) -> list[dict[str, Any]] | None:
+        """Python functions in *file_paths* whose callers the links do not show, or may not all show.
+
+        ``uses`` is how often the name is used in code no link accounts for: every use when the function
+        has no caller, else the calls whose target was not certain and the uses that are not calls. Zero
+        means nothing uses the name. None for a project indexed before the names were counted.
+        """
+        rows = self._store.execute(
+            """
+            UNWIND $paths AS changed_path
+            // One MATCH: FalkorDB 6 loses rows when a one-node MATCH after UNWIND is followed by a
+            // second MATCH that travels from that node.
+            MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
+                  -[:DEFINES]->(s:Entity {structure_role: 'symbol'})
+            WHERE changed_path ENDS WITH '.py' AND f.structure_role <> 'test'
+              AND s.symbol_kind <> 'class' AND NOT (s.name STARTS WITH '__' AND s.name ENDS WITH '__')
+            OPTIONAL MATCH (s)<-[:CALLS]-(caller:Entity {structure_role: 'symbol', structure_project: $p})
+            RETURN changed_path AS path, s.name AS name, s.symbol_parent AS parent, count(caller) AS callers
+            ORDER BY path, parent, name
+            """,
+            {"p": project, "paths": file_paths},
+        )
+        if not rows:
+            return []
+        stored = self._store.execute(
+            """
+            MATCH (n:Entity {structure_project: $p, structure_role: 'project'})
+            WHERE n.name_uses IS NOT NULL
+            RETURN [row IN n.name_uses WHERE split(row, ' ')[0] IN $names] AS name_uses,
+                   n.name_uses_partial AS partial
+            """,
+            {"p": project, "names": sorted({str(r["name"]) for r in rows})},
+        )
+        if not stored:
+            return None
+        counts = {name: (int(uses), int(calls)) for name, uses, calls in (row.split(" ") for row in stored[0]["name_uses"])}
+        found = []
+        for r in rows:
+            uses, unmatched = counts.get(str(r["name"]), (0, 0))
+            has_caller = int(r["callers"]) > 0
+            if not (unmatched if has_caller else uses or not stored[0]["partial"]):
+                continue
+            found.append({
+                "function": f"{r['parent']}.{r['name']}" if r.get("parent") else str(r["name"]),
+                "file": str(r["path"]),
+                "has_caller": has_caller,
+                "uses": unmatched if has_caller else uses,
+            })
+        return found
+
     def query_blast_radius(
         self,
         project: str,
@@ -545,8 +679,26 @@ class GraphStructureReads:
             "transitively_affected": [...],
             "affected_tests": [...],
             "cross_project_refs": [...],
+            "cross_project_dependents": [...],
         }
+
+        The answer takes several queries, so it is asked again when a save moved the graph under
+        it. After ``_CONSISTENT_READ_TRIES`` the last answer stands: ``coverage`` says that a save
+        is under way.
+
+        `cross_project_refs` are projects this one calls; `cross_project_dependents` are the
+        projects that call this one, so only those are impacted by the change (#913).
         """
+        for _ in range(_CONSISTENT_READ_TRIES):
+            before = self._revision(project)
+            answer = self._blast_radius(project, file_paths, max_depth, namespace=namespace)
+            if self._revision(project) == before:
+                break
+        return answer
+
+    def _blast_radius(
+        self, project: str, file_paths: list[str], max_depth: int, namespace: str | None
+    ) -> dict[str, Any]:
         # Imported lazily: structure_queries is the writer this reader mirrors, and a
         # module-level import would be circular. Reading the caps and _test_selection off the
         # module (rather than copying the values) keeps any test monkeypatching of them in
@@ -643,7 +795,7 @@ class GraphStructureReads:
         test_rows = self._store.execute(
             """
             UNWIND $paths AS src_path
-            MATCH (t:Entity)-[:TESTS]->(s:Entity {structure_project: $p, structure_path: src_path})
+            MATCH (t:Entity {structure_project: $p})-[:TESTS]->(s:Entity {structure_project: $p, structure_path: src_path})
             RETURN DISTINCT t.structure_path AS test_file, s.structure_path AS covers
             ORDER BY t.structure_path
             """,
@@ -662,7 +814,8 @@ class GraphStructureReads:
                 via = "changed" if dist == 0 else "imports"
                 affected_tests.append({"test": target, "covers": covers, "via": via})
 
-        # Cross-project impact: check if any changed file is an endpoint or has CALLS edges
+        # Project-level CALLS edges carry no file, so changed files play no part here:
+        # outgoing is what this project depends on, incoming is who depends on it.
         xref_rows = self._store.execute(
             """
             MATCH (src:Entity {structure_project: $p, structure_role: 'project'})-[r:CALLS]->(tgt:Entity)
@@ -673,6 +826,21 @@ class GraphStructureReads:
         cross_refs = [
             {"target": str(r["target"]), "mechanism": str(r.get("mechanism", ""))}
             for r in xref_rows
+        ]
+        dependent_rows = self._store.execute(
+            """
+            MATCH (dep:Entity {structure_role: 'project'})
+                  -[r:CALLS]->(p:Entity {structure_project: $p, structure_role: 'project'})
+            WHERE dep.structure_project <> $p
+            RETURN DISTINCT dep.structure_project AS project,
+                   coalesce(r.mechanism, '') AS mechanism
+            ORDER BY project, mechanism
+            """,
+            {"p": project},
+        )
+        cross_dependents = [
+            {"project": str(r["project"]), "mechanism": str(r.get("mechanism") or "")}
+            for r in dependent_rows
         ]
 
         # Related memories: semantic memories anchored to impacted files
@@ -696,6 +864,7 @@ class GraphStructureReads:
         # no copy of it -- and follows the same requested-plus-default rule as
         # list_todos/get_todo so this path cannot leak across silos.
         todo_namespaces = [namespace, _DEFAULT_TODO_NAMESPACE] if namespace else None
+        basename_suffix = "('/' + l.path)"
         todo_rows = self._store.execute(
             f"""
             UNWIND $paths AS src_path
@@ -707,7 +876,7 @@ class GraphStructureReads:
                     // legitimate but underspecified declaration. Match it on
                     // basename only -- narrower than the old blanket ENDS WITH,
                     // which is what made an unrelated ref match any suffix.
-                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH ('/' + l.path))
+                    OR (NOT l.path CONTAINS '/' AND src_path ENDS WITH {basename_suffix})
                   )
               AND (l.project IS NULL OR l.project = $p)
               AND {tenant_scope_cypher("t", scheme=TenancyScheme.NAMESPACE_PROPERTY)}
@@ -733,14 +902,17 @@ class GraphStructureReads:
             if r.get("uuid")
         ]
 
-        # Function-level callers via intra-project CALLS edges
+        # Function-level callers via intra-project CALLS edges. One path in one MATCH: FalkorDB 6
+        # loses rows when a one-node MATCH after UNWIND is followed by a MATCH that travels from
+        # that node. (A single MATCH never reuses a link; caller_file.structure_path <> changed_path
+        # already excludes the only case that would.)
         fn_caller_rows = self._store.execute(
             """
             UNWIND $paths AS changed_path
             MATCH (f:Entity {structure_project: $p, structure_path: changed_path})
-            MATCH (f)-[:DEFINES]->(callee_sym:Entity {structure_role: 'symbol'})
-            MATCH (caller_sym:Entity {structure_role: 'symbol', structure_project: $p})-[:CALLS]->(callee_sym)
-            MATCH (caller_file:Entity {structure_project: $p})-[:DEFINES]->(caller_sym)
+                  -[:DEFINES]->(callee_sym:Entity {structure_role: 'symbol'})
+                  <-[:CALLS]-(caller_sym:Entity {structure_role: 'symbol', structure_project: $p})
+                  <-[:DEFINES]-(caller_file:Entity {structure_project: $p})
             WHERE caller_file.structure_path <> changed_path
               AND NOT (caller_file.structure_path IN $paths)
             RETURN DISTINCT
@@ -749,7 +921,7 @@ class GraphStructureReads:
                 caller_file.structure_path AS caller_file,
                 callee_sym.name AS callee_name,
                 callee_sym.symbol_parent AS callee_class
-            ORDER BY caller_file.structure_path, caller_sym.name
+            ORDER BY caller_file, caller_name
             LIMIT $limit
             """,
             {"p": project, "paths": file_paths, "limit": _sq._FUNCTION_CALLER_CAP + 1},
@@ -774,19 +946,24 @@ class GraphStructureReads:
         # project's index complete? Without this the caller cannot distinguish "nothing
         # depends on this file" from "this file was never scanned".
         indexed = self.which_paths_indexed(project, list(file_paths))
+        unindexed = sorted(p for p in file_paths if p not in indexed)
         return {
             "changed": sorted(changed_set),
             "directly_affected": sorted(direct),
-            "transitively_affected": sorted(transitive),
+            # Nearest first, so a reader that shows only the start keeps the closest files.
+            "transitively_affected": sorted(transitive, key=lambda p: (min_hop[p], p)),
             "affected_tests": affected_tests,
             "cross_project_refs": cross_refs,
+            "cross_project_dependents": cross_dependents,
             "related_memories": related_memories,
             "related_memories_truncated": related_memories_truncated,
             "open_todos": open_todos,
             "function_callers": function_callers,
             "function_callers_truncated": function_callers_truncated,
+            "uncertain_callers": self._uncertain_callers(project, file_paths),
             "max_depth": max_depth,
             "depth_truncated": depth_truncated,
-            "unindexed_paths": sorted(p for p in file_paths if p not in indexed),
+            "unindexed_paths": unindexed,
+            "non_file_paths": self._non_file_paths(project, unindexed) if unindexed else {},
             "coverage": self.get_project_coverage(project),
         }

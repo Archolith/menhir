@@ -178,3 +178,35 @@ def test_latest_history_page_uses_count_to_place_one_bounded_page() -> None:
     assert fake.calls[1][1]["offset"] == 15 and fake.calls[1][1]["limit"] == 2
     assert all(params["include_occurrences"] is False for _, params in fake.calls)
     assert all(tenant_scope_cypher("v") in query for query, _ in fake.calls)
+
+
+@pytest.mark.unit
+def test_history_drilldown_derives_occurrence_time_from_paged_turn() -> None:
+    from types import SimpleNamespace
+
+    from menhir.services.scalar_view_items import fetch_scalar_view_items
+
+    entry = {
+        "assertion_id": "a1", "ordinal": 0, "operation": "occurrence",
+        "value": 1, "stated_span": "viewed a 1-bedroom condo",
+        "valid_at": "2023-03-08T10:00:00+00:00", "time_basis": "episode_reference",
+        "turn_text": "Other context. I viewed a 1-bedroom condo on February 10th.",
+    }
+    fake = _RecordingNeo4j(_page_routes(total=1, entries=[entry]))
+    adapter = SimpleNamespace(
+        fetch_scalar_authority_contributors=lambda **kwargs: {"total": 0, "contributors": []},
+        list_scalar_history_entries=_Repo(fake).list_scalar_history_entries,
+    )
+    out = fetch_scalar_view_items(adapter, view_uuid="v1", namespace="ns")
+    count, page = (query for query, _ in fake.calls)
+    assert "te.text" not in count
+    projection = page.split("LIMIT $limit", 1)[1]
+    assert "time_basis: a.time_basis" in projection
+    assert "turn_text:" in projection and "te.text" in projection
+    assert out["kind"] == "scalar_history"
+    item, = out["items"]
+    assert item["relation"] == "HISTORY_ENTRY"
+    assert item["event_at"].startswith("2023-02-10")
+    assert "on February 10th" in item["source_sentence"]
+    assert "Other context" not in item["source_sentence"]
+    assert "turn_text" not in item

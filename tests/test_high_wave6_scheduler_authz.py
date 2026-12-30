@@ -275,7 +275,7 @@ def test_cf99_to_thread_receives_the_callable_not_its_result() -> None:
 
 
 def test_cf9_namespace_reset_requires_operator() -> None:
-    """`POST /api/phase3/reset` calls `backend.delete_namespace`. The MCP tool for the same
+    """`POST /api/phase3/reset` deletes a whole namespace. The MCP tool for the same
     operation is operator-only, and `DELETE /memory/{uuid}` -- a strictly smaller blast
     radius -- is operator-only too. The transport was deciding the authority."""
     tree = ast.parse((_SRC / "api/routes_handlers.py").read_text(encoding="utf-8"))

@@ -2,6 +2,32 @@
   "a0-base-a/cat/match": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "age",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:cat-age"
+        ]
+      ],
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:cat-weight"
+        ]
+      ]
+    ],
     "states": [
       {
         "absorbed_occurrence_ids": [],
@@ -66,6 +92,32 @@
   "a0-base-a/cat/off": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "age",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:cat-age"
+        ]
+      ],
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:cat-weight"
+        ]
+      ]
+    ],
     "states": [
       {
         "absorbed_occurrence_ids": [],
@@ -130,6 +182,32 @@
   "a0-base-a/cat/on": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "age",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:cat-age"
+        ]
+      ],
+      [
+        [
+          "133c57ed-9ce3-5990-8781-b10d1b625bde",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:cat-weight"
+        ]
+      ]
+    ],
     "states": [
       {
         "absorbed_occurrence_ids": [],
@@ -194,6 +272,9 @@
   "a0-base-a/me/match": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:walk1"
+        ],
         "reason": "routine_only",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -205,6 +286,9 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6"
       },
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -218,6 +302,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -236,6 +324,150 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "valid_at": "2026-02-10T00:00:00+00:00"
       }
+    ],
+    "state_claims": [
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "bedtime",
+          "",
+          "clock_time",
+          ""
+        ],
+        [
+          "a0-base-a:bed"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "budget",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "concert_ticket_spend",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "gym",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-gym"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "run",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-run"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "gym_session_count",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "gym_sessions",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:gym-reset"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "museum_count",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4a",
+          "a0-base-a:museum4b"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "owned",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:weight-kg"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "lb"
+        ],
+        [
+          "a0-base-a:weight-lb"
+        ]
+      ]
     ],
     "states": [
       {
@@ -608,6 +840,9 @@
   "a0-base-a/me/off": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -621,6 +856,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -639,6 +878,108 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "valid_at": "2026-02-10T00:00:00+00:00"
       }
+    ],
+    "state_claims": [
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "bedtime",
+          "",
+          "clock_time",
+          ""
+        ],
+        [
+          "a0-base-a:bed"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "budget",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "gym",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-gym"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "run",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-run"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "gym_sessions",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:gym-reset"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "owned",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:weight-kg"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "lb"
+        ],
+        [
+          "a0-base-a:weight-lb"
+        ]
+      ]
     ],
     "states": [
       {
@@ -889,6 +1230,9 @@
   "a0-base-a/me/on": {
     "abstentions": [
       {
+        "assertion_ids": [
+          "a0-base-a:walk1"
+        ],
         "reason": "routine_only",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -900,6 +1244,9 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6"
       },
       {
+        "assertion_ids": [
+          "a0-base-a:lonely-delta"
+        ],
         "reason": "no_anchor",
         "slot_key": [
           "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
@@ -913,6 +1260,10 @@
     ],
     "expiries": [
       {
+        "assertion_ids": [
+          "a0-base-a:wake-expire",
+          "a0-base-a:wake-set"
+        ],
         "contributor_ids": [
           "a0-base-a:wake-expire"
         ],
@@ -931,6 +1282,138 @@
         "subject_uuid": "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
         "valid_at": "2026-02-10T00:00:00+00:00"
       }
+    ],
+    "state_claims": [
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "bedtime",
+          "",
+          "clock_time",
+          ""
+        ],
+        [
+          "a0-base-a:bed"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "budget",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-base-a:budget",
+          "a0-base-a:budget-delta"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "concert_spend",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-base-a:concert1",
+          "a0-base-a:concert2"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "gym",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-gym"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "goal",
+          "run",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:goal-run"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "gym_sessions",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:gym-reset",
+          "a0-base-a:gym1",
+          "a0-base-a:gym2"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "museum_visits",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:museum1",
+          "a0-base-a:museum2",
+          "a0-base-a:museum3",
+          "a0-base-a:museum4b"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "owned",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-base-a:own-delta",
+          "a0-base-a:own20",
+          "a0-base-a:own25-backdated",
+          "a0-base-a:own37"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "kg"
+        ],
+        [
+          "a0-base-a:weight-kg"
+        ]
+      ],
+      [
+        [
+          "2f8b77e9-a30b-54c1-8b91-37f3ff735ae6",
+          "weight",
+          "",
+          "measurement",
+          "lb"
+        ],
+        [
+          "a0-base-a:weight-lb"
+        ]
+      ]
     ],
     "states": [
       {
@@ -1255,6 +1738,47 @@
   "a0-count-match/me/match": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "concert_ticket_spend",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-count-match:spend-m1"
+        ]
+      ],
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "model_kit_count",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2",
+          "a0-count-match:kit-finished1"
+        ]
+      ],
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "museum_count",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ]
+      ]
+    ],
     "states": [
       {
         "absorbed_occurrence_ids": [],
@@ -1376,11 +1900,64 @@
   "a0-count-match/me/off": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [],
     "states": []
   },
   "a0-count-match/me/on": {
     "abstentions": [],
     "expiries": [],
+    "state_claims": [
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "bought_kits",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-count-match:kit-bought1",
+          "a0-count-match:kit-bought2"
+        ]
+      ],
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "concert_spend",
+          "",
+          "money",
+          "usd"
+        ],
+        [
+          "a0-count-match:spend-m1"
+        ]
+      ],
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "finished_kits",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-count-match:kit-finished1"
+        ]
+      ],
+      [
+        [
+          "3e5fdf2c-49fe-5fbb-9918-2a2464abe6c3",
+          "museum_visits",
+          "",
+          "count",
+          ""
+        ],
+        [
+          "a0-count-match:museum-m1",
+          "a0-count-match:museum-m2"
+        ]
+      ]
+    ],
     "states": [
       {
         "absorbed_occurrence_ids": [],

@@ -2,11 +2,12 @@
   "schema": 1,
   "id": "S7.2.9",
   "title": "LLMAdapter lifecycle chat, providers and ProviderConfig",
-  "responsibility": "The lifecycle LLM adapter (compression, merge, contradiction and identity judgments, erasure re-derivation, edge-fact repair) with its outer retry policy, and the provider abstractions it runs on: ProviderKind and ProviderConfig, the OpenAI-style chat backend with its client cache, and the chat backend factory. Owns src/menhir/infrastructure/llm.py and providers.py. It also owns src/menhir/infrastructure/observability.py.",
+  "responsibility": "The lifecycle LLM adapter (compression, merge, contradiction and identity judgments, erasure re-derivation, edge-fact repair) with its outer retry policy, and the provider abstractions it runs on: ProviderKind and ProviderConfig, the OpenAI-style chat backend with its client cache, and the chat backend factory. Owns src/menhir/infrastructure/llm.py and providers.py. It also owns src/menhir/infrastructure/observability.py and src/menhir/infrastructure/llm_prompts.py, the prompts the adapter sends.",
   "parent": "S7.2",
   "risk": "medium",
   "owns": [
     "src/menhir/infrastructure/llm.py",
+    "src/menhir/infrastructure/llm_prompts.py",
     "src/menhir/infrastructure/observability.py",
     "src/menhir/infrastructure/providers.py"
   ],
@@ -14,7 +15,10 @@
     "src/menhir/infrastructure/openai_rate_limit.py",
     "src/menhir/infrastructure/openai_calls.py",
     "src/menhir/infrastructure/graphiti_request_log.py",
-    "src/menhir/infrastructure/graphiti_client_construction.py"
+    "src/menhir/infrastructure/graphiti_client_construction.py",
+    "src/menhir/infrastructure/finish_in_thread.py",
+    "src/menhir/infrastructure/graphiti_prompt_fingerprints.py",
+    "src/menhir/domain/rederive_sources.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/llm.py#LLMAdapter",
@@ -29,7 +33,11 @@
     "tests/infrastructure/test_cf189_empty_completion_contract.py",
     "tests/infrastructure/test_cf177_client_reuse.py",
     "tests/infrastructure/test_cf196_resolve_base_url_signature.py",
-    "tests/infrastructure/test_verdict_budget_203.py"
+    "tests/infrastructure/test_verdict_budget_203.py",
+    "tests/test_migration_p2_match_key_fingerprints.py",
+    "tests/test_llm_boundary_hardening.py",
+    "tests/test_rederive_partial_evidence.py",
+    "tests/test_llm_compression.py"
   ],
   "invariants": [
     {
@@ -63,6 +71,10 @@
     {
       "id": "I8",
       "text": "src/menhir/infrastructure/providers.py: OpenAIStyleChatBackend caches clients per identity key (273-290); reset_client_cache returns the evicted clients so the caller can close them (186-201). The usage announcement is report-only and deferred to on_send (306-316), and no choices yields an empty string (351-354)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/infrastructure/llm_prompts.py: stored text reaches a prompt only HTML-escaped inside a named tag (22-32, and 115-124 for rehydration), and every system prompt carries the notice that tagged text is untrusted data (16-19, 45-108). `build_derived_rederive_prompt` stops at the first source that would take the total past `REDERIVE_TOTAL_CHARS`, counting each source at full length, and cuts each source it keeps at `REDERIVE_SOURCE_CHARS` (178-193). The `/no_think` prefix for Qwen models (127-132) applies to the contradiction, identity and rederive prompts. `graphiti_prompt_fingerprints.py` hashes this module."
     }
   ],
   "audits": [

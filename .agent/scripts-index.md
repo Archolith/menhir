@@ -140,10 +140,14 @@ competing publishers; refresh/retirement and native View temporals remain unqual
 `dev/test_server.py` (throwaway server in a selectable auth shape).
 
 ### Recall and audit analysis
-`profile_recall.py` (latency phases), `analyze_recall_lab_scores.py`,
+`profile_recall.py` (latency phases),
 `inspect_audit_trail.py` / `inspect_consolidation_audit.py` (replay a run's telemetry DB),
 `validate_phase3_realdata.py` (hook triage -> TurnEvidence -> Views -> recall),
 `probe/probe_sharpness_cosine_floor.py`, `run_suburbs_extraction_gate.py`.
+
+### Test selection
+`select_tests.py` (which test files a change can affect; CI uses it on every pull request push. By
+hand: `python scripts/select_tests.py --base origin/main`, plus `--online` for the graph-backed job).
 
 ### Section audit tooling (offline, P0–P2)
 

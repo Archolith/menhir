@@ -6,6 +6,7 @@ from menhir.mcp.ownership import foreign_object_refusal
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseJsonTool
 from menhir.mcp.contracts import ToolScope
+from menhir.mcp.withheld import withheld_fields
 
 #: default cap on returned episode content (chars); keeps the receipt compact.
 _DEFAULT_CONTENT_CHARS = 500
@@ -73,7 +74,9 @@ class GetProvenanceTool(BaseJsonTool):
         )
         if refusal:
             raise McpToolRefusal(refusal, code="outside_namespace")
-        row = await backend.fetch_node_receipts(node_uuid)
+        ns = namespace.strip() or None
+        scope = {"namespace": ns} if ns is not None else {}
+        row = await backend.fetch_node_receipts(node_uuid, **scope)
         if row is None:
             raise McpToolRefusal(f"No node found with uuid={node_uuid}.", code="not_found")
 
@@ -112,5 +115,6 @@ class GetProvenanceTool(BaseJsonTool):
                 "episodes": episodes,
                 "evidence": row.get("evidence") or [],
                 "anchor_paths": row.get("anchor_paths") or [],
+                **withheld_fields(row.get("withheld")),
             }
         )

@@ -140,6 +140,15 @@ class _ScopedAdapter:
     def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
         return [u for u in self._inner.list_unlinked_erased_queue_nodes(100000) if u in self._only]
 
+    def list_erasure_leftovers(self, limit: int) -> list[dict]:
+        return [
+            r for r in self._inner.list_erasure_leftovers(100000) if r["queue_uuid"] in self._only
+        ]
+
+    def mark_old_erasure_copies(self, limit: int) -> int:
+        """Off: it writes to the whole graph, and these tests share one database."""
+        return 0
+
     def list_erased_twin_compensations(self, limit: int) -> list[dict]:
         return [
             r for r in self._inner.list_erased_twin_compensations(100000) if r["uuid"] in self._only
@@ -621,7 +630,7 @@ def test_twin_published_between_twin_lookup_and_graph_delete_does_not_survive_th
 def test_sweep_never_takes_a_live_queue_node_for_the_twin(test_neo4j_repo) -> None:
     """A live Menhir memory with the same anchor name, same namespace and a later created_at must
     not be a candidate, or the backstop would erase a memory the user kept. Breaks if the
-    `processing_state IS NULL` guard is dropped (the result becomes ambiguous or the wrong node)."""
+    `graphiti_episode_cypher` guard is dropped (the result becomes ambiguous or the wrong node)."""
     repo = test_neo4j_repo
     tag = f"test-race-live-queue-{uuidlib.uuid4()}"
     try:

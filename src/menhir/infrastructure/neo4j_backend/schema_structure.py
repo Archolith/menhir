@@ -5,24 +5,34 @@ Part of Neo4jBackend; composed by menhir.infrastructure.neo4j_backend.
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
+#: How long index builds may show no progress before startup stops waiting for them.
+_INDEX_BUILD_STALL_S = 60.0
+_INDEX_BUILD_POLL_S = 0.05
+
+
+def _required_index_names(require_graphiti: bool) -> list[str]:
+    from menhir.infrastructure.schema import GRAPHITI_OWNED_INDEXES, PHASE_ONE_REQUIRED_INDEXES
+
+    return [
+        name
+        for name in PHASE_ONE_REQUIRED_INDEXES
+        if require_graphiti or name not in GRAPHITI_OWNED_INDEXES
+    ]
 
 
 class SchemaStructureMixin:
     """Schema bootstrap and structure publication delegates."""
 
     def phase_one_schema_ready(self, *, require_graphiti: bool = True, schema_only: bool = False) -> bool:
-        from menhir.infrastructure.schema import (
-            GRAPHITI_OWNED_INDEXES,
-            PHASE_ONE_REQUIRED_CONSTRAINTS,
-            PHASE_ONE_REQUIRED_INDEXES,
-        )
+        from menhir.infrastructure.schema import PHASE_ONE_REQUIRED_CONSTRAINTS, reported_constraint_type
 
-        required = [
-            name
-            for name in PHASE_ONE_REQUIRED_INDEXES
-            if require_graphiti or name not in GRAPHITI_OWNED_INDEXES
-        ]
+        required = _required_index_names(require_graphiti)
         rows = self._store.execute(
             """
             SHOW INDEXES YIELD name, state
@@ -51,7 +61,7 @@ class SchemaStructureMixin:
         )
         actual_constraints = {
             str(row.get("name") or ""): (
-                str(row.get("type") or ""),
+                reported_constraint_type(row.get("type")),
                 str(row.get("entityType") or ""),
                 tuple(str(value) for value in (row.get("labelsOrTypes") or [])),
                 tuple(str(value) for value in (row.get("properties") or [])),
@@ -78,8 +88,10 @@ class SchemaStructureMixin:
         return all(name in online for name in SCALAR_STATE_REQUIRED_INDEXES)
 
     def bootstrap_phase_one(self, *, require_graphiti: bool = False, schema_only: bool = False) -> Any:
-        from menhir.infrastructure.memory_graph_adapter import PhaseOneSchemaResult
-        from menhir.infrastructure.schema import get_phase1_bootstrap_queries
+        from menhir.infrastructure.schema import (
+            PhaseOneSchemaResult,
+            get_phase1_bootstrap_queries,
+        )
 
         queries = get_phase1_bootstrap_queries(schema_only=schema_only)
         failures: list[str] = []
@@ -88,11 +100,49 @@ class SchemaStructureMixin:
                 self._store.execute(query)
             except Exception as exc:  # pragma: no cover - external dependency behavior
                 failures.append(str(exc))
+        try:
+            stalled = self._wait_for_index_builds(_required_index_names(require_graphiti))
+        except Exception as exc:  # pragma: no cover - external dependency behavior
+            stalled = f"Reading index build progress failed: {exc}"
+        if stalled:
+            failures.append(stalled)
         return PhaseOneSchemaResult(
             success=len(failures) == 0,
             queries_executed=len(queries),
             failures=failures,
         )
+
+    def _wait_for_index_builds(self, required: list[str]) -> str | None:
+        """Wait while a required index is still building; return a message if the builds stall.
+
+        ``CREATE INDEX`` returns before the index is ONLINE, and a large store can take minutes, so
+        there is no total limit. Only POPULATING is waited for: the readiness check that follows
+        reports absent and FAILED rules. Progress counts on any index, since builds share workers.
+        """
+        progress: list[tuple[str, str]] | None = None
+        deadline = 0.0
+        while True:
+            rows = self._store.execute("SHOW INDEXES YIELD name, state, populationPercent")
+            building = {
+                str(row.get("name")): f"{row.get('populationPercent')}%"
+                for row in rows
+                if row.get("state") == "POPULATING"
+            }
+            waiting = [name for name in required if name in building]
+            if not waiting:
+                return None
+            current = sorted(building.items())
+            if current != progress:
+                if progress is None:
+                    logger.info(
+                        "Waiting for Neo4j to build %d required index(es); a large store can take minutes",
+                        len(waiting),
+                    )
+                progress, deadline = current, time.monotonic() + _INDEX_BUILD_STALL_S
+            elif time.monotonic() >= deadline:
+                detail = ", ".join(f"{name} ({building[name]})" for name in waiting)
+                return f"Index builds made no progress for {_INDEX_BUILD_STALL_S:.0f}s: {detail}"
+            time.sleep(_INDEX_BUILD_POLL_S)
 
     def retire_obsolete_indexes(self) -> list[str]:
         from menhir.infrastructure.schema import get_retired_index_queries
@@ -130,7 +180,12 @@ class SchemaStructureMixin:
         observation_at: int | None = None,
         attribution: object | None = None,
     ) -> dict[str, int]:
-        from menhir.infrastructure.project_identity_binding import binding_host, root_key_for
+        from menhir.infrastructure.project_identity_binding import (
+            binding_host,
+            resolve_nested_repos,
+            root_key_for,
+        )
+        from menhir.infrastructure.structure_publication import SaveStep, plan_folder_saves, save_steps
         from menhir.infrastructure.structure_queries import StructureGraphWriter
         from menhir.infrastructure.structure_write_fence import (
             WRITE_AUTH_SYSTEM,
@@ -140,6 +195,7 @@ class SchemaStructureMixin:
             admit_structure_writer,
             lock_structure_project,
             release_structure_writer,
+            renew_structure_writer,
         )
 
         if not getattr(scan, "project_id", None):
@@ -164,20 +220,58 @@ class SchemaStructureMixin:
             )
         if attribution is None:
             attribution = WriteAttribution(by=user_id, source=session_id, auth=WRITE_AUTH_SYSTEM)
-        handle = admit_structure_writer(
-            self._store, label=str(getattr(scan, "name", "") or ""), claim=claim
-        )
+        label = str(getattr(scan, "name", "") or "")
+        handle = admit_structure_writer(self._store, label=label, claim=claim)
         try:
-            def _publish(tx: Any) -> dict[str, int]:
-                lock_structure_project(
-                    tx, claim, scan_generation=int(generation),
-                    structure_name=str(getattr(scan, "name", "") or ""),
-                    observation_at=observation_at,
-                    attribution=attribution,
-                )
-                return StructureGraphWriter(tx).write_project(scan, session_id, user_id)
+            nested_repos = list(getattr(scan, "nested_repos", []) or [])
+            nested_targets = resolve_nested_repos(
+                self._store,
+                str(getattr(scan, "root_path", "") or ""),
+                [
+                    str(nested.rel_path)
+                    for nested in nested_repos
+                    if getattr(nested, "rel_path", None)
+                ],
+                host=claim.host,
+            )
+            # The publish writes their project rows, so it locks every name it refers to.
+            referred_names = [
+                ref.target_project for ref in (getattr(scan, "cross_project_refs", []) or [])
+            ] + [nested.name for nested in nested_repos] + [
+                target.child_name
+                for target in nested_targets.values()
+                if target.child_name
+            ] + [f"{label}/{rel_path}" for rel_path in nested_targets]
 
-            return self._store.execute_write(_publish)
+            def _publish(step: SaveStep | None) -> dict[str, int]:
+                def _work(tx: Any) -> dict[str, int]:
+                    lock_structure_project(
+                        tx, claim, scan_generation=int(generation),
+                        structure_name=str(getattr(scan, "name", "") or ""),
+                        referred_names=referred_names,
+                        observation_at=observation_at,
+                        attribution=attribution,
+                        record=step is None or step.final,
+                    )
+                    writer = StructureGraphWriter(tx)
+                    if step is None:
+                        if nested_repos:
+                            return writer.write_project(
+                                scan, session_id, user_id, nested_targets=nested_targets
+                            )
+                        return writer.write_project(scan, session_id, user_id)
+                    return step.apply(writer)
+
+                return self._store.execute_write(_work)
+
+            def _renew() -> None:
+                nonlocal handle
+                handle = renew_structure_writer(self._store, handle, label=label, claim=claim)
+
+            steps = plan_folder_saves(
+                StructureGraphWriter(self._store), scan, session_id, user_id, nested_targets
+            )
+            return save_steps(steps, _publish, _renew)
         finally:
             release_structure_writer(self._store, handle)
 
@@ -227,7 +321,10 @@ class SchemaStructureMixin:
         handle = admit_structure_writer(self._store, label=project, claim=claim)
         try:
             def _publish_document(tx: Any) -> None:
-                lock_structure_project(tx, claim)
+                # Documents check only another bound owner of the name; no rename check.
+                lock_structure_project(
+                    tx, claim, structure_name=project, rename_check=False
+                )
                 StructureGraphWriter(tx).write_document(
                     file_path, content, project=project, structure_path=structure_path,
                     structure_project_id=str(project_id), session_id=session_id,

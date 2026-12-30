@@ -13,7 +13,8 @@
     "src/menhir/main.py",
     "src/menhir/operator_diagnostics.py",
     "src/menhir/infrastructure/logging_config.py",
-    "src/menhir/__main__.py"
+    "src/menhir/__main__.py",
+    "src/menhir/privacy.py"
   ],
   "watches": [
     "src/menhir/api/server.py",
@@ -22,7 +23,7 @@
     "src/menhir/config/__init__.py",
     "src/menhir/core/__init__.py",
     "src/menhir/infrastructure/embedding_dimensions.py",
-    "src/menhir/privacy.py"
+    "src/menhir/services/view_erase_cleanup.py"
   ],
   "entry_points": [
     "src/menhir/cli/__init__.py#_root",
@@ -31,14 +32,18 @@
     "src/menhir/main.py#main"
   ],
   "tests": [
+    "tests/test_privacy.py",
+    "tests/test_cf96_log_line_redaction_boundary.py",
     "tests/test_cf41_console_key_privilege.py",
     "tests/test_cf42_console_scheme.py",
-    "tests/test_cli_check_output.py"
+    "tests/test_cli_check_output.py",
+    "tests/test_cli_serve_port.py",
+    "tests/test_cli_serve_watch.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "App composition: src/menhir/cli/__init__.py builds the Typer app `app` (38-42) and registers hook, artifacts, beacon, secrets, retire, projections and saga as sub-apps (56-62), setup/sync/up/tool-usage as commands (63-66), the ingest family (69-76), and inline erasure-backfill (79-127), saga-preflight (130-159), check (162-178), diagnostics (181-252), console (254-310) and serve/serve-watch (313-314); the bare command runs up(check=True) (45-53)."
+      "text": "App composition: src/menhir/cli/__init__.py builds the Typer app `app` (38-42) and registers hook, artifacts, beacon, secrets, retire, projections and saga as sub-apps (56-62), setup/sync/up/tool-usage as commands (63-66), the ingest family (69-76), and inline erasure-backfill (79-130), erasure-blank-views (133-167), saga-preflight (170-202), check (205-221), diagnostics (224-294), console (297-353) and serve/serve-watch (356-357); the bare command runs up(check=True) (45-53)."
     },
     {
       "id": "I2",
@@ -46,23 +51,23 @@
     },
     {
       "id": "I3",
-      "text": "Serve exit codes are fixed in src/menhir/cli/serve_ops.py: port in use is EXIT_PORT_IN_USE = 3 (26), embedding mismatch is EXIT_EMBEDDING_MISMATCH = 4 (31), and the watchdog startup grace is STARTUP_GRACE_S = 3.0 (36)."
+      "text": "Serve exit codes are fixed in src/menhir/cli/serve_ops.py: port in use is EXIT_PORT_IN_USE = 3 (28), embedding mismatch is EXIT_EMBEDDING_MISMATCH = 4 (33), and the watchdog startup grace is STARTUP_GRACE_S = 3.0 (38)."
     },
     {
       "id": "I4",
-      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (106), assert_bind_safe (122), the EADDRINUSE bind probe that exits 3 (135-148), the embedding preflight (158-195), then uvicorn.run with workers=1 (199-206)."
+      "text": "Serve order in src/menhir/cli/serve_ops.py serve(): load env (107), assert_bind_safe (123), the EADDRINUSE bind probe that exits 3 (136-156), the embedding preflight (164-209), then _run_uvicorn with workers=1, which turns uvicorn's startup-failure exit 3 into 1 (213-233)."
     },
     {
       "id": "I5",
-      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (173-175), a blocking result exits 4 (176-182), and missing_vectors > 0 only warns (184-195)."
+      "text": "Embedding preflight is best-effort in src/menhir/cli/serve_ops.py: infrastructure errors are swallowed so there is no false block (187-188), a blocking result exits 4 (190-196), and missing_vectors > 0 only warns (198-209)."
     },
     {
       "id": "I6",
-      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (290-295); .server.pid is claimed only after the child survives STARTUP_GRACE_S (357-364); a pid file is deleted only if it still records the owner pid, via _release_pid_file (82-89, 367, 405-406); exit codes 0, 3 and 4 stop the watchdog (373-394), any other code restarts with doubling backoff capped at max_backoff (396-403)."
+      "text": "serve_watch in src/menhir/cli/serve_ops.py keeps a .watchdog.pid singleton and exits cleanly if another live watchdog owns it (317-322); .server.pid is claimed only after the child survives STARTUP_GRACE_S (384-391); a pid file is deleted only if it still records the owner pid, via _release_pid_file (84-91, 394, 433-434); exit codes 0, 3 and 4 stop the watchdog (400-421), any other code restarts with doubling backoff capped at max_backoff (423-430)."
     },
     {
       "id": "I7",
-      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 334-337; _ensure_neo4j called at 342-343)."
+      "text": "Neo4j container management in src/menhir/cli/serve_ops.py serve_watch happens only for the neo4j backend with a loopback URI (_neo4j_is_local, 362-364; _ensure_neo4j called at 369-370)."
     },
     {
       "id": "I8",
@@ -70,11 +75,15 @@
     },
     {
       "id": "I9",
-      "text": "Console least-privileged key in src/menhir/cli/__init__.py: the dashboard sends readonly, then agent, then operator, then api_key (290-296)."
+      "text": "Console least-privileged key in src/menhir/cli/__init__.py: the dashboard sends readonly, then agent, then operator, then api_key (333-339)."
     },
     {
       "id": "I10",
       "text": "Diagnostics in src/menhir/operator_diagnostics.py: build_operator_diagnostics builds a redacted, JSON-serializable snapshot with no network, database or secrets (47-52, 280-306); resolve_auth_mode is the single source of truth for the reported auth mode (71-77); overall status is fail > warn > ok derived from checks plus the OAuth preflight checks (271-276)."
+    },
+    {
+      "id": "I11",
+      "text": "Log-tail mask: src/menhir/privacy.py redact_log_line masks quoted spans in an already-rendered log line when reveal is false and is used only by the console dashboard. It is a heuristic display mask, not a guarantee (CF-96)."
     }
   ],
   "audits": [

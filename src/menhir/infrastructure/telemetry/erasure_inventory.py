@@ -79,10 +79,42 @@ class ContentColumn:
     # INDEXED_SUBJECT only: columns of ``table`` itself ORed with the via clause (a namespace
     # erase reaches the rows by key). Empty keeps ``key_columns`` out of the clause.
     extra_key_columns: tuple[str, ...] = ()
+    # SQL predicate for rows whose value in this column is known to hold no memory text. Applied
+    # ONLY by ``count_residual_content``, as ``AND NOT (<predicate>)``: such a row is not residue,
+    # but the purge still treats it as content (``purge_filter`` is the opposite lever).
+    residual_exempt: str | None = None
 
+
+#: Stamped onto `mcp_events` rows that predate CF-29's identity columns. Deliberately not a
+#: plausible value: no client is named `pre-cf29`, so it can never be mistaken for a real caller.
+PRE_CF29_SENTINEL = "pre-cf29"
+
+
+def unreachable_row_sql(entry: ContentColumn) -> str:
+    """SQL predicate: no key column of the row holds a subject an erase could name.
+
+    The pre-CF-29 stamp in ``session_id`` is not a session, so it counts as empty (#894). Shared by
+    the census and the one-time clear: a row one calls stranded and the other skips would leave
+    every later erase incomplete.
+    """
+    parts = []
+    for col in entry.key_columns:
+        empty = f"{col} IS NULL OR {col} = ''"
+        if col == "session_id":
+            empty += f" OR {col} = '{PRE_CF29_SENTINEL}'"
+        parts.append(f"({empty})")
+    return " AND ".join(parts)
+
+
+#: Journal states an operation never leaves: a row in one of these will not resume, so its
+#: snapshot is no longer undo data for a pending saga. Public so a reader that classifies the
+#: same states (the unmatched-history clear) shares this one declaration.
+GRAPH_OPS_TERMINAL_STATES: tuple[str, ...] = ("COMMITTED", "FAILED", "REVERSED")
 
 # Unresolved saga rows still need their snapshot to replay; never purge under them.
-_GRAPH_OPS_TERMINAL = "state IN ('COMMITTED', 'FAILED', 'REVERSED')"
+_GRAPH_OPS_TERMINAL = (
+    "state IN (" + ", ".join(f"'{state}'" for state in GRAPH_OPS_TERMINAL_STATES) + ")"
+)
 
 _GRAPH_OPS_INDEX_NOTE = (
     "Journal snapshot/error text holds node properties and relationships (memory text). "
@@ -166,7 +198,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         note=(
             "Legacy rows can contain memory text; current writers privacy-minimize the preview. "
             "Rows are addressable by a specific node UUID when one exists or by the effective "
-            "namespace for namespace erasure. Pre-lineage NULL/NULL rows remain explicit residue. "
+            "namespace for namespace erasure. The text of pre-lineage rows with no key is cleared "
+            "once on upgrade (clear_unreachable_call_text_once). A row naming an erased uuid "
+            "keeps its metadata and loses its text (erasure_denylist.KEEP_ROW_TABLES). "
             "CF-29 added session_id as a third key. Not for rows lacking a namespace -- the CF-165 "
             "insert trigger stamps 'default' on any row without one -- but so a single "
             "session's calls can be erased WITHOUT erasing the whole silo they landed in. "
@@ -294,7 +328,9 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         shape=ErasureShape.DERIVABLE_SUBJECT,
         key_columns=("episode_uuid",),
         note=(
-            "Diagnostic payload that can embed episode content; subject derived from episode_uuid."
+            "Diagnostic payload that can embed episode content; subject derived from episode_uuid. "
+            "The consolidation_audit and recall_audit rows hold only ids, counts, outcomes and "
+            "fixed reason codes, and older saved details were cleared once."
         ),
     ),
     ContentColumn(
@@ -369,6 +405,15 @@ CONTENT_COLUMNS: tuple[ContentColumn, ...] = (
         via_subject="subject_uuid",
         row_key="op_id",
         purge_filter=_GRAPH_OPS_TERMINAL,
+        # Safe to exempt: every writer of this column on a NEEDS_REVIEW EXPLICIT_ERASURE row stores
+        # fixed text, exception type names or table.column names, never exception text. Such a row
+        # is not residue for the subjects it names; counting it would quarantine every later erase.
+        # A PREPARED row (an erase waiting for its retry) may predate that rule, so only a bare
+        # exception type name is exempt there.
+        residual_exempt=(
+            "operation_kind = 'EXPLICIT_ERASURE' AND (state = 'NEEDS_REVIEW' OR "
+            "(state = 'PREPARED' AND last_error NOT GLOB '*[^A-Za-z0-9_]*'))"
+        ),
     ),
     ContentColumn(
         table="graphiti_observations",
@@ -410,6 +455,21 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("pending_actions", "action"),
         ("pending_actions", "created_at"),
         ("pending_actions", "failed_at"),
+        # merge_pair_decisions: a pair decision is uuids, a decision enum, an id and timestamps
+        # -- no names, text or scores. Registered like the pending_actions id columns.
+        ("merge_pair_decisions", "pair_key"),
+        ("merge_pair_decisions", "uuid_a"),
+        ("merge_pair_decisions", "uuid_b"),
+        ("merge_pair_decisions", "decision"),
+        ("merge_pair_decisions", "decision_id"),
+        ("merge_pair_decisions", "decided_at"),
+        # split_suggestion_decisions: uuids, a closed-vocabulary decision code, an id and
+        # timestamps -- no names or text.
+        ("split_suggestion_decisions", "entity_uuid"),
+        ("split_suggestion_decisions", "conflict_key"),
+        ("split_suggestion_decisions", "decision"),
+        ("split_suggestion_decisions", "decision_id"),
+        ("split_suggestion_decisions", "decided_at"),
         # migration_batches: the one-time Metric migration's manifest is a uuid list of
         # instrumentation nodes plus its SHA and state (migration_batches.py module docstring).
         ("migration_batches", "batch_id"),
@@ -489,6 +549,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("failure_events", "classification"),
         ("failure_events", "worker_id"),
         ("failure_events", "error_type"),
+        ("failure_events", "namespace"),
         # episode_task_events
         ("episode_task_events", "recorded_at"),
         ("episode_task_events", "episode_uuid"),
@@ -572,7 +633,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("session_registry", "first_accessed"),
         ("session_registry", "last_accessed"),
         # recall_receipts -- free-text reasons are scrubbed by the schema migration and no
-        # longer persisted by rate_recall; remaining fields are operational metrics only.
+        # longer written (legacy table); remaining fields are operational metrics only.
         ("recall_receipts", "token"),
         ("recall_receipts", "operation"),
         ("recall_receipts", "client_id"),
@@ -602,6 +663,11 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # extraction_lab_runs
         ("extraction_lab_runs", "recorded_at"),
         ("extraction_lab_runs", "namespace"),
+        ("lab_runs_cleared", "done_at"),
+        # audit_details_cleared -- the audit-details clear's marker row: a timestamp only.
+        ("audit_details_cleared", "done_at"),
+        # unreachable_call_text_cleared -- the old call text clear's marker row: a timestamp only.
+        ("unreachable_call_text_cleared", "done_at"),
         # graph_operations -- request_json holds uuids and request metadata only; the snapshot
         # and error text are classified above.
         ("graph_operations", "op_id"),
@@ -624,6 +690,16 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operations", "owner_death_attested_for_token"),
         ("graph_operations", "resolved_by_token"),
         ("graph_operations", "commit_graph_work"),
+        # graph_operations.erasure_graph_step -- fixed reason codes, a count and a timestamp;
+        # never ids, names or text (invariant F, PR #1591 review).
+        ("graph_operations", "erasure_graph_step"),
+        # graph_operations.erasure_result -- fixed codes, a bool and a claim token only.
+        ("graph_operations", "erasure_result"),
+        # graph_operations.erasure_attempt_ended_token / erasure_retry_count /
+        # erasure_next_retry_at -- a claim token, a count and a timestamp; never text.
+        ("graph_operations", "erasure_attempt_ended_token"),
+        ("graph_operations", "erasure_retry_count"),
+        ("graph_operations", "erasure_next_retry_at"),
         # graph_operation_claims -- claim tokens only (#404)
         ("graph_operation_claims", "op_id"),
         ("graph_operation_claims", "claim_token"),
@@ -638,6 +714,8 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graph_operation_subjects", "op_id"),
         ("graph_operation_subjects", "subject_uuid"),
         ("graph_operation_subjects_backfill", "done_at"),
+        ("graph_operation_subjects_backfill_wide", "done_at"),
+        ("departed_subjects_backfill", "done_at"),
         # erasure_subjects -- identifiers (uuids, namespace keys) and timestamps only
         ("erasure_subjects", "op_id"),
         ("erasure_subjects", "subject_type"),
@@ -647,6 +725,15 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         # erased_subject_denylist -- subject keys only, never content (P3 denylist)
         ("erased_subject_denylist", "subject_value"),
         ("erased_subject_denylist", "op_id"),
+        # erased_subject_release (#883) -- subject keys and an erase epoch, never content
+        ("erased_subject_release", "subject_value"),
+        ("erased_subject_release", "epoch"),
+        # departed_subjects (#895) -- which namespace a node belonged to before it left the
+        # graph: a node uuid, the namespace name, a closed kind label and a timestamp.
+        ("departed_subjects", "subject_uuid"),
+        ("departed_subjects", "namespace"),
+        ("departed_subjects", "kind"),
+        ("departed_subjects", "recorded_at"),
         # graph_operations.sidecar_compacted_at -- timestamp stamped by the compaction job
         ("graph_operations", "sidecar_compacted_at"),
         # Retained Graphiti observations (#469): the payload and vector columns are classified
@@ -666,6 +753,7 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_subjects", "observation_sha256"),
         ("graphiti_replay_subjects", "role"),
         ("erasure_namespace_floor", "namespace"),
+        ("failure_text_floor", "namespace"),
         # graphiti_replay_outcomes: structural replay results (ids, outcome label, reason code).
         ("graphiti_replay_outcomes", "run_id"),
         ("graphiti_replay_outcomes", "namespace"),
@@ -676,22 +764,23 @@ NON_CONTENT_COLUMNS: frozenset[tuple[str, str]] = frozenset(
         ("graphiti_replay_outcomes", "reason"),
         ("graphiti_replay_outcomes", "started_at"),
         ("graphiti_replay_outcomes", "completed_at"),
+        # unmatched_history_clear -- the one-time clear's own state row (#895): the row id, the
+        # timestamps that bound the run, and in the second table the graph store identities seen
+        # on this sidecar. No memory text.
+        ("unmatched_history_clear", "id"),
+        ("unmatched_history_clear", "started_at"),
+        ("unmatched_history_clear", "cutoff"),
+        ("unmatched_history_clear", "done_at"),
+        ("unmatched_history_clear_stores", "store_identity"),
+        ("unmatched_history_clear_stores", "first_seen_at"),
     }
 )
 
 #: Subject types the denylist (and the closure row-delete) treats as erased closure items.
-#: FLAGGED_UUID and CONTEXT_HOLDER_UUID are live shared items: they are column-purged but never
-#: denylisted and never row-deleted.
-CLOSURE_SUBJECT_TYPES: tuple[str, ...] = ("NODE_UUID", "EPISODE_UUID", "DERIVED_UUID")
-
-#: Columns a CONTEXT_HOLDER_UUID purge may blank (plan 3.5): prompt/provider text that can embed
-#: closure text. Keyed by the holder's episode_uuid; no other column of that row is touched.
-CONTEXT_HOLDER_COLUMNS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("failure_events", "error"),
-        ("llm_usage_events", "provider_usage_json"),
-        ("llm_usage_events", "error"),
-    }
+#: FLAGGED_UUID is a live shared item: it is column-purged but never denylisted and never
+#: row-deleted.
+CLOSURE_SUBJECT_TYPES: tuple[str, ...] = (
+    "NODE_UUID", "EPISODE_UUID", "DERIVED_UUID", "DEPARTED_UUID",
 )
 
 _NS_REASON = (

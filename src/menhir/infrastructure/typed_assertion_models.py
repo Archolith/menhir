@@ -26,13 +26,10 @@ No LLM runs here. All writes are deterministic given a `TypedAssertion` value ob
 
 from __future__ import annotations
 
-import json
-from typing import Any, Callable
-
-from menhir.domain.typed_assertion import IDENTITY_VERSION, TypedAssertion, normalize_scalar
+from menhir.domain.typed_assertion import IDENTITY_VERSION
+from menhir.infrastructure.claim_reread_block import claim_reread_blocked_gate
 from menhir.infrastructure.cypher_dialect import FALKOR, NEO4J
 from menhir.infrastructure.erasure_fence import marker_absent_for_param_cypher
-from menhir.infrastructure.schema import get_scalar_state_activation_queries
 
 
 class ScalarStateActivationError(RuntimeError):
@@ -56,13 +53,14 @@ class ScalarStateActivationError(RuntimeError):
         )
 
 def _record_cypher(*, native: bool = False) -> str:
-    now = (FALKOR if native else NEO4J).now("assertion_now")
-    valid_at = "$valid_at" if native else "datetime($valid_at)"
-    learned_at = "$learned_at" if native else "datetime($learned_at)"
-    embedding = (
-        "CASE WHEN $name_embedding IS NULL THEN null ELSE vecf32($name_embedding) END"
-        if native else "$name_embedding"
-    )
+    dialect = FALKOR if native else NEO4J
+    now = dialect.now("assertion_now")
+    valid_at = dialect.instant_parameter("valid_at")
+    learned_at = dialect.instant_parameter("learned_at")
+    embedding = dialect.vector("$name_embedding")
+    # The read-marker key is a fixed prefix plus the caller's episode uuid.
+    marker_key = "('scalar:' + $episode_uuid)"
+    matched_marker_key = "('scalar:' + coalesce($episode_uuid, ''))"
     # P4 marker half of G-copy: $episode_uuid carries the grounding anchor (an :Episodic uuid or a
     # :TurnEvidence turn_id), so one check covers the episode and its source turn. A marked anchor
     # matches nothing: no head, no assertion, no rows (the repository maps that to "nothing written").
@@ -72,13 +70,15 @@ def _record_cypher(*, native: bool = False) -> str:
             "WITH count(_em) AS _em_cnt\n"
             "WHERE _em_cnt = 0\n"
         )
+        reread_prefix = claim_reread_blocked_gate(carry="_em_cnt")
     else:
         marker_prefix = (
             "WITH 1 AS _gate\n"
             f"WHERE {marker_absent_for_param_cypher('episode_uuid')}\n"
         )
+        reread_prefix = claim_reread_blocked_gate(carry="_gate")
     return f"""
-{marker_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
+{marker_prefix}{reread_prefix}MERGE (h:TypedAssertionHead {{source_key: $source_key}})
   ON CREATE SET h.created_at = {now}, h.namespace = $namespace,
                 h.subject_uuid = $subject_uuid, h.claim_key = $claim_key,
                 h.identity_version = $identity_version
@@ -88,11 +88,11 @@ def _record_cypher(*, native: bool = False) -> str:
 WITH h
 FOREACH (_ IN CASE WHEN coalesce($claim_ordinal, 0) = 0 AND coalesce($episode_uuid, '') <> ''
                    THEN [1] ELSE [] END |
-    MERGE (rm:TypedReadMarker {{marker_key: 'scalar:' + $episode_uuid}})
+    MERGE (rm:TypedReadMarker {{marker_key: {marker_key}}})
       ON CREATE SET rm.rank = -1, rm.turn_id = $episode_uuid
     SET rm.write_at = {now})
 WITH h
-OPTIONAL MATCH (rm:TypedReadMarker {{marker_key: 'scalar:' + coalesce($episode_uuid, '')}})
+OPTIONAL MATCH (rm:TypedReadMarker {{marker_key: {matched_marker_key}}})
 WITH h, ($evidence_tier <> 'agent' OR coalesce($claim_ordinal, 0) <> 0
          OR $perceiver_rank >= coalesce(rm.rank, -1)) AS read_current
 // already-bound identity-mismatch (ScalarStateView C.4.4) — decided from the head's EXISTING current

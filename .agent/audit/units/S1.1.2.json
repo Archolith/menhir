@@ -7,6 +7,7 @@
   "risk": "high",
   "owns": [
     "src/menhir/cli/turn_capture.py",
+    "src/menhir/domain/turn_evidence_payload.py",
     "src/menhir/domain/turn_role.py",
     "src/menhir/infrastructure/base/graph_writes.py",
     "src/menhir/infrastructure/episode_lifecycle_evidence.py",
@@ -26,12 +27,17 @@
     "src/menhir/api/routes_support_context.py",
     "src/menhir/cli/hook.py",
     "src/menhir/core/backend_runtime_data_ops_queue.py",
+    "src/menhir/domain/erased_keys.py",
+    "src/menhir/domain/erased_write.py",
     "src/menhir/domain/namespace.py",
     "src/menhir/domain/secret_scrub.py",
     "src/menhir/domain/truth/admission_gate.py",
     "src/menhir/domain/utils.py",
     "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/claim_reread_block.py",
     "src/menhir/infrastructure/episode_lifecycle_ready.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
     "src/menhir/services/ingest_intake.py"
   ],
   "entry_points": [
@@ -65,7 +71,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "Turn text is scrubbed (ensure_scrubbed) and truncated to 8,000 chars before storage, and the turn key is namespace-scoped (derive_turn_key folds in namespace; a supplied turn_key is bound by _namespace_scoped_key). The API model accepts unbounded text (#1274); the repository enforces the 8,000-char truncation."
+      "text": "Turn text is scrubbed (ensure_scrubbed) and truncated to 8,000 chars before storage, and the turn key is namespace-scoped (derive_turn_key folds in namespace; a supplied turn_key is bound by _namespace_scoped_key). TurnEvidencePayload limits capture to 48,000 characters and serialized metadata to 16 KiB of UTF-8 before and after scrubbing (#1782)."
     },
     {
       "id": "I2",
@@ -117,7 +123,7 @@
     },
     {
       "id": "I14",
-      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (24-110) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (56-61), scrubs the text and the metadata JSON through ensure_scrubbed (59, 101), defaults declarant to the role (62), derives or namespace-scopes the turn_key (65-72), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (84, 98-99), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (73-89). `load_preceding_context` (161-187) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (182-185), returning oldest first (187)."
+      "text": "src/menhir/infrastructure/turn_evidence_repository_record.py: `record_turn_evidence` (24-110) refuses blank text and a role outside EVIDENCE_ROLES with ValueError before any write (56-61), scrubs text and individual metadata strings before serialization and rejects unsafe keys (#1780), defaults declarant to the role (62), derives or namespace-scopes the turn_key (65-72), stores at most 8,000 characters of text while prompt_length and prompt_hash use the full scrubbed text (84, 98-99), and writes through write_turn_evidence with the operation id turn-evidence:<key> and a stamped namespace while the key stays derived from the raw namespace so retried pre-stamp turns still merge (73-89). `load_preceding_context` (161-187) takes the caller's namespace as a required keyword (CF-236) and passes it to PRECEDING_TURN_QUERY with the limit clamped to 1-4 (182-185), returning oldest first (187)."
     },
     {
       "id": "I15",

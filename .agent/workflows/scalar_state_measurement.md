@@ -121,7 +121,7 @@ script. Mutating a graph and then re-measuring the same stack does not produce a
 | `scripts/scalar_state_coverage.py` | the four-stage coverage matrix above. Read-only over bolt; refuses a prod-looking URI |
 | `scripts/run_scalar_state_e2e.sh` | end-to-end run against a THROWAWAY menhir with the typed-scalar scheduler ON; fresh ephemeral Neo4j, serve, harness, teardown. Reuses LongMemEval `config.sh` conventions |
 | `scripts/inspect_scalar_state_graph.py` | read-only autopsy of one namespace: user `:Episodic` bodies (is the producer shape right?), resolved `:Entity` nodes (was there anything to bind to?), full `:TypedAssertion` rows with `binding_pending` and subject |
-| `scripts/scalar_view_authority_live.py` | Step 7c live production-recall A/B for current-state View authority SUPPRESSION; drives the real recall endpoint (its `MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_AUTHORITY_ENABLED` flag was retired 2026-10-27; authority now follows the scalar lane) |
+| `scripts/scalar_view_authority_live.py` | Step 7c live production-recall A/B for current-state View authority SUPPRESSION; drives the real recall endpoint (its `MENHIR_PERSONAL_MEMORY_SCALAR_VIEW_AUTHORITY_ENABLED` flag was retired 2026-10-27; authority now follows the scalar lane). Measures nothing while `HIDE_REPLACED_MEMORIES` in `scalar_view_suppression.py` is off (since 2026-12-24, #1672) |
 | `scripts/scalar_leads_authority_live.py` | live measurement of the ADDITIVE authority LEADS path (G14 + Phase 4b) |
 | `scripts/scalar_phase_d.py` | Phase D counterfactual: seeds stale-predecessor + current-value episodes, scores baseline recall vs a View-aware answer composed OFFLINE in the harness |
 
@@ -132,7 +132,7 @@ Results land in `archolith-bench/results/menhir_scalar_state_e2e*.json|md`.
 - **"Did my ingest/extraction change help?"** → `scalar_state_coverage.py` on a fresh stack. Compare
   per-stage, not the aggregate.
 - **"Why did this one namespace produce nothing?"** → `inspect_scalar_state_graph.py`.
-- **"Do Views change what recall returns?"** → `scalar_view_authority_live.py` (suppression) or
+- **"Do Views change what recall returns?"** → `scalar_view_authority_live.py` (suppression, off since 2026-12-24) or
   `scalar_leads_authority_live.py` (leads). Both drive real recall; Phase D composes offline and
   answers a different question.
 
@@ -140,13 +140,10 @@ Results land in `archolith-bench/results/menhir_scalar_state_e2e*.json|md`.
 
 `scalar_history` is a second projection kind for the same slot, preserving ordered delta evidence
 without computing a current value. It activates in recall as an advisory lane (never authority) for
-history-intent queries or when `scalar_state` abstains. The dashboard's scalar explorer shows both
-projections side by side, including the postcard regression (state abstains, history shows the two
-deltas in source-time order). Feature flag: `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED`.
+history-intent queries or when `scalar_state` abstains. Feature flag: `MENHIR_PERSONAL_MEMORY_SCALAR_HISTORY_ENABLED`.
 
 The existing instruments above measure `scalar_state` only. To measure `scalar_history` coverage,
-use the dashboard explorer's history cards or the `archolith-bench/tests/test_scalar_viewer.py`
-postcard regression fixture.
+use the `archolith-bench/tests/test_scalar_viewer.py` postcard regression fixture.
 
 ## Related but NOT built
 

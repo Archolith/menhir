@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.config import MemorySettings
 from menhir.domain.typed_assertion import COUNTING_OPERATIONS
 from menhir.services.counting_consolidation import (
@@ -58,9 +59,9 @@ def test_extract_v2_is_always_on_and_has_no_setting(monkeypatch):
 @pytest.mark.unit
 def test_effective_version_helper():
     assert effective_counting_perceiver_version("v1", False, match=False) == "v1"
-    assert effective_counting_perceiver_version("v1", True, match=False) == "v1+x2"
-    assert effective_counting_perceiver_version("v7", True, match=False) == "v7+x2"
-    assert effective_counting_perceiver_version("v1") == "v1+x2+m"
+    assert effective_counting_perceiver_version("v1", True, match=False) == "v1+x3"
+    assert effective_counting_perceiver_version("v7", True, match=False) == "v7+x3"
+    assert effective_counting_perceiver_version("v1") == "v1+x3+m"
 
 
 class _Graph:
@@ -81,6 +82,9 @@ class _Graph:
     def list_counting_dirty_namespaces(self, **kw):
         self._log("list", **kw)
         return ["ns"]
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         self._log("load", namespace, **kw)
@@ -157,7 +161,7 @@ def _run(graph, *, v2):
 @pytest.mark.unit
 def test_every_runner_site_uses_the_effective_version_and_flip_changes_it(fake_perception):
     seen = {}
-    for v2, expected in ((False, "v1"), (True, "v1+x2")):
+    for v2, expected in ((False, "v1"), (True, "v1+x3")):
         graph = _Graph()
         _run(graph, v2=v2)
         inst = fake_perception.instances[-1]

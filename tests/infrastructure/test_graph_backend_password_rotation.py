@@ -8,7 +8,6 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from neo4j import AsyncGraphDatabase, GraphDatabase
 from neo4j.exceptions import AuthError
 
@@ -16,7 +15,6 @@ from menhir.cli.up import wait_for_neo4j
 from menhir.config import MemorySettings
 from menhir.core import runtime_preflight
 from menhir.core.bootstrap import build_graph_adapter, build_memory_services
-from menhir.explorer.app import create_app
 from menhir.infrastructure import graph_backend
 from menhir.infrastructure.graphiti_client import GraphitiClient
 from menhir.infrastructure.neo4j import Neo4jRepository
@@ -141,8 +139,8 @@ async def _exercise_migrated_routes(settings: MemorySettings, node_id: str) -> N
         await _assert_graphiti_connection(standalone)
     finally:
         await standalone.close()
-    with TestClient(create_app(settings=settings)) as client:
-        assert client.get(f"/explorer/api/graph/{node_id}").status_code == 200
+    with graph_backend.open_graph_store(settings) as store:
+        assert build_graph_adapter(store, settings).fetch_memory_by_uuid(node_id) is not None
 
 
 async def _exercise_unrouted_connections(uri: str, user: str, old_password: str, new_password: str) -> None:

@@ -2,6 +2,7 @@
 
 from menhir.domain.namespace import verified_memory_scope_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
+from menhir.infrastructure.cypher_dialect import NEO4J, CypherDialect
 from menhir.infrastructure.erasure_fence_cypher import (
     fence_idle_cypher,
     fence_idle_match_cypher,
@@ -62,7 +63,8 @@ CROSS_NAMESPACE_QUERY = (
 # ErasureMarker, and the silo must not be mid-erase (an in-flight `erasing_ops` on its fence).
 # The marker lookups are OPTIONAL MATCHes filtered with `IS NULL` (FalkorDB rejects the correlated
 # negated-subquery form), so one query serves both engines.
-PRECEDING_TURN_QUERY = f"""
+def preceding_turn_query(dialect: CypherDialect) -> str:
+    return f"""
 MATCH (current:TurnEvidence {{turn_id: $turn_id}})
 WHERE current.session_id IS NOT NULL
       AND current.recorded_at IS NOT NULL
@@ -89,3 +91,6 @@ LIMIT $limit
 RETURN prior.turn_id AS turn_id, prior.role AS role, prior.text AS text,
        toString(prior.recorded_at) AS recorded_at
 """
+
+
+PRECEDING_TURN_QUERY = preceding_turn_query(NEO4J)

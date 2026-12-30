@@ -72,7 +72,9 @@ class TodoBackend(Protocol):
         """Open questions across artifacts, or on one artifact."""
         ...
 
-    async def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
+    async def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
         """Declared relationships in both directions, plus subjects and todos."""
         ...
 

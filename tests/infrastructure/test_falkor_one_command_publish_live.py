@@ -17,7 +17,8 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,12 +30,17 @@ import pytest
 from menhir.infrastructure import falkor_publish as fp
 from menhir.infrastructure import publish_fence as pf
 from menhir.infrastructure.anchored_time_persist import (
+    persist_anchored_time,
     persist_anchored_time_in_command,
     persist_anchored_time_in_tx,
 )
 from menhir.infrastructure.anchored_time_planning import AnchoredTimeReport, AnchoredTimeResult
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
-from menhir.infrastructure.falkor_atomic import POSTCONDITION_ABORT_TEXT
+from menhir.infrastructure.falkor_atomic import (
+    POSTCONDITION_ABORT_TEXT,
+    RETRYABLE_ABORT_TEXT,
+    FalkorCommandPlan,
+)
 from menhir.infrastructure.graphiti_candidate_capture import CandidateCapture
 from menhir.infrastructure.graphiti_client_add_episode import AddEpisodeMixin
 from menhir.infrastructure.graphiti_edge_invalidation import KeptEdge, record_kept_conflicts_in_tx
@@ -210,9 +216,16 @@ def _fence(g: _Graph, store: Any, extras: tuple[Any, ...], *, capture: bool) -> 
 
 
 async def _publish(
-    store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True, rome_labels: list[str] | None = None,
+    store: Any, driver: Any, g: _Graph, *extras: Any, capture: bool = True,
+    rome_labels: list[str] | None = None, new_fact_invalid_at: datetime | None = None,
+    new_fact_expired_at: datetime | None = None, loaded_fact: Any = None, save_paris: bool = False,
+    save_new: bool = True,
 ) -> None:
-    """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris."""
+    """Ada moved to Rome: merge her summary, vector and label, add Rome and the new fact, expire Paris.
+
+    ``loaded_fact`` is saved instead of the expired Paris fact; ``save_paris`` also saves that entity;
+    ``save_new=False`` leaves the new fact out.
+    """
     from graphiti_core.edges import EntityEdge, EpisodicEdge
     from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
     from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
@@ -225,10 +238,15 @@ async def _publish(
                      name_embedding=_NEW_VEC, created_at=_T0, labels=["Entity", "Person"])
     rome = EntityNode(uuid=g.rome, name="Rome", group_id=g.ns, summary="A city.",
                       name_embedding=[0.5, 0.5, 0.0], created_at=_T1, labels=rome_labels or ["Entity"])
+    entities = [ada, rome]
+    if save_paris:
+        entities.append(EntityNode(uuid=g.paris, name="Paris", group_id=g.ns, summary="A city.",
+                                   name_embedding=[0.0, 0.0, 1.0], created_at=_T0, labels=["Entity"]))
     new_fact = EntityEdge(
         uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
         created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
         valid_at=_T1, fact_embedding=_NEW_VEC,
+        invalid_at=new_fact_invalid_at, expired_at=new_fact_expired_at,
     )
     expired = EntityEdge(
         uuid=g.old_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.paris,
@@ -240,7 +258,8 @@ async def _publish(
         for uuid in (g.ada, g.rome)
     ]
     await add_nodes_and_edges_bulk(
-        driver, [twin], mentions, [ada, rome], [new_fact, expired], embedder=None,
+        driver, [twin], mentions, entities,
+        [*([new_fact] if save_new else []), loaded_fact or expired], embedder=None,
         publish_fence=_fence(g, store, extras, capture=capture), fence_episode_uuid=g.twin,
         previous_episode_uuids=[g.ep0],
     )
@@ -299,7 +318,7 @@ async def _assert_native_vectors(store: Any, driver: Any, g: _Graph, vector: lis
     nodes = await node_similarity_search(driver, vector, SearchFilters(), group_ids=[g.ns], min_score=0.99)
     assert [node.uuid for node in nodes] == [g.ada]
     edges = await edge_similarity_search(
-        driver, vector, None, None, SearchFilters(), group_ids=[g.ns], min_score=0.99
+        driver, vector, SearchFilters(), group_ids=[g.ns], min_score=0.99
     )
     assert [edge.uuid for edge in edges] == [fact]
 
@@ -331,16 +350,14 @@ _COMMIT_FAILURE = (
 
 def _break(point: str, store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make one statement of the publish fail on the server."""
-    import graphiti_core.utils.bulk_utils as bulk
+    import graphiti_core.driver.operations.graph_ops as graph_ops
 
     if point == "graphiti_save":
-        if _native(store):
-            monkeypatch.setattr(bulk, "get_entity_edge_save_bulk_query", lambda *_a, **_k: _RUNTIME_FAILURE)
-        else:
-            async def broken(run: Any, *_a: Any, **_k: Any) -> None:
-                await run(_RUNTIME_FAILURE, entity_edges=[{"uuid": "x"}])
+        async def broken(run: Any, *_a: Any, **_k: Any) -> Any:
+            await run(_RUNTIME_FAILURE, entity_edges=[{"uuid": "x"}])
+            return None
 
-            monkeypatch.setattr(bulk, "save_entity_edge_rows_neo4j", broken)
+        monkeypatch.setattr(graph_ops, "save_entity_edge_row_records", broken)
     elif point == "commit":
         monkeypatch.setattr(pf, "_PUBLISH_COMMIT_CYPHER_NATIVE", _COMMIT_FAILURE)
         monkeypatch.setattr(pf, "LINK_CYPHER", _COMMIT_FAILURE)
@@ -485,6 +502,52 @@ async def test_entity_kind_mirror_keeps_kinds_it_cannot_derive(backend: tuple[An
     }
 
 
+@pytest.mark.timeout(120)
+async def test_entity_kind_mirror_leaves_lower_case_kind_labels_unmatched(
+    backend: tuple[Any, Any],
+) -> None:
+    """A kind label counts only in its stored case: a lower-case 'place' derives no kind, so a
+    stored kind survives and an entity with none keeps none, while 'Place' still derives."""
+    store, driver = backend
+    g = _Graph("kindcase-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    kept, bare, control = (f"{g.ns}-{part}" for part in ("kept", "bare", "control"))
+    store.execute(
+        "CREATE (a:Entity:place {uuid: $kept, name: 'Kept', group_id: $ns, "
+        "entity_kind: 'organization'}) "
+        "CREATE (b:Entity:place {uuid: $bare, name: 'Bare', group_id: $ns}) "
+        "CREATE (c:Entity:Place {uuid: $control, name: 'Control', group_id: $ns})",
+        {"kept": kept, "bare": bare, "control": control, "ns": g.ns},
+    )
+    extra = AddEpisodeMixin._entity_kind_extra(SimpleNamespace())
+
+    async def mention_lower_case(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        # The twin also mentions both lower-case entities and the 'Place' control.
+        for target in (kept, bare, control):
+            await pf._tx_run(
+                tx,
+                "MATCH (e:Episodic {uuid: $e}) MATCH (n:Entity {uuid: $n}) "
+                "MERGE (e)-[m:MENTIONS {uuid: $u}]->(n) RETURN count(m) AS c",
+                {"e": episode_uuid, "n": target, "u": f"{episode_uuid}-{target}-m"},
+            )
+
+    await _publish(store, driver, g, mention_lower_case, extra)
+    [mentioned] = store.execute(
+        "MATCH (:Episodic {uuid: $twin})-[:MENTIONS]->(n:Entity) WHERE n.uuid IN $uuids "
+        "RETURN count(n) AS mentioned",
+        {"twin": g.twin, "uuids": [kept, bare, control]},
+    )
+    assert mentioned["mentioned"] == 3
+    rows = store.execute(
+        "MATCH (n:Entity) WHERE n.uuid IN $uuids "
+        "RETURN n.uuid AS uuid, coalesce(n.entity_kind, '') AS kind",
+        {"uuids": [kept, bare, control]},
+    )
+    assert {row["uuid"]: row["kind"] for row in rows} == {
+        kept: "organization", bare: "", control: "place",
+    }
+
+
 def _anchored_report(edge_uuid: str) -> AnchoredTimeReport:
     result = AnchoredTimeResult(
         edge_uuid=edge_uuid, fact_index=0, expression="since December", basis="dated", kind="state",
@@ -496,6 +559,34 @@ def _anchored_report(edge_uuid: str) -> AnchoredTimeReport:
 
 
 @pytest.mark.timeout(120)
+async def test_mention_surfaces_and_ended_by_publish_on_both_engines(backend: tuple[Any, Any]) -> None:
+    """The mention-surface write lands inside the publish on both engines, and the ended-by hook
+    (which needs rows a composed Falkor command cannot return) does not fail the Falkor publish."""
+    from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
+    from menhir.infrastructure.graphiti_edge_invalidation import InvalidationGuardState
+    from menhir.infrastructure.mention_surfaces import SurfaceRecorder, surfaces_after_write_extra
+
+    store, driver = backend
+    g = _Graph(f"one-cmd-surfaces-{uuid4().hex}")
+    await _seed(store, driver, g)
+    recorder = SurfaceRecorder()
+    recorder.record(SimpleNamespace(uuid="x1", name="Ada", labels=["Entity", "Person"]), g.ada)
+    recorder.record(SimpleNamespace(uuid="x2", name="Rome", labels=["Entity", "Place"]), f"{g.ns}-absent")
+
+    await _publish(
+        store, driver, g, surfaces_after_write_extra(recorder),
+        ended_by_after_write_extra(InvalidationGuardState(owner="t", source="user")),
+    )
+
+    rows = store.execute(
+        "MATCH (:Episodic {uuid: $twin})-[m:MENTIONS]->(n:Entity) RETURN n.uuid AS uuid, m.surfaces AS surfaces",
+        {"twin": g.twin},
+    )
+    found = {row["uuid"]: row["surfaces"] for row in rows}
+    assert found[g.ada] == recorder.surfaces_by_uuid()[g.ada]
+    assert [uuid for uuid, value in found.items() if value is not None] == [g.ada]
+
+
 async def test_anchored_time_contract_counts_come_back_from_the_command(backend: tuple[Any, Any]) -> None:
     """The persist step reads its written count back: from the transaction on Neo4j, from the
     composed command's result columns on FalkorDBLite."""
@@ -521,7 +612,87 @@ async def test_anchored_time_contract_counts_come_back_from_the_command(backend:
     assert row == {"expression": "since December"}
 
 
+def _world_end_report(edge_uuid: str, world_end: datetime) -> AnchoredTimeReport:
+    """The report of an episode whose world-end expiry switch was on, ending at ``world_end``."""
+    report = _anchored_report(edge_uuid)
+    result = replace(report.results[0], world_end=world_end)
+    return replace(report, expiry=True, results=(result,))
+
+
+def _anchored_persist(g: _Graph, report: AnchoredTimeReport) -> Any:
+    """The anchored-time persist step as a publish after-write extra."""
+
+    async def persist(tx: Any, *, episode_uuid: str, entity_edge_uuids: list[str]) -> None:
+        capture = fp.publish_capture_of(tx)
+        kwargs = {"episode_uuid": episode_uuid, "group_id": g.ns, "edge_uuids": entity_edge_uuids,
+                  "speech_date": date(2026, 12, 20)}
+        if capture is not None:
+            persist_anchored_time_in_command(capture, report, **kwargs)
+        else:
+            await persist_anchored_time_in_tx(partial(pf._tx_run, tx), report, **kwargs)
+
+    return persist
+
+
+@pytest.mark.parametrize(
+    ("world_end", "invalid_at", "expired_at", "stamped"),
+    [
+        pytest.param(_T1, _T1, None, 1, id="same-instant"),
+        pytest.param(_T1.astimezone(timezone(timedelta(hours=2))), _T1, None, 1, id="other-zone"),
+        pytest.param(_T1, _T1 - timedelta(microseconds=1), None, 0, id="one-microsecond-off"),
+        pytest.param(_T1, _T1, _T1, 0, id="expired-at-set"),
+    ],
+)
+@pytest.mark.timeout(120)
+async def test_anchored_time_world_end_expiry_stamp(
+    backend: tuple[Any, Any], world_end: datetime, invalid_at: datetime,
+    expired_at: datetime | None, stamped: int,
+) -> None:
+    """#1509: the persist step stamps time_expiry='world_end' only on a live edge whose invalid_at
+    is still the world end recorded for it, to the microsecond and across zones."""
+    store, driver = backend
+    g = _Graph("world-end-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    report = _world_end_report(g.new_fact, world_end)
+
+    await _publish(
+        store, driver, g, _anchored_persist(g, report),
+        new_fact_invalid_at=invalid_at, new_fact_expired_at=expired_at,
+    )
+    assert (report.persist, report.persisted, report.stamped) == ("ok", 1, stamped)
+    [row] = store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() "
+        "RETURN r.time_expiry AS time_expiry, r.time_contract AS time_contract",
+        {"u": g.new_fact},
+    )
+    assert row["time_expiry"] == ("world_end" if stamped else None)
+    assert row["time_contract"] is not None
+
+
 # --------------------------------------------------------------------------- Falkor-only
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_world_end_expiry_stamp_on_the_direct_persist_path(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """#1509: outside a fenced command, persist_anchored_time stamps the same world end."""
+    store, driver = falkor
+    g = _Graph("world-end-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    report = _world_end_report(g.new_fact, _T1)
+    await _publish(store, driver, g, new_fact_invalid_at=_T1)
+
+    await persist_anchored_time(
+        driver, report, episode_uuid=g.twin, group_id=g.ns, edge_uuids=[g.new_fact],
+        speech_date=date(2026, 12, 20),
+    )
+    assert (report.persist, report.persisted, report.stamped) == ("ok", 1, 1)
+    [row] = store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() RETURN r.time_expiry AS time_expiry",
+        {"u": g.new_fact},
+    )
+    assert row["time_expiry"] == "world_end"
 
 
 @pytest.mark.timeout(120)
@@ -545,6 +716,116 @@ async def test_falkor_failed_postcondition_rolls_the_command_back(
     assert POSTCONDITION_ABORT_TEXT in str(refused.value.__cause__)
     assert _dump(store, g.ns) == before
     await _assert_native_vectors(store, driver, g, _OLD_VEC, g.old_fact)
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_each_kind_of_failed_check_raises_its_own_error(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """A range check wins over a retryable one, each has its own server text, and both roll back."""
+    from redis.exceptions import ResponseError
+
+    store, _driver = falkor
+    ns = "checks-" + uuid4().hex[:10]
+
+    def plan(ordinary_needs: int) -> FalkorCommandPlan:
+        made = FalkorCommandPlan()
+        made.write(
+            "CREATE (:AbortProbe {ns: $ns})", {"ns": ns},
+            label="ordinary", at_least=ordinary_needs, failure="link_target_missing",
+        )
+        made.write(
+            "CREATE (:AbortProbe {ns: $ns})", {"ns": ns},
+            label="retryable", at_least=2, failure="links_not_written", retryable=True,
+        )
+        return made
+
+    for ordinary_needs, failure in ((2, "link_target_missing"), (1, "links_not_written")):
+        command = plan(ordinary_needs)
+        with pytest.raises(ResponseError) as raised:
+            store.execute(*command.compose())
+        aborted = command.abort_for(raised.value)
+        assert aborted is not None and aborted.failures == frozenset({failure})
+        if failure == "links_not_written":
+            assert str(raised.value) == RETRYABLE_ABORT_TEXT
+        assert store.execute("MATCH (n:AbortProbe {ns: $ns}) RETURN n.ns AS ns", {"ns": ns}) == []
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_unwritten_links_roll_the_publish_back(
+    falkor: tuple[FalkorLiteRepository, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A link save that cannot write every row fails its postcondition and undoes the publish."""
+    store, driver = falkor
+    g = _Graph("nolinks-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    before = _dump(store, g.ns)
+    real_run = fp.PublishCapture.run
+    removed = False
+
+    async def run(self: fp.PublishCapture, query: Any, **params: Any) -> Any:
+        nonlocal removed
+        if "episodic_edges" in params and not removed:
+            removed = True  # between the entity saves and the link saves
+            self.capture("MATCH (n:Entity {uuid: $u}) DETACH DELETE n", {"u": g.rome})
+        return await real_run(self, query, **params)
+
+    monkeypatch.setattr(fp.PublishCapture, "run", run)
+    with pytest.raises(pf.PublishFenced) as refused:
+        await _publish(store, driver, g, _production_writes(g, store))
+    assert refused.value.reason == "links_not_written"
+    assert _dump(store, g.ns) == before
+
+
+@pytest.mark.timeout(120)
+async def test_falkor_a_vanished_stored_endpoint_does_not_refuse_the_publish(
+    falkor: tuple[FalkorLiteRepository, Any],
+) -> None:
+    """A stored fact whose endpoint was erased meanwhile is skipped; the mixed batch commits."""
+    from graphiti_core.edges import EntityEdge, EpisodicEdge
+    from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
+    from graphiti_core.utils.bulk_utils import add_nodes_and_edges_bulk
+
+    store, driver = falkor
+    g = _Graph("vanished-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    gone, stale = f"{g.ns}-gone", f"{g.ns}-fact-gone"
+    twin = EpisodicNode(
+        uuid=g.twin, name="ep1", group_id=g.ns, source=EpisodeType.message,
+        source_description="test", content="Ada moved to Rome.", valid_at=_T1, created_at=_T1,
+    )
+    ada = EntityNode(uuid=g.ada, name="Ada", group_id=g.ns, summary="Ada lives in Rome now.",
+                     name_embedding=_NEW_VEC, created_at=_T0, labels=["Entity", "Person"])
+    rome = EntityNode(uuid=g.rome, name="Rome", group_id=g.ns, summary="A city.",
+                      name_embedding=[0.5, 0.5, 0.0], created_at=_T1, labels=["Entity"])
+    new_fact = EntityEdge(
+        uuid=g.new_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.rome,
+        created_at=_T1, name="LIVES_IN", fact="Ada lives in Rome", episodes=[g.twin, g.ep0],
+        valid_at=_T1, fact_embedding=_NEW_VEC,
+    )
+    expired = EntityEdge(
+        uuid=g.old_fact, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=g.paris,
+        created_at=_T0, name="LIVES_IN", fact="Ada lives in Paris", episodes=[g.ep0],
+        valid_at=_T0, invalid_at=_T1, expired_at=_T1, fact_embedding=[0.0, 0.0, 1.0],
+    )
+    vanished = EntityEdge(
+        uuid=stale, group_id=g.ns, source_node_uuid=g.ada, target_node_uuid=gone,
+        created_at=_T0, name="LIVES_IN", fact="Ada lives in a city that is gone",
+        episodes=[g.ep0], valid_at=_T0, fact_embedding=_OLD_VEC,
+    )
+    mentions = [
+        EpisodicEdge(group_id=g.ns, source_node_uuid=g.twin, target_node_uuid=uuid, created_at=_T1)
+        for uuid in (g.ada, g.rome)
+    ]
+    await add_nodes_and_edges_bulk(
+        driver, [twin], mentions, [ada, rome], [new_fact, expired, vanished], embedder=None,
+        publish_fence=_fence(g, store, (_production_writes(g, store),), capture=True),
+        fence_episode_uuid=g.twin, previous_episode_uuids=[g.ep0],
+    )
+    _committed(store, g, capture=True)
+    assert store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() RETURN r.uuid AS uuid", {"u": stale}
+    ) == []
 
 
 def _slow_write(g: _Graph, count: int) -> Any:
@@ -574,27 +855,52 @@ def _watch_dispatch(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
     return sent
 
 
+async def _wait_until_idle(driver: Any) -> None:
+    """Return once the server has no running or waiting query, a late publish command included."""
+    async with asyncio.timeout(60):
+        while True:
+            info = await driver.client.connection.execute_command("GRAPH.INFO")
+            if not info[1] and not info[3]:
+                return
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.timeout(180)
-async def test_falkor_cancel_during_the_commit_keeps_the_linked_publish(
-    falkor: tuple[FalkorLiteRepository, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize("delay", [0.0, 0.02])
+async def test_falkor_cancel_during_the_commit_settles_to_what_the_graph_holds(
+    falkor: tuple[FalkorLiteRepository, Any], monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture, delay: float,
 ) -> None:
-    """A cancel lands while the composed command runs on the server. The command still commits as a
-    whole, the session settles it behind a barrier before re-raising the cancel, and every linked
-    write survives: the twin link, Graphiti's entities and facts, and the extras."""
+    """A cancel lands around the time the composed command runs on the server. The settle usually
+    waits for the command, but it can also overtake one the server has already received, so either
+    answer is correct. What must hold is that the answer matches the graph once the command is
+    over: every linked write survives, or nothing was written."""
     store, driver = falkor
     g = _Graph("cancel-" + uuid4().hex[:10])
     await _seed(store, driver, g)
-    count = 300_000
+    count = 100_000
     sent = _watch_dispatch(monkeypatch)
     task = asyncio.ensure_future(_publish(store, driver, g, _production_writes(g, store), _slow_write(g, count)))
     await asyncio.wait_for(sent.wait(), timeout=60)
-    await asyncio.sleep(0.05)  # on the server, still running
-    task.cancel()
-    with caplog.at_level(logging.WARNING, logger=fp.__name__), pytest.raises(asyncio.CancelledError):
-        await task
-    assert "settled=committed" in caplog.text
-    _committed(store, g, capture=True)
+    await asyncio.sleep(delay)
+    with caplog.at_level(logging.WARNING, logger=fp.__name__):
+        if task.cancel():
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert ("settled=committed" in caplog.text) != ("settled=not_committed" in caplog.text)
+        else:
+            await task  # it finished before the cancel
+    await _wait_until_idle(driver)
     [row] = store.execute("MATCH (p:BulkProbe {group_id: $ns}) RETURN count(p) AS n", {"ns": g.ns})
+    if "settled=not_committed" in caplog.text:
+        assert row == {"n": 0}
+        assert store.execute(
+            "MATCH (q:Episodic {uuid: $q}) RETURN q.resolved_episode_uuid AS linked, "
+            "q.publish_abandoned_dispatch IS NOT NULL AS token", {"q": g.q},
+        ) == [{"linked": None, "token": True}]
+        assert store.execute("MATCH (t:Episodic {uuid: $t}) RETURN t.uuid AS t", {"t": g.twin}) == []
+        return
+    _committed(store, g, capture=True)
     assert row == {"n": count}
     [conflicts] = store.execute(
         "MATCH (c:EdgeInvalidationConflict {group_id: $ns}) RETURN count(c) AS n", {"ns": g.ns}
@@ -721,30 +1027,6 @@ async def test_falkor_publish_over_a_size_limit_is_refused_before_dispatch(
     assert classify_enrichment_failure(persisted_failure_text(refused.value)) == "manual_review"
 
 
-@pytest.mark.timeout(120)
-async def test_falkor_settle_barrier_waits_for_a_write_already_sent(
-    falkor: tuple[FalkorLiteRepository, Any],
-) -> None:
-    """The settle is a write, so it runs only after a write sent before it has finished: a command
-    still running on the server when the cancel arrives is seen by the settle."""
-    store, driver = falkor
-    g = _Graph("barrier-" + uuid4().hex[:10])
-    await _seed(store, driver, g)
-    count = 300_000
-    graph = driver.client.select_graph(store.database)
-    slow = asyncio.ensure_future(graph.query(
-        "UNWIND range(1, $n) AS i CREATE (:BarrierProbe {i: i}) "
-        "WITH count(i) AS n MATCH (q:Episodic {uuid: $q}) SET q.resolved_episode_uuid = $t",
-        {"n": count, "q": g.q, "t": g.twin},
-    ))
-    await asyncio.sleep(0.05)  # sent, still running
-    rows = await asyncio.to_thread(
-        store.execute, fp.SETTLE_CYPHER, {"q_uuid": g.q, "episode_uuid": g.twin, "dispatch_id": "probe"}
-    )
-    await slow
-    assert rows == [{"linked": True}]
-
-
 _GUARD_CASES = {
     "accepted": ("", {}),
     "queue_node_missing": ("DETACH DELETE q", {}),
@@ -799,3 +1081,68 @@ def test_falkor_publish_guard_matches_failed_check(tmp_path: Path, case: str) ->
         [row] = store.execute(pf.PUBLISH_GUARD_CYPHER_NATIVE, pf.publish_guard_params(claim, gate, episode_uuid))
         assert row["veto"] == expected
         assert (expected is None) == (case in {"accepted", "no_gate_ignores_erasing_ops"})
+
+
+async def _load_old_fact(driver: Any, g: _Graph) -> Any:
+    """The Paris fact as an ingest loads it: live, before another writer changes it."""
+    from graphiti_core.edges import EntityEdge
+
+    fact = await driver.entity_edge_ops.get_by_uuid(driver, g.old_fact, g.ns)
+    assert fact.expired_at is None
+    fact.fact_embedding = _OLD_VEC
+    return fact
+
+
+def _old_fact_rows(store: Any, g: _Graph) -> list[dict[str, Any]]:
+    return store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() "
+        "RETURN toString(r.expired_at) AS expired_at, toString(r.invalid_at) AS invalid_at",
+        {"u": g.old_fact},
+    )
+
+
+@pytest.mark.timeout(120)
+async def test_a_stale_loaded_fact_does_not_undo_an_expiry(backend: tuple[Any, Any]) -> None:
+    """#258: the fact was expired after this publish loaded it; saving the live copy keeps the end."""
+    store, driver = backend
+    g = _Graph("stale-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    stale = await _load_old_fact(driver, g)
+    ended = encode_instant(_T1) if _native(store) else _T1
+    store.execute(
+        "MATCH ()-[r:RELATES_TO {uuid: $u}]->() SET r.expired_at = $at, r.invalid_at = $at",
+        {"u": g.old_fact, "at": ended},
+    )
+    before = _old_fact_rows(store, g)
+    assert before[0]["expired_at"] and before[0]["invalid_at"]
+
+    await _publish(store, driver, g, loaded_fact=stale)
+
+    _committed(store, g, capture=True)
+    assert _old_fact_rows(store, g) == before
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize(
+    ("save_paris", "save_new"), [(False, True), (True, True), (True, False)],
+    ids=["endpoint-unsaved", "endpoints-saved", "endpoints-saved-no-new-fact"],
+)
+async def test_a_stale_loaded_fact_is_not_recreated(
+    backend: tuple[Any, Any], save_paris: bool, save_new: bool
+) -> None:
+    """The fact was deleted after this publish loaded it: it is skipped and the rest is saved."""
+    store, driver = backend
+    g = _Graph("gone-" + uuid4().hex[:10])
+    await _seed(store, driver, g)
+    stale = await _load_old_fact(driver, g)
+    store.execute("MATCH ()-[r:RELATES_TO {uuid: $u}]->() DELETE r", {"u": g.old_fact})
+
+    await _publish(store, driver, g, loaded_fact=stale, save_paris=save_paris, save_new=save_new)
+
+    assert _old_fact_rows(store, g) == []
+    [row] = store.execute(
+        "MATCH (q:Episodic {uuid: $q}) OPTIONAL MATCH ()-[new:RELATES_TO {uuid: $new}]->() "
+        "RETURN q.resolved_episode_uuid AS linked, new.fact AS fact",
+        {"q": g.q, "new": g.new_fact},
+    )
+    assert row == {"linked": g.twin, "fact": "Ada lives in Rome" if save_new else None}

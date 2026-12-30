@@ -36,8 +36,8 @@ EXPECTED_ORDER = [
 ]
 
 EXPECTED_DOCSTRINGS = {
-    "Person": "A specific human being, named or described by their relation to someone (for example 'my brother'). Use the person's name exactly as it appears in the text, including generated identifiers; never replace it with a generic word such as 'user'.",
-    "Organization": "A company, team, club, school, government body or other group of people acting together.",
+    "Person": "A specific human being, named or described by their relation to someone (for example 'my brother'). Not a group or category of people, such as 'birth mothers' or 'appraisers'. Use the person's name exactly as it appears in the text, including generated identifiers; never replace it with a generic word such as 'user'.",
+    "Organization": "A specific company, team, club, school or government body, named or identified by its tie to someone (for example 'my company' or 'her adoption agency'). Not a generic category of businesses or people, such as 'insurance companies' or 'antique dealers'.",
     "Place": "A physical or geographic location such as a city, address, building, room or region.",
     "Project": "A piece of ongoing work with a goal, such as a software project, home renovation or research effort.",
     "Device": "A physical piece of hardware or equipment, such as a computer, phone, GPU, router or appliance.",

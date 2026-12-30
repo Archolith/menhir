@@ -17,7 +17,7 @@ from typing import Any, Callable
 import pytest
 
 from menhir.infrastructure.project_scanner import CrossProjectRef
-from menhir.infrastructure.schema import get_phase1_bootstrap_queries
+from menhir.infrastructure.schema import get_phase1_bootstrap_queries, reported_constraint_type
 from menhir.infrastructure.structure_queries import (
     StructureGraphWriter,
     _inferred_project_id,
@@ -44,7 +44,7 @@ def graph(test_neo4j_repo):
         "WHERE name = 'structure_project_path_unique' "
         "RETURN type, entityType, labelsOrTypes, properties"
     )
-    assert rows == [
+    assert [{**row, "type": reported_constraint_type(row["type"])} for row in rows] == [
         {
             "type": "UNIQUENESS",
             "entityType": "NODE",

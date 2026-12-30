@@ -1,0 +1,372 @@
+{
+  "schema": 1,
+  "review_uuid": "304300ed-df3a-49e1-b7ba-0c5792a879d4",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.3.7",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A08",
+    "A10",
+    "A11",
+    "X02"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "ingest_document and project_ingest use queue_under_reingest_key. Only retry_key_erased advances the deterministic suffix. test_erased_ingest_callers covers timeout and replay at the same live key, propagation of unrelated failures and the final refusal at generation 20."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "graph_operations_prepare calls refuse_erased_subjects before INSERT in the write transaction. An unpurged row, a row newer than the read watermark or an operation unpurged at read time blocks the journal entry. test_erasure_merge_journal exercises both an unfinished erase and one finished after the watermark."
+    },
+    {
+      "audit": "A08",
+      "verdict": "pass",
+      "notes": "erased_write_refusal maps retry_key_erased and source_marked to permanent erased but erasing_ops to retryable erase_in_progress. test_erased_ingest_callers compares local and HTTP refusals, including a client round trip with a derived key."
+    },
+    {
+      "audit": "A10",
+      "verdict": "pass",
+      "notes": "test_the_walk_is_capped_and_raises_the_last_refusal in test_erased_ingest_callers compares the complete attempted key list against the base plus 20 derived keys. queue_under_reingest_key returns or propagates the final attempt directly."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_erased_key_records checks both positive selection and zero writes for an unsealed target or foreign candidate. test_erased_ingest_callers checks ordered keys, so advancing on a transient refusal is observable even if a later key succeeds."
+    },
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "For scoped memory key recording, erasure_coordinator passes the namespace through erasure_fence to erased_key_records.record_memory_keys. The checked callback rejects a foreign silo_key before merging records. test_erased_key_records exercises foreign memory and candidate rows and a same-scope positive control."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erased_key_records.py",
+        "blob": "28f1c6c00215f68f4252228085bf5706b38bdaf2"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "f2e45cc80c5f8756424d8d87cd91f34f00956014"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+        "blob": "ed5ccae2f9d4305111ea15deae4348a64087fe9d"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_model.py",
+        "blob": "9f3c3578fea628f864f87edf8816fee200eee01f"
+      },
+      {
+        "path": "src/menhir/infrastructure/graph_operations_prepare.py",
+        "blob": "1bc8058e6c16e9d8f0e0e54220b509b6dbaded60"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "d80f26a2da64fde98b968eb7a8e76850fcec0e07"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_scope.py",
+        "blob": "f0b2e964a37e5beb96e7f20b323a9361ba99d75c"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/telemetry/erasure_purge.py",
+        "blob": "1840050bb9d5b2cc7327496c441099d3c87ef324"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "e1465c985b002ecc3b7e82d0557c0da90fd16c00"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "src/menhir/services/project_ingest.py",
+        "blob": "d13751dca216cce913fde9892cd616559cfbd8db"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "src/menhir/services/saga_erasure_epoch.py",
+        "blob": "b17d5cc574c22c93bdb10c5f30651630fb611cae"
+      },
+      {
+        "path": "tests/infrastructure/test_turn_evidence_write_erasure_fence.py",
+        "blob": "c6800a2dc4d7f77123896e5c0e3a6cf4c1c56748"
+      },
+      {
+        "path": "tests/services/test_ingest_intake_validation.py",
+        "blob": "e227157946e6ab4d64e45c1d33bc425bdd71199b"
+      },
+      {
+        "path": "tests/test_api_routes.py",
+        "blob": "92e9f6336f230922e9624963c1cc3a376c7c0066"
+      },
+      {
+        "path": "tests/test_artifact_source_reconciliation_io.py",
+        "blob": "e365c3de4398c65479415cc8de102db9dca75798"
+      },
+      {
+        "path": "tests/test_erase_leftover_records_online.py",
+        "blob": "e77e8c6f49c807d16fbb5349ebd4468b55b722b4"
+      },
+      {
+        "path": "tests/test_erased_artifact_writes.py",
+        "blob": "cab8ce6b1976179d7d04f09b3a2a13ed285715e7"
+      },
+      {
+        "path": "tests/test_erased_candidate_writes.py",
+        "blob": "cf390ee503e6a9a293f249f8ad1fc12bf80489f2"
+      },
+      {
+        "path": "tests/test_erased_ingest_callers.py",
+        "blob": "4e7c52833b8eb781c650a2a8eecf3e9e23fdb34f"
+      },
+      {
+        "path": "tests/test_erased_key_records.py",
+        "blob": "32d8afd5e760dc69179738e8dc7a44a575bc7b67"
+      },
+      {
+        "path": "tests/test_erased_key_records_online.py",
+        "blob": "5ebdb8de3571794c8e1d19381b55b240464bb939"
+      },
+      {
+        "path": "tests/test_erased_mcp_refusals.py",
+        "blob": "20afb4d06e8bfa7f5e191ebadbd1a815e04fea6b"
+      },
+      {
+        "path": "tests/test_erased_memory_retry.py",
+        "blob": "272b51dde8cafbabe045a460c90fd06ba1ca845c"
+      },
+      {
+        "path": "tests/test_erased_memory_retry_online.py",
+        "blob": "22dd147be0b53709eee5b9ab9d85f6fc8a9f5232"
+      },
+      {
+        "path": "tests/test_erased_todo_writes.py",
+        "blob": "c5dea7d8ff45b673b670a4148f9cbcdb420e07e4"
+      },
+      {
+        "path": "tests/test_erased_turn_retry.py",
+        "blob": "ebee84c3533371b612457e0a6c7bd8a1fc140e5d"
+      },
+      {
+        "path": "tests/test_erased_turn_retry_online.py",
+        "blob": "27d3adf04ceefb9220d5647a89aced3551f63270"
+      },
+      {
+        "path": "tests/test_erased_work_artifact_writes.py",
+        "blob": "4c05c4cf28b0d9cd3e994cd92a1893b54c86e3aa"
+      },
+      {
+        "path": "tests/test_erasure_merge_journal.py",
+        "blob": "5f2a13a6d5541975016f17b342bdaeb175bbbb70"
+      },
+      {
+        "path": "tests/test_erasure_merge_undo.py",
+        "blob": "07950794f96ae7eaa7239feb138827318f47ec76"
+      },
+      {
+        "path": "tests/test_split_unmerge_guard.py",
+        "blob": "0426ad266dbc6f6052e246446778c26fdbea0a9d"
+      },
+      {
+        "path": "tests/test_temporal_repository.py",
+        "blob": "cd8a2ad84b3943d8bace27bf6004fbac874471c7"
+      },
+      {
+        "path": "tests/test_write_admission.py",
+        "blob": "f8b046a11edb0b32eba4d56477b243de8c45a5a6"
+      },
+      {
+        "path": "tests/test_write_admission_online.py",
+        "blob": "fe462bc5db28c0708e0981f479a866a5a223a285"
+      }
+    ],
+    "unit_definition_digest": "f8f73e510027bfcb7bc5edfc0822742984040786058a52c58f7a122d0a45a9e9",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes_handlers.py",
+      "src/menhir/api/server_support.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/episode_lifecycle_pending.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/graph_operations_prepare.py",
+      "src/menhir/infrastructure/publish_fence.py",
+      "src/menhir/infrastructure/telemetry/lifecycle_store.py",
+      "src/menhir/infrastructure/telemetry/recorders.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_memory.py",
+      "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ingest/ingest_document.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/artifact_reconciliation_service.py",
+      "src/menhir/services/ingest_intake.py",
+      "src/menhir/services/legacy_unmerge_coordinator.py",
+      "src/menhir/services/merge_coordinator.py",
+      "src/menhir/services/metric_write_coordinator_reconcile.py",
+      "src/menhir/services/project_ingest.py",
+      "src/menhir/services/split_coordinator.py",
+      "src/menhir/services/unmerge_coordinator.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest",
+      "Short pytest parameter identifiers on the turn limit rerun. Request values unchanged."
+    ],
+    "contracts_checked": [
+      "Refusing writes of erased text and retry keys / A02, A03, A08, A10, A11, X02"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_turn_evidence_write_erasure_fence.py (11 passed, 8 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/services/test_ingest_intake_validation.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_api_routes.py (146 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_artifact_source_reconciliation_io.py (72 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erase_leftover_records_online.py (0 passed, 50 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_artifact_writes.py (4 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_candidate_writes.py (8 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_ingest_callers.py (31 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_key_records.py (51 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_key_records_online.py (0 passed, 34 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_mcp_refusals.py (12 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_memory_retry.py (30 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_memory_retry_online.py (0 passed, 20 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_todo_writes.py (6 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_turn_retry.py (15 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_turn_retry_online.py (0 passed, 24 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_work_artifact_writes.py (25 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_merge_journal.py (24 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_merge_undo.py (56 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_split_unmerge_guard.py (31 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_temporal_repository.py (45 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_write_admission.py (30 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_write_admission_online.py (0 passed, 28 skipped, 0 failed)",
+        "result": "not_run"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Online erasure and graph write admission were not exercised against a live database.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

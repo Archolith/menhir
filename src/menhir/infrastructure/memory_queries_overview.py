@@ -14,6 +14,7 @@ from menhir.domain.namespace import (
     tenant_scope_params,
     verified_memory_scope_cypher,
 )
+from menhir.domain.episode_nodes import menhir_queue_episode_cypher
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
 from menhir.domain.verbatim_skip_status import (
@@ -79,10 +80,8 @@ class MemoryOverviewMixin(MemoryQueryBase):
         deployment. `get_memory_stats` passes the caller's (pinned) namespace so a tenant sees its
         own cardinality rather than the graph's.
 
-        Scoping goes through the two domain helpers, never a predicate spelled here: ``:Entity`` /
-        ``:Episodic`` match on graphiti's ``group_id`` (``namespace_to_group_ids``) while
-        ``:TurnEvidence`` matches on its own ``namespace`` property (``namespace_spellings``).
-        Both encode the same owner ruling, 2026-08-21: ``''`` and ``'default'`` are the SAME silo.
+        Every count is scoped by ``tenant_scope_cypher``, never a predicate spelled here. It encodes
+        the owner ruling of 2026-08-21: ``''`` and ``'default'`` are the SAME silo.
 
         Includes the admission-provenance pair (CF-229). `:TurnEvidence` capture and the
         `ADMITTED_ON` join it feeds are written by DIFFERENT callers, so the join can be dead while
@@ -119,7 +118,8 @@ class MemoryOverviewMixin(MemoryQueryBase):
                    count(CASE WHEN n.scope = 'PROMOTED' THEN 1 END) AS promoted_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'PENDING' THEN 1 END) AS pending_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'ENRICHING' THEN 1 END) AS enriching_count,
-                   count(CASE WHEN n:Episodic AND effective_state = 'READY' THEN 1 END) AS ready_count,
+                   count(CASE WHEN n:Episodic AND effective_state = 'READY'
+                              AND {menhir_queue_episode_cypher("n")} THEN 1 END) AS ready_count,
                    count(CASE WHEN n:Episodic AND effective_state = 'FAILED' THEN 1 END) AS failed_count,
                    max(CASE WHEN n:Episodic AND effective_state = 'FAILED'
                             THEN n.processing_completed_at END) AS latest_failed_at,
@@ -155,16 +155,15 @@ class MemoryOverviewMixin(MemoryQueryBase):
         # Separate statement: :TurnEvidence is neither :Entity nor :Episodic, so it cannot be
         # folded into the CASE aggregation above. Both counts come from label/type indexes.
         #
-        # Scoped on `namespace`, NOT `group_id`: :TurnEvidence carries no group_id at all
-        # (verified on the live graph -- 576 nodes, group_id absent on every one), so a group_id
-        # predicate here would silently count zero and report a false `never_linked`.
-        turn_spellings = namespace_spellings(namespace)
+        # Scoped with the predicate the turn repository reads by. :TurnEvidence carries no group_id
+        # at all (verified on the live graph -- 576 nodes, absent on every one), so only `namespace`
+        # decides; a bare group_id match would silently count zero and report a false `never_linked`.
+        # A turn stored with no namespace (pre-#170) belongs to the default silo.
         admission_params: dict[str, Any] = {}
         turn_filter = edge_filter = ""
-        if turn_spellings is not None:
-            turn_filter = " WHERE t.namespace IN $ns"
-            edge_filter = " WHERE t.namespace IN $ns"
-            admission_params["ns"] = turn_spellings
+        if namespace_spellings(namespace) is not None:
+            turn_filter = edge_filter = f" WHERE {tenant_scope_cypher('t')}"
+            admission_params.update(tenant_scope_params(namespace))
         admission_rows = self.neo4j.execute(
             f"""
             CALL () {{ MATCH (t:TurnEvidence){turn_filter} RETURN count(t) AS turns }}

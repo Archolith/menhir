@@ -24,6 +24,8 @@ from menhir.infrastructure.self_binding import (
     SelfBindMode,
 )
 from menhir.infrastructure import GraphitiClient
+from menhir.infrastructure.episode_failure_text import FailureTextGuard
+from menhir.infrastructure.finish_in_thread import finish_in_thread
 from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_request_log import (
     GraphitiRequestLog,
@@ -50,6 +52,7 @@ from menhir.infrastructure.graphiti_extraction_policy import (
 )
 from menhir.services.enrichment_failures import (
     classify_enrichment_failure,
+    content_free_failure_text,
     is_graphiti_output_parse_error,
     persisted_failure_text,
 )
@@ -59,6 +62,7 @@ from menhir.services.enrichment_steps_context import (
 )
 from menhir.services.enrichment_steps_finalize import _coverage_receipt
 from menhir.services.enrichment_steps_helpers import (
+    claimed_namespace,
     failure_details_from_exception,
     link_extraction_outcome,
 )
@@ -83,9 +87,12 @@ async def handle_enrichment_failure(
     exc = quota_exhausted_error(exc) or exc
     error_type = type(exc).__name__
     classification = classify_enrichment_failure(exc, error_type=error_type)
-    failed = ctx.graph_adapter.mark_episode_failed(
+    text = persisted_failure_text(exc)
+    # A shutdown cancel during the write must not lose the report of a failure that was recorded.
+    failed, cancelled = await finish_in_thread(
+        ctx.graph_adapter.mark_episode_failed,
         ctx.episode_uuid,
-        persisted_failure_text(exc),
+        text,
         worker_id=ctx.worker_id,
         transient_requeue=classification == "retryable",
         claim_started_at=ctx.claimed.get("processing_started_at"),
@@ -94,15 +101,36 @@ async def handle_enrichment_failure(
             outcome="failed",
             reason=error_type,
         ),
+        text_guard=FailureTextGuard(
+            reduced=content_free_failure_text(text),
+            namespace_key=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+            epoch=ctx.failure_text_epoch,
+        ),
     )
     if not failed:
         logger.info(
             "Skipping failed finalization after ownership lost episode_id=%s worker=%s error=%s",
             ctx.episode_uuid,
             ctx.worker_id,
-            exc,
+            error_type,
         )
-        return
+    else:
+        _report_enrichment_failure(
+            ctx, exc, error_type=error_type, classification=classification, duration_ms=duration_ms
+        )
+    if cancelled is not None:
+        raise cancelled
+
+
+def _report_enrichment_failure(
+    ctx: EnrichmentContext,
+    exc: BaseException,
+    *,
+    error_type: str,
+    classification: str,
+    duration_ms: int,
+) -> None:
+    """Emit the lifecycle, MCP and failure events of a failure the graph has recorded."""
     failure_stage = (
         "graphiti_invalid_output"
         if is_graphiti_output_parse_error(exc, error_type=error_type)
@@ -120,9 +148,10 @@ async def handle_enrichment_failure(
         event="episode_failed",
         state="failed",
         episode_uuid=ctx.episode_uuid,
-        details={"error_type": type(exc).__name__, "error": str(exc)},
+        details={"error_type": type(exc).__name__},
     )
     record_mcp_event(
+        namespace=claimed_namespace(ctx),
         kind="background",
         operation="episode_enrichment",
         payload={
@@ -149,8 +178,10 @@ async def handle_enrichment_failure(
             traceback.format_exception(type(exc), exc, exc.__traceback__)
         ),
         details=failure_details,
+        namespace=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+        gate_epoch=ctx.failure_text_epoch,
     )
-    logger.exception("Background enrichment failed episode_id=%s", ctx.episode_uuid)
+    logger.error("Background enrichment failed episode_id=%s error=%s", ctx.episode_uuid, error_type)
 
 # ---------------------------------------------------------------------------
 # Dual-path helper — timeout-bounded Graphiti add_episode

@@ -36,6 +36,7 @@ Start with one file:
   command to run before committing
 - MCP tool or resource selection -> `tasks-mcp.md`
 - backend startup, queue ops, and operator checks -> `workflows/operations_runbook.md`
+- **moving a library or database to a new major version?** -> `workflows/dependency_migrations.md` (first check whether a release ever shipped the old one)
 - does the README's PyPI install + `menhir up` work on a bare Debian box or clean Windows? -> `workflows/fresh_debian_install.md` (Windows VM: `workflows/windows_test_vm.md`)
 - how long from README to first payoff for a new user (P2)? -> `workflows/first_ten_minutes.md`
 - stdio/remote MCP connection setup -> `workflows/backend-first-mcp.md`
@@ -53,6 +54,8 @@ Start with one file:
 - live TODO on the shipped system (bugs, ops, deferred features) -> `post-v1-todo.md`
 - known edge cases and testing gaps, by severity -> `edge-case-testing.md`
 - shipped-but-default-off features (what's built but not live) -> `default-off-features.md`
+- turning off a default, and what its stored data does -> `../docs/default-features.md`
+- what was run before the 0.3.0 release, and what was not -> `../docs/release-evidence.md`
 - conflict-resolution history and suppression-recording semantics -> `conflict-resolution-history-proposal.md`
 - exploring new View shapes (design exploration, not settled) -> `memory-view-kinds-frontier-transfer.md`
 - local-MVP release history -> `archive/plans/menhir-local-stdio-mvp-release-2026-09-16.md` (closed tracker #123)

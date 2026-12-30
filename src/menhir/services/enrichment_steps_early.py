@@ -54,6 +54,13 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
 
     if not ctx.claimed.get("resolved_episode_uuid"):
         return False
+    if ctx.claim_fence is not None:
+        # Read before the artifact: the steps write its text back, so an erase that completes
+        # after this read must move the epoch they are checked against.
+        gate = await asyncio.to_thread(
+            ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
+        )
+        ctx = replace(ctx, gate_fence=gate)
     artifact = await asyncio.to_thread(
         ctx.graph_adapter.linked_twin_artifact, ctx.episode_uuid
     )
@@ -65,16 +72,10 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
         return True
     if not twin_link_completed(artifact):
         resolved = str(artifact["resolved_episode_uuid"])
-        clear_ctx = ctx
-        if ctx.claim_fence is not None:
-            # The twin delete runs gated: an erase in flight (erasing_ops) or one that completed
-            # since this read moves the epoch, and the fence refuses the delete with FenceLost.
-            gate = await asyncio.to_thread(
-                ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
-            )
-            clear_ctx = replace(ctx, gate_fence=gate)
+        # The twin delete runs gated: an erase in flight (erasing_ops) or one that completed since
+        # the gate read moves the epoch, and the fence refuses the delete with FenceLost.
         cleared = await _fenced_write_off_loop(
-            clear_ctx,
+            ctx,
             lambda ex: ctx.graph_adapter.clear_uncompleted_twin_link(
                 ctx.episode_uuid, resolved, **_executor_kw(ex)
             ),
@@ -128,11 +129,6 @@ async def finalize_from_link(ctx: EnrichmentContext) -> bool:
         policy_empty_reason=artifact.get("policy_empty_reason"),
     )
     async with ctx.ingest_gate.acquire(group_id):
-        if ctx.claim_fence is not None:
-            gate = await asyncio.to_thread(
-                ctx.graph_adapter.backend.read_gate_fence, ctx.claim_fence.namespace_key
-            )
-            ctx = replace(ctx, gate_fence=gate)
         await stamp_and_finalize(ctx, result, from_link=True)
     return True
 
@@ -174,6 +170,7 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
             return True
         duration_ms = int((perf_counter() - ctx.started) * 1000)
         record_mcp_event(
+            namespace=claimed_namespace(ctx),
             kind="background",
             operation="episode_enrichment",
             payload={
@@ -205,6 +202,8 @@ async def run_preflight_rejection(ctx: EnrichmentContext) -> bool:
                 "limit": preflight_rejection["limit"],
                 "char_count": preflight_rejection["char_count"],
             },
+            namespace=ctx.claim_fence.namespace_key if ctx.claim_fence else None,
+            gate_epoch=ctx.failure_text_epoch,
         )
         record_lifecycle_event(
             component="ingest_worker",

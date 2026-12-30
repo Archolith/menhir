@@ -153,7 +153,9 @@ def test_claim_without_operation_id_excludes_operation_scoped_kinds() -> None:
     assert query.index("WHERE r.status IN ['pending', 'failed', 'blocked']", lock_at) > lock_at
     assert "MERGE (f:EvidenceNamespaceFence {namespace_key: namespace_key})" in query
     assert "r.claimed_fence_generation = coalesce(f.generation, 0)" in query
-    assert "r.claim_token = $claim_token_prefix + ':' + r.repair_key" in query
+    assert (
+        "r.claim_token = ($claim_token_prefix + ':' + r.repair_key)"
+    ) in query
     assert "r.lease_expires_at = $lease_expires_at" in query
     assert "r.attempt_count = coalesce(r.attempt_count, 0) + 1" in query
     # Falkor-compatible syntax only.

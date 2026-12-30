@@ -16,10 +16,16 @@ from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter, Polic
 class _StubNeo4jRepository:
     responses: list[list[dict[str, object]]] = field(default_factory=list)
     calls: list[dict[str, object]] = field(default_factory=list)
+    orphan_read_rows: list[dict[str, object]] = field(default_factory=list)
 
     def execute(
         self, query: str, params: dict[str, object] | None = None, timeout_s: float | None = None
     ) -> list[dict[str, object]]:
+        # ``cleanup_orphan_episodes`` reads the eligible rows with their fence key and records
+        # them before deleting. Where a test supplies those rows, answer that read without
+        # recording it, so calls[0] stays the mutation.
+        if self.orphan_read_rows and "AS fence_key" in query:
+            return self.orphan_read_rows
         self.calls.append({"query": query, "params": params or {}})
         if self.responses:
             return self.responses.pop(0)
@@ -36,6 +42,8 @@ class _StubNeo4jRepository:
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
                     return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
+                if "AS flagged" in query:
+                    return [{"flagged": 0}]
                 return stub.execute(query, params)
 
         return work(_Tx())
@@ -238,6 +246,7 @@ def test_fetch_candidate_metadata_returns_scoring_fields() -> None:
                 "type": "SEMANTIC", "content": "stuff", "summary": "sum",
                 "last_accessed": None, "edge_count": 3,
                 "sharpness": 0.5, "freshness": "ACTIVE", "user_flagged": False,
+                "entity_kind": "person",
             },
         ]]
     )
@@ -248,6 +257,7 @@ def test_fetch_candidate_metadata_returns_scoring_fields() -> None:
     assert len(result) == 1
     assert result[0]["uuid"] == "e-1"
     assert result[0]["scope"] == "PERSISTENT"
+    assert result[0]["entity_kind"] == "person"
     assert "MATCH (n:Entity)" in neo4j.calls[0]["query"]
     assert neo4j.calls[0]["params"]["uuids"] == ["e-1"]
     assert "n[$belief_commit_key] AS belief_commit" in neo4j.calls[0]["query"]
@@ -616,7 +626,7 @@ def test_delete_memory_returns_true_for_a_surfaced_assertion() -> None:
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     assert adapter.delete_memory("assertion-1") is True
-    assert "a.assertion_id = $node_uuid" in neo4j.calls[1]["query"]
+    assert "matched_assertion.assertion_id = $node_uuid" in neo4j.calls[1]["query"]
     assert "as_of" not in neo4j.calls[1]["params"]
 
 
@@ -678,7 +688,7 @@ def test_compress_node_returns_true_when_node_updated() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
-    result = adapter.compress_node("entity-123", "short summary", read_content="body", min_days_since_accessed=7.0)
+    result = adapter.compress_node("entity-123", "short summary", read_content="body", min_days_since_accessed=7.0, read_epoch=0)
 
     assert result is True
     assert neo4j.calls[0]["params"]["node_uuid"] == "entity-123"
@@ -705,7 +715,7 @@ def test_complete_rehydration_returns_true_when_node_updated() -> None:
     neo4j = _StubNeo4jRepository(responses=[[{"updated": 1}]])
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
-    result = adapter.complete_rehydration("entity-123", "merged summary", read_summary="s", read_base=None)
+    result = adapter.complete_rehydration("entity-123", "merged summary", read_summary="s", read_base=None, read_epoch=0)
 
     assert result is True
     assert neo4j.calls[0]["params"]["node_uuid"] == "entity-123"
@@ -733,13 +743,20 @@ def test_bridge_and_delete_returns_counts() -> None:
 
 @pytest.mark.unit
 def test_cleanup_orphan_episodes_excludes_flagged_rows() -> None:
-    neo4j = _StubNeo4jRepository(responses=[[{"deleted": 2}]])
+    neo4j = _StubNeo4jRepository(
+        responses=[[{"deleted": 2}]],
+        orphan_read_rows=[
+            {"uuid": "ep-1", "fence_key": "default"},
+            {"uuid": "ep-2", "fence_key": "default"},
+        ],
+    )
     adapter = MemoryGraphAdapter(neo4j=neo4j)
 
     result = adapter.cleanup_orphan_episodes("session-1")
 
     assert result == 2
-    assert neo4j.calls[0]["params"] == {"session_id": "session-1"}
+    assert neo4j.calls[0]["params"] == {
+        "session_id": "session-1", "recorded_uuids": ["ep-1", "ep-2"]}
     assert "coalesce(n.user_flagged, false) = false" in neo4j.calls[0]["query"]
     assert "n.processing_state = 'READY'" in neo4j.calls[0]["query"]
 

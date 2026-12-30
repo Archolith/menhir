@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from menhir.infrastructure.publish_fence import GateFence
 from menhir.domain.count_decide import (
     COSINE_MIN,
     DECIDE_K,
@@ -420,6 +421,9 @@ class _Graph:
 
     def list_counting_dirty_namespaces(self, **kw):
         return []
+
+    def read_gate_fence(self, namespace):
+        return GateFence(epoch=0)
 
     def load_next_counting_batch(self, namespace, **kw):
         return self.pages.pop(0) if self.pages else []

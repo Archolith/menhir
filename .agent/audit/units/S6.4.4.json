@@ -26,7 +26,9 @@
     "src/menhir/services/scheduler_tasks_core.py",
     "src/menhir/services/scheduler_tasks_consolidate.py",
     "src/menhir/services/scheduler_tasks_structure.py",
-    "src/menhir/infrastructure/memory_queries.py"
+    "src/menhir/infrastructure/memory_queries.py",
+    "src/menhir/services/erasure_retry.py",
+    "src/menhir/services/scheduler_tasks_candidates.py"
   ],
   "entry_points": [
     "src/menhir/services/scheduler_tasks_counters.py#sync_experience_counters",

@@ -3,25 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from menhir.config import MemorySettings
 from menhir.config.authority_gates import scalar_history_recall_effective, scalar_view_authority_effective
-from menhir.config.feature_flags import warn_retired_settings_set_false
+from menhir.config.feature_flags import (
+    warn_removed_surfaces_enabled,
+    warn_retired_settings_set_false,
+)
 from menhir.config.result_settings import result_settings_sha256
 from menhir.core.runtime_preflight import RuntimeCapabilities
 from menhir.extensions import RuntimeExtensions, resolve_graph_extensions
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.embedding_dimensions import expected_graphiti_embedding_dimension
 from menhir.infrastructure.graph_backend import (
+    GraphBackend,
     GraphOperationNotImplemented,
     build_graph_backend,
     open_graph_store,
+    release_graph_store,
     runtime_graph_backend,
 )
 from menhir.services import CandidateService, ContextBuilderService, IngestService, RecallService, ScoringService, LifecycleService
 from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+
+logger = logging.getLogger(__name__)
 
 
 class UnavailableGraphitiClient:
@@ -198,6 +206,7 @@ def build_memory_services(
         raise ValueError("projection workers require a writable runtime")
     settings = settings or MemorySettings.from_env()
     warn_retired_settings_set_false()
+    warn_removed_surfaces_enabled()
     extensions = resolve_graph_extensions(extensions, bind=True)
     if extensions:
         if projection_registrations:
@@ -224,6 +233,7 @@ def build_memory_services(
                     llm_enabled=(capabilities.llm_ready if capabilities is not None else True),
                     reranker_enabled=(capabilities.reranker_ready if capabilities is not None else True),
                     graph_driver_factory=backend.build_graphiti_driver,
+                    graph_backend=backend,
                 )
             except GraphOperationNotImplemented:
                 raise
@@ -302,6 +312,9 @@ def build_memory_services(
             ingest_service=ingest_service,
             lifecycle_service=None if read_only else lifecycle_service,
             scalar_view_authority_enabled=scalar_view_authority_effective(settings),
+            entity_profile_recall_enabled=bool(
+                getattr(settings, "entity_profile_recall_enabled", False)
+            ),
             scalar_history_enabled=scalar_history_recall_effective(settings),
             inferred_self_mode=str(getattr(settings, "inferred_self_mode", "enforce")),
             counting_enabled=bool(
@@ -322,6 +335,7 @@ def build_memory_services(
         candidate_service = CandidateService(
             graph_adapter=graph_adapter,
             lifecycle_service=lifecycle_service,
+            ingest_service=ingest_service,
         )
         return BuildArtifacts(
             settings=settings,
@@ -355,9 +369,9 @@ def build_memory_services(
             close_store = getattr(graph_store, "close", None)
             if callable(close_store):
                 try:
-                    close_store()
+                    release_graph_store(graph_store)
                 except Exception:
-                    pass
+                    logger.warning("Failed to release graph store after startup failure", exc_info=True)
         raise
 
 
@@ -375,6 +389,25 @@ async def _duplicate_values_suffix(graph_adapter: Any) -> str:
         return ""
     detail = ", ".join(f"{name}={count}" for name, count in sorted(counts.items()))
     return f" Duplicate values block uniqueness constraints (values held by more than one node): {detail}."
+
+
+def _clear_old_repair_receipts(backend: GraphBackend) -> None:
+    """Clear erased names older versions left on View repair receipts (#895).
+
+    A failure is logged and does not stop startup; the next start tries again.
+    """
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        cleared = backend.clear_old_repair_receipts()
+    except GraphOperationNotImplemented:
+        raise
+    except Exception as exc:  # noqa: BLE001 - old leftovers must not keep the server down
+        log.warning("Clearing old View repair receipts failed, continuing: %s", type(exc).__name__)
+        return
+    if cleared:
+        log.info("Cleared old names or errors from %d View repair receipt(s)", cleared)
 
 
 async def prepare_memory_runtime(
@@ -406,6 +439,11 @@ async def prepare_memory_runtime(
     graphiti_in_play = bool(graphiti_ready and graphiti_client_available)
     if graphiti_in_play:
         await artifacts.graphiti_client.build_indices_and_constraints(force=force_graphiti)
+    else:
+        # A client that failed to build can leave its FalkorDB driver still sending index commands.
+        backend = runtime_graph_backend(artifacts)
+        if backend is not None:
+            await backend.graphiti_schema_settled()
     # Every start, not inside the bootstrap below: that is skipped on any install whose required
     # set is online, so a drop placed there never reaches an existing graph.
     retired_index_failures = await asyncio.to_thread(artifacts.graph_adapter.retire_obsolete_indexes)
@@ -464,6 +502,7 @@ async def prepare_memory_runtime(
     backend = runtime_graph_backend(artifacts)
     if backend is not None and not schema_only:
         await asyncio.to_thread(backend.prepare_runtime)
+        await asyncio.to_thread(_clear_old_repair_receipts, backend)
 
     # Edge counts feed decay-protection thresholds; they are not required to serve
     # reads. This is a full-graph recount in one transaction, so any single damaged

@@ -22,6 +22,7 @@ The :class:`TruthClaim` Protocol is the abstract interface so future truth-beari
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Protocol, runtime_checkable
@@ -73,17 +74,24 @@ def review_state_from_confidence(confidence: float | None) -> ReviewState:
 
     * ``>= SOURCE_CONFIDENCE_STRUCTURAL`` (0.9)  → :attr:`ReviewState.HUMAN_REVIEWED`
     * ``>= SOURCE_CONFIDENCE_AGENT_REVIEWED`` (0.7) → :attr:`ReviewState.AGENT_REVIEWED`
-    * below 0.7, or ``None``                      → :attr:`ReviewState.UNREVIEWED`
+    * below 0.7, ``None``, or non-finite          → :attr:`ReviewState.UNREVIEWED`
 
-    An unknown / absent confidence defaults to UNREVIEWED (conservative rule-zero).
+    An unknown / absent / non-finite confidence defaults to UNREVIEWED (conservative rule-zero).
     """
-    if confidence is None:
+    if confidence is None or not math.isfinite(confidence):
         return ReviewState.UNREVIEWED
     if confidence >= SOURCE_CONFIDENCE_STRUCTURAL:
         return ReviewState.HUMAN_REVIEWED
     if confidence >= SOURCE_CONFIDENCE_AGENT_REVIEWED:
         return ReviewState.AGENT_REVIEWED
     return ReviewState.UNREVIEWED
+
+
+def _sanitize_confidence(confidence: float | None) -> float:
+    """Clamp finite confidences to [0.0, 1.0]; coerce None/NaN/Inf to SOURCE_CONFIDENCE_AGENT."""
+    if confidence is None or not math.isfinite(confidence):
+        return SOURCE_CONFIDENCE_AGENT
+    return max(0.0, min(1.0, float(confidence)))
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +150,23 @@ class TruthAttestation:
     label: WardenLabel | None = None  # warden FLAG qualifier — always a WardenLabel value
     rationale: tuple[str, ...] = field(default_factory=tuple)  # belief-scorer rationale lines
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.review_state, ReviewState):
+            raise TypeError("review_state must be a ReviewState")
+        if not isinstance(self.assertion_policy, RecallBucket):
+            raise TypeError("assertion_policy must be a RecallBucket")
+        if not isinstance(self.warden_decision, WardenDecision):
+            raise TypeError("warden_decision must be a WardenDecision")
+        if self.label is not None and not isinstance(self.label, WardenLabel):
+            raise TypeError("label must be a WardenLabel or None")
+        if (
+            isinstance(self.source_confidence, bool)
+            or not isinstance(self.source_confidence, (int, float))
+            or not math.isfinite(self.source_confidence)
+            or not 0.0 <= float(self.source_confidence) <= 1.0
+        ):
+            raise ValueError("source_confidence must be a finite float in [0.0, 1.0]")
+
     # --- derived properties ---------------------------------------------------
 
     @property
@@ -173,11 +198,12 @@ class TruthAttestation:
         This is the migration path from the old scattered fields: pass the values
         you already have and get a properly typed :class:`TruthAttestation` back.
         """
+        clamped = _sanitize_confidence(source_confidence)
         return cls(
             content=content,
             review_state=review_state_from_confidence(source_confidence),
             source=source,
-            source_confidence=source_confidence if source_confidence is not None else SOURCE_CONFIDENCE_AGENT,
+            source_confidence=clamped,
             assertion_policy=assertion_policy,
             warden_decision=warden_decision,
             is_superseded=is_superseded,
@@ -200,11 +226,12 @@ class TruthAttestation:
         recall took before the frontier warden gate was introduced.  Use this for
         non-frontier paths so they emit a typed object rather than a bare string.
         """
+        clamped = _sanitize_confidence(source_confidence)
         return cls(
             content=content,
             review_state=review_state_from_confidence(source_confidence),
             source=source,
-            source_confidence=source_confidence if source_confidence is not None else SOURCE_CONFIDENCE_AGENT,
+            source_confidence=clamped,
             assertion_policy=RecallBucket.SAFE_TO_ASSERT,
             warden_decision=WardenDecision.ADMIT,
         )

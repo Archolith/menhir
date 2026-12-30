@@ -63,6 +63,8 @@ Consumers import from `menhir.domain.truth` (or via `menhir.domain` which re-exp
 - `workflows/troubleshoot_enrichment_stalls.md`
 - `workflows/scalar_state_measurement.md`
 - `workflows/code_conventions.md`
+- `workflows/dependency_migrations.md` -> check whether a release shipped the old version before writing a migration
+- `workflows/frontier-transfer-review.md` -> prompt for finding mechanisms in other disciplines that could simplify Menhir
 
 ## Plans, References & Forward Planning
 
@@ -77,6 +79,8 @@ Consumers import from `menhir.domain.truth` (or via `menhir.domain` which re-exp
 - `../docs/roadmap/README.md` -> build-sequencing and strategic notes, grouped by altitude
 - `plans/backlog/deferred-verification.md` -> LIVING checklist of tests/benches owed once a real env is available (remote sessions can't run them)
 - `reference/r1-hybrid-candidate-generation.md` -> R1 design and measured non-graduation evidence
+- `reference/menhir-code-graph-accuracy-record.md` -> measured accuracy of call links, test selection and answer size in the structure scanner
+- `reference/menhir-code-graph-other-languages-record.md` -> measured accuracy of call and import links on TypeScript and Go, and what to fix first
 - `reference/menhir-recall-experiment-record.md` -> everything tried on recall ranking and no-answer detection, and what is still open
 - `archive/plans/r2-facet-{candidate-generation,production-integration}.md` -> completed R2 design, integration, and PARK verdict
 - `../docs/research/README.md` -> forward research index (positioning, retrieval pipeline, belief, vision)

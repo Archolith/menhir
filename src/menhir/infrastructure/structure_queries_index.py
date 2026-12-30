@@ -19,7 +19,11 @@ from menhir.domain.structure_paths import (
     normalize_query_paths,
 )
 from menhir.infrastructure.cypher_dialect import dialect_for
-from menhir.infrastructure.project_identity_binding import REMOTE_HOST_PREFIX
+from menhir.infrastructure.project_identity_binding import (
+    REMOTE_HOST_PREFIX,
+    nested_links_wrong,
+    resolve_nested_repos,
+)
 from menhir.infrastructure.structure_write_fence import (
     IdentityClaim,
     StaleStructureScan,
@@ -140,6 +144,26 @@ class IndexMixin:
             return str(rows[0]["fp"])
         return None
 
+    def get_scan_narrative_marker(self, project_name: str, *, project_id: str) -> str | None:
+        """Which summary the last scan with a caller was to save, see `narrative_marker`."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $name, structure_role: 'project'})
+            WHERE n.structure_project_id = $project_id
+            RETURN n.scan_narrative_marker AS marker
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        return rows[0].get("marker") if rows else None
+
+    def nested_links_wrong(
+        self, project_name: str, root_path: str, rel_paths: list[str], host: str
+    ) -> bool:
+        """True when this umbrella's stored CONTAINS_REPO links disagree with current bindings."""
+        store = self.neo4j
+        targets = resolve_nested_repos(store, root_path, rel_paths, host=host)
+        return nested_links_wrong(store, project_name, targets)
+
     def _query_path(self, project: str, path: str, *, prefix: bool = False) -> str:
         """Caller spelling -> stored `structure_path` spelling (#679). Reads root_path only
         for an absolute spelling, so relative queries cost no extra round trip."""
@@ -195,6 +219,8 @@ class IndexMixin:
                    n.files_eligible AS files_eligible,
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
+                   n.function_folders AS function_folders,
+                   n.filled_folders AS filled_folders,
                    n.structure_project_id AS project_id,
                    p IS NOT NULL AS identity_known,
                    coalesce(p.active_writers, []) AS active_writers,
@@ -225,11 +251,104 @@ class IndexMixin:
             "files_eligible": row.get("files_eligible"),
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
+            "function_folders": tuple(row.get("function_folders") or ()),
+            "filled_folders": tuple(row.get("filled_folders") or ()),
             "project_id": str(row.get("project_id") or ""),
             "identity_known": bool(row.get("identity_known")),
             "active_writers": tuple(str(item) for item in row.get("active_writers") or []),
             "writer_revision": str(row.get("writer_revision") or ""),
         }
+
+    def get_scan_folders(self, project_id: str) -> dict[str, list[str]]:
+        """Which folders keep all their functions, as arguments of a scan: chosen by someone, and filled in."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
+            RETURN n.function_folders AS function_folders, n.filled_folders AS filled_folders
+            """,
+            {"project_id": project_id},
+        )
+        return {
+            name: [str(folder) for row in rows for folder in row.get(name) or []]
+            for name in ("function_folders", "filled_folders")
+        }
+
+    def list_projects_to_fill(self) -> list[dict[str, Any]]:
+        """Projects with files whose functions were left out for their number, or that may have such files.
+
+        A project that was last saved before Menhir counted them only shows how many files miss some.
+        """
+        return self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_role: 'project'})
+            WHERE n.structure_project_id IS NOT NULL
+              AND (size(n.folders_without_functions) > 0
+                   OR (n.folders_without_functions IS NULL AND n.files_symbols_truncated > 0
+                       AND n.scan_fingerprint IS NOT NULL))
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.structure_project AS name, n.root_path AS root_path, n.structure_project_id AS project_id,
+                   n.folders_without_functions IS NOT NULL AS counted, n.scan_fingerprint AS scan_fingerprint,
+                   coalesce(p.bound_host, '') AS bound_host, n.fill_stopped_at AS stopped_at,
+                   n.fill_first AS fill_first,
+                   p.structure_scan_generation AS scan_generation
+            ORDER BY name
+            """,
+        )
+
+    def get_fill_state(self, project: str) -> dict[str, Any]:
+        """How far the background fill of *project* is. Empty when no such project has functions left out."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project: $project, structure_role: 'project'})
+            WHERE size(n.folders_without_functions) > 0
+               OR (n.folders_without_functions IS NULL AND n.files_symbols_truncated > 0)
+            OPTIONAL MATCH (p:ProjectIdentity {project_id: n.structure_project_id})
+            RETURN n.structure_project_id AS project_id, coalesce(p.bound_host, '') AS bound_host,
+                   coalesce(n.folders_without_functions, []) AS left, n.fill_stopped AS stopped,
+                   coalesce(n.function_folders, []) + coalesce(n.filled_folders, []) AS done,
+                   coalesce(n.fill_first, []) AS fill_first,
+                   coalesce(n.folders_pending, 0) AS folders_pending
+            """,
+            {"project": project},
+        )
+        return rows[0] if len(rows) == 1 else {}
+
+    def files_with_functions_left_out(self, project: str, paths: list[str]) -> list[str]:
+        """Those of *paths* that hold no function in the index, although some were left out."""
+        rows = self.neo4j.execute(
+            """
+            UNWIND $paths AS path
+            MATCH (f:Entity {structure_project: $project, structure_path: path})
+            WHERE f.symbols_truncated = true
+            OPTIONAL MATCH (f)-[:DEFINES]->(s:Entity {structure_role: 'symbol'})
+            WHERE s.structure_project_id = f.structure_project_id
+               OR ((s.structure_project_id IS NULL OR f.structure_project_id IS NULL)
+                   AND s.structure_project = $project)
+            WITH path, count(s) AS functions
+            WHERE functions = 0
+            RETURN path
+            """,
+            {"project": project, "paths": paths},
+        )
+        return [str(row["path"]) for row in rows]
+
+    def get_scan_generation(self, project_id: str) -> int:
+        """The number of the newest scan of the project."""
+        rows = self.neo4j.execute(
+            "MATCH (p:ProjectIdentity {project_id: $project_id}) RETURN p.structure_scan_generation AS generation",
+            {"project_id": project_id},
+        )
+        return int((rows[0].get("generation") if rows else 0) or 0)
+
+    def note_fill(self, project_id: str, values: dict[str, Any]) -> None:
+        """Store what the background fill found out: `fill_stopped`, `fill_stopped_at` or the folders left."""
+        self.neo4j.execute(
+            """
+            MATCH (n:Entity {structure_project_id: $project_id, structure_role: 'project'})
+            SET n += $values
+            """,
+            {"project_id": project_id, "values": values},
+        )
 
     def describe_active_writers(self, project_id: str) -> list[dict[str, Any]]:
         """Writers registered on one identity, with their age (diagnostics for a refusal)."""
@@ -296,6 +415,8 @@ class IndexMixin:
                    n.files_eligible AS files_eligible,
                    n.files_indexed AS files_indexed,
                    n.partial_index AS partial_index,
+                   n.function_folders AS function_folders,
+                   n.filled_folders AS filled_folders,
                    n.indexed_commit AS indexed_commit,
                    n.indexed_repository AS indexed_repository,
                    n.indexed_dirty AS indexed_dirty,
@@ -323,6 +444,8 @@ class IndexMixin:
             "files_eligible": row.get("files_eligible"),
             "files_indexed": row.get("files_indexed"),
             "partial_index": bool(row.get("partial_index")),
+            "function_folders": tuple(row.get("function_folders") or ()),
+            "filled_folders": tuple(row.get("filled_folders") or ()),
             "indexed_commit": str(row.get("indexed_commit") or ""),
             "indexed_repository": str(row.get("indexed_repository") or ""),
             # None = indexed before the binding was recorded; treated as unknown, not clean.
@@ -432,13 +555,9 @@ class IndexMixin:
         on a path CF-257 is separately closing. That remains the residual hole in #99 and it shuts
         when `project_id` becomes mandatory on the write path.
 
-        **Consequence worth stating: `identity_action="new"` no longer prunes the old silo.** Rows
-        stamped with a superseded id are matched by neither arm, so minting a fresh identity at a
-        root that already had one leaves the previous project's rows in place instead of deleting
-        them under the shared name. That is the intended direction -- those rows belong to an
-        identity this scan was not authorised to touch, which is the whole point -- but it means
-        `adopt` remains the way to continue a project, and a deliberate `new` leaves a silo behind
-        for the operator to remove explicitly.
+        **`identity_action="new"` no longer prunes the old silo.** A superseded id's rows match
+        neither arm, so a `new` leaves them; a publish under the same name adopts them instead --
+        `structure_queries_adopt.py` drops duplicates and stamps the rest with the publisher's id.
         """
         if not project_id:
             return (f"{alias}.structure_project = $project",)
@@ -446,6 +565,14 @@ class IndexMixin:
             f"{alias}.structure_project_id = $project_id",
             f"{alias}.structure_project_id IS NULL AND {alias}.structure_project = $project",
         )
+
+    def _joined_symbol_owner(self, project_id: str | None) -> str:
+        """A DEFINES edge does not establish ownership of its target.
+
+        Keep separate indexed lookups for the file. For a symbol reached by traversal,
+        either arm may match regardless of whether the file itself is legacy.
+        """
+        return "(" + " OR ".join(self._owner_arms("sym", project_id)) + ")"
 
     def _owner_params(self, project_name: str, project_id: str | None) -> dict[str, Any]:
         """The parameters both arms read. Values stay parameterised; only the predicate is spliced."""
@@ -464,6 +591,18 @@ class IndexMixin:
         value = rows[0].get("schema") if rows else None
         return int(value) if value is not None else None
 
+    def stored_truncated_paths(self, project_name: str, project_id: str | None) -> set[str]:
+        """Files stored with symbols cut short or left out by a cap."""
+        rows = self.neo4j.execute(
+            """
+            MATCH (f:Entity {structure_project: $name, symbols_truncated: true})
+            WHERE f.structure_project_id = $project_id AND f.structure_path IS NOT NULL
+            RETURN f.structure_path AS truncated_path
+            """,
+            {"name": project_name, "project_id": project_id},
+        )
+        return {str(row["truncated_path"]) for row in rows if row.get("truncated_path")}
+
     def get_file_mtimes(
         self, project_name: str, project_id: str | None = None
     ) -> dict[str, float]:
@@ -476,6 +615,9 @@ class IndexMixin:
         Keyed on identity (see `_owner_arms`): addressing this by name meant a renamed project
         read back zero mtimes and was treated as a first-ever scan, which is how the rename
         orphaned its own file entities (#99).
+
+        A path stored on more than one row gets 0.0, so it counts as changed: the rows are merged
+        later in the publish, and neither time says whether the kept row's symbols are current.
         """
         mtimes: dict[str, float] = {}
         for owner in self._owner_arms("n", project_id):
@@ -491,5 +633,6 @@ class IndexMixin:
             )
             for r in rows:
                 if r.get("path"):
-                    mtimes[str(r["path"])] = float(r["mtime"])
+                    path = str(r["path"])
+                    mtimes[path] = 0.0 if path in mtimes else float(r["mtime"])
         return mtimes

@@ -12,6 +12,12 @@ from menhir.domain.todo_location import DEFAULT_TODO_NAMESPACE
 from menhir.infrastructure.todo_repository_core import (
     _VALID_STATUSES, TODO_AGE_DAYS_CYPHER, TODO_STALE_AFTER_DAYS, _TODO_SUPERSESSION_EDGE,
 )
+from menhir.infrastructure.departed_subjects import (
+    KIND_NODE,
+    departures_for_todo_rows,
+    record_departures,
+)
+from menhir.infrastructure.erasure_fence_cypher import fence_key_cypher
 
 class TodoReadMixin:
     """Todo closing, deletion, listing, and fetch."""
@@ -43,7 +49,24 @@ class TodoReadMixin:
         Also detach-deletes any linked TEMPORAL reminder node via [:HAS_REMINDER]
         and every owned :TodoLocation. Locations are value objects owned by the
         todo, so they must not outlive it.
+
+        The Todo and each reminder are recorded with their own fence key BEFORE the
+        delete (#895). A missing Todo deletes nothing; a recording failure propagates and
+        the delete never runs.
         """
+        read_rows = self.neo4j.execute(
+            f"""
+            MATCH (n:Todo {{uuid: $uuid}})
+            OPTIONAL MATCH (n)-[:HAS_REMINDER]->(r:Entity {{type: 'TEMPORAL'}})
+            RETURN n.uuid AS todo_uuid, {fence_key_cypher("n")} AS todo_namespace,
+                   r.uuid AS reminder_uuid, {fence_key_cypher("r")} AS reminder_namespace
+            """,
+            {"uuid": uuid},
+        )
+        departures = departures_for_todo_rows(read_rows or [])
+        if not any(d.kind == KIND_NODE for d in departures):
+            return False
+        record_departures(departures)
         rows = self.neo4j.execute(
             """
             MATCH (n:Todo {uuid: $uuid})

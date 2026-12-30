@@ -33,8 +33,8 @@ except ImportError:
     print("openai package required", file=sys.stderr)
     sys.exit(1)
 
-from graphiti_core.prompts import dedupe_edges
 from graphiti_core.prompts.dedupe_edges import EdgeDuplicate
+from graphiti_core.prompts.lib import create_prompt_library, get_prompt_builder
 
 
 # ── Exact context from Trial 7/8 FAIL_C_LLM_MISSED_CONTRADICTION ──
@@ -87,7 +87,8 @@ def build_prompt(new_fact: str) -> list[dict[str, str]]:
         "new_edge": new_fact,
         "edge_invalidation_candidates": INVALIDATION_CANDIDATES,
     }
-    return _messages_to_dicts(dedupe_edges.resolve_edge(context))
+    builder = get_prompt_builder(create_prompt_library(), "dedupe_edges.resolve_edge")
+    return _messages_to_dicts(builder(context).as_messages())
 
 
 @dataclass
@@ -243,4 +244,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    import argparse
+
+    # No options: this gives --help without needing OPENAI_API_KEY (DEDUP_TRIALS sets the trials).
+    argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0]).parse_args()
     asyncio.run(main())

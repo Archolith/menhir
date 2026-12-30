@@ -566,7 +566,7 @@ async def test_recall_filters_candidates_before_fetching_adjacency(
     await svc.recall("test query", include_session=False)
 
     assert stub_memory_graph_adapter.adjacency_calls == [
-        {"candidate_uuids": ["entity-1"], "context_uuids": [], "namespace": None}
+        {"candidate_uuids": ["entity-1"], "namespace": None}
     ]
 
 
@@ -634,20 +634,6 @@ async def test_recall_prefers_full_content_for_non_knowledge_presets(
     result = await svc.recall("test query", preset=QueryPreset.RECENT)
 
     assert result.results[0].content == "full content"
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_passes_context_node_ids_for_adjacency(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
-
-    await svc.recall("test query", context_node_ids=["ctx-1", "ctx-2"])
-
-    # The service should still run without error with context node ids
-    # (adjacency pairs are empty in stub, which is fine)
 
 
 @pytest.mark.unit
@@ -1305,7 +1291,7 @@ async def test_recall_default_path_unchanged(
 async def test_trace_shadows_method_ranks_without_changing_fused_order(
     stub_graphiti_client, stub_memory_graph_adapter, monkeypatch
 ) -> None:
-    monkeypatch.setattr("menhir.services.recall_pipeline_run.days_ago", lambda _value: 1.0)
+    monkeypatch.setattr("menhir.services.recall_pipeline_run.days_ago", lambda _value, *, now: 1.0)
     _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
     fused_order = [row[0] for row in stub_graphiti_client.search_scored_results]
     stub_graphiti_client.ranked_by_method_results = {
@@ -1599,6 +1585,21 @@ def test_oracle_residual_preserves_head_and_can_adjust_close_tail() -> None:
     blended = _blend_oracle_order(scored, oracle_rank, oracle_weight=0.25)
 
     assert [row.uuid for row in blended] == ["a", "b", "d", "c"]
+
+
+@pytest.mark.unit
+def test_oracle_breaks_exact_upstream_score_tie_regardless_of_input_order() -> None:
+    """#1039: tied upstream final_scores share upstream rank so oracle preference wins."""
+    scored = [
+        SimpleNamespace(uuid="e-other", final_score=0.80),
+        SimpleNamespace(uuid="e-match", final_score=0.80),
+        SimpleNamespace(uuid="e-lower", final_score=0.60),
+    ]
+    oracle_rank = {"e-match": 0, "e-other": 1, "e-lower": 2}
+
+    blended = _blend_oracle_order(scored, oracle_rank, oracle_weight=0.25)
+
+    assert [row.uuid for row in blended] == ["e-match", "e-other", "e-lower"]
 
 
 @pytest.mark.unit

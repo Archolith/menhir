@@ -118,10 +118,10 @@ def _traversed_edges(
 
 
 async def _try_reinforcement_step(
-    operation: str, callback: Callable[[list[str]], int], uuids: list[str],
+    operation: str, callback: Callable[..., int], uuids: list[str], namespace: str | None,
 ) -> int:
     try:
-        return await asyncio.to_thread(callback, uuids)
+        return await asyncio.to_thread(callback, uuids, namespace=namespace)
     except Exception as exc:
         # Stack frames and exception class names only: messages can echo graph data.
         logger.warning(
@@ -138,7 +138,6 @@ class RecallAdjacencyMixin:
     async def _compute_adjacency(
         self,
         eligible_uuids: list[str],
-        context_node_ids: list[str] | None,
         namespace: str | None = None,
         *,
         degradation_notes: list[str] | None = None,
@@ -150,7 +149,7 @@ class RecallAdjacencyMixin:
         ``edge_index`` maps (min_uuid, max_uuid) → list of edge uuids for the pair.
 
         ``namespace``, when set, constrains the adjacency traversal to same-namespace
-        edges only (SSOT-04) -- otherwise context/structural edges from a foreign
+        edges only (SSOT-04) -- otherwise structural edges from a foreign
         namespace could influence ranking even though the initial candidate fetch was
         already namespace-scoped.
 
@@ -161,8 +160,7 @@ class RecallAdjacencyMixin:
             adjacency_rows = await asyncio.to_thread(
                 self.graph_adapter.fetch_adjacency_pairs,
                 eligible_uuids,
-                context_node_ids,
-                namespace,
+                namespace=namespace,
             )
             if not isinstance(adjacency_rows, (list, tuple)):
                 raise TypeError("adjacency adapter returned an invalid row collection")
@@ -204,21 +202,26 @@ class RecallAdjacencyMixin:
         top_results: list[ScoredMemory],
         metadata_by_uuid: dict[str, Any],
         edge_index: dict[tuple[str, str], list[str]],
+        *,
+        namespace: str | None,
     ) -> int:
         """Touch accessed nodes, increment traversed edge weights, schedule rehydration.
 
+        All three writes (touch, edge reinforcement, rehydration) are limited to the recall's
+        ``namespace`` when it has one.
         Returns the count of nodes whose last_accessed was updated.
         """
         result_uuids = [r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"]
         if not result_uuids:
             return 0
         nodes_touched = await _try_reinforcement_step(
-            "node touch", self.graph_adapter.touch_retrieved_nodes, result_uuids,
+            "node touch", self.graph_adapter.touch_retrieved_nodes, result_uuids, namespace,
         )
         traversed_edge_uuids = _traversed_edges(set(result_uuids), edge_index)
         if traversed_edge_uuids:
             await _try_reinforcement_step(
                 "edge reinforcement", self.graph_adapter.increment_edge_weights, traversed_edge_uuids,
+                namespace,
             )
 
         if self.lifecycle_service is not None:
@@ -228,7 +231,10 @@ class RecallAdjacencyMixin:
                 meta = metadata_by_uuid.get(result.uuid)
                 if meta and str(meta.get("freshness") or FreshnessState.ACTIVE) == FreshnessState.COMPRESSED:
                     try:
-                        self._schedule_rehydration(result.uuid)
+                        self._schedule_rehydration(
+                            result.uuid,
+                            **({"namespace": namespace} if namespace is not None else {}),
+                        )
                     except Exception as exc:
                         logger.warning(
                             "Recall rehydration scheduling failed (%s, code=%s); continuing",

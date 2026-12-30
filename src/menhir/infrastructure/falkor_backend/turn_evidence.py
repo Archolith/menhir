@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
-import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from menhir.infrastructure.erasure_attempt_guard import ErasureAttempt
 
 from menhir.infrastructure.graph_telemetry import graph_operations
 from menhir.domain.assertion_operations import COUNTING_OCCURRENCE_OPS_CYPHER, VALUE_CLAIM_OPS_CYPHER
-from menhir.infrastructure.base.graph_reads import PRECEDING_TURN_QUERY
+from menhir.infrastructure.base.graph_reads import preceding_turn_query
+from menhir.infrastructure.claim_reread_block import claim_reread_allowed_cypher
+from menhir.infrastructure.cypher_dialect import FALKOR
 from menhir.infrastructure.erasure_fence import (
     fence_idle_cypher, fence_idle_match_cypher, marker_native_match_cypher,
 )
@@ -28,6 +32,7 @@ from menhir.domain.namespace import (
     turn_evidence_cursor_keys,
 )
 from menhir.domain.secret_scrub import ensure_scrubbed
+from menhir.domain.turn_evidence_payload import MAX_STORED_CHARS, TurnEvidencePayload
 from menhir.infrastructure.episode_lifecycle import QUEUE_SOURCE_CAPTURE_VERSION
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     advance_counting_cursor_falkor,
@@ -45,10 +50,20 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher import (
     retire_prior_version_occurrences_falkor,
     sanitize_silo_params_falkor,
 )
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import counting_key_storable_cypher
+from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import (
+    overlapping_version_occurrences_falkor,
+    retire_overlapping_version_occurrences_falkor,
+)
 
 _TE_SILO = "CASE WHEN coalesce(t.namespace, '') IN ['', 'default'] THEN 'default' ELSE t.namespace END"
 _TE_CURSOR_KEY = "coalesce(t.namespace, $null_key)"
 _TE_IN_KEYS = tenant_scope_cypher("t")
+#: Only for the counting cursor: the scalar one is not UNIQUE, so any key can be stored there.
+_COUNTING_CURSOR_KEY = f"""
+    WITH __CARRY__, CASE WHEN ck = '' THEN $null_key ELSE ck END AS ck
+    WHERE {counting_key_storable_cypher("ck")}
+"""
 
 _SCALAR_GATE = """
     MATCH (s:ScalarConsolidationWatermark {group_id: ck})
@@ -67,6 +82,12 @@ def _falkor_silo_query(query: str) -> str:
     )
 
 
+def _counting_cursor_key(watermark_label: str, carry: str) -> str:
+    if watermark_label != "CountingConsolidationWatermark":
+        return ""
+    return _COUNTING_CURSOR_KEY.replace("__CARRY__", carry)
+
+
 def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = False) -> str:
     gate = _SCALAR_GATE.replace("__CARRY__", "t, ns, ck") if scalar_gated else ""
     return _falkor_silo_query(
@@ -74,8 +95,11 @@ def _falkor_cursor_dirty_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE t.role = 'user' AND t.declarant = 'user'
               AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
+              AND {claim_reread_allowed_cypher('t')}
         WITH t, __SILO__ AS ns, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t, ns")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH ns, w, t.recorded_at AS ckey, t.turn_id AS tuuid
         WITH ns,
@@ -100,8 +124,11 @@ def _falkor_cursor_batch_query(watermark_label: str, *, scalar_gated: bool = Fal
         MATCH (t:TurnEvidence)
         WHERE __IN_KEYS__
               AND t.role = 'user' AND t.declarant = 'user' AND t.text IS NOT NULL AND t.text <> ''
+              AND coalesce(t.origin, '') <> 'candidate_approval'
+              AND {claim_reread_allowed_cypher('t')}
         WITH t, __CKEY__ AS ck
         {gate}
+        {_counting_cursor_key(watermark_label, "t")}
         OPTIONAL MATCH (w:{watermark_label} {{group_id: ck}})
         WITH t, w, (w IS NULL OR w.perceiver_version IS NULL OR w.perceiver_version <> $pv) AS reset
         WITH t, t.recorded_at AS ckey,
@@ -181,11 +208,19 @@ class FalkorTurnEvidenceRepository:
         turn_key: str | None = None,
         prompt_id: str | None = None,
     ) -> dict[str, Any]:
+        payload = TurnEvidencePayload(
+            text=text, role=role, declarant=declarant, session_id=session_id,
+            occurred_at=occurred_at, namespace=namespace, source_kind=source_kind,
+            source_id=source_id, source_client=source_client, hook_version=hook_version,
+            cwd=cwd, transcript_path=transcript_path, triage_reason=triage_reason,
+            triage_version=triage_version, metadata=metadata, turn_key=turn_key, prompt_id=prompt_id,
+        )
+        provenance = payload.storage_provenance()
         clean = ensure_scrubbed((text or "").strip())
         if not clean:
             raise ValueError("record_turn_evidence requires non-empty text")
         if role not in EVIDENCE_ROLES:
-            raise ValueError(f"role must be one of {EVIDENCE_ROLES}, got {role!r}")
+            raise ValueError(f"role must be one of {EVIDENCE_ROLES}")
         occurred_at = _normalize_occurred_at(occurred_at)
         declarant = declarant or role
         namespace_key = normalize_namespace(namespace)
@@ -209,25 +244,18 @@ class FalkorTurnEvidenceRepository:
                 "namespace_key": namespace_key,
                 "role": role,
                 "declarant": declarant,
-                "text": clean[:8000],
+                "text": clean[:MAX_STORED_CHARS],
                 "session_id": session_id,
                 "occurred_at": occurred_at,
                 "namespace": stamped_namespace(namespace),
                 "source_kind": source_kind,
-                "source_id": source_id,
-                "source_client": source_client,
-                "hook_version": hook_version,
-                "cwd": cwd,
-                "transcript_path": transcript_path,
-                "triage_reason": list(triage_reason or []),
-                "triage_version": triage_version,
+                **provenance,
                 "prompt_length": len(clean),
                 "prompt_hash": hashlib.sha256(clean.encode("utf-8", "replace")).hexdigest(),
                 "prompt_id": prompt_id or None,
-                "metadata_json": str(ensure_scrubbed(json.dumps(metadata or {}, ensure_ascii=False))),
             },
         )
-        row = rows[0] if rows else {}
+        row = rows[0]
         return {
             "turn_id": str(row.get("turn_id") or ""),
             "created": bool(row.get("created")),
@@ -362,6 +390,38 @@ class FalkorTurnEvidenceRepository:
             )
         return [str(s) for s in (rows[0]["subjects"] or []) if s]
 
+    def overlapping_version_occurrences(
+        self, namespaces: list[str] | None
+    ) -> list[dict[str, Any]]:
+        # An erase can mark the turn or retire a row while this reads; the retire below re-checks.
+        return overlapping_version_occurrences_falkor(self._repo, namespaces=namespaces)
+
+    def retire_overlapping_version_occurrences(
+        self,
+        namespace: str,
+        pairs: list[tuple[str, str]],
+        *,
+        run_id: str,
+        incarnation: str,
+        epoch: int,
+    ) -> list[str]:
+        if not pairs:
+            return []
+        rows = retire_overlapping_version_occurrences_falkor(
+            self._repo,
+            namespace=namespace,
+            pairs=pairs,
+            run_id=run_id,
+            incarnation=incarnation,
+            epoch=epoch,
+        )
+        if not rows or not rows[0]["fence_ok"]:
+            raise CountingFenceLost(
+                f"counting fence lost for namespace {namespace!r} during "
+                "retire_overlapping_version_occurrences"
+            )
+        return [str(s) for s in (rows[0]["subjects"] or []) if s]
+
     def mark_counting_flag_state(
         self,
         namespace: str,
@@ -399,8 +459,10 @@ class FalkorTurnEvidenceRepository:
         )
         return int(rows[0]["c"]) if rows else 0
 
-    def purge_namespace(self, namespace: str) -> int:
-        return purge_namespace_falkor(self._repo, namespace)
+    def purge_namespace(self, namespace: str, *, attempt: ErasureAttempt | None = None) -> int:
+        if attempt is None:
+            return purge_namespace_falkor(self._repo, namespace)
+        return purge_namespace_falkor(self._repo, namespace, attempt=attempt)
 
     def evidence_exists(self) -> bool:
         rows = self._repo.execute(
@@ -414,6 +476,8 @@ class FalkorTurnEvidenceRepository:
             MATCH (t:TurnEvidence)
             WHERE t.role = 'user' AND t.declarant = 'user'
                   AND t.text IS NOT NULL AND t.text <> ''
+                  AND coalesce(t.origin, '') <> 'candidate_approval'
+                  AND """ + claim_reread_allowed_cypher("t") + """
             WITH __SILO__ AS ns, max(t.recorded_at) AS newest
             WHERE newest IS NOT NULL
             OPTIONAL MATCH (w:ConsolidationWatermark {group_id: ns})
@@ -450,7 +514,7 @@ class FalkorTurnEvidenceRepository:
     ) -> list[dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 4))
         rows = self._repo.execute(
-            PRECEDING_TURN_QUERY,
+            preceding_turn_query(FALKOR),
             params={"turn_id": turn_id, "limit": safe_limit, "namespace": namespace},
         )
         return [dict(row) for row in reversed(rows)]
@@ -488,6 +552,19 @@ class FalkorTurnEvidenceRepository:
                 "limit": int(limit),
                 **_silo_params(),
             },
+        )
+        return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
+
+    def list_counting_owed_namespaces(self, *, limit: int = 200) -> list[str]:
+        rows = self._repo.execute(
+            """
+            MATCH (w:CountingConsolidationWatermark)
+            WHERE size([s IN coalesce(w.rebuild_subjects, []) WHERE s <> '']) > 0
+            RETURN w.group_id AS namespace
+            ORDER BY w.last_claim_attempt_at, w.group_id
+            LIMIT $limit
+            """,
+            params={"limit": int(limit)},
         )
         return [str(r["namespace"]) for r in rows if r.get("namespace") is not None]
 

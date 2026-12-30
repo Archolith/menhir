@@ -400,7 +400,7 @@ class _StubAdapter:
         return {"entries": page, "total": len(entries),
                 "next_offset": end if end < len(entries) else None}
 
-    def touch_retrieved_nodes(self, node_uuids):
+    def touch_retrieved_nodes(self, node_uuids, *, namespace=None):
         self.touched.extend(node_uuids)
         return len(node_uuids)
 
@@ -1332,18 +1332,6 @@ def test_in_agent_allowed_tools() -> None:
     from menhir.access_contract import AGENT_ALLOWED_TOOLS
 
     assert "recall_timeline" in AGENT_ALLOWED_TOOLS
-
-
-def test_in_feature_taxonomy() -> None:
-    from menhir.explorer.feature_taxonomy import PARENTS
-
-    assert "recall_timeline" in PARENTS["retrieve"]
-
-
-def test_in_ratable_operations() -> None:
-    from menhir.mcp.feedback import RATABLE_OPERATIONS
-
-    assert "recall_timeline" in RATABLE_OPERATIONS
 
 
 def test_in_backend_methods() -> None:

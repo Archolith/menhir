@@ -26,10 +26,11 @@ from types import MappingProxyType
 from typing import Mapping, Protocol, runtime_checkable
 
 from menhir.domain.query_intent import IntentConfidence, IntentHit, classify_intent
+from menhir.domain.scope import SCOPE_DIMENSIONS
 from menhir.domain.temporal_lens import TemporalLens
 from menhir.domain.temporal import RecallTemporalContext
 
-SCOPE_KEYS: tuple[str, ...] = ("repo", "branch", "project", "namespace")
+SCOPE_KEYS: tuple[str, ...] = SCOPE_DIMENSIONS
 
 
 class OraclePolarity(str, Enum):

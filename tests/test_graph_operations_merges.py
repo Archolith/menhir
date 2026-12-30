@@ -24,7 +24,7 @@ _UNMERGE_SPEC.loader.exec_module(_UNMERGE)
 def _prep_commit(journal, *, absorbed, survivor, kind="ENTITY_MERGE", commit=True):
     op_id = journal.prepare(
         operation_kind=kind,
-        request_json=json.dumps({"absorbed_uuid": absorbed, "survivor_uuid": survivor}))
+        request_json=json.dumps({"absorbed_uuid": absorbed, "survivor_uuid": survivor}), erasure_watermark=journal.read_erasure_watermark())
     if commit:
         journal.mark_committed(op_id, owner_token=oo.process_owner_token())
     return op_id
@@ -57,7 +57,7 @@ def test_list_committed_merges_skips_rows_missing_a_pair(tmp_path):
     good = _prep_commit(journal, absorbed="A", survivor="B")
     # a committed merge whose request lacks a survivor -> skipped, not returned half-formed.
     bad = journal.prepare(operation_kind="ENTITY_MERGE",
-                          request_json=json.dumps({"absorbed_uuid": "X"}))
+                          request_json=json.dumps({"absorbed_uuid": "X"}), erasure_watermark=journal.read_erasure_watermark())
     journal.mark_committed(bad, owner_token=oo.process_owner_token())
     out = journal.list_committed_merges()
     assert [o["op_id"] for o in out] == [good]
@@ -79,7 +79,7 @@ def test_list_committed_merges_malformed_rows_do_not_hide_valid_lineage(tmp_path
     # malformed committed merges preceding valid ones must not consume a page budget and hide them.
     journal = GraphOperationsJournal(db_path=tmp_path / "ops.db")
     for _ in range(3):
-        bad = journal.prepare(operation_kind="ENTITY_MERGE", request_json="{not json")
+        bad = journal.prepare(operation_kind="ENTITY_MERGE", request_json="{not json", erasure_watermark=journal.read_erasure_watermark())
         journal.mark_committed(bad, owner_token=oo.process_owner_token())
     good = _prep_commit(journal, absorbed="A", survivor="B")
     out = journal.list_committed_merges(page_size=2)
@@ -104,7 +104,7 @@ def test_list_committed_unmerges_carries_merge_op_id_from_reverses(tmp_path):
     un = journal.prepare(operation_kind="ENTITY_UNMERGE",
                          request_json=json.dumps({"absorbed_uuid": "A", "survivor_uuid": "B",
                                                   "merge_op_id": merge}),
-                         reverses_op_id=merge)
+                         reverses_op_id=merge, erasure_watermark=journal.read_erasure_watermark())
     journal.mark_committed(un, owner_token=oo.process_owner_token())
     out = journal.list_committed_unmerges()
     assert out == [{"op_id": un, "absorbed_uuid": "A", "survivor_uuid": "B", "merge_op_id": merge}]
@@ -127,12 +127,14 @@ def test_unmerge_list_reaches_qualifying_merge_past_old_100k_cap(tmp_path, capsy
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "A", "survivor_uuid": "B", "similarity": 0.87}),
         before_snapshot_json="{}",
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_committed(op_id, owner_token=oo.process_owner_token())
 
     no_snapshot = journal.prepare(
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "X", "survivor_uuid": "Y"}),
+        erasure_watermark=journal.read_erasure_watermark(),
     )
     journal.mark_committed(no_snapshot, owner_token=oo.process_owner_token())
     not_a_merge = journal.prepare(

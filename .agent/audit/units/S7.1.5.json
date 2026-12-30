@@ -2,35 +2,32 @@
   "schema": 1,
   "id": "S7.1.5",
   "title": "Graph backend port and repository contracts",
-  "responsibility": "The GraphBackend abstract port and its error types, runtime store opening and ownership, backend construction, and the typed Protocol contracts for graph repositories. Owns src/menhir/infrastructure/graph_backend.py and graph_repository_contracts.py. It also owns the src/menhir/infrastructure/base package marker for the backend-neutral abstract base repositories.",
+  "responsibility": "The GraphBackend abstract port and its error types, runtime store opening and ownership, backend construction, and the typed Protocol contracts for graph repositories. Owns src/menhir/infrastructure/graph_backend.py and graph_repository_contracts.py. The merge queries it owned until 2026-12-25 belong to S4.4.1. It also owns the src/menhir/infrastructure/base package marker for the backend-neutral abstract base repositories.",
   "parent": "S7.1",
   "risk": "high",
   "owns": [
-    "src/menhir/domain/merge_eligibility.py",
     "src/menhir/infrastructure/base/__init__.py",
-    "src/menhir/infrastructure/correlation_queries.py",
-    "src/menhir/infrastructure/correlation_queries_core.py",
-    "src/menhir/infrastructure/correlation_queries_edges.py",
-    "src/menhir/infrastructure/correlation_queries_eligibility.py",
-    "src/menhir/infrastructure/correlation_queries_merge.py",
-    "src/menhir/infrastructure/correlation_queries_merge_state.py",
-    "src/menhir/infrastructure/correlation_queries_snapshots.py",
-    "src/menhir/infrastructure/correlation_queries_vetoes.py",
     "src/menhir/infrastructure/graph_backend.py",
     "src/menhir/infrastructure/graph_repository_contracts.py"
   ],
   "watches": [
     "src/menhir/config/graph_backend_config.py",
     "src/menhir/domain/__init__.py",
+    "src/menhir/domain/candidate_write.py",
     "src/menhir/domain/merge_delta.py",
     "src/menhir/domain/merge_snapshot.py",
     "src/menhir/domain/recall_visibility.py",
+    "src/menhir/domain/structured_candidate.py",
+    "src/menhir/infrastructure/correlation_queries.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
     "src/menhir/infrastructure/evidence_publication_intents_models.py",
     "src/menhir/infrastructure/falkor_backend/fences_factories.py",
     "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
     "src/menhir/infrastructure/graph_tx_types.py",
     "src/menhir/infrastructure/memory_queries.py",
+    "src/menhir/infrastructure/namespace_erase_members.py",
     "src/menhir/infrastructure/neo4j_backend/schema_structure.py",
+    "src/menhir/infrastructure/saga_revocation.py",
     "src/menhir/infrastructure/temporal_repository.py"
   ],
   "entry_points": [
@@ -38,8 +35,7 @@
     "src/menhir/infrastructure/graph_backend.py#build_graph_backend",
     "src/menhir/infrastructure/graph_backend.py#open_graph_store",
     "src/menhir/infrastructure/graph_backend.py#resolve_falkor_db_path",
-    "src/menhir/infrastructure/graph_backend.py#runtime_graph_backend",
-    "src/menhir/infrastructure/graph_backend.py#SagaOwnershipRevoked"
+    "src/menhir/infrastructure/graph_backend.py#runtime_graph_backend"
   ],
   "tests": [
     "tests/infrastructure/test_graph_repository_contracts.py",
@@ -50,7 +46,7 @@
   "invariants": [
     {
       "id": "I1",
-      "text": "src/menhir/infrastructure/graph_backend.py: SagaOwnershipRevoked (55-61) is deliberately a RuntimeError, not a Neo4j driver error, and GraphOperationNotImplemented (64-70) is a NotImplementedError."
+      "text": "src/menhir/infrastructure/graph_backend.py: GraphOperationNotImplemented (60-66) is a NotImplementedError, and SagaOwnershipRevoked is only re-exported here (38); S6.4.6 owns it."
     },
     {
       "id": "I2",

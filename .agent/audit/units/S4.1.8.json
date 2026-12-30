@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "id": "S4.1.8",
+  "title": "Structured candidate approval",
+  "responsibility": "Turn an approved structured candidate into memories exactly once: parse and scrub the stored structured rows, claim the approval with a token and epoch, queue the evidence episode, bind the subject the text mentions, write the approved facts and state in one fenced statement, and undo or resume a half-finished approval or rejection. S4.1.1 owns the staging store and the review tools that start it.",
+  "parent": "S4.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/candidate_write.py",
+    "src/menhir/domain/mention_subject.py",
+    "src/menhir/domain/structured_candidate.py",
+    "src/menhir/infrastructure/candidate_approval_repository.py",
+    "src/menhir/infrastructure/candidate_write_repository.py",
+    "src/menhir/services/candidate_approval.py",
+    "src/menhir/services/scheduler_tasks_candidates.py"
+  ],
+  "watches": [
+    "src/menhir/domain/entity_kinds.py",
+    "src/menhir/domain/ingest.py",
+    "src/menhir/domain/relation_said.py",
+    "src/menhir/domain/session.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/infrastructure/base/graph_reads.py",
+    "src/menhir/infrastructure/candidate_repository.py",
+    "src/menhir/infrastructure/falkor_instant.py",
+    "src/menhir/infrastructure/memory_graph_adapter.py",
+    "src/menhir/infrastructure/turn_evidence_repository_core.py",
+    "src/menhir/infrastructure/typed_assertion_repair_repository.py",
+    "src/menhir/services/candidate_service.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/ingest_service.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/structured_candidate.py#parse_structured_candidate",
+    "src/menhir/domain/candidate_write.py#build_candidate_write",
+    "src/menhir/domain/mention_subject.py#match_mention_subject",
+    "src/menhir/infrastructure/candidate_approval_repository.py#claim_candidate_approval",
+    "src/menhir/infrastructure/candidate_write_repository.py#write_approved_candidate",
+    "src/menhir/services/candidate_approval.py#approve_structured_candidate",
+    "src/menhir/services/candidate_approval.py#reject_structured_candidate",
+    "src/menhir/services/scheduler_tasks_candidates.py#advance_candidate_approvals"
+  ],
+  "tests": [
+    "tests/infrastructure/test_candidate_approval_backend_parity.py",
+    "tests/infrastructure/test_candidate_approval_scheduler_parity.py",
+    "tests/infrastructure/test_candidate_mention_backend_parity.py",
+    "tests/infrastructure/test_candidate_write_backend_parity.py",
+    "tests/infrastructure/test_profile_lookup_erasure_guards.py",
+    "tests/infrastructure/test_structured_candidate_backend_parity.py",
+    "tests/test_candidate_approval_repository.py",
+    "tests/test_candidate_approval_scheduler.py",
+    "tests/test_candidate_approval_te_origin.py",
+    "tests/test_candidate_mention_approve.py",
+    "tests/test_candidate_mention_repository.py",
+    "tests/test_candidate_repository.py",
+    "tests/test_candidate_write.py",
+    "tests/test_erasure_evidence_closure.py",
+    "tests/test_structured_candidate.py",
+    "tests/test_view_erase_fence.py",
+    "tests/test_write_admission.py",
+    "tests/test_write_admission_online.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "One statement claims an approval, stamping its token and the namespace's erasure epoch, and every later step needs that token; a rejection is claimed the same way and can be claimed again only once its claim is stale. (src/menhir/infrastructure/candidate_approval_repository.py:104-139; src/menhir/infrastructure/candidate_approval_repository.py:142-167; src/menhir/infrastructure/candidate_approval_repository.py:191-301)"
+    },
+    {
+      "id": "I2",
+      "text": "The approved write is one fenced statement that checks the subject binding again and writes nothing when the claim has no epoch. (src/menhir/infrastructure/candidate_write_repository.py:80-98; src/menhir/infrastructure/candidate_write_repository.py:118-151; src/menhir/infrastructure/candidate_write_repository.py:160-292)"
+    },
+    {
+      "id": "I3",
+      "text": "The write is built from the candidate's stored fields, tier and namespace, not from the call; a scheduled resume never makes a new approval claim. (src/menhir/services/candidate_approval.py:65-67; src/menhir/services/candidate_approval.py:180-218; src/menhir/services/candidate_approval.py:285-331)"
+    },
+    {
+      "id": "I4",
+      "text": "A transient failure keeps the claim so the scheduled pass can finish it, while a write that would fail the same way again closes the claim. (src/menhir/services/candidate_approval.py:321-340; src/menhir/services/scheduler_tasks_candidates.py:15-65)"
+    },
+    {
+      "id": "I5",
+      "text": "A subject is bound only when one entity matches; two matches or a full page of possible entities is ambiguous and is not guessed. (src/menhir/services/candidate_approval.py:676-694; src/menhir/domain/mention_subject.py:85-108)"
+    },
+    {
+      "id": "I6",
+      "text": "Rejecting a candidate erases its evidence episodes first and aborts the rejection when that erase does not complete. (src/menhir/services/candidate_approval.py:812-876)"
+    },
+    {
+      "id": "I7",
+      "text": "Structured candidates are strict: unknown top-level keys and duplicate rows are rejected and quoted text is secret-scrubbed before it is stored. (src/menhir/domain/structured_candidate.py:235-254; src/menhir/domain/structured_candidate.py:257-306)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S4.1.1",
+    "S6.4.4"
+  ],
+  "exclusions": []
+}

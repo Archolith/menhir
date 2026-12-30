@@ -80,14 +80,6 @@ def test_structure_row_descriptions_are_scrubbed() -> None:
     assert AWS not in repr(rows) and rows[0]["name"] == "n"
 
 
-def test_lab_run_payloads_are_scrubbed_before_storage() -> None:
-    from menhir.infrastructure.telemetry.event_store_lab_runs import _scrub_lab_payloads
-
-    scrubbed = _scrub_lab_payloads({"query": f"q {AWS}"}, {"arms": [{"results": [GITHUB]}]})
-    assert scrubbed is not None
-    assert AWS not in repr(scrubbed) and GITHUB not in repr(scrubbed)
-
-
 # --- Entry-point counterexamples: each drives a function that exists on the base commit. ---
 
 
@@ -145,53 +137,6 @@ def test_falkor_todo_create_scrubs_code_ref() -> None:
         pass
     seen = " ".join(repr(c.args[1:]) + repr(c.kwargs) for c in repo.execute.call_args_list)
     assert seen and GITHUB not in seen
-
-
-def _lab_rows(db_path, table: str) -> str:
-    import sqlite3
-
-    with sqlite3.connect(db_path) as conn:
-        return repr(conn.execute(f"SELECT * FROM {table}").fetchall())  # noqa: S608 - fixed names
-
-
-def test_unverified_recall_lab_run_never_opens_storage_even_when_revealed(tmp_path, monkeypatch) -> None:
-    from menhir.infrastructure.telemetry import event_store_lab_runs
-    from menhir.infrastructure.telemetry.store import McpTelemetryStore
-
-    db = tmp_path / "t.db"
-    store = McpTelemetryStore(db_path=db)
-
-    def storage_not_allowed() -> None:
-        pytest.fail("Unverified Recall Lab run touched storage")
-
-    def scrub_not_allowed(*_args) -> None:
-        pytest.fail("Unverified Recall Lab run inspected payloads for storage")
-
-    monkeypatch.setattr(event_store_lab_runs, "_scrub_lab_payloads", scrub_not_allowed)
-    monkeypatch.setattr(store, "_ensure_ready", storage_not_allowed)
-    monkeypatch.setattr(store, "_connect", storage_not_allowed)
-    run_id = store.record_recall_lab_run(
-        request_payload={"query": f"find {AWS}", "judge": False, "reveal": True, "namespace": "FixtureTeam"},
-        result_payload={
-            "query": f"find {AWS}", "namespace": "FixtureTeam", "arms": [{"id": "a", "results": [{"c": GITHUB}]}],
-        },
-    )
-    assert run_id is None
-    assert not db.exists()
-
-
-def test_extraction_lab_run_is_stored_redacted(tmp_path) -> None:
-    from menhir.infrastructure.telemetry.store import McpTelemetryStore
-
-    db = tmp_path / "t.db"
-    run_id = McpTelemetryStore(db_path=db).record_extraction_lab_run(
-        request_payload={"current_message": f"msg {AWS}"},
-        result_payload={"current_message": f"msg {AWS}", "arms": [{"id": "a", "error": GITHUB}]},
-        namespace="ns",
-    )
-    assert run_id is not None
-    stored = _lab_rows(db, "extraction_lab_runs")
-    assert AWS not in stored and GITHUB not in stored
 
 
 def test_ingest_document_excerpt_scrubs_a_credential_cut_by_the_2000_char_boundary(
@@ -406,3 +351,38 @@ def test_scrubbing_backend_forwards_attribute_deletion() -> None:
     backend.new_attr = "x"
     del backend.new_attr
     assert not hasattr(inner, "new_attr")
+
+
+@pytest.mark.parametrize("stage", ["lookup", "create", "gate"])
+def test_intake_diagnostics_exclude_driver_text_and_tracebacks(stage, caplog):
+    service = IngestIntakeMixin()
+    adapter = service.graph_adapter = MagicMock()
+    adapter.find_episode_by_ingest_key.return_value = None
+    operation = {
+        "lookup": adapter.find_episode_by_ingest_key,
+        "create": adapter.create_pending_episode,
+        "gate": adapter.fetch_turn_evidence,
+    }[stage]
+    operation.side_effect = RuntimeError("SyntheticPrivateMarker")
+    result = service._record_episode_for_enrichment(
+        "content", SimpleNamespace(user_id="u", session_id="s"),
+        "user" if stage == "gate" else "test", None, False, None, None, None,
+        "turn-1" if stage == "gate" else None, None, None, "k", False,
+    )
+    assert operation.called
+    if stage == "gate":
+        assert adapter.create_pending_episode.call_args.kwargs["source"] == "agent_inference"
+    else:
+        assert result.status.value == "failed"
+    assert "SyntheticPrivateMarker" not in repr(result)
+    assert "SyntheticPrivateMarker" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_invalid_occurrence_warning_does_not_echo_input(caplog):
+    from menhir.services.ingest_models import _parse_occurred_at
+
+    assert _parse_occurred_at("SyntheticPrivateMarker") is None
+    assert "falling back to ingestion time" in caplog.text
+    assert "SyntheticPrivateMarker" not in caplog.text

@@ -15,7 +15,8 @@
     "src/menhir/core/backend_client_ops_operator.py",
     "src/menhir/core/backend_client_ops_todos.py",
     "src/menhir/core/backend_client_ops_candidates.py",
-    "src/menhir/core/backend_config.py"
+    "src/menhir/core/backend_config.py",
+    "src/menhir/infrastructure/http_reply.py"
   ],
   "watches": [
     "src/menhir/api/routes_handlers.py",
@@ -28,7 +29,10 @@
     "src/menhir/core/backend_impl.py",
     "src/menhir/config/__init__.py",
     "src/menhir/domain/recall.py",
-    "src/menhir/__init__.py"
+    "src/menhir/__init__.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/domain/structured_candidate.py",
+    "src/menhir/services/erasure_ended_mark.py"
   ],
   "entry_points": [
     "src/menhir/core/backend_client.py#BackendClient",

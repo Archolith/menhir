@@ -15,9 +15,11 @@ from uuid import uuid4
 import httpx
 
 from menhir.domain import IngestResult, IngestStatus, MemorySession
+from menhir.domain.erased_write import ErasedWriteRefusedError, erased_write_refusal
 from menhir.domain.ingest import (
     EXTRACTION_MODE_STORE_ONLY,
     IDEMPOTENCY_CONFLICT_MESSAGE,
+    CopySource,
     IdempotencyKeyConflict,
     episode_ingest_key,
     episode_request_digest,
@@ -25,11 +27,14 @@ from menhir.domain.ingest import (
     normalize_idempotency_key,
 )
 from menhir.domain.models import ProcessingState
+from menhir.domain.preference import Preference
+from menhir.infrastructure.preference_scopes import resolve_preference
 from menhir.domain.secret_scrub import ScrubbedText, prepare_memory_text
 from menhir.domain.verbatim_skip_status import effective_processing_row
 from menhir.infrastructure import GraphitiClient, LLMAdapter, MemoryGraphAdapter
 from menhir.infrastructure.git_log import current_head
 from menhir.infrastructure.paths import repo_root_for_project
+from menhir.infrastructure.publish_fence import CopyFenced
 
 if TYPE_CHECKING:
     from menhir.core.bootstrap import (
@@ -88,6 +93,8 @@ class IngestIntakeMixin:
         role: str | None = None,
         idempotency_key: str | None = None,
         store_only: bool = False,
+        copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> IngestResult:
         """Durably record a raw episode and queue background enrichment.
 
@@ -110,7 +117,7 @@ class IngestIntakeMixin:
         outcome = await asyncio.to_thread(
             self._record_episode_for_enrichment, episode, session, source, diff, flagged,
             bootstrap_scope, namespace, occurred_at, turn_evidence_uuid, user_statement, role,
-            idempotency_key, store_only,
+            idempotency_key, store_only, copy_source, preference,
         )
         if isinstance(outcome, IngestResult):
             return outcome
@@ -123,18 +130,22 @@ class IngestIntakeMixin:
                     # do not park an id in a queue nothing drains.
                     return self._pending_recovery_result(episode_uuid)
                 await self._enqueue_pending_episode(episode_uuid)
-            except Exception:
-                logger.exception("Could not schedule saved episode %s for enrichment", episode_uuid)
+            except Exception as exc:  # noqa: BLE001 -- the durable episode must remain recoverable
+                logger.error(
+                    "Could not schedule saved episode %s for enrichment (%s)",
+                    episode_uuid, type(exc).__name__,
+                )
                 return self._pending_recovery_result(episode_uuid)
             # The companion is also PENDING and can be recovered independently of the memory.
             if evidence_projection_uuid:
                 try:
                     await self._enqueue_pending_episode(evidence_projection_uuid)
-                except Exception:
-                    logger.exception(
-                        "Could not schedule evidence projection %s for saved episode %s",
+                except Exception as exc:  # noqa: BLE001 -- projection scheduling cannot undo a saved episode
+                    logger.error(
+                        "Could not schedule evidence projection %s for saved episode %s (%s)",
                         evidence_projection_uuid,
                         episode_uuid,
+                        type(exc).__name__,
                     )
 
         return IngestResult(
@@ -159,6 +170,8 @@ class IngestIntakeMixin:
         role: str | None,
         idempotency_key: str | None,
         store_only: bool,
+        copy_source: CopySource | None = None,
+        preference: Preference | None = None,
     ) -> IngestResult | tuple[str, str | None]:
         """The synchronous part of ``queue_episode_for_enrichment``; runs on a worker thread.
 
@@ -210,6 +223,9 @@ class IngestIntakeMixin:
         normalized_bootstrap_scope = normalize_bootstrap_scope_for_flag(bootstrap_scope, flagged)
         normalized_user_statement = (user_statement or "").strip() or None
 
+        if preference is not None and preference.project_ids is None:
+            preference = resolve_preference(self.graph_adapter, preference)
+
         # Idempotent submit: a repeat of the same key + content returns the existing anchor and
         # does nothing else. Outside the try below so a conflict propagates instead of FAILED.
         # A blank key is treated as absent: no lookup, no anchor.
@@ -230,23 +246,27 @@ class IngestIntakeMixin:
                     turn_evidence_uuid=turn_evidence_uuid,
                     user_statement=normalized_user_statement,
                     store_only=store_only,
+                    preference_json=preference.to_json() if preference else None,
                 )
                 try:
                     existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
-                except Exception as lookup_exc:  # a driver error must not reach the caller verbatim
-                    logger.exception(
-                        "Idempotency lookup failed for session_id=%s", session.session_id
-                    )
-                    return IngestResult(
-                        episode_id="",
-                        status=IngestStatus.FAILED,
-                        nodes_touched=0,
-                        edges_touched=0,
-                        error=(
-                            f"the episode could not be recorded ({type(lookup_exc).__name__}); "
-                            "see the server log"
-                        ),
-                    )
+                except Exception as lookup_exc:  # noqa: BLE001 -- sanitize all lookup errors
+                    return self._lookup_failed_result(lookup_exc)
+                # An erase may be about to delete the hit, so confirm it under the write admission;
+                # a node that is gone goes on to the create, which checks the key. A copied episode
+                # (candidate approval) keeps the plain hit: its committed episode is not to be lost
+                # to an unrelated erase.
+                if existing is not None and copy_source is None:
+                    try:
+                        existing = self.graph_adapter.find_episode_by_ingest_key(
+                            ingest_key, admitted_namespace=normalize_namespace(namespace)
+                        )
+                    except CopyFenced as fenced:
+                        raise self._fenced_write_error(
+                            fenced, copy_source, session.session_id
+                        ) from None
+                    except Exception as lookup_exc:  # noqa: BLE001 -- sanitize all admitted reread errors
+                        return self._lookup_failed_result(lookup_exc)
                 if existing is not None:
                     return self._idempotent_replay_result(existing, ingest_digest)
 
@@ -272,11 +292,11 @@ class IngestIntakeMixin:
                         namespace=namespace,
                     )
                     effective_source = verdict.effective_source
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 -- any evidence failure downgrades the source
                     # Fail closed: any gate evaluation error downgrades to agent_inference
                     logger.warning(
                         "Admission gate evaluation failed for session=%s: %s; downgrading to agent_inference",
-                        session.session_id, e, exc_info=True,
+                        session.session_id, type(e).__name__,
                     )
                     effective_source = "agent_inference"
                     verdict = evaluate_user_tier_claim(
@@ -288,6 +308,8 @@ class IngestIntakeMixin:
                     )
 
             pending_kwargs: dict[str, object] = {}
+            if preference is not None:
+                pending_kwargs["preference"] = preference
             if normalized_bootstrap_scope is not None:
                 pending_kwargs["bootstrap_scope"] = normalized_bootstrap_scope
             if turn_role is not None:
@@ -297,6 +319,8 @@ class IngestIntakeMixin:
                 pending_kwargs["ingest_request_sha256"] = ingest_digest
             if store_only:
                 pending_kwargs["extraction_mode"] = EXTRACTION_MODE_STORE_ONLY
+            if copy_source is not None:
+                pending_kwargs["copy_source"] = copy_source
             try:
                 self.graph_adapter.create_pending_episode(
                     episode_uuid=episode_uuid,
@@ -316,7 +340,13 @@ class IngestIntakeMixin:
                 if ingest_key is None or not is_constraint_violation(create_exc):
                     raise
                 # Lost a concurrent first-submit race: return the winner's anchor.
-                existing = self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+                existing = (
+                    self.graph_adapter.find_episode_by_ingest_key(
+                        ingest_key, admitted_namespace=normalize_namespace(namespace)
+                    )
+                    if copy_source is None
+                    else self.graph_adapter.find_episode_by_ingest_key(ingest_key)
+                )
                 if existing is None:
                     raise
                 return self._idempotent_replay_result(existing, ingest_digest)
@@ -343,17 +373,17 @@ class IngestIntakeMixin:
                         prompt_id=ingest_key or episode_uuid,
                     )
                     agent_quoted_turn_id = str(recorded.get("turn_id") or "").strip() or None
-                    if agent_quoted_turn_id is None:
-                        logger.warning(
-                            "agent_quoted turn evidence was not recorded for session=%s "
-                            "(erase in progress or turn erased); memory proceeds without it",
-                            session.session_id,
-                        )
-                except Exception:
+                except ErasedWriteRefusedError as exc:
+                    logger.warning(
+                        "agent_quoted turn evidence refused for session=%s reason=%s; "
+                        "memory proceeds without it",
+                        session.session_id, exc.reason,
+                    )
+                except Exception as exc:  # noqa: BLE001 -- the episode already exists
                     logger.warning(
                         "Failed to record agent_quoted turn evidence for session=%s; "
-                        "memory proceeds without it (non-fatal)",
-                        session.session_id, exc_info=True,
+                        "memory proceeds without it (non-fatal, %s)",
+                        session.session_id, type(exc).__name__,
                     )
 
             # Provenance (best-effort): persist the evidence->memory join, so a scalar View founded on
@@ -419,18 +449,18 @@ class IngestIntakeMixin:
                         # disagree about which silo this write belongs to.
                         namespace=stamped_namespace(namespace),
                     ))
-                except Exception:
+                except Exception as exc:  # noqa: BLE001 -- a failed link must not trigger a duplicate episode
                     if admission_is_load_bearing:
                         logger.warning(
                             "Failed to link episode=%s to turn evidence=%s; episode remains at its "
-                            "granted tier with no supporting provenance edge (audit gap, not a transient)",
-                            episode_uuid, admitted_on_uuid, exc_info=True,
+                            "granted tier with no supporting provenance edge (audit gap, not a transient, %s)",
+                            episode_uuid, admitted_on_uuid, type(exc).__name__,
                         )
                     else:
                         logger.debug(
                             "Failed to link episode=%s to turn evidence=%s; provenance edge missing "
-                            "(non-fatal)",
-                            episode_uuid, admitted_on_uuid, exc_info=True,
+                            "(non-fatal, %s)",
+                            episode_uuid, admitted_on_uuid, type(exc).__name__,
                         )
 
                 # Evidence projection (best-effort): also enrich the TURN's verbatim text, so entities
@@ -459,11 +489,11 @@ class IngestIntakeMixin:
                             user_id=session.user_id,
                             namespace=stamped_namespace(namespace),
                         ).queue_uuid
-                    except Exception:
+                    except Exception as exc:  # noqa: BLE001 -- projection is best effort after the write
                         logger.debug(
                             "Failed to project turn evidence=%s; entities will come only from "
-                            "the memory text (non-fatal)",
-                            admitted_on_uuid, exc_info=True,
+                            "the memory text (non-fatal, %s)",
+                            admitted_on_uuid, type(exc).__name__,
                         )
 
             # Audit trail (best-effort): only DOWNGRADES/DENIALS carry signal and are recorded.
@@ -484,12 +514,17 @@ class IngestIntakeMixin:
                         turn_evidence_uuid=verdict.turn_evidence_uuid,
                         reason=verdict.reason,
                     )
-                except Exception:
+                except CopyFenced as fenced:  # an erase lists the telemetry silo
+                    logger.info(
+                        "Admission audit refused for session=%s namespace=agent-status: %s",
+                        session.session_id, fenced.reason,
+                    )
+                except Exception as exc:  # noqa: BLE001 -- a missing audit cannot undo a durable write
                     # WARNING, not DEBUG: a dropped denial is a gap in the audit trail (#604).
                     logger.warning(
                         "Failed to record admission audit for session=%s (reason=%s); "
-                        "the audit record may be missing (non-fatal)",
-                        session.session_id, verdict.reason, exc_info=True,
+                        "the audit record may be missing (non-fatal, %s)",
+                        session.session_id, verdict.reason, type(exc).__name__,
                     )
             elif verdict is not None:
                 # Routine grant (admitted exactly as requested): intentionally no audit node.
@@ -497,14 +532,12 @@ class IngestIntakeMixin:
                     "Admission granted as requested (source=%s) for session=%s; routine grant, audit suppressed",
                     source, session.session_id,
                 )
-        except IdempotencyKeyConflict:
+        except CopyFenced as fenced:
+            raise self._fenced_write_error(fenced, copy_source, session.session_id) from None
+        except (IdempotencyKeyConflict, ErasedWriteRefusedError):
             raise
-        except Exception as exc:  # catch-all: episode queue must not crash the caller
-            logger.exception(
-                "Episode queue failed for session_id=%s source=%s",
-                session.session_id,
-                source,
-            )
+        except Exception as exc:  # noqa: BLE001 -- return a sanitized failure for any driver
+            logger.error("Episode queue failed (%s)", type(exc).__name__)
             return IngestResult(
                 episode_id="",
                 status=IngestStatus.FAILED,
@@ -514,6 +547,32 @@ class IngestIntakeMixin:
             )
 
         return episode_uuid, evidence_projection_uuid
+
+    @staticmethod
+    def _fenced_write_error(
+        fenced: CopyFenced, copy_source: CopySource | None, session_id: str
+    ) -> CopyFenced | ErasedWriteRefusedError:
+        """What to raise for a refused admission (ADR 0028 decision 4).
+
+        Candidate approval records the ``CopyFenced`` reason itself, so a copied write keeps it.
+        """
+        refusal = None if copy_source is not None else erased_write_refusal(fenced.reason)
+        if refusal is None:
+            return fenced
+        logger.warning("memory write refused for session=%s reason=%s", session_id, refusal.reason)
+        return refusal
+
+    @staticmethod
+    def _lookup_failed_result(exc: Exception) -> IngestResult:
+        """FAILED for a driver error in an ingest-key read; call it from the ``except`` block."""
+        logger.error("Idempotency lookup failed (%s)", type(exc).__name__)
+        return IngestResult(
+            episode_id="",
+            status=IngestStatus.FAILED,
+            nodes_touched=0,
+            edges_touched=0,
+            error=f"the episode could not be recorded ({type(exc).__name__}); see the server log",
+        )
 
     @staticmethod
     def _idempotent_replay_result(existing: dict, digest: str | None) -> IngestResult:
@@ -677,12 +736,10 @@ class IngestIntakeMixin:
                     warning=queue_result.warning if processing_state == ProcessingState.PENDING else None,
                 )
 
-        except Exception as exc:  # catch-all: episode ingest must not crash the caller
-            logger.exception(
-                "Episode ingest failed for session_id=%s source=%s",
-                session.session_id,
-                source,
-            )
+        except ErasedWriteRefusedError:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- return a sanitized failure to the caller
+            logger.error("Episode ingest failed (%s)", type(exc).__name__)
             return IngestResult(
                 episode_id="",
                 status=IngestStatus.FAILED,

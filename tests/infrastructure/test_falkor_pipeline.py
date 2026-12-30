@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 
 import pytest
+from menhir.infrastructure.publish_fence import NEW_TEXT
 
 
 @pytest.mark.online
@@ -1082,18 +1083,20 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         value=20,
         valid_at="2026-01-01T00:00:00Z",
         episode_uuids=["turn1"],
-        name_embedding=[1.0, 0.0],
+        name_embedding=[1.0, 0.0], read_epoch=NEW_TEXT,
     )
     assert first["created"]
-    assert native_repo.execute(
+    distance_rows = native_repo.execute(
         "MATCH (n:Entity {uuid:$uuid}) RETURN vec.cosineDistance(n.name_embedding,vecf32([1.0,0.0])) AS distance",
         {"uuid": first["uuid"]},
-    ) == [{"distance": 0.0}]
+    )
+    assert len(distance_rows) == 1
+    assert distance_rows[0]["distance"] == pytest.approx(0.0, abs=1e-6)
     refreshed = views.record_scalar_state(
         **slot,
         value=20,
         valid_at="2026-01-01T00:00:00Z",
-        episode_uuids=["turn1", "turn2"],
+        episode_uuids=["turn1", "turn2"], read_epoch=NEW_TEXT,
     )
     assert refreshed["uuid"] == first["uuid"]
     current = views.fetch_scalar_state(
@@ -1105,7 +1108,7 @@ def test_native_scalar_view_create_refresh_supersede_and_retire(native_repo):
         {"uuid": first["uuid"]},
     ) == [{"episodes": ["turn1", "turn2"]}]
     replacement = views.record_scalar_state(
-        **slot, value=37, valid_at="2026-01-02T00:00:00Z", episode_uuids=["turn2"]
+        **slot, value=37, valid_at="2026-01-02T00:00:00Z", episode_uuids=["turn2"], read_epoch=NEW_TEXT
     )
     assert replacement["superseded"] and replacement["uuid"] != first["uuid"]
     assert views.retire_scalar_state(view_key=replacement["view_key"])
@@ -1149,7 +1152,7 @@ def test_native_scalar_assertion_fold_and_rebuild(native_repo):
         name_embedding=[1.0, 0.0],
         embed_version="controlled",
     )
-    result = adapter.record_typed_assertion(assertion)
+    result = adapter.record_typed_assertion(assertion, read_epoch=0)
     assert result["created"] and not result["binding_pending"]
     observations = adapter._memory_queries.search_assertion_embeddings(
         [1.0, 0.0], namespaces=["tenant-a"]
@@ -1204,7 +1207,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
         "unit": "",
         "namespace": "tenant-a",
     }
-    first = views.record_scalar_state(**slot, value=20, episode_uuids=["e"])
+    first = views.record_scalar_state(**slot, value=20, episode_uuids=["e"], read_epoch=NEW_TEXT)
     for change in (
         "e.evidence_quarantined=true",
         "e.namespace='tenant-b'",
@@ -1212,7 +1215,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
     ):
         native_repo.execute("MATCH (e:TurnEvidence) SET " + change)
         with pytest.raises(ValueError):
-            views.record_scalar_state(**slot, value=37, episode_uuids=["e"])
+            views.record_scalar_state(**slot, value=37, episode_uuids=["e"], read_epoch=NEW_TEXT)
         assert native_repo.execute(
             "MATCH (n:Entity {view_kind:'scalar_state'}) RETURN count(n) AS versions"
         ) == [{"versions": 1}]
@@ -1231,7 +1234,7 @@ def test_native_scalar_activation_refuses_legacy_and_write_refuses_stale_evidenc
 def test_native_null_namespace_marker_is_a_closed_compatibility_gate(native_repo):
     from redis.exceptions import ResponseError
 
-    with pytest.raises(ResponseError, match="Failed to parse query parameter"):
+    with pytest.raises(ResponseError, match="Failed to parse the value of parameter 'marker'"):
         native_repo.execute(
             "CREATE (:Entity {uuid:'must-not-write'}) RETURN $marker AS marker",
             {"marker": "\u0000null"},

@@ -33,6 +33,7 @@ from menhir.infrastructure.telemetry import (
 )
 from menhir.infrastructure.telemetry.store import telemetry_store
 from menhir.services import auto_mutation_policy as amp
+from menhir.services.delete_coordinator import PREPARE_FAILED, SNAPSHOT_FAILED
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,11 @@ _MAX_CONSECUTIVE_LLM_FAILURES = 3
 
 #: A hung rehydration merge must not stall ingestion; a timeout takes the llm_failed path.
 _LLM_CALL_TIMEOUT_S = 60.0
+
+#: Coordinator outcomes that mean the journaled delete never got as far as the mutation: the
+#: snapshot or the PREPARE row could not be written. These are failures, not refusals -- nothing
+#: declined the delete on policy, gate, or bridge grounds.
+_DELETE_FAILURE_REASONS = frozenset({PREPARE_FAILED, SNAPSHOT_FAILED})
 
 
 class LifecycleDecayMixin:
@@ -114,18 +120,25 @@ class LifecycleDecayMixin:
                 "deleted": result.deleted,
                 "edges_bridged": result.edges_bridged,
                 "orphan_subgraphs_cleaned": result.orphan_subgraphs_cleaned,
+                "delete_refused": result.delete_refused,
+                "delete_failed": result.delete_failed,
+                "bridge_skipped_hubs": list(result.bridge_skipped_hubs),
             },
             duration_ms=duration_ms,
             success=True,
         )
         logger.info(
-            "Decay complete: synced=%d sharpness=%d compressed=%d deleted=%d bridged=%d orphans=%d duration_ms=%d",
+            "Decay complete: synced=%d sharpness=%d compressed=%d deleted=%d bridged=%d "
+            "orphans=%d delete_refused=%d delete_failed=%d skipped_hubs=%d duration_ms=%d",
             result.edge_counts_synced,
             result.sharpness_recalculated,
             result.compressed,
             result.deleted,
             result.edges_bridged,
             result.orphan_subgraphs_cleaned,
+            result.delete_refused,
+            result.delete_failed,
+            len(result.bridge_skipped_hubs),
             duration_ms,
         )
         return result
@@ -174,14 +187,24 @@ class LifecycleDecayMixin:
         *,
         source_node_uuid: str | None = None,
         source_episode_uuid: str | None = None,
+        namespace: str | None = None,
     ) -> bool:
         """Rehydrate a COMPRESSED node back to ACTIVE.
 
         If contextful rehydration fails, queue a deferred SQLite action instead
-        of silently flipping the node.
+        of silently flipping the node. With a ``namespace``, a node outside it is left
+        entirely alone, its pending actions included.
         """
         metadata = await asyncio.to_thread(self.graph_adapter.fetch_candidate_metadata, [node_uuid])
         if not metadata:
+            return False
+
+        scope = {"namespace": namespace} if namespace is not None else {}
+        # What the write must still find on the node: the summary and the stored base it read.
+        state = await asyncio.to_thread(
+            self.graph_adapter.fetch_rehydration_state, node_uuid, **scope
+        )
+        if namespace is not None and state.get("found") is False:
             return False
 
         node = metadata[0]
@@ -192,12 +215,9 @@ class LifecycleDecayMixin:
 
         source_uuid = source_episode_uuid or source_node_uuid
         context_text = str(new_context or "").strip()
-        # What the write must still find on the node: the summary and the stored base it read.
-        state = await asyncio.to_thread(self.graph_adapter.fetch_rehydration_state, node_uuid)
         read_summary = state.get("content")
         read_base = state.get("original_content")
-        # A node never erased has no fence row: its epoch is 0, not "unknown". A None epoch would
-        # skip the epoch comparison inside execute_copy_fenced.
+        # A node never erased has no fence row: its epoch is 0, not "unknown".
         read_epoch = int(state.get("fence_epoch") or 0)
         if state.get("found") is False or state.get("rederive_pending"):
             # An erase scrubbed this node and it waits for rederive: nothing it holds is trusted,
@@ -213,6 +233,7 @@ class LifecycleDecayMixin:
                 read_summary=read_summary,
                 read_base=read_base,
                 read_epoch=read_epoch,
+                **scope,
             )
             if updated:
                 await asyncio.to_thread(self.pending_actions.complete, node_uuid, "rehydrate")
@@ -289,6 +310,7 @@ class LifecycleDecayMixin:
             read_base=read_base,
             source_uuids=tuple(u for u in (source_uuid,) if u),
             read_epoch=read_epoch,
+            **scope,
         )
         if updated:
             await asyncio.to_thread(self.pending_actions.complete, node_uuid, "rehydrate")
@@ -307,6 +329,7 @@ class LifecycleDecayMixin:
                 old_value=existing_content,
                 new_value=merged,
                 changed_by="consolidation",
+                read_epoch=read_epoch,
             )
         else:
             await asyncio.to_thread(
@@ -367,6 +390,7 @@ class LifecycleDecayMixin:
             old_value=raw,
             new_value=summary,
             changed_by="decay",
+            read_epoch=int(candidate.get("fence_epoch") or 0),
         )
         record_lifecycle_action(
             action="compress",
@@ -469,14 +493,11 @@ class LifecycleDecayMixin:
                     delete_failures += 1
                     logger.exception("decay delete of %s failed; continuing the sweep", del_uuid)
                     continue
-                deleted += len(outcome.get("deleted") or [])
+                deleted_uuids = outcome.get("deleted") or []
+                deleted += len(deleted_uuids)
                 edges_bridged += int(outcome.get("edges_bridged", 0))
                 skipped_hubs.extend(str(u) for u in outcome.get("bridge_skipped_hubs") or [])
-                if not outcome.get("deleted"):
-                    reason = str(outcome.get("reason") or "not_deleted")
-                    delete_refusals[del_uuid] = reason
-                    logger.info("decay delete of %s declined: %s", del_uuid, reason)
-                if outcome.get("deleted"):
+                if deleted_uuids:
                     await asyncio.to_thread(amp.complete_proposals, amp.DELETE_PROPOSAL, [del_uuid])
                     record_lifecycle_action(
                         action="gone",
@@ -486,6 +507,16 @@ class LifecycleDecayMixin:
                         after_freshness="gone",
                         llm_used=False,
                     )
+                else:
+                    reason = str(outcome.get("reason") or "not_deleted")
+                    if reason in _DELETE_FAILURE_REASONS:
+                        # The snapshot or the PREPARE row could not be written, so nothing ever
+                        # refused the delete: the coordinator failed. Counted and logged as such.
+                        delete_failures += 1
+                        logger.warning("decay delete of %s failed: %s", del_uuid, reason)
+                    else:
+                        delete_refusals[del_uuid] = reason
+                        logger.info("decay delete of %s declined: %s", del_uuid, reason)
 
         if proposed_deletes:
             await asyncio.to_thread(amp.record_proposals, amp.DELETE_PROPOSAL, proposed_deletes)
@@ -517,4 +548,7 @@ class LifecycleDecayMixin:
             deleted=deleted,
             edges_bridged=edges_bridged,
             orphan_subgraphs_cleaned=orphan_subgraphs_cleaned,
+            delete_refused=len(delete_refusals),
+            delete_failed=delete_failures,
+            bridge_skipped_hubs=tuple(skipped_hubs),
         )

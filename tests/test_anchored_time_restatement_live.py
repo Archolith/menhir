@@ -4,7 +4,7 @@ Episode 1 saves and persists a stamped, ended trip. Episode 2 restates it (no an
 result for the mention, or a resolver-error report) through Graphiti's real
 ``resolve_extracted_edge`` with ``preserved_attributes=PRESERVED_EDGE_ATTRIBUTES``; after the
 save the edge is still live and still carries its contract and stamp. Episode 3 contradicts it
-inside the window and expires it. Needs archolith-graphiti-core 0.30.2.post6.
+inside the window and expires it. Needs the fork's preserved_edge_attributes hook (see REQUIRED_GRAPHITI_FORK).
 """
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ from menhir.infrastructure.anchored_time_persist import (
     PRESERVED_EDGE_ATTRIBUTES,
     persist_anchored_time,
 )
+
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
 
 pytestmark = pytest.mark.online
 
@@ -66,7 +68,7 @@ class _DedupeLLM:
     def __init__(self, contradicted: list[int], duplicates: list[int] | None = None) -> None:
         self.contradicted, self.duplicates = contradicted, duplicates or []
 
-    async def generate_response(self, *args, **kwargs):
+    def reply_for(self, _messages, _response_model):
         return {"duplicate_facts": self.duplicates, "contradicted_facts": self.contradicted}
 
 
@@ -89,7 +91,8 @@ async def _resolve_in_call(edge, related, existing, llm, results, episode_uuid, 
                                     results=tuple(results))
         receipt.anchored_time = report
         resolved, invalidated, _ = await resolve_extracted_edge(
-            llm, edge, related, existing, episode, edge_expiry_hook=policy.MenhirEdgeExpiryHook(),
+            make_clients(FakeLLMClient(llm.reply_for)), edge, related, existing, episode,
+            edge_expiry_hook=policy.MenhirEdgeExpiryHook(),
             preserved_attributes=PRESERVED_EDGE_ATTRIBUTES)
         return resolved, invalidated, report
     finally:
@@ -117,7 +120,7 @@ async def test_restated_stamped_trip_stays_live_and_stamped_then_contradiction_e
     other_ep = str(uuidlib.uuid4())
     other = new_edge("The user likes pasta.", pasta, valid_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
                      episode=other_ep)
-    await other.save(driver)
+    await driver.entity_edge_ops.save(driver, other)
 
     # Episode 1 saves an ended trip and persists the contract and the world-end stamp.
     ep1 = str(uuidlib.uuid4())
@@ -125,7 +128,7 @@ async def test_restated_stamped_trip_stays_live_and_stamped_then_contradiction_e
     resolved, _, report = await _resolve_in_call(trip, [], [other], _DedupeLLM([]),
                                                  [_result(trip.uuid)], ep1, g)
     assert resolved is trip and resolved.expired_at is None
-    await resolved.save(driver)
+    await driver.entity_edge_ops.save(driver, resolved)
     await persist_anchored_time(driver, report, episode_uuid=ep1, group_id=g, edge_uuids=[trip.uuid],
                                 speech_date=SPEECH)
     state = _state(test_neo4j_repo, trip.uuid)
@@ -136,8 +139,8 @@ async def test_restated_stamped_trip_stays_live_and_stamped_then_contradiction_e
     # resolver errored). The stored stamp alone must keep it live, and the stamp must survive
     # the duplicate path's attribute clear and EntityEdge.save's full property replace.
     ep2 = str(uuidlib.uuid4())
-    stored = await EntityEdge.get_by_uuid(driver, trip.uuid)
-    await stored.load_fact_embedding(driver)
+    stored = await driver.entity_edge_ops.get_by_uuid(driver, trip.uuid, g)
+    await driver.entity_edge_ops.load_embeddings(driver, stored, g)
     restated = new_edge("The user visited Rome.", rome, valid_at=TRIP_START, invalid_at=TRIP_END,
                         episode=ep2)
     if variant == "no_result":
@@ -148,7 +151,7 @@ async def test_restated_stamped_trip_stays_live_and_stamped_then_contradiction_e
                                                  results, ep2, g, status=status)
     assert resolved.uuid == trip.uuid
     assert resolved.expired_at is None
-    await resolved.save(driver)
+    await driver.entity_edge_ops.save(driver, resolved)
     await persist_anchored_time(driver, report, episode_uuid=ep2, group_id=g, edge_uuids=[resolved.uuid],
                                 speech_date=SPEECH)
     state = _state(test_neo4j_repo, trip.uuid)
@@ -159,14 +162,14 @@ async def test_restated_stamped_trip_stays_live_and_stamped_then_contradiction_e
 
     # Episode 3 contradicts it inside the window (Milan from March 28): the trip is expired.
     ep3 = str(uuidlib.uuid4())
-    stored = await EntityEdge.get_by_uuid(driver, trip.uuid)
-    await stored.load_fact_embedding(driver)
+    stored = await driver.entity_edge_ops.get_by_uuid(driver, trip.uuid, g)
+    await driver.entity_edge_ops.load_embeddings(driver, stored, g)
     in_milan = new_edge("The user was in Milan.", milan, valid_at=MILAN_START, episode=ep3)
     resolved, invalidated, _ = await _resolve_in_call(
         in_milan, [], [stored], _DedupeLLM([0]), [_result(in_milan.uuid, world_end=None)], ep3, g)
     assert [e.uuid for e in invalidated] == [trip.uuid]
     for edge in [resolved, *invalidated]:
-        await edge.save(driver)
+        await driver.entity_edge_ops.save(driver, edge)
     state = _state(test_neo4j_repo, trip.uuid)
     assert state["expired_at"] is not None
     assert state["invalid_at"].to_native() == MILAN_START

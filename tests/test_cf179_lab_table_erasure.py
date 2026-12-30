@@ -12,7 +12,7 @@ one question explicitly open: whether redaction covers `recall_lab_runs.query`.
 *Redaction of `query`: absent for reveal-written runs, and that is intentional.* The write path
 stores the query verbatim; `request_json` carries it again; `result_json` carries full memory
 `content` and `name` per hit. (Update: a run written while redaction is ON now stores the masked
-query, request and result, and the history routes redact at read time; see explorer/recall_lab.py.)
+query, request and result. Neither lab saves runs any more, and nothing reads the tables.)
 For reveal-written runs the query IS the experiment's independent variable, so the fix is not to
 redact, it is to guarantee the rows stay erasable and to stop the comment above the schema
 reading as a privacy assurance.

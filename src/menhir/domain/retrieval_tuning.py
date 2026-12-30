@@ -169,7 +169,8 @@ FLOOR_EXEMPT_SOURCES: frozenset[CandidateSource] = frozenset(
 )
 
 
-# How recall orders the post-floor candidates (plan menhir-rerank-as-oracle-plan-2026-11-09).
+# How recall orders the post-floor candidates. Plan (workspace root):
+# .agent/archive/plans/menhir-rerank-as-oracle-plan-2026-11-09.md
 RANKER_RERANKER_ONLY = "reranker_only"
 RANKER_ORACLE_ONLY = "oracle_only"
 RANKER_ORACLE_COMBINED = "oracle_combined"
@@ -291,6 +292,10 @@ class RetrievalTuningConfig:
     # "current_belief" (follows MENHIR_ANCHORED_TIME_RESOLVER; settings pass the switch value).
     # Presentation only, like the render flag.
     enable_anchored_time_expiry: bool = True
+    # Say in recall that a stated value has changed since, with the later value and both dates, and
+    # show what still holds before what was replaced (MENHIR_RECALL_CHANGE_LABELS_ENABLED, #1672). Off gives
+    # the output from before the labels, for comparison runs.
+    enable_change_labels: bool = True
     # One observation per identical stated text in the observation lane (MENHIR_PERSONAL_MEMORY_OBSERVATION_DEDUP_ENABLED).
     enable_observation_dedup: bool = True
 

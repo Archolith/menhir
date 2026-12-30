@@ -15,7 +15,7 @@ import threading
 from dataclasses import dataclass
 
 from detect_secrets.core.scan import scan_line
-from detect_secrets.settings import transient_settings
+from detect_secrets.settings import Settings, cache_bust, configure_settings_from_baseline, get_settings
 
 _PLUGINS: tuple[str, ...] = (
     "ArtifactoryDetector",
@@ -70,9 +70,21 @@ _PEM_BLOCK = re.compile(
     re.DOTALL,
 )
 
-# transient_settings swaps a process-global; concurrent scans (event-loop threads, writers) must not
-# interleave their enter/exit or one scan runs with another's restored configuration.
+# detect-secrets keeps its settings in a process-global. They are set up once and kept: setting them up
+# for each string cost about ten times the scan itself, and a reply holds hundreds of strings. The lock
+# covers one string at a time, so a large reply does not hold up other scans.
 _SCAN_LOCK = threading.RLock()
+_settings: Settings | None = None
+
+
+def _use_own_settings() -> None:
+    """Make detect-secrets use ``_CONFIG``. Call with ``_SCAN_LOCK`` held."""
+    global _settings
+    if _settings is not None and get_settings() is _settings:
+        return
+    _settings = None
+    cache_bust()
+    _settings = configure_settings_from_baseline(_CONFIG)
 
 
 @dataclass(frozen=True)
@@ -95,7 +107,8 @@ def detect_secrets(text: str) -> list[SecretHit]:
 
     for block in blocks:
         add(_PRIVATE_KEY_KIND, block)
-    with _SCAN_LOCK, transient_settings(_CONFIG):
+    with _SCAN_LOCK:
+        _use_own_settings()
         for line in text.splitlines():
             for found in scan_line(line):
                 if not any(found.secret_value in block for block in blocks):

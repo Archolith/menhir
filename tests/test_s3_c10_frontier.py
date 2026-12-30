@@ -174,6 +174,33 @@ async def test_intent_alone_does_not_execute_frontier(recall_service, monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_a_failed_frontier_step_leaves_no_half_filled_explanation(recall_service):
+    class _FailsOnDecisions(dict):
+        partly: tuple[str, ...] = ()
+
+        def __setitem__(self, key, value):
+            if key == "decisions":
+                self.partly = tuple(self)
+                raise RuntimeError("synthetic failure after packets were recorded")
+            super().__setitem__(key, value)
+
+    plain = await recall_service.recall(
+        "sample plan", namespace="team",
+        tuning=RetrievalTuningConfig(enable_oracle_ranking=False, enable_warden_gate=False),
+    )
+    metadata = {m["uuid"]: dict(m) for m in recall_service.graph_adapter.candidate_metadata}
+    explained = _FailsOnDecisions()
+
+    result, note = await recall_service._apply_frontier(
+        "sample plan", "team", plain.results, metadata, RetrievalTuningConfig(), explain=explained,
+    )
+
+    assert explained.partly == ("packets",)
+    assert result == plain.results and note is None
+    assert explained == {}
+
+
+@pytest.mark.asyncio
 async def test_combined_report_keeps_rank_details_and_redacts_debug_query(
     recall_service, monkeypatch, caplog,
 ):

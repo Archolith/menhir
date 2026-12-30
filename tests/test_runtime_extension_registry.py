@@ -14,7 +14,6 @@ from menhir.api import server
 from menhir.cli import bootstrap as hook_bootstrap
 from menhir.config import MemorySettings
 from menhir.core import bootstrap
-from menhir.explorer.app import create_app
 from menhir.extensions import RuntimeExtensions
 
 
@@ -23,9 +22,8 @@ def isolated_process_registry(monkeypatch) -> None:
     monkeypatch.setattr(extension_module, "_process_registry", extension_module._UNBOUND)
 
 
-@pytest.mark.parametrize("first", ["hook", "explorer"])
-@pytest.mark.asyncio
-async def test_hook_and_explorer_share_the_first_registry(monkeypatch, first: str) -> None:
+@pytest.mark.parametrize("first", ["hook", "adapter"])
+def test_hook_and_direct_adapters_share_the_first_registry(monkeypatch, first: str) -> None:
     registry = RuntimeExtensions((EXTENSION,))
     graph = object()
     monkeypatch.setattr(hook_bootstrap, "open_graph_store", lambda *_args, **_kwargs: graph)
@@ -36,20 +34,19 @@ async def test_hook_and_explorer_share_the_first_registry(monkeypatch, first: st
     monkeypatch.setattr(bootstrap.GraphitiClient, "from_settings", unavailable)
     settings = MemorySettings(backend_url="")
     hook = hook_bootstrap.build_hook_services(settings, extensions=registry) if first == "hook" else None
-    app = create_app(settings=settings, repo=graph, extensions=registry if first == "explorer" else None)
-    async with app.router.lifespan_context(app):
-        if hook is None:
-            hook = hook_bootstrap.build_hook_services(settings)
-        explorer = app.state.candidate_service.graph_adapter
-        for adapter in (hook.graph_adapter, explorer):
-            assert adapter.view_kinds is registry.view_kinds
-            assert adapter._views.KINDS == registry.view_kinds
+    direct = bootstrap.build_graph_adapter(
+        graph, settings, extensions=registry if first == "adapter" else None
+    )
+    if hook is None:
+        hook = hook_bootstrap.build_hook_services(settings)
+    for adapter in (hook.graph_adapter, direct):
+        assert adapter.view_kinds is registry.view_kinds
+        assert adapter._views.KINDS == registry.view_kinds
     assert bootstrap.build_graph_adapter(graph, settings).view_kinds is registry.view_kinds
 
 
 @pytest.mark.parametrize("registered", [False, True])
-@pytest.mark.asyncio
-async def test_other_graph_surfaces_reject_conflicting_active_registry_before_connecting(
+def test_other_graph_surfaces_reject_conflicting_active_registry_before_connecting(
     monkeypatch, registered: bool,
 ) -> None:
     settings = MemorySettings(backend_url="")
@@ -64,7 +61,6 @@ async def test_other_graph_surfaces_reject_conflicting_active_registry_before_co
         pytest.fail("conflicting graph surface should fail before constructing a repository")
 
     monkeypatch.setattr(hook_bootstrap, "open_graph_store", unexpected)
-    monkeypatch.setattr("menhir.explorer.app._repo_from_settings", unexpected)
     monkeypatch.setattr(server, "create_mcp_streamable_http_app", unexpected)
     with pytest.raises(ValueError, match="different runtime extension registry"):
         server.create_app(settings=settings, extensions=requested)
@@ -72,10 +68,6 @@ async def test_other_graph_surfaces_reject_conflicting_active_registry_before_co
         hook_bootstrap.build_hook_services(settings, extensions=requested)
     with pytest.raises(ValueError, match="different runtime extension registry"):
         requested.view_repository(object())
-    app = create_app(settings=settings, extensions=requested)
-    with pytest.raises(ValueError, match="different runtime extension registry"):
-        async with app.router.lifespan_context(app):
-            pytest.fail("conflicting Explorer registry was accepted")
 
 
 def test_product_adapter_and_view_constructors_are_owned_by_the_factories() -> None:

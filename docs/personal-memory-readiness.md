@@ -4,15 +4,18 @@ The scalar and counting lanes are asynchronous. A user turn is captured
 immediately, but the scalar value or count it implies appears in recall only after a
 consolidation pass has read it. This page says when that happens, how to tell that a namespace
 has caught up, what a restart does, and how to turn a lane off and back on. The scalar lane,
-scalar history and counting ship on. For the agreement settings and the perceiver-version rules,
+scalar history and counting ship on, but they produce nothing until user statements arrive: from a
+turn-capture hook or plugin, from `POST /api/turn-evidence`, or from agents that pass `user_statement` to
+`add_memory`. Values from `user_statement` are advisory only and never lead recall; see
+[why a feature can be on and do nothing](default-features.md#why-a-feature-can-be-on-and-do-nothing). For the agreement settings and the perceiver-version rules,
 see `agreement-settings.md`.
 
 ## From turn to recall
 
 1. **Capture.** A host hook records the user's words as `:TurnEvidence`
-   (`POST /api/turn-evidence`), and the agent admits a memory on that turn (`add_memory` with
-   `turn_evidence_uuid`). The raw memory is recallable straight away, through the ranked items
-   and `source_memories`.
+   (`POST /api/turn-evidence`). A memory the agent saves is recallable straight away, through the
+   ranked items and `source_memories`. Linking the two is a separate step that
+   [some values need](default-features.md#why-a-feature-can-be-on-and-do-nothing).
 2. **Pass.** A consolidation pass reads each lane's turns past that lane's durable cursor. It
    writes assertions and rebuilds the affected Views. Lanes run in this order: scalar, counting.
 3. **Recall.** Once the View exists, `recall_memories` returns a verdict in `authority_layer`,
@@ -46,7 +49,13 @@ backlog after one.
 - `dirty_after`: scalar user turns left to read, from the scalar lane's cursor at the configured
   perceiver version. False when the scalar lane is off (nothing would consume that work).
 - `counting_dirty_after`: counting turns left (null when counting is off).
-- `scalar_repair_pending`: scalar subjects still waiting for a View rebuild.
+- `scalar_repair_pending`: stored readings the pass could not yet match to one known subject, so
+  no View shows them. Later passes try again.
+- `scalar_rebuilds_failed` and `counting_rebuilds_failed`: subjects whose Views did not rebuild
+  after their turns were read, in the retry of pending rebuilds or after a counting setting
+  changed, so recall may still show the old value. A namespace whose subjects could not all be
+  tried after a setting change adds one. Either one above zero makes `ok` false. The scalar
+  lane's later repairs after a deletion or a merge do not change the count.
 
 Gaps:
 - `GET /api/phase3/status` `dirty` has the same meaning as `dirty_after` (scalar turns left to
@@ -77,7 +86,8 @@ Gaps:
 ## Opting out
 
 To turn a lane off, set its flag to `false`, then restart the backend and the stdio bridge. Its
-authority stops too.
+authority stops too. For the other features that are on by default, see
+[turning off a default](default-features.md).
 
 | Lane | Lane flag | Authority |
 |---|---|---|
@@ -85,8 +95,9 @@ authority stops too.
 | Counting | `MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED` (needs scalar) | counted Views are hidden from recall when counting is off |
 
 What happens (E2E-18):
-- **The lane stops.** A pass makes no model calls for it, and its stored Views and assertions
-  stay as they were. Turning a lane off is not a rollback.
+- **The lane stops.** A pass makes no model calls for it, and its stored assertions stay as they were.
+  Turning a lane off is not a rollback. With scalar off, stored Views stay too. With only counting off,
+  later passes remove the counted Views, and turning it on rebuilds them (E2E-18 does not cover counting).
 - **Authority stops with its lane.** Authority is applied only while its lane flag is on
   (`config/authority_gates.py`). The stored Views no longer update, so serving them as current
   would give a changed value its old number. Recall serves ordinary memories instead.
@@ -113,11 +124,22 @@ Entities are shared: one entity can be supported by many memories. One only the 
 supports is deleted. One other memories also support is kept, its summary and fact text are blanked
 and it is flagged for re-derivation from the remaining sources.
 
-Two limits remain. Data stored before provenance was recorded cannot be matched to the memory, so
+These limits remain. Data stored before provenance was recorded cannot be matched to the memory, so
 it is left in place and the reply says `erased_incomplete`; the same reply covers other steps that
 could not finish, such as sidecar rows that could not be addressed. And nothing yet checks that a
-model-written paraphrase of the erased memory does not survive in re-derived text. To remove
-everything, delete the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier).
+model-written paraphrase of the erased memory does not survive in re-derived text. Text that
+reached another memory through an older chain of merges, or through a duplicate merge, can stay
+there if it was rewritten along the way (#902). Erases that ran before the fix are not repaired, so
+a compressed or woken-up memory saved earlier can still repeat the erased text. Older processed
+copies of an erased memory can stay when their name was changed, when they are copies of captured
+messages, when a namespace erase left them, or when the erase kept no record (#883). Claims erased
+before the fix can still be read again from their source turn (#903); erasing a claim or an entity now marks that turn and
+stops the reread.
+
+Deleting the whole namespace (`DELETE /api/namespace/{namespace}`, operator tier) removes the most.
+It now purges history text of items that already left the namespace, but it leaves history that
+cannot be matched to a namespace, because only the uuid is stored (#895). The
+full list is in [what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet).
 
 ## Known limitation: source grounding by scalar kind
 

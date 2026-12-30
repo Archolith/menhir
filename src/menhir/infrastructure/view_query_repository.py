@@ -12,9 +12,17 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from menhir.domain.namespace import namespace_group_id_error, tenant_scope_params
+from menhir.domain.namespace import namespace_group_id_error, normalize_namespace, tenant_scope_params
 from menhir.domain.recall_visibility import default_recall_visibility_cypher
+from menhir.infrastructure.publish_fence import (
+    GATE_CYPHER,
+    GateFence,
+    NewText,
+    gate_from_rows,
+    read_gate_fence,
+)
 from menhir.infrastructure.cypher_dialect import dialect_for
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 
 try:  # neo4j is a hard runtime dep; guard the import so unit imports without the driver still load.
     from neo4j.exceptions import ConstraintError as _Neo4jConstraintError
@@ -64,6 +72,19 @@ class _ScalarViewIdentityPreflight(Enum):
 
 
 class ViewQueryRepositoryMixin:
+    def read_gate_fence(self, namespace: str | None) -> GateFence:
+        """The erase epoch and open-erase count of ``namespace``'s fence (ADR 0028). Read it
+        before loading the text a View will copy, and pass the epoch to that write."""
+        from menhir.infrastructure.graph_write_plan import GraphWritePlan
+
+        key = normalize_namespace(namespace)
+        if isinstance(self.neo4j, GraphWritePlan):
+            # A plan refuses writes after an undeclared read; a declared one is checked again
+            # inside the command, so an erase in between rolls the whole commit back.
+            return gate_from_rows(self.neo4j.snapshot(
+                GATE_CYPHER, {"namespace_key": key}, order_by=("epoch",)))
+        return read_gate_fence(self.neo4j, key)
+
     def _preflight_scalar_view_identity(
         self, *, trusted_namespace: str, candidate_view_keys: tuple[str, ...],
     ) -> _ScalarViewIdentityPreflight:
@@ -137,8 +158,11 @@ class ViewQueryRepositoryMixin:
 
     def list_counters(self, *, namespace: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         ns_filter = "AND n.group_id = $ns" if namespace is not None else ""
+        # The erase gate runs before ORDER BY and the page limit, so a counter an erase covers
+        # cannot take a slot on the page.
         rows = self.neo4j.execute(
-            f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter} "
+            f"MATCH (n:Entity {{view_kind:'counter'}}) WHERE coalesce(n.view_current, true) {ns_filter}"
+            f"{row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.view_subject AS subject, n.qs_counter AS counter, n.view_value AS value, "
             "toString(n.valid_at) AS valid_at ORDER BY n.view_value DESC LIMIT $limit",
             {"ns": (namespace or ""), "limit": int(limit)},
@@ -148,8 +172,10 @@ class ViewQueryRepositoryMixin:
     def history(self, *, subject: str, counter: str, namespace: str | None = None
                 ) -> list[dict[str, Any]]:
         """Full value history for a counter (current + superseded), newest first."""
+        # The erase gate precedes the read so a covered row of the history is never returned.
         rows = self.neo4j.execute(
             "MATCH (n:Entity {view_key:$k}) "
+            f"{row_erasure_gate_cypher('n', 'n')}"
             "RETURN n.view_value AS value, coalesce(n.view_current, true) AS current, "
             "toString(n.valid_at) AS valid_at, toString(n.expired_at) AS expired_at "
             "ORDER BY n.valid_at DESC",
@@ -160,7 +186,8 @@ class ViewQueryRepositoryMixin:
     # ------------------------------------------------------------------ timeline API
 
     def record_timeline(
-        self, *, subject: str, entries: list[dict[str, Any]], namespace: str | None = None,
+        self, *, subject: str, entries: list[dict[str, Any]], read_epoch: int | NewText,
+        namespace: str | None = None,
         source: str = "consolidation", source_confidence: float = 0.6,
         name_embedding: list[float] | None = None,
     ) -> dict[str, Any]:
@@ -169,7 +196,7 @@ class ViewQueryRepositoryMixin:
         generic path — same node shape and supersession as a counter; only the value slot differs."""
         norm = _normalize_entries(entries)
         res = self.record(
-            "timeline", subject=subject, namespace=namespace, source=source,
+            "timeline", subject=subject, namespace=namespace, source=source, read_epoch=read_epoch,
             source_confidence=source_confidence, name_embedding=name_embedding, entries=norm,
         )
         res["count"] = int(res.get("view_value") or 0)
@@ -183,7 +210,7 @@ class ViewQueryRepositoryMixin:
 
     def record_metric(
         self, *, subject: str, counter: str, value: float, receipt_op_id: str,
-        namespace: str | None = None, valid_at: str | None = None,
+        read_epoch: int | NewText, namespace: str | None = None, valid_at: str | None = None,
         source: str = "instrumentation", source_confidence: float = 0.6,
         audit: dict[str, Any] | None = None, node_uuid: str | None = None,
     ) -> dict[str, Any]:
@@ -220,7 +247,7 @@ class ViewQueryRepositoryMixin:
             sig=kind.signature(payload), extra_props=props, audit_props=audit,
             namespace=namespace, valid_at=kind.valid_at(payload) or _now(),
             source=source, source_confidence=source_confidence,
-            episode_uuids=[], name_embedding=None,
+            episode_uuids=[], name_embedding=None, read_epoch=read_epoch,
             require_newer=kind.lww_register, view_class=ViewClass.METRIC,
             node_uuid=node_uuid,
             # Same-value fold -> no new version, but it IS a new receipt: repoint the node at it

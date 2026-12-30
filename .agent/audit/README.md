@@ -8,6 +8,7 @@ modify source.
 
 | File | What it is |
 |---|---|
+| [BLOCKERS.md](BLOCKERS.md) | Open section audit checks and the evidence needed to clear each one. |
 | `PROBE.md` | Location and usage of the canonical mechanical probe (`projects/ctharvey/cth.auditprobe`) and its synthetic test suite. |
 | `PROBE-PROTOCOL.md` | The rule binding report sections to probe checks. |
 | `MODULE-MAP.md` | The 11-module partition, exhaustive and disjoint. |
@@ -234,9 +235,69 @@ the report instead.
 4. Record the review: run `snapshot` **before** assigning finding IDs and use
    its `review_uuid` as the `<review-uuid>/Fnn` prefix. Pass every extra file
    the review actually read with `--evidence` (not files only grepped), so the
-   fingerprint covers what was reviewed. A record names a `unit` or an
+   fingerprint covers what was reviewed. Use `--evidence-for` when a file supports
+   only some of the checks (see the next section). A record names a `unit` or an
    `end_to_end_path`, never both; each `test_results` item is
-   `{command, result}` with `pass`, `fail` or `not_run`.
+   `{command, result}` with `pass`, `fail` or `not_run` and an optional `verification` field.
+
+### Limit extra evidence to the checks it supports
+
+A file passed with `--evidence` supports every check in the record. When an
+extra file supports only specific checks, list them once for that file.
+For example, to use an apply test for cancellation and retry while also
+reviewing registration, run
+
+```sh
+python -m scripts.section_audit --ref HEAD snapshot S1.1.5 --audit A01,A04,A05 --evidence-for A04,A05=tests/mcp/test_observation_apply_tool.py
+```
+
+Review the entire file for overlap before choosing codes. The generated
+`evidence.files` entry includes `audits`. If that file changes or disappears,
+only the listed checks and their finding origins become stale. This operates
+at file granularity. A file containing several tests can support many checks.
+When unsure, keep the file shared. If a review is split across several
+records, leave the file out of any record whose checks did not rely on it.
+
+Do not file a record with `audits` on an evidence file until the
+`archolith-sme-mcp` server accepts that field. Older versions reject the
+record and report every check in that unit as `unknown`.
+
+The unit's owned files, watches, registered tests and the automatic test
+dependency set remain shared. Caller changes, taxonomy and unit definition
+checks still apply across the review. Historical evidence must be authentic
+even for files scoped to other checks. Existing records retain their original
+scope. File a superseding review after inspecting the changes and rerunning
+the relevant tests. Never edit a prior record to narrow its scope.
+
+### Before filing a blocked test
+
+Run the exact pytest node locally on a clean checkout of the reviewed commit.
+Pass the observed outcome to snapshot. Use `--local-result pass` for a local
+pass (`verified-local`) or `--local-result fail` for a real failure. Neither
+looks up CI. The command records the attempt you report. It does not run pytest.
+
+When the environment prevents execution, use `blocked` with the required job
+name prefix. For example, after Windows denies junction creation, run
+
+```sh
+python -m scripts.section_audit --ref HEAD snapshot S1.1.4 --audit A07 --test tests/test_observation_scan.py::test_junction_directory_is_omitted_and_not_counted_as_a_file --local-result blocked --ci-job "offline-shard (windows-latest, py3.12,"
+```
+
+The authenticated GitHub CLI searches the ten most recent completed tests
+runs. A successful same-repository job must show the exact passed node and
+a single checkout SHA. For a different SHA the Git blobs must match for
+every snapshot file, including the test, static imports, package initializers,
+shared conftests and their direct imports, tracked pytest settings, lockfile
+and workflow. Add `--evidence PATH` for dynamic dependencies, fixture internals,
+service configuration and test data. Check the actual backend and version
+before giving credit for a live test.
+
+Review the returned test result. `verified-ci` includes the job URL and tested
+commit. A matching failed assertion remains a failure. If evidence is missing
+or ambiguous, check `unknowns` and keep the test blocked until verified.
+The reviewer still decides the audit verdict. A passing node only covers
+its own assertions. Preserve the evidence files when filing so later changes
+make the review stale.
 
 ### Filing a finding
 

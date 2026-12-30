@@ -1,4 +1,4 @@
-"""MCP event, lab-run, failure, and episode-task telemetry operations."""
+"""MCP event, failure, and episode-task telemetry operations."""
 
 from __future__ import annotations
 
@@ -11,14 +11,12 @@ from menhir.infrastructure.telemetry.event_store_failures import (
     _EventStoreFailuresMixin,
     _clamp_fetch_limit,
 )
-from menhir.infrastructure.telemetry.event_store_lab_runs import _EventStoreLabRunsMixin
 
 logger = logging.getLogger(__name__)
 
 
 # Cohesive method families live in the event_store_* sibling modules beside this facade.
 class TelemetryEventStoreMixin(
-    _EventStoreLabRunsMixin,
     _EventStoreFailuresMixin,
     _EventStoreEpisodesMixin,
 ):
@@ -98,7 +96,7 @@ class TelemetryEventStoreMixin(
             conn.commit()
 
     def fetch_recent(self, limit: int = 50) -> list[dict[str, Any]]:
-        """Fetch the most recent MCP events for the explorer display, up to 500."""
+        """Fetch the most recent MCP events newest first, up to 500."""
 
         self._ensure_ready()
         with self._connect() as conn:

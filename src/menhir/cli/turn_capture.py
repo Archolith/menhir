@@ -71,20 +71,13 @@ _HARNESS_TAGS = (
     "command-args",
 )
 
-#: Balanced block. The backreference pins the close tag to the tag that opened it, so a stray
-#: `</command-args>` cannot terminate a `<system-reminder>` and swallow the user's words with it.
-_HARNESS_BLOCK_RE = re.compile(
-    r"<(" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*?</\1\s*>",
-    re.DOTALL | re.IGNORECASE,
-)
-
-#: An opened-but-never-closed harness block, stripped to end-of-prompt. Observed in the wild: 6 of 469
-#: captured notifications arrived truncated mid-block. Treating the remainder as harness text can cost
-#: a turn if a user ever literally types `<system-reminder>`; treating it as user text costs a stored
-#: falsehood. Dropping a turn is recoverable, wrong provenance is not, so this errs toward dropping.
-_HARNESS_UNCLOSED_RE = re.compile(
-    r"<(?:" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*\Z",
-    re.DOTALL | re.IGNORECASE,
+#: Group 1 marks a close tag. Only openers accept attributes. A close must match the whole name.
+#: Matched one tag at a time so nesting can be tracked with a stack: a lazy `.*?` pairing let an
+#: inner `</task-notification>` close the outer block and release the rest of the notification as if
+#: the user had typed it.
+_HARNESS_TAG_RE = re.compile(
+    r"<(/)?(" + "|".join(_HARNESS_TAGS) + r")(?(1)\s*|(?=[\s/>])[^<>]*)>",
+    re.IGNORECASE,
 )
 
 
@@ -99,12 +92,44 @@ def strip_harness_blocks(text: str) -> str:
 
     Substitutes a space rather than empty string so removing a mid-sentence block cannot fuse the
     words on either side of it into one.
+
+    Single pass over the tags with a stack of open wrappers, so same-tag nesting closes innermost
+    first and mixed nesting is tracked per tag. A close tag that does not match the wrapper on top
+    of the stack is ignored rather than ending the block: releasing machine text as user text is the
+    one failure this function exists to prevent. An opened-but-never-closed wrapper is observed in
+    the wild (6 of 469 captured notifications arrived truncated mid-block), and its tail is dropped
+    to end-of-prompt: dropping a turn is recoverable, wrong provenance is not.
     """
     if not text:
         return ""
-    out = _HARNESS_BLOCK_RE.sub(" ", text)
-    out = _HARNESS_UNCLOSED_RE.sub(" ", out)
-    return out.strip()
+    chunks: list[str] = []
+    stack: list[str] = []
+    cursor = 0
+    for match in _HARNESS_TAG_RE.finditer(text):
+        is_close = bool(match.group(1))
+        name = match.group(2).lower()
+        if match.group().endswith("/>"):
+            if not stack:
+                chunks.extend((text[cursor:match.start()], " "))
+                cursor = match.end()
+            continue
+        if stack:
+            if not is_close:
+                stack.append(name)
+            elif name == stack[-1]:
+                stack.pop()
+                if not stack:
+                    chunks.append(" ")
+                    cursor = match.end()
+            continue  # a mismatched close inside a block must not release the block's text
+        if is_close:
+            continue  # a stray close tag with nothing open is the user's own text, left in place
+        chunks.append(text[cursor:match.start()])
+        stack.append(name)
+        cursor = match.end()
+    # An empty stack means every wrapper closed; a non-empty one is a truncated tail, dropped whole.
+    chunks.append(" " if stack else text[cursor:])
+    return "".join(chunks).strip()
 
 
 def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
@@ -145,7 +170,7 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
     if not is_candidate:
         return None
     # Write where the recall hook reads: its --workspace, else MENHIR_TURN_NAMESPACE, else the default
-    # silo; unlike the script producer it never uses the cwd folder name. A client pin overrides all
+    # silo; never the cwd folder name (the scripts in scripts/hooks do the same). A client pin overrides all
     # three in `_open_recorder`.
     namespace = (
         (namespace or "").strip()
@@ -172,11 +197,11 @@ def build_capture_record(hook_input: dict, namespace: str | None = None) -> dict
 
 
 def _open_remote_recorder(
-    backend_url: str, api_key: str, pin: str | None
+    backend_url: str, api_key: str, client_name: str, pin: str | None
 ) -> tuple[Callable[..., Any], Callable[[], None]]:
     from menhir.cli._backend_context import BackendContextBuilder
 
-    client = BackendContextBuilder(backend_url, api_key=api_key)
+    client = BackendContextBuilder(backend_url, api_key=api_key, client_name=client_name)
 
     def record_remote(**kwargs: object) -> object:
         if pin:
@@ -184,6 +209,38 @@ def _open_remote_recorder(
         return client.record_turn_evidence(**kwargs)
 
     return record_remote, lambda: None
+
+
+class _CaptureStoreBusy(RuntimeError):
+    """The local embedded store is owned by another process."""
+
+
+def _capture_failure_hint(err: BaseException) -> str:
+    """Use fixed guidance only. Driver messages may contain prompts or credentials."""
+    from menhir.domain.erased_write import ErasedWriteRefusedError, erased_write_refusal_from_code
+
+    if isinstance(err, _CaptureStoreBusy):
+        return "embedded store busy, set MENHIR_BACKEND_URL or stop the server"
+    env_hint = "Set ENV_FILE to an absolute path for Menhir hooks."
+    if type(err) is ValueError and len(err.args) == 1 and type(err.args[0]) is str and err.args[0] == env_hint:
+        return env_hint
+    if isinstance(err, ErasedWriteRefusedError) and type(err.code) is str:
+        refusal = erased_write_refusal_from_code(err.code, None)
+        if refusal is not None:
+            return f"ErasedWriteRefusedError: {refusal}"
+    return type(err).__name__
+
+
+def _release_unowned_store(store: object) -> None:
+    """Release a store whose owner was never built; no-op when there is none."""
+    if store is None:
+        return
+    from menhir.infrastructure.graph_backend import release_graph_store
+
+    try:
+        release_graph_store(store)
+    except Exception as exc:  # noqa: BLE001 - cleanup must not mask capture outcome
+        logger.debug("menhir capture: graph store release failed (%s)", type(exc).__name__)
 
 
 def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
@@ -200,6 +257,7 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
         acquire_graph_store_ownership,
         is_store_busy_error,
         open_graph_store,
+        release_graph_store,
         selected_graph_backend,
     )
 
@@ -210,22 +268,26 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
     backend_url = (settings.backend_url or "").strip().rstrip("/")
 
     if backend_kind == "falkor" and backend_url:
-        return _open_remote_recorder(backend_url, settings.api_key, pin)
+        return _open_remote_recorder(
+            backend_url, settings.api_key, settings.mcp_client_name, pin
+        )
 
+    store: Any = None
     try:
         store = open_graph_store(settings)
         if backend_kind == "falkor":
             acquire_graph_store_ownership(store)
+        adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
     except Exception as exc:
+        # An opened store without a built owner would leak the db (and its file lock).
+        _release_unowned_store(store)
         if backend_kind == "falkor" and is_store_busy_error(exc):
-            raise RuntimeError(
+            raise _CaptureStoreBusy(
                 "Embedded FalkorDBLite store is exclusively owned by a running Menhir server. "
                 "Set MENHIR_BACKEND_URL (e.g. http://127.0.0.1:8765) so CLI hooks route through "
                 "the owning runtime, or stop the server for offline direct access."
             ) from exc
         raise
-
-    adapter = build_graph_adapter(store, settings, extensions=resolve_graph_extensions(None))
 
     def record(**kwargs: object) -> object:
         if pin:
@@ -234,11 +296,10 @@ def _open_recorder() -> tuple[Callable[..., Any], Callable[[], None]]:
 
     def close() -> None:
         try:
-            closer = getattr(store, "close", None)
-            if callable(closer):
-                closer()
-        except Exception:
-            logger.debug("menhir capture: graph store close failed", exc_info=True)
+            if callable(getattr(store, "close", None)):
+                release_graph_store(store)
+        except Exception as exc:  # noqa: BLE001 - cleanup must not mask capture outcome
+            logger.warning("menhir capture: graph store close failed (%s)", type(exc).__name__)
 
     return record, close
 
@@ -251,7 +312,7 @@ CAPTURE_DEADLINE_S = 5.0
 
 
 def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: float) -> bool:
-    """Run open+record+close on a daemon thread; False (turn not recorded) past the deadline.
+    """Run open+record+close on a daemon thread; False (outcome unknown) past the deadline.
 
     A stuck connection is abandoned with the thread when the hook process exits."""
     outcome: dict[str, BaseException | None] = {}
@@ -272,12 +333,10 @@ def _record_with_deadline(opener: Opener, kwargs: dict[str, Any], deadline_s: fl
     worker.start()
     worker.join(deadline_s)
     if "error" not in outcome:
-        print(f"menhir capture: not recorded (no answer within {deadline_s:g}s)", file=sys.stderr)
+        print(f"menhir capture: outcome unknown (no answer within {deadline_s:g}s)", file=sys.stderr)
         return False
     if outcome["error"] is not None:
-        err = outcome["error"]
-        detail = " ".join(str(err).split())[:240]
-        suffix = f"{type(err).__name__}: {detail}" if detail else type(err).__name__
+        suffix = _capture_failure_hint(outcome["error"])
         print(f"menhir capture: not recorded ({suffix})", file=sys.stderr)
         return False
     value = result.get("value")
@@ -304,10 +363,10 @@ def run_capture(
     Never writes to stdout (a UserPromptSubmit hook's stdout is injected into the user's prompt),
     never raises, and gives up after ``deadline_s``."""
     stdin = stdin if stdin is not None else sys.stdin
-    isatty = getattr(stdin, "isatty", None)
-    if callable(isatty) and isatty():
-        return False
     try:
+        isatty = getattr(stdin, "isatty", None)
+        if callable(isatty) and isatty():
+            return False
         hook_input = json.load(stdin)
     except Exception as exc:
         print(f"menhir capture: stdin parse failed ({type(exc).__name__})", file=sys.stderr)

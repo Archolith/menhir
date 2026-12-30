@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -306,3 +307,40 @@ def test_phase_one_constraint_duplicates_counts_complete_key_groups(
     finally:
         for label in (artifact_label, identity_label):
             named_operation_store.execute(f"MATCH (n:`{label}`) DELETE n")
+
+
+@pytest.mark.online
+@pytest.mark.asyncio
+async def test_scheduler_start_publishes_an_extension_projection(
+    named_operation_store: Neo4jRepository | FalkorLiteRepository, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from menhir.config import MemorySettings
+    from menhir.core import runtime as runtime_mod
+    from menhir.core.bootstrap import build_memory_services
+    from menhir.services.projection_reconciliation import ProjectionWorkerRegistration
+    from menhir.services.scalar_projection_definition import SCALAR_STATE_PROJECTION
+
+    definition = replace(SCALAR_STATE_PROJECTION, definition_id=f"parity-{uuid4().hex}")
+    monkeypatch.setattr(runtime_mod._state, "scheduler", None)
+    monkeypatch.setattr(runtime_mod.MaintenanceScheduler, "start", AsyncMock())
+    monkeypatch.setattr(
+        runtime_mod.MaintenanceScheduler, "status_snapshot", lambda _self: {"running": True}
+    )
+    built = build_memory_services(
+        MemorySettings(
+            local_llm_embed_model="test-embedding",
+            artifact_reconcile_mode="off", structure_watcher_enabled=False,
+        ),
+        graph_repository=named_operation_store,
+        projection_registrations=(
+            ProjectionWorkerRegistration(definition, lambda _tx, _token: "hash", semantic_hash="h1"),
+        ),
+    )
+
+    scheduler = await runtime_mod._start_scheduler(built)
+
+    (lane,) = scheduler._projection_lanes
+    assert list(lane._jobs) == [f"reconcile_projection:{definition.definition_id}"]
+    queue = build_graph_backend(named_operation_store).projection_lifecycle()
+    (report,) = queue.preparation_reports(definition_id=definition.definition_id)
+    assert (report["definition_id"], report["state"]) == (definition.definition_id, "done")

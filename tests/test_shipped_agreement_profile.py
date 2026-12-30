@@ -145,8 +145,8 @@ def test_shipped_perceiver_versions_rank_so_a_bump_can_supersede() -> None:
     assert perceiver_rank("v3") > perceiver_rank("v2.1") > perceiver_rank("v2")
     # Counting compares the version string for equality, so suffixes are fine there.
     assert effective_counting_perceiver_version("v1", False, match=False) == "v1"
-    assert effective_counting_perceiver_version("v1", True, match=False) == "v1+x2"
-    assert effective_counting_perceiver_version("v1") == "v1+x2+m"
+    assert effective_counting_perceiver_version("v1", True, match=False) == "v1+x3"
+    assert effective_counting_perceiver_version("v1") == "v1+x3+m"
 
 
 @pytest.mark.unit
@@ -182,7 +182,7 @@ def test_runtime_scheduler_receives_the_frozen_profile(monkeypatch: pytest.Monke
     assert {name: captured[name] for name in SCHEDULER_KWARGS} == SCHEDULER_KWARGS
     # A retired switch is never passed as off; omitted means the scheduler default (on).
     assert {name: captured.get(name, on) for name, on in ALWAYS_ON_SCHEDULER.items()} == ALWAYS_ON_SCHEDULER
-    assert chat_kwargs == {"model": None, "max_tokens": 8192, "disable_reasoning": False}
+    assert chat_kwargs == {"model": None, "max_tokens": 8192, "disable_reasoning": False, "timeout_s": 120.0}
 
 
 @pytest.mark.unit
@@ -263,7 +263,7 @@ def test_counting_version_stamp_agrees_between_api_dirty_check_and_scheduler() -
 
     settings = dataclasses.replace(
         _scalar_on(), personal_memory_counting_enabled=True)
-    expected = f"{settings.personal_memory_counting_perceiver_version}+x2+m"
+    expected = f"{settings.personal_memory_counting_perceiver_version}+x3+m"
 
     seen: dict[str, object] = {}
 

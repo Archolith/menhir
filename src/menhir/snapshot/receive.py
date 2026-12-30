@@ -310,18 +310,19 @@ class StagingReceiver:
         # future threadpool dispatch -- both read "one slot free" and both take it, and every quota
         # here becomes advisory. Writing first makes the reservation durable and visible to every
         # other process before this one decides whether it may keep it.
-        self._write_record(record)
-        (self._dir(record.upload_id) / "blob").touch()
         try:
+            self._write_record(record)
+            (self._dir(record.upload_id) / "blob").touch()
             self._verify_reservation(record)
-        except ReceiveError:
-            # Back out our own reservation only. A racer that crashes between the write and this
-            # verification leaves a RECEIVING record, which the inactivity TTL already reclaims --
-            # the same path as any abandoned upload, so this adds no new class of leak. That is
-            # the reason for reserve-then-verify rather than a lock file: a crashed lock holder
-            # would block every future begin until someone noticed.
+        except (ReceiveError, OSError) as exc:
+            # Only this attempt owns the newly claimed directory. Roll it back even if the
+            # disk filled after record.json became visible, before a caller got an upload id.
             self._remove(record.upload_id)
-            raise
+            if isinstance(exc, ReceiveError):
+                raise
+            raise ReceiveError(
+                ERR_DISK_BUDGET, "could not reserve staging storage; retry later"
+            ) from None
         return record
 
     def _claim_upload_dir(self) -> str:

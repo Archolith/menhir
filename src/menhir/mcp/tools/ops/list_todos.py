@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from menhir.core.tenancy import SHARED_READ_ONLY_MARK, read_only_for_scope
 from menhir.infrastructure.todo_repository import TODO_STALE_AFTER_DAYS
 from menhir.mcp.telemetry.tracker import McpToolRefusal
 from menhir.mcp.tools.base import BaseTextTool
@@ -19,7 +20,9 @@ async def list_todos(status: str = "open", limit: int = 25, namespace: str = "")
         status: "open" (default) or "closed".
         limit: Max rows to return (default 25, max 200).
         namespace: Optional silo to scope to. Empty lists every silo. Supplying
-                   one narrows to that silo plus the shared "default" bucket.
+                   one narrows to that silo plus the shared "default" bucket;
+                   shared todos are marked read-only, since a scoped close,
+                   resolve, reopen or supersede refuses them.
 
     Returns:
         Formatted list of TODOs with uuid, priority, code ref, and content.
@@ -59,6 +62,7 @@ class ListTodosTool(BaseTextTool):
 
         truncated_any = False
         supersedes_any = False
+        shared_any = False
         stale_count = sum(1 for r in rows if r.get("stale"))
         if stale_count:
             lines.append(
@@ -87,12 +91,22 @@ class ListTodosTool(BaseTextTool):
             prior = (
                 f" | refile of {n_prior} earlier todo(s)" if n_prior else ""
             )
-            lines.append(f"[{tag}] uuid={uuid}{ref} — {snippet}{stale_marker}")
+            # #941: a scoped read includes the shared default silo, but a scoped write needs
+            # the todo in exactly the caller's namespace, so mark what this caller cannot change.
+            shared = read_only_for_scope(row.get("namespace"), namespace)
+            shared_any = shared_any or shared
+            shared_marker = f" {SHARED_READ_ONLY_MARK}" if shared else ""
+            lines.append(f"[{tag}] uuid={uuid}{ref} — {snippet}{stale_marker}{shared_marker}")
             lines.append(f"        created: {created} | closed: {closed}{due}{age_str}{prior}")
             supersedes_any = supersedes_any or bool(n_prior)
 
         if truncated_any:
             lines.append("… content above is truncated at 100 chars — get_todo(uuid) returns the full text")
+        if shared_any:
+            lines.append(
+                f"… a todo marked {SHARED_READ_ONLY_MARK} is in the shared default namespace: "
+                "this client can read it but not close, resolve, reopen or supersede it"
+            )
         if supersedes_any:
             lines.append(
                 "… a todo marked 'refile of' replaced earlier ones — get_todo(uuid) lists them, "

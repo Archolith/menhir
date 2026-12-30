@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from math import exp, log
+from math import exp, isfinite, log
 
 
 class BeliefCandidateType(str, Enum):
@@ -149,8 +149,13 @@ class BeliefEvidence:
     source_id: str | None = None
 
     def __post_init__(self) -> None:
-        if self.strength < 0:
-            raise ValueError("BeliefEvidence.strength must be >= 0")
+        if (
+            isinstance(self.strength, bool)
+            or not isinstance(self.strength, (int, float))
+            or not isfinite(self.strength)
+            or self.strength < 0
+        ):
+            raise ValueError("BeliefEvidence.strength must be a finite number >= 0")
 
 
 @dataclass(frozen=True)
@@ -194,7 +199,9 @@ class BeliefScorer:
     """
 
     def __init__(self, signal_weights: dict[EvidenceSignal, float] | None = None) -> None:
-        self._signal_weights = signal_weights or DEFAULT_SIGNAL_WEIGHTS
+        self._signal_weights = dict(
+            DEFAULT_SIGNAL_WEIGHTS if signal_weights is None else signal_weights
+        )
 
     def score(
         self,
@@ -206,7 +213,7 @@ class BeliefScorer:
     ) -> BeliefScore:
         """Score one candidate belief under the supplied evidence."""
 
-        if not 0 < prior < 1:
+        if not isfinite(prior) or not 0 < prior < 1:
             raise ValueError("prior must be between 0 and 1")
 
         log_odds = log(prior / (1 - prior))
@@ -272,27 +279,18 @@ class BeliefScorer:
     ) -> BeliefRecallPacket:
         """Group scored beliefs into LLM-facing assertion policy buckets."""
 
-        safe_to_assert: list[BeliefScore] = []
-        mention_with_uncertainty: list[BeliefScore] = []
-        conflict_set: list[BeliefScore] = []
-        do_not_assert: list[BeliefScore] = []
-
+        groups: dict[RecallBucket, list[BeliefScore]] = {bucket: [] for bucket in RecallBucket}
         for score in sorted(scores, key=lambda item: item.probability, reverse=True):
-            match score.bucket:
-                case RecallBucket.SAFE_TO_ASSERT:
-                    safe_to_assert.append(score)
-                case RecallBucket.MENTION_WITH_UNCERTAINTY:
-                    mention_with_uncertainty.append(score)
-                case RecallBucket.CONFLICT_SET:
-                    conflict_set.append(score)
-                case RecallBucket.DO_NOT_ASSERT:
-                    do_not_assert.append(score)
+            groups[score.bucket].append(score)
 
         return BeliefRecallPacket(
-            safe_to_assert=tuple(safe_to_assert),
-            mention_with_uncertainty=tuple(mention_with_uncertainty),
-            conflict_set=tuple(conflict_set),
-            do_not_assert=tuple(do_not_assert),
+            safe_to_assert=tuple(groups[RecallBucket.SAFE_TO_ASSERT]),
+            mention_with_uncertainty=tuple(groups[RecallBucket.MENTION_WITH_UNCERTAINTY]),
+            conflict_set=tuple(groups[RecallBucket.CONFLICT_SET]),
+            do_not_assert=tuple(groups[RecallBucket.DO_NOT_ASSERT]),
+            historical_only=tuple(groups[RecallBucket.HISTORICAL_ONLY]),
+            anergic_current=tuple(groups[RecallBucket.ANERGIC_CURRENT]),
+            blocked=tuple(groups[RecallBucket.BLOCKED]),
         )
 
     @staticmethod
@@ -305,7 +303,7 @@ class BeliefScorer:
     ) -> RecallBucket:
         """Map a probability/evidence profile to an assertion policy bucket."""
 
-        if head == BeliefHead.SUPERSEDED and probability >= 0.70:
+        if head == BeliefHead.SUPERSEDED and probability >= 0.55:
             return RecallBucket.DO_NOT_ASSERT
         if probability < 0.35:
             return RecallBucket.DO_NOT_ASSERT

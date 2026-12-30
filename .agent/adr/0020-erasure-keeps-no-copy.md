@@ -1,7 +1,7 @@
 # ADR 0020 — Erasure Keeps No Copy of What It Erased
 
 - **Status:** ACCEPTED retrospectively (2026-12-18). Shipped by CF-165 and the erasure rebuild;
-  always on.
+  always on. Amended 2026-12-21.
 - **Date:** 2026-12-18
 - **Deciders:** ctharvey
 - **Related:** [ADR 0006](0006-recoverable-sagas-for-cross-store-mutations.md),
@@ -42,10 +42,12 @@ erased subject a moment later.
 4. **A denylist stops late writers.** Closure subjects of an explicit erase go into
    `erased_subject_denylist`. Generated triggers on each content table and column make an insert or
    update for that subject a silent no-op in the same SQLite transaction, while still letting the
-   erase's own blanking write through. The saga journal tables are never triggered.
+   erase's own blanking write through. The saga journal tables are never triggered. Amended
+   2026-12-26 for `mcp_events` inserts, below.
 5. **Legacy rows are handled only where provable.** `menhir erasure-backfill` fills subject lineage
    where it can be derived (merge-audit rows whose survivor still exists). Rows that can't be tied to
    a subject are never assigned one by guesswork; redacting them is a separate opt-in with a dry run.
+   Amended 2026-12-26 for `mcp_events`, below.
 
 ## Considered alternatives
 
@@ -67,7 +69,8 @@ retention or assignment based on guesswork.
 
 ## Consequences
 
-- Erased ids stay in `erasure_subjects` permanently; that is the only trace.
+- Erased ids stay in `erasure_subjects` permanently; that is the only trace, apart from the ones the
+  amendments below add.
 - Compaction rewrites the sidecar file on an hourly schedule; a busy run changes nothing and retries.
 - Adding a content-bearing column requires classifying it, or the test fails.
 - Known gaps: log files and backups are not touched by erasure, and journal and audit tables keep
@@ -84,6 +87,25 @@ retention or assignment based on guesswork.
 - `src/menhir/services/erasure_coordinator.py`
 - `tests/test_erasure_subjects.py`, `tests/test_sidecar_erasure_inventory.py`,
   `tests/test_sidecar_physical_erasure.py`, `tests/test_erasure_backfill.py`
+
+## Amendment 2026-12-21: digests of erased retry keys are kept
+
+[ADR 0028](0028-one-write-admission-for-erased-sources.md) adds a second permanent trace. An erase
+will record the SHA-256 digests of the retry keys it deletes as `ErasedRetryKey` graph nodes, so a
+late retry cannot restore the text. They hold no text. A digest derived from a turn's text can
+confirm a guess at that text for someone who has the database and knows the session details. Once
+this ships ([#1345](https://github.com/Archolith/menhir/issues/1345)), the ids in `erasure_subjects`
+are no longer the only trace.
+
+## Amendment 2026-12-26: the call log
+
+- **A call that names an erased id keeps its row** (#892). In `mcp_events` the insert trigger blanks
+  the text columns instead of dropping the row, so the log still shows that the erase ran. The row
+  holds the erased id, times and outcome until normal retention removes it.
+- **Call text with no key is cleared once, without the opt-in** (#894). Rows older versions wrote
+  with no node, namespace or session leave every later erase incomplete. The first open nulls their
+  `payload_preview` and `error`, including rows an operator had accepted with a waiver. The
+  `pre-cf29` stamp in `session_id` is not a key.
 
 ## Non-goals
 

@@ -23,6 +23,7 @@ applies while the scalar lane is on (see `personal-memory-readiness.md`).
 | Counting match-decide vote | k=3, threshold 2/3 | fixed (`domain/count_decide.py`) |
 | Sampling temperature | 0.7 | fixed (`make_sync_chat`) |
 | Max tokens per call | 8192 | `..._CONSOLIDATION_MAX_TOKENS` |
+| Time limit per model call | 120 s (0 = the general 30 s limit) | `..._CHAT_TIMEOUT_S` |
 | Reasoning disabled | no | `..._CONSOLIDATION_DISABLE_REASONING` |
 | Chat model | the global chat model | `..._CHAT_MODEL` |
 | Model calls per scheduled pass | 300 | `..._CONSOLIDATION_CALL_BUDGET` |
@@ -42,7 +43,7 @@ scheduled pass uses the 300-call budget.
 | Scalar threshold | 1.0 | 2/3 | 2/3 |
 | Reconcile attribute / scope / subject | off | on (fixed) | on |
 | Scalar lane | off | on | on (env) |
-| Scalar View authority (effective only while the lane is on) | off | on | on (env) |
+| Scalar View authority (effective only while the lane is on; it hides no older fact) | off | on | on (env) |
 | Chat model | global | global | set by env |
 
 The 2/3 profile was not imported from the bench silently. The owner chose it on 2026-09-28
@@ -97,7 +98,7 @@ bump the scalar perceiver version (see below).
    lower-version runner cannot make a reading current on that turn again. A downgrade and a
    rank-0 version retire nothing. If a retired reading's View fails to rebuild, the cursor does
    not move past the page, and the next read rebuilds it.
-5. **Counting.** The counting lane compares versions for equality, so suffixed versions (`v1+x2`)
+5. **Counting.** The counting lane compares versions for equality, so suffixed versions (`v1+x3`)
    are fine there. Prior-version occurrences stay counted until the new reading of their turn is
    stored, and are then retired. Counting reads only turns the scalar lane has finished at the
    scalar version in effect, so a scalar bump pauses counting until the scalar re-read catches up.

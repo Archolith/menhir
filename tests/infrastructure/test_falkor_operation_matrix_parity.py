@@ -1077,11 +1077,49 @@ def test_structure_scan_binding_anchoring_dirty_and_stale_parity(
     )
     assert dirty_n == 1
 
-    known, unknown_n = backend.mark_structure_files_dirty_unknown_project(
+    known, unknown_n, matched_proj = backend.mark_structure_files_dirty_unknown_project_detail(
         ["src/service.py"], f"unknown-{uuid4().hex[:6]}", "edit", "hash2", now_iso, "pytest"
     )
     assert known is False
     assert unknown_n == 1
+    assert matched_proj == proj_name
+
+    # Unscoped (project=None) ambiguous path present in two projects marks nothing on both engines.
+    other_proj = f"other-proj-{uuid4().hex[:6]}"
+    shared_path = f"shared-{uuid4().hex[:6]}.md"
+    matrix_store.execute(
+        """
+        CREATE (:Entity {uuid: $u1, structure_role: 'file', structure_project: $p1,
+                          structure_path: $path, name: 'shared1'})
+        CREATE (:Entity {uuid: $u2, structure_role: 'file', structure_project: $p2,
+                          structure_path: $path, name: 'shared2'})
+        """,
+        {"u1": f"sf1-{uuid4().hex}", "u2": f"sf2-{uuid4().hex}",
+         "p1": proj_name, "p2": other_proj, "path": shared_path},
+    )
+    assert backend.mark_structure_files_dirty(
+        [shared_path], None, "edit", "hash3", now_iso, "pytest"
+    ) == 0
+
+    alias = f"alias-{uuid4().hex[:6]}"
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        [shared_path], alias, "edit", "ambiguous", now_iso, "pytest"
+    ) == (False, 0, None)
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        [f"absent-{uuid4().hex}.py"], alias, "edit", "absent", now_iso, "pytest"
+    ) == (False, 0, None)
+    assert backend.mark_structure_files_dirty_unknown_project_detail(
+        ["src/service.py"], other_proj, "edit", "refused", now_iso, "pytest"
+    ) == (True, 0, None)
+    assert matrix_store.execute(
+        "MATCH (f:Entity {structure_role: 'file', structure_path: $path}) "
+        "WHERE f.structure_dirty = true RETURN count(f) AS dirty",
+        {"path": shared_path},
+    )[0]["dirty"] == 0
+    assert matrix_store.execute(
+        "MATCH (f:Entity {uuid: $uuid}) RETURN f.last_event_after_hash AS hash",
+        {"uuid": file_uuid},
+    )[0]["hash"] == "hash2"
 
     dirty_rows = backend.list_dirty_files(project=proj_name)
     assert [row["path"] for row in dirty_rows] == ["src/service.py"]

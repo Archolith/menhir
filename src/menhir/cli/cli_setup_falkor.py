@@ -28,20 +28,20 @@ def _falkor_platform_note() -> str | None:
     """Return a blocking error when embedded FalkorDBLite cannot run on this platform, else None."""
 
     if sys.platform == "win32":
-        return "Embedded FalkorDBLite requires Linux (glibc >= 2.39) or WSL2 (macOS is untested); use Neo4j on native Windows."
+        return "Embedded FalkorDBLite requires Linux (glibc >= 2.34) or WSL2 (macOS is untested); use Neo4j on native Windows."
     if sys.platform.startswith("linux"):
         libc, version = platform.libc_ver()
         if libc != "glibc":
             detected = libc or "unknown/musl"
             return (
-                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.39; "
+                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.34; "
                 f"this Linux system reports {detected!r}. Use Neo4j instead."
             )
         match = re.search(r"(\d+)\.(\d+)", version)
         parsed = (int(match.group(1)), int(match.group(2))) if match else (0, 0)
-        if parsed < (2, 39):
+        if parsed < (2, 34):
             return (
-                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.39; "
+                f"falkordblite=={FALKOR_REQUIRED_VERSION} requires glibc >= 2.34; "
                 f"this system reports glibc {version or 'unknown'}. Use Neo4j instead."
             )
     return None

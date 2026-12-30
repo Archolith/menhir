@@ -26,9 +26,10 @@ from menhir.core.backend_impl import (
 )
 from menhir.domain.episode_nodes import EPISODE_RECALL_VISIBLE_FIELD
 from menhir.domain.namespace import EPISODE_RECALL_NAMESPACE_FIELD
-from menhir.domain.recall import InvalidQueryPresetError
+from menhir.domain.recall import InvalidQueryPresetError, RecallResult, WardenExecutionStatus
 from menhir.domain.session import new_session
 from menhir.mcp import service_access
+from menhir.services.context_builder import ContextBuilderService
 from menhir.services.lifecycle_models import ConsolidationResult
 from menhir.services.ingest_intake import IngestIntakeMixin
 from menhir.services.ingest_limits import MAX_DIFF_CHARS, MAX_EPISODE_CHARS
@@ -502,6 +503,36 @@ class TestBackendRoundTrip:
 
     @pytest.mark.unit
     @pytest.mark.asyncio
+    async def test_structure_name_owned_refusal_keeps_its_type_over_http(
+        self, backend_client_like_uvicorn
+    ):
+        """A document write refused because another project owns the structure name is a 409 on
+        the wire and a StructureNameConflict again in the client, so the MCP tool can report it
+        in HTTP mode too."""
+        from menhir.infrastructure.structure_write_fence import (
+            StructureNameConflict,
+            StructureNameOwned,
+        )
+
+        message = (
+            "Refusing to write structure under the name 'shared' for pid-1: that name is already "
+            "owned by bound project identity owner-1. One active identity may use a structure "
+            "name. Nothing was written."
+        )
+        bc, _ = backend_client_like_uvicorn
+        with patch(
+            "menhir.core.backend_runtime_data_ops_ingest.IngestScanMixin.ingest_document",
+            new=AsyncMock(side_effect=StructureNameOwned(message)),
+        ):
+            with pytest.raises(
+                StructureNameConflict, match="already owned by bound project identity owner-1"
+            ):
+                await bc.ingest_document(
+                    "/x/doc.md", project="shared", session_id="s", user_id="u"
+                )
+
+    @pytest.mark.unit
+    @pytest.mark.asyncio
     async def test_delete_namespace_pin_refusal_is_a_permission_error_over_http(self, backend_client_like_uvicorn):
         bc, ctx = backend_client_like_uvicorn
         with patch(
@@ -753,3 +784,47 @@ async def test_warden_visibility_option_survives_remote_boundary(backend_client,
     assert ctx.built.recall_service.recall.call_args.kwargs.get("include_warden_status", False) is show
     await bc.build_context("config", include_warden_status=show)
     assert ctx.built.context_builder.build_context.call_args.kwargs.get("include_warden_status", False) is show
+
+
+@pytest.mark.parametrize("show", [False, True])
+def test_rest_context_returns_warden_fields_from_real_builder(server_app, show):
+    """POST /api/context through the real builder and runtime serialisation; only recall is stubbed."""
+    app, ctx = server_app
+    recalled = RecallResult(
+        query="config",
+        preset="knowledge",
+        results=[],
+        candidates_evaluated=0,
+        nodes_touched=0,
+        warden_status=WardenExecutionStatus(state="failed", evaluated=3, refused=1),
+        warden_notice="Warden checks failed; ranked results are unchecked.",
+    )
+    ctx.built.context_builder = ContextBuilderService(
+        recall_service=SimpleNamespace(recall=AsyncMock(return_value=recalled))
+    )
+
+    response = TestClient(app).post("/api/context", json={"query": "config", "include_warden_status": show})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body.get("warden_notice") == "Warden checks failed; ranked results are unchecked."
+    assert ("warden_status" in body) is show
+    if show:
+        status = body["warden_status"]
+        assert (status["state"], status["evaluated"], status["refused"]) == ("failed", 3, 1)
+
+
+@pytest.mark.asyncio
+async def test_build_context_payload_omits_unset_warden_fields(backend_client):
+    bc, ctx = backend_client
+    recalled = RecallResult(
+        query="config", preset="knowledge", results=[], candidates_evaluated=0, nodes_touched=0
+    )
+    ctx.built.context_builder = ContextBuilderService(
+        recall_service=SimpleNamespace(recall=AsyncMock(return_value=recalled))
+    )
+
+    result = await bc.build_context("config", include_warden_status=True)
+
+    assert result["query"] == "config"
+    assert not {"warden_status", "warden_notice"} & set(result)

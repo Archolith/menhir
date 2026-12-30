@@ -5,7 +5,7 @@ runtime dependencies, an MCP client connection, and whichever optional agent int
 has explicitly chosen.
 
 If upgrading from Menhir v0.2.3, install into a fresh virtual environment. That version may have
-installed upstream `graphiti-core`; current Menhir uses `archolith-graphiti-core==0.32.1.post5`.
+installed upstream `graphiti-core`; current Menhir uses `archolith-graphiti-core==1.0.1.post1`.
 Both distributions write the `graphiti_core` package, so an in-place upgrade or later upstream
 reinstall can leave mixed files even when `pip check` reports no conflict. From the repository
 checkout, a fresh installation is:
@@ -50,17 +50,21 @@ The command is idempotent. It:
   follows runtime precedence (`process env > ENV_FILE > <home>/.env`), and `menhir setup` reads,
   writes, and inspects the same active configuration file. On a fresh interactive install (no
   existing active `.env` file and without `--compose-neo4j`), `menhir setup` asks which backend to
-  use: `falkor` for embedded FalkorDBLite with no Docker or Neo4j container, or `neo4j` for
-  Bolt/Docker. Any pre-existing `.env` file is conservatively preserved as Neo4j unless
-  `MENHIR_GRAPH_BACKEND` is already set; switching an existing backend warns that existing memories
+  use and suggests `neo4j` as the default on every platform: `neo4j` for Bolt/Docker, or the
+  experimental `falkor` for embedded FalkorDBLite with no Docker or Neo4j container. Neo4j is the
+  supported default; use Neo4j for data you depend on. FalkorDB ships experimental, and some
+  features differ between backends. A backend that is already configured is kept. Any pre-existing
+  `.env` file is conservatively preserved as Neo4j unless `MENHIR_GRAPH_BACKEND` is already set;
+  switching an existing backend warns that existing memories
   are not migrated and requires interactive confirmation. Conflicting shell overrides
   (`MENHIR_GRAPH_BACKEND` or `MENHIR_FALKOR_PATH` disagreeing with CLI flags) and `--compose-neo4j`
   against an effective Falkor backend are rejected before any file mutation. Choosing `falkor`
   writes `MENHIR_GRAPH_BACKEND=falkor` and an absolute `MENHIR_FALKOR_PATH` (defaulting under
   `MENHIR_STATE_DIR` / `WORKSPACE_ROOT/.agent` / `~/.menhir`, outside the Git checkout), validates
-  platform support (`Linux glibc >= 2.39` and WSL2; macOS is offered with a warning as not tested
-  or supported; native Windows and older Linux must use Neo4j), and offers to install and verify
-  `falkordblite==0.11.0` when missing or mismatched
+  platform support (`Linux glibc >= 2.34` and WSL2; macOS is offered with a warning as not tested
+  or supported, and falkordblite 1.0.0 has macOS wheels for Apple silicon only; native Windows,
+  Intel Macs and older Linux must use Neo4j), and offers to install and verify
+  `falkordblite==1.0.0` when missing or mismatched
   (non-interactive mode instead prints `pip install "archolith-menhir[falkor]"`).
 - configures `core.hooksPath=.githooks` so the repository's pre-push protection is active;
 - preserves an existing `.env` and refuses to replace a different Git hooks path without
@@ -80,12 +84,26 @@ and `MENHIR_FALKOR_PATH` variables before Falkor setup. A shell-only database pa
 applies to that process. To save it for future sessions, pass the same path with
 `--falkor-path`. Otherwise setup keeps an existing file setting or writes the default.
 
+The embedded store keeps a write log in the folder `<file>.aof` beside the `.rdb`. A clean stop
+folds the log into the `.rdb` and removes the folder, so it normally exists only while Menhir runs
+or after a crash. After a crash the folder belongs to the store: keep both together.
+
+Back up the store with Menhir stopped, and copy the folder, if there is one, along with the
+`.rdb`. To restore an older `.rdb` after a crash, start Menhir and stop it once, so that no database
+server is left running, then remove that folder if it is still there, because the log wins over
+the `.rdb`. Also start and stop this version once after a crash before you go back to an older
+Menhir, which does not read the log.
+
+After a process crash about the last second of writes can be lost, or more if the disk is slow; a
+power cut was not tested. Opening the store needs free disk space for a second copy of the data.
+FalkorDB stays experimental.
+
 ### Optional FalkorDBLite extra and third-party licenses
 
-`archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Redis native binaries.
+`archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Valkey native binaries.
 Installing the optional `archolith-menhir[falkor]` extra pulls upstream `falkordblite` (BSD-3-Clause
-wrapper) from PyPI, which includes upstream Redis (`RSALv2` / `SSPL-1.0` / `AGPL-3.0-only`) and
-FalkorDB (`SSPL-1.0` / `AGPL-3.0-only`) binaries under their respective licenses.
+wrapper) from PyPI, which includes upstream Valkey (BSD-3-Clause) and FalkorDB
+(`SSPL-1.0` / `AGPL-3.0-only`) binaries. The wheel's `NOTICE` lists them and the libraries they bundle.
 
 ## Configuration across upgrades and opt-outs
 
@@ -97,10 +115,16 @@ For normal startup, process/service environment wins over the selected `.env`, t
 settings use the installed version's code defaults. `ENV_FILE` selects the file; otherwise
 `./.env`, then the state directory's `.env` (`MENHIR_STATE_DIR`, default `~/.menhir`) is read.
 `menhir up` otherwise selects its checkout/state `.env`. Removing a setting restores the current code
-default, not the previous release's behavior. Current code has no separate feature-default
-policy for fresh versus existing installs. Before any future new-install-only promotion, its
-owner must choose an implementation that distinguishes those paths or explicitly preserve the
-upgrade configuration. No promotion is authorized by this audit.
+default, not the previous release's behavior. Fresh and existing installs get the same defaults,
+because Menhir has [no separate upgrade policy](https://github.com/Archolith/menhir/issues/168#issuecomment-6509528230),
+so an upgrade can turn a feature on. To keep one off, set it to `false` explicitly.
+[Turning off a default](default-features.md) lists each switch, what happens to the data the feature
+already wrote, and its known gaps.
+
+An empty value counts as unset, so use `false` to turn a feature off; the OAuth scope lists, allowed
+algorithms and trusted proxy peers are the exception, where empty means none. A blank auto
+merge/delete mode, `MENHIR_STARTUP_SCOPE` or `MENHIR_RUNTIME_MODE` is rejected. An API key of only
+spaces counts as unset.
 
 To opt out, set explicit `false` in the selected configuration and remove any conflicting
 process/service override, then restart the backend and workers that captured the settings.
@@ -114,9 +138,9 @@ This stops the lane's model calls and its recall authority. It does not delete s
 undo earlier writes. Retired settings (`feature_flags.RETIRED`, for example
 `MENHIR_FRONTIER_SOURCE_MEMORIES`) are ignored: the startup log warns when one is set to false,
 and the feature it named stays on or stays removed. Boolean switches accept `true`, `1`, or
-`yes` (case-insensitive); `false`, `0`, `no`, blank and unrecognized strings all load as false.
-Use explicit `false` rather than a blank or misspelled opt-out. Commented template lines do not
-set values; the evidence-anchor example is a code-corpus choice, not its code default.
+`yes` (case-insensitive); `false`, `0`, `no` and unrecognized strings all load as false. A blank
+value takes the default, so use explicit `false`, not a blank, to opt out. Commented template lines do not
+set values.
 
 Scalar state, scalar history and counting ship on, and they run model calls over captured user
 turns from the maintenance scheduler; opt out with `MENHIR_PERSONAL_MEMORY_SCALAR_STATE_ENABLED`,
@@ -137,19 +161,97 @@ weekday, status, boolean) are English patterns, and values stored before 0.3.1 a
 [source grounding by scalar kind](personal-memory-readiness.md#known-limitation-source-grounding-by-scalar-kind)).
 Erasing a memory deletes the entities and fact edges only it supports and blanks shared ones for
 re-derivation; data with no recorded provenance is left and the reply says `erased_incomplete`
-(#423; see
-[erasure](personal-memory-readiness.md#known-limitation-erasure-keeps-extracted-knowledge)).
+(#423). Other gaps remain: merged text that was rewritten can stay in another memory (#902), some
+older processed copies can stay (#883), claims erased before the fix can be read again (#903), and a
+namespace erase leaves history that cannot be matched to a namespace (#895). See
+[what deletion does not remove yet](your-data.md#what-deletion-does-not-remove-yet).
+
+### Moving from Neo4j 5
+
+Menhir needs Neo4j 2026.11 or newer. Its first start converts a data volume made by Neo4j 5, and Neo4j cannot
+convert it back, so make a backup first.
+
+For the compose container, `menhir up --compose-neo4j` does steps 2-4 below for you: it stops, backs up and
+upgrades. Stop Menhir and anything that restarts it first. It must run in a terminal; there is no yes-flag, and it
+asks first with the default answer No. It needs free disk space for the data plus the state directory. The backup
+goes to a new folder `menhir-backup-<UTC time>` next to the state directory (for example beside `~/.menhir`),
+holding `neo4j-data.tar.gz`, `state/`, the compose file and `.env`. The backup holds all your memories and keys,
+so keep it private (mode 0700). The command never deletes or restores anything, and running the same command
+again after a stop is safe. Keep the backup until you have checked that your memories are there.
+
+The manual steps below remain for every other setup: your own Neo4j, a bind mount with another container, or an
+enterprise or variable image. They are for a Linux, macOS or WSL shell and use the container from the compose
+file; use your own container's name if it is different.
+
+1. Stop Menhir, and anything that restarts it (a service or watchdog). Do not start the new Menhir version until
+   step 5: it refuses to start on a Neo4j older than 2026.11.
+2. Back up the database. Use a new folder; it will hold all your memories, so it is readable only by you:
+
+   ```bash
+   mkdir -m 700 menhir-backup
+   docker stop -t 120 menhir-neo4j
+   docker run --rm --volumes-from menhir-neo4j -v "$PWD/menhir-backup:/backup" --entrypoint tar \
+     neo4j:5-community czf /backup/neo4j-data.tar.gz -C /data .
+   ```
+
+3. Back up Menhir's state directory, because the new version also clears some old records there. It is
+   `MENHIR_STATE_DIR`, default `~/.menhir`; [your data](your-data.md) lists files that settings can place
+   elsewhere. In a source checkout, copy the checkout's `.env` as well:
+
+   ```bash
+   cp -a ~/.menhir menhir-backup/state
+   ```
+
+4. Upgrade Menhir, but do not start it. A source checkout's `docker-compose.yml` now names Neo4j 2026.11.0. For
+   a package install, set `image: neo4j:2026.11.0-community` in `docker-compose.yml` in the state directory.
+   Then run `docker compose up -d` in the folder with that file.
+5. Start Menhir. Keep the backup until you have checked that your memories are there.
+
+If Menhir runs in a container and you recreate it, its host name changes and `query_structure` lists your
+projects as `OTHER HOST`. Run `ingest_project` on the project's path: the reply lists the project ids it could
+be. Run it again with `identity_action="adopt"` and `adopt_project_id` set to the right one. This needs the
+operator key.
+
+#### Going back to the old version
+
+This returns to the moment of the backup; anything saved since then is lost. Stop Menhir, then replace the
+database with the backup. When the backup came from `menhir up --compose-neo4j`, use its
+`menhir-backup-<UTC time>` folder in place of `menhir-backup`: the folder is beside the state directory, so use
+`-v "$HOME/menhir-backup-<UTC time>:/backup:ro"` in the first command and
+`cp -a "$HOME/menhir-backup-<UTC time>/state" ~/.menhir` in the second. The second command reads the whole backup
+first, then **deletes the current database**:
+
+```bash
+docker stop -t 120 menhir-neo4j
+docker run --rm --volumes-from menhir-neo4j -v "$PWD/menhir-backup:/backup:ro" --entrypoint sh \
+  neo4j:5-community -c 'tar tzf /backup/neo4j-data.tar.gz >/dev/null && find /data -mindepth 1 -delete &&
+  tar xzf /backup/neo4j-data.tar.gz -C /data'
+```
+
+Put the saved state directory back:
+
+```bash
+mv ~/.menhir menhir-state-newer
+cp -a menhir-backup/state ~/.menhir
+```
+
+Then install the Menhir version you had before (`pip install archolith-menhir==0.3.22`, or check out its tag),
+set the compose file back to its old image (`neo4j:5-community` in 0.3.22), run `docker compose up -d` and start
+Menhir. Do not run the new version's `menhir up --compose-neo4j` before that `docker compose up -d`: the
+2026.11 container still exists until then, so the restored data would be converted again without a question. If you changed a client policy for the new version, put the old policy file and
+`MENHIR_CLIENT_POLICY_DIGEST` back too.
 
 ## 1b. Or do it in one step
 
 `menhir up [--compose-neo4j] [--provider local|openai]` runs the env step above, starts the root
 compose Neo4j when asked, waits for Bolt, prints a tier report (each missing capability with the
-`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` stops after the
-report and starts nothing. The steps below are the same path taken manually.
+`.env` key that fixes it), and hands off to `menhir serve`. `menhir up --check` prints the same
+report, including the `.env` changes it would make; it writes nothing and leaves nothing running. The steps below
+are the same path taken manually.
 
 ## 2. Configure and verify the runtime
 
-Edit `.env` for one Neo4j 5.26+ + APOC instance and one supported LLM/embedding configuration. Never put
+Edit `.env` for one Neo4j 2026.11 + APOC instance and one supported LLM/embedding configuration. Never put
 real credentials in `.env.example` or an agent instruction file.
 
 Then run:
@@ -225,7 +327,19 @@ If `MENHIR_CLIENT_NAMESPACES` pins this client, the recall, post-compact and cap
 write only the pinned namespace, as a pinned client's MCP calls do; `--workspace` still picks which
 flagged pins load at startup. The hooks look the pin up by `MENHIR_CLIENT_NAME` (default
 `claude-code`), so it must match the client name the server pins, and both variables must be in
-the hooks' environment. Hooks honor an explicit `ENV_FILE`, otherwise they look for
+the hooks' environment.
+
+Hooks that go through a running server (FalkorDB with `MENHIR_BACKEND_URL` set, or Neo4j when recall
+falls back to the server) also send that name, which must be plain ASCII. On a server with a static
+API key, once any client has a pin or a tool list, the server refuses hooks whose name is not listed
+in `MENHIR_CLIENT_NAMESPACES`, `MENHIR_CLIENT_TOOLS` or `MENHIR_KNOWN_CLIENTS`.
+
+The server also refuses hooks whose name is in `MENHIR_CLIENT_TOOLS`, with or without an API key.
+Give those hooks their own `MENHIR_CLIENT_NAME`, add it to the server's `MENHIR_KNOWN_CLIENTS`, and
+pin it like the agent if the agent is pinned. Set the name only in the hooks' environment: in a
+`.env` the agent also reads, it can rename the agent and drop its tool list.
+
+Hooks honor an explicit `ENV_FILE`, otherwise they look for
 the Menhir source checkout's `.env` and then the state directory's `.env`. They skip
 unrelated working-directory dotenv files. Hooks require an absolute `ENV_FILE`
 after expanding `~`. Use the same absolute path for the server and hooks.
@@ -325,9 +439,12 @@ ingest refuses it; it is updated only by sending a newer observation. Ordering
 is never-backwards: an observation whose scan start is not after the last
 applied one is refused as stale, so re-send a fresh scan rather than an older
 preview.
+
 ### Send a source archive
 
-**Plain `menhir sync` sends source files.** To preview that separate workflow locally, run
+**Plain `menhir sync` sends source files for temporary storage.**
+
+To preview a source archive locally, run
 
 ```powershell
 menhir sync . --check
@@ -338,14 +455,45 @@ digest, deletions, what is deliberately omitted, and anything refused -- and it 
 call and writes no archive. Only files git tracks are considered, taken from your working tree, so
 uncommitted edits show up and ignored files never do.
 
-Real `.env` files and private keys block the preview rather than being quietly skipped. If one is
-genuinely safe to send, add `--allow-path <path>`; the override applies to that run only.
+By default a sync sends only what the structure scanner reads: code (but not shell scripts),
+dependency and build manifests (`pyproject.toml`, `package.json`, `requirements*.txt`, lock files
+and the like), READMEs, `CLAUDE.md` and `.gitignore`. Other tracked files -- config, data, other
+docs, a tracked `.env` -- stay on your machine and are listed in the preview as kept. Only files
+git tracks are ever sent; listing a tracked file in `.gitignore` does not keep it local, so to
+keep one of the default files out, stop tracking it with `git rm --cached`. To send more, list them in a
+`.menhir-sync` file at the repository root, one pattern per line in `.gitignore` syntax. Git
+itself matches them, so they mean exactly what they would in a `.gitignore`: `*.yaml` matches
+that name in any directory, `deploy/*.json` matches from the root without crossing into
+subdirectories, `deploy/**` takes everything under `deploy/`, `docs/` takes everything under any
+`docs/` directory, and `/config.yaml` (or `./config.yaml`) only the root file. A `!` line is
+refused, because the list only adds files, a pattern may hold at most eight `**`, and one file may
+have only one approval line.
 
-Plain `menhir sync` (no `--check`) builds the same plan and **uploads** it to
-`MENHIR_BACKEND_URL` with `MENHIR_OPERATOR_KEY`, unless a refusal stands. The server accepts it only
-when `MENHIR_SNAPSHOT_RECEIVE_MODE` is set (default off, which leaves the receive tools
-unregistered). An accepted upload is only staged on the server: nothing is extracted or written to
-the graph yet.
+Every file that would be sent is still checked. A private key, a cloud or Git credential file,
+Terraform state, anything under `.ssh/`, `.aws/`, `.azure/`, `.gnupg/`, `.secrets/`,
+`.config/gcloud/` or `.config/gh/`, and any file that contains a private key, an AWS access key
+id or a common access token (GitHub, GitLab, Slack, Stripe, Anthropic, OpenAI, Google) blocks the
+sync rather than being sent.
+
+If a matched file is genuinely safe to send, such as a test fixture, approve it:
+`menhir sync --approve <file>` prints a line `approve sha256:<digest> <path>` for you to add to
+`.menhir-sync`; Menhir does not edit that file itself. The approval covers those exact contents.
+Any edit to the file voids it, and the next sync refuses the file again until you look at it and
+approve it once more. An approval only lets a file past the secret checks: the file must also be
+one a sync sends, by default or through a pattern. Commit `.menhir-sync` so reviewers see every
+approval. To send a matched file once without recording anything, add
+`--allow-path <path>` to that run instead. Either way the server is told which paths you approved.
+A fixture that builds its fake token at runtime (`"ghp_" + "..."`) needs no approval.
+
+The content check is a backstop, not a guarantee: it recognises the common ways a key or token is
+written, but not every encoding. What you add to `.menhir-sync` is the real decision, so list
+config or data only when you know what is in it.
+
+Plain `menhir sync` uploads the archive to `MENHIR_BACKEND_URL` using `MENHIR_OPERATOR_KEY`
+if the plan passes the checks. The server keeps the archive tools disabled by default.
+For source archives, `MENHIR_SNAPSHOT_RECEIVE_MODE` enables staging when set to
+`receive`, `staging`, `shadow` or `write`. A `SEALED` receipt confirms transfer.
+The server leaves the ZIP unopened and never updates the graph from it.
 
 `menhir sync --send-observation` (and the standalone `menhir-scanner --send-observation`) targets the
 agent-tier observation tools, so an agent key is enough: it uses `MENHIR_AGENT_KEY`, then (CLI only)
@@ -379,3 +527,24 @@ Finally, ingest each code repository before trusting empty structural results:
 ingest_project(path="<absolute-repository-path>", name="<project-key>")
 query_structure(query_type="projects")
 ```
+
+A very large repository has more functions than one scan keeps by default (100,000). The server then
+fills in the rest by itself, some folders at a time: first those with recent commits or uncommitted
+edits, then those that other code uses most. To have the folders you work in right away, name them:
+
+```text
+ingest_project(path="<absolute-repository-path>", function_folders=["kernel", "mm"])
+```
+
+Every file, import and test link is indexed from the start. A query for functions that are not indexed yet
+says so, instead of answering that there are none, and has them filled in next: ask again a few minutes
+later. `query_structure` also names the folders that still miss functions, because it cannot list a call
+from there. The fill goes on after a restart, makes way for
+other scans of the project, and pauses while the computer is short of memory; `query_structure` says so.
+It reads and stores the whole repository in the end, so it needs time, memory and disk space. A file holds
+at most 200 functions.
+
+To keep only the functions of the folders you name, set `MENHIR_STRUCTURE_FILL_ENABLED=false` for the server
+and run `ingest_project` with them. Each such call replaces the earlier choice. `["."]` keeps every folder at
+once, and `[]` goes back to the default. The fill also needs `MENHIR_STRUCTURE_WATCHER_ENABLED`, which is on
+by default.

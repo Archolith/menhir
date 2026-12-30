@@ -1,0 +1,401 @@
+{
+  "schema": 1,
+  "review_uuid": "db465c27-2390-4861-8bbb-a9b105e5d81f",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-28T17:23:37Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "3311691eddfc1c56c6d7ad29487871dd2ebe36d3",
+  "unit": "S1.1.1",
+  "end_to_end_path": null,
+  "audits": [
+    "A07",
+    "A15"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "d15d5ac3-f902-430e-a92f-f25eb2d835b5",
+  "supersedes_review_uuid": "d15d5ac3-f902-430e-a92f-f25eb2d835b5",
+  "scope_notes": "S1.1.1 episode and document intake. Offline source review and failure probes.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A07",
+      "verdict": "fail",
+      "notes": "Synthetic private marker was absent from the public failure result but present in captured lookup and pending-create exception logs."
+    },
+    {
+      "audit": "A15",
+      "verdict": "fail",
+      "notes": "Malformed occurred_at was printed verbatim. Driver tracebacks also copied exception payloads into operational logs."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/api/routes.py",
+        "blob": "0d3f9fd6451ee981b8dc5424e743fd7371e654ba"
+      },
+      {
+        "path": "src/menhir/api/routes_ingest.py",
+        "blob": "123a078449535fe72f89a04e2a121db2540aade3"
+      },
+      {
+        "path": "src/menhir/api/routes_support_context.py",
+        "blob": "569938f53803e5aa5e9924c7cc3646898418710a"
+      },
+      {
+        "path": "src/menhir/cli/__init__.py",
+        "blob": "a75d7b50d5f130ab24a2c0079849ab646617de13"
+      },
+      {
+        "path": "src/menhir/cli/wiki_ingest.py",
+        "blob": "f2b07c5167433e0e9acddf496d330ccbb54bc597"
+      },
+      {
+        "path": "src/menhir/core/backend_client_ops_queue.py",
+        "blob": "989a6912950cba9316c553e46fc6d6e1c07be3dd"
+      },
+      {
+        "path": "src/menhir/core/backend_protocol_ingest.py",
+        "blob": "6d75facc61876b575778c07cc08dcc8109ab196f"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_ingest.py",
+        "blob": "14d3c73b5b95c9906016ce02104dafe64627ec07"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_data_ops_queue.py",
+        "blob": "9000409f71070ca3c3a6d068a623c0da4d655043"
+      },
+      {
+        "path": "src/menhir/core/bootstrap.py",
+        "blob": "595f6d5d172492b40f8c5ebcfb0da3342c1bcefb"
+      },
+      {
+        "path": "src/menhir/core/ingest_guard.py",
+        "blob": "ce22baed89ee2624079fc502fd58ab50ae7485a9"
+      },
+      {
+        "path": "src/menhir/domain/__init__.py",
+        "blob": "40aa80cdf344f3fce6052a27f86aec230839bdf6"
+      },
+      {
+        "path": "src/menhir/domain/erased_keys.py",
+        "blob": "d0341a1cc58e970f6326c4c5f3c0388fb401c8f5"
+      },
+      {
+        "path": "src/menhir/domain/erased_write.py",
+        "blob": "2bba242b8fcfe83b410998e7a0d4a2ef28ec7e73"
+      },
+      {
+        "path": "src/menhir/domain/ingest.py",
+        "blob": "3d941422bea645120547d00de2874f5ce4d3cbec"
+      },
+      {
+        "path": "src/menhir/domain/models.py",
+        "blob": "04afc65f7cf58ee22854e77256947a3f908386e7"
+      },
+      {
+        "path": "src/menhir/domain/preference_input.py",
+        "blob": "3f2e5625b33d5c03c6b6c0ddc7f450bb7b9d1ff9"
+      },
+      {
+        "path": "src/menhir/domain/secret_scrub.py",
+        "blob": "c30a70e51ade84a84d4e3eb07ea1a324fd7e23aa"
+      },
+      {
+        "path": "src/menhir/domain/session.py",
+        "blob": "03a22ac1cab2188169d5c95784b4fd1255d0ef63"
+      },
+      {
+        "path": "src/menhir/domain/truth/admission_gate.py",
+        "blob": "952bdf814019bea3b826b375828d3399709ee6d5"
+      },
+      {
+        "path": "src/menhir/domain/turn_role.py",
+        "blob": "8286f3e01fd650a3001704c8974cf6f0e3bd068b"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/episode_lifecycle_pending.py",
+        "blob": "12749de5d29c138eabdef5f3a6fcea9b2742c7f3"
+      },
+      {
+        "path": "src/menhir/infrastructure/erase_refusal.py",
+        "blob": "c04115770381af0a773abd6b5323e0b0f5fd6c22"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/git_log.py",
+        "blob": "16a9e6a3090747e2bf8e55413eacaab28c36ea04"
+      },
+      {
+        "path": "src/menhir/infrastructure/logging_config.py",
+        "blob": "2445778ac271885156de8c13930535903c8e3b36"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+        "blob": "a854d234313ee2fea52f0bb5810f10fbf31ea88d"
+      },
+      {
+        "path": "src/menhir/infrastructure/observability.py",
+        "blob": "86fbfb9491443186d56ad2509854baf66d9f1056"
+      },
+      {
+        "path": "src/menhir/infrastructure/preference_scopes.py",
+        "blob": "937d50c9dd898d7fecb19f4373acc5150e72c4ef"
+      },
+      {
+        "path": "src/menhir/infrastructure/publish_fence.py",
+        "blob": "302e2a0f4cceb5983f87f9ea3eb16e9c980ab353"
+      },
+      {
+        "path": "src/menhir/infrastructure/temporal_repository.py",
+        "blob": "483433bdc7138037f3a6a225de4ca8aa347cd84f"
+      },
+      {
+        "path": "src/menhir/mcp/formatters.py",
+        "blob": "ed04f380568815871f920107eb359ff341b86f22"
+      },
+      {
+        "path": "src/menhir/mcp/service_access.py",
+        "blob": "87ca7b5d6be9522baebc2dc5930e592573acc4d6"
+      },
+      {
+        "path": "src/menhir/mcp/telemetry/tracker.py",
+        "blob": "ac797e7d72ef3d140e61def727be627ff7515543"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/__init__.py",
+        "blob": "bf1e1b15ffaa10fad4b22557b20bf66bbeb48f24"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory.py",
+        "blob": "c390b0b3856836b9b2c70935f1174ceeb8019480"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+        "blob": "baf2919f65e88ebd355eb3ea41ce0ac234d4550f"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/ingest_document.py",
+        "blob": "e1465c985b002ecc3b7e82d0557c0da90fd16c00"
+      },
+      {
+        "path": "src/menhir/services/evidence_projection.py",
+        "blob": "c2cd4b09eea9050ed39902cec443e3c7e35a735b"
+      },
+      {
+        "path": "src/menhir/services/ingest_intake.py",
+        "blob": "2fe77b51b85a3528866e55bab80f71bc17a8dae5"
+      },
+      {
+        "path": "src/menhir/services/ingest_limits.py",
+        "blob": "42681a51ceb6834c25eeaf3e48a7eb8b6a1b785f"
+      },
+      {
+        "path": "src/menhir/services/ingest_models.py",
+        "blob": "f69977981f9310240788c202911377431465ba84"
+      },
+      {
+        "path": "src/menhir/services/ingest_queue.py",
+        "blob": "0774ad749025363f4c63b0ad8efc48833a7d194f"
+      },
+      {
+        "path": "src/menhir/services/reingest_after_erase.py",
+        "blob": "3b609e898fa244d3b50c466266dbc210d454f035"
+      },
+      {
+        "path": "tests/domain/test_admission_gate.py",
+        "blob": "6b8adc4222faedf854754251f0c3474065f25ff6"
+      },
+      {
+        "path": "tests/mcp/test_add_memory_idempotency.py",
+        "blob": "1695a67075f584b19bfdd2f70670942996a74b0a"
+      },
+      {
+        "path": "tests/mcp/test_add_memory_role.py",
+        "blob": "c5e12ae66201aab091b4761d28f28e6146eab07b"
+      },
+      {
+        "path": "tests/mcp/test_cf84_add_memory_description.py",
+        "blob": "43eed342cf54ec7a2f76bcc8efcc9ebdce4e3160"
+      },
+      {
+        "path": "tests/services/test_cf80_admission_link_failure_is_visible.py",
+        "blob": "4131a1b94107e1b25e9829b3f631766057037a41"
+      },
+      {
+        "path": "tests/services/test_ingest_intake_validation.py",
+        "blob": "e227157946e6ab4d64e45c1d33bc425bdd71199b"
+      },
+      {
+        "path": "tests/services/test_intake_admission_projection.py",
+        "blob": "725bc18f9e3c743d5c27babb2ec51c6a463886b4"
+      },
+      {
+        "path": "tests/test_add_memory_unrecallable_warning.py",
+        "blob": "62b7294efaeb5b0460475831aad3428e2143e57e"
+      },
+      {
+        "path": "tests/test_agent_quoted_evidence.py",
+        "blob": "7d80cdad340a9e8e76e7b3d97a31a07e6979adc2"
+      },
+      {
+        "path": "tests/test_api_routes.py",
+        "blob": "92e9f6336f230922e9624963c1cc3a376c7c0066"
+      },
+      {
+        "path": "tests/test_belief_commit_capture.py",
+        "blob": "5aa99296edd81cd277c91c3495f837700903c834"
+      },
+      {
+        "path": "tests/test_cli_ingest.py",
+        "blob": "2c3a95c87c21bf0e8125675677584b1512b8bbfd"
+      },
+      {
+        "path": "tests/test_episode_admission_endpoint.py",
+        "blob": "2ce9427336d6c87b1553e77508c08d8cbf07dcc9"
+      },
+      {
+        "path": "tests/test_episode_admission_link.py",
+        "blob": "cf226b6c39a6ce7cb3c03a46373039628293e42d"
+      },
+      {
+        "path": "tests/test_erased_ingest_callers.py",
+        "blob": "4e7c52833b8eb781c650a2a8eecf3e9e23fdb34f"
+      },
+      {
+        "path": "tests/test_idempotent_episode_submit.py",
+        "blob": "01f40effd42425c0e074bf5eb93ff4599630d525"
+      },
+      {
+        "path": "tests/test_idempotent_episode_submit_live.py",
+        "blob": "109e3330bea27585b133b76ac07aa5a373142656"
+      },
+      {
+        "path": "tests/test_ingest_document_idempotency.py",
+        "blob": "9cb8ae69d28af7eee96b7cc3a71b9f81efdc9e76"
+      },
+      {
+        "path": "tests/test_ingest_document_tool.py",
+        "blob": "f18ce14a346966c5eb4a7bf9aac76ba99406ef40"
+      },
+      {
+        "path": "tests/test_ingest_gate.py",
+        "blob": "dbccf29badf14e014638f1c09e662470e60d9b90"
+      },
+      {
+        "path": "tests/test_ingest_intake_event_loop.py",
+        "blob": "bfb8ed4067f20871d36ecf91b8a76df37134a193"
+      },
+      {
+        "path": "tests/test_ingest_live.py",
+        "blob": "098f8745a62bf8582c7d8808f9c7534f2f61da80"
+      },
+      {
+        "path": "tests/test_intake_status_880_879.py",
+        "blob": "87d748a7ba42532068438699df2c2d884456e580"
+      },
+      {
+        "path": "tests/test_issue_876_preflight_budget.py",
+        "blob": "8fcff95f34fbca4ec4b78776d6d472f46eef2cdd"
+      },
+      {
+        "path": "tests/test_occurred_at.py",
+        "blob": "434c45181362e71fc878a3480e6277c2c6fbf493"
+      },
+      {
+        "path": "tests/test_s1_scrub_writers_and_errors.py",
+        "blob": "16b054c1a851cefced04eed90772808f439d5008"
+      },
+      {
+        "path": "tests/test_services_pipeline.py",
+        "blob": "a65b6a3351cc6c01ea6bde4173c0285c32e3d9b6"
+      },
+      {
+        "path": "tests/test_store_only_ingest.py",
+        "blob": "b6b3557e7ec5eada0a9b618069501dd02af14a20"
+      },
+      {
+        "path": "tests/test_store_only_ingest_live.py",
+        "blob": "43942728513cb1914aac9e95759a2398146b6ae9"
+      },
+      {
+        "path": "tests/test_temporal_repository.py",
+        "blob": "cd8a2ad84b3943d8bace27bf6004fbac874471c7"
+      },
+      {
+        "path": "tests/test_write_admission.py",
+        "blob": "f8b046a11edb0b32eba4d56477b243de8c45a5a6"
+      }
+    ],
+    "unit_definition_digest": "1f2ee8ddbd62d08bb0cf3c7c1f8768b8b9bc90fa3ca717da039be689c1acf8d4",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/api/routes.py",
+      "src/menhir/api/routes_support.py",
+      "src/menhir/api/routes_support_context.py",
+      "src/menhir/api/routes_support_core.py",
+      "src/menhir/cli/__init__.py",
+      "src/menhir/core/backend_client.py",
+      "src/menhir/core/backend_runtime_admin_ops.py",
+      "src/menhir/core/backend_runtime_data_ops.py",
+      "src/menhir/core/request_context.py",
+      "src/menhir/core/runtime_support.py",
+      "src/menhir/domain/__init__.py",
+      "src/menhir/infrastructure/build_report_queries.py",
+      "src/menhir/infrastructure/episode_lifecycle.py",
+      "src/menhir/infrastructure/episode_lifecycle_ready.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_receipts.py",
+      "src/menhir/infrastructure/falkor_backend/fences_factories.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/mcp/service_access.py",
+      "src/menhir/mcp/tools/ingest/__init__.py",
+      "src/menhir/mcp/tools/ingest/add_candidate.py",
+      "src/menhir/mcp/tools/ingest/add_preference.py",
+      "src/menhir/mcp/tools/ops/add_todo.py",
+      "src/menhir/services/candidate_approval.py",
+      "src/menhir/services/enrichment_steps.py",
+      "src/menhir/services/enrichment_steps_helpers.py",
+      "src/menhir/services/ingest_queue.py",
+      "src/menhir/services/ingest_service.py",
+      "src/menhir/services/ingest_worker.py"
+    ],
+    "configurations": [
+      "Offline Python tests, fake graph adapters, captured logs"
+    ],
+    "contracts_checked": [
+      "Synthetic private marker was absent from the public failure result but present in captured lookup and pending-create exception logs.",
+      "Malformed occurred_at was printed verbatim. Driver tracebacks also copied exception payloads into operational logs."
+    ],
+    "test_results": [
+      {
+        "command": "Offline synthetic marker probe in lookup and create errors and invalid occurred_at with captured logging",
+        "result": "fail"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "db465c27-2390-4861-8bbb-a9b105e5d81f/F01",
+      "audit": "A07",
+      "summary": "[P2, should fix] Intake logs can retain private input via driver error text, tracebacks or malformed timestamps.",
+      "status": "open",
+      "resolution_review_uuid": null
+    }
+  ],
+  "unknowns": [
+    "Live backend and multi-process behavior unverified. No production caller established for _belief_commit_context."
+  ],
+  "linked_review_path": null
+}

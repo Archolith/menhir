@@ -48,6 +48,63 @@ def _node(uuid: str, name: str):
     )
 
 
+class _EntityReadDriver:
+    """Fake driver for the by-uuid entity read ``load_entities_by_uuid`` performs.
+
+    The read is answered from ``stored`` keyed by uuid, with records shaped for Graphiti's
+    ``get_entity_node_from_record``. ``tenant_namespaces`` is honoured only when the read passes
+    it, so a read scoped to the caller's group misses a node stored in another group.
+    """
+
+    def __init__(self, *nodes, failure: Exception | None = None) -> None:
+        from graphiti_core.driver.driver import GraphProvider
+
+        self.provider = GraphProvider.NEO4J
+        self.failure = failure
+        self.stored = {node.uuid: node for node in nodes}
+        self.queries: list[dict[str, object]] = []
+
+    async def execute_query(self, query, routing_=None, **params):
+        self.queries.append({"query": query, "routing_": routing_, **params})
+        if self.failure is not None:
+            raise self.failure
+        wanted = set(params.get("uuids") or ())
+        scoped = params.get("tenant_namespaces")
+        records = [
+            _entity_record(node)
+            for node in self.stored.values()
+            if node.uuid in wanted and (scoped is None or node.group_id in scoped)
+        ]
+        return records, None, None
+
+
+def _entity_record(node):
+    """The record keys ``graphiti_core.nodes.get_entity_node_from_record`` reads."""
+    return {
+        "uuid": node.uuid,
+        "name": node.name,
+        "name_embedding": node.name_embedding,
+        "group_id": node.group_id,
+        "labels": list(node.labels or []),
+        "created_at": node.created_at,
+        "summary": node.summary,
+        "attributes": dict(node.attributes or {}),
+    }
+
+
+def _spy_report_read(monkeypatch) -> list[tuple[str, str, list]]:
+    """Capture the reads the resolution policy reports to the candidate capture."""
+    import menhir.infrastructure.graphiti_resolution_policy as resolution_policy
+
+    calls: list[tuple[str, str, list]] = []
+
+    def _record(kind, key, items=()):
+        calls.append((kind, key, list(items)))
+
+    monkeypatch.setattr(resolution_policy, "report_read", _record)
+    return calls
+
+
 def _hooks() -> dict:
     return {
         "node_pre_resolution_hook": MenhirNodePreResolutionHook(),
@@ -117,29 +174,28 @@ async def _resolve(monkeypatch, nodes) -> tuple[list[list[str]], list[object], o
     searched: list[list[str]] = []
     llm_calls: list[object] = []
 
-    async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+    async def _collect(
+        clients,
+        extracted_nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
         searched.append([n.name for n in extracted_nodes])
         return [[] for _ in extracted_nodes]
 
-    async def _resolve_with_llm(llm_client, nodes_, indexes, state, *args, **kwargs):
+    async def _resolve_with_llm(nodes_, indexes, state, *args, **kwargs):
         llm_calls.append(state.unresolved_indices)
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
     monkeypatch.setattr(node_operations, "_resolve_with_llm", _resolve_with_llm)
 
     # A driver that reports the canonical node as absent: this is the first self episode in the
     # namespace. The resolver refuses to run without one, because an unreadable canonical node is
     # never evidence that it does not exist.
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
-    async def _get_by_uuid(driver, uuid):
-        raise NodeNotFoundError(uuid)
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", staticmethod(_get_by_uuid))
-
     resolved, uuid_map, _pairs = await node_operations.resolve_extracted_nodes(
-        SimpleNamespace(llm_client=object(), driver=object()), nodes, **_hooks()
+        SimpleNamespace(llm_client=object(), driver=_EntityReadDriver()), nodes, **_hooks()
     )
     return searched, llm_calls, (resolved, uuid_map)
 
@@ -194,17 +250,24 @@ async def test_undeclared_node_cannot_reuse_canonical_self_through_ordinary_dedu
     ordinary_candidate = _node("ordinary-user", "user")
     seen_candidate_uuids: list[str] = []
 
-    async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+    async def _collect(
+        clients,
+        extracted_nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
         return [[canonical_candidate, ordinary_candidate] for _ in extracted_nodes]
 
-    original_build_indexes = node_operations._build_candidate_indexes
+    original_build_indexes = node_operations.build_candidate_indexes
 
     def _capture_indexes(candidates):
         seen_candidate_uuids.extend(str(candidate.uuid) for candidate in candidates)
         return original_build_indexes(candidates)
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
-    monkeypatch.setattr(node_operations, "_build_candidate_indexes", _capture_indexes)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
+    monkeypatch.setattr(node_operations, "build_candidate_indexes", _capture_indexes)
 
     identity = self_context_for_pending_episode(
         source="manual", namespace="default", episode_uuid="ep"
@@ -238,17 +301,24 @@ async def test_non_enforce_modes_do_not_filter_canonical_candidates(monkeypatch,
     canonical_candidate.attributes = {"is_self": True, "entity_role": "self"}
     seen_candidate_uuids: list[str] = []
 
-    async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+    async def _collect(
+        clients,
+        extracted_nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
         return [[canonical_candidate] for _ in extracted_nodes]
 
-    original_build_indexes = node_operations._build_candidate_indexes
+    original_build_indexes = node_operations.build_candidate_indexes
 
     def _capture_indexes(candidates):
         seen_candidate_uuids.extend(str(candidate.uuid) for candidate in candidates)
         return original_build_indexes(candidates)
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
-    monkeypatch.setattr(node_operations, "_build_candidate_indexes", _capture_indexes)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
+    monkeypatch.setattr(node_operations, "build_candidate_indexes", _capture_indexes)
 
     identity = self_context_for_pending_episode(
         source="manual", namespace="default", episode_uuid="ep"
@@ -276,12 +346,19 @@ async def test_enforce_refuses_undeclared_extracted_node_with_canonical_identity
     extracted.attributes = {"is_self": True, "entity_role": "self"}
     candidate_search_called = False
 
-    async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+    async def _collect(
+        clients,
+        extracted_nodes,
+        existing_nodes_override=None,
+        identity_properties=None,
+        entity_types=None,
+        trace=None,
+    ):
         nonlocal candidate_search_called
         candidate_search_called = True
         return [[] for _ in extracted_nodes]
 
-    monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
+    monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
 
     identity = self_context_for_pending_episode(
         source="manual", namespace="default", episode_uuid="ep"
@@ -310,7 +387,6 @@ async def test_existing_canonical_node_is_preserved_not_overwritten(monkeypatch)
     self episode -- silently destroying the identity this change exists to protect.
     """
     import graphiti_core.utils.maintenance.node_operations as node_operations
-    from graphiti_core.nodes import EntityNode
 
     ctx = _declared()
     canonical = self_uuid_for_namespace("default")
@@ -322,24 +398,26 @@ async def test_existing_canonical_node_is_preserved_not_overwritten(monkeypatch)
         stored = _node(canonical, "I")
         stored.summary = "accumulated summary the extraction does not have"
         stored.attributes = {"is_self": True, "entity_role": "self", "user_flagged": True}
+        driver = _EntityReadDriver(stored)
 
-        async def _get_by_uuid(driver, uuid):
-            assert uuid == canonical
-            return stored
-
-        monkeypatch.setattr(EntityNode, "get_by_uuid", _get_by_uuid)
-
-        async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+        async def _collect(
+            clients,
+            extracted_nodes,
+            existing_nodes_override=None,
+            identity_properties=None,
+            entity_types=None,
+            trace=None,
+        ):
             return [[] for _ in extracted_nodes]
 
-        monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
+        monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
 
         resolved, uuid_map, _pairs = await node_operations.resolve_extracted_nodes(
-            SimpleNamespace(llm_client=object(), driver=object()), nodes, **_hooks()
+            SimpleNamespace(llm_client=object(), driver=driver), nodes, **_hooks()
         )
 
         committed = resolved[0]
-        assert committed is stored, "the hook committed the extraction over the stored node"
+        assert committed == stored, "the hook committed the extraction over the stored node"
         assert committed.attributes["is_self"] is True
         assert committed.attributes["user_flagged"] is True
         assert committed.summary.startswith("accumulated")
@@ -352,7 +430,6 @@ async def test_existing_canonical_node_is_preserved_not_overwritten(monkeypatch)
 async def test_first_self_episode_creates_the_canonical_node(monkeypatch):
     """With nothing stored yet, the extracted node IS the canonical node and must be created."""
     import graphiti_core.utils.maintenance.node_operations as node_operations
-    from graphiti_core.nodes import EntityNode
 
     ctx = _declared()
     try:
@@ -360,20 +437,20 @@ async def test_first_self_episode_creates_the_canonical_node(monkeypatch):
         nodes = [_node("rand-1", "I")]
         receipt.self_bind_result = bind_canonical_self(nodes, [], {}, ctx)
 
-        from graphiti_core.errors import NodeNotFoundError
-
-        async def _missing(driver, uuid):
-            raise NodeNotFoundError(uuid)
-
-        monkeypatch.setattr(EntityNode, "get_by_uuid", _missing)
-
-        async def _collect(clients, extracted_nodes, existing_nodes_override=None, identity_properties=None):
+        async def _collect(
+            clients,
+            extracted_nodes,
+            existing_nodes_override=None,
+            identity_properties=None,
+            entity_types=None,
+            trace=None,
+        ):
             return [[] for _ in extracted_nodes]
 
-        monkeypatch.setattr(node_operations, "_collect_candidate_nodes", _collect)
+        monkeypatch.setattr(node_operations, "collect_candidate_nodes", _collect)
 
         resolved, _uuid_map, _pairs = await node_operations.resolve_extracted_nodes(
-            SimpleNamespace(llm_client=object(), driver=object()), nodes, **_hooks()
+            SimpleNamespace(llm_client=object(), driver=_EntityReadDriver()), nodes, **_hooks()
         )
         assert resolved[0] is nodes[0]
         assert resolved[0].uuid == self_uuid_for_namespace("default")
@@ -388,50 +465,39 @@ async def test_transient_read_failure_does_not_degrade_to_a_sparse_overwrite(mon
     node's markers, provenance, flags and summary. An operational failure must surface -- the
     episode is retryable; a silent overwrite is not recoverable.
     """
-    from graphiti_core.nodes import EntityNode
-
-    async def _boom(driver, uuid):
-        raise ConnectionError("neo4j unavailable")
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _boom)
+    reads = _spy_report_read(monkeypatch)
+    driver = _EntityReadDriver(failure=ConnectionError("neo4j unavailable"))
+    extracted = _node("x", "user")
 
     with pytest.raises(ConnectionError):
-        await _existing_canonical_node(
-            SimpleNamespace(driver=object()), _node("x", "user"), None
-        )
+        await _existing_canonical_node(SimpleNamespace(driver=driver), extracted, None)
+
+    # No fallback path ran: the extracted node was not stamped and no read was reported.
+    assert extracted.attributes == {}
+    assert reads == []
 
 
 @pytest.mark.unit
 async def test_absent_node_still_falls_back_to_creating_it(monkeypatch):
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
-    async def _missing(driver, uuid):
-        raise NodeNotFoundError(uuid)
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _missing)
-
+    reads = _spy_report_read(monkeypatch)
     extracted = _node("x", "user")
-    got = await _existing_canonical_node(SimpleNamespace(driver=object()), extracted, None)
+    got = await _existing_canonical_node(
+        SimpleNamespace(driver=_EntityReadDriver()), extracted, None
+    )
     assert got is extracted
+    assert reads == [("canonical_self_lookup", "x", [])]
 
 
 @pytest.mark.unit
-async def test_first_canonical_node_carries_its_markers(monkeypatch):
+async def test_first_canonical_node_carries_its_markers():
     """REVIEW P2. The generic ingest metadata stamp supplies neither marker, so without this the
     FIRST canonical node in a namespace is created without is_self/entity_role -- invisible to
     every reader that identifies the human structurally (fork detection, census, migration)."""
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
-    async def _missing(driver, uuid):
-        raise NodeNotFoundError(uuid)
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _missing)
-
     ctx = _declared("proj-a", "e")
     extracted = _node("x", "user")
-    got = await _existing_canonical_node(SimpleNamespace(driver=object()), extracted, ctx)
+    got = await _existing_canonical_node(
+        SimpleNamespace(driver=_EntityReadDriver()), extracted, ctx
+    )
 
     assert got.attributes["is_self"] is True
     assert got.attributes["entity_role"] == "self"
@@ -441,82 +507,79 @@ async def test_first_canonical_node_carries_its_markers(monkeypatch):
 @pytest.mark.unit
 async def test_existing_node_is_not_restamped(monkeypatch):
     """A stored node already carries its markers; the hook must return it untouched."""
-    from graphiti_core.nodes import EntityNode
-
-    stored = _node(self_uuid_for_namespace("default"), "user")
+    reads = _spy_report_read(monkeypatch)
+    canonical = self_uuid_for_namespace("default")
+    stored = _node(canonical, "user")
     stored.attributes = {"is_self": True, "entity_role": "self", "user_flagged": True}
     ctx = _declared("default", "e")
     stored.group_id = namespace_to_group_id(ctx.namespace)
 
-    async def _found(driver, uuid):
-        return stored
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
-
-    got = await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), ctx)
-    assert got is stored
+    got = await _existing_canonical_node(
+        SimpleNamespace(driver=_EntityReadDriver(stored)), _node(canonical, "user"), ctx
+    )
+    assert got == stored
     assert got.attributes["user_flagged"] is True
+    assert reads == [("canonical_self_lookup", canonical, [got])]
 
 
 @pytest.mark.unit
-async def test_legacy_unmarked_node_at_the_canonical_uuid_still_resolves(monkeypatch):
+async def test_legacy_unmarked_node_at_the_canonical_uuid_still_resolves():
     """Graphs written before the canonical-node preservation fix can hold the self node with its
     property map replaced and no markers. It sits at the namespace's canonical uuid, which is the
     other accepted proof, so it must keep resolving."""
-    from graphiti_core.nodes import EntityNode
-
     ctx = _declared("proj-a", "e")
     stored = _node(ctx.self_uuid, "user")
     stored.group_id = namespace_to_group_id(ctx.namespace)
     stored.attributes = {}
 
-    async def _found(driver, uuid):
-        return stored
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
-
-    got = await _existing_canonical_node(SimpleNamespace(driver=object()), _node(ctx.self_uuid, "user"), ctx)
-    assert got is stored
+    got = await _existing_canonical_node(
+        SimpleNamespace(driver=_EntityReadDriver(stored)), _node(ctx.self_uuid, "user"), ctx
+    )
+    assert got == stored
 
 
 @pytest.mark.unit
-async def test_stored_node_without_identity_or_markers_is_refused(monkeypatch):
+async def test_stored_node_without_identity_or_markers_is_refused():
     """S1 W42: a stored node is never returned unchecked. Without an identity there is no
     namespace to verify; without markers (or the canonical uuid) it is not the human."""
-    from graphiti_core.nodes import EntityNode
-
     ctx = _declared("proj-a", "e")
     stored = _node("not-the-canonical-uuid", "user")
     stored.group_id = namespace_to_group_id(ctx.namespace)
     stored.attributes = {}
-
-    async def _found(driver, uuid):
-        return stored
-
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
+    driver = _EntityReadDriver(stored)
+    extracted = _node("not-the-canonical-uuid", "user")
 
     with pytest.raises(RuntimeError, match="requires the active self identity"):
-        await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), None)
+        await _existing_canonical_node(SimpleNamespace(driver=driver), extracted, None)
     with pytest.raises(RuntimeError, match="no canonical-self marker"):
-        await _existing_canonical_node(SimpleNamespace(driver=object()), _node("x", "user"), ctx)
+        await _existing_canonical_node(SimpleNamespace(driver=driver), extracted, ctx)
 
 
 @pytest.mark.unit
-async def test_existing_canonical_node_from_another_group_is_refused(monkeypatch):
-    from graphiti_core.nodes import EntityNode
-
-    stored = _node(self_uuid_for_namespace("proj-a"), "user")
+async def test_existing_canonical_node_from_another_group_is_refused():
+    canonical = self_uuid_for_namespace("proj-a")
+    stored = _node(canonical, "user")
     stored.group_id = "proj-b"
+    driver = _EntityReadDriver(stored)
 
-    async def _found(driver, uuid):
-        return stored
+    # The fake driver honours tenant_namespaces: a read scoped to the caller's group ("proj-a")
+    # cannot see this row, so a wrongly group-scoped resolver read would report the node absent,
+    # stamp the extracted node and never raise below.
+    scoped, _, _ = await driver.execute_query(
+        "MATCH (n:Entity) RETURN n",
+        routing_="r",
+        uuids=[canonical],
+        tenant_namespaces=["proj-a"],
+    )
+    assert scoped == []
 
-    monkeypatch.setattr(EntityNode, "get_by_uuid", _found)
-
-    with pytest.raises(RuntimeError, match="cross-namespace resolution"):
+    with pytest.raises(
+        RuntimeError, match=r"belongs to physical group 'proj-b', expected 'proj-a'"
+    ):
         await _existing_canonical_node(
-            SimpleNamespace(driver=object()), stored, _declared("proj-a", "e")
+            SimpleNamespace(driver=driver), stored, _declared("proj-a", "e")
         )
+    assert "tenant_namespaces" not in driver.queries[-1]
 
 
 @pytest.mark.unit

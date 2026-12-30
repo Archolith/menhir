@@ -2,7 +2,7 @@
 
 Extracted verbatim from `menhir/cli/__init__.py`; that package re-exports the public
 names (`serve`, `serve_watch`, `EXIT_PORT_IN_USE`, `EXIT_EMBEDDING_MISMATCH`,
-`STARTUP_GRACE_S`) so existing `from menhir.cli import ...` sites keep working.
+`EXIT_NEO4J_UNSUPPORTED`, `STARTUP_GRACE_S`) so existing `from menhir.cli import ...` sites keep working.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import typer
 
+from menhir.infrastructure.neo4j_version import Neo4jServerTooOld
 from menhir.infrastructure.logging_config import (
     build_logging_config,
     configure_logging,
@@ -18,6 +19,8 @@ from menhir.infrastructure.logging_config import (
 
 if TYPE_CHECKING:
     import logging
+
+    from fastapi import FastAPI
 
 
 # Distinct `serve` exit code meaning "another server already owns the bind port".
@@ -29,6 +32,10 @@ EXIT_PORT_IN_USE = 3
 # embeddings stored in the graph" (dimension mismatch). Like EXIT_PORT_IN_USE it is
 # terminal: retrying cannot fix it, so `serve-watch` stops instead of crash-looping.
 EXIT_EMBEDDING_MISMATCH = 4
+
+# Distinct `serve` exit code meaning "the Neo4j server is older than the supported minimum".
+# Terminal too: a restart cannot upgrade the database server.
+EXIT_NEO4J_UNSUPPORTED = 5
 
 # Seconds a freshly-spawned `serve` child must survive before the watchdog claims
 # `.server.pid` for it. A redundant server exits near-instantly on port-in-use, so
@@ -100,7 +107,6 @@ def serve(
     """Start the menhir HTTP + MCP server."""
     import sys
 
-    import uvicorn
     from menhir.env_file import load_menhir_env
 
     load_menhir_env()
@@ -127,13 +133,18 @@ def serve(
 
     # Preflight: if the bind port is already owned by another server, exit with a
     # distinct code so the serve-watch watchdog treats this as a redundant start
-    # (stop) rather than a crash (retry forever). Best-effort — a plain exclusive
-    # bind probe; if it passes, uvicorn binds for real just below.
+    # (stop) rather than a crash (retry forever). Best-effort: if the bind probe
+    # passes, uvicorn binds for real just below.
     import errno
     import socket
 
     _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        if sys.platform == "linux":
+            # As asyncio's own bind does: without it, closed connections of a server that just
+            # stopped (TIME_WAIT) fail the probe. Linux only: on macOS it would miss a live
+            # server on an overlapping address, such as 0.0.0.0 when this one is 127.0.0.1.
+            _probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         _probe.bind((final_host, final_port))
     except OSError as exc:
         if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", 0) == 10048:
@@ -159,7 +170,10 @@ def serve(
         from menhir.infrastructure.embedding_dimensions import (
             evaluate_embedding_compatibility,
         )
-        from menhir.infrastructure.graph_backend import open_graph_store
+        from menhir.infrastructure.graph_backend import (
+            open_graph_store,
+            release_graph_store,
+        )
 
         _repo = open_graph_store(settings)
         try:
@@ -167,9 +181,17 @@ def serve(
             # moments later against the same graph -- does not pay for it a second time.
             _compat = evaluate_embedding_compatibility(_repo, settings, use_cache=True)
         finally:
-            _repo.close()
-    except SystemExit:
-        raise
+            try:
+                release_graph_store(_repo)
+            except Exception:
+                logger.warning(
+                    "failed to close graph store after embedding preflight", exc_info=True
+                )
+    except Neo4jServerTooOld as exc:
+        # Not an infra blip: the server answered and is unsupported. Nothing was changed.
+        logger.error("%s", exc)
+        print(f"menhir serve: {exc}", file=sys.stderr, flush=True)
+        raise SystemExit(EXIT_NEO4J_UNSUPPORTED) from None
     except Exception as exc:  # noqa: BLE001 — best-effort; never false-block on infra errors
         logger.debug("Embedding compatibility preflight skipped: %s", exc)
     else:
@@ -196,14 +218,27 @@ def serve(
 
     logger.info("Launching menhir server on %s:%d", final_host, final_port)
 
-    uvicorn.run(
-        create_app(settings=settings),
-        host=final_host,
-        port=final_port,
-        workers=1,
-        log_level="info",
-        log_config=build_logging_config(),
-    )
+    _run_uvicorn(create_app(settings=settings), final_host, final_port)
+
+
+def _run_uvicorn(app: "FastAPI", host: str, port: int) -> None:
+    import uvicorn
+
+    try:
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            workers=1,
+            log_level="info",
+            log_config=build_logging_config(),
+        )
+    except SystemExit as exc:
+        # Uvicorn's own exit code for a failed startup is also 3. Report a plain failure, so
+        # the watchdog retries. The retry checks the port again, on IPv4 only.
+        if exc.code == EXIT_PORT_IN_USE:
+            raise SystemExit(1) from None
+        raise
 
 
 def _ensure_neo4j(container: str, logger: "logging.Logger") -> None:  # type: ignore[name-defined]
@@ -390,6 +425,14 @@ def serve_watch(
                     "serve-watch: embedding dimension mismatch — a restart cannot "
                     "fix this. Stopping. Repair the embeddings (see the banner above) "
                     "then start the server again."
+                )
+                break
+
+            if exit_code == EXIT_NEO4J_UNSUPPORTED:
+                logger.error(
+                    "serve-watch: this Neo4j server is not supported - a restart cannot "
+                    "fix this. Stopping. Upgrade Neo4j (see the message above), then "
+                    "start the server again."
                 )
                 break
 

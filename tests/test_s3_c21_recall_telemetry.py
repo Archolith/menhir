@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from threading import get_ident
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
 import pytest
-from fastapi import FastAPI
 
 from menhir.mcp.tools.recall.build_context import BuildContextTool
 from menhir.mcp.tools.recall.recall_context_memories import RecallContextMemoriesTool
@@ -128,33 +125,3 @@ async def test_rest_recall_uses_server_bound_identity(monkeypatch, recall_log):
     logged = recall_log.call_args.kwargs
     assert logged["client_id"] == "client" and logged["session_id"] == "session"
     assert logged["namespace"] == "pinned" and logged["result_scores"] == [0.0]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/explorer/features", "/explorer/api/features"])
-async def test_explorer_feature_queries_run_off_loop(monkeypatch, path):
-    from menhir.explorer import explorer_app_router
-
-    caller_thread = get_ident()
-    reads = []
-
-    def report(window):
-        reads.append(get_ident())
-        return {"historical": "report"}
-
-    monkeypatch.setattr(explorer_app_router, "_require_explorer_readonly", lambda: None)
-    monkeypatch.setattr(explorer_app_router, "_feature_report", report)
-    if "/api/" not in path:
-        from fastapi.responses import HTMLResponse
-        monkeypatch.setattr(
-            explorer_app_router.TEMPLATES, "TemplateResponse",
-            lambda _request, _name, context: HTMLResponse(context["report"]["historical"]),
-        )
-    app = FastAPI()
-    app.include_router(explorer_app_router.create_explorer_router())
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="https://example.invalid",
-    ) as client:
-        response = await client.get(path)
-    assert response.status_code == 200
-    assert len(reads) == 1 and reads[0] != caller_thread

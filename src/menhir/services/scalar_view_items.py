@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from menhir.domain.namespace import DEFAULT_NAMESPACE, optional_recall_namespace
+from menhir.services.occurrence_event_time import contributor_occurrence_timing
 
 
 def _item(raw: dict[str, Any], *, relation: str | None = None) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "assertion_id": str(raw.get("assertion_id") or ""),
         "relation": relation if relation is not None else str(raw.get("relation") or ""),
         "operation": str(raw.get("operation") or ""),
@@ -18,6 +19,14 @@ def _item(raw: dict[str, Any], *, relation: str | None = None) -> dict[str, Any]
         "evidence_tier": str(raw.get("evidence_tier") or ""),
         "episode_uuid": str(raw.get("episode_uuid") or ""),
     }
+    timing = contributor_occurrence_timing(raw)
+    event_at = raw.get("event_at") or timing.get("event_at")
+    source_sentence = raw.get("source_sentence") or timing.get("source_sentence")
+    if event_at:
+        out["event_at"] = str(event_at)
+    if source_sentence:
+        out["source_sentence"] = str(source_sentence)
+    return out
 
 
 def fetch_scalar_view_items(

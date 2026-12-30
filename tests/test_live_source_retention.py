@@ -37,17 +37,21 @@ class CaptureNeo4j:
         self.calls.append((query, params or {}))
         return self.responses.pop(0) if self.responses else []
 
-    def execute_write(self, work: Any) -> Any:
+    def execute_write(self, work: Any, **_kwargs: Any) -> Any:
         """G-copy writers (R2 CF-338) run in a transaction: the fence statements are answered
         here and every other statement is recorded and answered like ``execute``."""
         outer = self
 
         class _Tx:
-            def execute(self, query: str, params: dict[str, Any] | None = None) -> Any:
+            def execute(
+                self, query: str, params: dict[str, Any] | None = None, **_kwargs: Any
+            ) -> Any:
                 if query.startswith("MERGE (f:EvidenceNamespaceFence"):
                     return []
                 if "AS erasing_ops" in query or "AS fence_key LIMIT 1" in query:
                     return [{"fence_key": "default", "epoch": 0, "erasing_ops": 0, "marked": []}]
+                if "AS flagged" in query:
+                    return [{"flagged": 0}]
                 return outer.execute(query, params)
 
         return work(_Tx())
@@ -265,8 +269,8 @@ def test_only_harmful_lifecycle_paths_inherit_source_retention() -> None:
     )
     repo = ConsolidationRepository(neo4j)
 
-    assert repo.compress_node("entity-1", "summary", read_content="body", min_days_since_accessed=7.0) is True
-    assert repo.complete_rehydration("entity-1", "content", read_summary="s", read_base=None) is True
+    assert repo.compress_node("entity-1", "summary", read_content="body", min_days_since_accessed=7.0, read_epoch=0) is True
+    assert repo.complete_rehydration("entity-1", "content", read_summary="s", read_base=None, read_epoch=0) is True
     assert repo.promote_to_persistent(["entity-1"]) == ["entity-1"]
     assert repo.set_demote_ttl(["entity-1"], 7) == ["entity-1"]
 
@@ -383,7 +387,7 @@ def test_merge_queries_expand_tenant_guards(monkeypatch: pytest.MonkeyPatch) -> 
     )
 
     result = CorrelationRepository(neo4j).merge_entity(
-        "survivor", "absorbed", similarity=0.99
+        "survivor", "absorbed", similarity=0.99, read_epoch=0
     )
 
     assert result["merged"] == 1
@@ -410,6 +414,8 @@ def test_restore_query_expands_retention_tenant_guard() -> None:
         rebound_episodes=[],
         rebound_retention_sources=["source"],
         operation_id="op-1",
+        read_epoch=0,
+        anchor_uuids=[],
     )
 
     assert result["restored"] == 1

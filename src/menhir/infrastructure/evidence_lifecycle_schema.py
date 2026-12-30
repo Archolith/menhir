@@ -17,7 +17,10 @@ import uuid as uuidlib
 from typing import Any
 
 from menhir.infrastructure.erasure_fence import FENCE_LABEL
-from menhir.infrastructure.schema import get_view_evidence_lifecycle_activation_queries
+from menhir.infrastructure.schema import (
+    get_view_evidence_lifecycle_activation_queries,
+    reported_constraint_type,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +28,8 @@ logger = logging.getLogger(__name__)
 #: deleting a fence, and the copy is the before-image of the merge.
 DUPLICATE_FENCE_LABEL = "EvidenceNamespaceFenceDuplicate"
 
-#: Name, constraint type, entity type, labels, properties (the shape SHOW CONSTRAINTS reports).
+#: Name, constraint type, entity type, labels, properties, as SHOW CONSTRAINTS reports them
+#: (the type through ``reported_constraint_type``).
 EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS = (
     ("evidence_namespace_fence_namespace_unique", "UNIQUENESS", "NODE",
      (FENCE_LABEL,), ("namespace_key",)),
@@ -130,7 +134,7 @@ def evidence_lifecycle_schema_ready(neo4j: Any) -> bool:
     rows = neo4j.execute(_SHOW_CONSTRAINTS_CYPHER, params={"names": list(expected)})
     actual = {
         str(row.get("name") or ""): [
-            str(row.get("type") or ""),
+            reported_constraint_type(row.get("type")),
             str(row.get("entityType") or ""),
             tuple(str(v) for v in (row.get("labelsOrTypes") or [])),
             tuple(str(v) for v in (row.get("properties") or [])),

@@ -169,3 +169,48 @@ def test_read_back_of_mtimes_is_identity_keyed() -> None:
     assert mtime_reads
     for query, params in mtime_reads:
         assert params["project_id"] == _PID, query
+
+
+@pytest.mark.parametrize("project_id", [_PID, None])
+def test_defines_target_requires_its_own_owner_check(project_id: str | None) -> None:
+    writer, neo = _writer()
+    writer._retire_rows("proj", project_id, "n.structure_role = 'file'", {})
+    writer._write_symbols(
+        [], [], "proj", project_id=project_id, session_id="s", user_id="u",
+        now="2026-09-16T00:00:00Z", changed_paths={"a.py"},
+    )
+    writer.delete_symbols_not_in("proj", project_id, {"a.py": ["a.py::keep"]})
+    writer.stored_symbol_paths("proj", project_id, ["a.py"])
+    writer.stored_symbol_counts("proj", project_id, ["a.py"])
+
+    unlinks = [(q, p) for q, p in neo.calls if "[link:DEFINES]" in q]
+    assert len(unlinks) == (4 if project_id else 2)
+    for query, params in unlinks:
+        assert params["paths"] == ["a.py"]
+        assert "DELETE link" in query and "DELETE sym" not in query
+        assert "AND NOT coalesce(" in query
+        assert params["project_id"] == project_id
+
+    joins = [(q, p) for q, p in neo.calls if "[:DEFINES]->(sym:" in q]
+    assert len(joins) == (10 if project_id else 5)
+    for query, params in joins:
+        assert params["project_id"] == project_id and params["project"] == "proj"
+        joined = " ".join(query.split("[:DEFINES]->", 1)[1].split())
+        if project_id:
+            assert (
+                "AND (sym.structure_project_id = $project_id OR "
+                "sym.structure_project_id IS NULL AND sym.structure_project = $project)"
+            ) in joined
+        else:
+            assert "AND (sym.structure_project = $project)" in joined
+            assert "structure_project_id" not in joined
+
+
+def test_foreign_functions_do_not_count_toward_truncated_files() -> None:
+    writer, neo = _writer()
+    writer.files_with_functions_left_out("proj", ["a.py"])
+    query = " ".join(neo.calls[0][0].split())
+    join = query.split("OPTIONAL MATCH", 1)[1].split("WITH path", 1)[0]
+    assert "WHERE s.structure_project_id = f.structure_project_id" in join
+    assert "s.structure_project_id IS NULL OR f.structure_project_id IS NULL" in join
+    assert "AND s.structure_project = $project" in join

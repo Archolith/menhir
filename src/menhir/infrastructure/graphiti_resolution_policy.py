@@ -21,7 +21,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from graphiti_core.candidate_filter import CandidateFilterDecision
 from graphiti_core.identity_gate import IdentityGateDecision
@@ -29,6 +29,15 @@ from graphiti_core.node_pre_resolution import PreResolutionDecision, PreResoluti
 
 from menhir.infrastructure.graphiti_candidate_capture import report_filtered, report_read
 from menhir.infrastructure.graphiti_extraction_policy import get_extraction_receipt
+from menhir.infrastructure.identity_match_state import (
+    IdentityMatchState,
+    candidate_surface_pairs,
+    identity_match_state,
+    is_person,
+)
+
+if TYPE_CHECKING:
+    from graphiti_core.nodes import EntityNode
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +47,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def resolve_entity_record_group_id(record: Any, provider: Any) -> str | None:
+def resolve_entity_record_group_id(record: Any) -> str | None:
     """Infer the canonical group for a stored entity record whose ``group_id`` is null.
 
     Menhir's namespace convention: logical ``default`` maps to physical ``""``; a named
@@ -158,6 +167,20 @@ def _stamp_canonical_self(node: Any, identity: Any) -> Any:
     return node
 
 
+async def _read_node_any_group(driver: object, uuid: object) -> EntityNode | None:
+    """Read one entity by uuid in ANY group, or None when no row exists.
+
+    Graphiti 1.0's `entity_node_ops.get_by_uuid` needs one group and reports a node of another
+    group as absent; the caller would then save the extracted node over it. The group check
+    that follows the read must see the stored group, so the read carries no group condition.
+    Driver errors propagate: a failed read is never "absent".
+    """
+    from menhir.infrastructure.graphiti_fulltext_ranking import load_entities_by_uuid
+
+    found = await load_entities_by_uuid(driver, [str(uuid)], None)
+    return found.get(str(uuid))
+
+
 async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) -> Any:
     """Return the persisted canonical self node, or a stamped *extracted* when none exists yet.
 
@@ -166,18 +189,14 @@ async def _existing_canonical_node(clients: Any, extracted: Any, identity: Any) 
     transient driver or database failure as "absent" would let a later successful write erase the
     canonical node's markers, provenance, flags and accumulated summary.
     """
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
     driver = getattr(clients, "driver", None)
     if driver is None:
         raise RuntimeError(
             "canonical-self resolution requires a graph driver; refusing to substitute the "
             "extracted node for an unread canonical node"
         )
-    try:
-        stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
-    except NodeNotFoundError:
+    stored = await _read_node_any_group(driver, extracted.uuid)
+    if stored is None:
         report_read("canonical_self_lookup", str(extracted.uuid), [])
         return _stamp_canonical_self(extracted, identity)
     report_read("canonical_self_lookup", str(extracted.uuid), [stored])
@@ -287,9 +306,6 @@ async def _existing_inferred_node(
     Same contract as ``_existing_canonical_node``; additionally a stored node holding the
     inferred uuid without inferred markers is refused rather than overwritten.
     """
-    from graphiti_core.errors import NodeNotFoundError
-    from graphiti_core.nodes import EntityNode
-
     from menhir.domain.self_identity import is_inferred_self_attributes
 
     driver = getattr(clients, "driver", None)
@@ -298,9 +314,8 @@ async def _existing_inferred_node(
             "inferred-self resolution requires a graph driver; refusing to substitute the "
             "extracted node for an unread inferred node"
         )
-    try:
-        stored = await EntityNode.get_by_uuid(driver, extracted.uuid)
-    except NodeNotFoundError:
+    stored = await _read_node_any_group(driver, extracted.uuid)
+    if stored is None:
         report_read("inferred_self_lookup", str(extracted.uuid), [])
         return _stamp_inferred_self(extracted, namespace, entity_types_enabled)
     report_read("inferred_self_lookup", str(extracted.uuid), [stored])
@@ -398,6 +413,9 @@ class MenhirIdentityGateHook:
     valid LLM-proposed merge with the request-local edge evidence (the
     combined-extraction edges for this episode). For each merge the gate applies:
 
+    0. **Identity-match exclusion** — the candidate filter excluded this exact pair. The fork
+       pools the candidates of every unresolved node into one prompt, so the LLM can still
+       name a candidate that was excluded for this node only.
     1. **Name-level identity evidence** — exact match, substring, acronym, or ≥50%
        token Jaccard. If none exists, the merge is vetoed.
     2. **Edge-consistency invariant** — if the episode's edges' fact text mentions
@@ -413,8 +431,14 @@ class MenhirIdentityGateHook:
         cand_name = str(getattr(context.candidate_node, "name", "") or "")
 
         veto_reason = ""
+        match_state = identity_match_state.get()
 
-        if not _has_positive_identity_evidence(ext_name, cand_name):
+        if match_state is not None and (
+            str(getattr(context.extracted_node, "uuid", "") or ""),
+            str(getattr(context.candidate_node, "uuid", "") or ""),
+        ) in match_state.excluded:
+            veto_reason = "identity match excluded this pair"
+        elif not _has_positive_identity_evidence(ext_name, cand_name):
             veto_reason = "no positive identity evidence"
 
         if not veto_reason:
@@ -452,6 +476,60 @@ class MenhirIdentityGateHook:
 # ---------------------------------------------------------------------------
 
 
+async def _identity_match_decision(
+    state: IdentityMatchState, extracted: object, candidate: object
+) -> bool:
+    """Score one person-vs-person (extracted, candidate) pair; True to EXCLUDE (band low).
+
+    Records the result under ``(extracted uuid, candidate uuid)`` so the recorder can read it while
+    writing the surface. A low band excludes the candidate and keeps the mention as a new entity. A
+    pair with neither match evidence nor a name the identity gate would accept is marked
+    unsupported, so it is never proposed as a merge; every pair the flag-off code could merge
+    passes that gate's name check, so its proposal is kept. Any other band includes it. Evidence
+    read failure, timeout and budget exhaustion score the pair ``evidence_unavailable`` -> band
+    medium -> INCLUDE.
+    """
+    from menhir.domain.identity_match import (
+        BAND_LOW,
+        BAND_MEDIUM,
+        EVIDENCE_UNAVAILABLE,
+        MatchResult,
+        has_match_evidence,
+        score_identity_match,
+    )
+
+    extracted_uuid = str(getattr(extracted, "uuid", "") or "")
+    candidate_uuid = str(getattr(candidate, "uuid", "") or "")
+    if not extracted_uuid or not candidate_uuid:
+        return False
+    extracted_name = str(getattr(extracted, "name", "") or "")
+    candidate_name = str(getattr(candidate, "name", "") or "")
+    surfaces = await state.evidence_for(candidate_uuid)
+    pairs = candidate_surface_pairs(surfaces or [])
+    if surfaces is None:
+        result = MatchResult(score=0, band=BAND_MEDIUM, reasons=(EVIDENCE_UNAVAILABLE,))
+    else:
+        result = score_identity_match(
+            extracted_name=extracted_name,
+            extracted_summary=str(getattr(extracted, "summary", "") or ""),
+            candidate_name=candidate_name,
+            candidate_surfaces=pairs,
+            candidate_summary=str(getattr(candidate, "summary", "") or ""),
+        )
+    state.record(extracted_uuid, candidate_uuid, result)
+    if not has_match_evidence(
+        extracted_name=extracted_name,
+        candidate_name=candidate_name,
+        candidate_surfaces=pairs,
+        result=result,
+    ) and not _has_positive_identity_evidence(extracted_name, candidate_name):
+        state.mark_unsupported(extracted_uuid, candidate_uuid)
+    if result.band == BAND_LOW:
+        state.exclude(extracted_uuid, candidate_uuid)
+        return True
+    return False
+
+
 class MenhirCandidateFilterHook:
     """Exclude structural/View nodes, inferred self (always) and canonical self (enforce) from pools.
 
@@ -460,10 +538,16 @@ class MenhirCandidateFilterHook:
     node or a View and send that derived node through Graphiti's hydration + replacement-save
     path. Excluded candidates can never be resolved to — deterministically or via the LLM —
     for the extracted node under evaluation.
+
+    With MENHIR_IDENTITY_MATCH on and both nodes a person, a scored low band (a detected
+    relation conflict, or a name that is not the candidate's name or alias: a merely near name is
+    low too) additionally EXCLUDEs the candidate, after the structural/view/self rules above have already decided INCLUDE.
+    The per-episode state records it so the surface can carry a proposal when the pair has evidence.
     """
 
     async def filter_candidate(self, context: Any) -> CandidateFilterDecision:
         candidate = context.candidate_node
+        extracted = context.extracted_node
         excluded_reason = ""
         if (
             _is_structural_graphiti_candidate(candidate)
@@ -482,10 +566,22 @@ class MenhirCandidateFilterHook:
         ):
             excluded_reason = "canonical_self"
 
+        # Existing exclusions never run the identity-match read or scoring: they are decided first
+        # and unchanged. Only a pair that would otherwise be INCLUDE is scored.
+        state = identity_match_state.get()
+        if (
+            not excluded_reason
+            and state is not None
+            and is_person(extracted)
+            and is_person(candidate)
+            and await _identity_match_decision(state, extracted, candidate)
+        ):
+            excluded_reason = "identity_match"
+
         report_filtered(candidate, excluded_reason)
         collector = _resolution_telemetry.get()
         if collector is not None:
-            collector.record_candidate(context.extracted_node, candidate, excluded_reason)
+            collector.record_candidate(extracted, candidate, excluded_reason)
         if excluded_reason:
             return CandidateFilterDecision.EXCLUDE
         return CandidateFilterDecision.INCLUDE

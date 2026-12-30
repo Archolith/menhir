@@ -83,7 +83,7 @@ async def test_the_digest_is_of_the_request_as_sent_to_the_provider() -> None:
     assert result == {"ok": 1}
     sent = transport.sent[0]
     # The adapter's language instruction and the provider extras are part of what was sent.
-    assert sent["messages"][0]["content"] == "sys" + get_extraction_language_instruction(None)
+    assert sent["messages"][0]["content"] == "sys" + get_extraction_language_instruction()
     assert sent["extra_body"] == {"provider": "x"}
     assert log._entries == [("extract.nodes", MODEL, sent_request_digest(sent, BASE))]
     summary = log.summary()

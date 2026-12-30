@@ -46,9 +46,11 @@ class EpisodeClaimMixin:
         """
         completed_expr = (
             f"({_TWIN_LINK_OUTCOME_OK} OR size(entities) > 0)"
-            if isinstance(self.neo4j, FalkorLiteRepository)
+            if self._dialect.native
             else _TWIN_LINK_COMPLETE
         )
+        # FalkorDB 6.4 drops a relationship-filtered pattern list that shares a projection with
+        # another pattern list, so `edges` gets its own WITH carrying every later-needed variable.
         rows = self._execute(
             f"""
             MATCH (n:Episodic {{uuid: $episode_uuid}})
@@ -57,7 +59,8 @@ class EpisodeClaimMixin:
             WITH n, g,
                  [(g)-[m:MENTIONS]->(:Entity) | m.uuid] AS episodic_edge_uuids,
                  [(g)-[:MENTIONS]->(e:Entity)
-                  | {{uuid: e.uuid, name: e.name, content: e.content}}] AS entities,
+                  | {{uuid: e.uuid, name: e.name, content: e.content}}] AS entities
+            WITH n, g, episodic_edge_uuids, entities,
                  [(s:Entity)-[r:RELATES_TO]->(t:Entity)
                   WHERE g.uuid IN coalesce(r.episodes, [])
                   | {{uuid: r.uuid, name: r.name, fact: r.fact, fact_source: r.fact_source,
@@ -328,7 +331,7 @@ class EpisodeClaimMixin:
         )
         if rows:
             claimed = dict(rows[0])
-            if isinstance(self.neo4j, FalkorLiteRepository):
+            if self._dialect.native:
                 for field in ("reference_time", "queued_at", "processing_started_at", "processing_lease_expires_at"):
                     if claimed.get(field) is not None:
                         claimed[field] = decode_instant(claimed[field])

@@ -23,6 +23,7 @@ _OID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _HARDENING = (
     "-c", "protocol.allow=never",
     "-c", "core.fsmonitor=false",
+    "-c", "core.longpaths=true",  # Windows: otherwise Git cannot list paths over 260 characters
     "-c", f"core.hooksPath={os.devnull}",
 )
 
@@ -39,6 +40,7 @@ def run_git_strict(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]
     }
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_NO_LAZY_FETCH"] = "1"
+    env["LC_ALL"] = "C"  # the file scan reads a warning's text
     return subprocess.run(  # nosec B603 B607 - fixed argv, no shell
         ["git", "--no-optional-locks", *_HARDENING, *args],
         cwd=str(root),

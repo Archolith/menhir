@@ -49,7 +49,7 @@ def ops(monkeypatch, tmp_path):
         test_edges = cross_project_refs = symbols = call_edges = []
 
     class _Scanner:
-        def scan(self, path, name):
+        def scan(self, path, name, **_):
             return _Scan()
 
     monkeypatch.setattr(scanner_module, "ProjectScanner", _Scanner)
@@ -89,7 +89,9 @@ def ops(monkeypatch, tmp_path):
     instance.built = SimpleNamespace(
         graph_adapter=SimpleNamespace(
             begin_structure_scan=lambda claim: 1,
+            get_scan_folders=lambda project_id: {},
             get_scan_fingerprint=lambda name, **kwargs: None,
+            get_scan_narrative_marker=lambda *_, **__: None,
             get_project_root_path=lambda name: None,
             get_structure_existing_names=lambda name, project_id: [],
             remote_structure_project_names=lambda: set(),
@@ -154,7 +156,7 @@ def test_a_rename_of_an_indexed_checkout_is_refused_before_any_scan(ops, monkeyp
     lookups: list[tuple[str, str]] = []
 
     class _NoScan:
-        def scan(self, path, name):
+        def scan(self, path, name, **_):
             scanned.append(name)
             raise AssertionError("scan must not run for a refused rename")
 
@@ -738,7 +740,7 @@ def test_document_adapter_releases_fence_when_writer_fails(monkeypatch):
     monkeypatch.setattr(fence, "IdentityClaim", _claim)
     monkeypatch.setattr(fence, "admit_structure_writer", _admit)
     monkeypatch.setattr(fence, "release_structure_writer", _release)
-    monkeypatch.setattr(fence, "lock_structure_project", lambda tx, claim: None)
+    monkeypatch.setattr(fence, "lock_structure_project", lambda tx, claim, **_: None)
     monkeypatch.setattr(
         structure_queries, "StructureGraphWriter",
         lambda tx, **_: SimpleNamespace(write_document=_write),

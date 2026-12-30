@@ -36,6 +36,8 @@ _SETTINGS = (
         'Retain detailed revision provenance.', False, ()),
     ('structure_watcher_enabled', 'MENHIR_STRUCTURE_WATCHER_ENABLED', True, 'runtime',
         'Enable background structural watching.', False, ()),
+    ('structure_fill_enabled', 'MENHIR_STRUCTURE_FILL_ENABLED', True, 'runtime',
+        'Fill in the functions of large projects in the background.', False, ()),
     ('artifact_reconcile_mode', 'MENHIR_ARTIFACT_RECONCILE_MODE', 'audit', 'runtime',
         'Configure artifact reconcile mode.', False, ()),
     ('experience_counter_enabled', 'MENHIR_EXPERIENCE_COUNTER_ENABLED', True, 'runtime',
@@ -50,6 +52,16 @@ _SETTINGS = (
         'Replay capture (#469): capture the candidate universe of each ingest unit, scan exactly, seed extracted uuids and stamp publish_seq, status and universe digest on the twin.', False, ()),
     ('entity_types_mode', 'MENHIR_ENTITY_TYPES', 'off', 'runtime',
         'Typed entity extraction (off | on): pass Menhir entity kinds to Graphiti extraction.', True, ()),
+    ('entity_mention_surfaces_mode', 'MENHIR_ENTITY_MENTION_SURFACES', 'off', 'runtime',
+        'Mention surfaces (off | on): record the names each entity was called by on the episode\'s MENTIONS edge.', False, ()),
+    ('identity_match_mode', 'MENHIR_IDENTITY_MATCH', 'off', 'runtime',
+        'Identity match (off | on): score a person mention against person candidates and keep a low-band mention as a new entity with a merge proposal on its surface. Effective only with MENHIR_ENTITY_TYPES=on and MENHIR_ENTITY_MENTION_SURFACES=on.', False, ()),
+    ('entity_profile_recall_enabled', 'MENHIR_ENTITY_PROFILE_RECALL', False, 'runtime',
+        'Entity profile recall: adds compact profiles of the top typed entities to recall results and build_context. Requires MENHIR_ENTITY_TYPES=on; off leaves recall output unchanged.', True, ()),
+    ('fact_ended_by_mode', 'MENHIR_FACT_ENDED_BY', 'off', 'runtime',
+        'Fact ended-by (off | on): record which stored fact ended a fact, as ended_by_* properties on the ended edge.', False, ()),
+    ('subject_relation_binding_mode', 'MENHIR_SUBJECT_RELATION_BINDING', 'off', 'runtime',
+        'Subject relation binding (off | on): bind a typed-scalar subject that is a relation said ("my brother") to the entity an episode called by that relation. Only matters when mention surfaces are recorded (MENHIR_ENTITY_MENTION_SURFACES), which stores the relation on the surface.', False, ()),
     ('anchored_time_resolver_enabled', 'MENHIR_ANCHORED_TIME_RESOLVER', True, 'runtime',
         'Anchored time: resolve valid_at on edges from user turns with temporal cues, blind-check each time before it is written, and keep world-ended facts live (labelled ended).', True, ()),
     ('personal_memory_consolidation_disable_reasoning', 'MENHIR_PERSONAL_MEMORY_CONSOLIDATION_DISABLE_REASONING',
@@ -70,6 +82,8 @@ _SETTINGS = (
         'personal_memory', 'Stamp each user turn every scalar extraction sample read in full with the perceiver version, in the same statement that advances the scalar cursor (ADR 0011 consolidation receipt). Writes structural fields only; no extra LLM calls.', False, ()),
     ('personal_memory_counting_enabled', 'MENHIR_PERSONAL_MEMORY_COUNTING_ENABLED', True,
         'personal_memory', 'Count single happenings ("went to yoga") as scalar occurrences after the scalar phase (LLM calls from the scheduler); builds on scalar state.', True, ()),
+    ('recall_change_labels_enabled', 'MENHIR_RECALL_CHANGE_LABELS_ENABLED', True, 'retrieval',
+        'Say in recall that a stated value has changed since, with the later value and both dates, and show what still holds before what was replaced.', True, ()),
     ('recall_rerank_enabled', 'MENHIR_RECALL_RERANK_ENABLED', True, 'retrieval',
         'Order the first recall candidates with a local ONNX cross-encoder instead of the RRF rank floor; the model comes from MENHIR_RECALL_RERANK_MODEL_DIR or a pinned auto download.', True, ()),
     ('recall_ranking_strategy', 'MENHIR_RECALL_RANKING_STRATEGY', 'reranker_only', 'retrieval',
@@ -84,7 +98,6 @@ _SETTINGS = (
         False, ()),
     ('startup_scope', 'MENHIR_STARTUP_SCOPE', 'full', 'runtime', 'Configure startup scope.', False, ()),
     ('runtime_mode', 'MENHIR_RUNTIME_MODE', 'production', 'runtime', 'Configure runtime mode.', False, ()),
-    ('explorer_enabled', 'MENHIR_EXPLORER_ENABLED', False, 'runtime', 'Enable Explorer routes.', False, ()),
     ('privacy_redact', 'MENHIR_PRIVACY_REDACT', False, 'telemetry', 'Enable privacy redact.', False, ()),
     ('secret_policy', 'MENHIR_SECRET_POLICY', 'redact', 'runtime',
         'Credential handling on memory writes and recall output: redact, refuse, or off (store and return credentials as given).', False, ()),
@@ -157,9 +170,10 @@ _ENV_ONLY = (
     ('MENHIR_SNAPSHOT_RECEIVE_MODE', None, 'runtime', 'Snapshot receive mode; absent resolves to off.'),
     ('MENHIR_INGEST_ALLOWED_ROOTS', '', 'runtime', 'Allowed ingest roots; empty refuses every non-operator ingest.'),
     ('MENHIR_ALLOW_SYSTEM_PYTHON', '', 'runtime', 'Explicit system-interpreter opt-in; empty is disabled.'),
-    ('MENHIR_BENCH_RESULTS_ROOT', None, 'telemetry', 'Bench result root; absent disables the result catalog.'),
     ('MENHIR_BENCH_ACTIVE_RUN_ID', None, 'telemetry', 'Optional benchmark run correlation identifier.'),
     ('MENHIR_EMBEDDING_CACHE_MAX_SIZE', None, 'runtime', 'Embedding cache capacity; absent or invalid uses 512.'),
+    ('MENHIR_STRUCTURE_MAX_FILES', None, 'runtime',
+        'Lowers the file cap of a structure scan; absent or invalid keeps 100,000.'),
     ('MENHIR_GRAPHITI_DISABLE_REASONING', '', 'runtime',
         'Optional provider reasoning suppression; empty is disabled.'),
     ('MENHIR_LOG_LEVEL', None, 'telemetry', 'Log severity override; absent uses configured logger level.'),
@@ -196,17 +210,19 @@ _ENV_ONLY = (
 _REQUIRES = {
     "personal_memory_observation_dedup_enabled": ("personal_memory_scalar_state_enabled",),
     "personal_memory_counting_enabled": ("personal_memory_scalar_state_enabled",),
+    "entity_profile_recall_enabled": ("entity_types_mode",),
 }
 # These describe scoped prerequisites/data producers; they do not impose runtime validation.
 _REQUIREMENT_SCOPE = {
     "personal_memory_observation_dedup_enabled": "Dedup only acts on observations the scalar view authority lane injects.",
     "personal_memory_counting_enabled": "The counting lane runs after the scalar phase and reads scalar state.",
+    "entity_profile_recall_enabled": "The entity kind is only written when typed entity extraction is on.",
 }
 _VERSIONED: frozenset[str] = frozenset()
 _OBSERVATION = frozenset({"frontier_shadow",
     "personal_memory_consolidation_audit_enabled", "personal_memory_recall_audit_enabled",
     "MENHIR_FRONTIER_TRACE",
-    "MENHIR_BENCH_ACTIVE_RUN_ID", "MENHIR_BENCH_RESULTS_ROOT"})
+    "MENHIR_BENCH_ACTIVE_RUN_ID"})
 
 FEATURES = {
     setting: FeatureFlag(setting, env, default, category, description, recall,
@@ -332,6 +348,18 @@ RETIRED = {
     "MENHIR_FRONTIER_EVIDENCE_ANCHOR": "2026-10-29: removed (#399 bucket 2; 3 of 33,861 entities pass)",
     "frontier_source_memory_pools": "2026-10-29: removed (#399 bucket 2; indistinguishable from no pools on AMA)",
     "MENHIR_FRONTIER_SOURCE_MEMORY_POOLS": "2026-10-29: removed (#399 bucket 2; indistinguishable from no pools on AMA)",
+    "explorer_enabled": "2026-12-27: removed with the web explorer",
+    "MENHIR_EXPLORER_ENABLED": "2026-12-27: removed with the web explorer",
+    "MENHIR_BENCH_RESULTS_ROOT": "2026-12-27: removed with the web explorer",
+}
+
+# Retired switches that used to add something an operator would miss. Turning one on warns at
+# startup; leaving one off is what the server does now, so it is silent.
+_REMOVED_SURFACES = {
+    "MENHIR_EXPLORER_ENABLED": (
+        "the web explorer was removed and /explorer is not served. "
+        "Review candidates with the list_candidates and review_candidate tools"
+    ),
 }
 
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
@@ -348,6 +376,7 @@ def warn_retired_settings_set_false(environ: Mapping[str, str] | None = None) ->
         for key, value in env.items()
         if key.upper() in RETIRED
         and key.upper().startswith("MENHIR_")
+        and key.upper() not in _REMOVED_SURFACES
         and str(value).strip().lower() in _FALSE_VALUES
     )
     if names:
@@ -355,4 +384,22 @@ def warn_retired_settings_set_false(environ: Mapping[str, str] | None = None) ->
             "Retired settings are set to false and are ignored (the behaviour is no longer switchable): %s",
             ", ".join(names),
         )
+    return names
+
+
+def warn_removed_surfaces_enabled(environ: Mapping[str, str] | None = None) -> list[str]:
+    """Log one startup warning per switch still turned on for a surface that was removed.
+
+    Only names are logged, never values. Returns the sorted names warned about.
+    """
+    env = os.environ if environ is None else environ
+    names = sorted(
+        key
+        for key, value in env.items()
+        if key.upper() in _REMOVED_SURFACES
+        and str(value).strip()
+        and str(value).strip().lower() not in _FALSE_VALUES
+    )
+    for name in names:
+        logger.warning("%s is ignored: %s.", name, _REMOVED_SURFACES[name.upper()])
     return names

@@ -6,7 +6,9 @@ from __future__ import annotations
 import io
 import json
 import shlex
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -323,6 +325,57 @@ def test_turn_counter_handles_corrupted_file(tmp_path: Path) -> None:
     counter = tmp_path / "counter.json"
     counter.write_text("not valid json!!!")
     assert should_run_this_turn("sess1", 5, counter) is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"old": {"count": 3, "ts": 1787765966.9}}}',  # a longer write's tail after a shorter one
+        "",
+        "[1, 2]",
+    ],
+)
+def test_turn_counter_recovers_after_damage(tmp_path: Path, content: str) -> None:
+    """One damaged file must not turn recall off for good."""
+    counter = tmp_path / "counter.json"
+    counter.write_text(content)
+    runs = [should_run_this_turn("sess1", 5, counter) for _ in range(11)]
+    assert [turn for turn, ran in enumerate(runs) if ran] == [5, 10]
+
+
+@pytest.mark.unit
+def test_turn_counter_survives_sessions_writing_at_once(tmp_path: Path) -> None:
+    counter = tmp_path / "counter.json"
+    sessions = ["a" * 36, "b" * 60, "c" * 12, "d" * 48]
+    barrier = threading.Barrier(len(sessions))
+
+    def take_turns(session: str) -> None:
+        for _ in range(25):
+            barrier.wait()
+            should_run_this_turn(session, 5, counter)
+
+    with ThreadPoolExecutor(len(sessions)) as pool:
+        list(pool.map(take_turns, sessions))
+
+    assert set(json.loads(counter.read_text())) <= set(sessions)
+    assert [p.name for p in tmp_path.iterdir()] == ["counter.json"]
+
+
+@pytest.mark.unit
+def test_turn_counter_keeps_the_old_file_when_a_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counter = tmp_path / "counter.json"
+    should_run_this_turn("sess1", 5, counter)
+    before = counter.read_text()
+
+    def refuse(*_args: object) -> None:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr("os.replace", refuse)
+    assert should_run_this_turn("sess1", 5, counter) is False
+    assert counter.read_text() == before
 
 
 @pytest.mark.unit

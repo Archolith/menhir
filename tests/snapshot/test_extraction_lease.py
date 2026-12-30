@@ -22,6 +22,7 @@ interesting moments are precisely at the boundary.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -74,6 +75,22 @@ def test_a_live_lease_blocks_a_second_holder(store: LeaseStore) -> None:
         _acquire(store, owner="worker-b", upload="snap-2")
 
     assert excinfo.value.code == "snapshot.lease.held"
+
+
+def test_same_generation_collision_preserves_winner_and_cleans_temp(store: LeaseStore) -> None:
+    winner = _acquire(store, owner="worker-a", upload="snap-1")
+    directory = store._project_dir(winner.project_key)
+    target = directory / f"{winner.generation:012d}.json"
+    original = target.read_bytes()
+
+    # Both claimants chose the same generation before either published it.
+    with pytest.raises(LeaseError) as excinfo:
+        store._write_exclusive(replace(winner, owner="worker-b", upload_id="snap-2"))
+
+    assert excinfo.value.code == "snapshot.lease.held"
+    assert target.read_bytes() == original
+    assert list(directory.iterdir()) == [target]
+    store.check(winner)
 
 
 def test_an_expired_holder_is_no_longer_the_holder(

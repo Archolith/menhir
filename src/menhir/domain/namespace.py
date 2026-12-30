@@ -33,7 +33,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from menhir.infrastructure.cypher_dialect import CypherDialect
 
-# Graphiti's default Neo4j group partition (see graphiti_core.helpers.get_default_group_id).
+# Graphiti's default Neo4j group partition: '' is a real group (get_default_group_id was removed
+# in 1.0.1, so the value is stated here).
 _GRAPHITI_DEFAULT_GROUP_ID = ""
 
 #: The reserved namespace name for the shared/default silo (existing data lives here).
@@ -243,6 +244,7 @@ def turn_evidence_cursor_keys(namespace: str | None) -> list[str]:
     The default silo is stored three ways ('default', '', and no namespace). Each spelling keeps
     its own cursor: rows already processed under one spelling are never replayed, and rows no lane
     ever saw (the namespace-less ones) are never skipped because another spelling's cursor is ahead.
+    On FalkorDB the counting lane keeps '' and no-namespace rows on one cursor (#1787).
     """
     if namespace is None or namespace in (DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID):
         return [DEFAULT_NAMESPACE, _GRAPHITI_DEFAULT_GROUP_ID, TURN_EVIDENCE_NULL_NAMESPACE_KEY]
@@ -300,7 +302,9 @@ def verified_memory_scope_cypher(variable: str = "n") -> str:
     )
 
 
-def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY) -> str:
+def tenant_scope_cypher(
+    variable: str = "n", *, scheme: TenancyScheme = TenancyScheme.MEMORY, always_scoped: bool = False
+) -> str:
     """One Cypher predicate for "this row belongs to the caller's silo" (CF-127).
 
     "Tenant" in the name means namespace scope, not an access boundary (see the module docstring).
@@ -316,6 +320,10 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
     ``($tenant_namespaces IS NULL OR ...)``, so a caller ALWAYS includes it and passes ``None``
     for the unscoped case. "Forgot to add the predicate" is the failure this exists to prevent,
     so the predicate must not be the thing you can forget.
+
+    ``always_scoped=True`` drops the ``IS NULL`` arm, for a caller that includes the predicate only
+    when it has a scope: that arm keeps both databases from using the property's index. A ``None``
+    parameter then matches nothing instead of everything.
 
     **It matches BOTH persisted spellings of the default silo, which the existing idiom does
     not.** ``coalesce(n.namespace, n.group_id, 'default')`` -- the spelling at
@@ -353,6 +361,8 @@ def tenant_scope_cypher(variable: str = "n", *, scheme: TenancyScheme = TenancyS
         # Strict property-only selectors do not infer tenancy from another property.
         attribute = "group_id" if scheme is TenancyScheme.GRAPHITI_GROUP else "namespace"
         silo = f"{variable}.{attribute}"
+    if always_scoped:
+        return f"{silo} IN ${_TENANT_PARAM}"
     return f"(${_TENANT_PARAM} IS NULL OR {silo} IN ${_TENANT_PARAM})"
 
 
@@ -383,6 +393,22 @@ def same_memory_scope_cypher(
         f"({lhs} = {lhs_checked} AND {rhs} = {rhs_checked} AND "
         f"({lhs} = {rhs} OR "
         f"({lhs} IN $default_silo_spellings AND {rhs} IN $default_silo_spellings)))"
+    )
+
+
+def adjacency_write_scope_cypher(*, dialect: CypherDialect) -> str:
+    """Which matched ``(a)-[r]->(b)`` a scoped recall may reinforce.
+
+    Both endpoints in scope, and the relationship in scope or a legacy unstamped one whose
+    endpoints share a silo. Only this namespace part matches ``fetch_adjacency_pairs``, which
+    also drops unstamped relationships and filters on lifecycle and erasure state. Bind
+    :func:`tenant_scope_params` and :func:`same_memory_scope_params`.
+    """
+    return (
+        f"{verified_memory_scope_cypher('a')} AND {verified_memory_scope_cypher('b')} "
+        f"AND ({verified_memory_scope_cypher('r')} "
+        "OR (r.namespace IS NULL AND r.group_id IS NULL "
+        f"AND {same_memory_scope_cypher('a', 'b', dialect=dialect)}))"
     )
 
 

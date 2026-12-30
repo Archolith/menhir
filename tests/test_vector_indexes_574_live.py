@@ -90,21 +90,22 @@ async def graph_driver():
 @pytest.fixture
 def scan_spy(monkeypatch):
     """Counts the hook's fallbacks to the stock scan functions."""
-    from graphiti_core.search import search_utils
+    from graphiti_core.driver.operations.search_ops import SearchOperations
 
     calls = {"node": 0, "edge": 0}
-    real_node, real_edge = search_utils.node_similarity_search, search_utils.edge_similarity_search
+    real_node = SearchOperations.node_similarity_search
+    real_edge = SearchOperations.edge_similarity_search
 
-    async def node(*args, **kwargs):
+    async def node(ops, driver, *args, **kwargs):
         calls["node"] += 1
-        return await real_node(*args, **kwargs)
+        return await real_node(ops, driver, *args, **kwargs)
 
-    async def edge(*args, **kwargs):
+    async def edge(ops, driver, *args, **kwargs):
         calls["edge"] += 1
-        return await real_edge(*args, **kwargs)
+        return await real_edge(ops, driver, *args, **kwargs)
 
-    monkeypatch.setattr(search_utils, "node_similarity_search", node)
-    monkeypatch.setattr(search_utils, "edge_similarity_search", edge)
+    monkeypatch.setattr(SearchOperations, "node_similarity_search", node)
+    monkeypatch.setattr(SearchOperations, "edge_similarity_search", edge)
     return calls, real_node, real_edge
 
 
@@ -123,6 +124,7 @@ async def test_default_install_creates_all_vector_indexes_once(seeded) -> None:
         assert config["vector.similarity_function"] == "COSINE"
         # Unquantized, so index scores are exact and the completeness margin can be tight.
         assert config.get("vector.quantization.enabled", False) is False
+        assert config.get("vector.quantization.type", "NONE") == "NONE"
     # An upgrade restart: nothing new, every index reported as it stands.
     assert set(ensure_vector_indexes(repo.execute, DIM).values()) == {"online"}
 
@@ -134,18 +136,21 @@ async def test_default_install_creates_all_vector_indexes_once(seeded) -> None:
 async def test_node_search_matches_scan_and_uses_index(
     seeded, graph_driver, scan_spy, group_ids, limit, min_score
 ) -> None:
+    from graphiti_core.driver.operations.search_ops import SearchOperations
     from graphiti_core.search.search_filters import SearchFilters
 
-    from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface, _StockDriverView
+    from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
     repo, rnd, _ = seeded
     _create_indexes(repo)
     calls, real_node, _ = scan_spy
-    hook = MenhirSearchInterface()
+    hook = MenhirSearchOperations()
     for _ in range(15):
         probe = _vec(rnd)
         got = await hook.node_similarity_search(graph_driver, probe, SearchFilters(), group_ids, limit, min_score)
-        want = await real_node(_StockDriverView(graph_driver), probe, SearchFilters(), group_ids, limit, min_score)
+        want = await real_node(
+            SearchOperations(), graph_driver, probe, SearchFilters(), group_ids, limit, min_score
+        )
         assert [n.uuid for n in got] == [n.uuid for n in want]
     assert calls["node"] == 0, "the hook scanned instead of using the index"
 
@@ -157,21 +162,22 @@ async def test_node_search_matches_scan_and_uses_index(
 async def test_edge_search_matches_scan_and_uses_index(
     seeded, graph_driver, scan_spy, group_ids, limit, min_score
 ) -> None:
+    from graphiti_core.driver.operations.search_ops import SearchOperations
     from graphiti_core.search.search_filters import SearchFilters
 
-    from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface, _StockDriverView
+    from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
     repo, rnd, _ = seeded
     _create_indexes(repo)
     calls, _, real_edge = scan_spy
-    hook = MenhirSearchInterface()
+    hook = MenhirSearchOperations()
     for _ in range(15):
         probe = _vec(rnd)
         got = await hook.edge_similarity_search(
-            graph_driver, probe, None, None, SearchFilters(), group_ids, limit, min_score
+            graph_driver, probe, SearchFilters(), group_ids, limit, min_score
         )
         want = await real_edge(
-            _StockDriverView(graph_driver), probe, None, None, SearchFilters(), group_ids, limit, min_score
+            SearchOperations(), graph_driver, probe, SearchFilters(), group_ids, limit, min_score
         )
         assert [e.uuid for e in got] == [e.uuid for e in want]
     assert calls["edge"] == 0, "the hook scanned instead of using the index"
@@ -180,15 +186,15 @@ async def test_edge_search_matches_scan_and_uses_index(
 async def test_endpoint_pair_filter_scans(seeded, graph_driver, scan_spy) -> None:
     from graphiti_core.search.search_filters import SearchFilters
 
-    from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+    from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
     repo, rnd, edges = seeded
     _create_indexes(repo)
     calls, _, _ = scan_spy
     pair = [edges[0]["s"], edges[0]["t"]]
     flt = SearchFilters(edge_source_node_uuids=pair, edge_target_node_uuids=pair)
-    got = await MenhirSearchInterface().edge_similarity_search(
-        graph_driver, edges[0]["e"], None, None, flt, [edges[0]["group_id"]], 10, 0.6
+    got = await MenhirSearchOperations().edge_similarity_search(
+        graph_driver, edges[0]["e"], flt, [edges[0]["group_id"]], 10, 0.6
     )
     assert edges[0]["uuid"] in {e.uuid for e in got}
     assert calls["edge"] == 1
@@ -197,12 +203,12 @@ async def test_endpoint_pair_filter_scans(seeded, graph_driver, scan_spy) -> Non
 async def test_absent_index_scans_and_a_dropped_index_falls_back(seeded, graph_driver, scan_spy) -> None:
     from graphiti_core.search.search_filters import SearchFilters
 
-    from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+    from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
     from menhir.infrastructure.vector_indexes import ENTITY_NAME_EMBEDDING
 
     repo, rnd, _ = seeded
     calls, _, _ = scan_spy
-    hook = MenhirSearchInterface()
+    hook = MenhirSearchOperations()
     probe = _vec(rnd)
     before = await hook.node_similarity_search(graph_driver, probe, SearchFilters(), None, 10, 0.6)
     assert calls["node"] == 1  # no index yet: scan
@@ -224,7 +230,7 @@ async def test_index_queries_read_only_the_index_candidates(seeded, graph_driver
     found another way in -- e.g. the group_id index, which in the default namespace is ~every node."""
     from graphiti_core.search.search_filters import SearchFilters
 
-    from menhir.infrastructure.graphiti_vector_search import MenhirSearchInterface
+    from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
 
     repo, rnd, _ = seeded
     _create_indexes(repo)
@@ -236,9 +242,9 @@ async def test_index_queries_read_only_the_index_candidates(seeded, graph_driver
         return await real_execute(query, **kwargs)
 
     graph_driver.execute_query = recording
-    hook = MenhirSearchInterface()
+    hook = MenhirSearchOperations()
     await hook.node_similarity_search(graph_driver, _vec(rnd), SearchFilters(), [BIG_GROUP], 10, 0.6)
-    await hook.edge_similarity_search(graph_driver, _vec(rnd), None, None, SearchFilters(), [BIG_GROUP], 10, 0.6)
+    await hook.edge_similarity_search(graph_driver, _vec(rnd), SearchFilters(), [BIG_GROUP], 10, 0.6)
     index_queries = [(q, p) for q, p in sent if "db.index.vector.query" in q]
     assert len(index_queries) >= 4  # stats + search, node and edge
     _assert_index_only(index_queries)

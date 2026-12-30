@@ -27,16 +27,17 @@ def test_replay_reset_cleans_interrupted_falkor_twin_before_retry(tmp_path: Path
         "published_twin": published_twin,
         "left": left,
         "right": right,
+        "written": "2026-12-01T12:00:00+00:00",
     }
     try:
         repo.execute(
             """
             CREATE (:Episodic {uuid: $pending_queue, namespace: $ns, processing_state: 'ENRICHING',
                                reserved_twin_uuids: [$pending_twin]})
-            CREATE (:Episodic {uuid: $pending_twin, group_id: $ns})
+            CREATE (:Episodic {uuid: $pending_twin, group_id: $ns, valid_at: $written})
             CREATE (:Episodic {uuid: $published_queue, namespace: $ns, processing_state: 'READY',
                                reserved_twin_uuids: [$published_twin], resolved_episode_uuid: $published_twin})
-            CREATE (:Episodic {uuid: $published_twin, group_id: $ns,
+            CREATE (:Episodic {uuid: $published_twin, group_id: $ns, valid_at: $written,
                                ingest_graphiti_replayed_from: $published_twin})
             CREATE (a:Entity {uuid: $left, group_id: $ns}), (b:Entity {uuid: $right, group_id: $ns})
             CREATE (a)-[:RELATES_TO {uuid: 'sole', episodes: [$pending_twin]}]->(b)

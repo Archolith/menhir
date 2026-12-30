@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "id": "S4.4.1",
+  "title": "Entity merge",
+  "responsibility": "Merge one entity into another as a journaled, replayable saga: eligibility and veto rules, the pair's keep-separate and approval decisions, the durable snapshot that makes a merge undoable, the fenced mutation on both graph backends, and classification of an interrupted merge. S4.2.1 supplies the similarity signals that propose automatic merges; S4.4.2 undoes a merge.",
+  "parent": "S4.4",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/merge_eligibility.py",
+    "src/menhir/domain/merge_identity.py",
+    "src/menhir/domain/merge_snapshot.py",
+    "src/menhir/infrastructure/correlation_queries.py",
+    "src/menhir/infrastructure/correlation_queries_core.py",
+    "src/menhir/infrastructure/correlation_queries_edges.py",
+    "src/menhir/infrastructure/correlation_queries_eligibility.py",
+    "src/menhir/infrastructure/correlation_queries_merge.py",
+    "src/menhir/infrastructure/correlation_queries_merge_state.py",
+    "src/menhir/infrastructure/correlation_queries_snapshots.py",
+    "src/menhir/infrastructure/correlation_queries_vetoes.py",
+    "src/menhir/services/merge_coordinator.py"
+  ],
+  "watches": [
+    "src/menhir/domain/merge_delta.py",
+    "src/menhir/infrastructure/correlation_queries_split.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/falkor_backend/_correlation_and_episodes_cypher.py",
+    "src/menhir/infrastructure/graph_operations.py",
+    "src/menhir/infrastructure/graph_operations_transitions.py",
+    "src/menhir/infrastructure/merge_pair_decisions.py",
+    "src/menhir/infrastructure/neo4j.py",
+    "src/menhir/infrastructure/operation_owner.py",
+    "src/menhir/infrastructure/pending_actions.py",
+    "src/menhir/services/auto_mutation_policy.py",
+    "src/menhir/services/correlation_service.py",
+    "src/menhir/services/correlation_service_checks.py",
+    "src/menhir/services/correlation_service_signals.py",
+    "src/menhir/services/correlation_service_types.py",
+    "src/menhir/services/saga_erasure_epoch.py",
+    "src/menhir/services/saga_reconcile_outcomes.py",
+    "src/menhir/services/saga_writer_heartbeat.py",
+    "src/menhir/services/saga_writer_outcomes.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/merge_coordinator.py#MergeCoordinator.merge",
+    "src/menhir/services/merge_coordinator.py#MergeCoordinator.approve_merge",
+    "src/menhir/services/merge_coordinator.py#MergeCoordinator.keep_separate",
+    "src/menhir/services/merge_coordinator.py#MergeCoordinator.replay_prepared_row",
+    "src/menhir/domain/merge_eligibility.py#evaluate",
+    "src/menhir/domain/merge_snapshot.py#build_snapshot",
+    "src/menhir/domain/merge_identity.py#pair_key",
+    "src/menhir/infrastructure/correlation_queries.py#CorrelationRepository",
+    "src/menhir/infrastructure/correlation_queries_merge.py#CorrelationMergeMixin.merge_entity"
+  ],
+  "tests": [
+    "tests/infrastructure/test_correlation_snapshot_vectors.py",
+    "tests/infrastructure/test_entity_merge_backend_parity.py",
+    "tests/infrastructure/test_falkor_unmerge_live.py",
+    "tests/services/test_cf210_merge_missing_precondition.py",
+    "tests/test_anchor_project_veto_live.py",
+    "tests/test_co_mention_veto_e2e.py",
+    "tests/test_consolidation_pair_containment_938.py",
+    "tests/test_correlation_lifecycle_wave1_live.py",
+    "tests/test_correlation_scan_node_871.py",
+    "tests/test_correlation_service.py",
+    "tests/test_erasure_merge_journal.py",
+    "tests/test_legacy_unmerge_live.py",
+    "tests/test_merge_coordinator_live.py",
+    "tests/test_merge_eligibility.py",
+    "tests/test_merge_eligibility_live.py",
+    "tests/test_merge_keeps_fact_edges_live.py",
+    "tests/test_merge_keeps_fact_edges_plan.py",
+    "tests/test_merge_mention_surfaces_plan.py",
+    "tests/test_merge_pair_decision_gates.py",
+    "tests/test_merge_pair_decisions.py",
+    "tests/test_merge_proposal_decisions.py",
+    "tests/test_merge_proposal_listing.py",
+    "tests/test_merge_provenance_e2e.py",
+    "tests/test_merge_retention_live.py",
+    "tests/test_merge_snapshot.py",
+    "tests/test_previously_unmerged_veto_939.py",
+    "tests/test_review_merge_tool.py",
+    "tests/test_split_unmerge_guard.py",
+    "tests/test_split_unmerge_guard_live.py",
+    "tests/test_unmerge_coordinator_live.py",
+    "tests/test_unmerge_precondition.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "An automatic merge needs eligible nodes, no earlier unmerge of the pair, no keep-separate decision between the two merge histories, and merging switched on; an operator approval bypasses only the switch and the pair's own earlier keep-separate decision. (src/menhir/services/merge_coordinator.py:215-252; src/menhir/services/merge_coordinator.py:254-304)"
+    },
+    {
+      "id": "I2",
+      "text": "A decision store that cannot be read refuses the merge, and the decision is checked again just before the graph write: an approval must still be the same decision. (src/menhir/services/merge_coordinator.py:358-396; src/menhir/services/merge_coordinator.py:398-456)"
+    },
+    {
+      "id": "I3",
+      "text": "The snapshot that makes the merge undoable is durable in the journal at PREPARE, or the merge abstains; the erasure epoch and watermark are read before any text. (src/menhir/services/merge_coordinator.py:552-634)"
+    },
+    {
+      "id": "I4",
+      "text": "Eligibility is an allowlist: the Python verdict and the Cypher predicate are built from the same constants, and the vetoes are evaluated in a fixed order. (src/menhir/domain/merge_eligibility.py:65-87; src/menhir/domain/merge_eligibility.py:90-190; src/menhir/domain/merge_eligibility.py:239-342)"
+    },
+    {
+      "id": "I5",
+      "text": "The graph statement re-checks eligibility under its own locks and merges only when the facts and mention surfaces it would move equal the snapshot. (src/menhir/infrastructure/correlation_queries_merge.py:109-123; src/menhir/infrastructure/correlation_queries_merge.py:291-353)"
+    },
+    {
+      "id": "I6",
+      "text": "Recovery classifies a row without changing it, sends a drifted graph to review without mutating, and commits only when the exact after-state is read back. (src/menhir/services/merge_coordinator.py:639-740; src/menhir/services/merge_coordinator.py:805-814; src/menhir/services/merge_coordinator.py:862-879)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S4.2.1",
+    "S4.4.2",
+    "S4.4.3",
+    "S4.4.4",
+    "S6.4.7"
+  ],
+  "exclusions": []
+}

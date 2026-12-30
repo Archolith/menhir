@@ -67,14 +67,22 @@ ANN_MAX_K = 1024
 QUANTIZED_SCORE_MARGIN = 0.02
 EXACT_SCORE_MARGIN = 1e-4
 
+#: Both engines report scores rounded to 6 decimals (see ``cypher_dialect.cosine_similarity``).
+_SCORE_SCALE = 1_000_000
+#: Absorbs float noise in ``score * _SCORE_SCALE``: at 1e6 one ulp is ~1e-10, so 1e-9 is a few
+#: ulps of slack and never swallows a real 7th decimal (which would be 1e-15 in score space).
+_SCORE_SCALE_EPSILON = 1e-9
+
 CACHE_TTL_S = 30.0
 
 
-def vector_index_ddl(spec: VectorIndexSpec, dimensions: int, *, quantization: bool | None) -> str:
-    """``CREATE VECTOR INDEX ... IF NOT EXISTS``; ``quantization=None`` leaves the server default."""
-    config = [f"`vector.dimensions`: {int(dimensions)}", "`vector.similarity_function`: 'cosine'"]
-    if quantization is not None:
-        config.append(f"`vector.quantization.enabled`: {'true' if quantization else 'false'}")
+def vector_index_ddl(spec: VectorIndexSpec, dimensions: int) -> str:
+    """``CREATE VECTOR INDEX ... IF NOT EXISTS`` for uncompressed vectors."""
+    config = [
+        f"`vector.dimensions`: {int(dimensions)}",
+        "`vector.similarity_function`: 'cosine'",
+        "`vector.quantization.enabled`: false",
+    ]
     return (
         f"CREATE VECTOR INDEX {spec.name} IF NOT EXISTS {spec.target()} "
         f"OPTIONS {{indexConfig: {{{', '.join(config)}}}}}"
@@ -113,7 +121,12 @@ def _status_from_row(row: Mapping[str, Any]) -> VectorIndexStatus:
     if similarity != "COSINE":
         # Euclidean scores are on another scale; never substitute them for cosine.
         state = f"UNUSABLE:{similarity or 'unknown'}"
-    # Absent key = a server older than quantization support, which stores full floats.
+    kind = str(config.get("vector.quantization.type") or "NONE").upper()
+    if state == "ONLINE" and kind != "NONE":
+        # Neo4j 2026 names the kind instead of `enabled` and defaults to BINARY, which leaves out
+        # rows that score above the lowest one returned: no margin proves such a result complete.
+        state = f"UNUSABLE:quantization {kind}"
+    # Absent key = no quantization support (older servers) or the `type` key above.
     quantized = bool(config.get("vector.quantization.enabled", False))
     return VectorIndexStatus(str(row.get("name")), state, dimensions, quantized)
 
@@ -174,11 +187,6 @@ class VectorIndexCatalog:
 def refresh_catalog_sync(catalog: VectorIndexCatalog, execute: Callable[[str], list[dict[str, Any]]]) -> None:
     if not catalog.needs_refresh():
         return
-    from menhir.infrastructure.falkor import FalkorLiteRepository
-
-    if isinstance(getattr(execute, "__self__", None), FalkorLiteRepository):
-        catalog.mark_unavailable()
-        return
     try:
         catalog.update(execute(SHOW_VECTOR_INDEXES))
     except Exception as exc:
@@ -230,10 +238,6 @@ def index_backed_rows_sync(
     ``hydrate(index_name, k)`` runs ``ann_call`` with the caller's own filters, recomputes the
     exact score, and returns rows best first, at most ``limit``, each carrying ``score_key``.
     """
-    from menhir.infrastructure.falkor import FalkorLiteRepository
-
-    if isinstance(getattr(execute, "__self__", None), FalkorLiteRepository):
-        return None
     refresh_catalog_sync(catalog, lambda query: execute(query, {}))
     status = catalog.usable(spec, len(vector))
     if status is None:
@@ -288,24 +292,37 @@ def ann_result_complete(
     """Whether filtered, exactly rescored ANN candidates equal the scan's top ``limit``.
 
     Any row the index did not return has an index score at or below the lowest returned one, so
-    its exact score is at most ``bound = lowest + margin``. The result is complete when the index
+    its exact score is at most ``bound = lowest + margin``. Scores are rounded to 6 decimals on
+    both engines, and ``bound`` is rounded up to that resolution, so an unseen row can tie the
+    last kept row and still win by uuid. The result is therefore complete only when the index
     returned everything it holds, when no unseen row can pass ``min_score`` (the scan's test is
-    strict ``>``), or when the ``limit``-th kept row already scores at least ``bound`` (unseen rows
-    can then only tie). ``exact_scores`` is the kept rows' exact scores, best first.
-    This holds up to the ANN's own recall, which oversampling keeps high.
+    strict ``>``, so ``bound <= min_score`` rules it out), or when the ``limit``-th kept row
+    scores strictly above ``bound``; a tie at the limit asks for more candidates instead
+    (closes audit finding b72a06bf/F01). ``exact_scores`` is the kept rows' exact scores, best
+    first. This holds up to the ANN's own recall, which oversampling keeps high.
     """
     if raw_count < k or lowest_index_score is None:
         return True
-    bound = lowest_index_score + margin
+    # Round the bound up to the score resolution so it stays an upper bound; the epsilon keeps
+    # a mathematically exact 6-decimal sum (e.g. 0.55 + 0.02) from creeping into the next unit.
+    scaled = (lowest_index_score + margin) * _SCORE_SCALE - _SCORE_SCALE_EPSILON
+    bound = math.ceil(scaled) / _SCORE_SCALE
     if min_score is not None and bound <= min_score:
         return True
-    return len(exact_scores) >= limit and exact_scores[limit - 1] >= bound
+    return len(exact_scores) >= limit and exact_scores[limit - 1] > bound
 
 
 def is_vector_index_query_error(exc: BaseException) -> bool:
-    """A failed ``db.index.vector.query*`` call (index dropped, wrong dimension, still building)."""
+    """A failed ``db.index.vector.query*`` call.
+
+    Neo4j 2026.11 reports a dropped index as ``Schema.IndexNotFound`` and a wrong vector length as a
+    ``TypeError`` about "configured dimensionality"; neither text names the procedure.
+    """
     text = str(exc)
-    return "db.index.vector.query" in text or "ProcedureCallFailed" in text
+    return any(
+        sign in text
+        for sign in ("db.index.vector.query", "ProcedureCallFailed", "IndexNotFound", "configured dimensionality")
+    )
 
 
 def resolve_vector_dimensions(
@@ -330,7 +347,7 @@ def ensure_vector_indexes(
 
     An index already covering the label and property is kept whatever its name or dimension:
     replacing one is an operator decision. Creation asks for unquantized vectors so index scores
-    are exact, and retries with the server default where that option is not supported.
+    are exact; the server default (BINARY) would leave an index that searches never use.
     """
     report: dict[str, str] = {}
     try:
@@ -358,15 +375,12 @@ def ensure_vector_indexes(
 
 
 def _create(execute: Callable[[str], list[dict[str, Any]]], spec: VectorIndexSpec, dimensions: int) -> str:
-    last: Exception | None = None
-    for quantization in (False, None):
-        try:
-            execute(vector_index_ddl(spec, dimensions, quantization=quantization))
-            return "created"
-        except Exception as exc:
-            last = exc
-    logger.warning("Creating vector index %s failed; its searches will scan: %s", spec.name, last)
-    return f"error:{type(last).__name__}"
+    try:
+        execute(vector_index_ddl(spec, dimensions))
+    except Exception as exc:
+        logger.warning("Creating vector index %s failed; its searches will scan: %s", spec.name, exc)
+        return f"error:{type(exc).__name__}"
+    return "created"
 
 
 def finite_or_none(value: Any) -> float | None:

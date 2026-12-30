@@ -127,7 +127,7 @@ def test_write_guard_raising_stops_all_later_assertion_writes_and_propagates():
 
     with pytest.raises(CountingFenceLost):
         coord.perceive_and_persist(eps, _llm(rows), k=1, threshold=1.0, namespace="ns",
-                                   write_guard=guard)
+                                   write_guard=guard, read_epoch=0)
     assert calls["n"] == 2                 # guard consulted before each write, stopped at the raise
     assert len(adapter.recorded) == 1      # only the write before the lost fence landed
 

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from menhir.infrastructure.graph_text_inventory import ABSORBED_BLOCK_SEPARATOR
+from menhir.infrastructure.publish_fence import read_copy_epoch
 from tests._erasure_canary import all_hits, new_canary
 from tests.test_erasure_rebuild_p0_scrub_online import _adapter_and_coordinator, _u
 
@@ -138,7 +139,7 @@ def test_cf338_rehydration_of_a_scrubbed_node_is_refused(test_neo4j_repo, tmp_pa
 
     coord.erase_memory(ids["y"])
     p = _props(repo, ids["x"])
-    ok = adapter.complete_rehydration(ids["x"], f"merged: Y said {canary}", read_summary=p.get("content"), read_base=p.get("original_content"))
+    ok = adapter.complete_rehydration(ids["x"], f"merged: Y said {canary}", read_summary=p.get("content"), read_base=p.get("original_content"), read_epoch=read_copy_epoch(repo, ns))
 
     assert ok is False
     assert all_hits(repo, db, canary) == []
@@ -163,10 +164,10 @@ def test_cf338_rehydration_merging_an_erased_episode_is_refused(test_neo4j_repo,
     adapter, coord, db = _adapter_and_coordinator(repo, tmp_path)
 
     assert coord.erase_memory(ep)["reason"] == "erased"
-    ok = adapter.complete_rehydration(x, f"x body + {canary}", read_summary="gist", read_base="x body", source_uuids=(ep,))
+    ok = adapter.complete_rehydration(x, f"x body + {canary}", read_summary="gist", read_base="x body", source_uuids=(ep,), read_epoch=read_copy_epoch(repo, ns))
 
     assert ok is False
     assert all_hits(repo, db, canary) == []
     # A state-only rehydration (no copied text) still works.
-    assert adapter.complete_rehydration(x, read_summary="gist", read_base="x body") is True
+    assert adapter.complete_rehydration(x, read_summary="gist", read_base="x body", read_epoch=read_copy_epoch(repo, ns)) is True
     assert _props(repo, x)["freshness"] == "ACTIVE"

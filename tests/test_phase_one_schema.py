@@ -105,7 +105,10 @@ def test_adapter_bootstrap_runs_all_queries() -> None:
 
     assert result.success is True
     assert result.queries_executed == len(get_phase1_bootstrap_queries())
-    assert repo.executed == get_phase1_bootstrap_queries()
+    # The DDL runs first and in order; the one query after it reads index build progress.
+    *ddl, progress_read = repo.executed
+    assert ddl == get_phase1_bootstrap_queries()
+    assert progress_read.startswith("SHOW INDEXES")
 
 
 @pytest.mark.unit
@@ -180,6 +183,44 @@ def test_schema_readiness_rejects_the_wrong_constraint_shape() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("reported", "ready"),
+    [("UNIQUENESS", True), ("NODE_PROPERTY_UNIQUENESS", True), ("NODE_KEY", False), ("", False)],
+)
+def test_both_cypher_versions_names_for_uniqueness_are_accepted(reported: str, ready: bool) -> None:
+    """Cypher 25, the default of a new Neo4j 2026 database, renamed the constraint type."""
+    from menhir.infrastructure.evidence_lifecycle_schema import (
+        EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS,
+        evidence_lifecycle_schema_ready,
+    )
+
+    stub = _StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))
+    rows = [{**row, "type": reported} for row in stub.constraints]
+    adapter = MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES), constraints=rows))
+    assert adapter.phase_one_schema_ready() is ready
+
+    lifecycle = [
+        {
+            "name": name, "type": reported, "entityType": entity_type,
+            "labelsOrTypes": list(labels), "properties": list(properties),
+        }
+        for name, _type, entity_type, labels, properties in EVIDENCE_LIFECYCLE_REQUIRED_CONSTRAINTS
+    ]
+    assert evidence_lifecycle_schema_ready(_StubIndexRepo([], constraints=lifecycle)) is ready
+
+
+@pytest.mark.unit
+def test_an_existing_store_without_the_turn_id_index_gets_it() -> None:
+    """The change labels look turns up by id on every recall (#1672)."""
+    name = "turn_evidence_turn_id_idx"
+    assert any(f"CREATE INDEX {name} IF NOT EXISTS" in query for query in get_phase1_bootstrap_queries())
+    others = [required for required in PHASE_ONE_REQUIRED_INDEXES if required != name]
+    assert len(others) == len(PHASE_ONE_REQUIRED_INDEXES) - 1
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(others)).phase_one_schema_ready() is False
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))).phase_one_schema_ready() is True
+
+
+@pytest.mark.unit
 def test_cf257_constraints_are_part_of_phase_one_readiness() -> None:
     query_blob = "\n".join(get_phase1_bootstrap_queries())
     constraint_names = (
@@ -201,3 +242,24 @@ def test_phase_one_emits_exact_structure_project_path_constraint() -> None:
     )
 
     assert get_phase1_bootstrap_queries().count(expected) == 1
+
+
+@pytest.mark.unit
+def test_episodic_resolved_episode_uuid_index_is_required_and_bootstrapped() -> None:
+    expected = (
+        "CREATE INDEX episodic_resolved_episode_uuid_idx IF NOT EXISTS "
+        "FOR (n:Episodic) ON (n.resolved_episode_uuid)"
+    )
+
+    assert "episodic_resolved_episode_uuid_idx" in PHASE_ONE_REQUIRED_INDEXES
+    assert expected in get_phase1_bootstrap_queries()
+
+    # An existing store without this index must report not-ready so startup bootstraps it.
+    without_idx = [
+        name for name in PHASE_ONE_REQUIRED_INDEXES if name != "episodic_resolved_episode_uuid_idx"
+    ]
+    assert MemoryGraphAdapter(neo4j=_StubIndexRepo(without_idx)).phase_one_schema_ready() is False
+    assert (
+        MemoryGraphAdapter(neo4j=_StubIndexRepo(list(PHASE_ONE_REQUIRED_INDEXES))).phase_one_schema_ready()
+        is True
+    )

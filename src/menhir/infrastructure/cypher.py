@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from menhir.domain.namespace import effective_memory_namespace_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher, view_live_provenance_cypher
-from menhir.infrastructure.erasure_fence import marker_absent_cypher
+from menhir.infrastructure.erasure_fence_cypher import marker_absent_cypher
 
 __all__ = [
     "EPISODE_NOT_MARKED",
@@ -478,12 +478,14 @@ FACT_TEMPORAL_FIELDS = (
     "toString(r.expired_at) AS expired_at",
     # Statement time (the episode's reference time); read by the fact-said-time knob.
     "toString(r.reference_time) AS said_at",
+    # The episodes that stated the fact; recall labels a value they gave that has changed since.
+    "r.episodes AS episodes",
 )
 
 # Menhir's own similarity/bridge links are RELATES_TO edges with no fact text. Queries that read
 # edges as facts need this, or those links take fact slots meant for real facts.
 # CASE so a non-string fact is skipped instead of trim() failing the whole query.
-# `IS :: STRING NOT NULL` requires Neo4j >= 5.10; Menhir as a whole needs 5.26 (README prerequisites).
+# `IS :: STRING NOT NULL` requires Neo4j >= 5.10; Menhir as a whole needs 2026.11 (README prerequisites).
 FACT_TEXT_PRESENT = (
     "CASE WHEN r.fact IS :: STRING NOT NULL THEN trim(r.fact) <> '' ELSE false END"
 )

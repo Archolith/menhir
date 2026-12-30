@@ -110,9 +110,8 @@ def test_cf185_synthetic_fallback_reaches_storage_with_the_prefix() -> None:
 def test_cf186_combined_extraction_schema_keeps_upstream_required_fields() -> None:
     """`{}` must fail validation, not validate as a successful zero-extraction.
 
-    Fork-native now: ``CombinedExtraction`` owns the required fields and the generic
-    malformed-row sanitizer; Menhir's receipt-scoped tolerance lives in the
-    ``mode="before"``-equivalent payload sanitation ahead of this validation.
+    ``CombinedExtraction`` in the fork owns the required fields. Menhir's receipt-scoped
+    tolerance runs on the payload before this validation.
     """
     pydantic = pytest.importorskip("pydantic")
     ene = pytest.importorskip("graphiti_core.prompts.extract_nodes_and_edges")
@@ -124,11 +123,9 @@ def test_cf186_combined_extraction_schema_keeps_upstream_required_fields() -> No
     assert props["extracted_entities"].get("description")
     assert props["edges"].get("description")
 
-    # Fork-native tolerance: the generic sanitizer supplies missing arrays as empty
-    # lists ahead of required-field checking, so the outward schema stays required.
-    empty = patched(**{})
-    assert empty.extracted_entities == []
-    assert empty.edges == []
+    with pytest.raises(pydantic.ValidationError) as excinfo:
+        patched(**{})
+    assert {error["loc"] for error in excinfo.value.errors()} == {("extracted_entities",), ("edges",)}
 
 
 def test_cf197_echo_edge_is_dropped_even_when_the_model_lists_user() -> None:
@@ -355,10 +352,6 @@ def test_cf170_breaker_keeps_exactly_one_synchronous_write_inside_its_lock() -> 
     assert inside_lock, "the surviving synchronous write should be the in-lock transition"
 
 
-def test_cf204_explorer_does_not_read_pending_actions_on_the_loop() -> None:
-    assert _sync_calls_in_async_bodies(_SRC / "explorer/app.py", {"fetch_pending"}) == []
-
-
 # ---------------------------------------------------------------------------
 # CF-66 -- raw-capture preservation is reachable, bounded, and indexed
 # ---------------------------------------------------------------------------
@@ -448,7 +441,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
     scanned: list[str] = []
 
     class _Scanner:
-        def scan(self, root, name):
+        def scan(self, root, name, **_):
             scanned.append(root)
             return SimpleNamespace(symbols=[], root_path=root, name=name)
 
@@ -469,6 +462,7 @@ def test_cf103_rescan_refuses_a_root_outside_the_allowed_ingest_roots(monkeypatc
         graph_adapter=SimpleNamespace(
             get_project_root_path=lambda name: None,
             begin_structure_scan=lambda claim: 1,
+            get_scan_folders=lambda project_id: {},
             write_project_structure=lambda scan, session_id, user_id, **kw: {},
             remote_structure_project_names=set,
             neo4j=SimpleNamespace(
@@ -578,6 +572,8 @@ def _transient_failure_ctx(adapter, episode_uuid: str = "ep-79"):
         },
         started=perf_counter(),
         processing_attempts=1,
+        claim_fence=None,
+        failure_text_epoch=None,
         get_queue_depth=lambda: 0,
     )
 

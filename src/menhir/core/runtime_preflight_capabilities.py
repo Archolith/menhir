@@ -22,7 +22,8 @@ class RuntimeCapabilities:
     #: configured.
     cloud_credential: str = "n/a"
     #: Neo4j probe outcome: "ok", "unauthorized" (server reached, credentials refused),
-    #: "unreachable" (no server answered), or "unknown".
+    #: "unreachable" (no server answered), "unsupported_version" (server older than the
+    #: minimum; the refusal text is in ``failures``), or "unknown".
     neo4j_status: str = "unknown"
     #: Models a hosted endpoint did not list at GET /models but is expected to serve anyway.
     #: Readiness is still True -- gateways routinely omit models they serve -- but the report

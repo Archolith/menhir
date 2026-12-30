@@ -230,6 +230,7 @@ def test_merge_does_not_bridge_survivor_to_a_foreign_tenant_neighbour(live_repo,
 
     result = CorrelationRepository(live_repo).merge_entity(
         ids["surv"], ids["abs"], similarity=0.97,
+        read_epoch=CorrelationRepository(live_repo).read_merge_copy_epoch(ids["surv"]) or 0,
     )
 
     assert result["merged"] == 1, result  # the merge really ran; otherwise nothing below proves much

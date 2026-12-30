@@ -113,6 +113,8 @@ def _driver_raising(exc: Exception):
             return False
 
     class _Driver:
+        _pool = type("_Pool", (), {"opener": None})()
+
         def session(self):
             return _Session()
 

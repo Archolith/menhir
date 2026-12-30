@@ -9,7 +9,8 @@ from menhir.core import backend_runtime_data_ops_admin as admin
 from menhir.core.backend_client_ops_queue import BackendQueueMemoryMixin
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
-from menhir.services.erasure_coordinator import ErasureCoordinator, _request_caller_namespace
+from menhir.services.erasure_coordinator import ErasureCoordinator
+from menhir.services.erasure_request import read_request
 
 pytestmark = [pytest.mark.unit]
 TARGET = "c6eac00e-2bd4-497d-81b3-1fd3bc50a2da"
@@ -28,8 +29,14 @@ def test_explicit_default_refuses_foreign_target_before_prepare(scope, tmp_path)
 
 @pytest.mark.parametrize("scope, expected", [(None, None), ("", "default"), (" team ", "team")])
 def test_replay_scope(scope, expected):
-    row = {"request_json": json.dumps({"caller_namespace": scope})}
-    assert _request_caller_namespace(row) == expected
+    row = {
+        "target_key": None,
+        "target_uuid": TARGET,
+        "request_json": json.dumps(
+            {"targets": [TARGET], "caller_namespace": scope, "namespace": None}
+        ),
+    }
+    assert read_request(row, set()).caller_namespace == expected
 
 
 @pytest.mark.asyncio

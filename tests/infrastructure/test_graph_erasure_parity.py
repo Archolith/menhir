@@ -140,7 +140,6 @@ def test_named_graph_operations_on_both_engines(
     assert [(row["twin"]["uuid"], row["queue"]["uuid"]) for row in backend.replay_published_sources(namespace)] == [
         (twin, queue)
     ]
-    assert [row["id"] for row in backend.read_bench_graph_snapshot(namespace)["evidence"]] == [queue]
     assert {row["uuid"] for row in backend.subject_export_nodes(namespace) if row["uuid"]} == {candidate, twin}
     assert not backend.replay_target_is_empty()
     backend.reset_incomplete_replay_episode(queue)

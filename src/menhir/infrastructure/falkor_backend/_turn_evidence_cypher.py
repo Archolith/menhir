@@ -37,7 +37,7 @@ from menhir.infrastructure.falkor_backend._turn_evidence_cypher_core import (
     _parse_iso, _norm_instant, _epoch_millis, advance_keys_cypher_falkor,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_evidence import (
-    evaluation_receipt_cypher_falkor, record_turn_evidence_falkor, sanitize_silo_params_falkor, load_user_evidence_falkor,
+    record_turn_evidence_falkor, sanitize_silo_params_falkor, load_user_evidence_falkor,
 )
 from menhir.infrastructure.falkor_backend._turn_evidence_cypher_counting import (
     claim_counting_namespace_falkor, renew_counting_claim_falkor, release_counting_claim_falkor, advance_counting_cursor_falkor, current_version_occurrence_spans_falkor, retire_prior_version_occurrences_falkor, mark_counting_flag_state_falkor, counting_flag_sweep_targets_falkor,
@@ -52,7 +52,6 @@ __all__ = [
     '_norm_instant',
     '_epoch_millis',
     'advance_keys_cypher_falkor',
-    'evaluation_receipt_cypher_falkor',
     'record_turn_evidence_falkor',
     'sanitize_silo_params_falkor',
     'load_user_evidence_falkor',

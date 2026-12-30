@@ -352,12 +352,15 @@ the installed fork accepts it, so the extraction prompt carries only declared at
 - BM25 rankings: BM25 scores use statistics over the whole Neo4j fulltext index (other
   namespaces' documents, deleted documents not merged away), so another database ranks near-ties
   differently. Without the source's ranking, a replay sends another edge-invalidation prompt
-  (`miss`) or gets another correlation pool (`differs`). `capture_candidates` binds the fork's
-  `FulltextRanking` hook (`graphiti_core.fulltext_ranking`, Archolith/graphiti#42). It
+  (`miss`) or gets another correlation pool (`differs`). `capture_candidates` binds Menhir's
+  `FulltextRanking` hook
+  (`infrastructure/graphiti_fulltext_ranking.py`, through `_FulltextRankingHook` in
+  `graphiti_candidate_capture.py`; it used to be a fork module). It
   records each node or edge BM25 lane call's ranked uuids by key digest (lane, query, group ids,
   limit, filter; no query text kept) and arrival ordinal. The observation holds them as
-  `fulltext_rankings`; they are inputs, so the universe digest does not cover them. A fork
-  without the seam marks the capture `incomplete` (`fork_lacks_fulltext_ranking`). The cosine
+  `fulltext_rankings`; they are inputs, so the universe digest does not cover them. There is no
+  fork feature check any more: the hook is always bound, so the old `incomplete` reason
+  `fork_lacks_fulltext_ranking` no longer exists in the code. The cosine
   lanes scan stored vectors and need no record.
 - Twin fields, written by `MenhirPublishFence.after_write` under the existing namespace fence
   lock: `ingest_graphiti_publish_seq` (per-namespace, strictly increasing; a rollback also undoes

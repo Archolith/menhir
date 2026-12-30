@@ -169,3 +169,66 @@ def test_only_affirmative_oracle_conflict_can_refuse_but_mandatory_blocks_remain
     for blocked in (1.0, float("nan"), float("inf")):
         packet.role_logits["blocked"] = blocked
         assert OracleAdmissionWarden().evaluate(ctx).decision is WardenDecision.REFUSE
+
+
+class TestWardenChainAndConflictIntent:
+    def test_contradiction_warden_uses_conflict_intent_reason(self):
+        from menhir.domain.truth.labels import WardenLabel
+        from menhir.domain.warden import ContradictionWarden
+
+        ctx = WardenContext(
+            candidate_id="c1",
+            intent=QueryIntent.CONFLICT,
+            recorded_conflict=True,
+        )
+        verdict = ContradictionWarden().evaluate(ctx)
+        assert verdict.decision is WardenDecision.FLAG
+        assert verdict.label is WardenLabel.CONFLICT
+        assert verdict.reason == "contradiction under conflict intent"
+
+    def test_chain_attenuate_preserves_flag_label_and_refuse_wins_over_attenuate(self):
+        from menhir.domain.truth.labels import WardenLabel
+        from menhir.domain.warden import WardenVerdict
+
+        class _FixedWarden:
+            def __init__(self, name: str, verdict: WardenVerdict):
+                self.name = name
+                self._verdict = verdict
+
+            def evaluate(self, _ctx: WardenContext) -> WardenVerdict:
+                return self._verdict
+
+        flag_w = _FixedWarden("flag_w", WardenVerdict(
+            WardenDecision.FLAG, "flag_w", label=WardenLabel.HISTORICAL,
+        ))
+        flag_w2 = _FixedWarden("flag_w2", WardenVerdict(
+            WardenDecision.FLAG, "flag_w2", label=WardenLabel.CONFLICT,
+        ))
+        atten_w = _FixedWarden("atten_w", WardenVerdict(
+            WardenDecision.ATTENUATE, "atten_w", factor=0.5,
+        ))
+        refuse_w = _FixedWarden("refuse_w", WardenVerdict(
+            WardenDecision.REFUSE, "refuse_w", reason="blocked",
+        ))
+        ctx = WardenContext(candidate_id="c1")
+
+        # ATTENUATE + FLAG preserves the FLAG qualifier while keeping ATTENUATE decision & factor.
+        combined = WardenChain([atten_w, flag_w]).evaluate(ctx)
+        assert combined.decision is WardenDecision.ATTENUATE
+        assert combined.label is WardenLabel.HISTORICAL
+        assert combined.factor == 0.5
+
+        # FLAG tie preserves the first qualifier in chain order.
+        tied = WardenChain([flag_w, flag_w2]).evaluate(ctx)
+        assert tied.decision is WardenDecision.FLAG
+        assert tied.label is WardenLabel.HISTORICAL
+
+        # REFUSE beats ATTENUATE.
+        refused = WardenChain([atten_w, refuse_w]).evaluate(ctx)
+        assert refused.decision is WardenDecision.REFUSE
+
+    def test_scope_keys_matches_canonical_scope_dimensions(self):
+        from menhir.domain.oracles import SCOPE_KEYS
+        from menhir.domain.scope import SCOPE_DIMENSIONS
+
+        assert SCOPE_KEYS == SCOPE_DIMENSIONS

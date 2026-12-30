@@ -1,0 +1,324 @@
+{
+  "schema": 1,
+  "review_uuid": "735b5653-5737-4dcd-9cea-ae4505cb9622",
+  "reviewer": "Codex",
+  "reviewed_at": "2026-12-29T06:40:31Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "e11e07117effc430efd905778a4c2973653cfab5",
+  "unit": "S1.1.6",
+  "end_to_end_path": null,
+  "audits": [
+    "X02"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": "b48c05c5-bf0a-40f1-9eda-37a20d20d662",
+  "supersedes_review_uuid": "b48c05c5-bf0a-40f1-9eda-37a20d20d662",
+  "scope_notes": "Owner clarified X02 as project organization and integrity for one operator. Retain staging principal and namespace checks. Source archives stop at staging. Exercise observation application, identity and structure reads and cleanup separately. SME: unavailable. Checked source and test results directly.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "X02",
+      "verdict": "pass",
+      "notes": "Remote host and normalized root select the checkout. The hosted repository must match the binding. A second checkout cannot publish under an occupied structure name. A rescan retains its own ID. Symbol reads and pruning check ownership on the joined row, including stale cross-project links. Unhosting leaves existing indexed projects in place."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "docs/hosted-repositories.md",
+        "blob": "a8a937442de3cb4e486f1cb52cf5e5bb633d73bf"
+      },
+      {
+        "path": "src/menhir/core/backend_runtime_admin_ops.py",
+        "blob": "46fef72375c35e239b9665e1eb42a07bc9042668"
+      },
+      {
+        "path": "src/menhir/domain/project_identity.py",
+        "blob": "8269c0458f4baea01ca2ac4645170be7dd708609"
+      },
+      {
+        "path": "src/menhir/domain/remote_host.py",
+        "blob": "a2d37d7d9f5dbcf0d90670ded1e3c4b6b487bbe2"
+      },
+      {
+        "path": "src/menhir/domain/repository_identity.py",
+        "blob": "a4ddc531eae107bff33e5d77df8725335ffcce3c"
+      },
+      {
+        "path": "src/menhir/domain/utils.py",
+        "blob": "3ff139919542d16c642fac248d51ca41ba9f486e"
+      },
+      {
+        "path": "src/menhir/infrastructure/hosted_repository_registry.py",
+        "blob": "653d1f96e8f91dd4f65b5c6aa9438a87dc7b0d1c"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_identity_binding.py",
+        "blob": "5e7182323187af9413345d85e62964f943aa5225"
+      },
+      {
+        "path": "src/menhir/infrastructure/project_scanner.py",
+        "blob": "7eee4a2a07f9607fc40d198b93261a3acbac30f1"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_adopt.py",
+        "blob": "d03840af58bcb3b7fe48c033f479da9635aa8e76"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_cleanup.py",
+        "blob": "e664eef001894234d10c0aee886844f3d0fa8691"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_folders.py",
+        "blob": "82bdd298cc742e4322a48bae89a1829b0b10b169"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_index.py",
+        "blob": "b19ceef551a1f1a62aa23920c37b90544fc87c57"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_project.py",
+        "blob": "cd03db671d90f4c0b8ad1494a150478df9de2242"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_reads.py",
+        "blob": "1a2726b805a27972583840e178e9c82ebcb4c087"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_retire.py",
+        "blob": "98f456cae5c394d8ea4a774c896704f9a70dfe70"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_queries_writes.py",
+        "blob": "b5f35b1e314630a3701712456caefa1ba1ffb10b"
+      },
+      {
+        "path": "src/menhir/infrastructure/structure_write_fence.py",
+        "blob": "485a1c21a2d16c38b4abb138b7c8ec9e56c908a2"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/observation_staging.py",
+        "blob": "29ce69347e0010f069372ed3ec7e043e897b3cf9"
+      },
+      {
+        "path": "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+        "blob": "4435489b01b2e3ae52e7d49fa91a1c1866eb257f"
+      },
+      {
+        "path": "src/menhir/services/observation_apply.py",
+        "blob": "071cdf5ecc9d7eb07813eb57942dd34c38081f86"
+      },
+      {
+        "path": "src/menhir/services/project_identity_service.py",
+        "blob": "da755f97816481e9cb08336cd4f5f99756d92271"
+      },
+      {
+        "path": "src/menhir/snapshot/__init__.py",
+        "blob": "2f99c2e5853f781641d46a15b457f4fe406d4441"
+      },
+      {
+        "path": "src/menhir/snapshot/archive_plan.py",
+        "blob": "80c210bb26c853bf8ff5236c09e0f161e061ba94"
+      },
+      {
+        "path": "src/menhir/snapshot/canonical_view.py",
+        "blob": "65ba0734893c982c32f42466e9bf228cf090fc30"
+      },
+      {
+        "path": "src/menhir/snapshot/extract_worker.py",
+        "blob": "6d6a460d6a5b46c661a12c0edbf34ea86bab09bb"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_lease.py",
+        "blob": "86209ae372948c0a925f86185e712f4cf9cf1423"
+      },
+      {
+        "path": "src/menhir/snapshot/extraction_writer.py",
+        "blob": "78df163ef8be981990cced321e048e124920cd6c"
+      },
+      {
+        "path": "src/menhir/snapshot/observation_scan.py",
+        "blob": "4460fda4ca09d7d73d5649ddb7e3a4141191b120"
+      },
+      {
+        "path": "src/menhir/snapshot/promotion.py",
+        "blob": "bea50a7b3f11a29091c9c6aa2abd9fb030d9e247"
+      },
+      {
+        "path": "src/menhir/snapshot/protocol.py",
+        "blob": "a5bc84d0c04210a033d4158bbf9e378ef8679064"
+      },
+      {
+        "path": "src/menhir/snapshot/receive.py",
+        "blob": "7a40cf0143805b880281f677fb1ec52c44b27778"
+      },
+      {
+        "path": "src/menhir/snapshot/shadow_scan.py",
+        "blob": "b478e5d9f3337f6c5790768dff8cfceecc39472a"
+      },
+      {
+        "path": "src/menhir/snapshot/snapshot_structure.py",
+        "blob": "5da0540d31718594388e2ee46db79609cef4af45"
+      },
+      {
+        "path": "src/menhir/snapshot/view_root.py",
+        "blob": "45ab452cdd6e369f900f04c3393a93c6fe569da9"
+      },
+      {
+        "path": "tests/domain/test_identity_match.py",
+        "blob": "c8f4789f729feffd12221e6fe449a0f0c0465200"
+      },
+      {
+        "path": "tests/infrastructure/test_cf99_prune_identity_keying.py",
+        "blob": "b8902bfcb9aec56b4aeaf4c435e9268f84fd4258"
+      },
+      {
+        "path": "tests/infrastructure/test_cf99_prune_identity_keying_online.py",
+        "blob": "73258e7580b628efd165d456d9db61cac380c7a7"
+      },
+      {
+        "path": "tests/infrastructure/test_p3a_remote_identity.py",
+        "blob": "143295d6f597325dc78118b952316da15b3f174c"
+      },
+      {
+        "path": "tests/infrastructure/test_p3a_remote_identity_online.py",
+        "blob": "ce25da2bb45d21161510b4a1cd8be370cb7974b7"
+      },
+      {
+        "path": "tests/infrastructure/test_p3b_observation_parity_online.py",
+        "blob": "60f07c7d454587db6f6714dc7bfe848d58be2e25"
+      },
+      {
+        "path": "tests/infrastructure/test_structure_adopt_online.py",
+        "blob": "d5f8c2efe1441ae6df5e6e09f468803d202f7f5c"
+      },
+      {
+        "path": "tests/mcp/test_observation_apply_tool.py",
+        "blob": "31d48efb92b6bcb91115db3d00bd854d2c830280"
+      },
+      {
+        "path": "tests/mcp/test_snapshot_staging_tools.py",
+        "blob": "525202d684dc2bd1e227dc7d63ddce5e729c7ed5"
+      },
+      {
+        "path": "tests/snapshot/test_canonical_view_online.py",
+        "blob": "1f9a6b371e4fcf17a40c387c548d9e0c16faa79d"
+      },
+      {
+        "path": "tests/snapshot/test_extract_worker.py",
+        "blob": "d6a5b5ef49fba09c22e11e97b7d7a17e14799cbe"
+      },
+      {
+        "path": "tests/snapshot/test_extraction_lease.py",
+        "blob": "3c8771bf2f4c14d81801ed5f0253ab965425c5cb"
+      },
+      {
+        "path": "tests/snapshot/test_extraction_writer.py",
+        "blob": "c3a8ced88dbf3451286d89f5d4842cfba7b01b4d"
+      },
+      {
+        "path": "tests/snapshot/test_promotion_online.py",
+        "blob": "6d7d408d8b5dc6cb4771f62264144cca87923853"
+      },
+      {
+        "path": "tests/snapshot/test_shadow_scan.py",
+        "blob": "f11862061dc12a16f7add73358bae322ac7bdc49"
+      },
+      {
+        "path": "tests/snapshot/test_snapshot_structure_online.py",
+        "blob": "d8cb2be8ff5c20cc1188d47b97012815d327d437"
+      },
+      {
+        "path": "tests/snapshot/test_view_root_online.py",
+        "blob": "20fd9e54f35ff11d31167f926844c3ea93a73886"
+      },
+      {
+        "path": "tests/snapshot/test_worker_memory_ceiling.py",
+        "blob": "1176b04be6f4394f405d3ecab3f3d3457f708f20"
+      },
+      {
+        "path": "tests/test_observation_apply.py",
+        "blob": "19f827518becfb96b4bb15b927ebc7d981458c36"
+      },
+      {
+        "path": "tests/test_remote_project_guards.py",
+        "blob": "88777d3569814eaf1292022f66728a00c6fc4b99"
+      },
+      {
+        "path": "tests/test_structure_adopt.py",
+        "blob": "625c54a66e2985e5aab4890736f7e0ed6fe37d79"
+      },
+      {
+        "path": "tests/test_structure_project_isolation_live.py",
+        "blob": "441177588cf1671ec0922e8ce5b270ba21bf8411"
+      }
+    ],
+    "unit_definition_digest": "0f484c37b99258e20fbab0b36f836499f73c0352b4e320f07bb83cb62e7acde0",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/cli/sync.py",
+      "src/menhir/infrastructure/project_scanner_selection.py",
+      "src/menhir/mcp/tools/ingest/observation_staging.py",
+      "src/menhir/mcp/tools/ingest/snapshot_staging.py",
+      "src/menhir/services/observation_apply.py",
+      "src/menhir/snapshot/archive_plan.py",
+      "src/menhir/snapshot/bundler.py",
+      "src/menhir/snapshot/observation.py",
+      "src/menhir/snapshot/observation_scan.py",
+      "src/menhir/snapshot/policy.py",
+      "src/menhir/snapshot/protocol.py",
+      "src/menhir/snapshot/protocol_digest.py",
+      "src/menhir/snapshot/receive.py",
+      "src/menhir/snapshot/sync_scope.py",
+      "src/menhir/snapshot/upload_client.py"
+    ],
+    "configurations": [
+      "Windows Python 3.12 offline. GitHub Actions disposable Neo4j and FalkorDBLite fixtures on the reviewed SHA. One operator, two folders named dashboard, distinct roots and hosted repositories."
+    ],
+    "contracts_checked": [
+      "Pinned namespace and principal ownership at upload, status, replay, abort and apply. Separate local and remote bindings even with identical paths. Reused checkouts retain identity and stale observations are refused.",
+      "Foreign symbol targets do not count toward stored definitions or get deleted through a stale DEFINES edge during file retirement, incremental replacement, folder saves or duplicate cleanup.",
+      "Queries return the intended project. Removing app.py and rescanning one checkout preserves the other graph. Unhosting the first origin refuses further applies for it while the fork can still refresh."
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/infrastructure/test_p3a_remote_identity.py tests/infrastructure/test_cf99_prune_identity_keying.py tests/test_observation_apply.py tests/test_remote_project_guards.py tests/mcp/test_observation_apply_tool.py tests/mcp/test_snapshot_staging_tools.py tests/domain/test_identity_match.py tests/test_structure_adopt.py --tb=short",
+        "result": "pass",
+        "verification": "verified-local"
+      },
+      {
+        "command": "pytest --run-online -v tests/infrastructure/test_cf99_prune_identity_keying_online.py (14 passed) tests/infrastructure/test_p3a_remote_identity_online.py (13 passed) (https://github.com/Archolith/menhir/actions/runs/52464392940/job/162300746702, e11e07117effc430efd905778a4c2973653cfab5)",
+        "result": "pass",
+        "verification": "verified-ci"
+      },
+      {
+        "command": "pytest --run-online -v tests/infrastructure/test_structure_adopt_online.py (92 passed) (https://github.com/Archolith/menhir/actions/runs/52464392940/job/162300746685, e11e07117effc430efd905778a4c2973653cfab5)",
+        "result": "pass",
+        "verification": "verified-ci"
+      },
+      {
+        "command": "pytest --run-online -v tests/infrastructure/test_structure_removed_files_online.py (72 passed) tests/infrastructure/test_p3b_observation_parity_online.py (10 passed) (https://github.com/Archolith/menhir/actions/runs/52464392940/job/162300746723, e11e07117effc430efd905778a4c2973653cfab5)",
+        "result": "pass",
+        "verification": "verified-ci"
+      },
+      {
+        "command": "pytest --run-online -v tests/test_structure_project_isolation_live.py (7 passed) (https://github.com/Archolith/menhir/actions/runs/52464392940/job/162300746737, e11e07117effc430efd905778a4c2973653cfab5)",
+        "result": "pass",
+        "verification": "verified-ci"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "finding_id": "b48c05c5-bf0a-40f1-9eda-37a20d20d662/F01",
+      "audit": "X02",
+      "status": "resolved",
+      "summary": "High, P1. A stale DEFINES link lets file retirement, incremental replacement, folder cleanup or duplicate adoption delete a symbol owned by another project. Folder reads can count foreign symbols too.",
+      "resolution_review_uuid": "735b5653-5737-4dcd-9cea-ae4505cb9622"
+    }
+  ],
+  "unknowns": [
+    "Unhosting and file removal are distinct from deleting a whole project. No whole-project purge operation or tenant isolation claim. Existing graphs were not inspected for prior damage."
+  ],
+  "linked_review_path": null
+}

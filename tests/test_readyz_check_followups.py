@@ -153,7 +153,7 @@ def test_create_app_exposes_the_served_mcp_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from menhir.api import server
-    from menhir.api.mcp_remote import StatelessHTTPFastMCP, create_mcp_streamable_http_app
+    from menhir.api.mcp_remote import TierFilteredFastMCP, create_mcp_streamable_http_app
     from tests.test_production_runtime_surface import _production_settings
 
     transport, instance = create_mcp_streamable_http_app()
@@ -168,7 +168,8 @@ def test_create_app_exposes_the_served_mcp_instance(
     route = next(route for route in app.routes if getattr(route, "path", None) == "/mcp-http")
     assert route.app is transport.routes[0].app
     assert app.state.mcp_http_instance is instance
-    assert isinstance(instance, StatelessHTTPFastMCP)
+    assert isinstance(instance, TierFilteredFastMCP)
+    assert instance.settings.stateless_http is True
     assert instance.session_manager is not None
 
 

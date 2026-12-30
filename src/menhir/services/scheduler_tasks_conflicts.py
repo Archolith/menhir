@@ -101,7 +101,6 @@ async def retry_process_candidate(
     # also a context-window error, but re-sending the same payload cannot ever succeed.
     context_window_mismatch = is_recoverable_context_window_error(row.get("processing_error"))
     session_window_refusal = is_session_window_refusal(row.get("processing_error"))
-    error_text = str(row.get("processing_error") or "")
     queue_depth = ingest_service.get_queue_depth()
     context_cap = ingest_service.get_context_window_retry_attempts()
     effective_max = max(max_attempts, context_cap) if context_window_mismatch else max_attempts
@@ -120,7 +119,7 @@ async def retry_process_candidate(
             processing_attempt=processing_attempts,
             queue_depth=queue_depth,
             error_type="terminal_failure" if classification == "terminal" else "manual_review_required",
-            error=error_text or classification.replace("_", " "),
+            error="terminal_failure" if classification == "terminal" else "manual_review_required",
             details={"decision": "not_requeued"},
         )
         return "terminal"
@@ -135,7 +134,7 @@ async def retry_process_candidate(
             processing_attempt=processing_attempts,
             queue_depth=queue_depth,
             error_type="retry_attempts_exhausted",
-            error=error_text or "retry attempts exhausted",
+            error="retry_attempts_exhausted",
             details={
                 "max_attempts": max_attempts,
                 "effective_max": effective_max,
@@ -162,7 +161,7 @@ async def retry_process_candidate(
             processing_attempt=processing_attempts,
             queue_depth=queue_depth,
             error_type="transient_retries_exhausted",
-            error=error_text or "transient retries exhausted",
+            error="transient_retries_exhausted",
             details={
                 "transient_retries": transient_retries,
                 "transient_cap": TRANSIENT_RETRY_CAP,
@@ -189,7 +188,7 @@ async def retry_process_candidate(
             processing_attempt=processing_attempts,
             queue_depth=queue_depth,
             error_type="retry_backoff_wait",
-            error=error_text or "retry waiting for backoff",
+            error="retry_backoff_wait",
             details={"retry_delay_s": retry_delay_s, "decision": "deferred"},
         )
         return "waiting"

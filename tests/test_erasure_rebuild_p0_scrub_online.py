@@ -33,6 +33,7 @@ import pytest
 
 from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.publish_fence import read_copy_epoch
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services.erasure_coordinator import ErasureCoordinator
 
@@ -161,7 +162,7 @@ def test_t27b_original_content_backup_is_scrubbed_on_shared_entity(test_neo4j_re
         "MATCH (s:Entity {uuid:$s}) SET s.content = $c, s.scope = 'PERSISTENT', "
         "s.freshness = 'ACTIVE'", params={"s": ids["shared"], "c": canary})
     adapter, coord, _ = _adapter_and_coordinator(repo, tmp_path)
-    assert adapter.compress_node(ids["shared"], "compressed gist", read_content=canary, min_days_since_accessed=0)  # production writer
+    assert adapter.compress_node(ids["shared"], "compressed gist", read_content=canary, min_days_since_accessed=0, read_epoch=read_copy_epoch(repo, ns))  # production writer
     assert repo.execute("MATCH (s:Entity {uuid:$s}) RETURN s.original_content AS o",
                         params={"s": ids["shared"]})[0]["o"] == canary
 
@@ -185,7 +186,7 @@ def test_t13_raw_capture_entity_of_exhausted_queue_node_is_erased(test_neo4j_rep
         "CREATE (:Episodic {uuid:$q, namespace:$ns, processing_state:'FAILED', content:$c, "
         "processing_attempts: 5})", params={"q": queue, "ns": ns, "c": canary})
     adapter, coord, _ = _adapter_and_coordinator(repo, tmp_path)
-    entity = adapter.create_raw_capture_entity(queue, "raw capture name", canary, ns, "s1", "u1", "test")
+    entity = adapter.create_raw_capture_entity(queue, "raw capture name", canary, ns, "s1", "u1", "test", read_epoch=read_copy_epoch(repo, ns))
     assert entity
     assert _hits(repo, canary), "precondition: the raw capture holds the canary"
 
@@ -377,7 +378,7 @@ class _EraseAfterSnapshot:
         return getattr(self._inner, name)
 
 
-@P0
+# ADR 0028 step 3 made this pass (PREPARE and the merge write are checked against the erase).
 def test_t15_merge_snapshot_taken_before_erase_does_not_resurrect_text(test_neo4j_repo, tmp_path):
     """T15 (F3). The merge reads the absorbed entity (summary holds the canary), the erase of the
     memory that produced it then scrubs that shared entity, and the merge writes its pre-scrub
@@ -436,7 +437,7 @@ def test_t22_raw_capture_after_erase_does_not_recreate_the_erased_text(test_neo4
     try:
         adapter.create_raw_capture_entity(
             episode_uuid=queue, name="raw", content=canary, namespace=ns,
-            session_id="s", user_id="u", source="test")
+            session_id="s", user_id="u", source="test", read_epoch=read_copy_epoch(repo, ns))
     except Exception:  # noqa: BLE001 - a refusal after the fix is fine; only the residue matters
         pass
     assert _hits(repo, canary) == []
@@ -475,7 +476,7 @@ def test_t23a_typed_assertion_written_after_erase_does_not_keep_the_text(test_ne
         valid_at="2026-01-01T00:00:00Z", learned_at="2026-01-02T00:00:00Z",
         span_start=0, span_end=len(canary), namespace=ns)
     try:
-        adapter.record_typed_assertion(assertion)
+        adapter.record_typed_assertion(assertion, read_epoch=0)
     except Exception:  # noqa: BLE001
         pass
     assert _hits(repo, canary) == []

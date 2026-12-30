@@ -167,15 +167,21 @@ def test_telemetry_and_pending_actions_restore_from_wal(fixture_dir: Path) -> No
     pending = PendingActionStore(source)
     telemetry = McpTelemetryStore(source)
     assert pending.fetch_pending() == []
-    assert telemetry.fetch_usefulness_stats() == {}
+    telemetry._ensure_ready()
+    with closing(sqlite3.connect(source)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM recall_receipts").fetchone() == (0,)
 
     with _pin_before_writes(source, _TELEMETRY_QUERIES[0]):
         pending.upsert("fixture-node", "compress", context="fixture note", source_uuid="fixture-origin")
         pending.upsert("fixture-node", "compress", failure_reason="fixture retry")
         pending.record_proposals("rehydrate", [("fixture-node", "fixture-origin", "fixture proposal")])
-        telemetry.record_recall_receipt(
-            token="fixture-receipt", operation="recall", session_id="fixture-session", created_at=_STAMP,
-        )
+        with closing(sqlite3.connect(source)) as conn:
+            conn.execute(
+                "INSERT INTO recall_receipts (token, operation, client_id, session_id, created_at) "
+                "VALUES ('fixture-receipt', 'recall', '', 'fixture-session', ?)",
+                (_STAMP,),
+            )
+            conn.commit()
         with closing(sqlite3.connect(source)) as committed:
             for namespace, epoch in _FLOORS.items():
                 upsert_namespace_floor(committed, namespace, epoch)

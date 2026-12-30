@@ -80,6 +80,7 @@ class FalkorPersonalMemoryRepository:
                     t.scalar_evaluated_at = $at
                 RETURN count(t) AS _stamped
             }}
+            RETURN _advanced, _stamped
             """
             params["evaluated"] = evaluated
             params.update(tenant_scope_params(stamped_namespace(namespace)))
@@ -99,6 +100,7 @@ def resolve_structural_entities_falkor(
     projects = [project] if isinstance(project, str) else project
     project_clause = "AND n.structure_project IN $projects" if projects is not None else ""
     limit_clause = "LIMIT $limit" if limit is not None else ""
+    suffix = "('/' + candidate)"
     rows = repo.execute(
         f"""
         UNWIND $paths AS reference
@@ -110,7 +112,7 @@ def resolve_structural_entities_falkor(
             WHERE n.structure_role IN ['file', 'File', 'entrypoint', 'config', 'test']
               AND n.uuid IS NOT NULL
               AND (n.structure_path = candidate
-                   OR (NOT (reference CONTAINS '/') AND n.structure_path ENDS WITH ('/' + candidate)))
+                   OR (NOT (reference CONTAINS '/') AND n.structure_path ENDS WITH ({suffix})))
               {project_clause}
             WITH n LIMIT 2
             RETURN collect(n) AS matches
@@ -168,10 +170,11 @@ def create_anchor_edges_falkor(
     ]
     if not pairs:
         return 0
+    fact = "('Memory linked to code file: ' + struct.structure_path)"
     rows = repo.execute(
-        """
+        f"""
         UNWIND $pairs AS pair
-        MATCH (sem:Entity {uuid: pair.sem}), (struct:Entity {uuid: pair.struct})
+        MATCH (sem:Entity {{uuid: pair.sem}}), (struct:Entity {{uuid: pair.struct}})
         WHERE sem.structure_role IS NULL AND struct.structure_role IS NOT NULL
         MERGE (sem)-[r:ANCHORED_TO]->(struct)
         ON CREATE SET
@@ -180,7 +183,7 @@ def create_anchor_edges_falkor(
             r.anchor_source = pair.anchor_source,
             r.weight = pair.weight,
             r.created_at = $now,
-            r.fact = 'Memory linked to code file: ' + struct.structure_path
+            r.fact = {fact}
         RETURN count(r) AS created
         """,
         params={"pairs": pairs, "now": falkor_now()},

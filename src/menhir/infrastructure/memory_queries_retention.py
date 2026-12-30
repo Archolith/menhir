@@ -11,6 +11,7 @@ from menhir.domain.bootstrap_scope import (
     normalize_bootstrap_scope,
     normalize_pin_priority,
 )
+from menhir.domain.namespace import tenant_scope_params, verified_memory_scope_cypher
 from menhir.domain.recall_visibility import memory_retired_cypher
 from menhir.domain.retention import destructive_retention_allowed_cypher, same_tenant_cypher
 from menhir.domain.structural_memory import non_structural_memory_cypher
@@ -22,18 +23,22 @@ from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 class MemoryRetentionMixin(MemoryQueryBase):
     """Touch, flag, promote, retire, and restore mutations for memory nodes."""
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
-        """Update last_accessed for retrieved nodes, return count touched."""
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
+        """Update last_accessed for retrieved nodes, return count touched.
+
+        With a ``namespace``, a uuid naming a node outside it is left unchanged.
+        """
         if not node_uuids:
             return 0
         dialect = self._dialect
         now_expression = dialect.now("retrieved_at")
-        params = {"uuids": node_uuids}
+        params = {"uuids": node_uuids, **tenant_scope_params(namespace)}
         params.update(dialect.now_params("retrieved_at"))
         rows = self.neo4j.execute(
             f"""
             MATCH (n:Entity)
             WHERE n.uuid IN $uuids
+              AND {verified_memory_scope_cypher("n")}
             SET n.last_accessed = {now_expression}
             RETURN count(n) AS touched
             """,
@@ -246,15 +251,42 @@ class MemoryRetentionMixin(MemoryQueryBase):
         False if no such node exists.
         """
         dialect = self._dialect
-        rows = self.neo4j.execute(
-            f"""
+        if dialect.native:
+            query = f"""
             MATCH (n:Entity)
             WHERE n.uuid = $node_uuid AND n.scope IN ['PERSISTENT', 'PROMOTED']
+              AND n['erased_at'] IS NULL
+              AND coalesce(n.processing_substage, '') <> 'deleted_by_user'
+              AND {non_derived_view_cypher("n")}
+              AND {non_structural_memory_cypher("n")}
+            WITH n, (NOT {memory_retired_cypher("n", native=True)}) AS _n_active
+            WHERE _n_active
+            OPTIONAL MATCH (_em:ErasureMarker)
+            WHERE _em.subject_uuid = n.uuid
+            WITH n, count(_em) AS _em_cnt
+            WHERE _em_cnt = 0
             SET n.scope = 'PROMOTED',
                 n.source_confidence = 1.0,
                 n.promoted_at = coalesce(n.promoted_at, {dialect.now("now")})
             RETURN count(n) AS nodes_updated
-            """,
+            """
+        else:
+            query = f"""
+            MATCH (n:Entity)
+            WHERE n.uuid = $node_uuid AND n.scope IN ['PERSISTENT', 'PROMOTED']
+              AND NOT {memory_retired_cypher("n", native=False)}
+              AND n['erased_at'] IS NULL
+              AND coalesce(n.processing_substage, '') <> 'deleted_by_user'
+              AND {marker_absent_cypher("n")}
+              AND {non_derived_view_cypher("n")}
+              AND {non_structural_memory_cypher("n")}
+            SET n.scope = 'PROMOTED',
+                n.source_confidence = 1.0,
+                n.promoted_at = coalesce(n.promoted_at, {dialect.now("now")})
+            RETURN count(n) AS nodes_updated
+            """
+        rows = self.neo4j.execute(
+            query,
             params={"node_uuid": node_uuid, **dialect.now_params("now")},
         )
         return bool(rows and int(rows[0].get("nodes_updated", 0)) > 0)

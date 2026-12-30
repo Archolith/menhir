@@ -109,8 +109,13 @@ class BackendTodoArtifactMixin:
             },
         )
 
-    async def get_artifact_relationships(self, artifact_uuid: str) -> dict[str, list[dict[str, Any]]]:
-        return await self._request("get_artifact_relationships", {"artifact_uuid": artifact_uuid})
+    async def get_artifact_relationships(
+        self, artifact_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, list[dict[str, Any]]]:
+        params: dict[str, Any] = {"artifact_uuid": artifact_uuid}
+        if namespace is not None:
+            params["namespace"] = namespace
+        return await self._request("get_artifact_relationships", params)
 
     async def link_artifacts(
         self, source_uuid: str, target_uuid: str, relation: str

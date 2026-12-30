@@ -68,7 +68,8 @@ def setup(
         str | None,
         typer.Option(
             "--backend",
-            help="Graph backend to configure in .env: falkor (embedded, Linux/WSL2; macOS untested) or neo4j (Bolt/Docker). "
+            help="Graph backend to configure in .env: neo4j (Bolt/Docker, the supported default) or "
+            "falkor (embedded, experimental; Linux/WSL2 only, macOS untested). Use neo4j for data you depend on. "
             "Asked interactively when unset.",
         ),
     ] = None,
@@ -86,7 +87,7 @@ def setup(
 ) -> None:
     """Finish safe post-install setup and report conditional next steps."""
     try:
-        checkout = find_home(repo or Path.cwd(), explicit=repo is not None)
+        checkout = find_home(repo or Path.cwd(), explicit=repo is not None, create=not check)
         hook_location = hook_location.strip().lower()
         if hook_location not in ("project", "user"):
             raise SetupError("--hook-location must be 'project' or 'user'.")

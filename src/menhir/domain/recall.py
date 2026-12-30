@@ -10,8 +10,11 @@ from typing import Any
 import menhir.domain.retrieval_trace_models as retrieval_trace_models
 from menhir.domain.retrieval_tuning import CandidateSource, RetrievalScoreKind
 from menhir.domain.truth.labels import WardenLabel
+from menhir.domain.value_change import ValueChange
 
 MAX_EXPLICIT_RECALL_RESULTS = 50
+# Bound work before retrieval. Embedding truncation alone would leave other search lanes unbounded.
+MAX_RECALL_QUERY_CHARS = 8_000
 
 
 class InvalidQueryPresetError(ValueError):
@@ -57,8 +60,8 @@ def parse_query_preset(value: str) -> QueryPreset:
 #: what an untyped pattern gives you. 30+ types are created across the codebase.
 #:
 #: **Only four of those could ever reach adjacency**, because both endpoints must be recall
-#: candidates -- non-structural `:Entity`/`:Episodic` -- and `context_node_ids` is never populated
-#: by any caller. `ANCHORED_TO` targets a structural entity the recall filter excludes; the view
+#: candidates -- non-structural `:Entity`/`:Episodic` -- and the adjacency read takes no other
+#: nodes. `ANCHORED_TO` targets a structural entity the recall filter excludes; the view
 #: plumbing (`CURRENT_ANCHOR`, `CONTRIBUTED_TO`, `SUPERSEDED_ANCHOR`, `HISTORY_ENTRY`) targets
 #: `:TypedAssertion`; `ADMITTED_ON` targets `:TurnEvidence`; `HAS_MEMBER`/`HAS_EPISODE` target
 #: communities. None of them is recallable, so none of them was ever in play.
@@ -124,6 +127,13 @@ class TemporalFact:
     # Two-tier self: True when the inferred self tier holds a near-duplicate of this anchored fact
     # (the inferred copy is dropped from the same result). Set only with MENHIR_INFERRED_SELF_MODE on.
     corroborated: bool = False
+    # What was stated since, when a value this fact states has changed (#1672): "rare coins owned:
+    # later 37". The memory's ``changed_values`` has the dates. The graph may still hold the fact as a
+    # current belief.
+    later_value: str | None = None
+    # True for a replaced fact that nobody asked for: the default shows up to two (#1672), and a list
+    # surface may shorten them.
+    unrequested: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,6 +230,9 @@ class ScoredMemory:
     self_tier: str | None = None
     # Who said it (RecallProvenance.to_dict() form); None for item types without episodes.
     provenance: dict[str, object] | None = None
+    # Values this memory's text states that have changed since, closest to the question first (#1672).
+    changed_values: tuple[ValueChange, ...] = ()
+    preference_scope: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -306,6 +319,9 @@ class SourceMemory:
     retired: bool = False
     # True only for an episode appended by session-window expansion, not a search hit.
     is_session_neighbor: bool = False
+    # Values the message states that have changed since (#1672).
+    changed_values: tuple[ValueChange, ...] = ()
+    preference_scope: dict[str, Any] | None = None
 
 
 MAX_SOURCE_MEMORY_SOURCES = 20
@@ -422,6 +438,10 @@ class RecallResult:
     # Deterministic query-text hint for anchored count questions.
     # None when the query does not match; omitted from wire output when None.
     query_hint: str | None = None
+    # Additive entity-profile section (MENHIR_ENTITY_PROFILE_RECALL): compact profiles of the
+    # top typed entities named by the ranked results. None when the flag is off or no profile was
+    # built, preserving flag-off wire output.
+    entity_profiles: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True)

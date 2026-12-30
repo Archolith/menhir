@@ -317,6 +317,7 @@ def production_schema_proofs(db: Any) -> list[tuple[str, Callable[[], object]]]:
     from menhir.infrastructure.typed_assertion_repository import (
         TypedAssertionRepository,
     )
+    from menhir.infrastructure.publish_fence import NEW_TEXT
     from menhir.infrastructure.view_repository import ViewRepository
     from menhir.services.scalar_projection_hash import scalar_projection_present_hash
 
@@ -792,6 +793,7 @@ def production_schema_proofs(db: Any) -> list[tuple[str, Callable[[], object]]]:
             "namespace": "tenant-a",
             "valid_at": "2026-01-01T00:00:00Z",
             "episode_uuids": ["episode-a"],
+            "read_epoch": NEW_TEXT,  # synthetic rows, not copied from a memory
         }
         first = views.record_scalar_state(value=10, **arguments)
         second = views.record_scalar_state(value=11, **arguments)

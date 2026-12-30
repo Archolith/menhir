@@ -139,6 +139,35 @@ def test_cli_setup_interactive_fresh_install_prompts_and_offers_falkor_install(
 
 
 @pytest.mark.unit
+def test_cli_setup_interactive_fresh_install_enter_defaults_to_neo4j_on_linux(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Just Enter on a fresh Linux install picks the supported neo4j default; falkor is experimental."""
+    repo = _make_checkout(tmp_path / "menhir")
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.setattr(cli_setup.sys, "platform", "linux")
+    monkeypatch.setattr(cli_setup.platform, "libc_ver", lambda: ("glibc", "2.39"))
+    installed_calls: list[bool] = []
+
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._install_falkor_runtime", lambda: installed_calls.append(True))
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    result = CliRunner().invoke(
+        app,
+        ["setup", "--repo", str(repo), "--no-git-hooks"],
+        input="\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert "experimental" in result.output
+    assert "MENHIR_GRAPH_BACKEND=neo4j" in (repo / ".env").read_text(encoding="utf-8")
+    assert installed_calls == []
+
+
+@pytest.mark.unit
 def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -174,8 +203,8 @@ def test_cli_setup_preserves_existing_neo4j_install_and_requires_confirmation_to
     assert "MENHIR_GRAPH_BACKEND=falkor" not in (repo / ".env").read_text(encoding="utf-8")
 
     # 3. Confirming the switch proceeds cleanly.
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     res_confirm = CliRunner().invoke(
         app,
         ["setup", "--repo", str(repo), "--no-git-hooks", "--backend", "falkor"],
@@ -204,7 +233,7 @@ def test_cli_setup_recovers_incomplete_falkor_runtime_and_detects_version_mismat
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
     # Rerun without --backend: backend is already falkor in .env, so setup still detects
-    # the mismatched version (0.9.0 != 0.11.0) and offers installation.
+    # the mismatched version (0.9.0 != 1.0.0) and offers installation.
     res = CliRunner().invoke(
         app,
         ["setup", "--repo", str(repo), "--no-git-hooks"],
@@ -213,6 +242,41 @@ def test_cli_setup_recovers_incomplete_falkor_runtime_and_detects_version_mismat
     assert res.exit_code == 0, res.output
     assert "Found falkordblite==0.9.0" in res.output
     assert len(installed_calls) == 1
+
+
+@pytest.mark.unit
+def test_cli_setup_existing_falkor_install_is_not_prompted_and_stays_falkor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interactive rerun on an existing falkor install keeps falkor and never asks for a backend."""
+    repo = _make_checkout(tmp_path / "menhir")
+    (repo / ".env").write_text(
+        f"MENHIR_GRAPH_BACKEND=falkor\nMENHIR_FALKOR_PATH={tmp_path / 'menhir.rdb'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MENHIR_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: True)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr(
+        typer,
+        "prompt",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("typer.prompt must not run on existing install")),
+    )
+    monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
+    monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
+
+    res = CliRunner().invoke(app, ["setup", "--repo", str(repo), "--no-git-hooks"])
+    assert res.exit_code == 0, res.output
+    env_text = (repo / ".env").read_text(encoding="utf-8")
+    assert "MENHIR_GRAPH_BACKEND=falkor" in env_text
+    assert "MENHIR_GRAPH_BACKEND=neo4j" not in env_text
 
 
 @pytest.mark.unit
@@ -485,10 +549,10 @@ def test_falkor_path_conflict_dotenv_roundtrip_inspect_platform_and_pip_verify(
 @pytest.mark.parametrize(
     ("platform_name", "libc_ver", "expect_supported"),
     [
-        ("linux", ("glibc", "2.39"), True),
-        ("linux", ("glibc", "2.38"), False),
+        ("linux", ("glibc", "2.34"), True),
+        ("linux", ("glibc", "2.33"), False),
         ("linux", ("", ""), False),
-        ("linux", ("glibc", "2.39-0ubuntu8"), True),
+        ("linux", ("glibc", "2.35-0ubuntu3"), True),
         ("win32", ("", ""), False),
     ],
 )
@@ -520,8 +584,8 @@ def test_noninteractive_backend_switch_requires_explicit_flag(
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_platform_note", lambda: None)
     monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -552,19 +616,99 @@ def test_noninteractive_backend_switch_requires_explicit_flag(
         'double"quote',
         "both 'single' and \"double\"",
         r"C:\Users\x\menhir.rdb",
-        "literal $HOME and ${VAR}",
+        "literal $HOME without braces",
+        "line1\nline2",
         "line1\rline2",
     ],
 )
 def test_upsert_env_keys_round_trips_special_values_verbatim(
-    tmp_path: Path, value: str
+    tmp_path: Path, value: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from dotenv import dotenv_values
+    import os
+    from dotenv import load_dotenv
 
     env_file = tmp_path / ".env"
     cli_setup.upsert_env_keys(env_file, {"TEST_VAL": value})
-    parsed = dotenv_values(env_file, interpolate=False)
-    assert parsed["TEST_VAL"] == value
+    monkeypatch.setenv("TEST_VAL", "")
+    monkeypatch.delenv("TEST_VAL")
+    load_dotenv(env_file, override=False)
+    assert os.environ["TEST_VAL"] == value
+
+
+@pytest.mark.unit
+def test_upsert_env_keys_rejects_literal_interpolation_without_mutating_file(
+    tmp_path: Path,
+) -> None:
+    """#1204: ${VAR} expands under runtime load_dotenv() even when quoted; reject before mutating."""
+    env_file = tmp_path / ".env"
+    original = "EXISTING_SECRET=keep-me\n"
+    env_file.write_text(original, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"\$\{\.\.\.\}"):
+        cli_setup.upsert_env_keys(
+            env_file,
+            {"GOOD_KEY": "ok", "BAD_KEY": "literal ${VAR}"},
+        )
+
+    assert env_file.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.unit
+def test_upsert_env_keys_preserves_multiline_values_interpolated_settings_and_env_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1204: multiline values (even with embedded KEY=val) and operator ${VAR} settings survive."""
+    import os
+    from dotenv import load_dotenv
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# operator header comment\n"
+        'CERT_PEM="-----BEGIN CERT-----\n'
+        "MENHIR_GRAPH_BACKEND=neo4j\n"
+        '# TARGET_KEY=comment-inside-multiline\n'
+        '-----END CERT-----"\n'
+        "BASE_DIR=/opt/menhir\n"
+        "DERIVED_PATH=${BASE_DIR}/data\n"
+        'OLD_MULTI="first\n'
+        'second"\n'
+        "EXISTING_SECRET=super-secret\n",
+        encoding="utf-8",
+    )
+
+    changes = cli_setup.upsert_env_keys(
+        env_file,
+        {
+            "MENHIR_GRAPH_BACKEND": "falkor",
+            "OLD_MULTI": "single-line",
+            "EXISTING_SECRET": None,
+        },
+    )
+    assert changes == ["added MENHIR_GRAPH_BACKEND", "set OLD_MULTI"]
+
+    for k in (
+        "CERT_PEM",
+        "MENHIR_GRAPH_BACKEND",
+        "BASE_DIR",
+        "DERIVED_PATH",
+        "OLD_MULTI",
+        "EXISTING_SECRET",
+    ):
+        monkeypatch.setenv(k, "")
+        monkeypatch.delenv(k)
+    # Process env takes precedence over .env under runtime override=False.
+    monkeypatch.setenv("EXISTING_SECRET", "from-process-env")
+
+    load_dotenv(env_file, override=False)
+    assert os.environ["CERT_PEM"] == (
+        "-----BEGIN CERT-----\nMENHIR_GRAPH_BACKEND=neo4j\n"
+        "# TARGET_KEY=comment-inside-multiline\n-----END CERT-----"
+    )
+    assert os.environ["MENHIR_GRAPH_BACKEND"] == "falkor"
+    assert os.environ["DERIVED_PATH"] == "/opt/menhir/data"
+    assert os.environ["OLD_MULTI"] == "single-line"
+    assert os.environ["EXISTING_SECRET"] == "from-process-env"
+    assert "# operator header comment" in env_file.read_text(encoding="utf-8")
 
 
 @pytest.mark.unit
@@ -604,8 +748,8 @@ def test_cli_setup_macos_offers_falkor_with_untested_warning(
     monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
     monkeypatch.setattr(cli_setup.sys, "platform", "darwin")
     monkeypatch.setattr("menhir.cli.cli_setup_interactive._is_interactive_stdin", lambda: False)
-    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "0.11.0"))
-    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "0.11.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_interactive._falkor_runtime_status", lambda: (True, "1.0.0"))
+    monkeypatch.setattr("menhir.cli.cli_setup_falkor._falkor_runtime_status", lambda: (True, "1.0.0"))
     monkeypatch.setattr(cli_up, "report_readiness", lambda _p: (None, False))
     monkeypatch.setattr(cli_up, "next_step_hint", lambda _b, **_kw: "")
 
@@ -757,3 +901,190 @@ def test_single_validated_backend_resolver_rejects_invalid_values(
     assert selected_graph_backend(SimpleNamespace(graph_backend="")) == "neo4j"
     with pytest.raises(ValueError, match="Unsupported MENHIR_GRAPH_BACKEND='sqlite'"):
         selected_graph_backend(SimpleNamespace(graph_backend="sqlite"))
+
+
+
+def test_upsert_recovers_unterminated_quote_without_dropping_following_entries(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text('BROKEN="unclosed\nKEEP=untouched\n', encoding="utf-8")
+    assert upsert_env_keys(env_file, {"BROKEN": "restored"}) == ["set BROKEN"]
+    assert dotenv_values(env_file) == {"BROKEN": "restored", "KEEP": "untouched"}
+
+
+def test_upsert_treats_escaped_single_quote_and_quoted_key_as_one_binding(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = "\n  'SECTION'='it\\'s\nTARGET=inside\n# PLACEHOLDER=inside\nlast'\n"
+    env_file.write_text(original, encoding="utf-8")
+    assert upsert_env_keys(env_file, {"TARGET": "outside", "PLACEHOLDER": "outside"}) == [
+        "added TARGET", "added PLACEHOLDER",
+    ]
+    assert env_file.read_text(encoding="utf-8").startswith(original)
+    assert dotenv_values(env_file) == {
+        "SECTION": "it's\nTARGET=inside\n# PLACEHOLDER=inside\nlast",
+        "TARGET": "outside",
+        "PLACEHOLDER": "outside",
+    }
+
+
+def test_upsert_uses_runtime_interpolation_grammar(tmp_path: Path) -> None:
+    from dotenv import dotenv_values
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    literal = "https://example.test/${name:tag}"
+    upsert_env_keys(env_file, {"KEY": literal})
+    before = env_file.read_bytes()
+    assert dotenv_values(env_file) == {"KEY": literal}
+    with pytest.raises(ValueError, match="Cannot write literal"):
+        upsert_env_keys(env_file, {"KEY": "https://example.test/${}"})
+    assert env_file.read_bytes() == before
+
+
+def test_setup_rejects_interpolating_falkor_path_before_creating_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+    with pytest.raises(SetupError, match="Cannot write literal"):
+        apply_setup(
+            tmp_path, configure_git_hooks=False, backend="falkor",
+            falkor_path="data/${}.rdb",
+        )
+    assert not (tmp_path / ".env").exists()
+
+
+
+def test_upsert_refuses_ambiguous_malformed_multiline_replacement(tmp_path: Path) -> None:
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    initial = 'MESSAGE="first\nOTHER=line\nlast" trailing\nKEEP=unchanged\n'
+    env_file.write_text(initial, encoding="utf-8")
+    with pytest.raises(ValueError, match="repair its malformed multiline"):
+        upsert_env_keys(env_file, {"MESSAGE": "fixed"})
+    assert env_file.read_text(encoding="utf-8") == initial
+
+
+@pytest.mark.unit
+def test_apply_setup_existing_malformed_falkor_path_failure_leaves_env_bytes_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _make_checkout(tmp_path / "menhir")
+    env_file = repo / ".env"
+    original = (
+        b"MENHIR_GRAPH_BACKEND=neo4j\n"
+        b'MENHIR_FALKOR_PATH="first\n'
+        b'second" trailing\n'
+        b"KEEP=untouched\n"
+    )
+    env_file.write_bytes(original)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ENV_FILE", raising=False)
+    monkeypatch.delenv("MENHIR_GRAPH_BACKEND", raising=False)
+    monkeypatch.delenv("MENHIR_FALKOR_PATH", raising=False)
+    monkeypatch.setattr("menhir.cli.cli_setup_apply._falkor_platform_note", lambda: None)
+
+    with pytest.raises(ValueError, match="repair its malformed multiline"):
+        apply_setup(
+            repo, configure_git_hooks=False, backend="falkor", falkor_path="test.rdb",
+        )
+    assert env_file.read_bytes() == original
+
+
+@pytest.mark.unit
+def test_upsert_refuses_append_that_would_drop_parsed_bindings(tmp_path: Path) -> None:
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = b'BAD="unclosed\nKEEP=ok\n'
+    env_file.write_bytes(original)
+    with pytest.raises(ValueError, match="Cannot safely update NEW"):
+        plan_env_text(original.decode(), {"NEW": "two words"})
+    with pytest.raises(ValueError, match="Cannot safely update NEW"):
+        upsert_env_keys(env_file, {"NEW": "two words"})
+    assert env_file.read_bytes() == original
+
+
+@pytest.mark.unit
+def test_upsert_keeps_interpolated_duplicates_when_effective_value_already_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: `A=first`, `B=${A}`, `A=last` already reads as desired, so nothing is rewritten."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    original = "ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=last\n"
+    env_file.write_text(original, encoding="utf-8")
+
+    assert plan_env_text(original, {"ITEST_A": "last"}) == (original, [])
+    assert upsert_env_keys(env_file, {"ITEST_A": "last"}) == []
+    assert env_file.read_text(encoding="utf-8") == original
+
+    for key in ("ITEST_A", "ITEST_B"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_A"] == "last"
+    assert os.environ["ITEST_B"] == "first"
+
+
+@pytest.mark.unit
+def test_upsert_updates_last_duplicate_and_keeps_first_for_intervening_interpolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: writing a new final value must not rewire `B=${A}` to that new value."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=last\n", encoding="utf-8")
+
+    assert upsert_env_keys(env_file, {"ITEST_A": "updated"}) == ["set ITEST_A"]
+    assert env_file.read_text(encoding="utf-8") == (
+        "ITEST_A=first\nITEST_B=${ITEST_A}\nITEST_A=updated\n"
+    )
+
+    for key in ("ITEST_A", "ITEST_B"):
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_A"] == "updated"
+    assert os.environ["ITEST_B"] == "first"
+
+
+@pytest.mark.unit
+def test_upsert_distinguishes_bare_key_from_empty_value_and_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1378: a bare `KEY` reads as None, not `""`, so a desired empty value writes `KEY=`."""
+    import os
+
+    from dotenv import load_dotenv
+
+    from menhir.cli.cli_setup_envwrite import plan_env_text, upsert_env_keys
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("ITEST_BARE\n", encoding="utf-8")
+    monkeypatch.setenv("ITEST_BARE", "")
+    monkeypatch.delenv("ITEST_BARE")
+
+    assert upsert_env_keys(env_file, {"ITEST_BARE": ""}) == ["set ITEST_BARE"]
+    assert env_file.read_text(encoding="utf-8") == "ITEST_BARE=\n"
+    assert plan_env_text("ITEST_BARE=\n", {"ITEST_BARE": ""}) == ("ITEST_BARE=\n", [])
+    assert upsert_env_keys(env_file, {"ITEST_BARE": ""}) == []
+    assert env_file.read_text(encoding="utf-8") == "ITEST_BARE=\n"
+
+    assert load_dotenv(env_file, override=False)
+    assert os.environ["ITEST_BARE"] == ""

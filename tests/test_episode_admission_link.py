@@ -233,3 +233,25 @@ async def test_link_failure_never_fails_the_ingest():
     )
     assert result.episode_id
     assert adapter.create_pending_episode.call_count == 1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["user", "manual"])
+@pytest.mark.parametrize(
+    "claim_ns, turn_ns, allowed",
+    [(None, "team", False), ("team", None, False), ("team", "team", True), ("", "default", True)],
+)
+async def test_episode_admission_requires_same_namespace(claim_ns, turn_ns, allowed, source):
+    """A cross-silo turn can neither raise the stored tier nor establish an admission link."""
+    adapter = _adapter(evidence=_evidence(namespace=turn_ns))
+    await _Intake(adapter).queue_episode_for_enrichment(
+        episode=_GROUNDED_TEXT,
+        session=_session(),
+        source=source,
+        namespace=claim_ns,
+        turn_evidence_uuid="turn-1",
+    )
+    stored = adapter.create_pending_episode.call_args.kwargs
+    assert stored["source"] == (source if allowed else "agent_inference")
+    assert adapter.link_episode_admission.call_count == int(allowed)

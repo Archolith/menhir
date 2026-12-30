@@ -29,6 +29,7 @@ def _prepare(journal: GraphOperationsJournal, owner: str) -> str:
         operation_kind="ENTITY_MERGE",
         request_json=json.dumps({"absorbed_uuid": "abs", "survivor_uuid": "sur"}),
         owner_token=owner,
+        erasure_watermark=journal.read_erasure_watermark(),
     )
 
 

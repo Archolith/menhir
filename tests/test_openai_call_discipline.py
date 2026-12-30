@@ -53,6 +53,9 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     INFRA + "openai_rate_limit.py": (1, "implements await_with_backoff_aware_timeout"),
     "mcp/tools/ingest/ingest_document.py": (1, "enqueue only (queue_episode)"),
     "services/project_ingest.py": (1, "enqueue only (queue_episode)"),
+    "mcp/formatters_warnings.py": (1, "queue status reads for a saved write's receipt; no OpenAI call"),
+    "mcp/tools/ingest/add_memory_and_track.py": (1, "episode status reads; no OpenAI call"),
+    "mcp/tools/ingest/delete_memories.py": (1, "one id's ownership read and erase; no OpenAI call"),
     "core/runtime_init.py": (1, "startup resume of pending episodes (enqueue)"),
     INFRA + "graphiti_client_add_episode.py": (1, "Neo4j index build"),
     INFRA + "anchored_time_persist.py": (1, "Neo4j anchored-time contract write"),
@@ -67,10 +70,16 @@ _TIMEOUTS_ALLOWED: dict[str, tuple[int, str]] = {
     "services/maintenance_scheduler_lease.py": (1, "stop / lease-lost event waits"),
     "services/maintenance_scheduler_runloop.py": (2, "stop / lease-lost event waits"),
     INFRA + "dns_cache.py": (1, "connect-timeout bound on a getaddrinfo lookup (no OpenAI call)"),
+    INFRA + "identity_match_state.py": (
+        1, "2 s bound on the identity-match evidence graph read (no OpenAI call)"),
     INFRA + "circuit_breaker.py": (
         1, "bounded wait on another call's half-open probe event (#640); no call of its own"),
+    "services/recall_entity_profiles.py": (
+        2, "graph reads and a wait for a profile slot, no OpenAI call"),
     INFRA + "falkor_publish.py": (
         1, "bound on the settle barrier read after an interrupted Falkor publish (#1483); no OpenAI call"),
+    INFRA + "keyword_statistics.py": (
+        1, "bound on one page read of the keyword word counts; no OpenAI call"),
 }
 
 

@@ -36,14 +36,14 @@ def test_adjacency_read_has_scoped_relationship_and_one_orientation(dialect, nam
         def _dialect(self):
             return dialect
 
-    _Query(store).fetch_adjacency_pairs(["alpha", "beta"], ["gamma"], namespace=namespace)
+    _Query(store).fetch_adjacency_pairs(["alpha", "beta"], namespace=namespace)
     assert store.params["tenant_namespaces"] == owners
     assert store.params["candidate_uuids"] == ["alpha", "beta"]
     # A legacy link with no stamp of its own counts only between same-silo endpoints.
     assert store.params["default_silo_spellings"]
     assert "OR (r.namespace IS NULL AND r.group_id IS NULL" in store.query
     assert "$default_silo_spellings" in store.query
-    assert "a.uuid < b.uuid" in store.query
+    assert "toString(a.uuid) < toString(b.uuid)" in store.query
     assert "WITH DISTINCT a, b, r" in store.query
     for name in ("a", "b", "r"):
         assert f"{name}.namespace IS NOT NULL OR {name}.group_id IS NOT NULL" in store.query
@@ -185,7 +185,7 @@ def test_falkor_conflict_resolve_binds_owner_in_atomic_bridge_create(monkeypatch
             return members
 
     store = _ConflictRecorder()
-    monkeypatch.setattr(falkor_resolve, "execute_copy_fenced", lambda repo, *args: args[-1](repo))
+    monkeypatch.setattr(falkor_resolve, "execute_copy_fenced", lambda repo, *args, **kwargs: args[-1](repo))
     monkeypatch.setattr(
         falkor_resolve, "_eligible_bridge_neighbors_falkor", lambda *a, **kw: ["alpha", "beta"],
     )
@@ -235,14 +235,14 @@ async def test_adjacency_uses_same_captured_clock_and_historical_knowledge():
     anchor = {"source": "alpha", "target": "beta", "weight": 2.0, "edge_uuid": "edge",
               "valid_at": "2026-01-01", "created_at": "2026-01-01",
               "invalid_at": "2026-02-01", "expired_at": "2026-02-03"}
-    adapter = SimpleNamespace(fetch_adjacency_pairs=lambda *_: [anchor])
+    adapter = SimpleNamespace(fetch_adjacency_pairs=lambda *_, **__: [anchor])
     svc = SimpleNamespace(graph_adapter=adapter)
     now = datetime(2026, 3, 1, tzinfo=UTC)
     current = RecallTemporalContext.capture(now=now)
     previous = RecallTemporalContext.capture("2026-02-02", now=now, knowledge_only=True)
     assert await RecallAdjacencyMixin._compute_adjacency(
-        svc, ["alpha", "beta"], None, temporal=current,
+        svc, ["alpha", "beta"], temporal=current,
     ) == ({}, {})
     assert await RecallAdjacencyMixin._compute_adjacency(
-        svc, ["alpha", "beta"], None, temporal=previous,
+        svc, ["alpha", "beta"], temporal=previous,
     ) == ({"alpha": 1.0, "beta": 1.0}, {("alpha", "beta"): ["edge"]})

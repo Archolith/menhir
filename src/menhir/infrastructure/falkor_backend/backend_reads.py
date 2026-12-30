@@ -5,10 +5,13 @@ Part of FalkorBackend; composed by menhir.infrastructure.falkor_backend.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from menhir.domain.candidate_write import CandidateWrite
     from menhir.infrastructure.graph_structure_reads import GraphStructureReads
+
 
 class BackendReadsMixin:
     """Embedding health, symbol queries, and backend misc reads."""
@@ -173,19 +176,32 @@ class BackendReadsMixin:
         return counts
 
     def fetch_node_namespaces(self, uuids: list[str]) -> dict[str, str]:
-        wanted = [str(u) for u in uuids if u]
+        wanted = list(dict.fromkeys(str(u) for u in uuids if u))
         if not wanted:
             return {}
-        rows = self._store.execute(
-            "MATCH (n) WHERE n.uuid IN $uuids "
+        rows = self._namespace_rows(
+            "MATCH (n:Entity) WHERE n.uuid IN $uuids "
             "RETURN n.uuid AS uuid, "
             "coalesce(n.namespace, n.group_id) AS namespace",
-            params={"uuids": wanted},
+            wanted,
         )
+        # An entity in the default namespace may store none: it is found, so it needs no full scan.
+        missing = [u for u in wanted if u not in rows]
+        if missing:
+            rows.update(self._namespace_rows(
+                "MATCH (n) WHERE n.uuid IN $uuids "
+                "RETURN n.uuid AS uuid, "
+                "coalesce(n.namespace, n.group_id) AS namespace",
+                missing,
+            ))
+        return {uuid: namespace for uuid, namespace in rows.items() if namespace}
+
+    def _namespace_rows(self, query: str, uuids: list[str]) -> dict[str, str]:
+        rows = self._store.execute(query, params={"uuids": uuids})
         return {
-            str(r["uuid"]): str(r["namespace"])
+            str(r["uuid"]): str(r.get("namespace") or "")
             for r in (rows or [])
-            if r.get("uuid") and r.get("namespace")
+            if r.get("uuid")
         }
 
     def fetch_artifact_source_owner(self, source_uuid: str) -> str | None:
@@ -197,3 +213,219 @@ class BackendReadsMixin:
             {"source_uuid": source_uuid},
         )
         return rows[0].get("artifact_uuid") if rows else None
+
+    def write_approved_candidate(
+        self,
+        *,
+        candidate_uuid: str,
+        approval_token: str,
+        namespace: str | None,
+        subject_uuid: str,
+        write: CandidateWrite,
+        read_epoch: int | None,
+        extra_source_uuids: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Native FalkorDBLite implementation: one fenced statement (design E3 Revision 2)."""
+        from menhir.infrastructure.candidate_write_repository import write_approved_candidate
+
+        return write_approved_candidate(
+            self._store,
+            candidate_uuid=candidate_uuid,
+            approval_token=approval_token,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            write=write,
+            read_epoch=read_epoch,
+            extra_source_uuids=extra_source_uuids,
+        )
+
+    def read_candidate_approval(
+        self, *, uuid: str, namespace: str | None
+    ) -> dict[str, Any] | None:
+        """Read a candidate's approval state for the approval saga."""
+        from menhir.infrastructure.candidate_approval_repository import read_candidate_approval
+
+        return read_candidate_approval(self._store, uuid=uuid, namespace=namespace)
+
+    def pending_candidate_assertion_ids(
+        self, *, uuid: str, namespace: str | None
+    ) -> list[str]:
+        """The assertion ids a candidate's turn evidence founds that are still pending."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            pending_candidate_assertion_ids,
+        )
+
+        return pending_candidate_assertion_ids(self._store, uuid=uuid, namespace=namespace)
+
+    def claim_candidate_approval(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        subject_uuid: str,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+    ) -> dict[str, Any] | None:
+        """Claim a candidate for approval, stamping its token, tier and start time."""
+        from menhir.infrastructure.candidate_approval_repository import claim_candidate_approval
+
+        return claim_candidate_approval(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            subject_uuid=subject_uuid,
+            token=token,
+            tier=tier,
+            started_at=started_at,
+            allowed_from=allowed_from,
+        )
+
+    def fail_candidate_approval(
+        self, *, uuid: str, namespace: str | None, token: str, code: str
+    ) -> bool:
+        """Mark a claimed candidate approval as failed with ``code``."""
+        from menhir.infrastructure.candidate_approval_repository import fail_candidate_approval
+
+        return fail_candidate_approval(
+            self._store, uuid=uuid, namespace=namespace, token=token, code=code
+        )
+
+    def claim_candidate_ingest(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str,
+        tier: str,
+        started_at: str,
+        allowed_from: tuple[str, ...] = ("pending", "failed"),
+        keep_episode_uuid: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Claim a mention-form candidate for ingest, stamping its token, tier and start time."""
+        from menhir.infrastructure.candidate_approval_repository import claim_candidate_ingest
+
+        return claim_candidate_ingest(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            tier=tier,
+            started_at=started_at,
+            allowed_from=allowed_from,
+            keep_episode_uuid=keep_episode_uuid,
+        )
+
+    def set_candidate_episode(
+        self, *, uuid: str, namespace: str | None, token: str, episode_uuid: str
+    ) -> bool:
+        """Store the evidence episode uuid on a claimed candidate ingest."""
+        from menhir.infrastructure.candidate_approval_repository import set_candidate_episode
+
+        return set_candidate_episode(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            episode_uuid=episode_uuid,
+        )
+
+    def bind_candidate_subject(
+        self, *, uuid: str, namespace: str | None, token: str, subject_uuid: str
+    ) -> dict[str, Any] | None:
+        """Bind the resolved subject to a claimed candidate ingest."""
+        from menhir.infrastructure.candidate_approval_repository import bind_candidate_subject
+
+        return bind_candidate_subject(
+            self._store,
+            uuid=uuid,
+            namespace=namespace,
+            token=token,
+            subject_uuid=subject_uuid,
+        )
+
+    def begin_candidate_reject(
+        self,
+        *,
+        uuid: str,
+        namespace: str | None,
+        token: str | None = None,
+        stale_after_s: float = 300.0,
+    ) -> dict[str, Any] | None:
+        """Begin rejecting a structured candidate, returning its approval fields."""
+        from menhir.infrastructure.candidate_approval_repository import begin_candidate_reject
+
+        return begin_candidate_reject(
+            self._store, uuid=uuid, namespace=namespace, token=token, stale_after_s=stale_after_s
+        )
+
+    def abort_candidate_reject(
+        self, *, uuid: str, namespace: str | None, code: str, token: str | None = None
+    ) -> bool:
+        """Abort a begun candidate rejection, marking it failed with ``code``."""
+        from menhir.infrastructure.candidate_approval_repository import abort_candidate_reject
+
+        return abort_candidate_reject(
+            self._store, uuid=uuid, namespace=namespace, code=code, token=token
+        )
+
+    def list_stuck_candidate_approvals(
+        self, *, binding_older_than: str, limit: int
+    ) -> list[dict[str, Any]]:
+        """Structured candidates the scheduler should advance, across namespaces."""
+        from menhir.infrastructure.candidate_approval_repository import (
+            list_stuck_candidate_approvals,
+        )
+
+        return list_stuck_candidate_approvals(
+            self._store, binding_older_than=binding_older_than, limit=limit
+        )
+
+    def fetch_mention_candidates(
+        self, *, episode_uuid: str, namespace: str | None
+    ) -> list[dict[str, Any]]:
+        """Entities the queue episode or its twin mention, for subject resolution."""
+        from menhir.infrastructure.candidate_approval_repository import fetch_mention_candidates
+
+        return fetch_mention_candidates(
+            self._store, episode_uuid=episode_uuid, namespace=namespace
+        )
+
+    # --- Erased queue nodes and their Graphiti twins (#1158) ------------------------------------
+
+    def erasure_compensation_pending(self, episode_uuid: str) -> bool:
+        """True when an erased queue node still links a twin that needs erasing."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            erasure_compensation_pending_falkor,
+        )
+
+        return erasure_compensation_pending_falkor(self._store, episode_uuid)
+
+    def clear_erasure_compensation(self, episode_uuid: str) -> bool:
+        """Clear the pending flag once the twin no longer exists."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            clear_erasure_compensation_falkor,
+        )
+
+        return clear_erasure_compensation_falkor(self._store, episode_uuid)
+
+    def unlinked_erased_twin_candidates(
+        self, *, episode_uuid: str, name: object, since: object, tenant: str
+    ) -> list[dict[str, Any]]:
+        """Graphiti twins no queue node links, named like *episode_uuid*'s node and created since."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            find_unlinked_erased_twin_falkor,
+        )
+
+        return find_unlinked_erased_twin_falkor(
+            self._store, episode_uuid=episode_uuid, name=name, since=since, tenant=tenant
+        )
+
+    def list_unlinked_erased_queue_nodes(self, limit: int) -> list[str]:
+        """Erased queue nodes with no twin link that the backstop has not yet examined."""
+        from menhir.infrastructure.falkor_backend._correlation_and_episodes_cypher import (
+            list_unlinked_erased_queue_nodes_falkor,
+        )
+
+        return list_unlinked_erased_queue_nodes_falkor(self._store, limit)

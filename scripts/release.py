@@ -25,7 +25,9 @@ Checks (all mandatory; there is no flag that skips one and still allows `--tag`)
                  test Neo4j (the online job); an UNREACHABLE test instance is a failure,
                  not a skip -- an unexecuted online lane is exactly how v0.2.1 shipped
   9. ci          every `tests` workflow run for HEAD's SHA is completed and green (waits
-                 while runs are in progress)
+                 while runs are in progress), and one of them ran the whole suite: partial
+                 pull request runs and stdio-only nightly or manual runs do not count
+                 (scripts/release_test_gate.py)
  10. image       the newest scheduled or dispatched `release image dry run` for HEAD's SHA
                  is green, with build and verify passing on every release runner (waits
                  while it runs; with no run, prints the `gh workflow run` command). A tag
@@ -59,6 +61,11 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # when loaded from its path, as tests do
+
+from release_test_gate import NotTested, require_full_run  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -162,7 +169,7 @@ def git(*args: str) -> str:
     return run(["git", *args]).stdout.strip()
 
 
-def gh_json(*args: str) -> list[dict]:
+def gh_json(*args: str) -> Any:
     proc = run(["gh", *args, "-R", GH_REPO])
     return json.loads(proc.stdout or "[]")
 
@@ -482,30 +489,11 @@ def check_online(ctx: Context) -> str:
 
 def check_ci(ctx: Context) -> str:
     sha = ctx.head or git("rev-parse", "HEAD")
-    deadline = time.monotonic() + 45 * 60
-    while True:
-        runs = gh_json(
-            "run", "list", "--commit", sha, "--workflow", "tests",
-            "--json", "status,conclusion,url",
-        )
-        if not runs:
-            raise CheckFailed(
-                f"no `tests` workflow run exists for {sha[:8]}; push the commit and let CI run"
-            )
-        pending = [r for r in runs if r["status"] != "completed"]
-        if pending:
-            if time.monotonic() > deadline:
-                raise CheckFailed(f"timed out waiting for tests.yml on {sha[:8]}")
-            print(f"    tests.yml still running on {sha[:8]} ({len(pending)} pending) ...")
-            time.sleep(30)
-            continue
-        failed = [r for r in runs if r["conclusion"] != "success"]
-        if failed:
-            raise CheckFailed(
-                f"tests.yml is not green on {sha[:8]}: "
-                + ", ".join(f"{r['conclusion']} {r['url']}" for r in failed)
-            )
-        return f"{len(runs)} tests.yml run(s) green on {sha[:8]}: {runs[0]['url']}"
+    try:
+        url = require_full_run(sha, gh_json, timeout=45 * 60)
+    except NotTested as error:
+        raise CheckFailed(str(error)) from error
+    return f"the whole test suite passed on {sha[:8]}: {url}"
 
 
 def _dryrun_job_problems(run_id: int) -> list[str]:

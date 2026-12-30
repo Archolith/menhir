@@ -7,7 +7,8 @@ import pytest
 
 from menhir.domain import recall as recall_mod
 from menhir.domain.recall import RecallResult, ScoredMemory, SourceMemory, TemporalFact
-from menhir.domain.recall_secret_guard import WITHHELD_NOTE, scrub_recall_result
+from menhir.domain.payload_scrub import PayloadScrubFailed
+from menhir.domain.recall_secret_guard import WITHHELD_NOTE, scrub_read_result, scrub_recall_result
 from menhir.services import recall_pipeline, recall_pipeline_run
 
 CANARY = "AKIAIOSFODNN7EXAMPLE"
@@ -82,3 +83,27 @@ def test_off_policy_returns_recall_untouched(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("MENHIR_SECRET_POLICY", "off")
     res = _result(results=[_memory(f"use {CANARY}")])
     assert scrub_recall_result(res) is res
+
+
+def test_read_key_collision_withholds_instead_of_overwriting():
+    original = {GH: "first", "[REDACTED:GitHub Token]": "second"}
+    with pytest.raises(PayloadScrubFailed):
+        scrub_read_result({"nested": original})
+    assert len(original) == 2
+    assert scrub_read_result({GH: "first", "safe": 2}) == {
+        "[REDACTED:GitHub Token]": "first", "safe": 2,
+    }
+
+
+def test_recall_failure_keeps_detector_details_private(monkeypatch, caplog):
+    def boom(_text):
+        raise RuntimeError("PRIVATE_SCAN_MARKER")
+
+    monkeypatch.setattr("menhir.domain.recall_secret_guard.redact", boom)
+    with pytest.raises(PayloadScrubFailed) as failure:
+        scrub_read_result({"text": "data"})
+    out = scrub_recall_result(_result(query="private"))
+    assert out.note == WITHHELD_NOTE and not out.query
+    assert "PRIVATE_SCAN_MARKER" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert failure.value.__suppress_context__

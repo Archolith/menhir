@@ -22,7 +22,8 @@ client-side `prompt_hash` here is provenance/correlation only and mirrors the se
 Config (env), consistent across producers:
   MENHIR_TURNS_URL                default http://127.0.0.1:8100/api/turn-evidence
   MENHIR_AGENT_KEY                bearer token (agent tier); unset => unauthenticated POST attempt
-  MENHIR_TURN_NAMESPACE           optional namespace override; else inferred from cwd basename
+  MENHIR_CLIENT_NAME              client name sent to the server; set it to the name a server pins
+  MENHIR_TURN_NAMESPACE           namespace to store in; unset => the server's default, as add_memory
   MENHIR_TURN_HOOK_LOG            optional failure-log path; else <home>/.claude/menhir-turn-hook.log
   MENHIR_TURN_EVIDENCE_ENABLED    set to a falsey value (0/false/no/off) to disable capture (fail-open)
   MENHIR_TURN_EVIDENCE_DRY_RUN    set truthy to force dry-run (triage only, never POST)
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from uuid import uuid4
 
 DEFAULT_URL = "http://127.0.0.1:8100/api/turn-evidence"
 
@@ -89,20 +91,13 @@ _HARNESS_TAGS = (
     "command-args",
 )
 
-#: Balanced block. The backreference pins the close tag to the tag that opened it, so a stray
-#: `</command-args>` cannot terminate a `<system-reminder>` and swallow the user's words with it.
-_HARNESS_BLOCK_RE = re.compile(
-    r"<(" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*?</\1\s*>",
-    re.DOTALL | re.IGNORECASE,
-)
-
-#: An opened-but-never-closed harness block, stripped to end-of-prompt. Observed in the wild: 6 of 469
-#: captured notifications arrived truncated mid-block. Treating the remainder as harness text can cost
-#: a turn if a user ever literally types `<system-reminder>`; treating it as user text costs a stored
-#: falsehood. Dropping a turn is recoverable, wrong provenance is not, so this errs toward dropping.
-_HARNESS_UNCLOSED_RE = re.compile(
-    r"<(?:" + "|".join(_HARNESS_TAGS) + r")\b[^>]*>.*\Z",
-    re.DOTALL | re.IGNORECASE,
+#: Group 1 marks a close tag. Only openers accept attributes. A close must match the whole name.
+#: Matched one tag at a time so nesting can be tracked with a stack: a lazy `.*?` pairing let an
+#: inner `</task-notification>` close the outer block and release the rest of the notification as if
+#: the user had typed it.
+_HARNESS_TAG_RE = re.compile(
+    r"<(/)?(" + "|".join(_HARNESS_TAGS) + r")(?(1)\s*|(?=[\s/>])[^<>]*)>",
+    re.IGNORECASE,
 )
 
 
@@ -117,12 +112,44 @@ def strip_harness_blocks(text: str) -> str:
 
     Substitutes a space rather than empty string so removing a mid-sentence block cannot fuse the
     words on either side of it into one.
+
+    Single pass over the tags with a stack of open wrappers, so same-tag nesting closes innermost
+    first and mixed nesting is tracked per tag. A close tag that does not match the wrapper on top
+    of the stack is ignored rather than ending the block: releasing machine text as user text is the
+    one failure this function exists to prevent. An opened-but-never-closed wrapper is observed in
+    the wild (6 of 469 captured notifications arrived truncated mid-block), and its tail is dropped
+    to end-of-prompt: dropping a turn is recoverable, wrong provenance is not.
     """
     if not text:
         return ""
-    out = _HARNESS_BLOCK_RE.sub(" ", text)
-    out = _HARNESS_UNCLOSED_RE.sub(" ", out)
-    return out.strip()
+    chunks: list[str] = []
+    stack: list[str] = []
+    cursor = 0
+    for match in _HARNESS_TAG_RE.finditer(text):
+        is_close = bool(match.group(1))
+        name = match.group(2).lower()
+        if match.group().endswith("/>"):
+            if not stack:
+                chunks.extend((text[cursor:match.start()], " "))
+                cursor = match.end()
+            continue
+        if stack:
+            if not is_close:
+                stack.append(name)
+            elif name == stack[-1]:
+                stack.pop()
+                if not stack:
+                    chunks.append(" ")
+                    cursor = match.end()
+            continue  # a mismatched close inside a block must not release the block's text
+        if is_close:
+            continue  # a stray close tag with nothing open is the user's own text, left in place
+        chunks.append(text[cursor:match.start()])
+        stack.append(name)
+        cursor = match.end()
+    # An empty stack means every wrapper closed; a non-empty one is a truncated tail, dropped whole.
+    chunks.append(" " if stack else text[cursor:])
+    return "".join(chunks).strip()
 
 
 def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
@@ -146,13 +173,12 @@ def triage_user_prompt(text: str) -> tuple[bool, list[str]]:
 # --- provenance ------------------------------------------------------------------------------------
 
 
-def infer_namespace(hook_input: dict) -> str:
-    override = (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip()
-    if override:
-        return override
-    cwd = hook_input.get("cwd") or ""
-    base = os.path.basename(cwd.rstrip("/\\")) if cwd else ""
-    return base or "default"
+def turn_namespace() -> str | None:
+    """The configured namespace, or None to let the server choose.
+
+    Never the project folder: `add_memory` writes to the default namespace, and a turn is linked to
+    a memory only when both are in the same one (#1784)."""
+    return (os.environ.get("MENHIR_TURN_NAMESPACE") or "").strip() or None
 
 
 def prompt_hash(text: str) -> str:
@@ -246,7 +272,7 @@ def build_payload(hook_input: dict, *, source_kind: str, source_client: str, hoo
         "role": "user",
         "declarant": "user",
         "session_id": session_id,
-        "namespace": infer_namespace(hook_input),
+        "namespace": turn_namespace(),
         "source_kind": source_kind,
         "source_client": source_client,
         "hook_version": hook_version,
@@ -276,11 +302,9 @@ def log_failure(payload: dict, exc: Exception) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": type(exc).__name__,
+                "status": getattr(exc, "code", None),
                 "source_client": payload.get("source_client"),
-                "namespace": payload.get("namespace"),
-                "session_id": payload.get("session_id"),
-                "triage_reason": payload.get("triage_reason"),
                 "prompt_len": len(payload.get("text") or ""),
             }) + "\n")
     except Exception:
@@ -289,6 +313,20 @@ def log_failure(payload: dict, exc: Exception) -> None:
 
 #: Back-compat alias: existing hook tests reference ``hook._log_failure``.
 _log_failure = log_failure
+
+
+def request_headers() -> dict[str, str]:
+    """Headers for every POST to Menhir. The server applies a client's namespace pin by client name,
+    so the name is sent when configured (#1194). It is never guessed: a server that restricts clients
+    refuses a name it does not know."""
+    headers = {"Content-Type": "application/json"}
+    key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    client_name = (os.environ.get("MENHIR_CLIENT_NAME") or "").strip()
+    if client_name:
+        headers["x-menhir-client-name"] = client_name
+    return headers
 
 
 def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0) -> str | None:
@@ -307,12 +345,8 @@ def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0
     Still fail-open in every case -- a capture problem must never block the host agent."""
     url = url or os.environ.get("MENHIR_TURNS_URL") or DEFAULT_URL
     body = json.dumps(payload).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    key = (os.environ.get("MENHIR_AGENT_KEY") or "").strip()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
+        req = urllib.request.Request(url, data=body, headers=request_headers(), method="POST")
         raw = urllib.request.urlopen(req, timeout=timeout).read()
     except Exception as exc:  # network down, 4xx/5xx, timeout -- never block the host agent
         log_failure(payload, exc)
@@ -321,7 +355,7 @@ def post_evidence(payload: dict, *, url: str | None = None, timeout: float = 3.0
         turn_id = (json.loads(raw) or {}).get("turn_id")
     except Exception:
         return None  # stored, but the id is unavailable -- not a capture failure
-    return str(turn_id) if turn_id else None
+    return turn_id if isinstance(turn_id, str) and turn_id.strip() else None
 
 
 # --- config / CLI (dry-run + health) ---------------------------------------------------------------
@@ -339,34 +373,53 @@ def stash_path(session_id: str) -> str | None:
     every window (`api/auth.py`), so a server-side join cannot tell conversations apart. The host's
     `session_id` can, and both hooks see it.
 
-    `session_id` is sanitized into the filename rather than interpolated: it arrives from the host's
+    `session_id` is hashed into the filename: it arrives from the host's
     event JSON, and a value containing a path separator would otherwise write outside the directory.
     """
-    session_id = (session_id or "").strip()
-    if not session_id:
-        return None
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id)[:96]
-    if not safe or safe.strip(".") == "":
+    if not session_id or not session_id.strip():
         return None
     base = (os.environ.get("MENHIR_TURN_STASH_DIR") or "").strip()
     if not base:
         base = os.path.join(os.path.expanduser("~"), ".claude", "menhir-turns")
-    return os.path.join(base, f"{safe}.json")
+    # Sanitized names alone can collide, especially when long session IDs share a prefix.
+    digest = hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()
+    return os.path.join(base, f"{digest}.json")
 
 
-def stash_turn_id(session_id: str, turn_id: str) -> bool:
-    """Record the turn_id just captured for this session. Best-effort, never raises."""
+def _write_stash(session_id: str, generation: str, turn_id: str | None) -> bool:
+    """Reserve a prompt, or publish its response only while the reservation is current.
+
+    Lock only during the local update. Readers treat an incomplete record as absent.
+    Closing the handle releases the OS lock even if a hook crashes.
+    """
     path = stash_path(session_id)
-    if not path or not turn_id:
+    if not path:
         return False
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"turn_id": turn_id, "session_id": session_id,
-                       "recorded_at": time.time()}, fh)
+        with open(path, "a+", encoding="utf-8") as fh:
+            fh.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            if turn_id is not None and json.load(fh).get("generation") != generation:
+                return False
+            fh.seek(0)
+            fh.truncate()
+            json.dump({"generation": generation, "turn_id": turn_id, "recorded_at": time.time()}, fh)
         return True
-    except Exception:
-        return False  # a failed stash costs provenance, never the turn capture
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def stash_turn_id(session_id: str, turn_id: str) -> bool:
+    """Store an already known turn, without an intervening network request."""
+    generation = uuid4().hex
+    return (bool(turn_id) and _write_stash(session_id, generation, None)
+            and _write_stash(session_id, generation, turn_id))
 
 
 def read_stashed_turn_id(session_id: str, *, max_age_s: float = 3600.0) -> str | None:
@@ -385,7 +438,7 @@ def read_stashed_turn_id(session_id: str, *, max_age_s: float = 3600.0) -> str |
         if max_age_s and (time.time() - float(data.get("recorded_at") or 0)) > max_age_s:
             return None
         turn_id = data.get("turn_id")
-        return str(turn_id) if turn_id else None
+        return turn_id if isinstance(turn_id, str) and turn_id.strip() else None
     except Exception:
         return None
 
@@ -481,6 +534,10 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
         print(format_dry_run(hook_input, source_client=source_client, triage_version=triage_version))
         return 0
 
+    # A new prompt retires the previous link even when this turn is skipped or refused.
+    session_id = str(hook_input.get("session_id") or "")
+    generation = uuid4().hex
+    reserved = _write_stash(session_id, generation, None)
     if not capture_enabled():
         return 0  # explicitly disabled -> fail-open no-op
 
@@ -493,6 +550,6 @@ def run_cli(argv: list[str], *, source_kind: str, source_client: str, hook_versi
     # Park the id for a later PostToolUse on add_memory, which is the process that knows a memory was
     # written but has no other way to learn WHICH turn prompted it. Best-effort: a missed stash costs
     # provenance on one memory, never the capture itself.
-    if turn_id:
-        stash_turn_id(str(payload.get("session_id") or ""), turn_id)
+    if turn_id and reserved:
+        _write_stash(session_id, generation, turn_id)
     return 0

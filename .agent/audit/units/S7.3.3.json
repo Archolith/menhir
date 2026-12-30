@@ -2,15 +2,15 @@
   "schema": 1,
   "id": "S7.3.3",
   "title": "Lifecycle audit, merge audit, retention pruning, client/session registry",
-  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/infrastructure/audit_trail.py.",
+  "responsibility": "The telemetry sidecar's lifecycle audit trail: lifecycle events and actions, the merge audit (with its fail-loud read for recoverability), memory revisions, the tiered retention pruning and revision pruning that the maintenance scheduler drives, the operation, feature and lifecycle summaries, and the session and client last-accessed registry. Owns lifecycle_store.py, lifecycle_store_stats.py and recall_store_sessions.py under src/menhir/infrastructure/telemetry/. It also owns src/menhir/infrastructure/audit_trail.py and src/menhir/infrastructure/audit_details.py, the allow-list for the details payload of the consolidation and recall audit channels.",
   "parent": "S7.3",
   "risk": "high",
   "owns": [
+    "src/menhir/infrastructure/audit_details.py",
     "src/menhir/infrastructure/audit_trail.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store.py",
     "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py",
-    "src/menhir/infrastructure/telemetry/recall_store_sessions.py",
-    "src/menhir/services/merge_recoverability.py"
+    "src/menhir/infrastructure/telemetry/recall_store_sessions.py"
   ],
   "watches": [
     "src/menhir/infrastructure/telemetry/store.py",
@@ -20,7 +20,10 @@
     "src/menhir/services/legacy_unmerge_coordinator.py",
     "src/menhir/cli/hook.py",
     "src/menhir/mcp/service_access.py",
-    "src/menhir/domain/legacy_snapshot.py"
+    "src/menhir/domain/legacy_snapshot.py",
+    "src/menhir/infrastructure/graph_operations_erasure_watermark.py",
+    "src/menhir/services/merge_recoverability.py",
+    "src/menhir/infrastructure/consolidation_audit.py"
   ],
   "entry_points": [
     "src/menhir/infrastructure/telemetry/lifecycle_store.py#TelemetryLifecycleStoreMixin",
@@ -35,7 +38,9 @@
     "tests/test_telemetry_retention_same_date.py",
     "tests/test_issue_961_touch_session_blank_ids.py",
     "tests/test_telemetry_logger_binding.py",
-    "tests/test_cf232_legacy_unmerge_ownership.py"
+    "tests/test_audit_details_filter.py",
+    "tests/test_audit_logs_hold_no_memory_text.py",
+    "tests/test_audit_details_cleared_once.py"
   ],
   "invariants": [
     {
@@ -56,11 +61,15 @@
     },
     {
       "id": "I5",
-      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: the read summaries are fetch_lifecycle_actions_summary (143-177), fetch_operation_stats (186-238) and fetch_feature_stats (240-321); _percentile (179-184) is shared with the read-only tool-usage query."
+      "text": "src/menhir/infrastructure/telemetry/lifecycle_store_stats.py: the read summaries are fetch_lifecycle_actions_summary (142-176) and fetch_operation_stats (185-237); _percentile (178-183) is shared with the read-only tool-usage query."
     },
     {
       "id": "I6",
       "text": "src/menhir/infrastructure/telemetry/recall_store_sessions.py: touch_session (15-51) never lets a blank client id or name overwrite a stored non-empty one (CASE at 37-40; None counts as blank, #961), and get_session_last_accessed (53-63) reads it back. touch_client (65-88) upserts the client registry with `client_name = excluded.client_name` and no blank guard (79-83), so unlike touch_session a blank name overwrites a stored one; get_client_last_accessed (90-101) and list_clients (103-112) read it."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/infrastructure/audit_details.py: `filter_audit_details` (407-415) builds a new payload from the allow-list `_RULES`, so a key with no rule is dropped. It never raises: a payload that is not a mapping, a rule that fails, or an empty result gives None. Inside `by_reason`, a reason outside `DROP_REASONS` is added into `other` (188-204); a top-level `reason` outside its closed set is dropped (392). Namespaces are passed through as any string (149-163). `audit_trail.py` and `consolidation_audit.py` call it on what they store."
     }
   ],
   "audits": [

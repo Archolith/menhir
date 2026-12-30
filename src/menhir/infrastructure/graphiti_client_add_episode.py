@@ -6,10 +6,13 @@ Part of menhir.infrastructure.graphiti_client; re-exported by that facade.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from menhir.infrastructure.graph_backend import GraphBackend
 import asyncio
 import contextlib
+import contextvars
 import inspect
 from dataclasses import replace
 from functools import partial
@@ -24,8 +27,22 @@ from menhir.infrastructure.circuit_breaker import (
     CircuitOpenError,
     tag_breaker_origin,
 )
+from menhir.infrastructure.graphiti_candidate_capture import (
+    CandidateCapture,
+    active_candidate_capture,
+)
+from menhir.infrastructure.mention_surfaces import (
+    MentionSurfaceTrace,
+    SurfaceRecorder,
+    surfaces_after_write_extra,
+)
+from menhir.infrastructure.identity_match_state import (
+    IdentityMatchState,
+    identity_match_state,
+    match_lookup_for,
+)
+from menhir.infrastructure.fact_ended_by import ended_by_after_write_extra
 from menhir.infrastructure.falkor_publish import publish_capture_of
-from menhir.infrastructure.graphiti_candidate_capture import active_candidate_capture
 from menhir.infrastructure.graphiti_edge_invalidation import (
     InvalidationGuardState,
     invalidation_guard_state,
@@ -48,6 +65,10 @@ from menhir.infrastructure.graphiti_client_core import (
     _quiet_equivalent_index_errors,
 )
 from menhir.infrastructure.graphiti_client_core import _ENTITY_TYPES_UNSUPPORTED_WARNED
+
+_MENTION_SURFACES_UNSUPPORTED_WARNED = False
+_IDENTITY_MATCH_NO_BACKEND_WARNED = False
+_IDENTITY_MATCH_PREREQUISITES_WARNED = False
 
 
 #: Falkor's in-command form of ``_entity_kind_extra``: ``kind_for_labels`` (the first
@@ -111,17 +132,28 @@ class AddEpisodeMixin:
     ) -> None:
         """Initialize Graphiti storage prerequisites once per client instance.
 
-        Graphiti's Neo4j driver constructor schedules build_indices_and_constraints()
-        as a background task. Calling it again can deadlock or stall on connection
-        pool contention. We apply a short timeout — if it hangs, the background task
-        from the constructor is likely handling it already.
+        Graphiti's driver constructor schedules build_indices_and_constraints() in the
+        background. Neo4j waits at most ``timeout`` and then assumes that background task is
+        handling it; FalkorDB waits until the setup has really finished, so no save starts
+        while its index commands are still being sent.
         """
+        from graphiti_core.driver.driver import GraphProvider
 
         if self._indices_ready and not force:
             return
 
         pre_count = await self._count_existing_indices()
         logger.info("build_indices_and_constraints starting (existing indices: %s)", pre_count)
+
+        driver = getattr(self.client, "driver", None)
+        if getattr(driver, "provider", None) == GraphProvider.FALKORDB:
+            self._indices_ready = False  # a failed forced rerun must not leave the old answer
+            with _quiet_equivalent_index_errors():
+                await self._await_falkor_index_setup(driver, timeout=timeout)
+            post_count = await self._count_existing_indices()
+            logger.info("build_indices_and_constraints completed (indices now: %s)", post_count)
+            self._indices_ready = True
+            return
 
         try:
             with _quiet_equivalent_index_errors():
@@ -137,6 +169,49 @@ class AddEpisodeMixin:
                 post_count,
             )
         self._indices_ready = True
+
+    async def _await_falkor_index_setup(self, driver: object, *, timeout: float) -> None:  # noqa: ASYNC109 -- warning interval
+        """Wait for FalkorDB index setup to finish; an unfinished build never gets abandoned.
+
+        The FalkorDB driver sends its index commands from a background ``_init_task`` that
+        ``driver.close()`` owns, and an abandoned ``build_indices_and_constraints()`` would let
+        a save start while the schema is still being written. So wait for the driver's task
+        first, then for an explicit call of our own; errors of the explicit call propagate.
+        """
+        loop = asyncio.get_running_loop()
+        init_task = getattr(driver, "_init_task", None)
+        if init_task is not None and not init_task.done() and init_task.get_loop() is loop:
+            await self._wait_while_pending(
+                init_task, timeout=timeout, what="Graphiti driver index init"
+            )
+            if not init_task.cancelled():
+                # The driver owns that task's errors; read the exception so asyncio does not
+                # report it as never retrieved.
+                init_task.exception()
+
+        pending = asyncio.create_task(self.client.build_indices_and_constraints())
+        try:
+            await self._wait_while_pending(
+                pending, timeout=timeout, what="build_indices_and_constraints"
+            )
+        except asyncio.CancelledError:
+            pending.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await pending
+            raise
+        pending.result()
+
+    async def _wait_while_pending(
+        self, task: asyncio.Task[Any], *, timeout: float, what: str  # noqa: ASYNC109 -- warning interval
+    ) -> None:
+        """Wait for ``task`` in ``timeout`` slices, warning after each slice that it still runs."""
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=timeout)
+            if task in done:
+                return
+            logger.warning(
+                "%s has not finished after %ss — startup is still waiting", what, timeout
+            )
 
     async def add_episode(
         self,
@@ -166,50 +241,225 @@ class AddEpisodeMixin:
             get_extraction_receipt,
         )
 
+        # Graphiti 1.0 requires a str group_id: the default namespace is "", never None.
+        group_id = "" if group_id is None else group_id
         native_publish_kwargs = self._native_publish_kwargs(new_episode_uuid, publish_fence)
         receipt = get_extraction_receipt()
         native_publish_kwargs.update(self._replay_kwargs(new_episode_uuid, receipt))
         native_publish_kwargs.update(self._entity_types_kwargs())
-        # Only a report this invocation produced may be persisted: a reused receipt can hold an
-        # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
-        # The per-call slot keeps this call's report even after a concurrent call replaces the
-        # receipt's (P3b-3).
-        owner = uuid4().hex
-        owner_binding = anchored_time_owner.set(owner)
-        slot_binding = anchored_time_slot.set(AnchoredTimeSlot(owner=owner))
-        state = InvalidationGuardState(owner=owner, source=source_description)
-        guard_binding = invalidation_guard_state.set(state)
-        try:
-            fenced = publish_fence is not None
-            if publish_fence is not None:
-                extras: list[Any] = [
-                    self._anchored_time_extra(receipt, owner, group_id, reference_time),
-                    self._kept_conflicts_extra(state),
-                ]
-                if str(self.entity_types_mode).strip().lower() == "on":
-                    extras.append(self._entity_kind_extra())
-                native_publish_kwargs["publish_fence"] = publish_fence.with_extras(*extras)
-            owned_extra: dict[str, Any] = (
-                {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
-                if native_publish_kwargs or fenced
-                else {}
-            )
-            result = await self._add_episode_owned(
-                receipt, owner,
-                name=name, episode_body=episode_body, source_description=source_description,
-                reference_time=reference_time, episode_uuid=episode_uuid, group_id=group_id,
-                **owned_extra,
-            )
-            if not fenced:
-                await self._record_kept_conflicts(
-                    state, getattr(getattr(result, "episode", None), "uuid", None) or episode_uuid
-                )
-            return result
-        finally:
-            invalidation_guard_state.reset(guard_binding)
-            anchored_time_slot.reset(slot_binding)
-            anchored_time_owner.reset(owner_binding)
 
+        # Mention surfaces (E2a): record each extracted name per resolved uuid and write them
+        # on the episode's MENTIONS edges inside the fenced publish. The recorder never replaces
+        # a trace already passed: the fork writes the trace's own fields, so a bench capture is
+        # observed in place. Off without a fence (the extra runs only in the fenced tx).
+        surface_recorder: SurfaceRecorder | None = None
+        observed_capture: CandidateCapture | None = None
+        mention_surfaces_extra = None
+        # Identity match (MENHIR_IDENTITY_MATCH) rides inside the surface JSON, so it needs both
+        # the mention-surface writer and typed entities. Off otherwise: no state, no graph reads.
+        identity_state, identity_binding = self._install_identity_match(
+            publish_fence, group_id=group_id
+        )
+        try:
+            if self._mention_surfaces_enabled(publish_fence):
+                (
+                    surface_recorder,
+                    observed_capture,
+                    mention_surfaces_extra,
+                ) = self._install_mention_surfaces(native_publish_kwargs, identity_state)
+
+            # Only a report this invocation produced may be persisted: a reused receipt can hold an
+            # earlier call's report, and a receipt shared by a concurrent call can hold that call's.
+            # The per-call slot keeps this call's report even after a concurrent call replaces the
+            # receipt's (P3b-3).
+            owner = uuid4().hex
+            owner_binding = anchored_time_owner.set(owner)
+            slot_binding = anchored_time_slot.set(AnchoredTimeSlot(owner=owner))
+            state = InvalidationGuardState(owner=owner, source=source_description)
+            guard_binding = invalidation_guard_state.set(state)
+            try:
+                fenced = publish_fence is not None
+                if publish_fence is not None:
+                    native_publish_kwargs["publish_fence"] = publish_fence.with_extras(
+                        *self._fence_extras(
+                            receipt,
+                            owner,
+                            state,
+                            group_id=group_id,
+                            reference_time=reference_time,
+                            mention_surfaces_extra=mention_surfaces_extra,
+                        )
+                    )
+                owned_extra: dict[str, Any] = (
+                    {"native_publish_kwargs": native_publish_kwargs, "fenced": fenced}
+                    if native_publish_kwargs or fenced
+                    else {}
+                )
+                result = await self._add_episode_owned(
+                    receipt, owner,
+                    name=name, episode_body=episode_body, source_description=source_description,
+                    reference_time=reference_time, episode_uuid=episode_uuid, group_id=group_id,
+                    **owned_extra,
+                )
+                if not fenced:
+                    await self._record_kept_conflicts(
+                        state, getattr(getattr(result, "episode", None), "uuid", None) or episode_uuid
+                    )
+                return result
+            finally:
+                invalidation_guard_state.reset(guard_binding)
+                anchored_time_slot.reset(slot_binding)
+                anchored_time_owner.reset(owner_binding)
+                if observed_capture is not None and surface_recorder is not None:
+                    observed_capture.remove_resolution_observer(surface_recorder.record)
+        finally:
+            if identity_binding is not None:
+                identity_match_state.reset(identity_binding)
+
+    def _identity_match_enabled(self, publish_fence: MenhirPublishFence | None) -> bool:
+        """Identity match is effective only with typed entities AND mention surfaces both on."""
+        return (
+            str(getattr(self, "identity_match_mode", "off")).strip().lower() == "on"
+            and str(getattr(self, "entity_types_mode", "off")).strip().lower() == "on"
+            and self._mention_surfaces_enabled(publish_fence)
+        )
+
+    def _warn_identity_match_prerequisites(self) -> None:
+        """Say once that identity match is on but a switch it needs is off."""
+        global _IDENTITY_MATCH_PREREQUISITES_WARNED
+        if _IDENTITY_MATCH_PREREQUISITES_WARNED:
+            return
+
+        def _mode(name: str) -> str:
+            return str(getattr(self, name, "off")).strip().lower()
+
+        if _mode("identity_match_mode") == "on" and "off" in (
+            _mode("entity_types_mode"), _mode("entity_mention_surfaces_mode"),
+        ):
+            _IDENTITY_MATCH_PREREQUISITES_WARNED = True
+            logger.warning(
+                "MENHIR_IDENTITY_MATCH is on but needs MENHIR_ENTITY_TYPES and "
+                "MENHIR_ENTITY_MENTION_SURFACES on too; identity match is disabled."
+            )
+
+    def _install_identity_match(
+        self, publish_fence: MenhirPublishFence | None, *, group_id: str
+    ) -> tuple[IdentityMatchState | None, contextvars.Token[IdentityMatchState | None] | None]:
+        """Create and bind the per-episode identity-match state, or ``(None, None)`` when off.
+
+        The reader closes over the client's ``GraphBackend`` (a named read op) and the call's
+        logical namespace, so a single synchronous ``fetch_identity_evidence`` call per candidate
+        reaches the graph. Nothing is created or read when the flag is off or either surface/type
+        mode is off, so those calls are byte-identical to today.
+        """
+        if not self._identity_match_enabled(publish_fence):
+            self._warn_identity_match_prerequisites()
+            return None, None
+        backend = self._identity_match_backend()
+        if backend is None:
+            global _IDENTITY_MATCH_NO_BACKEND_WARNED
+            if not _IDENTITY_MATCH_NO_BACKEND_WARNED:
+                _IDENTITY_MATCH_NO_BACKEND_WARNED = True
+                logger.warning(
+                    "MENHIR_IDENTITY_MATCH is on but no GraphBackend is reachable on the client; "
+                    "identity match is disabled."
+                )
+            return None, None
+        namespace = self._identity_match_namespace(group_id)
+        state = IdentityMatchState(
+            reader=lambda node_uuid, ns: backend.fetch_identity_evidence(
+                node_uuid=node_uuid, namespace=ns
+            ),
+            namespace=namespace,
+        )
+        binding = identity_match_state.set(state)
+        return state, binding
+
+    def _identity_match_namespace(self, group_id: str) -> str:
+        """The logical namespace for the evidence read: physical ``""`` -> logical ``default``."""
+        group = str(group_id or "")
+        return "default" if group in ("", "default") else group
+
+    def _identity_match_backend(self) -> GraphBackend | None:
+        """The client's ``GraphBackend``, or ``None`` when none is reachable."""
+        backend = getattr(self, "graph_backend", None)
+        if backend is not None and hasattr(backend, "fetch_identity_evidence"):
+            return backend
+        return None
+
+    def _mention_surfaces_enabled(self, publish_fence: MenhirPublishFence | None) -> bool:
+        """Whether mention surfaces are on for this call (they need a fence to write inside)."""
+        return (
+            str(getattr(self, "entity_mention_surfaces_mode", "off")).strip().lower() == "on"
+            and publish_fence is not None
+        )
+
+    def _install_mention_surfaces(
+        self, native_publish_kwargs: dict[str, Any], identity_state: IdentityMatchState | None = None
+    ) -> tuple[SurfaceRecorder | None, CandidateCapture | None, AfterWriteExtra | None]:
+        """Attach the mention-surface recorder to the trace and build its fence extra.
+
+        Returns the recorder, the capture it observes (when it observes one) and the extra.
+        """
+        try:
+            params = inspect.signature(self.client.add_episode).parameters
+        except (AttributeError, TypeError, ValueError):
+            params = {}
+        accepts_trace = "resolution_trace" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+        existing_trace = native_publish_kwargs.get("resolution_trace")
+        if not (accepts_trace and MentionSurfaceTrace is not None):
+            global _MENTION_SURFACES_UNSUPPORTED_WARNED
+            if not _MENTION_SURFACES_UNSUPPORTED_WARNED:
+                _MENTION_SURFACES_UNSUPPORTED_WARNED = True
+                logger.warning(
+                    "MENHIR_ENTITY_MENTION_SURFACES is on but the installed graphiti_core "
+                    "add_episode has no resolution_trace parameter; not recording mention surfaces."
+                )
+            return None, None, None
+        surface_recorder = SurfaceRecorder(
+            match_lookup=match_lookup_for(identity_state) if identity_state is not None else None,
+            suggest_same_memory=identity_state is not None,
+        )
+        observed_capture: CandidateCapture | None = None
+        if existing_trace is None:
+            native_publish_kwargs["resolution_trace"] = MentionSurfaceTrace(
+                recorder=surface_recorder
+            )
+        elif isinstance(existing_trace, CandidateCapture):
+            existing_trace.add_resolution_observer(surface_recorder.record)
+            observed_capture = existing_trace
+        else:
+            logger.warning(
+                "Mention surfaces skipped: unknown resolution_trace type %s",
+                type(existing_trace).__name__,
+            )
+            return None, None, None
+        return surface_recorder, observed_capture, surfaces_after_write_extra(surface_recorder)
+
+    def _fence_extras(
+        self,
+        receipt: object,
+        owner: str,
+        state: InvalidationGuardState,
+        *,
+        group_id: str,
+        reference_time: datetime,
+        mention_surfaces_extra: AfterWriteExtra | None,
+    ) -> list[Any]:
+        """The fence extras for this call, in the order they run inside the publish transaction."""
+        extras: list[Any] = [
+            self._anchored_time_extra(receipt, owner, group_id, reference_time),
+            self._kept_conflicts_extra(state),
+        ]
+        if str(self.entity_types_mode).strip().lower() == "on":
+            extras.append(self._entity_kind_extra())
+        if mention_surfaces_extra is not None:
+            extras.append(mention_surfaces_extra)
+        if str(self.fact_ended_by_mode).strip().lower() == "on":
+            extras.append(ended_by_after_write_extra(state))
+        return extras
     def _native_publish_kwargs(
         self, new_episode_uuid: str | None, publish_fence: MenhirPublishFence | None
     ) -> dict[str, Any]:

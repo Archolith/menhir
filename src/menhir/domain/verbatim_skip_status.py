@@ -90,7 +90,7 @@ def verbatim_skipped_cypher(node: str = "n") -> str:
 def skip_projection_lookup_cypher(node: str = "n", projection: str = "p", *, carry: str = "") -> str:
     """Clause binding ``projection`` to the evidence projection of a skipped ``node``, else null.
 
-    Portable (Neo4j 5.0+ and FalkorDB, no ``CALL (node) {}`` scoped subquery, which is 5.23+ only):
+    Portable (Neo4j and FalkorDB, no ``CALL (node) {}`` scoped subquery, which FalkorDB lacks):
     a plain ``OPTIONAL MATCH`` filtered on ``extraction_skipped_for``. ``head(collect(...))`` keeps
     one row per ``node`` even when the uuid is held twice. The closing ``WITH`` drops every other
     variable, so a caller that still needs one passes it in ``carry`` (e.g. ``", rows"``).
@@ -124,22 +124,6 @@ def effective_state_cypher(node: str = "n", projection: str = "p") -> str:
         f"'{ProcessingState.ENRICHING.value}'] "
         f"THEN {projection}.processing_state ELSE '{ProcessingState.PENDING.value}' END "
         f"ELSE {node}.processing_state END"
-    )
-
-
-def projected_field_cypher(field: str, node: str = "n", projection: str = "p") -> str:
-    """Cypher for a column ``effective_processing_row`` takes from a READY projection.
-
-    Those are the enriched episode, touch counts and completion time: a skipped client reports its
-    projection's once the projection is READY, and its own otherwise.
-    """
-    node = _identifier(node, "node")
-    projection = _identifier(projection, "projection")
-    field = _identifier(field, "field")
-    return (
-        f"CASE WHEN {verbatim_skipped_cypher(node)} "
-        f"AND {projection}.processing_state = '{ProcessingState.READY.value}' "
-        f"THEN {projection}.{field} ELSE {node}.{field} END"
     )
 
 

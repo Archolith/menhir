@@ -3,6 +3,8 @@
 Instants use Graphiti's UTC ISO string representation, with Python microsecond precision.
 Callers bind canonical instants explicitly; execute never translates queries or stored values.
 This backend is not yet selectable by production configuration.
+Besides the RDB, an owner keeps an append-only write log (see ``falkor_write_log``) so a crash
+keeps writes since the last save; a clean close retires it and the RDB alone holds everything.
 """
 
 from __future__ import annotations
@@ -25,16 +27,27 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 from uuid import uuid4
 
-from menhir.domain.temporal import parse_iso8601
+from menhir.config.graph_backend_config import require_current_falkor_runtime
+from menhir.domain.episode_nodes import graphiti_episode_cypher
+from menhir.infrastructure import falkor_write_log as _wl
+from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from redis import Redis
+
+    from menhir.infrastructure.project_identity_binding import NestedTarget
+    from menhir.infrastructure.structure_publication import SaveStep
     from menhir.infrastructure.structure_write_fence import WriteAttribution
 
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+#: FalkorDB applies a write's own timeout only when a server maximum is set, but that maximum also
+#: stops statements that pass no timeout (a large erase). So it is about 24 days: no real limit.
+SERVER_TIMEOUT_MAX_MS = 2**31 - 1
 
 try:  # POSIX exclusive file locking
     import fcntl as _fcntl
@@ -45,26 +58,6 @@ try:  # Windows exclusive file locking
     import msvcrt as _msvcrt
 except ImportError:  # pragma: no cover - POSIX
     _msvcrt = None  # type: ignore[assignment]
-
-
-def decode_instant(value: datetime | str) -> datetime:
-    """Decode an instant without discarding offset or sub-microsecond precision."""
-    if not isinstance(value, (datetime, str)):
-        raise TypeError("Falkor instant must be a datetime or ISO timestamp")
-    if isinstance(value, str) and re.search(r"\.\d{7,}", value):
-        raise ValueError("Falkor instant exceeds the shared microsecond precision")
-    parsed = value if isinstance(value, datetime) else parse_iso8601(value)
-    if parsed is None:
-        raise ValueError("invalid Falkor instant")
-    # Matches Graphiti ensure_utc and Menhir's existing naive-time convention.
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
-def encode_instant(value: datetime | str) -> str:
-    """Canonical UTC spelling shared with the pinned Graphiti Falkor driver."""
-    return decode_instant(value).isoformat()
 
 
 def repair_key(
@@ -81,13 +74,16 @@ def repair_key_expression(
     operation: str, kind: str, namespace: str, subject: str | None = None
 ) -> str:
     """Cypher counterpart of repair_key, using trusted owner expressions, never user text."""
-    expression = (
-        f"'fn1:' + {operation} + '\u001f' + {kind} + '\u001f' + "
-        f"CASE WHEN {namespace} IS NULL THEN 'N' ELSE 'V' + {namespace} END"
+    namespace_value = (
+        f"CASE WHEN {namespace} IS NULL THEN 'N' "
+        f"ELSE ('V' + {namespace}) END"
     )
+    parts = [
+        "'fn1:'", operation, "'\u001f'", kind, "'\u001f'", namespace_value,
+    ]
     if subject is not None:
-        expression += f" + '\u001f' + {subject}"
-    return f"({expression})"
+        parts += ["'\u001f'", subject]
+    return "(" + " + ".join(parts) + ")"
 
 
 class NamespaceFenceLocks:
@@ -279,12 +275,11 @@ async def _run_composed_publish(
 
     claim = getattr(fence, "claim")
     episode_uuid = _extract_fence_episode_uuid(fence, kwargs) or ""
-    namespace_key = claim_lock_key(repo, claim, error=PublishFenced)
+    namespace_key = await asyncio.to_thread(claim_lock_key, repo, claim, error=PublishFenced)
 
     async def send(query: str, params: dict[str, object]) -> list[dict[str, object]]:
         return (await session.run(query, **params)).data()  # type: ignore[attr-defined]
 
-    await repo.graphiti_schema_settled()
     async with repo.fence_locks.hold_async([namespace_key]):
         capture = PublishCapture(repo, _clean_params)
         result = await func(capture, *args, **kwargs)
@@ -302,11 +297,14 @@ async def _run_composed_publish(
         return result
 
 
-_CLEANUP_UNLINKED_TWIN_CYPHER = """
+_CLEANUP_UNLINKED_TWIN_CYPHER = (
+    """
 MATCH (q:Episodic {uuid: $q_uuid})
 WHERE q.resolved_episode_uuid IS NULL OR q.resolved_episode_uuid <> $episode_uuid
 OPTIONAL MATCH (g:Episodic {uuid: $episode_uuid})
-WHERE g.processing_state IS NULL
+WHERE """
+    + graphiti_episode_cypher("g")
+    + """
 WITH q, g
 CALL {
     WITH g
@@ -326,6 +324,7 @@ CALL {
 FOREACH (_ IN CASE WHEN g IS NULL THEN [] ELSE [1] END | DETACH DELETE g)
 RETURN CASE WHEN g IS NULL THEN 0 ELSE 1 END AS twins_deleted, pruned_edges
 """
+)
 
 _SWEEP_UNLINKED_RESERVED_TWINS_CYPHER = """
 MATCH (q:Episodic)
@@ -407,13 +406,21 @@ class FalkorLiteRepository:
 
     path: Path
     database: str = "menhir"
+    #: Keep an append-only log beside the RDB so a crash loses about the last second of writes
+    #: (more if the disk is slow).
+    #: False starts none; a log with a marker is still recovered.
+    write_log: bool = True
     fence_locks: NamespaceFenceLocks = field(default_factory=NamespaceFenceLocks, init=False, repr=False)
     _db: Any = field(default=None, init=False, repr=False)
     _driver: Any = field(default=None, init=False, repr=False)
     _lock: Any = field(default_factory=RLock, init=False, repr=False)
     _lock_fd: int | None = field(default=None, init=False, repr=False)
+    _socket_path: str | None = field(default=None, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _snapshot_identity_needs_save: bool = field(default=False, init=False, repr=False)
+    #: Hash of a private copy's own bytes (RDB plus log) taken before any server opened it.
+    #: Set only for a copy made from a source with a marked log; see embedded_snapshot_sha256.
+    source_digest: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.path = Path(self.path).resolve()
@@ -453,6 +460,8 @@ class FalkorLiteRepository:
         fd = self._lock_fd
         if fd is None:
             return
+        _wl.drop_socket_dir(self._socket_path)
+        self._socket_path = None
         self._lock_fd = None
         try:
             if _fcntl is not None:
@@ -470,29 +479,86 @@ class FalkorLiteRepository:
             if self._closed:
                 raise RuntimeError("Falkor repository is closed")
             if self._db is None:
-                from redis.backoff import NoBackoff
+                from redis.backoff import ConstantBackoff, NoBackoff
                 from redis.retry import Retry
                 from redislite.falkordb_client import FalkorDB
 
+                require_current_falkor_runtime()
                 self._acquire_file_lock()
                 try:
-                    self._db = FalkorDB(str(self.path), retry=Retry(NoBackoff(), 0))
-                except Exception:
+                    # A server left by a dead owner is stopped before any file decision (I4).
+                    _wl.stop_leftover(self.path)
+                    recover = _wl.prepare_open(self.path)
+                    _wl.allow_long_start()
+                    # Recorded before the server starts. Given a socket, redislite always starts
+                    # its own server and never attaches to one its registry names.
+                    self._socket_path = _wl.claim_server(self.path)
+                    # redis-py defaults to 5 s, which gives up on a statement the server still runs.
+                    # The new server's socket file can exist just before it accepts connections, so
+                    # opening retries. Connecting writes nothing; every later command must not retry.
+                    # Connecting retries only while the socket is not up. A large file loading is
+                    # waited out by the server start timeout (allow_long_start, 300 s).
+                    db = FalkorDB(
+                        str(self.path),
+                        serverconfig=_wl.server_config(self.path, recover=recover),
+                        unix_socket_path=self._socket_path,
+                        retry=Retry(ConstantBackoff(0.05), 10),
+                        socket_timeout=None,
+                    )
+                    try:
+                        db.client.set_retry(Retry(NoBackoff(), 0))
+                        self._configure_server(db.client, recover)
+                    except BaseException:
+                        with contextlib.suppress(Exception):  # keep the first error
+                            db.close()
+                        raise
+                    self._db = db
+                except BaseException:
                     self._release_file_lock()
                     raise
             return self._db
 
+    def _configure_server(self, client: Redis, recover: bool) -> None:
+        """Server settings, then the write log: used from the log, or built when wanted."""
+        client.execute_command("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS)
+        # Before the log is on, so it records each write's results, not query text to run again
+        # (randomUUID(), timestamp()).
+        client.execute_command("GRAPH.CONFIG", "SET", "EFFECTS_THRESHOLD", 0)
+        if recover:
+            logger.warning(
+                "the write log %s was used to open the store; the .rdb file was not. "
+                "A previous Menhir process did not close the store cleanly.",
+                _wl.log_path(self.path),
+            )
+            client.save()  # everything that reads the file (hash, copy) sees the recovered data
+            _wl.restore_periodic_saves(client)
+        elif self.write_log:
+            _wl.start_log(client, self.path)
+
     @contextmanager
     def frozen_snapshot_copy(self, destination: Path) -> Iterator[None]:
-        """Hold the offline source lock for the lifetime of the private copy."""
+        """Hold the offline source lock for the lifetime of the private copy.
+
+        Copies the write log too when it has a marker. Refuses while a server left by a dead
+        owner still runs; it does not stop that server.
+        """
         with self._lock:
             if self._db is not None:
                 raise RuntimeError("close the embedded graph before copying its snapshot")
             self._acquire_file_lock()
             try:
+                if _wl.find_leftover(self.path, settle_s=_wl.SETTLE_WAIT_S) is not None:
+                    raise _wl.leftover_alive_error(self.path)
+                with_log = _wl.has_marker(self.path)
+                if with_log and not self.path.is_file():
+                    raise _wl.missing_store_error(self.path)
                 if not self.path.is_file():
                     raise ValueError("the embedded snapshot must be an existing RDB file")
+                if with_log:
+                    _wl.check_log_manifest(self.path)  # before any file is written
                 shutil.copyfile(self.path, destination)
+                if with_log:  # the log holds writes the RDB does not; the copy needs it too
+                    _wl.copy_log(self.path, destination)
                 yield
             finally:
                 self._release_file_lock()
@@ -505,7 +571,7 @@ class FalkorLiteRepository:
                 self._acquire_file_lock()
                 if not self.path.is_file():
                     self._release_file_lock()
-                    raise ValueError("the embedded snapshot must be an existing RDB file")
+                    _require_store_file(self.path)
             client = self._get_db().client
             stored = client.get(key)
             if stored is None:
@@ -543,7 +609,10 @@ class FalkorLiteRepository:
             db = self._get_db()
             if self._driver is None:
                 from falkordb.asyncio import FalkorDB
-                from graphiti_core.driver.falkordb_driver import FalkorDriver, FalkorDriverSession
+                from graphiti_core.driver.falkordb_driver import (
+                    FalkorDriver,
+                    FalkorDriverSession,
+                )
                 from redis.asyncio.retry import Retry
                 from redis.backoff import NoBackoff
 
@@ -553,8 +622,21 @@ class FalkorLiteRepository:
                 client.connection.set_retry(Retry(NoBackoff(), 0))
                 session_cls = _build_shared_falkor_session_class(FalkorDriverSession, self)
 
+                from menhir.infrastructure.graphiti_vector_search import MenhirSearchOperations
+
                 class SharedGraphDriver(FalkorDriver):
                     """Menhir tenants are group_id properties within the owned graph."""
+
+                    _menhir_search_ops: MenhirSearchOperations | None = None
+
+                    @property
+                    def search_ops(self) -> MenhirSearchOperations:
+                        # One instance for the driver's life: it owns the vector-index catalog and
+                        # the keyword limiter every search shares. ``clone`` returns self.
+                        ops = self._menhir_search_ops
+                        if ops is None:
+                            ops = self._menhir_search_ops = MenhirSearchOperations()
+                        return ops
 
                     def clone(self, database: str) -> Any:
                         # Graphiti requests a database clone for each logical group. Menhir's
@@ -571,10 +653,9 @@ class FalkorLiteRepository:
     async def graphiti_schema_settled(self) -> None:
         """Wait for the index build Graphiti's driver starts when it is created.
 
-        A composed publish that overlaps that first build is not safe on falkordblite 0.11.0:
-        in a local probe 5 of 20 such commands crashed the server and 3 more missed nodes they
-        had just written, while 20 of 20 passed once the build had finished. Its errors are
-        Graphiti's to report; this only orders the publish after it.
+        ``core/bootstrap.py`` calls this when Graphiti's client failed to build: the driver can
+        still be sending index commands, and startup must not go on while it does. The publish
+        path no longer waits. Its errors are Graphiti's to report; this only orders startup after it.
         """
         task = getattr(self._driver, "_init_task", None)
         if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
@@ -605,6 +686,8 @@ class FalkorLiteRepository:
 
         # No retry is safer than automatic replay after an ambiguous socket failure. The permission
         # to re-execute is accepted for interface compatibility, not interpreted as a requirement.
+        # A write queued behind a long one can use up its limit while waiting; accepted
+        # because a stopped write is undone in full and its caller retries.
         try:
             result = graph.query(query, convert_datetimes_to_strings(params or {}), timeout=timeout_ms)
             rows = _rows_from_falkor_result(result)
@@ -662,8 +745,11 @@ class FalkorLiteRepository:
         self, claim: Any, scan: Any, session_id: str, user_id: str,
         observation_at: int | None = None,
         attribution: WriteAttribution | None = None,
+        step: SaveStep | None = None,
+        nested_targets: dict[str, NestedTarget] | None = None,
     ) -> dict[str, int]:
-        """Publish this specific structure operation in one guarded native command."""
+        """Publish a scan, or one *step* of a folder-by-folder save, in one guarded native command."""
+        from menhir.infrastructure.falkor_structure_publication import project_publication_plan
         from menhir.infrastructure.structure_write_fence import (
             StaleStructureScan,
             StructureNameOwned,
@@ -673,12 +759,13 @@ class FalkorLiteRepository:
             structure_name_owners,
         )
 
-        query, params = _project_publication_statement(
+        publication = project_publication_plan(
             self, claim, scan, session_id, user_id, observation_at=observation_at,
-            attribution=attribution,
+            attribution=attribution, step=step, nested_targets=nested_targets,
         )
-        rows = self.execute(query, params)
-        if not rows:
+        query, params = publication.plan.compose()
+        outcome = publication.plan.interpret(self.execute(query, params))
+        if not outcome.committed:
             owners = structure_name_owners(self, str(scan.name), claim.project_id)
             if owners:
                 raise StructureNameOwned(
@@ -688,18 +775,69 @@ class FalkorLiteRepository:
             if observation_at is not None:
                 raise_if_stale_observation(self, claim.project_id, observation_at)
             raise StaleStructureScan("Project identity, scan generation or mtime inputs changed before publication")
-        return {"entities": int(rows[0]["entities"]), "edges": int(rows[0]["edges"])}
+        return {"entities": publication.entities, "edges": publication.edges(outcome)}
+
+    def _disconnect_other_clients(self) -> None:
+        """Drop every other connection so redislite really stops the server on close.
+
+        The file lock means every other connection is this process's own.
+        """
+        try:
+            self._db.client.client_kill_filter(_type="normal", skipme=True)
+        except Exception:
+            logger.warning("could not disconnect other Falkor clients before close", exc_info=True)
+
+    def _close_with_log(self, force: bool) -> None:
+        """Final save, SHUTDOWN SAVE, then retire the log only if the save is proven on disk."""
+        client = self._db.client
+        previous: str | None = None
+        try:
+            previous = _wl.periodic_save_off(client)  # nothing else may rewrite the RDB now
+            client.save()
+            before = _wl.file_signature(self.path)
+        except BaseException:
+            if not force:
+                if previous is not None:
+                    _wl.periodic_save_restore(client, previous)  # still open and usable
+                raise
+            with contextlib.suppress(Exception):  # keep the first error
+                self._shutdown_and_release(client, None)
+            raise
+        self._shutdown_and_release(client, before)
+
+    def _shutdown_and_release(self, client: Redis, before: tuple[int, int, int] | None) -> None:
+        db = self._db
+        redis_dir, registry = db.client.redis_dir, db.client.settingregistryfile
+        try:
+            self._disconnect_other_clients()
+            saved = False
+            if before is not None:
+                saved = _wl.shutdown_saved(client)
+                _wl.retire_after_shutdown(self.path, before, saved)
+            else:
+                logger.warning("keeping the write log %s: the final save failed", _wl.log_path(self.path))
+            db.close()
+            _wl.finish_redislite_cleanup(client, redis_dir, registry)
+        finally:
+            self._release_file_lock()
+            self._closed = True
 
     def close(self, *, force: bool = False) -> None:
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
+                if _wl.has_log(self.path):
+                    self._close_with_log(force)
+                    return
+                # The final save and shutdown have no time limit on purpose; stopping the save
+                # would lose data.
                 if force:
                     try:
                         self._db.client.save()
                     finally:
                         try:
+                            self._disconnect_other_clients()
                             self._db.close()
                         finally:
                             self._release_file_lock()
@@ -707,6 +845,7 @@ class FalkorLiteRepository:
                     return
                 self._db.client.save()
                 try:
+                    self._disconnect_other_clients()
                     self._db.close()
                 finally:
                     self._release_file_lock()
@@ -716,11 +855,18 @@ class FalkorLiteRepository:
             self._closed = True
 
 
+def _require_store_file(path: Path) -> None:
+    if path.is_file():
+        return
+    if _wl.has_marker(path):
+        raise _wl.missing_store_error(path)
+    raise ValueError("the embedded snapshot must be an existing RDB file")
+
+
 @contextmanager
 def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLiteRepository]:
     try:
-        if not path.is_file():
-            raise ValueError("the embedded snapshot must be an existing RDB file")
+        _require_store_file(path)
         if not read_only:
             store = FalkorLiteRepository(path)
             try:
@@ -733,7 +879,11 @@ def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLit
         with TemporaryDirectory(prefix="menhir-rdb-") as directory:
             copy = Path(directory) / "snapshot.rdb"
             with FalkorLiteRepository(path).frozen_snapshot_copy(copy):
-                store = FalkorLiteRepository(copy)
+                # Taken from the copy's bytes before a server opens it: opening recovers the log and
+                # re-saves the RDB, whose bytes then differ from run to run (creation time).
+                digest = _wl.log_content_sha256(copy) if _wl.has_marker(copy) else None
+                store = FalkorLiteRepository(copy, write_log=False)  # a private read-only copy
+                store.source_digest = digest
                 try:
                     store.snapshot_store_identity(create=False)
                     yield store
@@ -743,203 +893,42 @@ def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLit
         raise ValueError("the embedded graph is in use; stop its runtime before retrying") from error
 
 
+def _refuse_old_store_files(path: Path) -> None:
+    """An old store's log or server at *path* would replace the RDB published there."""
+    if _wl.has_log(path):
+        raise ValueError(f"remove the old write log {_wl.log_path(path)} before creating {path}")
+    if _wl.find_leftover(path) is not None:
+        raise _wl.leftover_alive_error(path)
+
+
 def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
     """Publish a complete RDB without replacing an existing file."""
     if path.exists():
         raise ValueError("the destination RDB already exists")
+    _refuse_old_store_files(path)
     if not path.parent.is_dir():
         raise ValueError("create the destination directory before initializing the RDB")
     with TemporaryDirectory(prefix="menhir-rdb-", dir=path.parent) as directory:
         staged = Path(directory) / "snapshot.rdb"
         if source is not None:
-            if not source.is_file():
+            if not source.is_file() and not _wl.has_marker(source):
                 raise ValueError("the embedded source must be an existing RDB file")
             with FalkorLiteRepository(source).frozen_snapshot_copy(staged):
                 pass
-        store = FalkorLiteRepository(staged)
+        store = FalkorLiteRepository(staged, write_log=False)
         try:
             identity = store.snapshot_store_identity()
         finally:
             store.close(force=True)
+        if _wl.has_log(staged):
+            # The final save could not be confirmed, so the RDB may be incomplete.
+            raise OSError(
+                f"the staged store kept its write log {_wl.log_path(staged)}; "
+                "the RDB was not published because it may be incomplete"
+            )
+        _refuse_old_store_files(path)
         try:
             path.hardlink_to(staged)
         except FileExistsError:
             raise ValueError("the destination RDB already exists") from None
     return identity
-
-
-_PROJECT_PARAMETER_TOKENS = re.compile(
-    r"'(?:''|\\.|[^'\\])*'|\"(?:\"\"|\\.|[^\"\\])*\"|`(?:``|[^`])*`|//[^\n]*|/\*.*?\*/"
-    r"|\$(?P<parameter>[A-Za-z_][A-Za-z0-9_]*)",
-    re.DOTALL,
-)
-_PROJECT_TERMINAL_COUNT = re.compile(r"\bRETURN\s+count\([^)]*\)\s+AS\s+(cnt|deleted|updated)\s*$", re.IGNORECASE)
-
-
-def _bind_project_parameters(query: str, parameters: dict[str, Any], name: str) -> str:
-    """Namespace parameters for the fixed project operation, preserving literals/comments."""
-
-    def replace(match: re.Match[str]) -> str:
-        parameter = match.group("parameter")
-        if parameter is not None:
-            if parameter == "project_now":
-                return match.group(0)
-            if parameter not in parameters:
-                raise ValueError(f"missing structure parameter {parameter}")
-            return f"${name}.{parameter}"
-        return match.group(0)
-
-    return _PROJECT_PARAMETER_TOKENS.sub(replace, query)
-
-
-def _project_publication_statement(
-    repository: Any,
-    claim: Any,
-    scan: Any,
-    session_id: str,
-    user_id: str,
-    observation_at: int | None = None,
-    attribution: WriteAttribution | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Prepare only StructureGraphWriter's project operation, never arbitrary callbacks.
-
-    Mtime reads determine the shared Python incremental/partial policy. Recheck the exact
-    inputs in the atomic command. Write results used only for diagnostic counters are
-    deferred; batch-edge counts and the exact-one completion assertion execute server-side.
-    """
-    from menhir.infrastructure.project_identity_binding import root_key_for
-    from menhir.infrastructure.structure_queries import StructureGraphWriter
-    from menhir.infrastructure.structure_write_fence import (
-        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
-        record_cypher_for,
-    )
-
-    if (
-        scan.project_id != claim.project_id
-        or scan.identity_generation != claim.generation
-        or root_key_for(scan.root_path) != claim.root_key
-    ):
-        raise ValueError("scan identity disagrees with publication claim")
-    if type(scan.scan_generation) is not int or scan.scan_generation < 1:
-        raise ValueError("project publication requires a positive scan generation")
-    reads: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = []
-    paths: set[str] = set()
-
-    class ReadCapture:
-        def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-            rows = repository.execute(query, params)
-            for row in rows:
-                if not row.get("path") or row["path"] in paths:
-                    raise ValueError("ambiguous structural mtime identity")
-                paths.add(row["path"])
-            reads.append((query, dict(params), sorted(rows, key=lambda row: (row["path"], row["mtime"]))))
-            return rows
-
-    mtimes = StructureGraphWriter(ReadCapture()).get_file_mtimes(scan.name, scan.project_id)
-    steps: list[tuple[str, dict[str, Any], str, bool]] = []
-
-    class WriteCapture:
-        edge_batch = False
-
-        def execute(self, query: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-            # Unexpected reads must not be answered with fabricated application state.
-            plain = _PROJECT_PARAMETER_TOKENS.sub("", query)
-            if not re.search(r"\b(MERGE|CREATE|SET|DELETE|REMOVE)\b", plain):
-                raise ValueError("unrecognized project read during write planning")
-            match = _PROJECT_TERMINAL_COUNT.search(query.strip())
-            alias = match.group(1).lower() if match else "project_rows"
-            steps.append((query, dict(params), alias, self.edge_batch))
-            return [{"cnt": 0, "deleted": 0, "updated": 1}]
-
-    capture = WriteCapture()
-
-    class Planner(StructureGraphWriter):
-        @property
-        def _edge_clock_expression(self) -> str:
-            return "$project_now"
-
-        def get_file_mtimes(self, project_name: str, project_id: str | None = None) -> dict[str, float]:
-            if project_name != scan.name or project_id != scan.project_id:
-                raise ValueError("unrecognized project mtime read")
-            return dict(mtimes)
-
-        def _stored_scanner_schema(self, project_name: str, project_id: str | None) -> int | None:
-            if project_name != scan.name or project_id != scan.project_id:
-                raise ValueError("unrecognized project scanner schema read")
-            return StructureGraphWriter(repository)._stored_scanner_schema(project_name, project_id)
-
-        def _write_edges_batch(self, *args: Any, **kwargs: Any) -> int:
-            capture.edge_batch = True
-            try:
-                return super()._write_edges_batch(*args, **kwargs)
-            finally:
-                capture.edge_batch = False
-
-    counts = Planner(capture).write_project(scan, session_id, user_id)
-    if not steps or steps[-1][2] != "updated" or any(step[2] == "updated" for step in steps[:-1]):
-        raise ValueError("unrecognized project completion contract")
-    parameters: dict[str, Any] = {
-        "project_id": claim.project_id,
-        "project_entities": counts["entities"],
-        "project_fixed_edges": counts["edges"],
-    }
-    parameters["project_now"] = encode_instant(datetime.now(UTC))
-    parameters.update({
-        "project_id": claim.project_id, "host": claim.host, "root_key": claim.root_key,
-        "identity_generation": claim.generation, "scan_generation": scan.scan_generation,
-        "observation_at": observation_at,
-    })
-    parameters["structure_name"] = str(scan.name)
-    if attribution is not None:
-        parameters.update(attribution.params())
-    parts = [
-        _STRUCTURE_PUBLICATION_GUARD_CYPHER,
-        _STRUCTURE_OBSERVATION_ORDER_CYPHER,
-        _STRUCTURE_NAME_OWNERSHIP_CYPHER,
-        "WITH p AS identity, true AS gate",
-    ]
-    for i, (query, params, rows) in enumerate(reads):
-        name = f"read{i}"
-        parameters[name], parameters[f"snapshot{i}"] = params, rows
-        body = _bind_project_parameters(query, params, name)
-        parts.append(f"""
-CALL {{ WITH gate
-    CALL {{ WITH gate WITH gate WHERE gate {body} }}
-    WITH path, mtime ORDER BY path, mtime
-    RETURN collect({{path:path,mtime:mtime}}) AS actual{i}
-}}
-WITH identity, gate, actual{i}
-WHERE coalesce(actual{i}=$snapshot{i},false)
-""")
-    # Record the observation only after the mtime snapshot gates: a gate that filters the row
-    # returns no rows WITHOUT an error, so nothing earlier rolls back. Every step below either
-    # keeps its row or raises, and a raise rolls this SET back with the writes.
-    # test_concurrent_observation_order_ends_at_newer_falkor exercises the filtered gate.
-    parts.append("WITH identity AS p" + record_cypher_for(attribution))
-    parts.append("WITH 0 AS stage_initial")
-    previous = "stage_initial"
-    edge_counts = ["$project_fixed_edges"]
-    for i, (query, params, alias, edge_batch) in enumerate(steps):
-        name, result = f"step{i}", f"stage{i}"
-        parameters[name] = params
-        body = _bind_project_parameters(query, params, name)
-        if alias == "project_rows":
-            body += " RETURN count(*) AS project_rows"
-        parts.append(f"""
-CALL {{ WITH {previous}
-    CALL {{ WITH {previous} WITH {previous} WHERE {previous}>=0 {body} }}
-    RETURN sum({alias}) AS {result}
-}}
-""")
-        if edge_batch:
-            edge_counts.append(result)
-        previous = result
-    parts.append(
-        # A zero range step is a native execution error: failed postconditions roll back
-        # all preceding writes. The step depends on the actual completion count.
-        f"RETURN size(range(0,0,CASE WHEN {previous}=1 THEN 1 ELSE 0 END)) AS committed, "
-        f"$project_entities AS entities, toInteger({'+'.join(edge_counts)}) AS edges"
-    )
-    return "\n".join(parts), parameters

@@ -31,6 +31,8 @@ os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", str(_LOCAL_PYTEST_TEMP))
 # never reach the network for it. A test of the fetch passes its own downloader.
 os.environ.setdefault("MENHIR_RECALL_RERANK_AUTO_DOWNLOAD", "false")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# What a scan remembers of a project goes to the state directory; never to the developer's own.
+os.environ.setdefault("MENHIR_STATE_DIR", str(_LOCAL_PYTEST_TEMP / "state"))
 
 
 def _install_unsynced_sqlite_connect():
@@ -122,9 +124,9 @@ def pytest_configure(config: pytest.Config) -> None:
     )
     # One Neo4j per xdist worker: tests run unscoped `MATCH (n) DETACH DELETE n`, so workers sharing
     # a database would wipe each other's data. Must precede the production-URI guard below.
-    from tests._neo4j_worker_uri import apply_worker_uri
+    from tests._neo4j_worker_uri import configure_worker_database
 
-    apply_worker_uri(os.environ)
+    configure_worker_database(config, os.environ)
     test_uri = os.getenv("MENHIR_TEST_NEO4J_URI", "bolt://127.0.0.1:7688")
     test_user = os.getenv("MENHIR_TEST_NEO4J_USER", "neo4j")
     test_password = os.getenv("MENHIR_TEST_NEO4J_PASSWORD", "testpassword")
@@ -144,6 +146,11 @@ def pytest_configure(config: pytest.Config) -> None:
     os.environ["NEO4J_PASSWORD"] = test_password
     os.environ["NEO4J_DATABASE"] = test_database
 
+    # Records the FalkorDB subqueries that ran, when MENHIR_FALKOR_QUERY_LOG is set (CI online job).
+    from tests._falkor_query_log import install
+
+    install()
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
@@ -152,6 +159,21 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Run tests marked with 'online' that hit live services.",
     )
+
+
+def pytest_ignore_collect(collection_path: Path) -> bool | None:
+    from tests._selection_plugin import is_left_out
+
+    return True if is_left_out(collection_path) else None
+
+
+@pytest.hookimpl(trylast=True)  # after pytest set the exit status
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    from tests._falkor_query_log import write
+    from tests._selection_plugin import allow_empty_selection
+
+    write()
+    allow_empty_selection(session)
 
 
 @pytest.hookimpl(trylast=True)  # after the -m deselection, so shard weights count selected tests
@@ -462,6 +484,8 @@ def test_neo4j_repo(isolated_telemetry_db, _session_neo4j_repo):
     must SKIP, never silently retarget prod.
     """
     repo = _session_neo4j_repo
+    # Tests that open their own repository can leave nodes behind, and this test may count them all.
+    repo.execute("MATCH (n) DETACH DELETE n")
     yield repo
 
     # Scratch instance: leave it empty for the next test. The driver stays open for the next test;
@@ -641,7 +665,7 @@ class StubMemoryGraphAdapter:
         self.weighted_edges.append(edge_uuid)
         return True
 
-    def increment_edge_weights(self, edge_uuids: list[str]) -> int:
+    def increment_edge_weights(self, edge_uuids: list[str], *, namespace: str | None = None) -> int:
         # CF-75 batched the recall path onto this. Recorded into the same `weighted_edges` list
         # the singular form uses, so the existing assertions keep testing what they always did:
         # which edges got reinforced, not how many round trips it took.
@@ -774,7 +798,9 @@ class StubMemoryGraphAdapter:
                 freshness_map[node_uuid] = metadata_by_uuid[node_uuid]
         return freshness_map
 
-    def fetch_rehydration_state(self, node_uuid: str) -> dict[str, object]:
+    def fetch_rehydration_state(
+        self, node_uuid: str, *, namespace: str | None = None
+    ) -> dict[str, object]:
         for row in self.candidate_metadata:
             if str(row.get("uuid")) == node_uuid:
                 return {
@@ -991,6 +1017,7 @@ class StubMemoryGraphAdapter:
         transient_requeue: bool = False,
         claim_started_at: object | None = None,
         coverage: object | None = None,
+        text_guard: object | None = None,
     ) -> bool:
         row = self.pending_episode_rows.get(episode_uuid)
         if row is None:
@@ -1726,9 +1753,12 @@ class StubMemoryGraphAdapter:
         created_before: object | None = None,
         oldest_first: bool = False,
         include_all_members: bool = False,
+        group_id: str | None = None,
     ) -> list[dict[str, object]]:
         results = []
         for group in self.conflict_groups.values():
+            if group_id is not None and group["group_id"] != group_id:
+                continue
             if include_all_members:
                 if not group.get("members"):
                     continue
@@ -1881,19 +1911,17 @@ class StubMemoryGraphAdapter:
     def fetch_adjacency_pairs(
         self,
         candidate_uuids: list[str],
-        context_uuids: list[str] | None = None,
         namespace: str | None = None,
     ) -> list[dict[str, object]]:
         self.adjacency_calls.append(
             {
                 "candidate_uuids": list(candidate_uuids),
-                "context_uuids": list(context_uuids or []),
                 "namespace": namespace,
             }
         )
         return self.adjacency_pairs
 
-    def touch_retrieved_nodes(self, node_uuids: list[str]) -> int:
+    def touch_retrieved_nodes(self, node_uuids: list[str], *, namespace: str | None = None) -> int:
         self.touch_count += len(node_uuids)
         return len(node_uuids)
 

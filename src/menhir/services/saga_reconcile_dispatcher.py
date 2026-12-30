@@ -35,8 +35,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from menhir.infrastructure import operation_owner as oo
+from menhir.infrastructure.erasure_fence import ErasureAttemptLostError
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
+from menhir.infrastructure.graph_operations_namespace_block import NamespaceEraseUnfinishedError
 from menhir.infrastructure.graph_operations_transitions import StaleTransitionError
+from menhir.services.erasure_coordinator import ERASURE_KIND
+from menhir.services.erasure_ended_mark import NO_MARK_ERRORS, row_owned, write_ended_mark
 from menhir.services.saga_reconcile_dispatcher_routing import (
     LEGACY_UNMERGE_DISPOSITION,
     NonReplayableKind,
@@ -55,6 +59,7 @@ from menhir.services.saga_reconcile_outcomes import (
     OWNER_UNKNOWN,
     STALE,
     UNKNOWN_KIND,
+    WAITING,
     WOULD_NEEDS_REVIEW,
     summarize_live_outcomes,
     summarize_outcomes,
@@ -297,15 +302,9 @@ class SagaReconcileDispatcher:
         # the same rule inside its own transaction and is the only authoritative answer.
         # A fresh token per claim (#404 F-3): this process's earlier writers must never match it.
         claim_token = oo.new_claim_token()
-        if not self.journal.claim_abandoned_operation(op_id, owner_token=claim_token):
-            return LIVE_OWNER, {
-                "observed_error": (
-                    "claim lost between classification and claim; another reconciler owns this row"
-                ),
-                # The claim refuses this process's own rows (#404 F-3), so an attested row from an
-                # earlier startup attempt in this PID lands here; it must block readiness.
-                "own_claim": oo.is_own_claim(row),
-            }
+        refused = self._claim_row(handler, row, op_id=op_id, kind=kind, token=claim_token)
+        if refused is not None:
+            return refused
 
         # A recorded non-replayable kind quarantines here rather than inside the handler: the
         # disposition is pure data with no journal of its own, and the dispatcher owns the journal.
@@ -318,19 +317,78 @@ class SagaReconcileDispatcher:
                     owner_token=claim_token,
                 )
                 return DRIFTED, {"observed_error": handler.reason, "non_replayable": True}
-            return handler.replay_prepared_row(row, owner_token=claim_token)
+            outcome, diagnostics = handler.replay_prepared_row(row, owner_token=claim_token)
+            if outcome == FAILED:
+                self._mark_erase_ended(kind, op_id, claim_token)
+            return outcome, diagnostics
         except StaleTransitionError as exc:
             # CF-271: the row moved under us after the claim (a stale writer or another reconciler).
             # Not a healthy peer, and possibly after graph work, so it blocks readiness (#404 F-4).
-            logger.warning("saga reconcile: op %s moved under the reconciler: %s", op_id, exc)
-            return STALE, {"observed_error": f"stale transition: {exc}", "stale": True}
+            detail = self._log_detail(kind, exc)
+            logger.warning("saga reconcile: op %s moved under the reconciler: %s", op_id, detail)
+            return STALE, {"observed_error": f"stale transition: {detail}", "stale": True}
         except Exception as exc:  # noqa: BLE001 -- one defective handler must not abort the pass
             logger.warning(
-                "saga reconcile: handler for %s raised on op %s: %s", kind, op_id, exc
+                "saga reconcile: handler for %s raised on op %s: %s",
+                kind, op_id, self._log_detail(kind, exc),
             )
-            return FAILED, {
-                "observed_error": f"handler for {kind!r} raised: {type(exc).__name__}: {exc}"
-            }
+            return self._replay_raised(exc, kind=kind, op_id=op_id, claim_token=claim_token)
+
+    def _replay_raised(
+        self, exc: Exception, *, kind: str, op_id: str, claim_token: str
+    ) -> tuple[str, dict[str, Any]]:
+        """The outcome of a replay that raised, and the ended mark where one is due."""
+        may_mark = not isinstance(exc, NO_MARK_ERRORS)
+        if isinstance(exc, ErasureAttemptLostError):
+            owned = row_owned(self.journal, op_id, claim_token)
+            if owned is False:
+                # A lost claim, like one lost before the replay: the new owner has the row.
+                return LIVE_OWNER, {"observed_error": "claim lost during replay"}
+            may_mark = bool(owned)
+        if may_mark:
+            self._mark_erase_ended(kind, op_id, claim_token)
+        return FAILED, {"observed_error": self._raised_error(kind, exc)}
+
+    def _claim_row(
+        self, handler: object, row: Mapping[str, Any], *, op_id: str, kind: str, token: str
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Claim ``row`` for ``token``; ``None`` when claimed, else the row's outcome."""
+        try:
+            # A memory erase stored without namespace keys has them looked up for the claim.
+            lookup = getattr(handler, "claim_namespace_keys", None) if kind == ERASURE_KIND else None
+            keys = lookup(row) if lookup is not None else None
+        except Exception as exc:  # noqa: BLE001 -- nothing claimed, so nothing to mark
+            return FAILED, {"observed_error": self._raised_error(kind, exc)}
+        extra: dict[str, Any] = {} if keys is None else {"namespace_keys": keys}
+        try:
+            claimed = self.journal.claim_abandoned_operation(op_id, owner_token=token, **extra)
+        except NamespaceEraseUnfinishedError as exc:
+            return WAITING, {"observed_error": f"waiting for unfinished namespace erase {exc.op_id}"}
+        if claimed:
+            return None
+        return LIVE_OWNER, {
+            "observed_error": (
+                "claim lost between classification and claim; another reconciler owns this row"
+            ),
+            # The claim refuses this process's own rows (#404 F-3), so an attested row from an
+            # earlier startup attempt in this PID lands here; it must block readiness.
+            "own_claim": oo.is_own_claim(row),
+        }
+
+    def _mark_erase_ended(self, kind: str, op_id: str, claim_token: str) -> None:
+        """An erase whose replay ended unfinished is marked, after its last graph call."""
+        if kind == ERASURE_KIND:
+            write_ended_mark(self.journal, op_id, owner_token=claim_token)
+
+    @staticmethod
+    def _log_detail(kind: object, exc: BaseException) -> str:
+        """An erase's exception text can quote the content being erased, so only its type is kept."""
+        return type(exc).__name__ if kind == ERASURE_KIND else str(exc)
+
+    @staticmethod
+    def _raised_error(kind: object, exc: BaseException) -> str:
+        detail = f"{type(exc).__name__}" if kind == ERASURE_KIND else f"{type(exc).__name__}: {exc}"
+        return f"handler for {kind!r} raised: {detail}"
 
     @staticmethod
     def _record(
@@ -348,6 +406,9 @@ class SagaReconcileDispatcher:
             entry["own_claim"] = True
         if diagnostics.get("stale"):
             entry["stale"] = True
+        # Reported in the startup summary only; readiness does not read them.
+        if diagnostics.get("incomplete_reasons"):
+            entry["incomplete_reasons"] = list(diagnostics["incomplete_reasons"])
         run.rows.append(entry)
         run.counts_by_kind[kind] = run.counts_by_kind.get(kind, 0) + 1
         examples = run.examples.setdefault(outcome, [])
@@ -421,11 +482,7 @@ class SagaReconcileDispatcher:
         except Exception as exc:  # noqa: BLE001
             # A handler is contractually required not to raise, but a dispatcher that trusts that
             # would let one defective handler abort the whole pass and hide the rest of the backlog.
-            return WOULD_NEEDS_REVIEW, {
-                "observed_error": (
-                    f"handler for {kind!r} raised: {type(exc).__name__}: {exc}"
-                )
-            }
+            return WOULD_NEEDS_REVIEW, {"observed_error": self._raised_error(kind, exc)}
 
     @staticmethod
     def _age_seconds(created_at: str | None, moment: datetime) -> float | None:

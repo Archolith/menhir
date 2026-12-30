@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import re
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -31,6 +32,7 @@ from menhir.infrastructure.anchored_time_persist import (  # noqa: E402
     CONTRACT_PROPERTIES,
     PRESERVED_EDGE_ATTRIBUTES,
 )
+from menhir.infrastructure.graphiti_client_core import REQUIRED_GRAPHITI_FORK  # noqa: E402
 from tests.test_anchored_time_expiry import (  # noqa: E402
     OWNER,
     TRIP_END,
@@ -39,6 +41,7 @@ from tests.test_anchored_time_expiry import (  # noqa: E402
     _episode,
     _result,
 )
+from tests._graphiti_clients import FakeLLMClient, make_clients  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -239,7 +242,7 @@ def test_preserved_kwargs_wiring_and_version_guard() -> None:
     assert kw(False, False, _NewGraphiti) == {}
     assert kw(True, False, _OldGraphiti) == {}  # resolver only: the old fork is fine
     for resolver in (False, True):
-        with pytest.raises(RuntimeError, match=r"archolith-graphiti-core==0\.30\.2\.post6"):
+        with pytest.raises(RuntimeError, match=re.escape(REQUIRED_GRAPHITI_FORK)):
             kw(resolver, True, _OldGraphiti)
     assert kw(True, False, _NewGraphiti) == wanted
     assert kw(True, True, _NewGraphiti) == wanted
@@ -253,7 +256,7 @@ def test_preserved_attributes_cover_the_contract_and_the_stamp() -> None:
 
 
 def test_installed_graphiti_accepts_the_preserved_attributes_kwarg() -> None:
-    # Needs archolith-graphiti-core 0.30.2.post6; expected to fail on post5 until the pin bump.
+    # Needs a graphiti_core whose Graphiti() takes preserved_edge_attributes (the fork hook).
     from graphiti_core import Graphiti
 
     from menhir.infrastructure.graphiti_client import preserved_edge_attributes_kwargs
@@ -322,20 +325,18 @@ async def _resolve_batch(monkeypatch, mentions, responses, *, results=(), status
             return SearchResults(edges=[_stored()])
         return SearchResults(edges=[_stored(), milan])
 
-    async def generate_response(messages, **kwargs):
+    def reply(messages, _response_model):
         text = str(messages)
         return next(resp for fact, resp in responses.items() if fact in text)
 
-    llm = MagicMock()
-    llm.generate_response = AsyncMock(side_effect=generate_response)
     monkeypatch.setattr(edge_ops, "semaphore_gather", immediate_gather)
     monkeypatch.setattr(edge_ops, "create_entity_edge_embeddings", AsyncMock(return_value=None))
     monkeypatch.setattr(edge_ops, "_extract_edge_timestamps", AsyncMock(return_value=None))
-    monkeypatch.setattr(EntityEdge, "get_between_nodes", AsyncMock(return_value=[]))
     monkeypatch.setattr(edge_ops, "search", fake_search)
 
-    clients = SimpleNamespace(driver=MagicMock(), llm_client=llm, embedder=MagicMock(),
-                              cross_encoder=MagicMock())
+    clients = make_clients(FakeLLMClient(reply))
+    monkeypatch.setattr(clients.driver.entity_edge_ops, "get_between_nodes",
+                        AsyncMock(return_value=[]))
     nodes = [EntityNode(uuid="n-user", name="user", group_id="ns", labels=["Entity"]),
              EntityNode(uuid="n-rome", name="Rome", group_id="ns", labels=["Entity"])]
 

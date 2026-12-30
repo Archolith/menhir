@@ -180,6 +180,8 @@ def _backend_with_adapter(delete_count: int = 5, node_count: int | None = None):
         # AttributeError into an empty member set and erased anyway, so these tests asserted a
         # successful deletion over a subject set that was never actually collected (CF-165).
         capture_namespace_uuids=MagicMock(return_value=[]),
+        live_node_uuids=MagicMock(return_value=set()),
+        namespace_reserved_episode_uuids=MagicMock(return_value=[]),
     )
     backend = RuntimeProvider(built=SimpleNamespace(graph_adapter=adapter), process_session=None)
     return backend, adapter
@@ -192,6 +194,23 @@ async def test_delete_namespace_refuses_default_and_blank(blocked) -> None:
     backend, adapter = _backend_with_adapter()
     with pytest.raises(ValueError):
         await backend.delete_namespace(blocked)
+    adapter.delete_namespace.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("padded", [" alpha", "alpha ", " alpha ", "alpha\n"])
+@pytest.mark.parametrize("options", [{}, {"force": True}, {"dry_run": True}])
+async def test_delete_namespace_refuses_a_padded_name(padded: str, options: dict) -> None:
+    """#1548: the size gate counted the padded name (0 nodes), then the erase ran on `alpha`."""
+    backend, adapter = _backend_with_adapter()
+    adapter.count_namespace.side_effect = lambda group_id, **_: 500 if group_id == "alpha" else 0
+
+    with pytest.raises(ValueError, match="surrounding whitespace.*Did you mean 'alpha'"):
+        await backend.delete_namespace(padded, **options)
+
+    adapter.count_namespace.assert_not_called()
+    adapter.capture_namespace_uuids.assert_not_called()
     adapter.delete_namespace.assert_not_called()
 
 

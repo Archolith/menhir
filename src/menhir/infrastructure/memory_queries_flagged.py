@@ -27,6 +27,7 @@ from menhir.infrastructure.cypher import (
     memory_recency_cypher,
 )
 from menhir.infrastructure.cypher_dialect import CypherDialect, NEO4J
+from menhir.infrastructure.erasure_fence_cypher import row_erasure_gate_cypher
 from menhir.infrastructure.memory_queries_core import MemoryQueryBase
 from menhir.infrastructure.startup_memory_reads import (
     STARTUP_READ_CLOCK,
@@ -323,7 +324,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
         where = [
             f"{_SILO_KEY_CYPHER} = $ns_key",
             f"{spec['id']} IS NOT NULL",
-            f"($after_id = '' OR {spec['id']} > $after_id)",
+            f"($after_id = '' OR toString({spec['id']}) > $after_id)",
             *spec_where,
         ]
         params: dict[str, Any] = {
@@ -334,11 +335,18 @@ class FlaggedLookupMixin(MemoryQueryBase):
         if source and kind == "memory":
             where.append("n.source = $source")
             params["source"] = source
+        preview = spec["preview"]
+        if kind == "typed_assertion":
+            preview = "(" + " + ".join([
+                "coalesce(n.subject_display, '')", "' '",
+                "coalesce(n.attribute, '')", "' = '",
+                "coalesce(toString(n.value), '')",
+            ]) + ")"
         query = (
             f"MATCH (n:{spec['label']}) WHERE " + " AND ".join(where)
             + twin_clause
             + f" RETURN {spec['id']} AS id, toString({spec['time']}) AS recorded_at,"
-            f" left(toString(coalesce({spec['preview']}, '')), 200) AS preview,"
+            f" left(toString(coalesce({preview}, '')), 200) AS preview,"
             f" {spec['source']} AS source, {spec['state']} AS processing_state"
             " ORDER BY id LIMIT $limit"
         )
@@ -384,7 +392,7 @@ class FlaggedLookupMixin(MemoryQueryBase):
     def fetch_memories_by_scope(
         self, scope: str, limit: int = 10, *, namespace: str | None = None
     ) -> list[dict[str, Any]]:
-        """Return memory nodes filtered by scope, optionally restricted to one namespace."""
+        """Return memory nodes filtered by scope; a blank or omitted namespace reads every one."""
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
@@ -395,13 +403,15 @@ class FlaggedLookupMixin(MemoryQueryBase):
         ]
         params: dict[str, Any] = {"scope": scope, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
-            params["namespace"] = str(namespace).strip()
+            where.append(tenant_scope_cypher("n"))
+            params.update(tenant_scope_params(str(namespace).strip()))
         builder = Cypher().match("(n)").where(*where)
         if native:
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
+        # Erased rows (marker or active namespace fence) must not consume a page slot.
+        builder.raw(row_erasure_gate_cypher("n", "n"))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)
@@ -413,20 +423,22 @@ class FlaggedLookupMixin(MemoryQueryBase):
     def fetch_memories_by_type(
         self, memory_type: str, limit: int = 10, *, namespace: str | None = None
     ) -> list[dict[str, Any]]:
-        """Return entity memories filtered by type, optionally restricted to one namespace."""
+        """Return entity memories filtered by type; a blank or omitted namespace reads every one."""
 
         safe_limit = max(1, min(limit, 50))
         native = self._dialect.native
         where = ["n.type = $memory_type", *([] if native else [default_recall_visibility_cypher("n", native=False)])]
         params: dict[str, Any] = {"memory_type": memory_type, "limit": safe_limit}
         if namespace is not None and str(namespace).strip():
-            where.append("coalesce(n.namespace, 'default') = $namespace")
-            params["namespace"] = str(namespace).strip()
+            where.append(tenant_scope_cypher("n"))
+            params.update(tenant_scope_params(str(namespace).strip()))
         builder = Cypher().match("(n:Entity)").where(*where)
         if native:
             builder.with_clause(
                 f"n, ({default_recall_visibility_cypher('n', native=True)}) AS _vis"
             ).where("_vis")
+        # Erased rows (marker or active namespace fence) must not consume a page slot.
+        builder.raw(row_erasure_gate_cypher("n", "n"))
         query = (builder
             .with_clause(f"n, {memory_recency_cypher(native=native)} AS recency")
             .return_fields(MEMORY_RETURN_FIELDS)

@@ -107,7 +107,7 @@ def test_opencode_payload_identifies_source_client(monkeypatch):
     assert payload["source_kind"] == hook.SOURCE_KIND == "opencode_hook"
     assert payload["hook_version"] == hook.HOOK_VERSION == "menhir-opencode-turn-evidence-hook-v1"
     assert payload["triage_version"] == hook.TRIAGE_VERSION == "opencode-hook-v1"
-    assert payload["namespace"] == "menhir"
+    assert payload["namespace"] is None
     assert "number" in payload["triage_reason"]
 
 

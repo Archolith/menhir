@@ -1,0 +1,298 @@
+{
+  "schema": 1,
+  "review_uuid": "4c37e43a-5fa7-473c-ac0d-d04cfe76f72e",
+  "reviewer": "Codex (agent review)",
+  "reviewed_at": "2026-12-28T17:17:11Z",
+  "repository": "Archolith/menhir",
+  "reviewed_commit": "162606e3ac3e2126f8442446fa88efec2d0d571e",
+  "unit": "S1.3.8",
+  "end_to_end_path": null,
+  "audits": [
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A11"
+  ],
+  "method_version": 1,
+  "prior_review_uuid": null,
+  "supersedes_review_uuid": null,
+  "scope_notes": "Focused review of the named paths and contracts. Recheck after a dependency, caller, or contract change. Other audit codes retain their prior state. Test counts are per file across the offline runs, with final rerun outcomes. SME unavailable.",
+  "exclusions": [],
+  "verdicts": [
+    {
+      "audit": "A02",
+      "verdict": "pass",
+      "notes": "list_namespace_members combines the namespace delete selection with turn-purge members. check_rows rejects missing identities and unlisted reset namespaces while admitting repair rows for this operation. test_namespace_erase_members checks identical listing parameters for a blank namespace and rejects foreign repair rows."
+    },
+    {
+      "audit": "A03",
+      "verdict": "pass",
+      "notes": "memory_queries_namespace_erase selects and checks members inside run_checked_members. _decide in erasure_attempt_guard refuses a lost fence, a missing sealed attempt, or an unlisted target when listing is required. test_erasure_attempt_guard covers all three refusals and a listed owner that runs work."
+    },
+    {
+      "audit": "A04",
+      "verdict": "pass",
+      "notes": "_run_neo4j_round locks and rescans listing keys inside execute_write. _run_falkor rescans during the fence hold. A newly listed key outside the locked set restarts the round. test_erasure_attempt_guard verifies a partial takeover leaves zero graph writes and checks release on a failing Falkor callback."
+    },
+    {
+      "audit": "A05",
+      "verdict": "pass",
+      "notes": "When the expected member gate returns no rows, memory_queries_namespace_erase raises MembersGateClosed. run_checked_members repeats the entire guarded operation. test_namespace_erase_members covers a reopened gate, a newly unlisted node on retry and three changing rounds raising ErasureMembersChangedError."
+    },
+    {
+      "audit": "A11",
+      "verdict": "pass",
+      "notes": "test_partly_replaced_op_is_refused_and_nothing_written in test_erasure_attempt_guard checks graph_writes and both entries after refusal. This detects a partial write even if the attempted operation subsequently raises as expected."
+    }
+  ],
+  "evidence": {
+    "files": [
+      {
+        "path": "src/menhir/infrastructure/erasure_attempt_guard.py",
+        "blob": "ffbd0d7757fc065ec41bc0e586386e79eef72ae8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence.py",
+        "blob": "f2e45cc80c5f8756424d8d87cd91f34f00956014"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_attempts.py",
+        "blob": "2c3c569bb9430383e9acba5002a80d73fcc37aa8"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_cypher.py",
+        "blob": "2222812f2f610c8a017b3dc774dba27b2539bf7d"
+      },
+      {
+        "path": "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+        "blob": "4cfebd6c32a28c93945fba6cccbe0a9371c49d25"
+      },
+      {
+        "path": "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+        "blob": "e608a0a10b6479859812d21ae5539ac8abb68823"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_erasure.py",
+        "blob": "90e22d34cd562d322d6260f32184bd9f1e34abec"
+      },
+      {
+        "path": "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+        "blob": "d97af9bdc3278a1b1bbf45530dd3058200a4c518"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_member_listing.py",
+        "blob": "8e718fd5d68d5a0e477d25bcf44378379c540d04"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_members.py",
+        "blob": "d80f26a2da64fde98b968eb7a8e76850fcec0e07"
+      },
+      {
+        "path": "src/menhir/infrastructure/namespace_erase_scope.py",
+        "blob": "f0b2e964a37e5beb96e7f20b323a9361ba99d75c"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j.py",
+        "blob": "0b9bce2fbc2d7b358f646f410060ef99b12ad014"
+      },
+      {
+        "path": "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+        "blob": "e77620b40f1082b6bee2340fe8d6cbaba2777334"
+      },
+      {
+        "path": "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+        "blob": "440077bad91fc2f505c066b9eac53aecfcc61618"
+      },
+      {
+        "path": "src/menhir/services/erasure_coordinator.py",
+        "blob": "c980fe75be60852e1bc3d4fcd6ad4550c0b23976"
+      },
+      {
+        "path": "tests/test_erased_key_records.py",
+        "blob": "32d8afd5e760dc69179738e8dc7a44a575bc7b67"
+      },
+      {
+        "path": "tests/test_erased_key_records_online.py",
+        "blob": "5ebdb8de3571794c8e1d19381b55b240464bb939"
+      },
+      {
+        "path": "tests/test_erasure_attempt_guard.py",
+        "blob": "7606864f2c06061eef7ad23434847960b085c470"
+      },
+      {
+        "path": "tests/test_erasure_attempt_guard_online.py",
+        "blob": "affb213b2b8d6409ecc7e8a4b75a60183b708397"
+      },
+      {
+        "path": "tests/test_erasure_attempt_replay.py",
+        "blob": "b44d7e6c4ac4e3875ecbbbd7f6a45f936458c7d0"
+      },
+      {
+        "path": "tests/test_erasure_attempt_wiring.py",
+        "blob": "a244c99cf8f22dd6abc9a1bfdf5c65531203b022"
+      },
+      {
+        "path": "tests/test_erasure_coordinator.py",
+        "blob": "38a1bc87f63e8c131e1d5621d04fc260a419a61b"
+      },
+      {
+        "path": "tests/test_erasure_departed.py",
+        "blob": "4072afacccdd8f784c36f3d1a4c2a45dd9dc5c6d"
+      },
+      {
+        "path": "tests/test_erasure_ended_mark.py",
+        "blob": "c3b1f54dc4ff9ddadb45a3e3b45970eb0b1c1b3f"
+      },
+      {
+        "path": "tests/test_erasure_fence_attempts.py",
+        "blob": "c623ae9e469dda7e110f475d4740267caa0979c8"
+      },
+      {
+        "path": "tests/test_erasure_fence_attempts_online.py",
+        "blob": "e4ba2920e00fe18d887e38b64a1c738da6146bbb"
+      },
+      {
+        "path": "tests/test_erasure_repair_row_fence.py",
+        "blob": "ca80fd1020bf7eefd1c34612a7cf2cf3cf1ddbc5"
+      },
+      {
+        "path": "tests/test_erasure_repair_row_fence_online.py",
+        "blob": "27479608ef75ddae06629f2adca3e684228bf12b"
+      },
+      {
+        "path": "tests/test_namespace_erase_members.py",
+        "blob": "07248966198431915136a87bb5b419fcc3aef283"
+      },
+      {
+        "path": "tests/test_namespace_erase_members_online.py",
+        "blob": "5c5ceb1472f50753506699fa45952b98a5bad2b9"
+      },
+      {
+        "path": "tests/test_saga_complete_erasure.py",
+        "blob": "e283710bff416e9aa516d901a3fd7d9aaa6464a9"
+      },
+      {
+        "path": "tests/test_typed_assertion_erase_online.py",
+        "blob": "dcd7904869e85bd8919caaa635cc7c853b6d1c37"
+      }
+    ],
+    "unit_definition_digest": "2a1483f61faa5917447ca4622269188e078487649d9bec46f085a8f23c1a29d4",
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "observed_callers": [
+      "src/menhir/infrastructure/artifact_repository.py",
+      "src/menhir/infrastructure/base/graph_writes.py",
+      "src/menhir/infrastructure/base/work_artifact_base_declarations.py",
+      "src/menhir/infrastructure/base/work_artifact_base_questions.py",
+      "src/menhir/infrastructure/base/work_artifact_base_register.py",
+      "src/menhir/infrastructure/base/work_artifact_base_write.py",
+      "src/menhir/infrastructure/candidate_repository.py",
+      "src/menhir/infrastructure/erased_key_records.py",
+      "src/menhir/infrastructure/erasure_fence.py",
+      "src/menhir/infrastructure/falkor_backend/_turn_evidence_cypher_purge.py",
+      "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+      "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_artifacts.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_todo_create.py",
+      "src/menhir/infrastructure/falkor_backend/todos_and_artifacts_work.py",
+      "src/menhir/infrastructure/falkor_backend/turn_evidence.py",
+      "src/menhir/infrastructure/graph_backend.py",
+      "src/menhir/infrastructure/graph_repository_contracts.py",
+      "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+      "src/menhir/infrastructure/memory_graph_adapter_memory_queries.py",
+      "src/menhir/infrastructure/memory_graph_adapter_turn_evidence.py",
+      "src/menhir/infrastructure/memory_queries_core.py",
+      "src/menhir/infrastructure/memory_queries_erasure.py",
+      "src/menhir/infrastructure/memory_queries_namespace_erase.py",
+      "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+      "src/menhir/infrastructure/preference_scopes.py",
+      "src/menhir/infrastructure/temporal_repository.py",
+      "src/menhir/infrastructure/todo_repository_create.py",
+      "src/menhir/infrastructure/tool_event_repository.py",
+      "src/menhir/infrastructure/turn_evidence_repository_purge.py",
+      "src/menhir/services/erasure_coordinator.py"
+    ],
+    "configurations": [
+      "Windows, Python 3.12, local Graphiti fork post7, offline pytest"
+    ],
+    "contracts_checked": [
+      "Erase attempts, checked deletes and namespace member list / A02, A03, A04, A05, A11"
+    ],
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/test_erased_key_records.py (51 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erased_key_records_online.py (0 passed, 34 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_attempt_guard.py (90 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_attempt_guard_online.py (0 passed, 47 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_attempt_replay.py (34 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_attempt_wiring.py (61 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_coordinator.py (39 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_departed.py (24 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_ended_mark.py (47 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_fence_attempts.py (107 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_fence_attempts_online.py (0 passed, 43 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_repair_row_fence.py (14 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_erasure_repair_row_fence_online.py (0 passed, 13 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_namespace_erase_members.py (99 passed, 1 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_namespace_erase_members_online.py (0 passed, 94 skipped, 0 failed)",
+        "result": "not_run"
+      },
+      {
+        "command": "python -m pytest -q tests/test_saga_complete_erasure.py (54 passed, 0 skipped, 0 failed)",
+        "result": "pass"
+      },
+      {
+        "command": "python -m pytest -q tests/test_typed_assertion_erase_online.py (0 passed, 28 skipped, 0 failed)",
+        "result": "not_run"
+      }
+    ]
+  },
+  "findings": [],
+  "unknowns": [
+    "Backend-specific transaction rollback and lock behavior were reviewed through offline stores. Live Neo4j and FalkorDB were not exercised.",
+    "Skipped cases have no execution credit, including any live backend or platform-specific cases."
+  ],
+  "linked_review_path": null
+}

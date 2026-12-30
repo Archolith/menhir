@@ -161,6 +161,9 @@ mcp:
   mcp.group.operator:
     owner: endpoints.md
     meaning: Operator and direct mutation tool group
+  mcp.tool.add_preference:
+    owner: endpoints.md
+    meaning: Save a standing preference with explicit or inferred scope
   mcp.tool.add_memory:
     owner: endpoints.md
     meaning: Queue one memory for enrichment
@@ -206,6 +209,12 @@ mcp:
   mcp.tool.recall_timeline:
     owner: endpoints.md
     meaning: On-demand time navigation over recorded memory time
+  mcp.tool.get_entity_profile:
+    owner: endpoints.md
+    meaning: Computed profile of one entity and what each current item replaced
+  mcp.tool.list_entities:
+    owner: endpoints.md
+    meaning: Read-only listing of the ordinary entities in one namespace, in name order
   mcp.tool.get_scalar_view_items:
     owner: endpoints.md
     meaning: Drill into a scalar View and page the items it was built from
@@ -224,6 +233,9 @@ mcp:
   mcp.tool.delete_namespace:
     owner: endpoints.md
     meaning: Tear down a throwaway/eval namespace silo, gated by node count
+  mcp.tool.erase_status:
+    owner: endpoints.md
+    meaning: Read one erase's recorded progress and outcome by its op_id
   mcp.tool.ingest_project:
     owner: endpoints.md
     meaning: Scan a project directory and ingest its deterministic structure
@@ -316,7 +328,13 @@ mcp:
     meaning: List open, answered, or deferred design questions recorded on artifacts
   mcp.tool.review_inbox:
     owner: endpoints.md
-    meaning: Read-only inbox of conflicts, failed enrichments, candidates, stale TODOs and open questions awaiting a decision
+    meaning: Read-only inbox of conflicts, failed enrichments, candidates, possible duplicate people, people who may be two, stale TODOs and open questions awaiting a decision
+  mcp.tool.review_merge:
+    owner: endpoints.md
+    meaning: Approve (merge) or keep separate a proposed identity pair, or clear a stored keep-separate decision
+  mcp.tool.review_split:
+    owner: endpoints.md
+    meaning: Record that a person flagged as possibly two people is one person, or clear that record
   mcp.tool.get_artifact_relationships:
     owner: endpoints.md
     meaning: Show an artifact's declared relationships, subjects, and referenced todos
@@ -362,9 +380,6 @@ mcp:
   mcp.tool.query_structure:
     owner: endpoints.md
     meaning: Query the structural code graph
-  mcp.tool.rate_recall:
-    owner: endpoints.md
-    meaning: Self-reported usefulness feedback for a prior recall
   mcp.tool.get_memory_stats:
     owner: endpoints.md
     meaning: Operational health summary for the memory system

@@ -7,8 +7,8 @@ walks up from the *calling file's directory*, not from the current directory. Ca
 Called from ``menhir/cli/__init__.py``, it reaches the source checkout. Neither is "the
 directory the operator ran the command in", and the two disagree with each other.
 
-``graphiti_core.helpers`` performs exactly such a bare ``load_dotenv()`` at import time. Any key
-the operator's ``.env`` leaves unset is then silently filled from a bystander file -- observed
+A dependency that calls a bare ``load_dotenv()`` at import time (``graphiti_core.helpers`` once did)
+silently fills any key the operator's ``.env`` leaves unset from a bystander file -- observed
 as ``GRAPHITI_EMBED_PROVIDER=openai`` appearing in a deployment whose ``.env`` said ``local``.
 
 Menhir therefore (1) always passes an explicit path: ``ENV_FILE`` if set, else the local
@@ -22,11 +22,14 @@ expansion and only look for a local ``.env`` in their Menhir source checkout.
 from __future__ import annotations
 
 import inspect
+import logging
 import os
 from pathlib import Path
 
 import dotenv
 import dotenv.main
+
+logger = logging.getLogger(__name__)
 
 
 def is_checkout(path: Path) -> bool:
@@ -82,10 +85,18 @@ def load_menhir_env(
         allow_relative_state=allow_relative_state,
         allow_relative_explicit=allow_relative_explicit,
     )
-    if path is not None and path.is_file():
-        _original_load_dotenv(dotenv_path=str(path), override=override)
-        return path
-    return None
+    if path is None:
+        return None
+    if not path.is_file():
+        # resolve_env_file only returns a non-file for ENV_FILE: the operator pointed at it.
+        logger.warning(
+            "ENV_FILE target %s is missing or not a file; Menhir continues with the process "
+            "environment and defaults.",
+            path,
+        )
+        return None
+    _original_load_dotenv(dotenv_path=str(path), override=override)
+    return path
 
 
 _original_load_dotenv = dotenv.main.load_dotenv

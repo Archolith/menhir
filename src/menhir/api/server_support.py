@@ -40,12 +40,10 @@ from menhir.api.request_context import RequestContextMiddleware
 from menhir.api.routes import router as api_router
 from menhir.config import MemorySettings, build_oauth_config, resolve_auth_mode
 from menhir.config.settings import is_loopback_host
-from menhir.core.bootstrap import build_graph_adapter
 from menhir.core.runtime import RuntimeContext, start_runtime, stop_runtime
+from menhir.domain.erased_write import ErasedWriteRefusedError
 from menhir.extensions import RuntimeExtensions
-from menhir.explorer.integration import mount_explorer
-from menhir.services.candidate_service import CandidateService
-from menhir.services.lifecycle_service import LifecycleService
+from menhir.services.erasure_ended_mark import EraseRefusedError, ErasureUnfinishedError
 
 logger = logging.getLogger(__name__)
 
@@ -162,26 +160,6 @@ def build_runtime_lifespan(
             **({"extensions": extensions} if extensions is not None else {}),
         )
         app.state.runtime_ctx = ctx
-        graph_adapter = getattr(ctx.built, "graph_adapter", None)
-        from menhir.infrastructure.graph_backend import runtime_graph_backend
-
-        graph_backend = runtime_graph_backend(ctx.built)
-        if getattr(graph_adapter, "view_kinds", None) is None and graph_backend is not None:
-            graph_adapter = build_graph_adapter(
-                graph_backend, settings, extensions=extensions
-            )
-            graph_backend = graph_adapter.backend
-        app.state.graph_backend = graph_backend
-        lifecycle_service = LifecycleService(
-            graph_adapter=graph_adapter,
-            graphiti_client=ctx.built.graphiti_client,
-            llm=ctx.built.llm,
-            settings=settings,
-        )
-        app.state.candidate_service = CandidateService(
-            graph_adapter=graph_adapter,
-            lifecycle_service=lifecycle_service,
-        )
         app.state.mutation_fence_active = candidate_readonly
         logger.info("Runtime ready — session=%s", ctx.session.session_id)
         async with mcp_http_instance.session_manager.run():
@@ -235,13 +213,24 @@ def register_exception_handlers(app: FastAPI) -> None:
             request_id,
             len(exc.errors()),
         )
+        # Only type/loc/msg: the raw `input` echoes the caller's payload back, and `ctx`
+        # can hold a non-JSON-serializable exception object (which would turn the 422
+        # into a 500).
+        errors = [
+            {
+                "type": error.get("type"),
+                "loc": list(error.get("loc", ())),
+                "msg": error.get("msg"),
+            }
+            for error in exc.errors()
+        ]
         return error_response(
             status_code=422,
             error="ValidationError",
             detail="Request validation failed",
             code="request_validation_error",
             request_id=request_id,
-            extra={"errors": exc.errors()},
+            extra={"errors": errors},
         )
 
     @app.exception_handler(PermissionError)
@@ -274,6 +263,75 @@ def register_exception_handlers(app: FastAPI) -> None:
             error="Forbidden",
             detail=str(exc) or "Forbidden",
             code="forbidden",
+            request_id=request_id,
+        )
+
+    @app.exception_handler(EraseRefusedError)
+    async def _erase_refused_handler(
+        request: Request, exc: EraseRefusedError
+    ) -> JSONResponse:
+        """An erase that could not start answers 409 with its reason and op id."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase refused: %s %s request_id=%s -- reason=%s op_id=%s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc.reason,
+            exc.op_id,
+        )
+        return error_response(
+            status_code=409,
+            error="EraseRefused",
+            detail=str(exc),
+            code="erase_refused",
+            request_id=request_id,
+            extra={"reason": exc.reason, "op_id": exc.op_id},
+        )
+
+    @app.exception_handler(ErasedWriteRefusedError)
+    async def _erased_write_refused_handler(
+        request: Request, exc: ErasedWriteRefusedError
+    ) -> JSONResponse:
+        """A write an erase forbids: 410 for good, 503 with Retry-After while one runs."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erased write refused: %s %s request_id=%s -- reason=%s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc.reason,
+        )
+        response = error_response(
+            status_code=410 if exc.permanent else 503,
+            error="ErasedWriteRefused",
+            detail=str(exc),
+            code=exc.code,
+            request_id=request_id,
+            extra={"reason": exc.reason},
+        )
+        if not exc.permanent:
+            response.headers["Retry-After"] = "5"
+        return response
+
+    @app.exception_handler(ErasureUnfinishedError)
+    async def _erasure_unfinished_handler(
+        request: Request, exc: ErasureUnfinishedError
+    ) -> JSONResponse:
+        """A failed erase answers 500 with its notice, which holds no exception text."""
+        request_id = request_id_for_request(request)
+        logger.warning(
+            "Erase unfinished: %s %s request_id=%s -- %s",
+            request.method,
+            request.url.path,
+            request_id,
+            exc,
+        )
+        return error_response(
+            status_code=500,
+            error="ErasureUnfinished",
+            detail=str(exc),
+            code="erasure_unfinished",
             request_id=request_id,
         )
 
@@ -348,7 +406,7 @@ def mount_server_routes(
     startup_scope: str,
     mcp_http_app: Any,
 ) -> None:
-    """Mount REST/OAuth/explorer/MCP routes onto the FastAPI app."""
+    """Mount REST/OAuth/MCP routes onto the FastAPI app."""
     production_surface = startup_scope == "production"
     candidate_readonly = (
         production_surface and settings.runtime_mode == "candidate-readonly"
@@ -377,13 +435,6 @@ def mount_server_routes(
         app.include_router(production_health_router)
     else:
         app.include_router(api_router)
-
-    if (
-        not production_surface
-        and settings.explorer_enabled
-        and startup_scope not in BACKENDLESS_SCOPES
-    ):
-        mount_explorer(app)
 
     from starlette.routing import Route as StarletteRoute
 
