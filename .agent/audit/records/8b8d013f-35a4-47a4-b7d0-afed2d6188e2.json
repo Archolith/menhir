@@ -1,0 +1,374 @@
+{
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "end_to_end_path": null,
+  "evidence": {
+    "configurations": [],
+    "contracts_checked": [],
+    "files": [
+      {
+        "blob": "adef1f7449ca3fbd22dc3dca6dbf8d4b5ff5c3e6",
+        "path": "src/menhir/config/settings_model.py"
+      },
+      {
+        "blob": "5e5975dadff622951e9de288be959e9e7f96ee44",
+        "path": "src/menhir/core/backend_runtime_data_ops_recall.py"
+      },
+      {
+        "blob": "b05f91a11f773e371f673ecc9e9e6ab41c5ae921",
+        "path": "src/menhir/domain/memory_types.py"
+      },
+      {
+        "blob": "979c6d109b19bf896da2ee5d4ba2defa2d428f57",
+        "path": "src/menhir/domain/recall.py"
+      },
+      {
+        "blob": "a38c55ef07eab99195dec452bc80ec4e3abb409c",
+        "path": "src/menhir/domain/recall_secret_guard.py"
+      },
+      {
+        "blob": "0c2085633ad14d132ca929ffbc1a1513713059b0",
+        "path": "src/menhir/domain/retrieval_trace_models.py"
+      },
+      {
+        "blob": "3fe1f650bbc78058a5906eda49a9019e7a0a111f",
+        "path": "src/menhir/domain/retrieval_tuning.py"
+      },
+      {
+        "blob": "5e8794c190cde56aa9ce8319729a2da708882b34",
+        "path": "src/menhir/services/ranking_explain.py"
+      },
+      {
+        "blob": "68e69391788a829db6101826427753ca4251463c",
+        "path": "src/menhir/services/recall_pipeline_core.py"
+      },
+      {
+        "blob": "d92a0fd4cd62e5b3ad4486606d7ed4b85952d2bb",
+        "path": "src/menhir/services/recall_pipeline_run.py"
+      },
+      {
+        "blob": "01dc0cdc61f7223e057d3058751ea06d612ad334",
+        "path": "src/menhir/services/recall_policies.py"
+      },
+      {
+        "blob": "eecdb849e807143884a4a4e51869fdb0756294e8",
+        "path": "src/menhir/services/recall_service.py"
+      },
+      {
+        "blob": "bc239013f7382fe8c4235274267c80498788495e",
+        "path": "src/menhir/services/recall_support.py"
+      },
+      {
+        "blob": "3aaa20d7becda8c265ee2d3188481e3f60a644db",
+        "path": "src/menhir/services/recall_support_frontier.py"
+      },
+      {
+        "blob": "fb57672be4c82ef1088a1e2f7f04a4cb91f2f300",
+        "path": "src/menhir/services/scoring_service.py"
+      },
+      {
+        "blob": "a3739ac3bd9b69b8e9c5fb1578eead5c541dfb51",
+        "path": "tests/domain/test_cf60_scoring_constants_owned_by_domain.py"
+      },
+      {
+        "blob": "64f99475f7e2cec967b79b9cc59a148f2b8d7879",
+        "path": "tests/test_recall_ranking_strategies.py"
+      },
+      {
+        "blob": "5f67d5af348e5169514d03ff7d6e6b3ab397522c",
+        "path": "tests/test_recall_trace_boundaries.py"
+      },
+      {
+        "blob": "5b3085044075dca833a5745044fc8c00aab9bfc1",
+        "path": "tests/test_retrieval_trace.py"
+      },
+      {
+        "blob": "e53dc036b87609182c32b73235284be74a13276d",
+        "path": "tests/test_scoring_service.py"
+      }
+    ],
+    "observed_callers": [
+      "src/menhir/cli/bootstrap.py",
+      "src/menhir/config/settings_model.py",
+      "src/menhir/domain/__init__.py",
+      "src/menhir/domain/recall.py",
+      "src/menhir/infrastructure/graphiti_client_search.py",
+      "src/menhir/services/context_builder.py",
+      "src/menhir/services/hybrid_retrieval.py",
+      "src/menhir/services/recall_pipeline.py",
+      "src/menhir/services/recall_pipeline_core.py",
+      "src/menhir/services/recall_pipeline_history.py",
+      "src/menhir/services/recall_pipeline_notes.py",
+      "src/menhir/services/recall_pipeline_run.py",
+      "src/menhir/services/recall_pipeline_sources.py",
+      "src/menhir/services/recall_policies.py",
+      "src/menhir/services/recall_service.py",
+      "src/menhir/services/recall_support.py",
+      "src/menhir/services/recall_support_adjacency.py",
+      "src/menhir/services/recall_support_frontier.py"
+    ],
+    "taxonomy_digest": "8835859b96101d3439406cb117e393d9ffbbc74a8ccd870a174d20e46282ba19",
+    "test_results": [
+      {
+        "command": "python -m pytest -q tests/domain/test_cf60_scoring_constants_owned_by_domain.py tests/test_recall_ranking_strategies.py tests/test_recall_trace_boundaries.py tests/test_retrieval_trace.py tests/test_scoring_service.py [112 passed]",
+        "result": "pass"
+      }
+    ],
+    "unit_definition_digest": "0d2543b514afbaa249f1b56efbd608c303d06be26a434c522db52ceda6d1ed19"
+  },
+  "exclusions": [],
+  "findings": [
+    {
+      "audit": "X03",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F01",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "ScoringService.score_candidates raises unhandled OverflowError on large negative last_accessed_days_ago (reproduced offline: -8000d -> OverflowError: math range error) and awards max recency 1.0 to future-dated nodes (scoring_service.py:126-130)."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F02",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Duplicate candidate UUIDs silently overwrite survivor_by_uuid in score_candidates, corrupting CandidateTrace metadata (source/similarity/ranks) relative to score_parts (scoring_service.py:202-221)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F03",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Non-finite min_similarity (NaN) silently floors all non-exempt candidates; non-finite similarity bypasses min_similarity floor and scores as 0.0 (scoring_service.py:95-100,125)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F04",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "build_ranking_rows emits misleading weights (includes 'rerank' in oracle_only), contributions, and non-ordering combiner ranking_score in reranker_only mode when warden gate runs (ranking_explain.py:26-40, recall_pipeline_run.py:1593-1607,1973-1976)."
+    },
+    {
+      "audit": "A03",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F05",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Reranked recall passes min_similarity=-inf with scoring_trace, marking dropped tail candidates survived_floor=True (#1285), distorting max_log_edge prominence with dropped tail items, and double-scoring tail candidates (recall_pipeline_run.py:1562-1580, scoring_service.py:104-117)."
+    },
+    {
+      "audit": "A07",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F06",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "RetrievalTrace and RankingExplainRow free-text fields (query, reason, rationale, query_facets, convergence) bypass scrub_recall_result credential scrubbing and fail-closed withholding (retrieval_trace_models.py:158-167, recall_secret_guard.py:47-62)."
+    },
+    {
+      "audit": "A06",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F07",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Frozen trace dataclasses expose mutable list/dict containers, and CandidateTrace.contributing_sources (frozenset) breaks json.dumps(asdict(trace)) (retrieval_trace_models.py:61-185)."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F08",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Traced recall silently returns trace=None on zero-candidate early exits, losing phases/total_ms/rank_shadow_warning on failure/empty paths (recall_pipeline_run.py:1433-1488); failed _apply_frontier leaks unapplied packets/decisions into RankingExplainRow (recall_support_frontier.py:156-158,225-238)."
+    },
+    {
+      "audit": "A01",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F09",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Dead module constant _DEFAULT_RECENCY_LAMBDA (#1286), dead content_rank/content_cosine trace fields, write-only facet_rank, exact-case conflict_status=='unresolved', and stale retrieval_trace_models.py docstrings (scoring_service.py:27,140, retrieval_trace_models.py:13-16,62-63)."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb/F10",
+      "resolution_review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+      "status": "resolved",
+      "summary": "Zero unit tests for I3 deterministic tie-break order, non-finite/negative inputs, conflict_signal/CONFLICT preset, per-memory-type policies, reranked trace, or dedicated ranking_explain.py unit coverage."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F01",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Two trace fields are never filled. content_rank and content_cosine are declared in domain/recall.py and retrieval_trace_models.py and copied by scoring_service.py, but nothing sets them since the content lane was removed, so they are always None."
+    },
+    {
+      "audit": "A11",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F02",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. The later tie-break steps are untested. Tests cover ties up to the retrieval score. The kind-name, name, content and uuid steps, a tie across score kinds, and infinite ages have no test."
+    },
+    {
+      "audit": "A02",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F03",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. An infinite age scores as brand new. _safe_float turns every non-finite value into 0.0, so last_accessed_days_ago=+inf gets recency 1.0 and adjacency +inf gets 0.0. No production caller produces these values."
+    },
+    {
+      "audit": "A09",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F04",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Several tuning knobs cannot be set by anyone. RetrievalTuningConfig is built only from settings and by the bare default. The oracle, warden, contradiction, intent-lens, freshness-gate, spread and said-time switches, the oracle weights and the facet knobs are not passed by settings, so they are fixed in production, yet comments call them per-request or Recall Lab knobs."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F05",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A trace does not show candidates dropped outside scoring. Rows removed by the time fence, by the counted-value rule or because CandidateData could not be built are not in the trace, and a row the warden refuses is traced as a ranked survivor. A reader cannot tell 'never found' from 'found and removed'."
+    },
+    {
+      "audit": "A15",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F06",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Trace rank and score are the formula's, not the returned ones. CandidateTrace.rank and final_score are taken before the rerank and frontier reorder, so with the default ranking they disagree with the returned results. The class docstring does not say so."
+    },
+    {
+      "audit": "A13",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F07",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. A comment calls the default settings 'all-off'. backend_runtime_data_ops_recall.py says that with no MENHIR_FRONTIER_* set recall takes the plain scoring path, but oracle ranking and the warden gate are on by default. MENHIR_FRONTIER_SHADOW also forces a trace, with an extra search, on every recall, which the comment does not say."
+    },
+    {
+      "audit": "A12",
+      "finding_id": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2/F08",
+      "resolution_review_uuid": null,
+      "status": "open",
+      "summary": "P3. Names of removed lanes remain. CandidateSource.CONTENT_VECTOR, FACT_EDGE and STRUCTURE and RetrievalScoreKind.FACT_EDGE_RRF are used only in the tables of retrieval_tuning.py and recall_policies.py. FACT_EDGE and STRUCTURE are exempt from the similarity floor, so a stray row with that source would skip it. No stored traces were found that need the names."
+    }
+  ],
+  "linked_review_path": ".agent/reviews/menhir-section-audit-S3.2-2026-12-30.md",
+  "method_version": 1,
+  "prior_review_uuid": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb",
+  "repository": "Archolith/menhir",
+  "review_uuid": "8b8d013f-35a4-47a4-b7d0-afed2d6188e2",
+  "reviewed_at": "2026-12-30T16:24:29Z",
+  "reviewed_commit": "e4e185bb670fe5234d7e06be39e208ace1139cae",
+  "reviewer": "Claude Code (review-lane + orchestrator)",
+  "schema": 1,
+  "scope_notes": "Review of S3.2.1. The lane read the code at b67222717; no source or test file has changed since. Finding detail is in the linked review.",
+  "supersedes_review_uuid": "e159da76-9a7d-49d2-bd1c-25e866d3d7cb",
+  "unit": "S3.2.1",
+  "unknowns": [
+    "Nothing was run on a live Neo4j or FalkorDB for this review.",
+    "recall_pipeline_run.py lines 410-1290 (building the candidates) were not read, so whether a duplicate uuid can reach scoring in production was not traced; scoring handles one."
+  ],
+  "verdicts": [
+    {
+      "audit": "A01",
+      "notes": "See F01, F04, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A02",
+      "notes": "See F03.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A03",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A04",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A05",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A06",
+      "notes": "No findings recorded. Accepted: frozen trace types hold ordinary lists and dicts, copied when the trace is built.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A07",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A08",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A09",
+      "notes": "See F04.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A10",
+      "notes": "See F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A11",
+      "notes": "See F02.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A12",
+      "notes": "See F01, F08.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A13",
+      "notes": "See F04, F06, F07.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "A14",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "A15",
+      "notes": "See F05, F06.",
+      "verdict": "fail"
+    },
+    {
+      "audit": "X01",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X02",
+      "notes": "No findings recorded.",
+      "verdict": "pass"
+    },
+    {
+      "audit": "X03",
+      "notes": "See F03.",
+      "verdict": "fail"
+    }
+  ]
+}
