@@ -135,6 +135,9 @@ async def recall_memories(
 ) -> str:
     """Search memories by semantic similarity. Returns ranked results with relevance scores.
 
+    A memory just saved appears here once it has been processed. Recall does not wait for that; the
+    note says how many memories are still being processed.
+
     Args:
         query: What to search for. Natural language works best.
         preset: Ranking strategy — "knowledge" (default), "recent", "connected". Also accepts "emotional" and "conflict" (partial — weight balance only, no domain signals yet).
@@ -245,7 +248,6 @@ class RecallMemoriesTool(BaseJsonTool):
                 limit=5 if limit is None else limit,
                 **({"limit_is_explicit": True} if limit is not None else {}),
                 include_session=True,
-                wait_for_pending=True,
                 file_context=file_context or None,
                 file_context_project=file_context_project or None,
                 namespace=namespace or None,

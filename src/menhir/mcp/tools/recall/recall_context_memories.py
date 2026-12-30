@@ -125,7 +125,6 @@ class RecallContextMemoriesTool(BaseJsonTool):
                     limit=5 if limit is None else limit,
                     **({"limit_is_explicit": True} if limit is not None else {}),
                     include_session=True,
-                    wait_for_pending=True,
                     **({"include_warden_status": True} if include_warden_status else {}),
                     namespace=ns,
                 )

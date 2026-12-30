@@ -75,7 +75,7 @@
     },
     {
       "id": "I11",
-      "text": "src/menhir/infrastructure/episode_lifecycle_self.py: `link_self_tiers` is MATCH-only for both anchored (`is_self`) and inferred (`entity_role='inferred_self'`) nodes in the namespace group and MERGEs `INFERRED_VIEW_OF` without creating either node (145-169). `lookup_entities_by_normalized_names` and `fetch_linked_entities_for_episode` do not query inline here but delegate to `(self._backend or build_graph_backend(self.neo4j))` (232-236, 261-263). `fetch_linked_entity_uuids_for_episodes` returns `{}` for empty input and dedupes uuids with `dict.fromkeys` in one UNWIND query (57-67)."
+      "text": "src/menhir/infrastructure/episode_lifecycle_self.py: `link_self_tiers` is MATCH-only for both anchored (`is_self`) and inferred (`entity_role='inferred_self'`) nodes in the namespace group and MERGEs `INFERRED_VIEW_OF` without creating either node (145-169). `lookup_entities_by_normalized_names` and `fetch_linked_entities_for_episode` do not query inline here but delegate to `(self._backend or build_graph_backend(self.neo4j))` (232-236, 261-263)."
     },
     {
       "id": "I12",

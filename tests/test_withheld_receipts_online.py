@@ -455,11 +455,6 @@ def _observe_processing(case: SimpleNamespace, seed: _Seed) -> str | None:
     return None if row is None else _text(row.get("name"))
 
 
-def _observe_processing_batch(case: SimpleNamespace, seed: _Seed) -> str | None:
-    rows = case.adapter.fetch_episode_processing_batch([seed.uuid])
-    return None if not rows else _text(rows[0].get("name"))
-
-
 def _conflict_member_name(
     case: SimpleNamespace,
     seed: _Seed,
@@ -533,7 +528,6 @@ _PHASE_READS: dict[
 ] = {
     "receipts": (_seed_receipts_read, _observe_receipts),
     "processing": (_seed_processing_read, _observe_processing),
-    "processing_batch": (_seed_processing_read, _observe_processing_batch),
     "conflicts": (_seed_conflicts_read, _observe_conflicts),
     "conflicts_all_members": (_seed_conflicts_read, _observe_conflicts_all_members),
     "queue": (_seed_queue_read, _observe_queue),
@@ -752,14 +746,14 @@ def test_processing_status_rows_withhold_text_and_keep_state(
     assert covered["resolved_episode_uuid"] == _RESOLVED_UUID
     assert covered["erased_or_marked"]
 
-    batch = case.adapter.fetch_episode_processing_batch([epi_uuid])
+    reread = case.adapter.fetch_episode_processing(epi_uuid)
 
-    assert len(batch) == 1
-    assert batch[0]["name"] is None
-    assert batch[0]["processing_error"] is None
-    assert batch[0]["processing_state"] == "FAILED"
-    assert batch[0]["resolved_episode_uuid"] == _RESOLVED_UUID
-    assert batch[0]["erased_or_marked"]
+    assert reread is not None
+    assert reread["name"] is None
+    assert reread["processing_error"] is None
+    assert reread["processing_state"] == "FAILED"
+    assert reread["resolved_episode_uuid"] == _RESOLVED_UUID
+    assert reread["erased_or_marked"]
 
 
 def test_verbatim_skipped_client_hides_the_projection_error_while_covered(

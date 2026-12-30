@@ -1,19 +1,21 @@
 {
   "schema": 1,
   "id": "S3.1.5",
-  "title": "Pending-episode injection, observation dedup and node admission",
-  "responsibility": "Boundedly wait for query-relevant pending episodes and partition refreshed rows into visible pending fallback results and READY-episode linked entities injected as candidates, enforce session-scope and namespace admission for pending and ranked nodes, and compute observation-dedup skip ids so identical stated text injects once per slot.",
+  "title": "Still-processing note, observation dedup and node admission",
+  "responsibility": "Keep episodes that are still being processed out of recall results and report only how many there are, enforce session-scope and namespace admission for the count and for ranked nodes, and compute observation-dedup skip ids so identical stated text injects once per slot.",
   "parent": "S3.1",
   "risk": "medium",
   "owns": [
     "src/menhir/services/recall_support_pending.py"
   ],
   "watches": [
+    "src/menhir/core/backend_runtime_data_ops_recall.py",
     "src/menhir/domain/namespace.py",
     "src/menhir/domain/query_privacy.py",
     "src/menhir/domain/recall_visibility.py",
     "src/menhir/domain/retrieval_tuning.py",
-    "src/menhir/infrastructure/episode_lifecycle_self.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
     "src/menhir/infrastructure/memory_queries_candidate.py",
     "src/menhir/services/recall_pipeline_core.py",
     "src/menhir/services/recall_pipeline_history.py",
@@ -23,35 +25,37 @@
     "src/menhir/services/recall_pipeline_core.py#_observation_dedup_skip_ids",
     "src/menhir/services/recall_pipeline_history.py#_memory_admitted",
     "src/menhir/services/recall_support_pending.py#RecallPendingMixin._session_scope_admitted",
-    "src/menhir/services/recall_support_pending.py#RecallPendingMixin._wait_for_pending_episodes"
+    "src/menhir/services/recall_support_pending.py#pending_memories_note"
   ],
   "tests": [
     "tests/infrastructure/test_cf75_batched_recall_round_trips.py",
+    "tests/infrastructure/test_recall_visibility_engine_parity.py",
     "tests/services/test_cf206_pending_wait_error_split.py",
     "tests/test_pending_episode_namespace_isolation.py",
     "tests/test_recall_observation_dedup.py",
+    "tests/test_recall_pending_note.py",
     "tests/test_recall_service.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "_wait_for_pending_episodes returns ([], []) immediately when ingest_service is None; otherwise it fetches query-relevant pending episodes with a hardcoded limit=3 (its limit argument is unused for the fetch), passing namespace/include_session/session_id through, re-filters them by _session_scope_admitted, and then sequentially waits only on rows still PENDING/ENRICHING via ingest_service.wait_for_episode_processing(uuid, timeout_s=remaining) against one shared timeout_s budget from wait start, breaking with timed_out=True (telemetry success=False) when the budget is exhausted, the wait returns None, or the returned row is still PENDING/ENRICHING, so later candidates are not waited on."
+      "text": "Recall never returns or waits for a PENDING or ENRICHING episode in its ranked results. pending_memories_note returns a count-only sentence (no text, uuid or query) when count_waiting_episodes is above zero and None otherwise. The separate source_memories section has its own state filter and may still show the raw text of an episode whose content embedding is already stored."
     },
     {
       "id": "I2",
-      "text": "The owned mixin has no error handling around the wait: exceptions propagate to run_recall (recall_pipeline_run.py), which re-raises _PROGRAMMING_ERRORS (TypeError, AttributeError, NameError, KeyError; recall_pipeline_core.py) and degrades any other Exception to normal recall with no pending rows/entities, logging 'continuing with normal recall'."
+      "text": "RecallReadsMixin.recall (backend_runtime_data_ops_recall.py) runs the note beside the recall, so it adds no wait before the search. When the recall raises, the note task is cancelled and awaited before the error is re-raised. A count failure is logged by exception class and yields no note; _PROGRAMMING_ERRORS (recall_pipeline_core.py) propagate. The note is appended to an existing note with ' | '."
     },
     {
       "id": "I3",
-      "text": "After the wait, each candidate is refreshed (the wait result if present, else fetch_episode_processing through effective_processing_row) and re-admitted by session scope only; rows still PENDING/ENRICHING become visible_pending_rows, READY rows contribute entity_uuids as inline linked_entity_uuids followed by one batched fetch_linked_entity_uuids_for_episodes over their resolved_episode_uuids, deduplicated by first occurrence (inline first, then resolved-episode order), and FAILED/other refreshed states fall in neither output. The caller injects entity_uuids ahead of search results as PENDING-source candidates."
+      "text": "count_waiting_episodes (episode_lifecycle_processing.py) sums two disjoint sets: queue episodes whose own state is PENDING or ENRICHING, and clients finished by verbatim skip (raw READY) whose evidence projection is PENDING or ENRICHING. The second query starts from the waiting projections, never from all skipped clients. A client whose projection is FAILED or missing is not counted until the skip is re-enabled and the client returns to PENDING. Both queries share one filter list: tenant scope, Menhir's own queue node, not retired, not erased or being erased, not CANDIDATE, not GONE, not structural, and the session rule."
     },
     {
       "id": "I4",
-      "text": "_session_scope_admitted admits every non-SESSION scope unconditionally, and a SESSION row (missing scope defaults to SESSION at every owned call site) only when include_session is true and either session_id is None (anonymous opt-in admits any owner, including a missing owner stamp) or str(owner_session_id or '') equals session_id; _pending_fallback_results re-applies this filter, truncates to admitted[:limit], and emits zero-score EPISODIC_PENDING results with an all-zero breakdown."
+      "text": "_session_scope_admitted admits every non-SESSION scope unconditionally, and a SESSION row only when include_session is true and either session_id is None (anonymous opt-in admits any owner, including a missing owner stamp) or str(owner_session_id or '') equals session_id. The waiting count applies the same rule in Cypher and treats a missing or empty scope as SESSION."
     },
     {
       "id": "I5",
-      "text": "Namespace admission differs by path: the pending fetch receives namespace unchanged and filters by exact n.namespace equality when namespace is not None (None means no namespace filter), with no post-refresh namespace re-check in the owned mixin, whereas _memory_admitted (recall_pipeline_history.py) compares stamped_namespace(candidate namespace or the default) with stamped_namespace(requested namespace), and when namespace is None additionally excludes non-default scalar_state/scalar_history Views while a scalar lane is enabled; _memory_admitted also drops structural, raw-capture, CANDIDATE, GONE, retired non-View, session-inadmissible, non-current/non-FACT/non-RECALL/no-live-provenance View, and feature-disabled scalar/counting nodes before ranking."
+      "text": "Namespace admission differs by path: the waiting count filters by the tenant scope predicate when a namespace is given and by no namespace when it is None, whereas _memory_admitted (recall_pipeline_history.py) compares stamped_namespace(candidate namespace or the default) with stamped_namespace(requested namespace), and when namespace is None additionally excludes non-default scalar_state/scalar_history Views while a scalar lane is enabled; _memory_admitted also drops structural, raw-capture, CANDIDATE, GONE, retired non-View, session-inadmissible, non-current/non-FACT/non-RECALL/no-live-provenance View, and feature-disabled scalar/counting nodes before ranking."
     },
     {
       "id": "I6",

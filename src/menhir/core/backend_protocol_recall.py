@@ -21,7 +21,6 @@ class RecallBackend(Protocol):
         limit_is_explicit: bool = False,
         include_session: bool = False,
         include_superseded: bool = False,
-        wait_for_pending: bool = False,
         file_context: str | None = None,
         file_context_project: str | None = None,
         namespace: str | None = None,

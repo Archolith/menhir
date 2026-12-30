@@ -14,21 +14,16 @@ from menhir.domain.self_identity import self_uuid_for_namespace
 class EpisodeLinksMixin:
     """Episode linked entities, self entity, verbatim/store-only marks, and ingest stamps."""
 
-    def fetch_relevant_pending_episodes(
-        self, query: str, limit: int = 3, *, namespace: str | None = None,
-        include_session: bool = True, session_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        return self._episodes.fetch_relevant_pending_episodes(
-            query, limit, namespace=namespace, include_session=include_session, session_id=session_id,
+    def count_waiting_episodes(
+        self, *, namespace: str | None = None, include_session: bool = True,
+        session_id: str | None = None,
+    ) -> int:
+        return self._episodes.count_waiting_episodes(
+            namespace=namespace, include_session=include_session, session_id=session_id,
         )
 
     def fetch_linked_entity_uuids_for_episode(self, episode_uuid: str) -> list[str]:
         return self._episodes.fetch_linked_entity_uuids_for_episode(episode_uuid)
-
-    def fetch_linked_entity_uuids_for_episodes(
-        self, episode_uuids: list[str]
-    ) -> dict[str, list[str]]:
-        return self._episodes.fetch_linked_entity_uuids_for_episodes(episode_uuids)
 
     def fetch_linked_entities_for_episode(self, episode_uuid: str) -> list[dict[str, str]]:
         """Surviving entities linked to an episode as {uuid, name} rows — the post-finalization

@@ -83,7 +83,7 @@
     },
     {
       "id": "I27",
-      "text": "src/menhir/infrastructure/episode_repository.py: `EpisodeRepository` (32-42) is a `@graph_operations('episodes')` dataclass composing EpisodeLifecycleRepository, EpisodeMaintenanceRepository and EpisodeStampingRepository in that order over a `Neo4jRepository` with an optional kw-only `_backend` defaulting to None. Its `__all__` re-exports `PolicyStampResult`, both context-window classifiers and `_PENDING_EPISODE_TOKEN_PATTERN` (13-29)."
+      "text": "src/menhir/infrastructure/episode_repository.py: `EpisodeRepository` (32-42) is a `@graph_operations('episodes')` dataclass composing EpisodeLifecycleRepository, EpisodeMaintenanceRepository and EpisodeStampingRepository in that order over a `Neo4jRepository` with an optional kw-only `_backend` defaulting to None. Its `__all__` re-exports `PolicyStampResult` and both context-window classifiers."
     },
     {
       "id": "I28",

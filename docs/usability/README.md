@@ -60,8 +60,8 @@ Each principle has the rule, the reason, and an example from Menhir.
    gives the likely cause, and points at server health. It should also say that a write may or
    may not have been applied.
 
-6. **Use words the reader already knows.** Internal names (RRF, View, Warden, scalar, frontier,
-   EPISODIC_PENDING) stay internal, or are explained where they appear.
+6. **Use words the reader already knows.** Internal names (RRF, View, Warden, scalar, frontier)
+   stay internal, or are explained where they appear.
    *Why:* jargon turns a working feature into an unusable one. *Example:* recall output labels a
    ranking score `score` and `sim`, which readers take for similarity ([#433]).
 

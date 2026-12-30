@@ -513,16 +513,18 @@ class MemoriesBySearchResource(BaseJsonResource):
             preset=QueryPreset.KNOWLEDGE,
             limit=5,
             include_session=True,
-            wait_for_pending=True,
             namespace=self.pinned_namespace(),
         )
-        return {
+        payload = {
             "query": normalized_term,
             "preset": QueryPreset.KNOWLEDGE.value,
             "count": len(result.get("results", [])),
             "candidates_evaluated": result.get("candidates_evaluated"),
             "items": [_normalize_scored_result(row) for row in result.get("results", [])],
         }
+        if result.get("note"):
+            payload["note"] = result["note"]
+        return payload
 
     def call_payload(self, term: str) -> dict[str, Any]:
         return {"term": term}

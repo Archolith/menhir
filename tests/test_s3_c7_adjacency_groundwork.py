@@ -76,7 +76,7 @@ async def test_finite_weights_remain_normalized_when_ordinary_sum_overflows():
 
 @pytest.mark.parametrize("failing", ["touch", "edge", "rehydrate"])
 @pytest.mark.asyncio
-async def test_recall_update_steps_are_independent_and_pending_is_not_written(failing, caplog):
+async def test_recall_update_steps_are_independent(failing, caplog):
     calls = []
 
     def touch(ids, *, namespace=None):
@@ -100,22 +100,14 @@ async def test_recall_update_steps_are_independent_and_pending_is_not_written(fa
     service.lifecycle_service = object()
     service._schedule_rehydration = rehydrate
     results = [SimpleNamespace(uuid=u, memory_type="SEMANTIC") for u in ("a", "b")]
-    results.append(SimpleNamespace(uuid="pending", memory_type="EPISODIC_PENDING"))
     metadata = {r.uuid: {"freshness": FreshnessState.COMPRESSED} for r in results}
-    edges = {("a", "b"): ["kept", "kept"], ("a", "pending"): ["not-kept"]}
+    edges = {("a", "b"): ["kept", "kept"]}
 
     assert await service._post_recall_updates(results, metadata, edges, namespace=None) == (0 if failing == "touch" else 2)
     assert calls == [("touch", ["a", "b"]), ("edge", ["kept"]), ("rehydrate", "a"), ("rehydrate", "b")]
     assert "RuntimeError" in caplog.text
     assert "Traceback" in caplog.text
     assert MARKER not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_no_updates_are_dispatched_for_pending_only_results():
-    service = _support()
-    result = SimpleNamespace(uuid="waiting", memory_type="EPISODIC_PENDING")
-    assert await service._post_recall_updates([result], {}, {}, namespace=None) == 0
 
 
 @pytest.mark.asyncio

@@ -159,8 +159,6 @@ VECTOR_RECEIPT_CURRENT_CYPHER = (
 #: Sentinel: the caller did not condition the write on the vector it observed.
 UNCHECKED = object()
 
-_PENDING_EPISODE_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,}")
-
 #: Context-window errors an OPERATOR can clear without the payload changing -- local
 #: llama.cpp/server phrasing, where the server was started with too small an n_ctx. Reloading
 #: the model with a larger window makes the SAME episode succeed, which is why these alone earn

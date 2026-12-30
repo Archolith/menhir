@@ -108,22 +108,6 @@ async def test_metadata_degradation_never_claims_complete_coverage(service, monk
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("empty", [False, True])
-async def test_pending_bypasses_are_reported_at_both_return_paths(service, monkeypatch, empty):
-    if empty:
-        service.graphiti_client.search_scored_results = []
-    async def pending(*args, **kwargs):
-        return [dict(uuid="pending", content="Pending fact", scope="PERSISTENT")], []
-    monkeypatch.setattr(service, "_wait_for_pending_episodes", pending)
-    result = await service.recall("config", namespace="tenant", wait_for_pending=True,
-        tuning=RetrievalTuningConfig(enable_warden_gate=True), include_warden_status=True)
-    assert result.warden_status.unchecked_pending == 1
-    assert "bypass" in result.warden_notice
-    assert any(m.memory_type == "EPISODIC_PENDING" for m in result.results)
-    assert result.warden_status.state == ("not_run" if empty else "applied")
-
-
-@pytest.mark.asyncio
 async def test_empty_and_missing_metadata_have_honest_receipts(service):
     service.graph_adapter.candidate_metadata = []
     result = await service.recall("config", include_warden_status=True,

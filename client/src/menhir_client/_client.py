@@ -167,13 +167,13 @@ class MenhirClient:
         include_invalidated: bool = False,
         source_memory_limit: int | None = None,
         include_session: bool = True,
-        wait_for_pending: bool = True,
     ) -> dict[str, Any]:
         """Ranked memories for ``query``, with temporal facts and source memories.
 
-        Like the ``recall_memories`` tool, it includes this session's own memories that are not
-        yet promoted and waits briefly for ones still being enriched, so a memory written with
-        ``add_memory`` is found by the next ``recall``. ``limit`` defaults to the server's.
+        Like the ``recall_memories`` tool, it includes this session's own memories that are not yet
+        promoted, once they are processed. A memory saved with ``add_memory`` appears after it is
+        processed; until then the ``note`` field says how many are still waiting. ``limit``
+        defaults to the server's.
         """
         return await self._call("recall", {
             "query": query,
@@ -186,7 +186,6 @@ class MenhirClient:
             "include_invalidated": include_invalidated,
             "source_memory_limit": source_memory_limit,
             "include_session": include_session,
-            "wait_for_pending": wait_for_pending,
         })
 
     async def recall_history(

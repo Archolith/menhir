@@ -5,13 +5,32 @@ Part of RuntimeProviderDataOpsMixin; composed by menhir.core.backend_runtime_dat
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 from menhir.config import MemorySettings
 from menhir.core.request_context import get_request_session
 from menhir.core.tenancy import pinned_namespace_for
 from menhir.domain.namespace import optional_recall_namespace
 from menhir.domain.recall import normalize_source_memory_sources, parse_query_preset
+from menhir.services.recall_support_pending import pending_memories_note
 from .backend_shared import _to_jsonable
+
+logger = logging.getLogger(__name__)
+
+#: How long a finished recall waits for the still-processing count before answering without it.
+_PENDING_NOTE_GRACE_S = 0.5
+
+
+async def _note_within_grace(note_task: asyncio.Task[str | None]) -> str | None:
+    """The count's note, or None (and the task cancelled) when it is not ready in time."""
+    await asyncio.wait({note_task}, timeout=_PENDING_NOTE_GRACE_S)
+    if note_task.done():
+        return note_task.result()
+    note_task.cancel()
+    await asyncio.gather(note_task, return_exceptions=True)
+    logger.warning("Pending-memory count was too slow; answering without the note")
+    return None
 
 
 def _without_empty_changes(payload: dict[str, Any], *sections: str) -> dict[str, Any]:
@@ -41,7 +60,6 @@ class RecallReadsMixin:
         limit_is_explicit: bool = False,
         include_session: bool = False,
         include_superseded: bool = False,
-        wait_for_pending: bool = False,
         file_context: str | None = None,
         file_context_project: str | None = None,
         namespace: str | None = None,
@@ -80,21 +98,37 @@ class RecallReadsMixin:
             frontier_kwargs["source_memory_sources"] = normalize_source_memory_sources(
                 source_memory_sources
             )
-        result = await self.built.recall_service.recall(
-            query,
-            preset=parse_query_preset(preset),
-            limit=limit,
-            include_session=include_session,
-            session_id=self._effective_session_id(),
-            include_superseded=include_superseded,
-            wait_for_pending=wait_for_pending,
-            file_context=file_context,
-            file_context_project=file_context_project,
-            namespace=namespace,
-            include_invalidated=include_invalidated,
-            **frontier_kwargs,
-        )
+        recall_service = self.built.recall_service
+        session_id = self._effective_session_id()
+        # The count of memories still being processed runs beside the recall; a slow count is
+        # dropped, never waited out. A failed or cancelled recall must not leave it running.
+        note_task = asyncio.create_task(pending_memories_note(
+            recall_service.graph_adapter,
+            namespace=namespace, include_session=include_session, session_id=session_id,
+        ))
+        try:
+            result = await recall_service.recall(
+                query,
+                preset=parse_query_preset(preset),
+                limit=limit,
+                include_session=include_session,
+                session_id=session_id,
+                include_superseded=include_superseded,
+                file_context=file_context,
+                file_context_project=file_context_project,
+                namespace=namespace,
+                include_invalidated=include_invalidated,
+                **frontier_kwargs,
+            )
+            pending_note = await _note_within_grace(note_task)
+        except BaseException:
+            note_task.cancel()
+            await asyncio.gather(note_task, return_exceptions=True)
+            raise
         payload = _to_jsonable(result)
+        if pending_note:
+            existing = payload.get("note")
+            payload["note"] = f"{existing} | {pending_note}" if existing else pending_note
         # 7.J flag-off wire compatibility: RecallResult carries optional structured layers
         # internally, but disabled/no-verdict responses retain the historical JSON shape.
         if not include_warden_status or payload.get("warden_status") is None:

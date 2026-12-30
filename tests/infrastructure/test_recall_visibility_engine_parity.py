@@ -115,10 +115,84 @@ def test_pending_episode_retired_entity_parity(store: Any, ns: str) -> None:
     _seed_episode(store, ns, ep_live, content="pending alpha beta")
     _seed_episode(store, ns, ep_retired, content="pending alpha beta", retired=True)
     _seed_episode(store, f"other-{uuidlib.uuid4()}", ep_other, content="pending alpha beta")
-    rows = build_graph_backend(store).episodes().fetch_relevant_pending_episodes(
-        "alpha beta", namespace=ns
+    # Only the live, in-namespace episode is counted: the retired row and the other
+    # namespace's row are not.
+    assert build_graph_backend(store).episodes().count_waiting_episodes(namespace=ns) == 1
+
+
+def _seed_skipped_client(
+    store: Any, namespace: str, client_uuid: str, *,
+    projection_state: str = "PENDING", client_namespace: str | None = None,
+    scope: str = "PERSISTENT", session_id: str | None = None, erased: bool = False,
+) -> None:
+    """A raw READY client finished by verbatim skip, and the projection it points at.
+
+    As in a real capture, the projection shares the caller's namespace and carries
+    `is_evidence_projection`, which keeps it out of the count: the totals below are the skipped
+    client's contribution alone.
+    """
+    projection_uuid = f"pr-{uuidlib.uuid4()}"
+    client_ns = client_namespace or namespace
+    store.execute(
+        "CREATE (p:Episodic {uuid: $puuid, content: 'projection', name: 'projection', "
+        "processing_state: $pstate, namespace: $pns, group_id: $pns, scope: 'PERSISTENT', "
+        "is_evidence_projection: true}) "
+        "CREATE (c:Episodic {uuid: $cuuid, content: 'client', name: 'client', "
+        "processing_state: 'READY', processing_substage: 'verbatim_skipped', "
+        "extraction_skipped_for: $puuid, scope: $scope, session_id: $session, "
+        "namespace: $ns, group_id: $ns})",
+        params={
+            "puuid": projection_uuid, "cuuid": client_uuid, "pstate": projection_state,
+            "scope": scope, "session": session_id, "ns": client_ns, "pns": namespace,
+        },
     )
-    assert [row["uuid"] for row in rows] == [ep_live]
+    if erased:
+        store.execute(
+            "MATCH (c:Episodic {uuid: $cuuid}) SET c.erased_at = '2026-12-30T00:00:00+00:00'",
+            params={"cuuid": client_uuid},
+        )
+
+
+def _waiting(store: Any, ns: str, **kwargs: Any) -> int:
+    return build_graph_backend(store).episodes().count_waiting_episodes(namespace=ns, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("projection_state", "expected"), [("PENDING", 1), ("ENRICHING", 1), ("READY", 0)],
+)
+def test_waiting_count_includes_skipped_client_of_waiting_projection(
+    store: Any, ns: str, projection_state: str, expected: int,
+) -> None:
+    _seed_skipped_client(store, ns, f"cl-{uuidlib.uuid4()}", projection_state=projection_state)
+    assert _waiting(store, ns) == expected
+
+
+def test_waiting_count_skipped_client_in_other_namespace_not_counted(
+    store: Any, ns: str,
+) -> None:
+    other = f"other-{uuidlib.uuid4()}"
+    # The client's own namespace is not the caller's; its projection is waiting.
+    _seed_skipped_client(store, ns, f"cl-{uuidlib.uuid4()}", client_namespace=other)
+    try:
+        assert _waiting(store, ns) == 0
+    finally:
+        store.execute("MATCH (n) WHERE n.namespace = $ns DETACH DELETE n", params={"ns": other})
+
+
+def test_waiting_count_erased_skipped_client_not_counted(
+    store: Any, ns: str,
+) -> None:
+    _seed_skipped_client(store, ns, f"cl-{uuidlib.uuid4()}", erased=True)
+    assert _waiting(store, ns) == 0
+
+
+def test_waiting_count_skipped_client_of_other_session_not_counted(
+    store: Any, ns: str,
+) -> None:
+    _seed_skipped_client(
+        store, ns, f"cl-{uuidlib.uuid4()}", scope="SESSION", session_id="other-session",
+    )
+    assert _waiting(store, ns, include_session=True, session_id="my-session") == 0
 
 
 def test_flag_memory_parity(store: Any, ns: str) -> None:
