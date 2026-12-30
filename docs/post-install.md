@@ -84,6 +84,17 @@ and `MENHIR_FALKOR_PATH` variables before Falkor setup. A shell-only database pa
 applies to that process. To save it for future sessions, pass the same path with
 `--falkor-path`. Otherwise setup keeps an existing file setting or writes the default.
 
+The embedded store keeps a write log in the folder `<file>.aof` beside the `.rdb`. A clean stop
+folds the log into the `.rdb` and removes the folder, so it normally exists only while Menhir runs
+or after a crash. After a crash the folder belongs to the store: keep both together.
+
+Back up the store with Menhir stopped, and copy the folder, if there is one, along with the
+`.rdb`. To restore an older `.rdb`, remove that folder first, because the log wins over the `.rdb`.
+
+After a process crash at most about the last second of writes can be lost; a power cut was not
+tested. Opening the store needs free disk space for a second copy of the data. FalkorDB stays
+experimental.
+
 ### Optional FalkorDBLite extra and third-party licenses
 
 `archolith-menhir` is Apache-2.0 and does not bundle or redistribute FalkorDB/Valkey native binaries.
