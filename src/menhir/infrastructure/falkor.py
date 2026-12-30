@@ -3,6 +3,8 @@
 Instants use Graphiti's UTC ISO string representation, with Python microsecond precision.
 Callers bind canonical instants explicitly; execute never translates queries or stored values.
 This backend is not yet selectable by production configuration.
+Besides the RDB, an owner keeps an append-only write log (see ``falkor_write_log``) so a crash
+keeps writes since the last save; a clean close retires it and the RDB alone holds everything.
 """
 
 from __future__ import annotations
@@ -27,11 +29,14 @@ from uuid import uuid4
 
 from menhir.config.graph_backend_config import require_current_falkor_runtime
 from menhir.domain.episode_nodes import graphiti_episode_cypher
+from menhir.infrastructure import falkor_write_log as _wl
 from menhir.infrastructure.falkor_instant import decode_instant, encode_instant  # noqa: F401  (re-exported)
 from menhir.infrastructure.graph_telemetry import log_graph_execution
 from menhir.infrastructure.neo4j import SagaOwnershipRevoked, _revocation
 
 if TYPE_CHECKING:
+    from redis import Redis
+
     from menhir.infrastructure.project_identity_binding import NestedTarget
     from menhir.infrastructure.structure_publication import SaveStep
     from menhir.infrastructure.structure_write_fence import WriteAttribution
@@ -401,13 +406,21 @@ class FalkorLiteRepository:
 
     path: Path
     database: str = "menhir"
+    #: Keep an append-only log beside the RDB so a crash loses about the last second of writes
+    #: (more if the disk is slow).
+    #: False starts none; a log with a marker is still recovered.
+    write_log: bool = True
     fence_locks: NamespaceFenceLocks = field(default_factory=NamespaceFenceLocks, init=False, repr=False)
     _db: Any = field(default=None, init=False, repr=False)
     _driver: Any = field(default=None, init=False, repr=False)
     _lock: Any = field(default_factory=RLock, init=False, repr=False)
     _lock_fd: int | None = field(default=None, init=False, repr=False)
+    _socket_path: str | None = field(default=None, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _snapshot_identity_needs_save: bool = field(default=False, init=False, repr=False)
+    #: Hash of a private copy's own bytes (RDB plus log) taken before any server opened it.
+    #: Set only for a copy made from a source with a marked log; see embedded_snapshot_sha256.
+    source_digest: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.path = Path(self.path).resolve()
@@ -447,6 +460,8 @@ class FalkorLiteRepository:
         fd = self._lock_fd
         if fd is None:
             return
+        _wl.drop_socket_dir(self._socket_path)
+        self._socket_path = None
         self._lock_fd = None
         try:
             if _fcntl is not None:
@@ -471,18 +486,28 @@ class FalkorLiteRepository:
                 require_current_falkor_runtime()
                 self._acquire_file_lock()
                 try:
+                    # A server left by a dead owner is stopped before any file decision (I4).
+                    _wl.stop_leftover(self.path)
+                    recover = _wl.prepare_open(self.path)
+                    _wl.allow_long_start()
+                    # Recorded before the server starts. Given a socket, redislite always starts
+                    # its own server and never attaches to one its registry names.
+                    self._socket_path = _wl.claim_server(self.path)
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
                     # The new server's socket file can exist just before it accepts connections, so
                     # opening retries. Connecting writes nothing; every later command must not retry.
-                    # The retries also apply while a large file loads: up to about a minute.
+                    # Connecting retries only while the socket is not up. A large file loading is
+                    # waited out by the server start timeout (allow_long_start, 300 s).
                     db = FalkorDB(
-                        str(self.path), retry=Retry(ConstantBackoff(0.05), 10), socket_timeout=None
+                        str(self.path),
+                        serverconfig=_wl.server_config(self.path, recover=recover),
+                        unix_socket_path=self._socket_path,
+                        retry=Retry(ConstantBackoff(0.05), 10),
+                        socket_timeout=None,
                     )
                     try:
                         db.client.set_retry(Retry(NoBackoff(), 0))
-                        db.client.execute_command(
-                            "GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS
-                        )
+                        self._configure_server(db.client, recover)
                     except BaseException:
                         with contextlib.suppress(Exception):  # keep the first error
                             db.close()
@@ -493,17 +518,47 @@ class FalkorLiteRepository:
                     raise
             return self._db
 
+    def _configure_server(self, client: Redis, recover: bool) -> None:
+        """Server settings, then the write log: used from the log, or built when wanted."""
+        client.execute_command("GRAPH.CONFIG", "SET", "TIMEOUT_MAX", SERVER_TIMEOUT_MAX_MS)
+        # Before the log is on, so it records each write's results, not query text to run again
+        # (randomUUID(), timestamp()).
+        client.execute_command("GRAPH.CONFIG", "SET", "EFFECTS_THRESHOLD", 0)
+        if recover:
+            logger.warning(
+                "the write log %s was used to open the store; the .rdb file was not. "
+                "A previous Menhir process did not close the store cleanly.",
+                _wl.log_path(self.path),
+            )
+            client.save()  # everything that reads the file (hash, copy) sees the recovered data
+            _wl.restore_periodic_saves(client)
+        elif self.write_log:
+            _wl.start_log(client, self.path)
+
     @contextmanager
     def frozen_snapshot_copy(self, destination: Path) -> Iterator[None]:
-        """Hold the offline source lock for the lifetime of the private copy."""
+        """Hold the offline source lock for the lifetime of the private copy.
+
+        Copies the write log too when it has a marker. Refuses while a server left by a dead
+        owner still runs; it does not stop that server.
+        """
         with self._lock:
             if self._db is not None:
                 raise RuntimeError("close the embedded graph before copying its snapshot")
             self._acquire_file_lock()
             try:
+                if _wl.find_leftover(self.path, settle_s=_wl.SETTLE_WAIT_S) is not None:
+                    raise _wl.leftover_alive_error(self.path)
+                with_log = _wl.has_marker(self.path)
+                if with_log and not self.path.is_file():
+                    raise _wl.missing_store_error(self.path)
                 if not self.path.is_file():
                     raise ValueError("the embedded snapshot must be an existing RDB file")
+                if with_log:
+                    _wl.check_log_manifest(self.path)  # before any file is written
                 shutil.copyfile(self.path, destination)
+                if with_log:  # the log holds writes the RDB does not; the copy needs it too
+                    _wl.copy_log(self.path, destination)
                 yield
             finally:
                 self._release_file_lock()
@@ -516,7 +571,7 @@ class FalkorLiteRepository:
                 self._acquire_file_lock()
                 if not self.path.is_file():
                     self._release_file_lock()
-                    raise ValueError("the embedded snapshot must be an existing RDB file")
+                    _require_store_file(self.path)
             client = self._get_db().client
             stored = client.get(key)
             if stored is None:
@@ -732,11 +787,49 @@ class FalkorLiteRepository:
         except Exception:
             logger.warning("could not disconnect other Falkor clients before close", exc_info=True)
 
+    def _close_with_log(self, force: bool) -> None:
+        """Final save, SHUTDOWN SAVE, then retire the log only if the save is proven on disk."""
+        client = self._db.client
+        previous: str | None = None
+        try:
+            previous = _wl.periodic_save_off(client)  # nothing else may rewrite the RDB now
+            client.save()
+            before = _wl.file_signature(self.path)
+        except BaseException:
+            if not force:
+                if previous is not None:
+                    _wl.periodic_save_restore(client, previous)  # still open and usable
+                raise
+            with contextlib.suppress(Exception):  # keep the first error
+                self._shutdown_and_release(client, None)
+            raise
+        self._shutdown_and_release(client, before)
+
+    def _shutdown_and_release(self, client: Redis, before: tuple[int, int, int] | None) -> None:
+        db = self._db
+        redis_dir, registry = db.client.redis_dir, db.client.settingregistryfile
+        try:
+            self._disconnect_other_clients()
+            saved = False
+            if before is not None:
+                saved = _wl.shutdown_saved(client)
+                _wl.retire_after_shutdown(self.path, before, saved)
+            else:
+                logger.warning("keeping the write log %s: the final save failed", _wl.log_path(self.path))
+            db.close()
+            _wl.finish_redislite_cleanup(client, redis_dir, registry)
+        finally:
+            self._release_file_lock()
+            self._closed = True
+
     def close(self, *, force: bool = False) -> None:
         with self._lock:
             if self._closed:
                 return
             if self._db is not None:
+                if _wl.has_log(self.path):
+                    self._close_with_log(force)
+                    return
                 # The final save and shutdown have no time limit on purpose; stopping the save
                 # would lose data.
                 if force:
@@ -762,11 +855,18 @@ class FalkorLiteRepository:
             self._closed = True
 
 
+def _require_store_file(path: Path) -> None:
+    if path.is_file():
+        return
+    if _wl.has_marker(path):
+        raise _wl.missing_store_error(path)
+    raise ValueError("the embedded snapshot must be an existing RDB file")
+
+
 @contextmanager
 def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLiteRepository]:
     try:
-        if not path.is_file():
-            raise ValueError("the embedded snapshot must be an existing RDB file")
+        _require_store_file(path)
         if not read_only:
             store = FalkorLiteRepository(path)
             try:
@@ -779,7 +879,11 @@ def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLit
         with TemporaryDirectory(prefix="menhir-rdb-") as directory:
             copy = Path(directory) / "snapshot.rdb"
             with FalkorLiteRepository(path).frozen_snapshot_copy(copy):
-                store = FalkorLiteRepository(copy)
+                # Taken from the copy's bytes before a server opens it: opening recovers the log and
+                # re-saves the RDB, whose bytes then differ from run to run (creation time).
+                digest = _wl.log_content_sha256(copy) if _wl.has_marker(copy) else None
+                store = FalkorLiteRepository(copy, write_log=False)  # a private read-only copy
+                store.source_digest = digest
                 try:
                     store.snapshot_store_identity(create=False)
                     yield store
@@ -789,24 +893,40 @@ def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLit
         raise ValueError("the embedded graph is in use; stop its runtime before retrying") from error
 
 
+def _refuse_old_store_files(path: Path) -> None:
+    """An old store's log or server at *path* would replace the RDB published there."""
+    if _wl.has_log(path):
+        raise ValueError(f"remove the old write log {_wl.log_path(path)} before creating {path}")
+    if _wl.find_leftover(path) is not None:
+        raise _wl.leftover_alive_error(path)
+
+
 def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
     """Publish a complete RDB without replacing an existing file."""
     if path.exists():
         raise ValueError("the destination RDB already exists")
+    _refuse_old_store_files(path)
     if not path.parent.is_dir():
         raise ValueError("create the destination directory before initializing the RDB")
     with TemporaryDirectory(prefix="menhir-rdb-", dir=path.parent) as directory:
         staged = Path(directory) / "snapshot.rdb"
         if source is not None:
-            if not source.is_file():
+            if not source.is_file() and not _wl.has_marker(source):
                 raise ValueError("the embedded source must be an existing RDB file")
             with FalkorLiteRepository(source).frozen_snapshot_copy(staged):
                 pass
-        store = FalkorLiteRepository(staged)
+        store = FalkorLiteRepository(staged, write_log=False)
         try:
             identity = store.snapshot_store_identity()
         finally:
             store.close(force=True)
+        if _wl.has_log(staged):
+            # The final save could not be confirmed, so the RDB may be incomplete.
+            raise OSError(
+                f"the staged store kept its write log {_wl.log_path(staged)}; "
+                "the RDB was not published because it may be incomplete"
+            )
+        _refuse_old_store_files(path)
         try:
             path.hardlink_to(staged)
         except FileExistsError:

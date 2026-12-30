@@ -505,14 +505,16 @@ def _copy_store_for_probe(store_path: Path, destination: Path) -> str | None:
     exception: a running owner is reported by the real probe, not as a copy failure.
     """
 
+    from menhir.infrastructure.falkor_write_log import LeftoverServerError, has_marker
     from menhir.infrastructure.graph_backend import copy_embedded_store
 
     try:
-        if not store_path.exists():
-            # Nothing to copy: the probe creates a new store at the scratch path.
+        if not store_path.exists() and not has_marker(store_path):
+            # Nothing to copy: the probe creates a new store at the scratch path. A write log
+            # with no RDB beside it is not "nothing": the copy reports it.
             return None
         copy_embedded_store(store_path, destination)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, LeftoverServerError) as exc:
         return f"copying embedded store {store_path} to a temporary directory for the check failed: {exc}"
     return None
 

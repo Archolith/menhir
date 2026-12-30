@@ -1209,9 +1209,11 @@ def copy_embedded_store(store_path: Path, destination: Path) -> None:
     import shutil
 
     from menhir.infrastructure.falkor import FalkorLiteRepository
+    from menhir.infrastructure.falkor_write_log import has_log
 
     source = FalkorLiteRepository(store_path)
-    if not source.lock_path.exists():
+    # A write log beside the store holds writes the RDB lacks: copy it too, under the lock.
+    if not source.lock_path.exists() and not has_log(store_path):
         # Every owner creates the lock file before opening the store, so none has it open;
         # taking the lock here would leave a new file behind.
         shutil.copyfile(store_path, destination)
@@ -1227,6 +1229,12 @@ def copy_embedded_store(store_path: Path, destination: Path) -> None:
 def embedded_snapshot_sha256(graph: FalkorLiteRepository) -> str:
     import hashlib
 
+    from menhir.infrastructure.falkor_write_log import has_log
+
+    if graph.source_digest is not None:
+        return graph.source_digest  # the source's own bytes, stable across runs
+    if has_log(graph.path):
+        graph.persist_snapshot()  # the RDB must hold what the log holds before it is hashed
     with graph.path.open("rb") as snapshot_file:
         return hashlib.file_digest(snapshot_file, "sha256").hexdigest()
 
@@ -1290,7 +1298,8 @@ def probe_falkor_connection(
 
     from menhir.infrastructure.falkor import FalkorLiteRepository
 
-    with FalkorLiteRepository(path=path, database=database) as repo:
+    # The probe only reads, so it starts no write log; a log with a marker is still recovered.
+    with FalkorLiteRepository(path=path, database=database, write_log=False) as repo:
         rows = repo.execute("RETURN 1 AS ok")
         ok = bool(rows and rows[0].get("ok") == 1)
         if ok and expected_embedding_dim is not None and health_out is not None:

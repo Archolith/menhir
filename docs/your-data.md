@@ -12,7 +12,7 @@ lists every store, how long it is kept, and how to remove it. Erasure is incompl
 | State directory | `MENHIR_STATE_DIR`, else `WORKSPACE_ROOT/.agent`, else `~/.menhir` |
 | Telemetry sidecar (SQLite) | `MENHIR_MCP_TELEMETRY_DB`, else `<state dir>/mcp_telemetry.db` |
 | Neo4j | `NEO4J_URI`, default `bolt://localhost:7687`. The bundled compose file keeps data in the `neo4j_data` volume. |
-| Embedded FalkorDB (only with `MENHIR_GRAPH_BACKEND=falkor`) | `MENHIR_FALKOR_PATH`, default `menhir.rdb` in the state directory. Where this page says Neo4j, the same stores are used. Retention and erase on FalkorDB have not been verified store by store, and leftovers on disk are unchecked (#1706). |
+| Embedded FalkorDB (only with `MENHIR_GRAPH_BACKEND=falkor`) | `MENHIR_FALKOR_PATH`, default `menhir.rdb` in the state directory. Beside it sits the write log folder `<file>.aof` (for `menhir.rdb`, `menhir.rdb.aof`). Where this page says Neo4j, the same stores are used. Deleted text can stay in that log until it is compacted or Menhir stops cleanly. Retention and erase on FalkorDB have not been verified store by store, and FalkorDB file clean-up is still issue #1706. |
 | Log files | `MENHIR_LOG_DIR`, default `<cwd>/logs` |
 | OAuth state | the `oauth_as_dir` setting, else `MENHIR_OAUTH_AS_DIR`, else the state directory |
 | Secrets (`.env`) | `ENV_FILE`, else `./.env`, else `<state dir>/.env` |

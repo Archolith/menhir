@@ -201,6 +201,17 @@ use the default embedded graph named `menhir`.
   paid for, then migrates under `--max-spend` exactly as on Bolt. Keep
   `--run-db`, `--journal-db`, the sidecar, and the manifest off the RDB paths;
   the command refuses an endpoint that aliases any of them.
+- Back up the embedded store with Menhir stopped. The store keeps a write log in the
+  folder `<file>.aof` beside the `.rdb`. A clean stop folds the log into the `.rdb` and
+  removes the folder, so it normally exists only while Menhir runs or after a crash.
+  After a crash that folder belongs to the store, so copy it along with the `.rdb`. To
+  restore an older `.rdb` after a crash, start Menhir and stop it once, so that no
+  database server is left running, then remove that folder if it is still there,
+  because the log wins over the `.rdb`. Also start and stop this version once after a
+  crash before going back to an older Menhir, which does not read the log. After a
+  process crash about the last second of writes can be lost, or more if the disk is
+  slow; a power cut was not tested. Opening the store needs free disk space for a
+  second copy of the data. FalkorDB stays experimental.
 
 ## What the gate checks
 

@@ -184,6 +184,47 @@ def test_forced_close_with_a_failed_save_still_disconnects_and_closes(tmp_path):
     assert repo._closed and repo._lock_fd is None
 
 
+def _store_with_write_log(tmp_path):
+    """A repository whose folder holds a write log with its marker, over a dead server."""
+    from menhir.infrastructure import falkor_write_log as wl
+
+    path = tmp_path / "graph.rdb"
+    path.write_bytes(b"rdb")
+    wl.log_path(path).mkdir()
+    wl.marker_path(path).write_text("{}")
+    repo = FalkorLiteRepository(path)
+    repo._acquire_file_lock()
+    return repo, wl
+
+
+@pytest.mark.online
+@pytest.mark.parametrize("force", [True, False])
+def test_close_over_a_dead_server_keeps_the_write_log(tmp_path, force):
+    pytest.importorskip("redis")
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    repo, wl = _store_with_write_log(tmp_path)
+    calls = []
+
+    def dead(*_args, **_kwargs):
+        raise RedisConnectionError("server is gone")
+
+    repo._db = SimpleNamespace(
+        client=SimpleNamespace(
+            config_get=dead, redis_dir=None, settingregistryfile=None, client_kill_filter=dead,
+        ),
+        close=lambda: calls.append("close"),
+    )
+    with pytest.raises(RedisConnectionError):
+        repo.close(force=force)
+    assert wl.has_marker(repo.path) and wl.log_path(repo.path).is_dir()
+    if force:
+        assert repo._closed and repo._lock_fd is None and calls == ["close"]
+    else:
+        assert not repo._closed and calls == []
+        repo._release_file_lock()
+
+
 def test_plain_close_with_a_failed_save_disconnects_nothing(tmp_path):
     calls = []
     repo = FalkorLiteRepository(tmp_path / "graph.rdb")
