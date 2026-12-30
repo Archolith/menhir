@@ -117,7 +117,7 @@ def lean_edges(
     selected = (f.rel_path for f in files if f.rel_path in paths)
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="lean-read") as pool:
         for batch in batched(selected, workers * 2):
-            cached = {path: memory.remembered("lean_outline", path) for path in batch}
+            cached = {path: memory.remembered("lean_outline_v2", path) for path in batch}
             reads = {
                 path: pool.submit(copy_context().run, read, root / path)
                 for path in batch if not cached[path] and workers > 1
@@ -132,7 +132,7 @@ def lean_edges(
                     except (OSError, ValueError):
                         unread.append(path)
                         continue
-                    memory.keep("lean_outline", path, (modules, entries))
+                    memory.keep("lean_outline_v2", path, (modules, entries))
                 symbols[path] = entries
                 prefix = package(path)
                 for module in dict.fromkeys(modules):

@@ -1085,3 +1085,7 @@ Concept id: `model.tests`
 `preference_key` groups matching statements within a namespace. `preference_json` carries
 scope and project evidence on episodes and candidate entities. Recall derives applicability
 from surviving evidence. Existing rows need no migration. Lifecycle scope and pin scope are unchanged.
+
+### Lean proof evidence
+
+Lean symbol observations optionally append a ninth value, the lowercase SHA-256 proof_hash. Do not treat this source fingerprint as compiler evidence. The project records proof_scan_generation, proof_claim, proof_artifact_generation, proof_artifact and proof_batch. A symbol records proof_state, proof_generation and proof_artifact. The repository reader returns absent for missing evidence, pending for an unverified declaration, stale for an ineligible snapshot or artifact mismatch, and current for verified direct local targets. Only current results include targets. Refresh is a complete transaction over a trusted local batch. It rejects annotated, external and statement links on replacement.

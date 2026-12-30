@@ -973,3 +973,7 @@ The project is in **post-v1 hardening** mode (M0-M7 complete):
 `add_preference` queues a normal memory. Scanner proposals enter through `add_candidate` and
 require review. Recall looks up scope for the final ranked hits and source episodes in one batch.
 A preference from another project is context only. Noticing telemetry remains separate.
+
+### Lean proof publication (#1880, #1881)
+
+The scanner fingerprints declaration source and module preamble. Single-step publication compares stored declarations even if the mtime is unchanged. Folder publication includes fingerprints in folder digests. An unchanged Lean symbol keeps its identity. A changed source loses outgoing proof evidence in the symbol transaction. A removed endpoint marks dependent callers pending. Only a trusted caller supplies compiled evidence to structure_proofs.publish_compiled_proofs. Use read_compiled_proof for freshness checks, including during incomplete publication. See tests/fixtures/lean_rescan for the opt-in Neo4j regression.

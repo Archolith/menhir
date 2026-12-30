@@ -163,6 +163,7 @@ class SymbolEntry:
     docstring: str              # first line of docstring, or ""
     parent: str                 # class name if method, else ""
     decorator: str = ""         # "property" | "classmethod" | "staticmethod" | ""
+    proof_hash: str = ""        # Lean source evidence, never proof text
 
 
 @dataclass
@@ -302,6 +303,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v27 (#1880, #1881): bind Lean declarations to their proof source.
 # v26 (#1864): index Lean theorem and lemma declarations as symbols.
 # v25 (#1864): include Lean imports and rescan projects truncated by the old local file cap.
 # v24 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
@@ -320,7 +322,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 26
+SCANNER_SCHEMA_VERSION = 27
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

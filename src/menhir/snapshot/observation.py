@@ -239,6 +239,7 @@ def _project(scan: ProjectScanResult) -> dict[str, Any]:
             [
                 s.file_path, s.name, s.parent, s.kind, s.line_no,
                 r(s.signature), r(s.docstring), r(s.decorator),
+                *([s.proof_hash] if s.proof_hash else []),
             ]
             for s in scan.symbols
         ),
@@ -336,6 +337,10 @@ def _validate(data: dict[str, Any]) -> None:
         rows = data[key]
         _require(isinstance(rows, list))
         for row in rows:
+            if key == "symbols" and isinstance(row, list) and len(row) == 9:
+                _require(row[3] in ("theorem", "lemma") and type(row[8]) is str)
+                _require(re.fullmatch("[0-9a-f]{64}", row[8]) is not None)
+                row = row[:8]
             _require(isinstance(row, list) and len(row) == len(columns))
             _require(all(_cell_ok(cell, kind) for cell, kind in zip(row, columns, strict=True)))
         _require(all(a <= b for a, b in zip(rows, rows[1:], strict=False)))
@@ -431,8 +436,9 @@ def observation_to_scan(data: dict[str, Any], *, name: str, root_path: str) -> P
                     docstring=docstring,
                     parent=parent,
                     decorator=decorator,
+                    proof_hash=extra[0] if extra else "",
                 )
-                for path, sym, parent, kind, line, signature, docstring, decorator in body["symbols"]
+                for path, sym, parent, kind, line, signature, docstring, decorator, *extra in body["symbols"]
             ],
             truncated_symbol_files=list(body["truncated"]),
             call_edges=[CallEdge(*row) for row in body["calls"]],

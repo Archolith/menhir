@@ -1,6 +1,7 @@
 """Source-level Lean declaration outlines. No file is compiled or evaluated."""
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Iterator
 
@@ -43,7 +44,14 @@ def _mask(text: str) -> str:
 
 def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
     """Record named theorem/lemma commands and their lexical namespace."""
-    text = _mask(source.removeprefix("\ufeff"))
+    source = source.removeprefix("\ufeff")
+    text = _mask(source)
+    starts = [m.start() for m in _COMMAND.finditer(text) if m[1] in ("theorem", "lemma")]
+    if not starts:
+        return
+    # Include module context, but do not taint a sibling with a previous proof's edit.
+    header = hashlib.sha256(source[:starts[0]].rstrip().encode())
+    ends = iter([*starts[1:], len(source)])
     scopes: list[tuple[str, str]] = []
     seen: set[str] = set()
     previous = 0
@@ -52,6 +60,7 @@ def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
         kind = command[1]
         start = command.end()
         if kind in ("theorem", "lemma"):
+            end = next(ends)
             while start < len(text) and text[start].isspace():
                 start += 1
         match = _QUALIFIED.match(text, start)
@@ -88,4 +97,7 @@ def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
             # Distinguish repeated private names rather than merging two source declarations.
             parent = f"{parent}@{line}"
         seen.add(key)
-        yield SymbolEntry(path, name, kind, line, f"{kind} {ident}", "", parent)
+        digest = header.copy()
+        digest.update(b"\0")
+        digest.update(source[command.start():end].strip().encode())
+        yield SymbolEntry(path, name, kind, line, f"{kind} {ident}", "", parent, proof_hash=digest.hexdigest())
