@@ -385,7 +385,7 @@ def _install_falkor_client_stubs(
 
 
 def _build_falkor_store(path: Path) -> FalkorLiteRepository:
-    return FalkorLiteRepository(path, database="menhir_test")
+    return FalkorLiteRepository(path, database="menhir_test", write_log=False)
 
 
 @dataclass

@@ -9,6 +9,7 @@ recovers from it. A log folder without its marker never wins over the ``.rdb``.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from menhir.infrastructure import falkor_write_log
 from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.falkor_write_log import (
     has_log,
@@ -28,12 +30,13 @@ from menhir.infrastructure.falkor_write_log import (
     log_path,
     marker_path,
 )
+from tests._temp_cleanup import remove_test_dir
 
 pytestmark = pytest.mark.online
 
 _DATABASE = "menhir_test"
 
-#: Seconds to wait after a write before a kill: the log fsyncs once a second.
+#: Seconds for a write to reach the log when the test cannot ask the server.
 _SYNC_WAIT_S = 1.5
 #: Seconds to wait for a killed process to be gone (a zombie no longer holds the socket or a lock).
 _EXIT_WAIT_S = 10.0
@@ -116,7 +119,8 @@ class _Servers:
         for pid in self._pids:
             _process_is_gone(self._psutil, pid)
         for directory in self._dirs:
-            shutil.rmtree(directory, ignore_errors=True)
+            if directory.exists():
+                remove_test_dir(directory)
         for registry in self._registries:
             registry.unlink(missing_ok=True)
 
@@ -141,6 +145,15 @@ def _open(
 
 def _server_pid(repo: FalkorLiteRepository) -> int:
     return int(repo._get_db().client.pid)
+
+
+def _wait_logged(repo: FalkorLiteRepository) -> None:
+    """Wait until every write is in the log file; a busy disk can hold them in memory for ~2 s."""
+    client = repo._get_db().client
+    deadline = time.monotonic() + 30
+    while int(client.info("persistence")["aof_buffer_length"]):
+        assert time.monotonic() < deadline, "the server never wrote its log buffer"
+        time.sleep(0.02)
 
 
 def _crash(repo: FalkorLiteRepository, psutil: Any) -> int:
@@ -213,7 +226,7 @@ def test_a_crashed_owner_keeps_every_write_including_server_generated_values(
         repo.execute("CREATE (:Stamp {uid: randomUUID(), at_ms: timestamp()})")
         stamp = _stamp(repo)
         assert stamp[0] and stamp[1] > 0
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(repo)
         _crash(repo, psutil)
 
         reopened = _open(path, servers)
@@ -291,7 +304,7 @@ def test_a_log_without_its_marker_falls_back_to_the_saved_data(tmp_path: Path) -
         repo = _open(path, servers)
         assert _keys(repo) == [1]
         _write(repo, 2)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(repo)
         _crash(repo, psutil)
         assert has_marker(path)
         marker_path(path).unlink()
@@ -337,7 +350,7 @@ def test_a_torn_last_log_record_costs_only_the_last_write(tmp_path: Path) -> Non
         repo = _open(path, servers)
         _write(repo, 1)
         _write(repo, 2)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(repo)
         _crash(repo, psutil)
 
         incr = max(log_path(path).glob("*.incr.aof"), key=lambda item: item.stat().st_size)
@@ -403,7 +416,7 @@ def test_a_failed_final_save_keeps_the_log_and_the_next_open_recovers(
         repo = _open(path, servers)
         assert _keys(repo) == [1]
         _write(repo, 2)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(repo)
         os.unlink(path)  # a non-empty folder of the store's name blocks the save's rename
         os.mkdir(path)
         (path / "in-the-way").write_text("no save can rename over a folder", encoding="utf-8")
@@ -414,7 +427,7 @@ def test_a_failed_final_save_keeps_the_log_and_the_next_open_recovers(
             assert not repo._closed
             _write(repo, 3)
             assert _keys(repo) == [1, 2, 3]
-            time.sleep(_SYNC_WAIT_S)
+            _wait_logged(repo)
             with pytest.raises(Exception):
                 repo.close(force=True)
         assert repo._closed is True
@@ -441,7 +454,8 @@ def test_two_stores_in_one_folder_each_recover_their_own_log(tmp_path: Path) -> 
         _write(first, 1)
         second = _open(second_path, servers)
         _write(second, 2)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(first)
+        _wait_logged(second)
         assert log_path(first_path) != log_path(second_path)
         _crash(first, psutil)
         _crash(second, psutil)
@@ -464,7 +478,7 @@ def test_a_store_name_with_a_space_and_a_double_quote_survives_a_crash(tmp_path:
     try:
         repo = _open(path, servers)
         _write(repo, 7)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(repo)
         _crash(repo, psutil)
         assert has_marker(path)
 
@@ -472,5 +486,207 @@ def test_a_store_name_with_a_space_and_a_double_quote_survives_a_crash(tmp_path:
         assert _keys(reopened) == [7]
         reopened.close()
         assert not has_log(path)
+    finally:
+        servers.cleanup()
+
+
+def _crash_and_reopen(path: Path, servers: _Servers, psutil: Any, after_crash: Any) -> None:
+    """Crash an owner, let *after_crash(pid, pidfile)* set the scene, then expect a normal open."""
+    repo = _open(path, servers)
+    _write(repo, 7)
+    _wait_logged(repo)
+    pidfile = Path(json.loads(Path(f"{path}.settings").read_text(encoding="utf-8"))["pidfile"])
+    pid = _crash(repo, psutil)
+    after_crash(pid, pidfile)
+    reopened = _open(path, servers)
+    assert _keys(reopened) == [7]
+    reopened.close()
+    assert not has_log(path)
+
+
+def test_a_dead_server_still_listed_as_a_zombie_does_not_block_the_next_open(tmp_path: Path) -> None:
+    """Nothing reaps the killed server, as in a container without an init process."""
+    psutil = _require_engine()
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    set_child_subreaper = 36
+    servers = _Servers(psutil)
+    dead: list[int] = []
+
+    def still_a_zombie(pid: int, _pidfile: Path) -> None:
+        dead.append(pid)
+        assert psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+
+    assert prctl(set_child_subreaper, 1, 0, 0, 0) == 0  # daemons become our children, never reaped
+    try:
+        _crash_and_reopen(tmp_path / "graph.rdb", servers, psutil, still_a_zombie)
+    finally:
+        prctl(set_child_subreaper, 0, 0, 0, 0)
+        for pid in dead:
+            os.waitpid(pid, 0)
+        servers.cleanup()
+
+
+def test_a_dead_servers_process_id_used_by_another_program_does_not_block_the_next_open(
+    tmp_path: Path,
+) -> None:
+    psutil = _require_engine()
+    servers = _Servers(psutil)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    pidfiles: list[Path] = []
+
+    def reuse_pid(_pid: int, pidfile: Path) -> None:
+        pidfiles.append(pidfile)
+        pidfile.write_text(f"{other.pid}\n", encoding="ascii")
+
+    try:
+        _crash_and_reopen(tmp_path / "graph.rdb", servers, psutil, reuse_pid)
+        assert other.poll() is None
+    finally:
+        for pidfile in pidfiles:  # redislite's exit handler kills the process this file names
+            pidfile.unlink(missing_ok=True)
+        other.kill()
+        other.wait()
+        servers.cleanup()
+
+
+def _run_owner(tmp_path: Path, path: Path, patch: str) -> str:
+    """Open the store in another process that *patch* makes die part-way; return what it printed."""
+    script = tmp_path / "dying_owner.py"
+    script.write_text(
+        "import json, os, signal, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "from redislite import client as redislite_client\n"
+        "from menhir.infrastructure import falkor_write_log as wl\n"
+        "from menhir.infrastructure.falkor import FalkorLiteRepository\n"
+        "def die():\n"
+        "    sys.stdout.flush()\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        f"{patch}\n"
+        "FalkorLiteRepository(Path(sys.argv[1]), database=sys.argv[2]).execute('RETURN 1')\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, str(script), str(path), _DATABASE],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=_REPORT_WAIT_S, check=False,
+    )
+    assert done.returncode == -signal.SIGKILL
+    return done.stdout
+
+
+def test_an_owner_killed_before_redislite_records_its_server_leaves_only_one_server(
+    tmp_path: Path,
+) -> None:
+    """The next owner stops that server; it must not run beside a second one on the same store."""
+    psutil = _require_engine()
+    path = tmp_path / "unrecorded.rdb"
+    servers = _Servers(psutil)
+    try:
+        repo = _open(path, servers)
+        _write(repo, 1)
+        repo.close()
+        _run_owner(tmp_path, path, "redislite_client.RedisMixin._save_setting_registry = lambda self: die()")
+        orphans = _valkey_servers_in(tmp_path, psutil)
+        assert len(orphans) == 1
+        servers.add_pid(orphans[0])
+
+        repo = _open(path, servers)
+        assert _valkey_servers_in(tmp_path, psutil) == [_server_pid(repo)]
+        _write(repo, 2)
+        repo.close()
+        assert _process_is_gone(psutil, orphans[0])
+        repo = _open(path, servers)
+        assert _keys(repo) == [1, 2]
+        repo.close()
+    finally:
+        servers.cleanup()
+
+
+def test_a_server_that_starts_after_its_owner_was_replaced_never_comes_up(tmp_path: Path) -> None:
+    """The dead owner's server command runs only once the next owner has the store."""
+    psutil = _require_engine()
+    path = tmp_path / "late.rdb"
+    servers = _Servers(psutil)
+    try:
+        repo = _open(path, servers)
+        _write(repo, 1)
+        repo.close()
+        printed = _run_owner(
+            tmp_path,
+            path,
+            "redislite_client.subprocess.call = lambda command: (print(json.dumps(command)), die())",
+        )
+        repo = _open(path, servers)
+        subprocess.run(json.loads(printed), stdout=subprocess.DEVNULL, timeout=30, check=False)
+        deadline = time.monotonic() + _EXIT_WAIT_S
+        while _valkey_servers_in(tmp_path, psutil) != [_server_pid(repo)]:
+            assert time.monotonic() < deadline, "a second server runs on the store"
+            time.sleep(0.05)
+        _write(repo, 2)
+        repo.close()
+        repo = _open(path, servers)
+        assert _keys(repo) == [1, 2]
+        repo.close()
+    finally:
+        servers.cleanup()
+
+
+def test_an_owner_killed_during_the_first_log_build_does_not_block_the_next_open(
+    tmp_path: Path,
+) -> None:
+    """The server refuses to exit while it builds its first log, so the next open waits for it."""
+    psutil = _require_engine()
+    path = tmp_path / "building.rdb"
+    servers = _Servers(psutil)
+    try:
+        repo = _open(path, servers, write_log=False)
+        _write(repo, 1)
+        for k in range(50):
+            repo._get_db().client.set(f"key{k}", "value")
+        repo.close()
+        _run_owner(
+            tmp_path,
+            path,
+            "def start(client, _path):\n"
+            "    client.config_set('rdb-key-save-delay', '40000')\n"
+            "    client.config_set('appendonly', 'yes')\n"
+            "    die()\n"
+            "wl.start_log = start",
+        )
+        for pid in _valkey_servers_in(tmp_path, psutil):
+            servers.add_pid(pid)
+        repo = _open(path, servers)
+        assert _keys(repo) == [1]
+        repo.close()
+    finally:
+        servers.cleanup()
+
+
+def test_a_long_log_load_does_not_make_the_recovery_save_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A load longer than a save interval must not start a background save that blocks our SAVE."""
+    psutil = _require_engine()
+    path = tmp_path / "slow.rdb"
+    servers = _Servers(psutil)
+    real = falkor_write_log.server_config
+    try:
+        repo = _open(path, servers)
+        for k in range(5):
+            _write(repo, k)
+        schedule = repo._get_db().client.config_get("save")
+        _wait_logged(repo)
+        _crash(repo, psutil)
+
+        def slow_load(store: Path, *, recover: bool) -> dict[str, Any]:
+            # One write in one second would start a save here, as 1000 in 15 s do by default.
+            config = real(store, recover=recover)
+            config.setdefault("save", "1 1")
+            return {**config, "key-load-delay": "1500000", "rdb-key-save-delay": "500000"}
+
+        monkeypatch.setattr(falkor_write_log, "server_config", slow_load)
+        repo = _open(path, servers)
+        assert _keys(repo) == [0, 1, 2, 3, 4]
+        assert repo._get_db().client.config_get("save") == schedule
+        repo.close()
     finally:
         servers.cleanup()

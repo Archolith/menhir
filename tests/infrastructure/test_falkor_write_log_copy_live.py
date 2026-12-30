@@ -47,6 +47,7 @@ from menhir.infrastructure.graph_backend import (
     copy_embedded_store,
     embedded_snapshot_sha256,
 )
+from tests._temp_cleanup import remove_test_dir
 
 pytestmark = pytest.mark.online
 
@@ -54,8 +55,6 @@ _DATABASE = "menhir_test"
 #: ``open_embedded_snapshot`` reads the repository's default graph, so its store is written there.
 _EMBEDDED_DATABASE = "menhir"
 
-#: Seconds to wait after a write before a kill: the log fsyncs once a second.
-_SYNC_WAIT_S = 1.5
 #: Seconds to wait for a killed process to be gone (a zombie no longer holds the socket or a lock).
 _EXIT_WAIT_S = 10.0
 #: Seconds the child owner process may take to start its server and print the pids.
@@ -164,7 +163,8 @@ class _Servers:
         for pid in [*self._pids, *strays]:
             _process_is_gone(self._psutil, pid)
         for directory in self._dirs:
-            shutil.rmtree(directory, ignore_errors=True)
+            if directory.exists():
+                remove_test_dir(directory)
         for registry in self._registries:
             registry.unlink(missing_ok=True)
 
@@ -180,6 +180,15 @@ def _open(
 
 def _server_pid(repo: FalkorLiteRepository) -> int:
     return int(repo._get_db().client.pid)
+
+
+def _wait_logged(repo: FalkorLiteRepository) -> None:
+    """Wait until every write is in the log file; a busy disk can hold them in memory for ~2 s."""
+    client = repo._get_db().client
+    deadline = time.monotonic() + 30
+    while int(client.info("persistence")["aof_buffer_length"]):
+        assert time.monotonic() < deadline, "the server never wrote its log buffer"
+        time.sleep(0.02)
 
 
 def _crash(repo: FalkorLiteRepository, psutil: Any) -> int:
@@ -212,7 +221,7 @@ def _crashed_store(
     repo.snapshot_store_identity()  # saves the ``.rdb`` here, so the writes below live only in the log
     _write(repo, 1)
     _write(repo, 2)
-    time.sleep(_SYNC_WAIT_S)
+    _wait_logged(repo)
     _crash(repo, psutil)
 
 
@@ -389,7 +398,7 @@ def test_a_second_crash_keeps_both_sessions_writes(tmp_path: Path) -> None:
         assert _keys(second) == [1, 2]
         _write(second, 3)
         _write(second, 4)
-        time.sleep(_SYNC_WAIT_S)
+        _wait_logged(second)
         _crash(second, psutil)
         assert has_marker(path)
 
@@ -576,5 +585,25 @@ def test_a_read_only_replay_hashes_the_same_on_every_run(tmp_path: Path) -> None
         with open_embedded_snapshot(clean, read_only=True) as replay:
             assert _keys(replay) == [1]
             assert embedded_snapshot_sha256(replay) == expected_rdb
+    finally:
+        servers.cleanup()
+
+
+def test_publishing_beside_an_old_write_log_is_refused(tmp_path: Path) -> None:
+    """The next open would trust the old log and throw the newly published store away."""
+    psutil = _require_engine()
+    path = tmp_path / "old.rdb"
+    servers = _Servers(psutil, tmp_path)
+    try:
+        repo = _open(path, servers)
+        _write(repo, 1)
+        _wait_logged(repo)
+        _crash(repo, psutil)
+        path.unlink()
+        before = _store_files(path)
+        with pytest.raises(ValueError, match="remove the old write log"):
+            initialize_embedded_snapshot(path)
+        assert _store_files(path) == before
+        assert not path.exists()
     finally:
         servers.cleanup()

@@ -406,7 +406,8 @@ class FalkorLiteRepository:
 
     path: Path
     database: str = "menhir"
-    #: Keep an append-only log beside the RDB so a crash loses at most about a second of writes.
+    #: Keep an append-only log beside the RDB so a crash loses about the last second of writes
+    #: (more if the disk is slow).
     #: False starts none; a log with a marker is still recovered.
     write_log: bool = True
     fence_locks: NamespaceFenceLocks = field(default_factory=NamespaceFenceLocks, init=False, repr=False)
@@ -414,6 +415,7 @@ class FalkorLiteRepository:
     _driver: Any = field(default=None, init=False, repr=False)
     _lock: Any = field(default_factory=RLock, init=False, repr=False)
     _lock_fd: int | None = field(default=None, init=False, repr=False)
+    _socket_path: str | None = field(default=None, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _snapshot_identity_needs_save: bool = field(default=False, init=False, repr=False)
     #: Hash of a private copy's own bytes (RDB plus log) taken before any server opened it.
@@ -458,6 +460,8 @@ class FalkorLiteRepository:
         fd = self._lock_fd
         if fd is None:
             return
+        _wl.drop_socket_dir(self._socket_path)
+        self._socket_path = None
         self._lock_fd = None
         try:
             if _fcntl is not None:
@@ -486,6 +490,9 @@ class FalkorLiteRepository:
                     _wl.stop_leftover(self.path)
                     recover = _wl.prepare_open(self.path)
                     _wl.allow_long_start()
+                    # Recorded before the server starts. Given a socket, redislite always starts
+                    # its own server and never attaches to one its registry names.
+                    self._socket_path = _wl.claim_server(self.path)
                     # redis-py defaults to 5 s, which gives up on a statement the server still runs.
                     # The new server's socket file can exist just before it accepts connections, so
                     # opening retries. Connecting writes nothing; every later command must not retry.
@@ -494,6 +501,7 @@ class FalkorLiteRepository:
                     db = FalkorDB(
                         str(self.path),
                         serverconfig=_wl.server_config(self.path, recover=recover),
+                        unix_socket_path=self._socket_path,
                         retry=Retry(ConstantBackoff(0.05), 10),
                         socket_timeout=None,
                     )
@@ -523,6 +531,7 @@ class FalkorLiteRepository:
                 _wl.log_path(self.path),
             )
             client.save()  # everything that reads the file (hash, copy) sees the recovered data
+            _wl.restore_periodic_saves(client)
         elif self.write_log:
             _wl.start_log(client, self.path)
 
@@ -884,10 +893,19 @@ def open_embedded_snapshot(path: Path, *, read_only: bool) -> Iterator[FalkorLit
         raise ValueError("the embedded graph is in use; stop its runtime before retrying") from error
 
 
+def _refuse_old_store_files(path: Path) -> None:
+    """An old store's log or server at *path* would replace the RDB published there."""
+    if _wl.has_log(path):
+        raise ValueError(f"remove the old write log {_wl.log_path(path)} before creating {path}")
+    if _wl.find_leftover(path) is not None:
+        raise _wl.leftover_alive_error(path)
+
+
 def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> tuple[str, str]:
     """Publish a complete RDB without replacing an existing file."""
     if path.exists():
         raise ValueError("the destination RDB already exists")
+    _refuse_old_store_files(path)
     if not path.parent.is_dir():
         raise ValueError("create the destination directory before initializing the RDB")
     with TemporaryDirectory(prefix="menhir-rdb-", dir=path.parent) as directory:
@@ -908,6 +926,7 @@ def initialize_embedded_snapshot(path: Path, *, source: Path | None = None) -> t
                 f"the staged store kept its write log {_wl.log_path(staged)}; "
                 "the RDB was not published because it may be incomplete"
             )
+        _refuse_old_store_files(path)
         try:
             path.hardlink_to(staged)
         except FileExistsError:

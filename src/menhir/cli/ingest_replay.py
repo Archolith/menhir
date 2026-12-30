@@ -28,6 +28,7 @@ import typer
 
 from menhir.cli.ingest_plan import _invalid_manifest
 from menhir.cli.replay_endpoint import parse_replay_endpoint, same_path
+from menhir.infrastructure.falkor_write_log import LeftoverServerError, WriteLogError
 from menhir.infrastructure.graph_backend import (
     GraphBackend,
     build_graph_backend,
@@ -559,7 +560,7 @@ def _run(
     except (svc.ReplayRefused, ia.ApplyRefused, IngestApplyRunError) as refused:
         typer.echo(f"Refused: {refused}", err=True)
         return 2
-    except (ImportError, ValueError) as error:
+    except (ImportError, ValueError, LeftoverServerError, WriteLogError) as error:
         if source_endpoint.embedded_path is None and target_endpoint.embedded_path is None:
             raise
         detail = "install FalkorDBLite to use embedded endpoints" if isinstance(error, ImportError) else str(error)

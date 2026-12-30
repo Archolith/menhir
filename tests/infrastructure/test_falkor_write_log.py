@@ -1,4 +1,7 @@
-"""Offline tests for the write-log leftover-server handling (no engine needed)."""
+"""Write-log leftover-server handling, without an engine.
+
+Marked online because they need the redis client, which only that CI environment installs.
+"""
 
 from __future__ import annotations
 
@@ -8,11 +11,15 @@ import socket
 from pathlib import Path
 
 import pytest
-import redis
 
 from menhir.infrastructure import falkor_write_log as wl
 
-pytestmark = pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="unix sockets")
+redis = pytest.importorskip("redis")
+
+pytestmark = [
+    pytest.mark.online,
+    pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="unix sockets"),
+]
 
 
 class _FakeSocket:
@@ -132,6 +139,18 @@ def test_a_manifest_without_data_files_is_refused(tmp_path: Path, manifest: byte
     assert _tree(tmp_path) == before
 
 
+def test_a_manifest_naming_an_empty_base_file_is_refused(tmp_path: Path) -> None:
+    path = _store(tmp_path, None)
+    wl.log_path(path).mkdir()
+    (wl.log_path(path) / wl.MANIFEST_NAME).write_text("file a.1.base.rdb seq 1 type b\n", encoding="utf-8")
+    (wl.log_path(path) / "a.1.base.rdb").touch()
+    wl.write_marker(path)
+    before = _tree(tmp_path)
+    with pytest.raises(wl.WriteLogDamaged, match="is empty"):
+        wl.prepare_open(path)
+    assert _tree(tmp_path) == before
+
+
 class _Client:
     """Fails with a connection error at one step: ping, info or shutdown."""
 
@@ -139,6 +158,7 @@ class _Client:
         self.fail_at = fail_at
         self.error = error or redis.exceptions.ConnectionError("lost")
         self.calls: list[str] = []
+        self.config: dict[str, str] = {}
 
     def _step(self, name: str) -> None:
         self.calls.append(name)
@@ -152,6 +172,9 @@ class _Client:
     def info(self, _section: str) -> dict[str, int]:
         self._step("info")
         return {"process_id": 4242}
+
+    def config_get(self, *_names: str) -> dict[str, str]:
+        return self.config
 
     def shutdown(self, save: bool = False) -> None:
         assert save
@@ -170,6 +193,7 @@ def _stop(
     process_gone: bool = True,
 ) -> Path:
     path = _store(tmp_path, _registry())
+    client.config = {"dir": str(tmp_path), "dbfilename": path.name}
     monkeypatch.setattr(redis, "Redis", lambda **_k: client)
     monkeypatch.setattr(wl, "process_gone", lambda *_a, **_k: process_gone)
     monkeypatch.setattr(wl, "EXIT_WAIT_S", 0.0)
@@ -216,6 +240,16 @@ def test_a_refused_shutdown_raises_and_names_the_process(
     path = _stop(tmp_path, monkeypatch, client, [wl.ACCEPTS, wl.GONE])
     with pytest.raises(wl.LeftoverServerError, match=r"process 4242 by hand, then start Menhir again"):
         wl.stop_leftover(path)
+
+
+def test_a_copied_registry_never_stops_another_stores_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _Client("none")
+    path = _stop(tmp_path, monkeypatch, client, [wl.ACCEPTS])
+    client.config = {"dir": str(tmp_path.parent), "dbfilename": path.name}
+    wl.stop_leftover(path)
+    assert "shutdown" not in client.calls
 
 
 def test_an_exit_that_leaves_the_process_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

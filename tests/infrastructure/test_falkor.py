@@ -197,8 +197,10 @@ def _store_with_write_log(tmp_path):
     return repo, wl
 
 
+@pytest.mark.online
 @pytest.mark.parametrize("force", [True, False])
 def test_close_over_a_dead_server_keeps_the_write_log(tmp_path, force):
+    pytest.importorskip("redis")
     from redis.exceptions import ConnectionError as RedisConnectionError
 
     repo, wl = _store_with_write_log(tmp_path)

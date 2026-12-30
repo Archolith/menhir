@@ -855,7 +855,7 @@ def test_falkor_graphiti_driver_installs_the_search_operations(
 
     seen: dict[str, Any] = {}
     _falkor_offline_pieces(monkeypatch, seen)
-    store = FalkorLiteRepository(tmp_path / "graph.rdb", database="menhir_test")
+    store = FalkorLiteRepository(tmp_path / "graph.rdb", database="menhir_test", write_log=False)
     try:
         driver = store.graphiti_driver()
         assert isinstance(driver.search_ops, MenhirSearchOperations)

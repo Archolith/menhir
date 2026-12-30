@@ -21,6 +21,7 @@ import os
 import shlex
 import shutil
 import socket
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -103,7 +104,17 @@ def server_config(path: Path, *, recover: bool) -> dict[str, str]:
     config = {"appenddirname": config_quote(log_path(path).name), "appendfsync": "everysec"}
     if recover:
         config["appendonly"] = "yes"
+        # No periodic save during recovery: one started right after a long load makes the
+        # recovery's own SAVE fail. ``restore_periodic_saves`` turns them on again.
+        config["save"] = '""'
     return config
+
+
+def restore_periodic_saves(client: Redis) -> None:
+    """Put back redislite's save schedule, which ``server_config`` leaves out when recovering."""
+    from redislite.configuration import DEFAULT_REDIS_SETTINGS
+
+    client.config_set("save", " ".join(DEFAULT_REDIS_SETTINGS["save"]))
 
 
 def allow_long_start() -> None:
@@ -190,11 +201,20 @@ class WriteLogDamaged(ValueError):
 MANIFEST_NAME = "appendonly.aof.manifest"
 
 
+def _data_file_problem(file: Path, kind: str) -> str | None:
+    if not file.is_file():
+        return f"the file {file.name} listed in its manifest is missing"
+    if kind == "b" and not file.stat().st_size:
+        return f"the base file {file.name} is empty"
+    return None
+
+
 def check_log_manifest(path: Path) -> None:
     """Refuse (changing nothing) unless LOG has a non-empty manifest and the files it needs.
 
     Without a manifest the server opens an EMPTY graph and the next clean close overwrites the
-    good RDB. Files of type b (base) and i (incremental) must exist; type h (history) may not.
+    good RDB; an empty base file does the same. Files of type b (base) and i (incremental) must
+    exist, and a base must have content; type h (history) may be missing.
     """
     folder = log_path(path)
     problem = None
@@ -218,8 +238,7 @@ def check_log_manifest(path: Path) -> None:
         name, kind = fields.get("file"), fields.get("type")
         if name and kind in ("b", "i"):
             listed += 1
-            if not (folder / name).is_file():
-                problem = f"the file {name} listed in its manifest is missing"
+            problem = _data_file_problem(folder / name, kind)
     if problem is None and not listed:
         problem = f"its manifest {MANIFEST_NAME} lists no data files"
     if problem:
@@ -321,6 +340,15 @@ def start_log(client: Redis, path: Path) -> None:
 
 
 # --- a server left by a dead owner -----------------------------------------------------------
+#
+# The registry names the next server's socket BEFORE that server starts (``claim_server``), so an
+# owner killed at any point leaves a record of the server it may have started. The socket's folder
+# is private to one start: once it is moved away, a server that has not opened its socket yet
+# cannot, and exits without loading or saving (``_fence_claim``).
+
+SOCKET_DIR_PREFIX = "menhir-falkor-"
+#: Seconds for a server that has created its socket file to start listening on it.
+LISTEN_WAIT_S = 0.2
 
 
 @dataclass(frozen=True)
@@ -356,6 +384,52 @@ def _read_registry(path: Path) -> dict[str, Any] | None:
             f"{path.name}, then remove {settings}; no file was changed."
         )
     return data
+
+
+def claim_server(path: Path) -> str:
+    """Record the socket the next server will use, before it starts; return the socket path.
+
+    Call only under the store lock and after ``stop_leftover``: it replaces the old record.
+    """
+    socket_path = str(Path(tempfile.mkdtemp(prefix=SOCKET_DIR_PREFIX)) / "s")
+    record = {"pidfile": "", "unixsocket": socket_path, "dbdir": str(path.parent), "dbfilename": path.name}
+    settings = _settings_file(path)
+    temp = settings.with_name(settings.name + ".tmp")
+    temp.write_text(json.dumps(record), encoding="utf-8")
+    temp.chmod(0o600)
+    temp.replace(settings)
+    return socket_path
+
+
+def drop_socket_dir(socket_path: str | None) -> None:
+    """Remove a stopped server's socket folder; one that still holds a socket file is kept."""
+    if socket_path and Path(socket_path).parent.name.startswith(SOCKET_DIR_PREFIX):
+        with contextlib.suppress(OSError):
+            Path(socket_path).parent.rmdir()
+
+
+def _fence_claim(path: Path) -> bool:
+    """Stop a recorded server that is not up yet from ever starting; False if it is up after all."""
+    data = _read_registry(path) or {}
+    if (data.get("dbdir"), data.get("dbfilename")) != (str(path.parent), path.name):
+        return True  # copied from another store: that store's server is not ours to stop
+    sock = Path(str(data.get("unixsocket") or ""))
+    folder = sock.parent
+    if not folder.name.startswith(SOCKET_DIR_PREFIX):
+        return True
+    fenced = folder.with_name(folder.name + ".old")
+    try:
+        folder.rename(fenced)
+    except FileNotFoundError:
+        return True
+    moved = fenced / sock.name
+    if moved.exists():
+        time.sleep(LISTEN_WAIT_S)
+        if socket_state(str(moved)) != GONE:
+            fenced.rename(folder)
+            return False
+    shutil.rmtree(fenced, ignore_errors=True)
+    return True
 
 
 ACCEPTS = "accepts"
@@ -421,6 +495,16 @@ def leftover_alive_error(path: Path) -> ValueError:
     )
 
 
+def _serves(client: Redis, path: Path) -> bool:
+    """Whether the server has *path* open; a copied registry names another store's server."""
+    config = client.config_get("dir", "dbfilename")
+    try:
+        same_dir = os.path.samefile(config["dir"], path.parent)
+    except FileNotFoundError:
+        return False
+    return same_dir and config["dbfilename"] == path.name
+
+
 def _server_pid(client: Redis) -> int:
     return int(client.info("server")["process_id"])
 
@@ -464,6 +548,7 @@ def _forget_leftover(leftover: Leftover) -> None:
     pidfile = Path(leftover.pidfile) if leftover.pidfile else None
     if pidfile is not None and pidfile.name == "redis.pid" and (pidfile.parent / "redis.config").is_file():
         shutil.rmtree(pidfile.parent, ignore_errors=True)
+    drop_socket_dir(leftover.socket_path)
     with contextlib.suppress(OSError):
         leftover.registry.unlink()
 
@@ -471,20 +556,29 @@ def _forget_leftover(leftover: Leftover) -> None:
 def stop_leftover(path: Path) -> None:
     """Stop a live server left by a dead owner, with SAVE and without FORCE; never kill it.
 
-    Waits while it loads, then SHUTDOWN SAVE and waits for the process and socket to go. If it
-    cannot be stopped, raises and touches no file.
+    Waits while it loads or builds its first log (it refuses to exit during that), then
+    SHUTDOWN SAVE and waits for the process and socket to go. If it cannot be stopped, raises
+    and touches no file. A dead server's registry stays until ``claim_server`` replaces it.
     """
     leftover = find_leftover(path)
+    if leftover is None and not _fence_claim(path):
+        leftover = find_leftover(path)
     if leftover is None:
         return
     import redis
 
-    client = redis.Redis(unix_socket_path=leftover.socket_path, socket_timeout=None)
+    client = redis.Redis(
+        unix_socket_path=leftover.socket_path, socket_timeout=None, decode_responses=True
+    )
     pid: int | None = None
     try:
         try:
             _wait_while_loading(client, LEFTOVER_LOAD_WAIT_S)
+            if not _serves(client, path):
+                return
             pid = _server_pid(client)
+            with contextlib.suppress(WriteLogError):
+                _wait_for_log_build(client)
             client.shutdown(save=True)
         except redis.exceptions.ConnectionError:
             pass  # success closes the connection; a lost one is judged by the checks below

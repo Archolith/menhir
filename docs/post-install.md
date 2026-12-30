@@ -89,11 +89,14 @@ folds the log into the `.rdb` and removes the folder, so it normally exists only
 or after a crash. After a crash the folder belongs to the store: keep both together.
 
 Back up the store with Menhir stopped, and copy the folder, if there is one, along with the
-`.rdb`. To restore an older `.rdb`, remove that folder first, because the log wins over the `.rdb`.
+`.rdb`. To restore an older `.rdb` after a crash, start Menhir and stop it once, so that no database
+server is left running, then remove that folder if it is still there, because the log wins over
+the `.rdb`. Also start and stop this version once after a crash before you go back to an older
+Menhir, which does not read the log.
 
-After a process crash at most about the last second of writes can be lost; a power cut was not
-tested. Opening the store needs free disk space for a second copy of the data. FalkorDB stays
-experimental.
+After a process crash about the last second of writes can be lost, or more if the disk is slow; a
+power cut was not tested. Opening the store needs free disk space for a second copy of the data.
+FalkorDB stays experimental.
 
 ### Optional FalkorDBLite extra and third-party licenses
 
