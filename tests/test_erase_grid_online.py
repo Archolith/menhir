@@ -354,6 +354,9 @@ def _outcome_map(
     }
 
 
+# Planning the memory-delete statement for the first time costs over 20 s of CPU, and CI shares its
+# CPUs between three databases and the test workers, so the usual 60 s is not enough.
+@pytest.mark.timeout(240)
 @pytest.mark.online
 @pytest.mark.parametrize("erase_kind,scenario", _SCENARIOS)
 def test_erase_grid_scenario(rig: _Rig, erase_kind: str, scenario: str) -> None:
