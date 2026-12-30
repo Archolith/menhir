@@ -26,6 +26,8 @@ from .registry import (
     validate_registry,
 )
 from .report import build_impact, build_report, render_impact_text, render_markdown
+from .unwired import build_unwired
+from .unwired import render_text as render_unwired_text
 from .verification import attach_result, dependencies
 
 
@@ -124,6 +126,10 @@ def build_parser() -> argparse.ArgumentParser:
     scope = sub.add_parser("scope", help="Show one review unit with tests, invariants and callers to inspect")
     scope.add_argument("unit_id")
     scope.add_argument("--format", choices=("text", "json"), default="text")
+
+    unwired = sub.add_parser("unwired", help="List candidate unused symbols owned by units (leads, not findings)")
+    unwired.add_argument("units", nargs="*", metavar="Sx.y.z", help="Unit IDs to inspect (default: all units)")
+    unwired.add_argument("--format", choices=("text", "json"), default="text")
 
     proposal = sub.add_parser("baseline-proposal", help="Emit proposed baseline changes to stdout; never writes a file")
     proposal.add_argument("--format", choices=("text", "json"), default="text")
@@ -252,6 +258,25 @@ def main(argv: list[str] | None = None) -> int:
             _dump_json(scope_payload)
         else:
             _scope_text(scope_payload)
+        return 0
+
+    if args.command == "unwired":
+        try:
+            data = load_registry(inventory)
+        except GitEvidenceError as exc:
+            sys.stderr.write(f"error: {exc}\n")
+            return 2
+        known = ", ".join(sorted(data.units_by_id)) or "(none)"
+        for unit_id in args.units:
+            if unit_id not in data.units_by_id:
+                sys.stderr.write(f"error: unknown unit {unit_id!r}; known units: {known}\n")
+                return 2
+        unit_ids = list(args.units) if args.units else sorted(data.units_by_id)
+        payload = build_unwired(inventory, data, unit_ids)
+        if args.format == "json":
+            _dump_json(payload)
+        else:
+            _write(render_unwired_text(payload))
         return 0
 
     if args.command == "snapshot":

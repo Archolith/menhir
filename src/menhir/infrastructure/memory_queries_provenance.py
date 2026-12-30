@@ -1258,8 +1258,9 @@ class MemoryProvenanceMixin(MemoryQueryBase):
         # CF-247: retain the shared typed edge set used by the reinforcement writer.
         # Canonical orientation removes the reverse traversal without merging distinct
         # parallel relationships (DISTINCT retains the physical relationship variable).
+        # The :Entity labels let the uuid index apply; without them every node is scanned.
         query = f"""
-            MATCH (a)-[r:{adjacency_edge_pattern()}]-(b)
+            MATCH (a:Entity)-[r:{adjacency_edge_pattern()}]-(b:Entity)
             WHERE a.uuid IN $candidate_uuids AND b.uuid IN $candidate_uuids
               AND toString(a.uuid) < toString(b.uuid)
               AND {verified_memory_scope_cypher("a")}

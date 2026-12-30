@@ -8,7 +8,21 @@ from pathlib import Path
 
 import pytest
 
-from ._factory import AUTHORITY, OTHER, OWNED, build_repo, commit_all, head_sha, run_git, stage, write_file
+from ._factory import (
+    AUTHORITY,
+    OTHER,
+    OWNED,
+    build_repo,
+    commit_all,
+    head_sha,
+    load_json,
+    run_git,
+    save_json,
+    stage,
+    write_file,
+)
+from .test_evidence import add_reachability, coverage_for, unwired_entry
+from .test_evidence import write_record as write_evidence_record
 from scripts.section_audit.__main__ import main as cli_main
 from scripts.section_audit.evidence import build_snapshot, load_records, validate_records
 from scripts.section_audit.inventory import build_inventory
@@ -187,3 +201,150 @@ def test_malformed_record_blocks_report(tmp_path: Path, capsys: pytest.CaptureFi
     loaded = load_records(build_inventory(root))
     assert any(r.data and r.data.get("review_uuid") == record_uuid for r in loaded.records)
     assert validate_records(build_inventory(root), load_registry(build_inventory(root)), loaded)
+
+
+def set_unwired(root: Path, record_uuid: str, unwired_code: list[dict[str, object]]) -> None:
+    rel = f".agent/audit/records/{record_uuid}.json"
+    record = load_json(root, rel)
+    record["unwired_code"] = unwired_code
+    save_json(root, rel, record)
+    stage(root, rel)
+    commit_all(root, "update unwired code")
+
+
+def test_unwired_entries_shown_in_coverage_and_markdown(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    record_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(root, record_uuid, [unwired_entry()])
+    coverage = coverage_for(root)
+    expected = [
+        {
+            "unit": "S1.3.5",
+            "review_uuid": record_uuid,
+            "state": "current",
+            "symbol": f"{OWNED}#run_owned",
+            "reachability": "UNWIRED",
+            "evidence": "grep found no caller",
+            "disposition": "undecided",
+            "reason": "needs owner decision",
+        }
+    ]
+    assert coverage["unwired_code"] == {"units_recorded": 1, "units_total": 2, "entries": expected}
+    payload, diags = build_report(build_inventory(root))
+    assert diags == []
+    assert payload is not None
+    assert payload["coverage"]["unwired_code"] == coverage["unwired_code"]
+    markdown = render_markdown(payload)
+    assert "## Unwired code" in markdown
+    assert "Recorded for 1 of 2 units." in markdown
+    assert "| Unit | Symbol | Reachability | Disposition | Reason | A01 state |" in markdown
+    assert (
+        f"| S1.3.5 | {OWNED}#run_owned | UNWIRED | undecided | needs owner decision | current |"
+        in markdown.splitlines()
+    )
+
+
+def test_unit_with_a01_record_but_no_unwired_field_is_not_recorded(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    write_evidence_record(root, "S1.3.5", ["A01"])
+    coverage = coverage_for(root)
+    assert coverage["unwired_code"] == {"units_recorded": 0, "units_total": 2, "entries": []}
+    payload, diags = build_report(build_inventory(root))
+    assert diags == []
+    assert payload is not None
+    markdown = render_markdown(payload)
+    assert "Recorded for 0 of 2 units." in markdown
+    assert "| Unit | Symbol |" not in markdown
+
+
+def test_empty_unwired_list_is_recorded_without_table(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    record_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(root, record_uuid, [])
+    coverage = coverage_for(root)
+    assert coverage["unwired_code"] == {"units_recorded": 1, "units_total": 2, "entries": []}
+    payload, diags = build_report(build_inventory(root))
+    assert diags == []
+    assert payload is not None
+    markdown = render_markdown(payload)
+    assert "Recorded for 1 of 2 units." in markdown
+    assert "| Unit | Symbol |" not in markdown
+
+
+def test_superseded_unwired_entries_disappear(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    old_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(root, old_uuid, [unwired_entry(symbol=f"{OWNED}#Worker.run")])
+    new_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"], supersedes=old_uuid)
+    set_unwired(root, new_uuid, [unwired_entry(symbol=f"{OWNED}#Worker")])
+    coverage = coverage_for(root)
+    entries = coverage["unwired_code"]["entries"]
+    assert [entry["symbol"] for entry in entries] == [f"{OWNED}#Worker"]
+    assert {entry["review_uuid"] for entry in entries} == {new_uuid}
+    assert coverage["unwired_code"]["units_recorded"] == 1
+
+
+def test_stale_a01_cell_state_shows_on_unwired_entry(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    record_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(root, record_uuid, [unwired_entry()])
+    write_file(
+        root,
+        OWNED,
+        '"""Owned changed."""\n\n\ndef run_owned() -> int:\n    return 5\n\n\nclass Worker:\n    def run(self) -> int:\n        return 2\n',
+    )
+    commit_all(root, "change owned after record")
+    coverage = coverage_for(root)
+    entries = coverage["unwired_code"]["entries"]
+    assert [entry["state"] for entry in entries] == ["stale"]
+    payload, diags = build_report(build_inventory(root))
+    assert diags == []
+    assert payload is not None
+    markdown = render_markdown(payload)
+    assert (
+        f"| S1.3.5 | {OWNED}#run_owned | UNWIRED | undecided | needs owner decision | stale |"
+        in markdown.splitlines()
+    )
+
+
+def test_unwired_reason_pipe_and_newline_escaped_on_one_row(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    record_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(root, record_uuid, [unwired_entry(reason="needs | owner\nsplit decision")])
+    payload, diags = build_report(build_inventory(root))
+    assert diags == []
+    assert payload is not None
+    markdown = render_markdown(payload)
+    row = f"| S1.3.5 | {OWNED}#run_owned | UNWIRED | undecided | needs \\| owner split decision | current |"
+    assert row in markdown.splitlines()
+    assert "needs | owner\nsplit" not in markdown
+
+
+def test_unwired_entries_sorted_by_unit_then_symbol(tmp_path: Path) -> None:
+    root = build_repo(tmp_path)
+    add_reachability(root, "UNWIRED")
+    unit_rel = ".agent/audit/units/S3.5.1.json"
+    unit = load_json(root, unit_rel)
+    unit["audits"] = sorted(set(unit["audits"]) | {"A01"})
+    unit["exclusions"] = [excl for excl in unit["exclusions"] if excl.get("audit") != "A01"]
+    save_json(root, unit_rel, unit)
+    commit_all(root, "assign A01 to S3.5.1")
+    first_uuid, _ = write_evidence_record(root, "S1.3.5", ["A01"])
+    set_unwired(
+        root,
+        first_uuid,
+        [unwired_entry(symbol=f"{OWNED}#Worker.run"), unwired_entry(symbol=f"{OWNED}#Worker")],
+    )
+    second_uuid, _ = write_evidence_record(root, "S3.5.1", ["A01"])
+    set_unwired(root, second_uuid, [unwired_entry(symbol=f"{AUTHORITY}#decide")])
+    coverage = coverage_for(root)
+    entries = coverage["unwired_code"]["entries"]
+    assert [(entry["unit"], entry["symbol"]) for entry in entries] == [
+        ("S1.3.5", f"{OWNED}#Worker"),
+        ("S1.3.5", f"{OWNED}#Worker.run"),
+        ("S3.5.1", f"{AUTHORITY}#decide"),
+    ]
