@@ -1,31 +1,12 @@
 # Section audit blockers
 
-Reviewed through S1.2.2 on 2026-12-28. Each row tracks one open blocked verdict. The registry reports these as unknown. Stale reviews and confirmed defects are tracked separately.
-
-## Section 1 re-audit queue
-
-Coverage checked on 2026-12-29 against `4893a8567`. The eight units in the
-fresh pass have 129 stale checks, 14 current checks and one blocker. The
-resolved entries below describe earlier results. Check the queue before
-relying on them at this commit.
-
-| Unit | Checks to revisit | Starting point |
-| --- | --- | --- |
-| S1.1.5 | All 18 | Only the cancellation timing test in `tests/mcp/test_observation_apply_tool.py` changed. |
-| S1.1.4 | All 18 | CLI import change and scanner core. Recheck A07 against the changed scanner. |
-| S1.1.6 | A01, A09, X02 | Recheck staging scope, project identity and graph cleanup. A08 remains blocked. |
-| S1.1.1–S1.1.3 | All 54 | Intake, turn capture and secret scrubbing. |
-| S1.2.1–S1.2.2 | All 36 | Queue and pipeline evidence, including shared intake dependencies. |
-
-S1.1.7 needs its first review. Keep the remaining units outside the eight
-above in the fresh audit queue regardless of earlier coverage. No verdicts
-were renewed by this inventory check.
+The [S1 migration](S1-REVIEW.md) took effect on 2026-12-30. New units start without inherited verdicts. The open promotion check follows its code to S1.5.7 from S1.1.6. Historical reviews below keep their original IDs. No check was rerun or resolved by the migration.
 
 ## Open checks
 
 | Unit | Check | What remains unverified | Evidence needed to clear the blocker |
 | --- | --- | --- | --- |
-| S1.1.6 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
+| S1.5.7 | A08 | Live promotion and rollback behavior | Run the promotion, canonical view, root, structure and sweep suites on disposable graph fixtures. Verify conflicting publications, restoration and degraded state on failed rollback. |
 
 ## Resolved checks
 

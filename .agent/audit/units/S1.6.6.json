@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "id": "S1.6.6",
+  "title": "Publication and receipts",
+  "responsibility": "Record publication intent and extraction receipts across worker retries.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/evidence_publication_intents.py",
+    "src/menhir/infrastructure/evidence_publication_intents_cypher.py",
+    "src/menhir/infrastructure/evidence_publication_intents_models.py",
+    "src/menhir/infrastructure/graphiti_receipt_fields.py"
+  ],
+  "watches": [
+    "src/menhir/domain/graphiti_observation.py",
+    "src/menhir/domain/ingest_contract_versions.py",
+    "src/menhir/infrastructure/graphiti_candidate_capture.py",
+    "src/menhir/infrastructure/graphiti_extraction_policy_receipt.py",
+    "src/menhir/infrastructure/graphiti_observation_store.py",
+    "src/menhir/infrastructure/graphiti_request_log.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/ingest_stage_contracts.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/evidence_publication_intents.py"
+  ],
+  "tests": [
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_combined_extraction_shape_483.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Every step of one episode runs inside a single worker deadline, and an overrun raises the deadline error."
+    },
+    {
+      "id": "I3",
+      "text": "The READY write is conditioned on the worker still owning the claim (owner and claim instant), and the post-publish stamping writes run through the claim fence."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.7",
+    "S1.6.8"
+  ],
+  "exclusions": []
+}

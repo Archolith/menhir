@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "S1.1.8",
+  "title": "HTTP, CLI and MCP entry points",
+  "responsibility": "Validate and dispatch HTTP, CLI and MCP episode and document requests. Keep replay keys and write receipts stable.",
+  "parent": "S1.1",
+  "risk": "high",
+  "owns": [
+    "src/menhir/api/routes_ingest.py",
+    "src/menhir/cli/wiki_ingest.py",
+    "src/menhir/mcp/tools/ingest/add_memory.py",
+    "src/menhir/mcp/tools/ingest/add_memory_and_track.py",
+    "src/menhir/mcp/tools/ingest/ingest_document.py"
+  ],
+  "watches": [
+    "src/menhir/api/routes_support_context.py",
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_protocol_ingest.py",
+    "src/menhir/core/backend_runtime_data_ops_ingest.py",
+    "src/menhir/core/ingest_guard.py",
+    "src/menhir/domain/erased_write.py",
+    "src/menhir/domain/ingest.py",
+    "src/menhir/domain/session.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/erase_refusal.py",
+    "src/menhir/infrastructure/logging_config.py",
+    "src/menhir/mcp/formatters.py",
+    "src/menhir/mcp/service_access.py",
+    "src/menhir/mcp/telemetry/tracker.py",
+    "src/menhir/services/ingest_models.py",
+    "src/menhir/services/reingest_after_erase.py"
+  ],
+  "entry_points": [
+    "src/menhir/mcp/tools/ingest/add_memory.py#AddMemoryTool.endpoint",
+    "src/menhir/mcp/tools/ingest/ingest_document.py#IngestDocumentTool.endpoint",
+    "src/menhir/api/routes_ingest.py#ingest_memory"
+  ],
+  "tests": [
+    "tests/test_ingest_document_idempotency.py",
+    "tests/test_ingest_document_tool.py",
+    "tests/test_ingest_live.py",
+    "tests/test_services_pipeline.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Raw text is rejected by the hard payload/diff bounds before scrubbing; the redacted text is re-validated after scrubbing and before any write, and intake logs record only redaction kinds, never values."
+    },
+    {
+      "id": "I2",
+      "text": "Idempotency is keyed on namespace, key and request digest; a replay with a different digest is refused, and a create race resolves as a replay."
+    },
+    {
+      "id": "I5",
+      "text": "An unexpected error while recording returns a failed result with a sanitized message, never a raw exception."
+    },
+    {
+      "id": "I7",
+      "text": "src/menhir/api/routes_ingest.py: POST /memory requires the agent tier before touching the runtime (`ingest_memory` 27-29) and refuses a request carrying both a non-blank user_statement and a turn_evidence_uuid with HTTP 400 (42-47); an IdempotencyKeyConflict from queue_episode becomes HTTP 409 (67-68). With wait=true and a non-failed queue result it polls wait_for_episode_processing for at most 60s (75-79), clears the scheduling warning once the status is no longer queued/pending (80-81), and reports entities_linked only for a ready episode (82-83); `_terminal_status_from_row` keeps the queue status when the row is missing and marks any non-ready, non-failed state timed_out (132-143), and `_count_linked_entities` resolves resolved_episode_uuid before falling back to the anchor and swallows any error as None because the write is already committed (111-119)."
+    },
+    {
+      "id": "I8",
+      "text": "src/menhir/api/routes_ingest.py: POST /turn-evidence (`record_turn_evidence` 146-204) requires the agent tier, rejects blank text and any role outside user/assistant/tool/agent with HTTP 400 (153-157) (a narrower set than the 'system' role the MCP add_memory tool accepts), answers 503 when the graph adapter lacks record_turn_evidence (166-168), runs the adapter write on a worker thread (170-189) and maps a repository ValueError to HTTP 400 (190-191)."
+    },
+    {
+      "id": "I9",
+      "text": "src/menhir/api/routes_ingest.py: POST /episode-admission (`link_episode_admission` 207-290) is agent-tier, requires both ids non-blank (228-232), and answers 503 before any write when the adapter, the ingest service queue or enrichment is unavailable (233-243). The namespace is resolved once and used for both the link and the projection (248-254, 275), the projection is minted only when the link landed and the episode is not store-only (258-266), creation and retry recovery go through the shared project_admitted_turn, which recovers an existing PENDING projection via find_pending_evidence_projection_uuid rather than treating 'already exists' as done (268-278; src/menhir/services/evidence_projection.py:37-68), and a False enqueue is an idempotent outcome except when enrichment has become disabled, which raises 503 (279-289)."
+    },
+    {
+      "id": "I14",
+      "text": "src/menhir/mcp/tools/ingest/add_memory.py: the module helpers refuse before any write: `normalize_idempotency_key` (23-33) delegates to src/menhir/domain/ingest.py:50-62, which strips the key, maps blank to None and raises ValueError over 256 characters, and re-raises that as McpToolRefusal; `idempotency_conflict_refusal` matches IdempotencyKeyConflict or the plain-ValueError message and returns a refusal coded idempotency_conflict, otherwise None (36-47); `idempotent_replay_note` adds a failure warning when the replayed episode is FAILED (50-55). `AddMemoryTool.endpoint` (111-240) refuses an invalid role (150-151), user_statement together with turn_evidence_uuid (153-158), bootstrap_scope without flagged=true (160-162) and type=TEMPORAL with a missing or blank valid_at (165-171), all before queueing."
+    },
+    {
+      "id": "I15",
+      "text": "src/menhir/mcp/tools/ingest/add_memory.py: TEMPORAL with valid_at takes a direct-write path through backend.create_temporal that bypasses the enrichment queue and ignores idempotency_key, user_statement and role (173-193); every other write goes through backend.queue_episode with blank diff and turn_evidence_uuid normalised to None so a retry fingerprints identically (206-218), converts an idempotency conflict into a refusal (219-223) and a failed status into a write_failed refusal (224-227). The receipt prefers the server warning, and a replay reports the stored processing_state instead of PENDING (231-239)."
+    },
+    {
+      "id": "I16",
+      "text": "src/menhir/mcp/tools/ingest/add_memory_and_track.py: `AddMemoryAndTrackTool.endpoint` (102-209) shares the role check, key normalisation, idempotency-conflict refusal and failed-write refusal with add_memory (136-143, 159-167) but declares no flagged, bootstrap_scope, user_statement or type parameters, so none of those can be set through this tool; it forwards namespace so a pinned client cannot escape its pin by calling this sibling (153-156). Once the write is accepted, a tracking or queue-diagnostic failure is logged by exception type and rendered as an accepted-but-UNKNOWN receipt without exception text, so the caller does not duplicate the write (175-205); a terminal row suppresses the scheduling warning but a replay keeps its replay note (206-209). The tool timeout is max(30, timeout_s + 5) (88-100)."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/mcp/tools/ingest/ingest_document.py: `IngestDocumentTool.endpoint` (84-165) refuses a path that is not a file before touching the backend (89-90) and turns a needs_decision identity result into a refusal carrying the JSON with code needs_decision (105-106). The entity write succeeds independently of the episode: the narrative is queued under a 10s timeout with a document-derived idempotency_key (sha256 of the narrative) so a re-run replays rather than duplicating (116-132); a replay of a FAILED episode, a timeout, any other exception and an empty narrative each produce a distinct status string and never fail the tool (134-158). The namespace is forwarded only when set and scopes the episode, not the shared structure node (61-67, 129). The tool timeout is a fixed 30s (75-82)."
+    },
+    {
+      "id": "I23",
+      "text": "src/menhir/cli/wiki_ingest.py: `ingest_wiki` (15-133) rejects a missing directory (40-41), reads document_shape from the frontmatter to choose reference_article or wiki_article (56-70) and silently skips any file that cannot be read or parsed (71-72). --dry-run lists at most 10 files and returns before any backend import (74-80); otherwise each file goes through backend.ingest_document with session and user fixed to 'cli' (97-107). A result counts as ingested only when entity_written is True, needs_decision results are collected rather than counted as errors, and anything else counts as an error (108-115); the client is closed in a finally (116-117) and the command exits 1 when any decision is unresolved or any error occurred (132-133)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.1.9",
+    "S1.1.10"
+  ],
+  "exclusions": []
+}

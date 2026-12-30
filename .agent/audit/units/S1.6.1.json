@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "id": "S1.6.1",
+  "title": "Queue and worker",
+  "responsibility": "Schedule queued episodes and maintain worker ownership through completion.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/ingest_gate.py",
+    "src/menhir/services/ingest_queue.py",
+    "src/menhir/services/ingest_service.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_client_ops_queue.py",
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/core/runtime_init.py",
+    "src/menhir/domain/__init__.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/domain/utils.py",
+    "src/menhir/infrastructure/git_log.py",
+    "src/menhir/infrastructure/graphiti_receipt_fields.py",
+    "src/menhir/infrastructure/observability.py",
+    "src/menhir/infrastructure/publish_fence.py",
+    "src/menhir/services/failure_text.py",
+    "src/menhir/services/scheduler_lease.py"
+  ],
+  "entry_points": [
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.resume_pending_episodes",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.enqueue_pending_episode",
+    "src/menhir/services/ingest_queue.py#IngestQueueMixin.shutdown",
+    "src/menhir/services/ingest_worker.py#IngestWorkerMixin._process_pending_episode"
+  ],
+  "tests": [
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_heartbeat_lease_renewal.py",
+    "tests/test_high_wave1_remediation.py",
+    "tests/test_ingest_gate.py",
+    "tests/test_intake_status_880_879.py",
+    "tests/test_regression_state_machines.py",
+    "tests/test_verbatim_skip_worker.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A claim succeeds only from PENDING or FAILED, for a non-erased and unmarked episode, after its retry time and below the attempt cap (a context-window failure may use a larger cap)."
+    },
+    {
+      "id": "I2",
+      "text": "The heartbeat renews only the owning claim in ENRICHING and does not extend the lease once the enrichment window is over."
+    },
+    {
+      "id": "I3",
+      "text": "A lost publish fence requeues the episode without spending an attempt or writing FAILED."
+    },
+    {
+      "id": "I4",
+      "text": "Enrichment and lease recovery run only in the scheduler-lease holder; an enqueue in a process with no consumer reports False and leaves the durable row for recovery."
+    },
+    {
+      "id": "I5",
+      "text": "The in-memory queue deduplicates episode ids, and shutdown cancels workers before releasing their leases."
+    },
+    {
+      "id": "I45",
+      "text": "src/menhir/services/ingest_gate.py: `IngestGate.__init__` raises ValueError for concurrency < 1 and defaults to 1 (36-40). `acquire` keys on `group_id or __default__`, takes the per-group lock THEN the global semaphore so a same-namespace waiter holds no global slot, and returns the group lock in `finally` (32-33, 49-59)."
+    },
+    {
+      "id": "I46",
+      "text": "src/menhir/services/ingest_gate.py: `_checkout_group_lock` under `_map_lock` creates or shares one lock per key and increments its refcount before the caller waits (61-70). `_return_group_lock` decrements under the same lock and prunes lock plus refcount only at <= 0 (72-79). `active_group_count` is `len(_group_locks)`, including waiting acquirers (81-83)."
+    },
+    {
+      "id": "I47",
+      "text": "src/menhir/services/ingest_service.py: `IngestService` is a dataclass composing `IngestQueueMixin`, `IngestWorkerMixin`, and `IngestIntakeMixin` (59-60). `require_scheduler_lease` defaults False, with workers gated on a provable lease only when True (67-69). Defaults include max attempts 3, context-window attempts 6, lease 900s, max enrichment 10800s, heartbeat 5.0s, Graphiti timeout 300s, max tokens 12000, and ingest concurrency 1 (71-98)."
+    },
+    {
+      "id": "I48",
+      "text": "src/menhir/services/ingest_service.py: Session-budget defaults are 50 calls per 900s window and 10 per enrichment job (115-117). `_session_llm_call_lock` is a threading.Lock rather than an asyncio lock because the LLM usage callback fires on worker threads via `asyncio.to_thread` where an asyncio lock cannot be taken (105-114). `_enrichment_enabled`, `_source_memories_enabled`, and `_assistant_turns_store_only` default True as configure test seams (122-130)."
+    },
+    {
+      "id": "I49",
+      "text": "src/menhir/services/ingest_queue.py: `configure` applies only non-None values, clamping timeout to >=1.0, tokens to >=0, and budget/concurrency fields to >=1 (87-108, 115-121). When concurrency changes it sets `_ingest_gate_obj=None` for lazy rebuild, intended at bootstrap before workers start (115-121). `_gate` lazily constructs `IngestGate(self._ingest_concurrency)` once (131-135)."
+    },
+    {
+      "id": "I50",
+      "text": "src/menhir/services/ingest_queue.py: `_enrichment_allowed` delegates to `enrichment_allowed(strict=self.require_scheduler_lease)` with one uncached read, and `_enrichment_gate_passes` logs only on open/closed transitions (180-196). `_ensure_enrichment_worker` returns False when disabled or gate-failing, prunes done tasks, and tops up shared-queue loops to `_ingest_concurrency` (198-216). `_enqueue_pending_episode` dedups via `_queued_episode_ids`, adds before `queue.put`, and discards plus re-raises on BaseException (218-228)."
+    },
+    {
+      "id": "I51",
+      "text": "src/menhir/services/ingest_queue.py: `_recover_stale_episode_leases` returns zero counts when the gate fails (241-245). Its order is fail-exhausted-pending, fail-transient-exhausted, reset-orphaned, reset-stale, then `reenable_verbatim_skips` regardless of mode (exception logged and swallowed for next pass) before listing PENDING (246-272). It then lists pending uuids with `max_attempts` and limit, enqueues counting only newly queued ids, and returns (stale+orphaned resets, enqueued) (273-307)."
+    },
+    {
+      "id": "I52",
+      "text": "src/menhir/services/ingest_queue.py: `session_budget_key` is the single definition `session_id or episode:<uuid>` so the pre-attempt gate and per-call reservation agree (60-63). `_session_window_retry_after` is read-only (it no longer appends), trims entries aged >= window under the threading lock, and returns `max(1.0, window-(now-oldest))` at cap (327-347). `reserve_session_llm_call` trims the same window, returns False at cap else appends now and returns True, so the ledger counts calls not attempts (330-337, 349-368)."
+    },
+    {
+      "id": "I53",
+      "text": "src/menhir/services/ingest_queue.py: `resume_pending_episodes` returns 0 skipped when enrichment is disabled or the gate fails after ensuring workers, else delegates to `_recover_stale_episode_leases` and returns its queued count (370-406). Public `recover_stale_enrichment_leases` returns zero counts when disabled, ensures workers, then delegates (408-416). `enqueue_pending_episode` requires enabled plus row state PENDING plus worker-ensure success plus not already queued, else False leaving the durable row; `requeue_failed_episode` mirrors this for FAILED only (418-448)."
+    },
+    {
+      "id": "I54",
+      "text": "src/menhir/services/ingest_queue.py: `shutdown` cancels worker tasks, awaits them suppressing CancelledError, and in `finally` releases this worker's leases via `asyncio.to_thread` with `max_attempts=self._max_enrichment_attempts` (450-470). Only after that does it clear `_worker_tasks`, set `_pending_queue=None`, clear `_queued_episode_ids`, record completion, and return released (471-480)."
+    },
+    {
+      "id": "I55",
+      "text": "src/menhir/services/ingest_worker.py: `_enrichment_worker_loop` polls with `_lease_recovery_poll_s` timeout and on timeout runs `_recover_stale_episode_leases(limit=100)`, but re-raises `CancelledError` when `task.cancelling()` is set instead of swallowing the timeout (123-146). `ReplayMiss`/`ReplayDiverged` from `_process_pending_episode` are caught, logged, and released as FAILED via `_release_replay_failure` so the loop survives, while the `finally` always discards the queued id and calls `task_done()` (151-179)."
+    },
+    {
+      "id": "I56",
+      "text": "src/menhir/services/ingest_worker.py: `_process_pending_episode` claims with `max_attempts`, `context_retry_attempts`, `worker_id` and `lease_seconds`, forwarding `reserved_twin_uuid` only under an active replay with a reference, and returns skipped when the claim is `None` (199-221). It builds a `ClaimFence` only when the claim carries `reserved_twin_uuid`, then runs store-only, finalize-from-link, preflight, session-budget, embed, verbatim-skip and extraction inside one `asyncio.timeout(_max_enrichment_seconds)`, converting only an expired deadline to `EnrichmentDeadlineExceeded` (229-238, 306-376). `CircuitOpenError` requeues transiently for 30s, or `max(30, min(900, cooldown_remaining_s))` on a hard-open reason, with the original `claim_started_at` (377-402)."
+    },
+    {
+      "id": "I57",
+      "text": "src/menhir/services/ingest_worker.py: `_find_fence_exception` walks the `__cause__` chain with a seen-set to find `PublishFenced`/`FenceLost`, and the worker requeues via `requeue_fenced` only when a fence exception and a `claim_fence` are both present, otherwise re-raising setup failures when `ctx is None` before calling `handle_enrichment_failure` (91-119, 403-443). `_record_episode_llm_usage` reserves per-job then session budget on `started` events and raises `LlmBudgetExceeded` before dispatch unless `report_only`, in which case it warns and falls through to the usage write; the per-job counter is incremented (572) but a refused session reservation does not debit the window, because `reserve_session_llm_call` returns False before appending (ingest_queue.py:365-366), contrary to the code comment at 573-574 (tracked in issue #1340) (515-595). `_processing_heartbeat_loop` breaks when a fenced touch returns false, uses an unfenced touch only without `claim_started_at`, and logs heartbeat exceptions without ending the loop (663-721). The `finally` resets the usage callback, clears the extraction receipt, pops the per-job counter, and cancels and awaits the heartbeat task (407-416)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.2",
+    "S1.6.3",
+    "S1.6.4",
+    "S1.6.5"
+  ],
+  "exclusions": []
+}

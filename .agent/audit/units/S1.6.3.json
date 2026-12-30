@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "S1.6.3",
+  "title": "Maintenance and pending state",
+  "responsibility": "Maintain episode state, stamp results and reset stale pending work.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/episode_nodes.py",
+    "src/menhir/infrastructure/episode_maintenance.py",
+    "src/menhir/infrastructure/episode_repository.py",
+    "src/menhir/infrastructure/episode_stamping.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_pending.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_reset.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_admin_ops.py",
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/structural_memory.py",
+    "src/menhir/domain/utils.py",
+    "src/menhir/domain/verbatim_skip_status.py",
+    "src/menhir/infrastructure/__init__.py",
+    "src/menhir/infrastructure/departed_subjects.py",
+    "src/menhir/infrastructure/episode_failure_text.py",
+    "src/menhir/infrastructure/episode_lifecycle.py",
+    "src/menhir/infrastructure/episode_lifecycle_evidence.py",
+    "src/menhir/infrastructure/episode_lifecycle_pending.py",
+    "src/menhir/infrastructure/episode_lifecycle_twins.py",
+    "src/menhir/infrastructure/falkor_backend/lifecycle_and_repairs.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_intake.py",
+    "src/menhir/infrastructure/memory_graph_adapter_episode_links.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/episode_stamping.py#EpisodeStampingRepository.touch_episode_processing_heartbeat"
+  ],
+  "tests": [
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_episode_lifecycle.py",
+    "tests/test_heartbeat_lease_renewal.py",
+    "tests/test_high_wave1_remediation.py",
+    "tests/test_intake_status_880_879.py",
+    "tests/test_regression_state_machines.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A claim succeeds only from PENDING or FAILED, for a non-erased and unmarked episode, after its retry time and below the attempt cap (a context-window failure may use a larger cap)."
+    },
+    {
+      "id": "I6",
+      "text": "The claim delegate forwards reserved_twin_uuid only when one is set, and ready-with-receipt returns 'ready' or 'not_owner' and raises FenceLost when an erase intervened, so the adapter adds no state transition of its own (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:74-92`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:125-160`)."
+    },
+    {
+      "id": "I7",
+      "text": "Raw-capture creation is best effort on trust metadata: the entity is created first, then stamped through stamp_ingest_metadata, and an OSError or RuntimeError while stamping is logged and the uuid is still returned. Exhausting PENDING episodes only marks them FAILED and writes no raw-capture copy (#662) (`src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:208-259`, `src/menhir/infrastructure/memory_graph_adapter_episode_pending.py:265-271`)."
+    },
+    {
+      "id": "I8",
+      "text": "Every lease-recovery delegate (stale reset, orphan reset, force release, per-worker release) takes a required keyword max_attempts, so a reset or release requeues against the attempt cap and never against a default (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:23-54`)."
+    },
+    {
+      "id": "I9",
+      "text": "The heartbeat delegate passes claim_started_at, lease_seconds and max_enrichment_seconds through unchanged, so the repository can refuse to extend a lease past the enrichment window (`src/menhir/infrastructure/memory_graph_adapter_episode_reset.py:110-125`)."
+    },
+    {
+      "id": "I10",
+      "text": "src/menhir/domain/episode_nodes.py: `menhir_queue_episode_cypher` (14-18) raises ValueError unless the variable is a non-empty Cypher identifier and otherwise returns the variable followed by `.valid_at IS NULL`. The module states `valid_at IS NULL` is the discriminator because Graphiti always sets `valid_at` on its episode while Menhir never writes it on its queue node, whereas `processing_state` does not distinguish them after the node-defaults migration stamps queue fields onto every unstamped `:Episodic` (1-8)."
+    },
+    {
+      "id": "I24",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `reset_stale_enriching_episodes` (51-80) targets ENRICHING rows with an expired or missing lease and distinguishes lease_missing from lease_expired in both substage and error, while `reset_orphaned_enriching_episodes` (82-95) targets ENRICHING rows with a null or blank owner. `fail_exhausted_pending_episodes` (97-133) fails only unmarked PENDING rows at or over the attempt cap and preserves a non-empty existing error, and `force_reset_failed_episode` (135-160) resets only unmarked, unerased FAILED or PENDING rows to PENDING with attempts zeroed. `force_release_episode_lease` (174-186) acts only on an ENRICHING row and `release_worker_episode_leases` (188-202) only on ENRICHING rows owned by the named worker, both through the reset-or-fail query builder."
+    },
+    {
+      "id": "I25",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `reset_zero_extraction_episodes` (276-314) resets only READY rows with no Entity edge, at most one node touched, zero edges touched, no policy-empty reason, no live verbatim skip and non-store-only mode, resetting attempts to zero. `_orphan_episode_query` (321-348) is the shared predicate for preview and cleanup requiring SESSION, READY, unflagged, edgeless, empty-content, unmarked rows at least seven days old, and `cleanup_orphan_episodes` (358-413) counts only under dry_run otherwise detach-deletes while logging the deleted uuids captured from the mutation. `list_episode_processing` (204-246) clamps its limit to 1-200, uppercases state filters, and applies the namespace filter whenever namespace is not None (an empty string selects the default silo, although the docstring says empty does not filter), while `fetch_stale_enriching_episodes` (248-274) clamps its limit to 1-500 and includes missing-lease rows only when `include_missing_lease` is true."
+    },
+    {
+      "id": "I26",
+      "text": "src/menhir/infrastructure/episode_maintenance.py: `create_raw_capture_entity` (415-539) scrubs name and content with the non-refusing policy, MERGEs idempotently on `raw_capture_for`, refuses erased or deleted_by_user episodes, stamps both `group_id` and `namespace`, and runs under the copy fence returning None on fence refusal or OSError/RuntimeError (458-539). `mark_raw_capture_superseded` (541-565) sets matching raw captures to GONE and swallows OSError/RuntimeError as False, while `fetch_exhausted_pending_episodes` (567-604) bounds the sweep by its limit, orders oldest queued first, and reads the fence epoch together with the content it guards."
+    },
+    {
+      "id": "I27",
+      "text": "src/menhir/infrastructure/episode_repository.py: `EpisodeRepository` (32-42) is a `@graph_operations('episodes')` dataclass composing EpisodeLifecycleRepository, EpisodeMaintenanceRepository and EpisodeStampingRepository in that order over a `Neo4jRepository` with an optional kw-only `_backend` defaulting to None. Its `__all__` re-exports `PolicyStampResult` and both context-window classifiers."
+    },
+    {
+      "id": "I28",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `record_retention_sources` (34-92) returns 0 for an empty entity list, raises ValueError for an empty source or entity uuid, deduplicates entities, and MERGEs `RETENTION_SOURCE_RELATIONSHIP` with `direct = true` only for in-tenant semantic entities from an in-tenant source. After the write it raises ValueError when the source is missing or out of tenant or when any semantic entity is missing or ineligible, while structural entities are skipped rather than treated as invalid (55-92)."
+    },
+    {
+      "id": "I29",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `stamp_ingest_metadata` (94-251) deduplicates node and edge uuids, stamps Episodic scope, source, confidence, session, user and namespace while preserving existing `created_at` and `last_accessed` via coalesce, makes a Graphiti twin's pin flag, scope and priority follow its queue twin, on Entity nodes coalesce-fills scope, user_flagged, created_at and last_accessed regardless of lock, and fills source, source_confidence, session_id, user_id and namespace only when not locked by PERSISTENT or PROMOTED scope, and stamps edges only through the typed `EDGE_LABELS` pattern with coalesced scope, weight, source and created_at (24-26, 118-249). It returns `PolicyStampResult` counts of distinct nodes and edges touched (16-21, 251)."
+    },
+    {
+      "id": "I30",
+      "text": "src/menhir/infrastructure/episode_stamping.py: `update_episode_processing` (253-346) writes the supplied fields plus `processing_heartbeat_at` (the `heartbeat` argument defaults to True, 268 and 326-327), clamps progress to 0-100, steps_total to at least 1 and steps_completed to the supplied or stored total, preserves `processing_substage_started_at` when the substage is unchanged, returns False when no SET is built, and even unfenced requires `erased_at` null and unmarked (270-346). `touch_episode_processing_heartbeat` (348-417) raises ValueError unless claim instant, lease and enrichment window are supplied together with a worker, renews only the ENRICHING owner's lease inside the window while still stamping the heartbeat past it, and otherwise falls back to the legacy heartbeat-only form. `increment_episode_llm_usage` (419-483) returns False for a zero-delta started phase, increments attempts only on started while adding delta to total on every processed phase, and never stamps erased or marked rows."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.1",
+    "S1.6.2",
+    "S1.6.4",
+    "S1.6.5"
+  ],
+  "exclusions": []
+}

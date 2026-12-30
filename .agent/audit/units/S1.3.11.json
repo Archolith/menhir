@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "S1.3.11",
+  "title": "Failure text",
+  "responsibility": "Limit failure diagnostics and clear stored error text during erasure.",
+  "parent": "S1.3",
+  "risk": "high",
+  "owns": [
+    "src/menhir/infrastructure/episode_failure_text.py",
+    "src/menhir/infrastructure/telemetry/failure_text.py",
+    "src/menhir/services/failure_text.py"
+  ],
+  "watches": [
+    "src/menhir/core/backend_runtime_data_ops_delete.py",
+    "src/menhir/infrastructure/episode_lifecycle_processing.py",
+    "src/menhir/infrastructure/erasure_fence.py",
+    "src/menhir/infrastructure/falkor_backend/schema_namespaces.py",
+    "src/menhir/infrastructure/neo4j_backend/backend_reads.py",
+    "src/menhir/services/enrichment_failures.py",
+    "src/menhir/services/enrichment_steps_failure.py",
+    "src/menhir/services/erasure_coordinator.py",
+    "src/menhir/services/ingest_worker.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/episode_failure_text.py#guard_error_text",
+    "src/menhir/infrastructure/episode_failure_text.py#clear_error_text",
+    "src/menhir/infrastructure/telemetry/failure_text.py#ensure_schema",
+    "src/menhir/infrastructure/telemetry/failure_text.py#clear_failure_text",
+    "src/menhir/services/failure_text.py#with_failure_text_epoch",
+    "src/menhir/services/failure_text.py#plan_failure_text_clear"
+  ],
+  "tests": [
+    "tests/test_failure_text.py",
+    "tests/test_failure_text_erase_online.py",
+    "tests/test_sidecar_inventory_coverage.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "A failed message stores its full error only if the namespace erase epoch, read under the node lock, equals the one the worker read before loading text, else a reduced form; a worker with no epoch (open erase or failed read) counts as 0, and the failed read never fails the enrichment. (src/menhir/infrastructure/episode_failure_text.py:36-60; src/menhir/services/failure_text.py:25-44; src/menhir/services/enrichment_steps_failure.py:103-107)"
+    },
+    {
+      "id": "I2",
+      "text": "A memory erase that has namespace epochs rewrites the errors already stored there in batches of 500, waiting on each node lock and replacing only an unchanged value; a namespace erase skips this whole plan, and with no sealed or departed namespace nothing is cleared. (src/menhir/infrastructure/episode_failure_text.py:63-105; src/menhir/services/failure_text.py:78-91; src/menhir/services/erasure_coordinator.py:1081-1087; src/menhir/infrastructure/episode_failure_text.py:23)"
+    },
+    {
+      "id": "I3",
+      "text": "The sidecar clear blanks all failure text of each erased namespace whatever its epoch, raises a floor so a later insert read below it (a missing epoch counts as -1) is stored blank, and also clears unplaced rows unless their episode is known to live elsewhere. The insert trigger cannot catch a row with no namespace. (src/menhir/infrastructure/telemetry/failure_text.py:80-100; src/menhir/infrastructure/telemetry/failure_text.py:124-145; src/menhir/services/failure_text.py:92-95)"
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.8.6",
+    "S1.9.1",
+    "S1.3.12"
+  ],
+  "exclusions": []
+}

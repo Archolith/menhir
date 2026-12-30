@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "S1.6.4",
+  "title": "Receipts and skip status",
+  "responsibility": "Track extraction coverage, replay receipts and verbatim skips.",
+  "parent": "S1.6",
+  "risk": "high",
+  "owns": [
+    "src/menhir/domain/graphiti_coverage_receipt.py",
+    "src/menhir/domain/graphiti_replay_receipt.py",
+    "src/menhir/domain/verbatim_skip_status.py"
+  ],
+  "watches": [
+    "src/menhir/domain/models.py",
+    "src/menhir/domain/turn_role.py",
+    "src/menhir/infrastructure/graphiti_receipt_fields.py",
+    "src/menhir/infrastructure/neo4j_backend/timeline_replay.py",
+    "src/menhir/infrastructure/publish_fence.py"
+  ],
+  "entry_points": [
+    "src/menhir/domain/graphiti_coverage_receipt.py"
+  ],
+  "tests": [
+    "tests/test_905_906_878_publish_ready.py",
+    "tests/test_cf261_verbatim_skip_reporters.py",
+    "tests/test_verbatim_skip_status.py",
+    "tests/test_verbatim_skip_worker.py"
+  ],
+  "invariants": [
+    {
+      "id": "I3",
+      "text": "A lost publish fence requeues the episode without spending an attempt or writing FAILED."
+    },
+    {
+      "id": "I11",
+      "text": "src/menhir/domain/verbatim_skip_status.py: `is_verbatim_skipped` (172-177) is true only for READY plus substage `verbatim_skipped` plus a truthy `extraction_skipped_for`, and `verbatim_skipped_cypher` (80-87) mirrors that predicate with `coalesce(..., '') <> ''`. `skip_projection_lookup_cypher` (90-105) pays for the `:Episodic {uuid}` lookup only when `extraction_skipped_for IS NOT NULL` and uses `head(collect(...))` to keep one row per node, while `_identifier` (74-77) rejects non-identifier node, projection and field names in the Cypher helpers."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/domain/verbatim_skip_status.py: `effective_processing_row` (180-217) returns None and non-skip rows unchanged, copies the projection's resolved episode only when the client lacks one plus its touch counts and completion time when the projection is READY, copies only `_IN_FLIGHT_FIELDS` (53-71) and clears completion time when it is PENDING or ENRICHING, and otherwise reports PENDING with substage `verbatim_skip_projection_lost`. The in-flight copy deliberately excludes owner, lease and attempts so a READY client never looks ENRICHING to work fences, which keep reading the raw row while reporting and waiting paths read the effective row (3-8, 51-52)."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.6.1",
+    "S1.6.2",
+    "S1.6.3",
+    "S1.6.5"
+  ],
+  "exclusions": []
+}

@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "id": "S1.9.3",
+  "title": "Fence registry and release",
+  "responsibility": "Register suppression rules and release eligible self entities.",
+  "parent": "S1.9",
+  "risk": "high",
+  "owns": [
+    "src/menhir/services/erasure_fence_registry.py",
+    "src/menhir/services/erasure_self_release.py"
+  ],
+  "watches": [
+    "src/menhir/core/runtime_scheduler.py",
+    "src/menhir/domain/self_identity.py",
+    "src/menhir/infrastructure/erased_key_records.py",
+    "src/menhir/infrastructure/erasure_attempt_guard.py",
+    "src/menhir/infrastructure/erasure_fence_attempts.py",
+    "src/menhir/infrastructure/erasure_fence_loop_guard.py",
+    "src/menhir/infrastructure/erasure_subjects.py",
+    "src/menhir/infrastructure/telemetry/erasure_denylist.py",
+    "src/menhir/infrastructure/telemetry/erasure_inventory.py",
+    "src/menhir/infrastructure/telemetry/erasure_purge.py",
+    "src/menhir/services/erasure_coordinator.py"
+  ],
+  "entry_points": [
+    "src/menhir/infrastructure/erasure_subjects.py#suppressed_node_uuids",
+    "src/menhir/services/erasure_fence_registry.py"
+  ],
+  "tests": [
+    "tests/test_erasure_fence_seal_online.py",
+    "tests/test_erasure_suppression_contract.py",
+    "tests/test_erasure_text_writer_lint.py",
+    "tests/test_fence_lock_off_event_loop.py",
+    "tests/test_fence_lock_off_event_loop_online.py",
+    "tests/test_keep_self_entity_lift.py",
+    "tests/test_keep_self_entity_retry.py",
+    "tests/test_keep_self_entity_runtime.py",
+    "tests/test_keep_self_entity_startup.py"
+  ],
+  "invariants": [
+    {
+      "id": "I1",
+      "text": "Sidecar read suppression fails closed: when suppression state cannot be read, every candidate is treated as suppressed instead of being returned."
+    },
+    {
+      "id": "I2",
+      "text": "A seal takes its node locks in sorted order and bumps the namespace epoch, so two concurrent seals cannot deadlock or both succeed against a stale epoch."
+    },
+    {
+      "id": "I3",
+      "text": "A seal of a target outside the caller's namespace raises a permission error and writes no marker."
+    },
+    {
+      "id": "I4",
+      "text": "Each closure uuid gets exactly one erase marker, and unfenced in-flight claims are reported rather than ignored."
+    },
+    {
+      "id": "I12",
+      "text": "src/menhir/services/erasure_fence_registry.py: data-only registry. `COPIERS` (59-373) holds one `CopierEntry` per function that writes inventoried memory text, with a `Gate` of G-q, G-create, G-copy, G-fenced, G-publish, exempt or UNFENCED (33-40). Entries marked UNFENCED (for example `write_edge_facts`, `merge_entity`, `restore_merge_snapshot`, `write_turn_evidence`, `_record_cypher` and the view writes, at 173-229, plus two operator scripts at 236-246) are the recorded current violators; `apply_derived_rederive` is recorded as G-copy (206-212), and per the docstring (21-22) their notes must start with R2, P5, owner-accepted or UNTRIAGED. Nothing in this module enforces a gate at run time; the T14 lint test does."
+    },
+    {
+      "id": "I17",
+      "text": "src/menhir/services/erasure_self_release.py: `sealed_key_epochs` (89-101) gives each sealed namespace its own fence epoch. `survivor_epochs` (104-129) returns nothing when all sealed epochs are equal. Otherwise a sealed namespace's self ids get that namespace's epoch without a graph read, and any other item is left out unless it has exactly one namespace and this erase sealed it; the caller's default (the highest sealed epoch) applies to an item left out. `unsealed_survivor_epochs` (132-159) raises the epoch of the survivors' namespaces using the caller's namespace for an item the graph cannot place, and leaves out an item that still has no single namespace, so its history stays blocked."
+    },
+    {
+      "id": "I18",
+      "text": "src/menhir/services/erasure_self_release.py: `release_self_subjects_for_op` (162-189) releases the self ids of every namespace named by the op's inventory and its stored request, and of the namespaces in `key_epochs`, each of those at its own epoch; it ignores missing or unreadable values, and never commits. The startup pass `run_self_release_pass` (192-225) reads the graph once before any SQLite write, skips namespaces with an epoch below 1, and releases each namespace in its own transaction; a failure is logged by exception type and does not raise. On cancellation `run_self_release_pass_async` (248-273) sets the stop flag, which the worker checks before each namespace, and waits up to `STOP_WAIT_S`."
+    }
+  ],
+  "audits": [
+    "A01",
+    "A02",
+    "A03",
+    "A04",
+    "A05",
+    "A06",
+    "A07",
+    "A08",
+    "A09",
+    "A10",
+    "A11",
+    "A12",
+    "A13",
+    "A14",
+    "A15",
+    "X01",
+    "X02",
+    "X03"
+  ],
+  "related": [
+    "S1.9.1",
+    "S1.9.2"
+  ],
+  "exclusions": []
+}
