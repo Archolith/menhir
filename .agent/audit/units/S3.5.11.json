@@ -33,7 +33,7 @@
     },
     {
       "id": "I2",
-      "text": "src/menhir/services/recall_pipeline_run.py: an explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note (199-201), and the no-candidate paths return a RecallResult with candidates_evaluated=0 and nodes_touched=0, preferring the pending fallback rows when visible_pending_rows is non-empty (1551-1606)."
+      "text": "src/menhir/services/recall_pipeline_run.py: an explicit limit above MAX_EXPLICIT_RECALL_RESULTS is clamped to that cap and reported in limit_note (199-201), and the no-candidate paths return a RecallResult with candidates_evaluated=0 and nodes_touched=0 and no results (1551-1606)."
     },
     {
       "id": "I3",
