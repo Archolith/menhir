@@ -1,0 +1,91 @@
+"""Source-level Lean declaration outlines. No file is compiled or evaluated."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from menhir.infrastructure.project_scanner_core import SymbolEntry
+
+# Keep line numbers and columns while discarding nested comments and strings.
+_MARK = re.compile(r'--[^\n]*|/-|"(?:[^"\\]|\\.)*+"|«[^»\n]*»', re.DOTALL)
+_BLOCK = re.compile(r"/-|-/")
+_NAME = r"(?:«[^»\n]+»|[^\W\d][\w'?!\u0300-\u036f\u2080-\u2089]*)"
+_QUALIFIED = re.compile(_NAME + r"(?:\." + _NAME + r")*")
+_COMMAND = re.compile(
+    r"(?m)^[ \t]*(?:@\[(?:[^\[\]\n]|\[[^\]\n]*\])*\][ \t]*)*"
+    r"(?:(?:public|private|protected|noncomputable|unsafe|scoped|local|meta)[ \t]+)*"
+    r"(namespace|section|end|theorem|lemma)(?=[ \t\r\n]|$)[ \t]*"
+)
+
+
+def _mask(text: str) -> str:
+    output = []
+    pos = 0
+    while mark := _MARK.search(text, pos):
+        output.append(text[pos:mark.start()])
+        pos = mark.end()
+        if mark[0].startswith("«"):
+            output.append(mark[0])
+            continue
+        if mark[0] == "/-":
+            depth = 1
+            for token in _BLOCK.finditer(text, pos):
+                depth += 1 if token[0] == "/-" else -1
+                if depth == 0:
+                    pos = token.end()
+                    break
+            else:
+                pos = len(text)
+        output.append(re.sub(r"[^\n]+", " ", text[mark.start():pos]))
+    output.append(text[pos:])
+    return "".join(output)
+
+
+def declarations(path: str, source: str) -> Iterator[SymbolEntry]:
+    """Record named theorem/lemma commands and their lexical namespace."""
+    text = _mask(source.removeprefix("\ufeff"))
+    scopes: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    previous = 0
+    line = 1
+    for command in _COMMAND.finditer(text):
+        kind = command[1]
+        start = command.end()
+        if kind in ("theorem", "lemma"):
+            while start < len(text) and text[start].isspace():
+                start += 1
+        match = _QUALIFIED.match(text, start)
+        ident = match[0] if match else ""
+        if kind == "namespace":
+            if ident:
+                scopes.extend(("namespace", p[0]) for p in re.finditer(_NAME, ident))
+            continue
+        if kind == "section":
+            scopes.append((kind, ident))
+            continue
+        if kind == "end":
+            if not ident:
+                if scopes:
+                    scopes.pop()
+            else:
+                for part in reversed(re.findall(_NAME, ident)):
+                    if scopes and scopes[-1][1] == part:
+                        scopes.pop()
+            continue
+        if not match:
+            continue
+        line += text.count("\n", previous, command.start())
+        previous = command.start()
+        parts = re.findall(_NAME, ident)
+        name = parts.pop()
+        if parts and parts[0] == "_root_":
+            parts.pop(0)
+        else:
+            parts = [n for tag, n in scopes if tag == "namespace"] + parts
+        parent = ".".join(parts)
+        key = parent + "." + name
+        if key in seen:
+            # Distinguish repeated private names rather than merging two source declarations.
+            parent = f"{parent}@{line}"
+        seen.add(key)
+        yield SymbolEntry(path, name, kind, line, f"{kind} {ident}", "", parent)

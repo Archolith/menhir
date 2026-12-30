@@ -48,7 +48,7 @@ and verifies both package integrity and Menhir's runtime check reject it by name
 The namespace-delete limit and structural scan cap have separate criteria: the former
 checks `delete_namespace(max_nodes=1)` refuses without deleting nodes, while the latter
 indexes a file, exceeds the scanner's file cap, and verifies the older file survives. The lane's
-backend lowers the cap to 200 files with `MENHIR_STRUCTURE_MAX_FILES`, since the real cap is 100,000.
+backend lowers the cap to 200 files with `MENHIR_STRUCTURE_MAX_FILES`, since the local default is 150,000.
 An unreadable-directory regression is covered by deterministic fault injection through manual
 ingestion over an already indexed disposable graph. A separate OS-level test denies directory
 listing with a Windows ACL or POSIX mode, then checks that manual ingestion reports the failure

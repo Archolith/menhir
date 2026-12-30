@@ -759,8 +759,17 @@ class TestCapPriority:
         ]
         assert _cap_files(files, 1)[0].rel_path == rel_path
 
-    def test_the_cap_leaves_a_menhir_sized_project_whole(self):
-        assert _MAX_KEY_FILES >= 5000
+    def test_local_cap_covers_gln_without_expanding_remote_uploads(self, monkeypatch):
+        from menhir.infrastructure.project_scanner import _file_cap
+        from menhir.infrastructure.project_scanner_core import REMOTE_MAX_KEY_FILES
+
+        monkeypatch.delenv("MENHIR_STRUCTURE_MAX_FILES", raising=False)
+        assert _file_cap(None) == _MAX_KEY_FILES == 150_000
+        assert _file_cap(REMOTE_MAX_KEY_FILES) == 5_000
+        assert _file_cap(200_000) == 150_000
+        monkeypatch.setenv("MENHIR_STRUCTURE_MAX_FILES", "100000")
+        assert _file_cap(None) == 100_000
+        assert _file_cap(REMOTE_MAX_KEY_FILES) == 5_000
 
 
 @pytest.mark.unit

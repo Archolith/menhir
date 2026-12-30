@@ -514,6 +514,23 @@ ingest_project(path="<absolute-repository-path>", name="<project-key>")
 query_structure(query_type="projects")
 ```
 
+Local scans keep up to 150,000 eligible files. Set `MENHIR_STRUCTURE_MAX_FILES` to a smaller
+positive number to lower this limit. Remote observation uploads keep up to 5,000 files.
+When the file limit binds, check `partial_index` before treating a missing path as evidence.
+
+For Lean 4, scan the Lake project root. A header such as `public import Algebra.Basic` links
+the importing file to `Algebra/Basic.lean` when both are indexed in the same package.
+Menhir records explicit `theorem` and `lemma` declarations as symbols, including their source
+line and lexical namespace. A file links to each of these symbols through `DEFINES`.
+This source index assumes the default layout. It skips external packages, custom Lake
+source mappings and implicit imports. It does not compile proofs, expand macros or trace
+which declarations each proof uses.
+
+Lean scans use four concurrent file readers. Set `MENHIR_LEAN_READERS=1` for serial
+reads or choose up to eight. Graph transactions remain ordered. On large local projects,
+`function_folders=["."]` requests all declarations under the root in one scan and may use
+substantial memory. The normal symbol budget still applies without that option.
+
 A very large repository has more functions than one scan keeps by default (100,000). The server then
 fills in the rest by itself, some folders at a time: first those with recent commits or uncommitted
 edits, then those that other code uses most. To have the folders you work in right away, name them:
@@ -522,8 +539,8 @@ edits, then those that other code uses most. To have the folders you work in rig
 ingest_project(path="<absolute-repository-path>", function_folders=["kernel", "mm"])
 ```
 
-Every file, import and test link is indexed from the start. A query for functions that are not indexed yet
-says so, instead of answering that there are none, and has them filled in next: ask again a few minutes
+Within the file budget, supported imports and test links are indexed from the start.
+A query for functions that are not indexed yet says so, instead of answering that there are none, and has them filled in next: ask again a few minutes
 later. `query_structure` also names the folders that still miss functions, because it cannot list a call
 from there. The fill goes on after a restart, makes way for
 other scans of the project, and pauses while the computer is short of memory; `query_structure` says so.

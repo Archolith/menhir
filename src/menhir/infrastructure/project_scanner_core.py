@@ -157,7 +157,7 @@ class NestedRepo:
 class SymbolEntry:
     file_path: str              # relative to project root
     name: str                   # unqualified function/class name
-    kind: str                   # "function" | "class" | "method"
+    kind: str                   # "function" | "class" | "method" | "theorem" | "lemma"
     line_no: int
     signature: str              # "def foo(x: int) -> bool"
     docstring: str              # first line of docstring, or ""
@@ -285,7 +285,8 @@ _ENTRYPOINT_NAMES = {"__main__.py", "main.py", "app.py", "bot.py", "server.py", 
 # eligible-file count (menhir: 3,281 in December 2026; all of Linux: 78,040).
 # When it DOES bind, `partial_index` is set and consumers qualify or refuse completeness-sensitive
 # answers rather than reporting absence as fact.
-_MAX_KEY_FILES = 100_000
+# GLN (9924a35) has 129,497 Lean files. Leave room for growth without raising remote budgets.
+_MAX_KEY_FILES = 150_000
 # Functions and classes cost far more than files. Past this a file keeps its node, imports and test
 # links but not its symbols, tests first (`_extract_within_budget`). Saving is no longer what bounds
 # it (`structure_publication` keeps a transaction small at any size): the scan holds everything in
@@ -301,6 +302,8 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # fingerprint so a rules change invalidates every stored fingerprint and forces a re-scan --
 # otherwise the path+mtime fingerprint is unchanged, ingest skips as "unchanged", and existing
 # graphs keep their truncated state forever.
+# v26 (#1864): index Lean theorem and lemma declarations as symbols.
+# v25 (#1864): include Lean imports and rescan projects truncated by the old local file cap.
 # v24 (#1487): local scans keep 10,000 files and 100,000 symbols, saved folder by folder.
 # v23 (#909): Spring endpoints are named "<METHOD> /x", so two methods on one path are two.
 # v22: C calls reach the one definition another file links in, and very deeply nested files scan.
@@ -317,7 +320,7 @@ _MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB — skip files larger than this to avo
 # v14: one file-selection ruleset for local ingest and client scans (git file list incl. untracked;
 # secret, symlink, unrepresentable and oversize files omitted). v13: tree-sitter signatures end
 # where the body starts. v12: ast imports, per-directory stack, ranked test links #681.
-SCANNER_SCHEMA_VERSION = 24
+SCANNER_SCHEMA_VERSION = 26
 # (v11: text literals elided from stored signature defaults)
 # (v9: the legacy `.agent/project-id` identity file is scan-invisible)
 

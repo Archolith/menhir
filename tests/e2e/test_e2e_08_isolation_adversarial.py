@@ -144,7 +144,7 @@ def _deny_directory_listing(directory: Path) -> Iterator[None]:
         pytest.skip(f"OS-level directory denial is unsupported on {os.name}")
 
 
-# The scan-cap step must make the file cap bind. At the real cap (100,000 files since #1487) the
+# The scan-cap step must make the file cap bind. At the real cap (150,000 files since #1864) the
 # fixture would take longer to scan than the call may wait, so this lane's backend runs with a
 # lower one. Every other project this lane scans stays well under it.
 _LANE_FILE_CAP = 200

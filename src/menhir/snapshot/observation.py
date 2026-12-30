@@ -109,11 +109,11 @@ _FIELDS = _TABLES | _SCALARS
 # project_scanner_edges (endpoint kinds, reference mechanisms; `shared_db` and `cli_command`
 # are documented on the dataclasses but never emitted), _STACK_SIGNALS plus _detect_stack.
 _ROLES = frozenset({"file", "entrypoint", "config", "test", "document"})
-_SYMBOL_KINDS = frozenset({"class", "function", "method"})
+_SYMBOL_KINDS = frozenset({"class", "function", "method", "theorem", "lemma"})
 _DECORATORS = frozenset({"", "property", "classmethod", "staticmethod"})
 _ENDPOINT_KINDS = frozenset({"mcp_tool", "http_route"})
 _MECHANISMS = frozenset({"http", "import"})
-_STACKS = frozenset({stack for _, stack in _STACK_SIGNALS} | {"unknown"})
+_STACKS = frozenset({stack for _, stack in _STACK_SIGNALS} | {"unknown", "lean"})
 _RUNNERS = frozenset(
     {"", "gradle test", *_SIGNAL_TEST_RUNNERS.values(), *_FAMILY_FALLBACK_RUNNERS.values(), *_JS_TEST_RUNNERS}
 )
