@@ -96,3 +96,31 @@ Not established:
 - The newer-evidence query was read, not run, on either engine, and its cost was not measured.
 - scalar_state_service.py and scalar_view_authority.py were not read.
 - No test covers an ended count in a related slot making a lead advisory, which is intended.
+
+## Unwired code
+
+Checked at `c78c3c98a8`. Nothing was removed. The records below replace the ones named above; the findings are unchanged and keep their IDs.
+
+### S3.2.1
+
+Record `e8499fb1-97ae-4462-a0aa-75ee572a1a68`, replaces `8b8d013f-35a4-47a4-b7d0-afed2d6188e2`.
+
+- UNWIRED, undecided: `domain/retrieval_trace_models.py#FacetShadowRow`, `domain/retrieval_trace_models.py#FacetShadowTrace`, `domain/retrieval_trace_models.py#FacetReaderUnavailableTrace`. Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane. Issue #348 decides whether the whole facet lane is kept or removed.
+
+### S3.2.2
+
+Record `1694cfd0-de71-4116-a11e-8274aafc1702`, replaces `7fe13d9d-e24b-4e2d-bf98-e736cbd7516e`.
+
+Nothing found.
+
+### S3.2.3
+
+Record `233ba172-7c76-47be-8006-ca300b72fbf0`, replaces `d3d836ab-fd97-492c-a2e3-72868ba84644`.
+
+- SUPERSEDED, remove: `infrastructure/consolidation_queries_maintenance.py#MaintenanceMixin.increment_edge_weight`. Recall reinforces edges with the batched increment_edge_weights. The only references to the single-edge version in src are the graph adapter wrapper, the repository interface and the FalkorDB override; nothing calls the wrapper. CF-75 replaced it with the batched version. Remove the wrapper, interface entry and FalkorDB override with it.
+
+### S3.2.4
+
+Record `cc57a1fa-c033-4554-9009-c54f735a90b7`, replaces `73a4a21e-013e-4158-aca7-a86d1ac1e884`.
+
+Nothing found.

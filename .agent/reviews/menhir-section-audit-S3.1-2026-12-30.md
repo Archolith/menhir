@@ -125,3 +125,38 @@ Not established:
 - The live keyword parity test was not run for this review; engine agreement rests on reading the queries.
 - Database time, transfer and query plans were not measured.
 - Which settings turn a candidate capture on was not traced.
+
+## Unwired code
+
+Checked at `c78c3c98a8`. Nothing was removed. The records below replace the ones named above; the findings are unchanged and keep their IDs.
+
+### S3.1.1
+
+Record `6ef6224e-6902-4429-8504-1465492c7b65`, replaces `7fef3e22-fc54-4a09-bba2-5be9cd4009c2`.
+
+- TEST_ONLY, remove: `infrastructure/graphiti_client_search.py#SearchMixin.search`. Searched src, scripts and tests for calls on the client. Only tests/test_degraded_startup.py calls it; recall uses search_scored and search_ranked_by_method. It returns results without the admission checks, so a new caller would bypass them. See finding F02.
+- TEST_ONLY, remove: `infrastructure/memory_queries_candidate.py#CandidateHydrationMixin.fetch_assertion_candidate_metadata`. The only references in src are pass-through wrappers: the graph adapter, the backend interface and the Neo4j and FalkorDB backends. No service, route or tool calls the adapter method; only tests do. Recall builds observation candidates from the rows search_assertion_embeddings returns, so this second read is not needed. Remove the wrappers with it.
+
+### S3.1.2
+
+Record `1a20f001-fe19-4dce-977e-0cf52b2ea4c7`, replaces `1a8df0ad-f060-4f7a-8515-fcd01c5116b8`.
+
+- UNWIRED, undecided: `domain/facets.py#MemoryFacetSet`, `domain/facets.py#FacetedMemory`, `domain/facets.py#FacetedQuery`, `domain/facets.py#MemoryFacetIndex`, `domain/facets.py#MeetPointWeights`, `domain/facets.py#MeetPointExplanation`, `domain/facets.py#MeetPointReranker`, `domain/facet_candidate_source.py#FacetInputs`, `domain/facet_candidate_source.py#FacetGraphReader`, `domain/facet_candidate_source.py#FacetCandidateSource`, `domain/facet_derivation.py#derive_facets`, `infrastructure/facet_graph_reader.py#Neo4jFacetGraphReader`, `services/hybrid_retrieval.py#HybridCandidate`, `services/hybrid_retrieval.py#FusionLane`, `services/hybrid_retrieval.py#weighted_rrf_multi`. Part of the facet lane. Its only production route is recall's facet pass, behind enable_facet_candidates and enable_facet_shadow. Both default to False, and no setting, environment variable, REST field or MCP argument sets them. Besides tests, only scripts/_measure_facet_generator.py uses the lane. Issue #348 decides whether the whole facet lane is kept or removed.
+
+### S3.1.4
+
+Record `45aafe53-b110-4bc0-941d-d699cdc4e185`, replaces `ab16ddd3-5d70-4d24-8a6d-50bf340f2f7f`.
+
+Nothing found.
+
+### S3.1.5
+
+Record `16c340e0-ab43-4bde-981f-e9eb4bab2c42`, replaces `de996040-3ffc-488a-87d1-a5d3fcdd7f01`.
+
+Nothing found.
+
+### S3.1.6
+
+Record `58a4f463-9b07-4c44-b00e-a9d4694ea702`, replaces `7df97e05-47a9-423e-accd-bd03dba93836`.
+
+- TEST_ONLY, keep: `infrastructure/search_step_records.py#set_search_step_sink`. Only tests install a sink. No setting, environment variable or endpoint does, so production records no search steps. The tests that compare search on Neo4j and FalkorDB step by step depend on it.
