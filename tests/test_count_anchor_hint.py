@@ -104,7 +104,9 @@ def _ops(payload_result) -> RuntimeProviderDataOpsMixin:
     ops = object.__new__(RuntimeProviderDataOpsMixin)
     ops.built = SimpleNamespace(
         settings=SimpleNamespace(),
-        recall_service=SimpleNamespace(recall=AsyncMock(return_value=payload_result)))
+        recall_service=SimpleNamespace(
+            recall=AsyncMock(return_value=payload_result),
+            graph_adapter=SimpleNamespace(count_waiting_episodes=lambda **_: 0)))
     ops._effective_session_id = lambda: None
     return ops
 

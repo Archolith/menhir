@@ -23,7 +23,7 @@
     "src/menhir/services/recall_pipeline_core.py#_observation_dedup_skip_ids",
     "src/menhir/services/recall_pipeline_history.py#_memory_admitted",
     "src/menhir/services/recall_support_pending.py#RecallPendingMixin._session_scope_admitted",
-    "src/menhir/services/recall_support_pending.py#RecallPendingMixin._wait_for_pending_episodes"
+    "src/menhir/services/recall_support_pending.py#pending_memories_note"
   ],
   "tests": [
     "tests/infrastructure/test_cf75_batched_recall_round_trips.py",

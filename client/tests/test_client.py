@@ -30,7 +30,7 @@ async def test_calls_the_mapped_operation_and_drops_unset_arguments() -> None:
     assert path == "/api/internal/backend/recall"
     assert body == {
         "query": "why", "namespace": "ns", "preset": "knowledge", "include_invalidated": False,
-        "include_session": True, "wait_for_pending": True,
+        "include_session": True,
     }
     assert add_path == "/api/internal/backend/queue_episode"
     assert add_body["user_id"] == "menhir-client" and add_body["session_id"].startswith("menhir-client-")

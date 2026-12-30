@@ -109,7 +109,6 @@ from menhir.services.recall_policies import label_and_collapse_self_tiers
 from menhir.services.value_change_labels import label_recall
 from menhir.services.recall_policies import (
     FILE_LINKED_BASELINE_SIMILARITY,
-    PENDING_ENTITY_SIMILARITY,
     _authority_contributors,
     _build_temporal_facts,
     _query_wants_history,
@@ -209,8 +208,6 @@ async def _run_recall(
     include_session: bool = False,
     session_id: str | None = None,
     include_superseded: bool = False,
-    wait_for_pending: bool = False,
-    pending_wait_timeout_s: float = 3.0,
     file_context: str | None = None,
     file_context_project: str | None = None,
     namespace: str | None = None,
@@ -246,29 +243,6 @@ async def _run_recall(
         state="not_run" if configured_guards else "disabled",
     )
     authority_layer: list[ScalarAuthorityVerdict] = []
-
-    # --- Pending episode wait ---
-    visible_pending_rows: list[dict[str, object]] = []
-    pending_entity_uuids: list[str] = []
-    if wait_for_pending:
-        _t = perf_counter()
-        try:
-            visible_pending_rows, pending_entity_uuids = (
-                await service._wait_for_pending_episodes(
-                    query, limit, pending_wait_timeout_s, namespace=namespace,
-                    include_session=include_session, session_id=session_id,
-                )
-            )
-        except _PROGRAMMING_ERRORS:
-            raise
-        except Exception as exc:
-            logger.error(
-                "Pending-episode wait failed query=%s; continuing with normal recall: %s",
-                query_ref(query),
-                exc.__class__.__name__,
-                exc_info=withheld_exc_info(exc),
-            )
-        _t_phases["pending_wait"] = int((perf_counter() - _t) * 1000)
 
     # --- Phase 1: candidate generation (hybrid, or keyword-only if cosine is unavailable) ---
     # Preserve the existing opaque attribution for healthy fused results.
@@ -526,24 +500,8 @@ async def _run_recall(
     owned_tasks.append(source_memory_task)
 
     # Independent sources below must run even when semantic search is empty or failed.
-    # Pending-only fallback is assembled after those sources have had a chance to contribute.
-    if not search_results and pending_entity_uuids:
-        search_results = [(uuid, uuid, PENDING_ENTITY_SIMILARITY) for uuid in pending_entity_uuids]
-
-    candidate_uuids = list(dict.fromkeys(pending_entity_uuids + [uuid for uuid, _, _ in search_results]))
+    candidate_uuids = list(dict.fromkeys(uuid for uuid, _, _ in search_results))
     similarity_map = {uuid: score for uuid, _, score in search_results}
-    for uuid in pending_entity_uuids:
-        similarity_map[uuid] = (
-            0.0 if uuid in invalid_vector_uuids
-            else max(similarity_map.get(uuid, 0.0), PENDING_ENTITY_SIMILARITY)
-        )
-        # Pending entities are injected by provenance; their PENDING source
-        # overrides any search attribution and exempts them from the floor.
-        source_map[uuid] = CandidateSource.PENDING
-        contributing_source_map[uuid] = (
-            contributing_source_map.get(uuid, frozenset()) | {CandidateSource.PENDING}
-        )
-        score_kind_map[uuid] = RetrievalScoreKind.SOURCE_PRIOR
 
     # --- File context: inject file-linked semantic candidates ---
     if file_linked_uuids:
@@ -558,7 +516,7 @@ async def _run_recall(
                     0.0 if uuid in invalid_vector_uuids else FILE_LINKED_BASELINE_SIMILARITY
                 )
                 # Only attribute FILE_LINKED when this uuid is a pure
-                # file-context injection (not already a search/pending
+                # file-context injection (not already a search
                 # hit), matching the similarity-prior condition above.
                 source_map[uuid] = CandidateSource.FILE_LINKED
                 contributing_source_map[uuid] = frozenset({CandidateSource.FILE_LINKED})
@@ -1633,37 +1591,6 @@ async def _run_recall(
             enabled=trace, query=query, preset=preset, started_at=_t_total, phases=_t_phases,
             facet_active=facet_active_trace, rank_shadow_warning=rank_shadow_warning,
         )
-        if visible_pending_rows:
-            pending_note = (
-                "Recall search backend failed; pending results may be incomplete."
-                if search_error
-                else None
-            )
-            if shared_note:
-                pending_note = (
-                    f"{pending_note} | {shared_note}"
-                    if pending_note
-                    else shared_note
-                )
-            pending_results = service._pending_fallback_results(
-                visible_pending_rows, preset, limit, include_session=include_session, session_id=session_id,
-            )
-            warden_status.unchecked_pending = len(pending_results)
-            return RecallResult(
-                warden_status=warden_status if include_warden_status else None,
-                warden_notice=warden_status.notice(),
-                query=query,
-                preset=preset.value,
-                results=pending_results,
-                candidates_evaluated=0,
-                nodes_touched=0,
-                note=pending_note,
-                search_error=search_error,
-                trace=empty_trace,
-                authority_layer=tuple(authority_layer) or None,
-                source_memories=source_memories,
-                query_hint=_count_unavailable_note(service, query, namespace, authority_layer),
-            )
         empty_note = (
             "Recall search backend failed; this is not a confirmed zero-match result."
             if search_error
@@ -1841,19 +1768,14 @@ async def _run_recall(
 
     # Retain the default context budget for reranked calls with no explicit result limit.
     result_limit = min(limit, tuning.rerank_max_results) if rerank is not None and not limit_is_explicit else limit
-    pending_fallback = service._pending_fallback_results(
-        visible_pending_rows, preset, min(limit, result_limit + 1), include_session=include_session,
-        session_id=session_id,
-    )
-    capped = result_limit < limit and len(pending_fallback) + len(scored) > result_limit
-    pending_fallback = pending_fallback[:result_limit]
-    scored_room = max(0, result_limit - len(pending_fallback))
+    capped = result_limit < limit and len(scored) > result_limit
+    scored_room = result_limit
     if rerank is not None:
         # #922: the cross-encoder must not cut a leading authority candidate; it displaces the
         # lowest-ranked other result. Leads are capped so search results keep at least half.
         # Advisory and history Views compete on rank.
         kept = _cut_keeping(scored, scored_room, _protected_leads(scored, scored_room))
-        top_results = pending_fallback + kept
+        top_results = kept
         # A verdict whose ranked candidate the cut removed is dropped, not reported as returned.
         # Consumers (context_builder, the packet query, API/MCP payloads) treat every verdict as
         # present evidence, so a marker would need each of them to learn it. Verdicts with no
@@ -1866,15 +1788,12 @@ async def _run_recall(
                 if _verdict_candidate_uuid(v, ranked_uuids) not in cut_uuids
             ]
     else:
-        top_results = pending_fallback + scored[:scored_room]
-    warden_status.unchecked_pending = len(pending_fallback)
+        top_results = scored[:scored_room]
 
     # Signal when all candidates were below the similarity floor
     note = None
-    if not scored and not pending_fallback and len(candidates) > 0:
+    if not scored and len(candidates) > 0:
         note = "No memories matched with sufficient relevance."
-    elif not scored and pending_fallback and len(candidates) > 0:
-        note = "Only pending (unprocessed) memories found; no enriched memories matched."
     if frontier_note:
         note = f"{note} | {frontier_note}" if note else frontier_note
     if rerank_note:
@@ -1892,10 +1811,8 @@ async def _run_recall(
     _t = perf_counter()
     fact_rows: list[dict[str, Any]] = []
     try:
-        # Collect uuids of final results, excluding EPISODIC_PENDING
-        result_uuids_for_facts = [
-            r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"
-        ]
+        # Collect uuids of final results
+        result_uuids_for_facts = [r.uuid for r in top_results]
         if result_uuids_for_facts:
             fact_rows = await asyncio.to_thread(
                 service.graph_adapter.fetch_temporal_facts, result_uuids_for_facts,
@@ -1911,11 +1828,8 @@ async def _run_recall(
             )
             enriched_results = []
             for sm in top_results:
-                if sm.memory_type == "EPISODIC_PENDING":
-                    enriched_results.append(sm)
-                else:
-                    facts = facts_by_uuid.get(sm.uuid, ())
-                    enriched_results.append(replace(sm, temporal_facts=facts))
+                facts = facts_by_uuid.get(sm.uuid, ())
+                enriched_results.append(replace(sm, temporal_facts=facts))
             top_results = enriched_results
             if namespace is not None and _inferred_self_on(service):
                 top_results = label_and_collapse_self_tiers(

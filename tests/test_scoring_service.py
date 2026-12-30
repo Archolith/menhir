@@ -249,20 +249,18 @@ def test_min_similarity_threshold_filters_noise() -> None:
 
 @pytest.mark.unit
 def test_floor_is_source_aware_for_non_vector_candidates() -> None:
-    """BM25/pending/file-linked candidates below the floor survive; vector does not."""
+    """BM25/file-linked candidates below the floor survive; vector does not."""
     from menhir.domain.retrieval_tuning import CandidateSource
 
     svc = ScoringService()
     candidates = [
         _make_candidate(uuid="vec_low", similarity=0.05, source=CandidateSource.VECTOR),
         _make_candidate(uuid="bm25_low", similarity=0.05, source=CandidateSource.BM25),
-        _make_candidate(uuid="pending_low", similarity=0.0, source=CandidateSource.PENDING),
         _make_candidate(uuid="file_low", similarity=0.0, source=CandidateSource.FILE_LINKED),
     ]
     uuids = [r.uuid for r in svc.score_candidates(candidates, QueryPreset.KNOWLEDGE)]
     assert "vec_low" not in uuids  # vector below floor -> dropped
     assert "bm25_low" in uuids  # exact lexical hit -> kept despite low similarity
-    assert "pending_low" in uuids
     assert "file_low" in uuids
 
 

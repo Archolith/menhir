@@ -569,8 +569,8 @@ curl -fsS -X POST http://127.0.0.1:8100/api/recall \
 ```
 
 Recall includes memories that are still session-scoped (freshly written, not yet promoted),
-so a write is readable as soon as `wait` returns. Pass `"include_session": false` to see only
-promoted knowledge.
+once they are processed; recall does not wait, and its `note` says how many are still
+waiting. Pass `"include_session": false` to see only promoted knowledge.
 
 With `wait=true` the response reports the terminal state: `status` is `ready`, or `failed` with
 `error` and `retry` (`retryable`, `manual_review`, or `terminal`). Write sentences that name two

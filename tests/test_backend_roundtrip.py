@@ -124,6 +124,7 @@ def _build_fake_runtime_ctx(backend_overrides: dict | None = None):
                 "results": [],
                 "candidates_evaluated": 0,
             }),
+            graph_adapter=SimpleNamespace(count_waiting_episodes=lambda **_: 0),
         ),
         context_builder=SimpleNamespace(
             build_context=AsyncMock(return_value={
@@ -548,7 +549,6 @@ class TestBackendRoundTrip:
     async def test_delete_namespace_tool_returns_documented_json_error_over_http(self, backend_client_like_uvicorn):
         """The MCP tool, not just the client: the refusal must come back as the tool's
         documented `{"error": ..., "namespace": ...}` payload with the force/dry_run guidance."""
-        import json
 
         from menhir.mcp.tools.ops.delete_namespace import DeleteNamespaceTool
 

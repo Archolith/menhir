@@ -60,7 +60,7 @@ startup.
 | Feature | What you can do instead | Known gaps |
 |---|---|---|
 | Original messages listed next to ranked results (`source_memories`) | Pass `source_memory_limit=0` to `recall_memories` to leave them out of one call. | A long message is cut at 2000 characters (`MENHIR_FRONTIER_SOURCE_MEMORY_MAX_CHARS`), or 1000 in compact recall. |
-| Scope and conflict checks on ranked results ("Warden gate", "contradiction interrupt") | Nothing | They cover ranked results only, not `source_memories` or memories still being processed. |
+| Scope and conflict checks on ranked results ("Warden gate", "contradiction interrupt") | Nothing | They cover ranked results only, not `source_memories`. |
 | Reading time words in a question ("intent lens") and the built-in ordering ("Oracle ranking") | Nothing | With reranking on, the reranker sets the final order; the built-in ordering applies when it is off or unavailable (`MENHIR_RECALL_RANKING_STRATEGY` changes that). Whether they help questions about old versus current facts is not measured ([#345](https://github.com/Archolith/menhir/issues/345)). |
 | Current values leading recall ("scalar authority") | Turn off current values. | Same as current values. |
 | A message saved with `role="assistant"` is kept as written (apart from redacted credentials) but not turned into facts | Save the point as an ordinary memory, without that role | Menhir does not record the assistant's replies by itself. |

@@ -211,7 +211,7 @@ class RecallAdjacencyMixin:
         ``namespace`` when it has one.
         Returns the count of nodes whose last_accessed was updated.
         """
-        result_uuids = [r.uuid for r in top_results if r.memory_type != "EPISODIC_PENDING"]
+        result_uuids = [r.uuid for r in top_results]
         if not result_uuids:
             return 0
         nodes_touched = await _try_reinforcement_step(
@@ -226,8 +226,6 @@ class RecallAdjacencyMixin:
 
         if self.lifecycle_service is not None:
             for result in top_results:
-                if result.memory_type == "EPISODIC_PENDING":
-                    continue
                 meta = metadata_by_uuid.get(result.uuid)
                 if meta and str(meta.get("freshness") or FreshnessState.ACTIVE) == FreshnessState.COMPRESSED:
                     try:

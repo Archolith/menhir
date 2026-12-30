@@ -4,12 +4,11 @@ This module makes explicit a pattern that already existed ad hoc in the recall
 path: different candidate *sources* carry different baseline priors so that
 non-vector candidates survive the semantic-similarity floor.
 
-Before this module, two source priors lived as loose constants in
-``recall_service`` (``PENDING_ENTITY_SIMILARITY = 1.0``,
-``FILE_LINKED_BASELINE_SIMILARITY = 0.3``) and were injected straight into the
-similarity map. They now live here as :data:`SOURCE_PRIORS`, keyed by an explicit
-:class:`CandidateSource`, so BM25/facet/structure sources can be added the same
-way instead of overloading ``similarity`` further.
+Before this module, a source prior lived as a loose constant in
+``recall_service`` (``FILE_LINKED_BASELINE_SIMILARITY = 0.3``) and was injected
+straight into the similarity map. It now lives here as :data:`SOURCE_PRIORS`,
+keyed by an explicit :class:`CandidateSource`, so BM25/facet/structure sources
+can be added the same way instead of overloading ``similarity`` further.
 
 See ``docs/research/retrieval/retrieval-tuning-stack.md`` (hybrid alpha) and
 ``docs/research/retrieval/oracle-execution-and-performance.md`` §3 (priors / floor).
@@ -29,17 +28,16 @@ class KeywordOnlyEntityHits(list[tuple[str, str, float]]):
 class CandidateSource(str, Enum):
     """Where a recall candidate came from.
 
-    The first three values formalize sources the recall path already produced:
-    ``VECTOR`` (graphiti vector/BM25 search), ``PENDING`` (entities linked from a
-    just-enriched episode), and ``FILE_LINKED`` (structural file-context
-    injection). ``BM25`` is the attributed lexical source that R1 splits out
-    of the otherwise-fused vector search. ``FACET`` is an experimental active
-    rank-fusion lane; ``STRUCTURE`` remains reserved for a later rung.
+    The first two values formalize sources the recall path already produced:
+    ``VECTOR`` (graphiti vector/BM25 search) and ``FILE_LINKED`` (structural
+    file-context injection). ``BM25`` is the attributed lexical source that R1
+    splits out of the otherwise-fused vector search. ``FACET`` is an
+    experimental active rank-fusion lane; ``STRUCTURE`` remains reserved for a
+    later rung.
     """
 
     VECTOR = "vector"
     BM25 = "bm25"
-    PENDING = "pending"
     FILE_LINKED = "file_linked"
     FACET = "facet"
     STRUCTURE = "structure"
@@ -92,10 +90,10 @@ class RetrievalScoreKind(str, Enum):
 #
 # The floor is SOURCE-AWARE: it only gates candidates whose relevance is a
 # vector-similarity score (CandidateSource.VECTOR). Candidates that were injected
-# by provenance -- an exact lexical/BM25 hit, a linked pending episode, a
-# structural file neighbor -- carry their relevance in their source, not in the
-# RRF score, and must not be silently dropped by this gate. Those sources are
-# listed in FLOOR_EXEMPT_SOURCES (see FLOOR_EXEMPT_SOURCES below).
+# by provenance -- an exact lexical/BM25 hit, a structural file neighbor --
+# carry their relevance in their source, not in the RRF score, and must not be
+# silently dropped by this gate. Those sources are listed in
+# FLOOR_EXEMPT_SOURCES (see FLOOR_EXEMPT_SOURCES below).
 #
 # SCALE CONTRACT (plan 1a): this floor is a RANK CUT on graphiti's RRF scale, not
 # a cosine threshold. graphiti's NodeReranker.rrf scores each hit as
@@ -118,24 +116,23 @@ GRAPHITI_RRF_DUAL_METHOD_MAX = 2.0
 # These are the values that let non-vector candidates clear
 # ``MIN_SIMILARITY_THRESHOLD``. ``VECTOR``/``BM25`` carry no baseline prior: their
 # similarity is the real search score, gated by the floor (see
-# ``scoring_service`` for the source-aware gate). ``PENDING`` is *intended* as a
-# top-pin (a just-enriched entity is maximally relevant to the query that
-# surfaced it); ``FILE_LINKED`` gets a modest baseline so structural neighbors are
-# considered without dominating genuine semantic matches.
+# ``scoring_service`` for the source-aware gate). ``FILE_LINKED`` gets a modest
+# baseline so structural neighbors are considered without dominating genuine
+# semantic matches.
 #
 # KNOWN SCALE ACCIDENT (plan 1a): these priors live on [0, 1], but the
 # VECTOR similarity they compete against in the additive formula is graphiti's RRF
 # score on a ~[0, 2] scale (``GRAPHITI_RRF_DUAL_METHOD_MAX``), NOT a cosine. So
-# ``PENDING = 1.0`` does not actually sit at the top today -- it lands mid-rank,
-# around half of a dual-method top VECTOR hit. This is recorded as fact, not fixed
-# here: correcting it rescales one additive lane and therefore changes ranking.
+# the injected ``SCALAR_AUTHORITY = 1.0`` prior does not actually sit at the top
+# today -- it lands mid-rank, around half of a dual-method top VECTOR hit. This is
+# recorded as fact, not fixed here: correcting it rescales one additive lane and
+# therefore changes ranking.
 SOURCE_PRIORS: dict[CandidateSource, float] = {
     CandidateSource.VECTOR: 0.0,
     CandidateSource.BM25: 0.0,
     # CONTENT_VECTOR (lane removed 2026-10-27) competed on its real cosine like VECTOR: no baseline prior, and
     # NOT floor-exempt (absent from FLOOR_EXEMPT_SOURCES below).
     CandidateSource.CONTENT_VECTOR: 0.0,
-    CandidateSource.PENDING: 1.0,
     CandidateSource.FILE_LINKED: 0.3,
     # FACT_EDGE carries no baseline prior: its similarity is the real graphiti
     # edge RRF score (same scale as the node reranker score), so it competes
@@ -153,13 +150,12 @@ SOURCE_PRIORS: dict[CandidateSource, float] = {
 }
 
 # Sources whose candidates are intentionally injected and must NOT be dropped by
-# the vector-similarity floor. Their relevance comes from provenance (a linked
-# pending episode, a structural file neighbor, an exact lexical hit), not from
+# the vector-similarity floor. Their relevance comes from provenance (a structural
+# file neighbor, an exact lexical hit, a deterministic slot lookup), not from
 # cosine similarity, so the cosine noise floor does not apply to them.
 FLOOR_EXEMPT_SOURCES: frozenset[CandidateSource] = frozenset(
     {
         CandidateSource.BM25,
-        CandidateSource.PENDING,
         CandidateSource.FILE_LINKED,
         CandidateSource.FACET,
         CandidateSource.STRUCTURE,

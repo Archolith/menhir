@@ -1437,38 +1437,23 @@ class StubMemoryGraphAdapter:
         row["processing_heartbeat_at"] = "2026-03-09T00:00:00+00:00"
         return True
 
-    def fetch_relevant_pending_episodes(
-        self, query: str, limit: int = 3, *, namespace: str | None = None,
-        include_session: bool = True, session_id: str | None = None,
-    ) -> list[dict[str, object]]:
-        # `namespace` mirrors the real adapter signature (tenant scoping, CF-104). This stub
-        # serves canned rows for recall-wiring tests and does not model the filter; the
-        # predicate itself is covered by tests/test_pending_episode_namespace_isolation.py.
-        token = (query or "").strip().lower()
-        rows = []
-        for row in self.pending_episode_rows.values():
-            if row.get("processing_state") not in {ProcessingState.PENDING, ProcessingState.ENRICHING}:
-                continue
-            content = str(row.get("content") or "").lower()
-            name = str(row.get("name") or "").lower()
-            if token and token not in content and token not in name:
-                continue
-            rows.append(dict(row))
-        return rows[:limit]
+    def count_waiting_episodes(
+        self, *, namespace: str | None = None, include_session: bool = True,
+        session_id: str | None = None,
+    ) -> int:
+        # Recall's note on memories still being processed. This stub counts its stored rows and
+        # does not model the filter; the predicate is covered by
+        # tests/test_pending_episode_namespace_isolation.py.
+        return sum(
+            1
+            for row in self.pending_episode_rows.values()
+            if row.get("processing_state") in {ProcessingState.PENDING, ProcessingState.ENRICHING}
+        )
 
     def fetch_linked_entity_uuids_for_episode(self, episode_uuid: str) -> list[str]:
         row = self.pending_episode_rows.get(episode_uuid, {})
         linked = row.get("linked_entity_uuids", [])
         return list(linked)
-
-    def fetch_linked_entity_uuids_for_episodes(
-        self, episode_uuids: list[str]
-    ) -> dict[str, list[str]]:
-        # CF-75's batched form. Defined in terms of the singular stub so the two cannot drift.
-        return {
-            episode_uuid: self.fetch_linked_entity_uuids_for_episode(episode_uuid)
-            for episode_uuid in episode_uuids
-        }
 
     # --- Consolidation stubs ---
     session_entities: list[dict[str, object]] = field(default_factory=list)

@@ -108,8 +108,8 @@ def test_marked_episode_is_absent_from_every_read_and_write(repo) -> None:
     assert lifecycle.fetch_episode_processing(live) is not None
     listed = {r["uuid"] for r in lifecycle.list_episode_processing(limit=50)}
     assert marked not in listed and failed not in listed and live in listed
-    relevant = {r["uuid"] for r in lifecycle.fetch_relevant_pending_episodes("zephyr", limit=10)}
-    assert marked not in relevant
+    # Only the live episode is counted pending: the erase-marked and FAILED rows are not.
+    assert lifecycle.count_waiting_episodes(namespace="ns-a") == 1
     assert marked not in {r["uuid"] for r in lifecycle.fetch_stale_enriching_episodes(limit=50)}
 
     assert not lifecycle.force_reset_failed_episode(failed)

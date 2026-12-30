@@ -47,6 +47,9 @@ def _cleanup_db_path(db_path: Path) -> None:
 
 
 class StubGraphAdapter:
+    def count_waiting_episodes(self, **_kwargs: object) -> int:
+        return 0
+
     def __init__(self) -> None:
         self.scope_calls: list[str] = []
         self.type_calls: list[str] = []
@@ -371,6 +374,9 @@ class StubGraphAdapter:
 
 
 class StubRecallService:
+    def __init__(self, graph_adapter: object | None = None) -> None:
+        self.graph_adapter = graph_adapter
+
     async def recall(
         self,
         query,
@@ -379,7 +385,6 @@ class StubRecallService:
         limit_is_explicit=False,
         include_session=False,
         session_id=None,
-        wait_for_pending=False,
         file_context=None,
         file_context_project=None,
         namespace=None,
@@ -545,7 +550,7 @@ def stubbed_mcp_state():
             openai_embed_model="text-embedding-3-small",
         ),
         graph_adapter=graph_adapter,
-        recall_service=StubRecallService(),
+        recall_service=StubRecallService(graph_adapter=graph_adapter),
         ingest_service=ingest_service,
         scheduler=StubScheduler(),
     )

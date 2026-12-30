@@ -37,9 +37,10 @@ and admin tools (conflict review, deletion, scheduler control, ingest) are not i
 the MCP server or the `menhir` CLI for those.
 
 `recall` matches the `recall_memories` tool: it includes this session's own memories that are
-not promoted yet and waits for ones still being enriched, so a memory just written with
-`add_memory` is found. Pass `include_session=False` for promoted knowledge only. Other defaults
-match the MCP tools too, except `recall`'s `limit`, which defaults to the server's.
+not promoted yet, once they are processed. A memory just written with `add_memory` appears
+after it is processed; until then the `note` field says how many are still waiting. Pass
+`include_session=False` for promoted knowledge only. Other defaults match the MCP tools too,
+except `recall`'s `limit`, which defaults to the server's.
 
 Every method returns the server's JSON as plain dicts and lists, unformatted (for example,
 `read_flagged_memories` returns the raw rows). Any failure raises `MenhirError`:

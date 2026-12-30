@@ -199,92 +199,6 @@ async def test_recall_session_id_excludes_other_and_unstamped_session_nodes(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pool", ["empty", "filtered", "ordinary"])
-@pytest.mark.parametrize(
-    "scope,owner,include_session,session_id,admitted",
-    [
-        ("SESSION", "A", True, "A", True),
-        ("SESSION", "B", True, "A", False),
-        ("SESSION", None, True, "A", False),
-        ("SESSION", "A", False, "A", False),
-        ("SESSION", "B", False, None, False),
-        ("SESSION", "B", True, None, True),
-        ("SESSION", None, True, None, True),
-        ("PERSISTENT", "B", False, "A", True),
-    ],
-)
-async def test_pending_fallback_obeys_session_admission_at_every_assembly_path(
-    stub_graphiti_client, stub_memory_graph_adapter,
-    pool, scope, owner, include_session, session_id, admitted,
-) -> None:
-    if pool == "empty":
-        stub_graphiti_client.search_scored_results = []
-    else:
-        _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-        if pool == "filtered":
-            for row in stub_memory_graph_adapter.candidate_metadata:
-                row["scope"] = "CANDIDATE"
-    stub_memory_graph_adapter.pending_episode_rows["pending"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending", "content": "pending fact", "scope": scope,
-        "session_id": owner, "processing_state": "PENDING",
-    }
-    waits = []
-
-    class Ingest:
-        async def wait_for_episode_processing(self, episode_uuid, *, timeout_s):
-            waits.append(episode_uuid)
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = _build_recall_service(
-        stub_graphiti_client, stub_memory_graph_adapter, ingest_service=Ingest()
-    )
-    result = await svc.recall(
-        "pending fact", include_session=include_session, session_id=session_id,
-        wait_for_pending=True, pending_wait_timeout_s=0.01,
-    )
-    ids = [memory.uuid for memory in result.results]
-    assert ("pending" in ids) is admitted
-    assert waits == (["pending"] if admitted else [])
-    if pool == "ordinary":
-        assert {"entity-1", "entity-2"}.issubset(ids)
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-@pytest.mark.parametrize("refreshed_state", ["PENDING", "READY"])
-async def test_pending_refresh_cannot_change_session_owner_and_remain_admitted(
-    stub_graphiti_client, stub_memory_graph_adapter, refreshed_state,
-) -> None:
-    stub_graphiti_client.search_scored_results = []
-    stub_memory_graph_adapter.pending_episode_rows["pending"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending", "content": "pending fact", "scope": "SESSION",
-        "session_id": "A", "processing_state": "PENDING",
-    }
-    stub_memory_graph_adapter.candidate_metadata = [_meta("linked", "Linked entity")]
-
-    class Ingest:
-        async def wait_for_episode_processing(self, episode_uuid, *, timeout_s):
-            return {
-                **stub_memory_graph_adapter.pending_episode_rows[episode_uuid],
-                "session_id": "B", "processing_state": refreshed_state,
-                "linked_entity_uuids": ["linked"],
-            }
-
-    svc = _build_recall_service(
-        stub_graphiti_client, stub_memory_graph_adapter, ingest_service=Ingest()
-    )
-    result = await svc.recall(
-        "pending fact", include_session=True, session_id="A", wait_for_pending=True,
-    )
-    assert result.results == []
-    # Even READY source links must not be admitted as candidate-generation evidence.
-    assert result.candidates_evaluated == 0
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
 async def test_recall_excludes_gone_nodes(
     stub_graphiti_client, stub_memory_graph_adapter
 ) -> None:
@@ -653,7 +567,7 @@ async def test_recall_empty_search_returns_empty_result(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("base", ["empty", "filtered", "failed", "pending"])
+@pytest.mark.parametrize("base", ["empty", "filtered", "failed"])
 async def test_independent_file_source_survives_empty_semantic_pool(
     stub_graphiti_client, stub_memory_graph_adapter, base,
 ) -> None:
@@ -674,14 +588,9 @@ async def test_independent_file_source_survives_empty_semantic_pool(
         stub_graphiti_client.search_scored = AsyncMock(side_effect=RuntimeError("search unavailable"))
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
     svc._resolve_file_context = AsyncMock(return_value=["linked", "foreign", "hidden", "session", "future", "refreshing"])
-    if base == "pending":
-        svc._wait_for_pending_episodes = AsyncMock(return_value=([
-            {"uuid": "pending", "name": "Pending", "content": "Pending content", "scope": "PERSISTENT",
-             "processing_state": "ENRICHING"},
-        ], []))
     result = await svc.recall("file guidance", file_context="src/main.py", file_context_project="code-project",
                               namespace="proj", session_id="current-session", include_session=True,
-                              wait_for_pending=base == "pending", update_access=False)
+                              update_access=False)
     assert "linked" in [row.uuid for row in result.results]
     # A future-dated fact is kept at search (labelled `future` downstream); the rest stay out.
     assert "future" in [row.uuid for row in result.results]
@@ -690,8 +599,6 @@ async def test_independent_file_source_survives_empty_semantic_pool(
     assert bool(result.search_error) is (base == "failed")
     if base == "failed":
         assert "incomplete" in result.note
-    if base == "pending":
-        assert "pending" in [row.uuid for row in result.results]
 
 
 @pytest.mark.asyncio
@@ -897,249 +804,6 @@ async def test_local_candidate_processing_error_is_not_a_malformed_graph_row(
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
     with pytest.raises(AttributeError, match="rendering bug"):
         await svc.recall("example")
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_waits_for_relevant_pending_episode(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending-1",
-        "name": "pending memory",
-        "content": "test query pending memory",
-        "scope": "SESSION",
-        "processing_state": "PENDING",
-    }
-
-    class StubIngestService:
-        waits: list[str] = []
-
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            self.waits.append(episode_uuid)
-            stub_memory_graph_adapter.pending_episode_rows[episode_uuid]["processing_state"] = "READY"
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    await svc.recall("test query", wait_for_pending=True, include_session=True)
-
-    assert svc.ingest_service.waits == ["pending-1"]
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_ignores_unrelated_pending_episode(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending-1",
-        "name": "different memory",
-        "content": "unrelated content",
-        "scope": "SESSION",
-        "processing_state": "PENDING",
-    }
-
-    class StubIngestService:
-        waits: list[str] = []
-
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            self.waits.append(episode_uuid)
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    await svc.recall("test query", wait_for_pending=True)
-
-    assert svc.ingest_service.waits == []
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_returns_pending_fallback_when_wait_times_out(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    stub_graphiti_client.search_scored_results = []
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending-1",
-        "name": "pending memory",
-        "content": "remember this pending fact",
-        "scope": "SESSION",
-        "processing_state": "PENDING",
-    }
-
-    class StubIngestService:
-        waits: list[str] = []
-
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            self.waits.append(episode_uuid)
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    result = await svc.recall(
-        "pending fact",
-        wait_for_pending=True,
-        include_session=True,
-        pending_wait_timeout_s=0.01,
-    )
-
-    assert len(result.results) == 1
-    assert result.results[0].memory_type == "EPISODIC_PENDING"
-    assert result.results[0].uuid == "pending-1"
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_prepends_pending_fallback_even_when_search_has_results(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending-1",
-        "name": "pending memory",
-        "content": "miso lantern bridge",
-        "scope": "SESSION",
-        "processing_state": "PENDING",
-    }
-
-    class StubIngestService:
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    result = await svc.recall(
-        "miso lantern",
-        wait_for_pending=True,
-        include_session=True,
-        limit=3,
-        pending_wait_timeout_s=0.01,
-    )
-
-    assert result.results[0].memory_type == "EPISODIC_PENDING"
-    assert result.results[0].uuid == "pending-1"
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_many_pending_matches_cannot_displace_every_ranked_result(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    # Pending rows lead the list unscored and unchecked; a busy queue must leave ranked room.
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    for i in range(6):
-        stub_memory_graph_adapter.pending_episode_rows[f"pending-{i}"] = {
-            "uuid": f"pending-{i}", "name": f"pending memory {i}", "content": "miso lantern bridge",
-            "scope": "PERSISTENT", "processing_state": "PENDING", "_episode_recall_visible": True,
-        }
-
-    class StubIngestService:
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            return dict(stub_memory_graph_adapter.pending_episode_rows[episode_uuid])
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    result = await svc.recall(
-        "miso lantern", wait_for_pending=True, include_session=True, limit=5,
-        pending_wait_timeout_s=0.01,
-    )
-
-    kinds = [memory.memory_type for memory in result.results]
-    assert kinds.count("EPISODIC_PENDING") == 3
-    assert {"entity-1", "entity-2"}.issubset({memory.uuid for memory in result.results})
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_recall_merges_linked_entities_from_just_ready_pending_episode(
-    stub_graphiti_client, stub_memory_graph_adapter
-) -> None:
-    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
-    stub_memory_graph_adapter.pending_episode_rows["pending-1"] = {
-        "_episode_recall_visible": True,
-        "uuid": "pending-1",
-        "name": "pending memory",
-        "content": "miso lantern bridge",
-        "scope": "SESSION",
-        "processing_state": "PENDING",
-        "resolved_episode_uuid": "resolved-episode-1",
-        "linked_entity_uuids": ["entity-pending"],
-    }
-    # The code looks up linked entities by resolved_episode_uuid, so we need
-    # an entry keyed by that UUID with the linked entity list.
-    stub_memory_graph_adapter.pending_episode_rows["resolved-episode-1"] = {
-        "uuid": "resolved-episode-1",
-        "linked_entity_uuids": ["entity-pending"],
-    }
-    stub_memory_graph_adapter.candidate_metadata.append(
-        {
-            "uuid": "entity-pending",
-            "name": "Canary Memory",
-            "scope": "SESSION",
-            "type": "SEMANTIC",
-            "content": "miso lantern bridge canary memory",
-            "summary": None,
-            "last_accessed": datetime.now(timezone.utc),
-            "edge_count": 1,
-            "sharpness": 0.2,
-            "freshness": "ACTIVE",
-            "user_flagged": False,
-        }
-    )
-
-    class StubIngestService:
-        async def wait_for_episode_processing(self, episode_uuid: str, *, timeout_s: float):
-            row = stub_memory_graph_adapter.pending_episode_rows[episode_uuid]
-            row["processing_state"] = "READY"
-            return dict(row)
-
-    svc = RecallService(
-        graphiti_client=stub_graphiti_client,
-        graph_adapter=stub_memory_graph_adapter,
-        scoring_service=ScoringService(),
-        ingest_service=StubIngestService(),
-    )
-
-    result = await svc.recall(
-        "miso lantern",
-        wait_for_pending=True,
-        include_session=True,
-        limit=3,
-    )
-
-    assert any(row.uuid == "entity-pending" for row in result.results)
 
 
 @pytest.mark.unit
@@ -2411,7 +2075,7 @@ async def test_c3_nonmatches_keep_original_floor_and_score_kind(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_c3_pending_keeps_keyword_and_facet_contributors_and_fetches_only_shadow_delta(
+async def test_c3_keyword_only_hits_keep_facet_contributors(
     stub_graphiti_client, stub_memory_graph_adapter, monkeypatch,
 ) -> None:
     from unittest.mock import AsyncMock
@@ -2422,28 +2086,24 @@ async def test_c3_pending_keeps_keyword_and_facet_contributors_and_fetches_only_
     stub_graphiti_client.search_scored = AsyncMock(return_value=KeywordOnlyEntityHits([
         ("entity-1", "one", 0.10), ("entity-2", "two", 0.09),
     ]))
-    stub_memory_graph_adapter.candidate_metadata.append(_meta("pending-only", "pending-only"))
-    store = _FacetResultStore({"entity-1", "pending-only"})
+    store = _FacetResultStore({"entity-1"})
     stub_memory_graph_adapter.backend = build_graph_backend(store)
     svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
     monkeypatch.setattr(svc, "_resolve_file_context", AsyncMock(return_value=[]))
-    monkeypatch.setattr(svc, "_wait_for_pending_episodes", AsyncMock(return_value=([], [
-        "entity-1", "pending-only",
-    ])))
     result = await svc.recall(
-        "Which item?", trace=True, file_context="src/a.py", wait_for_pending=True,
+        "Which item?", trace=True, file_context="src/a.py",
         tuning=RetrievalTuningConfig(enable_facet_candidates=True, enable_facet_shadow=True),
     )
     candidates = {row.uuid: row for row in result.trace.candidates}
     candidate = candidates["entity-1"]
-    assert candidate.source is CandidateSource.PENDING
+    assert candidate.source is CandidateSource.BM25
     assert candidate.contributing_sources == {
-        CandidateSource.PENDING, CandidateSource.BM25, CandidateSource.FACET,
+        CandidateSource.BM25, CandidateSource.FACET,
     }
-    assert candidates["pending-only"].contributing_sources == {CandidateSource.PENDING}
-    assert store.calls == [("entity-1", "entity-2"), ("pending-only",)]
+    assert candidates["entity-2"].contributing_sources == {CandidateSource.BM25}
+    assert store.calls == [("entity-1", "entity-2")]
     assert [(row.candidate_id, row.rank) for row in result.trace.facet_shadow.rows] == [
-        ("entity-1", 1), ("pending-only", 2),
+        ("entity-1", 1),
     ]
 
 
