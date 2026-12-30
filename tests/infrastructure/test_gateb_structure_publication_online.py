@@ -698,7 +698,7 @@ def test_a_project_at_the_remote_cap_publishes_and_finds_its_tests(graph):
     from tests._falkor_indexes import build_installed_indexes
 
     symbols = REMOTE_MAX_SYMBOLS
-    # pytest.ini dumps every stack at 45 s to explain a hang. This test may run longer, and a dump while
+    # pytest.ini dumps every stack at 58 s to explain a hang. This test may run longer, and a dump while
     # its main thread is busy can crash the interpreter, so it has its own time limit only.
     faulthandler.cancel_dump_traceback_later()
     repo, adapter, name, root, claim = graph

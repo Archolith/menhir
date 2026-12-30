@@ -23,6 +23,7 @@ from menhir.infrastructure.erasure_subjects import ErasureSubjectStore
 from menhir.infrastructure.graph_backend import SagaOwnershipRevoked
 from menhir.infrastructure.graph_operations import GraphOperationsJournal
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
+from menhir.infrastructure.saga_revocation import REVOCATION
 from menhir.infrastructure.telemetry.store import McpTelemetryStore
 from menhir.services import erasure_coordinator
 from menhir.services import saga_writer_heartbeat as heartbeat
@@ -276,7 +277,11 @@ def test_a_noticed_revocation_stops_the_replaced_attempt_at_the_release(
         if not after_b:
             after_b["row"] = None  # B records too: enter once
             after_b["row"] = _finish_as_b(rig)
-            time.sleep(1.6)
+            may_continue = REVOCATION.get()  # A's own check; its heartbeat turns it false
+            deadline = time.monotonic() + 20
+            while may_continue():
+                assert time.monotonic() < deadline, "A's heartbeat never saw the loss"
+                time.sleep(0.05)
         return done
 
     monkeypatch.setattr(
