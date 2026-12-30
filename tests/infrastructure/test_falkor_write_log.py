@@ -270,3 +270,54 @@ def test_a_save_that_exits_but_leaves_the_socket_keeps_the_log(monkeypatch: pyte
     assert wl.shutdown_saved(Server("none")) is False  # type: ignore[arg-type]
     monkeypatch.setattr(wl, "_socket_gone_within", lambda *_a, **_k: True)
     assert wl.shutdown_saved(Server("none")) is True  # type: ignore[arg-type]
+
+
+def _logged_store(tmp_path: Path) -> Path:
+    path = _store(tmp_path, None)
+    folder = wl.log_path(path)
+    folder.mkdir()
+    (folder / wl.MANIFEST_NAME).write_text("file a.1.base.rdb seq 1 type b\n", encoding="utf-8")
+    (folder / "a.1.base.rdb").write_bytes(b"base")
+    wl.write_marker(path)
+    return path
+
+
+@pytest.mark.parametrize("problem", ["save-not-reported", "rdb-unchanged", "rdb-missing"])
+def test_the_log_stays_when_the_final_save_is_not_proven(tmp_path: Path, problem: str) -> None:
+    """The log may hold the only copy of the last writes."""
+    path = _logged_store(tmp_path)
+    before = wl.file_signature(path)
+    if problem == "save-not-reported":
+        path.write_bytes(b"newer rdb")
+    if problem == "rdb-missing":
+        path.unlink()
+    wl.retire_after_shutdown(path, before, saved=problem != "save-not-reported")
+    assert wl.has_marker(path)
+
+
+def test_the_log_goes_once_the_final_save_is_proven(tmp_path: Path) -> None:
+    path = _logged_store(tmp_path)
+    before = wl.file_signature(path)
+    path.write_bytes(b"newer rdb")
+    wl.retire_after_shutdown(path, before, saved=True)
+    assert not wl.has_log(path)
+
+
+def test_a_copy_without_a_lock_file_still_takes_the_log(tmp_path: Path) -> None:
+    from menhir.infrastructure.graph_backend import copy_embedded_store
+
+    path = _logged_store(tmp_path)
+    destination = tmp_path / "copy" / "s.rdb"
+    destination.parent.mkdir()
+    copy_embedded_store(path, destination)
+    assert wl.has_marker(destination)
+
+
+def test_up_check_reports_a_log_whose_store_file_is_gone(tmp_path: Path) -> None:
+    from menhir.cli.up import _copy_store_for_probe
+
+    path = _logged_store(tmp_path)
+    path.unlink()
+    problem = _copy_store_for_probe(path, tmp_path / "probe.rdb")
+    assert problem is not None
+    assert "is missing" in problem

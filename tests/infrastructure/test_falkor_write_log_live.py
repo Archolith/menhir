@@ -684,8 +684,10 @@ def test_a_long_log_load_does_not_make_the_recovery_save_fail(
             return {**config, "key-load-delay": "1500000", "rdb-key-save-delay": "500000"}
 
         monkeypatch.setattr(falkor_write_log, "server_config", slow_load)
+        before = falkor_write_log.file_signature(path)
         repo = _open(path, servers)
         assert _keys(repo) == [0, 1, 2, 3, 4]
+        assert falkor_write_log.file_signature(path) != before  # the recovery saved the RDB
         assert repo._get_db().client.config_get("save") == schedule
         repo.close()
     finally:
