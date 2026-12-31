@@ -100,6 +100,7 @@ def test_every_projection_list_reads_its_own_pattern(repo: FalkorLiteRepository)
             "fact_temporal": {
                 "total": 1, "active": 1, "expired": 0,
                 "valid_ats": [start], "invalid_ats": [],
+                "all_valid_ats": [], "all_invalid_ats": [],
             },
         },
         {
@@ -112,6 +113,7 @@ def test_every_projection_list_reads_its_own_pattern(repo: FalkorLiteRepository)
             "fact_temporal": {
                 "total": 1, "active": 1, "expired": 0,
                 "valid_ats": [start], "invalid_ats": [end],
+                "all_valid_ats": [], "all_invalid_ats": [],
             },
         },
     ]
