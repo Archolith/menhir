@@ -22,7 +22,10 @@
   ],
   "tests": [
     "tests/domain/test_scope.py",
-    "tests/domain/test_warden.py"
+    "tests/domain/test_scope_dimensions_s3_4_2.py",
+    "tests/domain/test_warden.py",
+    "tests/test_retrieval_oracles.py",
+    "tests/test_s3_f1_namespace_reads.py"
   ],
   "invariants": [
     {
@@ -31,19 +34,19 @@
     },
     {
       "id": "I2",
-      "text": "A dimension conflicts only when getattr(query, dim) and getattr(candidate, dim) are both truthy and differ (q and c and q != c). None and the empty string are both 'unspecified' and never conflict; the comparison is exact, case-sensitive string inequality with no normalization, so 'Menhir' and 'menhir' conflict. Values are not coerced to str here, so a non-string value that compares unequal conflicts."
+      "text": "A dimension conflicts when the query side is known and differs from the candidate side. Repo, project and branch count only a non-empty str as an identity: None, '' and any non-str are unspecified on either side, so these axes conflict only when both sides are known and differ (exact, case-sensitive). Namespace is directional. The query side goes through optional_recall_namespace: None means unscoped and never conflicts; '', whitespace and 'default' become 'default'; any other str is kept exactly, unstripped; a non-str raises TypeError. The candidate side goes through effective_memory_namespace: None if absent, non-str or padded, and '' becomes 'default'. A set query namespace conflicts with any different candidate value, including None."
     },
     {
       "id": "I3",
-      "text": "scope_conflict returns a (bool, tuple[str, ...]) pair where the bool is True exactly when the tuple is non-empty; no conflict returns (False, ()). It is pure: no I/O, no mutation, no exceptions for well-formed MemoryScope arguments."
+      "text": "scope_conflict returns a (bool, tuple[str, ...]) pair where the bool is True exactly when the tuple is non-empty; no conflict returns (False, ()). It performs no I/O and no mutation. It raises TypeError when the query namespace is neither None nor a str; other inputs do not raise."
     },
     {
       "id": "I4",
-      "text": "scope_conflict is the single conflict test behind two consumers: ScopeWarden.evaluate (domain/warden.py) turns a conflict into REFUSE 'wrong scope: <dims>', and ScopeOracle.evaluate (services/retrieval_oracles.py) turns it into a CONTRADICT result with note 'scope_conflict=<dims>'. A change to its semantics changes both the oracle ranking and the warden gate in the same way. The oracle's candidate-side values come from its own _s helper (str(value), or None for None or ''), and the pipeline's _candidate_scope does the same, so both build equivalent MemoryScope values from candidate metadata."
+      "text": "scope_conflict is the conflict test behind two consumers: ScopeWarden.evaluate turns a conflict into REFUSE 'wrong scope: <dims>', and ScopeOracle.evaluate turns it into a CONTRADICT result with note 'scope_conflict=<dims>'. ScopeOracle also calls scope_shared for its SUPPORT result. ScopeOracle and AssertionPipeline both build the candidate side with MemoryScope.from_candidate_metadata, so they compare equal values. Only a SCOPE contradiction raises the combiner's blocked logit, so in the default chain a scope conflict is refused by ScopeWarden and again by OracleAdmissionWarden."
     },
     {
       "id": "I5",
-      "text": "In the recall paths only project and namespace can ever differ. The frontier and shadow QueryContext constructions set only text, namespace, project, files and as_of fields, never repo or branch, and the candidate metadata fetch (ENTITY_METADATA_FIELDS) supplies namespace (coalesced to 'default') but no project, repo or branch; project is added by the frontier's derived provenance, and repo and branch are never supplied. So repo and branch conflicts are reachable only from direct callers and tests (tests/test_assertion_pipeline.py and tests/domain/test_warden.py pass repo=...)."
+      "text": "In the recall paths only project and namespace can differ. The frontier and shadow QueryContext constructions set text, intent, namespace, project, files and temporal, never repo or branch. The metadata fetch (ENTITY_METADATA_FIELDS) supplies namespace as coalesce(n.namespace, n.group_id), which is None when both are missing, and no repo, branch or project. The frontier adds project only when all of a candidate's anchors agree on exactly one project. Repo and branch conflicts are reachable only from direct callers and tests."
     }
   ],
   "audits": [
