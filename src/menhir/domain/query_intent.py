@@ -125,17 +125,19 @@ _PAST_IRREGULAR = (
     r"meant|built|sent|spent|lent|bent|paid|laid|led|fed|bred|fled|sped|won|ran|sat|stood|"
     r"understood|gave|forgave|forgot|chose|froze|broke|spoke|woke|stole|wrote|drove|rode|rose|"
     r"ate|fell|flew|grew|knew|threw|drew|blew|wore|tore|swore|drank|sang|swam|rang|sank|"
-    r"stuck|struck|swung|hung|dug|spun|slid|hid|bit|lit|shot|shook|shrank|shrunk|learnt|burnt|dreamt"
+    r"stuck|struck|swung|hung|dug|spun|slid|hid|bit|lit|shot|shook|shrank|shrunk|learnt|burnt|dreamt|"
+    r"undid|withdrew|mistook"
 )
 _PAST_VERB = (
-    rf"(?:(?:re-?|over)?(?:{_PAST_IRREGULAR})|(?:was|had|did)n['\u2019]t"
-    # "-ed" words, minus the present-tense verbs that happen to end that way.
+    rf"(?:(?:re-?|over)?(?:{_PAST_IRREGULAR})|(?:was|had|did|could)n['\u2019]t"
+    # "-ed" words, minus present-tense verbs that end that way, prefixed or not ("re-embed").
     r"|(?:dis)?agreed|freed|guaranteed"
-    r"|(?!(?:embed|shed|shred|wed)\b)[\w-]*[^\We]ed)(?!\w)"
+    r"|(?![\w-]*(?:embed|imbed|shred)\b|(?:shed|wed)\b)[\w-]*[^\We]ed)(?![\w-])"
 )
 # Up to two adverbs may stand between "i" and the verb ("when i last deployed").
 _ADVERB = (
     r"(?:first|last|just|then|once|ever|never|even|also|only|already|still"
+    r"|almost|later|again|always|somehow"
     r"|(?!\w*ply\b|(?:rely|fly|rally|tally)\b)\w+ly)"
 )
 _PAST_CLAUSE = rf"(?=\s+(?:{_ADVERB}\s+){{0,2}}{_PAST_VERB})"
@@ -148,8 +150,8 @@ def _compile_cue(cue: str) -> re.Pattern[str]:
     if cue in _PAST_CLAUSE_CUES:
         return re.compile(r"(?<!\w)" + body + _PAST_CLAUSE)
     # Stems take any suffix; other word-final cues keep common inflections (diffs, formerly).
-    # A space-terminated cue is an explicit phrase prefix (e.g. "when i "),
-    # never an inflectable suffix match such as "when is".
+    # A space-terminated cue is an explicit phrase prefix (e.g. "did i "),
+    # never an inflectable suffix match.
     if cue[-1:].isspace():
         return re.compile(r"(?<!\w)" + body + r"(?=\s)")
     tail = r"\w*" if cue in _STEM_CUES else (_INFLECTION if cue[-1:].isalnum() else "")

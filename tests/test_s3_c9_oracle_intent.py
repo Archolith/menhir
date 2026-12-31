@@ -52,7 +52,9 @@ def test_personal_history_token_boundaries(query, personal):
 
 @pytest.mark.parametrize("query", [
     "what was the config when i deployed it",
-    "which plan was live before i went on leave",
+    "which plan was live before i left for berlin",
+    "what was the error when i couldn't log in",
+    "which backup was used after i almost deleted the index",
     "what broke after I rebuilt the index",
     "what broke after i re-indexed the repo",
     "which version ran when i last deployed",
@@ -78,7 +80,8 @@ def test_when_before_after_i_with_a_past_verb_asks_for_history(query):
     "what restarts when i apply changed settings",
     "what is the order when i first open the app",
     "which checks pass after i have deployed",
-    "who is paged when i",
+    "which model loads when i re-embed a document",
+    "what opens when i left-click a row",
 ])
 def test_when_before_after_i_without_a_past_verb_asks_about_now(query):
     hits, _ = classify_intent(query)
