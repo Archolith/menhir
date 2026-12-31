@@ -184,9 +184,9 @@ Owns candidate generation, relevance scoring, local reranking, read-only Oracles
 - **Tests:** `tests/test_context_builder.py`, `tests/test_recall_timeline.py`
 
 ### S3.6 Scalar Authority & Suppression (`contextAndNavigation`)
-- **Scope:** `ScalarAuthorityLayer` presentation & contributor expansion, the scalar view authority decision, current-state intent classification for authority, and suppression of stale facts in recall. Shares its notion of "in effect now" with the `S2.2` fold; checked end to end by `E02`.
-- **Code:** `src/menhir/domain/scalar_view_authority.py`, `src/menhir/domain/scalar_view_suppression.py`, `src/menhir/infrastructure/typed_assertion_write_repository.py` (suppression provenance read)
-- **Tests:** `tests/test_scalar_view_authority.py`, `tests/test_scalar_view_suppression.py`, `tests/test_scalar_view_suppression_provenance_live.py`
+- **Scope:** `ScalarAuthorityLayer` presentation & contributor expansion, the rules for when a scalar View may lead, current-state intent classification for authority, and labels on replaced values in recall. Recall hides no replaced memory (ADR 0025). Shares its notion of "in effect now" with the `S2.2` fold; checked end to end by `E02`.
+- **Code:** `src/menhir/domain/scalar_view_authority.py`, `src/menhir/infrastructure/typed_assertion_write_repository.py` (replaced-value provenance read)
+- **Tests:** `tests/test_scalar_view_authority.py`, `tests/test_scalar_view_suppression_provenance_live.py`
 
 ---
 

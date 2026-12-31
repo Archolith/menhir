@@ -34,6 +34,7 @@ from menhir.services.assertion_pipeline import (
 )
 from menhir.services.oracle_executor import OracleExecutor
 from tests.test_recall_service import _build_recall_service
+from tests.test_scalar_history_recall import _setup_observation_lane
 
 #: Canary query containing a fake GitHub token built at runtime from parts, so neither
 #: the full token nor the query text appears literally in this source file.
@@ -341,8 +342,10 @@ def test_recall_audit_records_query_ref_not_canary(
     )
     RECALL.set_enabled(True)
     try:
-        svc = _build_recall_service(stub_graphiti_client, stub_memory_graph_adapter)
-        asyncio.run(svc._plan_view_authority_suppression(CANARY, "ns-1", [{"uuid": "c1"}]))
+        _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[])
+        svc = _build_recall_service(
+            stub_graphiti_client, stub_memory_graph_adapter, scalar_view_authority_enabled=True)
+        asyncio.run(svc.recall(CANARY, namespace="ns-1"))
     finally:
         RECALL.set_enabled(False)
 

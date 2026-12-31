@@ -14,7 +14,6 @@ from menhir.infrastructure.finish_in_thread import finish_in_thread
 from menhir.services import enrichment_steps_failure
 from menhir.services.enrichment_steps_failure import handle_enrichment_failure
 from menhir.services.ingest_queue import IngestQueueMixin
-from menhir.services.recall_support_frontier import RecallFrontierMixin
 
 pytestmark = pytest.mark.asyncio
 
@@ -158,23 +157,6 @@ async def test_finish_in_thread_reports_when_the_loop_is_closing() -> None:
 
     await asyncio.to_thread(asyncio.run, main())
     assert written == ["write", "report"]
-
-
-async def test_provenance_read_runs_off_loop() -> None:
-    calls = []
-
-    def fetch(*, namespace, candidate_uuids):
-        calls.append((get_ident(), namespace, candidate_uuids))
-        return []
-
-    backend = SimpleNamespace(suppressible_provenance=fetch)
-    service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=backend))
-    result = await RecallFrontierMixin._plan_view_authority_suppression(
-        service, "How many rare coins do I own right now?", "team", [{"uuid": "entity"}],
-    )
-    assert not result
-    assert len(calls) == 1 and calls[0][1:] == ("team", ["entity"])
-    assert calls[0][0] != get_ident()
 
 
 async def test_falkor_publish_lock_key_read_runs_off_loop(monkeypatch) -> None:

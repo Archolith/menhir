@@ -3,11 +3,11 @@
 - **Status:** ACCEPTED retrospectively (2026-12-18). Records the owner's six-gate contract for
   View authority in recall and the foundation rule for when a View may lead. Always on while the
   scalar-state lane is on (#168 freeze). **Amended 2026-12-24:** recall no longer hides an older
-  fact; see the amendment below.
+  fact. **Amended 2026-12-31:** the hiding step and its six gates are deleted, so decisions 1 to 3
+  are history. Decisions 4 to 6 stand. See the amendments below.
 - **Date:** 2026-12-18
 - **Deciders:** ctharvey
-- **Related:** `src/menhir/domain/scalar_view_authority.py`,
-  `src/menhir/domain/scalar_view_suppression.py`, `.agent/memory-governance.md`,
+- **Related:** `src/menhir/domain/scalar_view_authority.py`, `.agent/memory-governance.md`,
   [ADR 0003](0003-event-fold-view-projection-boundary.md),
   [ADR 0009](0009-source-bound-admission-authority.md),
   [ADR 0024](0024-oracles-observe-wardens-guard-mutators-write.md)
@@ -81,6 +81,21 @@ for less than hiding did, because it removes nothing:
   the label serves "now", "before" and comparison questions alike. An `as_of` question gets no label.
 - A counted View (a lower bound) replaces nothing and labels nothing.
 
+## Amendment 2026-12-31: the hiding step is deleted
+
+Owner decision (#1672), taken without waiting for the reader test that the first amendment asked for.
+The step had been off since 2026-12-24, had known faults (#1886, #1935), and nobody ran it. The gate
+function, the planner and the `HIDE_REPLACED_MEMORIES` constant are gone. To hide replaced memories
+again would take a new decision and a new design. What recall returns does not change.
+
+Still in use:
+
+- `authority_query_intent`, now in `scalar_view_authority.py`. A question about a previous value keeps
+  the View from leading (decision 5), and the same answer decides when the history lane runs. A bare
+  question is still ambiguous, not current-state (decision 2), and a View may lead it.
+- `suppressible_provenance` and `replaced_value_match`. The retire judge uses them to nominate
+  memories that state only a replaced value. It writes nothing.
+
 ## Considered alternatives
 
 ### Let the newest View always replace older facts
@@ -100,22 +115,17 @@ Rejected: `agent` is the probabilistic perception tier, which may not self-autho
 
 - Today typed perception stamps every assertion `agent`, so Views lead only where a user
   statement was admitted through the TurnEvidence bridge; elsewhere they are advisory.
-- Every suppression decision is audited so a replay can tell which gate held.
-- New View kinds must state how they meet each gate before they can change recall.
+- New View kinds must state how they meet decisions 4 and 5 before they can lead.
 
 ## Open owner decisions
 
-- **Two tier lists disagree** (moot while suppression is off). Gate 4 uses `GROUNDED_TIERS`, which includes `agent`; the lead
-  rule uses `FOUNDATION_TIERS`, which excludes it. So an agent-only View can pass gate 4 and
-  suppress an older fact, but cannot lead. Whether suppression should also require a
-  foundation, or whether this asymmetry is intended, needs an owner ruling.
+None. The question of two disagreeing tier lists closed on 2026-12-31: gate 4 and its
+`GROUNDED_TIERS` are deleted, and only `FOUNDATION_TIERS` is left.
 
 ## Evidence in the repository
 
-- `src/menhir/domain/scalar_view_authority.py` (`decide_view_authority`, `GROUNDED_TIERS`,
-  `FOUNDATION_TIERS`)
-- `src/menhir/domain/scalar_view_suppression.py`
-- `src/menhir/services/recall_support_frontier.py` (provenance-linked suppression)
+- `src/menhir/domain/scalar_view_authority.py` (`authority_query_intent`, `FOUNDATION_TIERS`)
+- `src/menhir/services/retire_judge.py` (the provenance lookup's remaining use)
 - `src/menhir/services/recall_pipeline_run.py` (foundation gate and lead rules)
 - `src/menhir/domain/typed_assertion.py` (`EVIDENCE_TIERS`)
 - `src/menhir/config/settings_model.py` (authority always on with the scalar lane)
@@ -123,4 +133,4 @@ Rejected: `agent` is the probabilistic perception tier, which may not self-autho
 ## Non-goals
 
 This ADR does not change write-side admission (ADR 0009), define how Views are folded
-(ADR 0003), or decide the open tier question above.
+(ADR 0003).

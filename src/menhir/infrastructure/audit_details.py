@@ -29,10 +29,7 @@ _SNAKE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _KINDS: frozenset[str] = frozenset({"as_of", "expiry", "current"})
 _STAGES: frozenset[str] = frozenset({"authority", "observation"})
 _INTENTS: frozenset[str] = frozenset({
-    "current_state", "history", "previous_value", "comparison", "ambiguous",
-})
-_GATES: frozenset[str] = frozenset({
-    "candidate", "evidence", "overlap", "pass", "query_intent", "slot", "subject", "uniqueness",
+    "current_state", "previous_value", "comparison", "ambiguous",
 })
 _REASONS: frozenset[str] = frozenset({
     "no_anchor", "ambiguous_anchor", "delta_on_range", "routine_only", "not_countable",
@@ -267,7 +264,6 @@ _RULES: dict[str, Callable[[object], object]] = {
     "assertion_id": _as_id,
     "view_uuid": _as_id,
     "uuid": _as_id,
-    "candidate_uuid": _as_id,
     "original_uuid": _as_id,
     "new_uuid": _as_id,
     "absorbed_uuid": _as_id,
@@ -277,9 +273,6 @@ _RULES: dict[str, Callable[[object], object]] = {
     # id lists
     "assertion_ids": _as_id_list,
     "malformed_assertion_ids": _as_id_list,
-    "candidate_uuids": _as_id_list,
-    "row_candidate_uuids": _as_id_list,
-    "suppressed": _as_id_list,
     "rebuilt_uuids": _as_id_list,
     "stale_by": _as_id_list,
     # namespace text
@@ -290,9 +283,6 @@ _RULES: dict[str, Callable[[object], object]] = {
     "episodes": _as_int,
     "kept": _as_int,
     "dropped": _as_int,
-    "candidates": _as_int,
-    "rows": _as_int,
-    "row_count": _as_int,
     "rebound": _as_int,
     "stranded": _as_int,
     "restored": _as_int,
@@ -388,7 +378,6 @@ _RULES: dict[str, Callable[[object], object]] = {
     "kind": partial(_member, allowed=_KINDS),
     "stage": partial(_member, allowed=_STAGES),
     "intent": partial(_member, allowed=_INTENTS),
-    "gate": partial(_member, allowed=_GATES),
     "reason": partial(_member, allowed=_REASONS),
     # bounded text shapes
     "query_ref": _as_query_ref,

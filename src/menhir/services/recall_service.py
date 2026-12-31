@@ -47,7 +47,7 @@ class RecallService(RecallSupportMixin):
     scoring_service: ScoringService
     ingest_service: IngestService | None = None
     lifecycle_service: LifecycleServiceProtocol | None = None
-    #: The scalar View authority lane. It hides no older fact while HIDE_REPLACED_MEMORIES is off (#1672).
+    #: The scalar View authority lane. It hides no older fact.
     scalar_view_authority_enabled: bool = False
     #: MENHIR_ENTITY_PROFILE_RECALL: carry the stored entity kind into candidate metadata/results; off.
     entity_profile_recall_enabled: bool = False

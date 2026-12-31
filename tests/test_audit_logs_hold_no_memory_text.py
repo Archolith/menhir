@@ -616,41 +616,6 @@ def test_recall_observation_lane_rollback_audit_row_never_contains_error_text(
     _assert_no_canary(rows)
 
 
-def test_recall_suppression_audit_rows_never_contain_slot_text(recall_store) -> None:
-    from menhir.domain.self_identity import self_uuid_for_namespace
-    from menhir.services.recall_support_frontier import RecallFrontierMixin
-
-    ns = "team"
-    row = {
-        "candidate_uuid": "m", "subject_uuid": self_uuid_for_namespace(ns),
-        "subject_display": "user", "attribute": CANARY_ATTR, "scope": CANARY_SCOPE,
-        "value_kind": "measurement", "unit": CANARY_UNIT,
-        "view_value": str(CANARY_NUMBER), "stale_value": str(CANARY_NUMBER + 1),
-        "stale_span": f"I weigh {CANARY_NUMBER + 1} {CANARY_VALUE} kg",
-        "view_key": CANARY_VIEWKEY, "evidence_tier": "user",
-        "view_current": True, "is_sole_current": True,
-        "view_valid_at": f"{CANARY_DATE}T12:00:00Z",
-        "stale_valid_at": f"{CANARY_DATE}T06:00:00Z",
-    }
-    backend = SimpleNamespace(suppressible_provenance=lambda **_: [row])
-    service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=backend))
-    candidates = [
-        {"uuid": "m", "name": "weight",
-         "content": f"user weighs {CANARY_NUMBER + 1} {CANARY_VALUE} kg"}
-    ]
-
-    asyncio.run(RecallFrontierMixin._plan_view_authority_suppression(
-        service, "What is my weight now?", ns, candidates))
-
-    rows = _stored_rows(recall_store)
-    assert rows
-    event_names = {row["event"] for row in rows}
-    for expected in ("intent", "provenance", "gate", "result"):
-        assert expected in event_names, expected
-    assert {row["phase"] for row in rows} == {RECALL.component}
-    _assert_no_canary(rows)
-
-
 def _audit_aliases(tree: ast.AST) -> set[str]:
     aliases = {"_audit", "_authority_audit"}
     for node in ast.walk(tree):
@@ -787,13 +752,12 @@ def _audit_call_receivers(tree: ast.AST) -> list[str]:
 
 
 def test_recall_emit_receivers_are_the_aliases_the_ast_check_tracks() -> None:
-    """The recall emit sites call `_authority_audit.audit` (pipeline) and `_audit.audit`
-    (support frontier): both are the RECALL channel imported under those local names, which the
-    alias set above resolves; a receiver outside it would go silently unchecked."""
+    """The recall emit sites call `_authority_audit.audit` (pipeline): the RECALL channel imported
+    under that local name, which the alias set above resolves; a receiver outside it would go
+    silently unchecked."""
     services = Path(__file__).resolve().parents[1] / "src" / "menhir" / "services"
     for name, alias in (
         ("recall_pipeline_run.py", "_authority_audit"),
-        ("recall_support_frontier.py", "_audit"),
     ):
         path = services / name
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))

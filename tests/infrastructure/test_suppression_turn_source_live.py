@@ -15,7 +15,6 @@ from uuid import uuid4
 
 import pytest
 
-from menhir.domain.scalar_view_suppression import plan_view_suppression
 from menhir.infrastructure.falkor import FalkorLiteRepository, encode_instant
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
@@ -25,7 +24,6 @@ from menhir.services.replaced_value_match import mark_replaced_value_rows
 pytestmark = pytest.mark.online
 
 Store = Neo4jRepository | FalkorLiteRepository
-QUESTION = "How many rare coins do I own right now?"
 
 
 @pytest.fixture(params=["neo4j", "falkor"])
@@ -133,8 +131,8 @@ def test_only_the_memory_of_the_old_value_is_marked(store: Store) -> None:
     rows = g.rows("memory", "other")
     assert {row["candidate_uuid"] for row in rows} == {g.id("memory"), g.id("other")}
     texts = {g.id("memory"): "user owns 20 rare coins", g.id("other"): "Dana is a nurse"}
-    plan = plan_view_suppression(QUESTION, mark_replaced_value_rows(QUESTION, rows, texts), texts)
-    assert plan.suppressed_uuids == {g.id("memory")}
+    marked = mark_replaced_value_rows(rows, texts)
+    assert {row["candidate_uuid"] for row in marked if row["is_replaced_value_memory"]} == {g.id("memory")}
 
 
 @pytest.mark.parametrize("change", [

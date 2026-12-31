@@ -47,7 +47,6 @@ from menhir.domain.count_match import match_slot_row
 from menhir.domain.models import FreshnessState, NodeScope
 from menhir.domain.namespace import legacy_scalar_read_scope, optional_recall_namespace, recall_group_ids
 from menhir.domain.query_privacy import query_ref, withheld_exc_info
-from menhir.domain import scalar_view_suppression
 from menhir.domain.self_identity import self_uuid_for_namespace
 from menhir.domain.self_identity import inferred_self_uuid_for_namespace
 from menhir.domain.recall_provenance import derive_recall_provenance
@@ -633,9 +632,9 @@ async def _run_recall(
     # scalar_scope preserves the existing single-spelling reads and winner preference (#1183, #1360).
     if service.scalar_view_authority_enabled or service.scalar_history_enabled:
         _t = perf_counter()
-        # Phase 4b instrumentation: the additive authority path emits its own recall_audit events
-        # (the legacy suppression path's events cover only suppression). One `authority_annotation`
-        # event per injected slot records whether it LEADS or stays ADVISORY and the basis
+        # Phase 4b instrumentation: the additive authority path emits its own recall_audit events.
+        # One `authority_annotation` event per injected slot
+        # records whether it LEADS or stays ADVISORY and the basis
         # (tier vs user-FOUNDS) -- so a MEASURE run can compute the wrongful-authority rate (a
         # `leads` with no user foundation) and confirm the lane fired. No-op when the toggle is off.
         from menhir.infrastructure.audit_trail import RECALL as _authority_audit
@@ -727,7 +726,7 @@ async def _run_recall(
                     if _subj and subject_display:
                         obs_subject_displays.setdefault(_subj, subject_display)
                     # History-only mode deliberately collects the matched slot but does not inject
-                    # the raw observation or run scalar-state authority/suppression work.
+                    # the raw observation or run scalar-state authority work.
                     if not service.scalar_view_authority_enabled:
                         continue
                     if aid in obs_dedup_skip:
@@ -798,8 +797,7 @@ async def _run_recall(
             # not folding future in), cached per subject. Absent a foundation the View is injected as
             # ADVISORY (is_scalar_authority=False): the current value is still surfaced, just never
             # falsely presented as verified authority.
-            from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent
-            from menhir.domain.scalar_view_suppression import authority_query_intent
+            from menhir.domain.scalar_view_authority import FOUNDATION_TIERS, QueryIntent, authority_query_intent
             _now = temporal.now
             _same_slot = SameSlotEvidence(
                 observations=_obs_times, hits=[*_approx_hits, *obs_hits], before=_now,
@@ -1346,8 +1344,7 @@ async def _run_recall(
         # #923: atomic like the observation lane; a failure on any slot drops every addition.
         _history_snapshot = _LaneSnapshot.take(candidate_inputs, metadata_by_uuid, authority_layer)
         try:
-            from menhir.domain.scalar_view_authority import QueryIntent
-            from menhir.domain.scalar_view_suppression import authority_query_intent
+            from menhir.domain.scalar_view_authority import QueryIntent, authority_query_intent
             _sh_intent = authority_query_intent(query)
             _sh_wants_history = (
                 _query_wants_history(query, enabled=tuning.enable_intent_lens)
@@ -1488,28 +1485,6 @@ async def _run_recall(
                 "counted-occurrence drop failed query=%s; leaving recall unchanged: %s",
                 query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
             )
-
-    # --- Step 7: current-state View authority suppression (follows the scalar lane) ---
-    # Off by owner decision (HIDE_REPLACED_MEMORIES, #1672). When on, a current
-    # scalar_state View may suppress an older PROVENANCE-LINKED graph fact for an explicit
-    # current-state query, only if all six authority gates pass. Failures never break recall
-    # (logged, recall proceeds unchanged).
-    if scalar_view_suppression.HIDE_REPLACED_MEMORIES and service.scalar_view_authority_enabled and candidate_inputs:
-        _t = perf_counter()
-        try:
-            # No namespace suppresses against the default silo, where its verdicts came from (#1183).
-            suppressed = await service._plan_view_authority_suppression(
-                query, scalar_scope, candidate_inputs)
-            if suppressed:
-                candidate_inputs = [
-                    c for c in candidate_inputs if str(c["uuid"]) not in suppressed
-                ]
-        except Exception as exc:
-            logger.error(
-                "View-authority suppression failed query=%s; leaving recall unchanged: %s",
-                query_ref(query), exc.__class__.__name__, exc_info=withheld_exc_info(exc),
-            )
-        _t_phases["view_authority"] = int((perf_counter() - _t) * 1000)
 
     # --- Adjacency ---
     _t = perf_counter()

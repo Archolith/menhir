@@ -1,4 +1,4 @@
-"""Typed-assertion writes, contributor queries, and suppression provenance."""
+"""Typed-assertion writes, contributor queries, and replaced-value provenance."""
 
 from __future__ import annotations
 
@@ -578,7 +578,8 @@ class TypedAssertionWriteMixin:
     def suppressible_provenance(
         self, *, namespace: str, candidate_uuids: list[str]
     ) -> list[dict[str, Any]]:
-        """Deterministic provenance for Step-7 View suppression (read-only, no fuzzy matching).
+        """Which candidates come from a source that stated a slot's earlier value (read-only, no fuzzy
+        matching). The retire judge nominates from these rows; recall hides nothing.
 
         ``candidate_uuids`` are RECALL CANDIDATE uuids -- `:Entity` semantic-memory nodes recall
         surfaced -- NOT episode uuids. Those two uuid spaces are DISJOINT, so the candidate is joined
@@ -604,18 +605,16 @@ class TypedAssertionWriteMixin:
         Cross-episode value replacement in menhir does NOT mark the older assertion superseded or draw
         a SUPERSEDES edge (that edge only forms on same-source-claim re-perception); the older value
         survives as a distinct `superseded=false` absolute assertion for the same slot that the fold
-        did not select. So a candidate `n` is suppressible iff its source episode is the SOURCE
+        did not select. So a candidate `n` is returned iff its source episode is the SOURCE
         (`episode_uuid`, as above) of a grounded absolute assertion `c` whose exact slot 5-tuple
         (subject+attribute+scope+value_kind+unit) carries a current `scalar_state` View, where the
         authority value/valid_at/evidence come from the LATEST assertion `latest` of that slot (the
         newest structurally eligible setter). Source/erasure proof is a veto on the selected anchor:
         failure never grants authority to an older setter. Conflicting equal-time values abstain
         here rather than guessing or reimplementing the fold's correction policy.
-        The gate re-checks everything (different value + strictly older +
-        grounded tier + sole current View), so a candidate whose source episode backs the LATEST
-        assertion is dropped as same-value. The returned ``candidate_uuid`` is the ENTITY uuid
-        `n.uuid`, so the planner's suppression set stays in recall's candidate space. Empty candidate
-        set -> no query."""
+        A candidate whose source episode backs the LATEST assertion is returned too: the caller must
+        check that the value was replaced by a later, different one (``retire_judge._was_replaced``).
+        The returned ``candidate_uuid`` is the ENTITY uuid `n.uuid`. Empty candidate set -> no query."""
         if not candidate_uuids:
             return []
         dialect = dialect_for(self._neo4j)

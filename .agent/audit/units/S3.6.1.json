@@ -2,12 +2,11 @@
   "schema": 1,
   "id": "S3.6.1",
   "title": "Current scalar authority",
-  "responsibility": "Decide whether a current scalar_state View may suppress an older overlapping fact for a current-state query, failing advisory when any gate is unproven.",
+  "responsibility": "Classify how a question relates to a scalar value over time (current, previous, comparison or ambiguous), define the evidence tiers on which a current scalar_state View may lead recall, and provide the reads and marks that tell a memory stating only a replaced value from one that says more. Recall hides no memory on this basis (ADR 0025, #1672).",
   "parent": "S3.6",
   "risk": "high",
   "owns": [
     "src/menhir/domain/scalar_view_authority.py",
-    "src/menhir/domain/scalar_view_suppression.py",
     "src/menhir/domain/temporal_intent.py",
     "src/menhir/domain/temporal_lexicon.py"
   ],
@@ -25,17 +24,14 @@
     "src/menhir/services/recall_pipeline_run.py",
     "src/menhir/services/recall_service.py",
     "src/menhir/services/recall_support_adjacency.py",
-    "src/menhir/services/recall_support_frontier.py",
     "src/menhir/services/replaced_value_match.py",
+    "src/menhir/services/retire_judge.py",
     "src/menhir/services/scalar_state_service.py"
   ],
   "entry_points": [
-    "src/menhir/domain/scalar_view_authority.py#decide_view_authority",
-    "src/menhir/domain/scalar_view_suppression.py#plan_view_suppression",
-    "src/menhir/domain/scalar_view_suppression.py#authority_query_intent",
+    "src/menhir/domain/scalar_view_authority.py#authority_query_intent",
     "src/menhir/domain/temporal_intent.py#classify_temporal_intent",
     "src/menhir/services/replaced_value_match.py#mark_replaced_value_rows",
-    "src/menhir/services/recall_support_frontier.py#RecallFrontierMixin._plan_view_authority_suppression",
     "src/menhir/infrastructure/typed_assertion_write_repository.py#TypedAssertionWriteMixin.suppressible_provenance"
   ],
   "tests": [
@@ -49,54 +45,40 @@
     "tests/test_history_intent_current_advisory.py",
     "tests/test_replaced_value_match.py",
     "tests/test_scalar_view_authority.py",
-    "tests/test_scalar_view_authority_phase_d.py",
-    "tests/test_scalar_view_suppression.py",
     "tests/test_scalar_view_suppression_provenance_live.py"
   ],
   "invariants": [
     {
       "id": "I1",
-      "text": "Only a current-state query can suppress a fact; historical, previous-value, comparison and ambiguous intents stay advisory."
-    },
-    {
-      "id": "I2",
-      "text": "Suppression requires the same resolved subject, an exact slot match, an evidence tier of agent, trusted_tool, manual or user, exactly one view_current View, and a strictly older fact with a different value."
-    },
-    {
-      "id": "I3",
-      "text": "Any unproven gate yields an advisory outcome and recall behaviour is unchanged."
+      "text": "Recall removes no memory because its value was replaced. A question about a previous value, or about a named past period, never lets the current View lead; the View is then shown as advisory."
     },
     {
       "id": "I4",
-      "text": "The authority decision is pure and side-effect-free: it computes a decision from complete, materialised inputs and does not touch recall or storage."
+      "text": "Intent classification is pure and side-effect-free: it reads only the question text and does not touch recall or storage."
     },
     {
       "id": "I5",
-      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value. The database reads enforce this; the pure decision trusts them."
+      "text": "The authority value is the value in effect now: an assertion whose valid_at is after now (activation_pending) never acts as the latest value. The database reads enforce this."
     },
     {
       "id": "I6",
-      "text": "Queries with an as-of date or a history cue stay advisory even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py:112-123), wherever in the question they stand. Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
+      "text": "Queries with an as-of date or a history cue are not current-state even when they also contain a current cue, because those are matched first (src/menhir/domain/temporal_intent.py), wherever in the question they stand. Future wording has no cue of its own: a future question that contains a current cue is treated as a current-state query."
     },
     {
       "id": "I7",
-      "text": "Suppression reads are scoped to the recall namespace. The question's subject is resolved from the question text, as on the injection path (resolve_query_subjects in src/menhir/services/replaced_value_match.py); a row about another subject stays advisory. When the question names no subject, the subject gate accepts the row's own subject."
+      "text": "suppressible_provenance reads only the namespace it is given. Its one caller, the 'menhir retire judge' command, drops the entity that stands for the user before it asks."
     },
     {
       "id": "I8",
-      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (src/menhir/domain/scalar_view_suppression.py:54-67)."
+      "text": "Only an explicit current cue, with no as-of date or history cue, yields current-state intent. A history cue gives previous-value, an as-of date gives comparison, and a query with none of these is ambiguous (authority_query_intent)."
     },
     {
       "id": "I9",
-      "text": "Suppression is provenance-linked and text-checked: a candidate is dropped solely when its source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View, and the candidate's own text states that replaced value and names the slot's topic and has no other topic word than the slot, that value and a one-clause original quote use, and no number outside the value and slot (is_replaced_value_memory). Recall does not run this step while HIDE_REPLACED_MEMORIES is off (#1672), so nothing is dropped; the report-only 'menhir retire judge' command uses the same reads and marks. An unmarked row stays advisory; rows for absent candidates are ignored."
+      "text": "The replaced-value mark is provenance-linked and text-checked. A row exists only when the candidate's source (the episode that mentions it, or the user turn that episode was projected from) holds a superseded predecessor whose slot has a current View. The mark is set only when the candidate's own text states that replaced value and names the slot's topic, has no other topic word than the slot, that value and a one-clause original quote use, and has no number outside the value and slot (is_replaced_value_memory). Only the report-only 'menhir retire judge' command reads the mark, and it writes nothing to the graph."
     },
     {
       "id": "I10",
       "text": "The shared temporal lexicon core feeds both classifiers; a change to one classifier's extras must not alter the other's."
-    },
-    {
-      "id": "I11",
-      "text": "A suppression-planning failure never breaks recall: candidates are left unchanged."
     }
   ],
   "audits": [

@@ -1,4 +1,4 @@
-"""A replaced value read from user messages, stored by the real writers, on both engines (#1252, #1672).
+"""A replaced value read from user messages, stored by the real writers, on both engines (#1252).
 
 Tests that wrote the assertion's source id by hand gave it the uuid of the episode that mentions the
 memory. The real writer stores the user turn's id, so those tests passed while production found
@@ -20,13 +20,11 @@ from menhir.infrastructure.falkor import FalkorLiteRepository
 from menhir.infrastructure.graph_backend import build_graph_backend
 from menhir.infrastructure.memory_graph_adapter import MemoryGraphAdapter
 from menhir.services.evidence_projection import project_admitted_turn
-from menhir.services.recall_support_frontier import RecallFrontierMixin
 from menhir.services.retire_judge import nominate
 from menhir.services.typed_scalar_service import TypedScalarPerceptionService
 
 pytestmark = pytest.mark.online
 
-QUESTION = "How many rare coins do I own now?"
 OLD, NEW, OTHER = "user owns 20 rare coins", "user owns 37 rare coins", "Dana is a nurse"
 #: A memory whose text matches the old value, and only its name says it is about someone else.
 PRIYA = "Priya"
@@ -99,14 +97,6 @@ def ns(store: Any) -> str:
     return ns
 
 
-async def _hidden(store: Any, ns: str, question: str) -> set[str]:
-    """What the hiding step would leave out. Recall does not run it: `HIDE_REPLACED_MEMORIES` is off."""
-    service = SimpleNamespace(graph_adapter=SimpleNamespace(backend=build_graph_backend(store)))
-    memories = [{"uuid": ns + name, "name": name} for name in (OLD, NEW, OTHER)]
-    hidden = await RecallFrontierMixin._plan_view_authority_suppression(service, question, ns, memories)
-    return {uuid.removeprefix(ns) for uuid in hidden}
-
-
 def test_the_lookup_finds_the_replaced_value(store: Any, ns: str) -> None:
     rows = build_graph_backend(store).suppressible_provenance(
         namespace=ns, candidate_uuids=[ns + name for name in (OLD, NEW, OTHER)])
@@ -114,12 +104,6 @@ def test_the_lookup_finds_the_replaced_value(store: Any, ns: str) -> None:
     assert (old["stale_value"], old["view_value"], old["evidence_tier"]) == ("20", "37", "agent")
     assert (old["current_value"], old["current_display"]) == ("37", "37")
     assert old["current_valid_at"].startswith("2026-02-01")
-
-
-async def test_the_hiding_step_works_on_real_data_but_ignores_the_topic(store: Any, ns: str) -> None:
-    """Why it is off (#1672): it finds the old memory, and drops it on a question about bikes too."""
-    assert await _hidden(store, ns, QUESTION) == {OLD}
-    assert await _hidden(store, ns, "How many bikes do I currently own?") == {OLD}
 
 
 def test_retire_lists_only_the_memory_that_states_the_old_value(store: Any, ns: str) -> None:

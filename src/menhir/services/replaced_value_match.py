@@ -1,10 +1,10 @@
 """Does a recalled memory say nothing but the outdated value of a slot? (#568, #1253)
 
-The suppression read links a memory to an outdated typed assertion through a shared source message.
+The replaced-value read links a memory to an outdated typed assertion through a shared source message.
 A message names many things, so that link alone does not show that the memory is about the value.
 These checks read the memory's own text. They can only keep a memory: a word that neither the
 slot, its old value nor a one-clause quote accounts for is taken as something else it says, and so is
-a number outside the value and the slot. The gates in :func:`menhir.domain.scalar_view_authority.decide_view_authority` still have to pass.
+a number outside the value and the slot. The retire judge calls them.
 """
 
 from __future__ import annotations
@@ -231,15 +231,11 @@ def _says_something_else(text: str, row: Mapping[str, Any], old: object) -> bool
     return bool(numbers - _value_numbers(kind, old) - _stated_numbers(slot))
 
 
-def _is_replaced_value_memory(query: str, text: str, row: Mapping[str, Any]) -> bool:
-    if len(text) > _MAX_TEXT or len(query) > _MAX_TEXT:
+def _is_replaced_value_memory(text: str, row: Mapping[str, Any]) -> bool:
+    if len(text) > _MAX_TEXT:
         return False
     old = _value(row.get("stale_value"))
-    if _says_something_else(text, row, old) or not _states_value(row, old, text):
-        return False
-    # A question that names the old value asks about it ("do I still work at Acme?"). Any question
-    # about a boolean names it.
-    return row.get("value_kind") == "boolean" or not _states_value(row, old, query)
+    return not _says_something_else(text, row, old) and _states_value(row, old, text)
 
 
 def _as_text(value: object) -> str:
@@ -247,12 +243,12 @@ def _as_text(value: object) -> str:
 
 
 def mark_replaced_value_rows(
-    query: str, rows: Iterable[Mapping[str, Any]], candidate_texts: Mapping[str, str],
+    rows: Iterable[Mapping[str, Any]], candidate_texts: Mapping[str, str],
 ) -> list[dict[str, Any]]:
     """Copy the provenance rows with ``is_replaced_value_memory`` set from each memory's own text."""
     return [
         {**row, "is_replaced_value_memory": _is_replaced_value_memory(
-            query, candidate_texts.get(str(row.get("candidate_uuid")), ""), row)}
+            candidate_texts.get(str(row.get("candidate_uuid")), ""), row)}
         for row in rows
     ]
 
