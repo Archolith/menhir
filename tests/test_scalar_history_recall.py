@@ -410,6 +410,65 @@ async def test_history_lane_never_marks_authority(
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+@pytest.mark.parametrize("authority_enabled", [False, True])
+@pytest.mark.parametrize("query, with_state, shown", [
+    ("how many postcards do I have", False, False),
+    ("what was my postcard count before", True, False),
+    ("how many postcards does Bob have", False, True),
+    ("what was Bob's postcard count before", True, True),
+    ("postcard count", False, True),  # the question names nobody: the gate stays open
+])
+async def test_history_of_another_subject_is_not_given_for_a_question_about_someone_else(
+    stub_graphiti_client, stub_memory_graph_adapter, query, with_state, shown, authority_enabled,
+) -> None:
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    hit = {**_postcard_observation_hit()[0], "subject_uuid": "ent-bob", "subject_display": "Bob"}
+    history = {**_postcard_history_view(), "subject_uuid": "ent-bob", "subject": "Bob"}
+    state = {
+        "uuid": "view-bob", "name": "postcard_count: 25", "value": 25, "namespace": "proj",
+        "valid_at": "2023-11-30T00:00:00+00:00", "recall_eligible": True,
+    }
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[hit], history_view=history,
+                            state_view=state if with_state else None)
+    stub_memory_graph_adapter.fetch_scalar_authority_contributors = (
+        lambda **kw: {"contributors": [], "total": 0, "next_offset": None})
+    stub_memory_graph_adapter.scalar_view_has_user_foundation = lambda **kw: False
+    svc = _build_svc(stub_graphiti_client, stub_memory_graph_adapter,
+                     scalar_view_authority_enabled=authority_enabled, scalar_history_enabled=True)
+
+    res = await svc.recall(query, namespace="proj")
+
+    assert any(v.kind == "history" for v in res.authority_layer or ()) is shown
+    assert any(r.uuid == "history-view-postcards" for r in res.results) is shown
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("authority_enabled", [False, True])
+@pytest.mark.parametrize("query, expected", [
+    ("how many postcards does Bob have", {"ent-bob"}),
+    ("how many postcards do I have", {"ent-postcards"}),
+    ("do Bob and I have many postcards", {"ent-bob", "ent-postcards"}),
+])
+async def test_history_follows_the_people_the_question_names(
+    stub_graphiti_client, stub_memory_graph_adapter, query, expected, authority_enabled,
+) -> None:
+    _setup_search_and_metadata(stub_graphiti_client, stub_memory_graph_adapter)
+    mine = _postcard_observation_hit()[0]
+    bobs = {**mine, "assertion_id": "obs-bob", "subject_uuid": "ent-bob", "subject_display": "Bob"}
+    _setup_observation_lane(stub_memory_graph_adapter, obs_hit=[mine, bobs])
+    stub_memory_graph_adapter.fetch_scalar_history = lambda *, subject_uuid, **_: {
+        **_postcard_history_view(), "uuid": f"history-{subject_uuid}", "subject_uuid": subject_uuid}
+    svc = _build_svc(stub_graphiti_client, stub_memory_graph_adapter,
+                     scalar_view_authority_enabled=authority_enabled, scalar_history_enabled=True)
+
+    res = await svc.recall(query, namespace="proj")
+
+    assert {v.subject_uuid for v in res.authority_layer or () if v.kind == "history"} == expected
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_history_lane_adds_advisory_verdict_to_authority_layer(
     stub_graphiti_client, stub_memory_graph_adapter,
 ) -> None:
