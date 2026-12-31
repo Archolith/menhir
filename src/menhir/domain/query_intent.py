@@ -74,6 +74,7 @@ _CUES: dict[TaskIntent, tuple[str, ...]] = {
     # past-tense verb, so it fires on anecdotal recall ("the first issue i had", "how much
     # did i pay", "which car i bought") but not on a bare past-tense code lookup ("what was
     # the command / function name"). "did i " subsumes "what/when/where/how much did i ...".
+    # "when i " / "after i " / "before i " carry no verb of their own: see _PAST_CLAUSE_CUES.
     TaskIntent.RECALL_PERSONAL_HISTORY: (
         "did i ", "i had ", "i bought", "i purchased", "i ordered", "i paid",
         "i spent", "i chose", "i picked", "i decided", "i went ", "i visited",
@@ -114,11 +115,38 @@ _CUES: dict[TaskIntent, tuple[str, ...]] = {
 _STEM_CUES: frozenset[str] = frozenset({"crash"})
 _INFLECTION = r"(?:s|es|ed|ing|ly)?"
 
+# Cues that count only when a past-tense verb follows: "before i deploy" asks about now,
+# "before i deployed" about the past. Verbs spelled the same in both tenses ("set", "put",
+# "read") count as present, and an irregular verb missing from the list is not recognised.
+_PAST_CLAUSE_CUES: frozenset[str] = frozenset({"when i ", "after i ", "before i "})
+_PAST_IRREGULAR = (
+    r"was|had|did|went|got|made|took|came|became|began|saw|met|found|bought|brought|thought|"
+    r"taught|caught|fought|sought|told|said|sold|held|heard|kept|slept|left|lost|felt|dealt|"
+    r"meant|built|sent|spent|lent|bent|paid|laid|led|fed|bred|fled|sped|won|ran|sat|stood|"
+    r"understood|gave|forgave|forgot|chose|froze|broke|spoke|woke|stole|wrote|drove|rode|rose|"
+    r"ate|fell|flew|grew|knew|threw|drew|blew|wore|tore|swore|drank|sang|swam|rang|sank|"
+    r"stuck|struck|swung|hung|dug|spun|slid|hid|bit|lit|shot|shook|shrank|shrunk|learnt|burnt|dreamt"
+)
+_PAST_VERB = (
+    rf"(?:(?:re-?|over)?(?:{_PAST_IRREGULAR})|(?:was|had|did)n['\u2019]t"
+    # "-ed" words, minus the present-tense verbs that happen to end that way.
+    r"|(?:dis)?agreed|freed|guaranteed"
+    r"|(?!(?:embed|shed|shred|wed)\b)[\w-]*[^\We]ed)(?!\w)"
+)
+# Up to two adverbs may stand between "i" and the verb ("when i last deployed").
+_ADVERB = (
+    r"(?:first|last|just|then|once|ever|never|even|also|only|already|still"
+    r"|(?!\w*ply\b|(?:rely|fly|rally|tally)\b)\w+ly)"
+)
+_PAST_CLAUSE = rf"(?=\s+(?:{_ADVERB}\s+){{0,2}}{_PAST_VERB})"
+
 
 def _compile_cue(cue: str) -> re.Pattern[str]:
     """Whole-word(-sequence) matcher: lookarounds (not \\b, cues may start/end with
     non-word chars); internal whitespace matches any whitespace run."""
     body = r"\s+".join(re.escape(part) for part in cue.split())
+    if cue in _PAST_CLAUSE_CUES:
+        return re.compile(r"(?<!\w)" + body + _PAST_CLAUSE)
     # Stems take any suffix; other word-final cues keep common inflections (diffs, formerly).
     # A space-terminated cue is an explicit phrase prefix (e.g. "when i "),
     # never an inflectable suffix match such as "when is".

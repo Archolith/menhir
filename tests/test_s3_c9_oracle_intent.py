@@ -50,6 +50,42 @@ def test_personal_history_token_boundaries(query, personal):
     assert any(hit.intent is TaskIntent.RECALL_PERSONAL_HISTORY for hit in hits) is personal
 
 
+@pytest.mark.parametrize("query", [
+    "what was the config when i deployed it",
+    "which plan was live before i went on leave",
+    "what broke after I rebuilt the index",
+    "what broke after i re-indexed the repo",
+    "which version ran when i last deployed",
+    "what was the limit before i accidentally changed it",
+    "what was the plan when\ti  was in berlin",
+    "which vendor was it before i agreed to the terms",
+    "what was the fallback when i didn't have a key",
+    "which meeting moved after i overslept",
+])
+def test_when_before_after_i_with_a_past_verb_asks_for_history(query):
+    hits, _ = classify_intent(query)
+    assert any(hit.intent is TaskIntent.RECALL_PERSONAL_HISTORY for hit in hits)
+    assert _query_wants_history(query)
+
+
+@pytest.mark.parametrize("query", [
+    "what flags do i set before i deploy",
+    "which tests run after i push",
+    "what happens when i need a new token",
+    "which limit applies when i exceed the quota",
+    "which model loads when i embed a document",
+    "what flags matter before i set the limit",
+    "what restarts when i apply changed settings",
+    "what is the order when i first open the app",
+    "which checks pass after i have deployed",
+    "who is paged when i",
+])
+def test_when_before_after_i_without_a_past_verb_asks_about_now(query):
+    hits, _ = classify_intent(query)
+    assert not any(hit.intent is TaskIntent.RECALL_PERSONAL_HISTORY for hit in hits)
+    assert not _query_wants_history(query)
+
+
 def test_history_pointer_hydration_honors_intent_lens_switch():
     assert _query_wants_history("have we already tried this")
     assert not _query_wants_history("have we already tried this", enabled=False)
