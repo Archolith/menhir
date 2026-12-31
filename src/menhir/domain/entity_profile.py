@@ -19,7 +19,7 @@ from menhir.domain.assertion_operations import sets_value
 from menhir.domain.profile_relations import Relation
 from menhir.domain.scalar_changes import EntityValues, SlotChanges, ValueChange
 from menhir.domain.scalar_state_fold import AMBIGUOUS_ANCHOR
-from menhir.domain.temporal import parse_iso8601
+from menhir.domain.temporal import RecallTemporalContext, holds_until_change, parse_iso8601
 from menhir.domain.typed_assertion import normalize_scalar, slot_of
 
 MAX_FACTS = 200
@@ -223,15 +223,15 @@ def _starts_later(row: Mapping[str, Any], *, now: datetime) -> bool:
 def _holds_until_change(
     row: Mapping[str, Any], *, kind: str, invalid_dt: datetime | None, now: datetime
 ) -> bool:
-    """True for a fact already replaced in the store by one that only starts later.
+    """True for a fact already withdrawn in the store whose stated end is still ahead.
 
-    Graphiti sets ``expired_at`` when it learns of the replacement, even when the change is
-    dated ahead, so the old fact is still true until its ``invalid_at``.
+    Recall's date rule, unless the fact is recorded as ending by itself. It needs no recorded reason: ``ended_by_*`` is off by default and never
+    written on FalkorDB. A fact with no readable start also holds when its replacement is proven.
     """
-    if kind != "replaced" or invalid_dt is None or invalid_dt <= now:
-        return False
-    valid_dt = parse_iso8601(_opt_text(row.get("valid_at")))
-    return valid_dt is None or valid_dt < invalid_dt
+    if holds_until_change(row, RecallTemporalContext.capture(now=now)):
+        return True
+    undated = parse_iso8601(_opt_text(row.get("valid_at"))) is None
+    return kind == "replaced" and undated and invalid_dt is not None and invalid_dt > now
 
 
 def fact_from_row(
@@ -308,8 +308,8 @@ def classify_facts(
 ) -> tuple[list[Fact], list[Fact], list[PastFact]]:
     """Split fact rows into current, upcoming (soonest first) and past facts (newest first).
 
-    A fact is upcoming when its stated start is after ``now``. A fact replaced by one that
-    starts later stays current until that change.
+    A fact is upcoming when its stated start is after ``now``. A withdrawn fact whose
+    end is still ahead stays current until then (``_holds_until_change``).
 
     ``visible_by_uuid`` maps edge uuid to row for every visible edge (the rows
     read plus replacing edges fetched by uuid). ``tier_of`` decides each row's
