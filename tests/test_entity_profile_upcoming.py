@@ -46,7 +46,17 @@ def rome(**over):
     return fact("rome", "lives in Rome", valid_at=MOVE, **over)
 
 
-@pytest.mark.parametrize("paris", [paris_ending, paris_replaced])
+def paris_reason_not_recorded():
+    """The same, as a default install or FalkorDB stores it: no ``ended_by_*`` properties."""
+    return replaced("paris", "lives in Paris", None, reason=None, invalid_at=MOVE)
+
+
+def paris_undated():
+    """Replaced by Rome, with no start date of its own."""
+    return replaced("paris", "lives in Paris", "rome", valid_at=None, invalid_at=MOVE)
+
+
+@pytest.mark.parametrize("paris", [paris_ending, paris_replaced, paris_reason_not_recorded, paris_undated])
 async def test_only_paris_is_current_before_the_move_and_only_rome_after(paris):
     adapter = FakeAdapter(facts=[rome(), paris()])
 
@@ -69,15 +79,26 @@ async def test_replaced_fact_stays_current_when_its_replacement_is_read_by_uuid(
     assert (result.upcoming_facts, result.past_facts) == ((), ())
 
 
-async def test_withdrawn_fact_without_a_trusted_replacement_is_still_past():
+async def test_withdrawn_fact_holds_until_its_end_unless_it_ends_by_itself():
     rows = [
         replaced("a", "a", "gone", invalid_at=MOVE),
         replaced("b", "b", None, reason="own_end", invalid_at=MOVE),
         replaced("c", "c", None, reason=None, invalid_at=MOVE),
     ]
     result = await profile(FakeAdapter(facts=rows), now=BEFORE)
+    assert sorted(uuids(result.facts)) == ["a", "c"]
+    assert uuids(result.past_facts) == ["b"]
+
+
+@pytest.mark.parametrize("over", [
+    {"invalid_at": None}, {"invalid_at": "someday"}, {"invalid_at": D3},
+    {"invalid_at": MOVE, "valid_at": None}, {"invalid_at": MOVE, "valid_at": MOVE},
+])
+async def test_withdrawn_fact_without_usable_dates_is_still_past(over):
+    row = replaced("a", "a", None, **({"reason": None} | over))
+    result = await profile(FakeAdapter(facts=[row]), now=BEFORE)
     assert result.facts == result.upcoming_facts == ()
-    assert sorted(uuids(result.past_facts)) == ["a", "b", "c"]
+    assert uuids(result.past_facts) == ["a"]
 
 
 async def test_changed_plans_keep_the_old_fact_current_and_order_upcoming_soonest_first():
